@@ -10,7 +10,7 @@ import OvertureDbPopup from "./OvertureDbPopup.svelte";
 import SettingsPopup from "./SettingsPopup.svelte";
 import StatsPopup from "./StatsPopup.svelte";
 
-type ActivePopupType = Exclude<PopupType, null>;
+export type ActivePopupType = Exclude<PopupType, null>;
 
 export const POPUP_COMPONENTS = {
   "api-keys": ApiKeysPopup,

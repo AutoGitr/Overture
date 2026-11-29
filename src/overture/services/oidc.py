@@ -69,6 +69,10 @@ class OIDCIdentity:
     id_token: str = field(repr=False)
 
 
+_APP_ROOTS = frozenset({"/", "/movies", "/shows", "/collections", "/overturedb"})
+_APP_PREFIXES = ("/movies/", "/shows/", "/collections/", "/overturedb/")
+
+
 def validate_return_to(value: str) -> str:
     """Accept only application navigation, never an external redirect."""
     decoded = unquote(value)
@@ -84,10 +88,7 @@ def validate_return_to(value: str) -> str:
         or "\\" in decoded
         or any(ord(char) <= 32 or ord(char) == 127 for char in decoded)
         or any(part in {".", ".."} for part in parsed.path.split("/"))
-        or not (
-            parsed.path in {"/", "/movies", "/shows"}
-            or parsed.path.startswith(("/movies/", "/shows/"))
-        )
+        or not (parsed.path in _APP_ROOTS or parsed.path.startswith(_APP_PREFIXES))
     ):
         raise OIDCError("invalid")
     return value

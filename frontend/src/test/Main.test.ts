@@ -153,7 +153,9 @@ describe("Main", () => {
 
     uiState.openPopupByName("filters");
 
-    expect(await screen.findByRole("dialog", { name: "Filters & operations" })).toBeVisible();
+    expect(
+      await screen.findByRole("dialog", { name: "Filters & operations" }, { timeout: 3000 }),
+    ).toBeVisible();
 
     uiState.closePopup();
 
@@ -174,7 +176,9 @@ describe("Main", () => {
 
     uiState.openPopupByName("filters");
 
-    expect(await screen.findByRole("dialog", { name: "Filters & operations" })).toBeVisible();
+    expect(
+      await screen.findByRole("dialog", { name: "Filters & operations" }, { timeout: 3000 }),
+    ).toBeVisible();
     logged.mockRestore();
   });
 });

@@ -34,7 +34,7 @@ async def test_catalog_sync_route_handles_disabled_started_and_running(
             return self._noop_status(enabled=self.enabled)
 
         @override
-        def start_background_sync(self) -> bool:
+        def start_background_sync(self, *, scheduled: bool = False) -> bool:
             return self.started
 
     service = Catalog(app_config=app_config)

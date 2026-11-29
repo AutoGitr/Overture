@@ -44,4 +44,32 @@ describe("StatusTab", () => {
     expect(container.querySelector(".status-tab")).toHaveClass("active");
     expect(container.querySelector("[data-status]")).toBeNull();
   });
+
+  it("exposes the clear button on touch devices only when the tab is already active", async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(hover: none)",
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      const { rerender } = render(StatusTab, {
+        props: { ...tab, active: false, focusable: true, onselect: vi.fn(), onclear: vi.fn() },
+      });
+
+      expect(screen.queryByRole("button", { name: "Clear poster" })).toBeNull();
+      expect(screen.getByRole("tab", { name: "Poster" })).toHaveAttribute("tabindex", "0");
+
+      await rerender({ ...tab, active: true, onselect: vi.fn(), onclear: vi.fn() });
+      expect(screen.getByRole("button", { name: "Clear poster" })).toBeInTheDocument();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
 });

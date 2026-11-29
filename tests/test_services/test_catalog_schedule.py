@@ -247,6 +247,7 @@ class TestScheduleHelper:
             "last_synced_at": None,
             "last_status": "never_synced",
             "last_stats": None,
+            "last_sha256": None,
         }
 
     def test_payload_models_reject_out_of_range_values(self) -> None:

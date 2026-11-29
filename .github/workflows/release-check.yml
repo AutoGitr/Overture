@@ -15,9 +15,9 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: ./.github/workflows/native.yml
+    uses: $/.github/workflows/native.yml
 
   release-validation:
     permissions:
       contents: read
-    uses: ./.github/workflows/release-validation.yml
+    uses: $/.github/workflows/release-validation.yml

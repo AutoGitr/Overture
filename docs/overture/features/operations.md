@@ -158,15 +158,17 @@ the server compared.
 
 Sync logs each managed collection on each server, in each library:
 
-| Outcome                                                     | Means                                                                                             |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Added                                                       | The server collection was created, with how many titles it holds                                  |
-| Updated                                                     | Titles were added or removed, with how many of each and what it holds now                         |
-| Unchanged                                                   | It holds the same titles                                                                          |
-| Removed                                                     | It was deleted, and why: a library left it, its set or season ended, or it fell below its minimum |
-| Skipped                                                     | It was left alone, and why, such as out of season or below its minimum                            |
-| Error                                                       | What the server refused; the other collections still sync                                         | Server audit's results can be filtered by server |
-| the same way. A renamed server keeps its lines and filters. |
+| Outcome   | Means                                                                                             |
+| --------- | ------------------------------------------------------------------------------------------------- |
+| Added     | The server collection was created, with how many titles it holds                                  |
+| Updated   | Titles were added or removed, with how many of each and what it holds now                         |
+| Unchanged | It holds the same titles                                                                          |
+| Removed   | It was deleted, and why: a library left it, its set or season ended, or it fell below its minimum |
+| Skipped   | It was left alone, and why, such as out of season or below its minimum                            |
+| Error     | What the server refused; the other collections still sync                                         |
+
+Server audit's results can be filtered by server the same way. A renamed server
+keeps its lines and filters.
 
 ## Schedules
 

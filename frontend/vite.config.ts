@@ -100,6 +100,18 @@ export default defineConfig(({ mode }) => ({
     // The backend package serves the build, so it is written into it.
     outDir: "../src/overture/frontend",
     emptyOutDir: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            // Keep everything the entry loads up front in the entry chunk so
+            // the entry budget measures the whole initial download.
+            { name: "index", tags: ["$initial"], priority: 10 },
+            { name: "lazy-shared", minShareCount: 2 },
+          ],
+        },
+      },
+    },
   },
   // Tests resolve Svelte's client build, as the browser does, in dev mode.
   resolve: mode === "test" ? { conditions: ["browser", "development"] } : undefined,

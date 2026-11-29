@@ -4,6 +4,8 @@ Catalog I/O lives in ``remote``. Candidate and record lookup lives in ``lookup``
 """
 
 lazy import logging
+lazy from datetime import datetime
+lazy from functools import partial
 lazy from pathlib import Path
 
 lazy import httpx2
@@ -157,7 +159,7 @@ class CatalogService:
             logger.info("Scheduled OvertureDB sync disabled")
 
     async def _run_scheduled_sync(self) -> None:
-        if not self.start_background_sync():
+        if not self.start_background_sync(scheduled=True):
             logger.info("Skipped a scheduled OvertureDB sync: one is already running")
 
     async def sync_now(self) -> StatusResponse:
@@ -185,10 +187,50 @@ class CatalogService:
             snapshot=snapshot,
         )
 
-    async def run_sync(self, context: JobContext) -> None:
+    async def _previous_sha256(self) -> str | None:
+        """Return the last imported catalog SHA-256 when the catalog is healthy."""
+        async with self._database.read_session() as session:
+            schedule = await load_schedule(
+                session, CATALOG_SCHEDULE, timezone=self._app_config.TZ
+            )
+        payload = schedule.payload
+        if (
+            payload.last_status == "success"
+            and payload.last_stats is not None
+            and payload.last_stats.entries > 0
+        ):
+            return payload.last_sha256
+        return None
+
+    async def _record_unchanged(self, context: JobContext, synced_at: datetime) -> None:
+        """Record a scheduled check that found the published catalog unchanged."""
+        async with self._database.write_session() as session:
+            schedule = await load_schedule(
+                session, CATALOG_SCHEDULE, timezone=self._app_config.TZ
+            )
+            stats = schedule.payload.last_stats or CatalogSyncStats()
+            await patch_payload(
+                session,
+                CATALOG_SCHEDULE,
+                last_status="success",
+                last_synced_at=synced_at,
+            )
+        await self._publish_sync_event(
+            "completed",
+            context=context,
+            stats=stats,
+            log=log_entry(
+                JobOutcome.UNCHANGED, "OvertureDB catalog", "already up to date"
+            ),
+            snapshot=True,
+        )
+
+    async def run_sync(self, context: JobContext, *, scheduled: bool = False) -> None:
         """Download, validate, and persist the catalog."""
         synced_at = utc_now()
         stats = CatalogSyncStats()
+        previous_sha256 = await self._previous_sha256() if scheduled else None
+        unchanged = False
 
         try:
             await self._publish_sync_event(
@@ -202,29 +244,39 @@ class CatalogService:
             with operation_directory(self._config_dir) as directory:
                 source = directory / "catalog.jsonl"
                 snapshot = directory / "catalog.sqlite"
-                await staging.download(source, stats)
-                stats.entries = await staging.prepare(
-                    source, snapshot, app_config=self._app_config
-                )
-                await self._publish_sync_event(
-                    "progress",
-                    context=context,
-                    stats=stats,
-                    log=log_entry(
-                        JobOutcome.CHECKED,
-                        "OvertureDB catalog",
-                        f"validated {stats.entries} entries; importing",
-                    ),
-                )
-                async with self._database.write_session() as session:
-                    await staging.replace(session, snapshot, synced_at, stats)
-                    await patch_payload(
-                        session,
-                        CATALOG_SCHEDULE,
-                        last_status="success",
-                        last_synced_at=synced_at,
-                        last_stats=stats,
+                digest = (
+                    await staging.download(
+                        source, stats, previous_sha256=previous_sha256
                     )
+                    if previous_sha256 is not None
+                    else await staging.download(source, stats)
+                )
+                if previous_sha256 is not None and digest is None:
+                    unchanged = True
+                else:
+                    stats.entries = await staging.prepare(
+                        source, snapshot, app_config=self._app_config
+                    )
+                    await self._publish_sync_event(
+                        "progress",
+                        context=context,
+                        stats=stats,
+                        log=log_entry(
+                            JobOutcome.CHECKED,
+                            "OvertureDB catalog",
+                            f"validated {stats.entries} entries; importing",
+                        ),
+                    )
+                    async with self._database.write_session() as session:
+                        await staging.replace(session, snapshot, synced_at, stats)
+                        await patch_payload(
+                            session,
+                            CATALOG_SCHEDULE,
+                            last_status="success",
+                            last_synced_at=synced_at,
+                            last_stats=stats,
+                            last_sha256=digest,
+                        )
         except (
             httpx2.HTTPError,
             ValueError,
@@ -257,26 +309,29 @@ class CatalogService:
                 snapshot=True,
             )
         else:
-            # OvertureDB's No theme flags decide which themes are wanted.
-            await self._needs.apply_all()
-            await self._publish_sync_event(
-                "completed",
-                context=context,
-                stats=stats,
-                log=log_entry(
-                    JobOutcome.UPDATED,
-                    "OvertureDB catalog",
-                    f"imported {stats.items} items "
-                    f"({stats.movies} movies, {stats.shows} shows, "
-                    f"{stats.seasons} seasons) and {stats.collections} collections",
-                ),
-                snapshot=True,
-            )
+            if unchanged:
+                await self._record_unchanged(context, synced_at)
+            else:
+                # OvertureDB's No theme flags decide which themes are wanted.
+                await self._needs.apply_all()
+                await self._publish_sync_event(
+                    "completed",
+                    context=context,
+                    stats=stats,
+                    log=log_entry(
+                        JobOutcome.UPDATED,
+                        "OvertureDB catalog",
+                        f"imported {stats.items} items "
+                        f"({stats.movies} movies, {stats.shows} shows, "
+                        f"{stats.seasons} seasons) and {stats.collections} collections",
+                    ),
+                    snapshot=True,
+                )
         await self._publisher.broadcast("catalog.updated", await self.get_status())
 
-    def start_background_sync(self) -> bool:
+    def start_background_sync(self, *, scheduled: bool = False) -> bool:
         """Kick off a background sync task; returns False if already running."""
-        return self.job.start_with_context(self.run_sync)
+        return self.job.start_with_context(partial(self.run_sync, scheduled=scheduled))
 
     async def export_selections(self) -> FileResponse:
         """Export saved selections as an archive for an OvertureDB contribution."""

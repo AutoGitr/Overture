@@ -48,6 +48,6 @@ jobs:
       contents: read
       security-events: write
       actions: read
-    uses: ./.github/workflows/codeql-analysis.yml
+    uses: $/.github/workflows/codeql-analysis.yml
     with:
       languages: '["python", "javascript-typescript", "actions"]'

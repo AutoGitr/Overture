@@ -34,36 +34,59 @@ export interface MatchStatus {
   settled: boolean;
 }
 
+function comparisonErrors(result: ArtMatchResponse): string[] {
+  const errors = [...(result.errors ?? [])];
+  if (result.failed) errors.push(`could not compare ${result.failed} artwork candidates`);
+  return errors;
+}
+
+function matchedStatusLine(
+  result: ArtMatchResponse,
+  against: string,
+  rejectedNote: string,
+  errors: string[],
+): MatchStatus {
+  const matches = result.matches ?? [];
+  const perfect = matches.filter((match) => match.perfect_match).length;
+  const perfectNote = perfect ? `, ${perfect} identical to the local file` : "";
+  const errorNote = errors.length ? `; incomplete comparison: ${errors.join("; ")}` : "";
+  return {
+    text: `Matched ${matches.length} of ${result.total_compared || 0} compared${against}${perfectNote}${rejectedNote}${errorNote}`,
+    settled: true,
+  };
+}
+
+function unmatchedReason(
+  result: ArtMatchResponse,
+  threshold: number,
+  against: string,
+  rejected: number,
+  rejectedNote: string,
+): string {
+  if (result.reason) return result.reason;
+  if (!result.total_compared) {
+    return rejected
+      ? `${countOf(rejected, "candidate")} ${REJECTED_CANDIDATES}`
+      : "no candidates returned by enabled artwork providers";
+  }
+  return `nothing within distance ${threshold}${against}${rejectedNote}`;
+}
+
 /** Describe what a single-slot match found, and why. */
 export function matchStatusLine(result: ArtMatchResponse, threshold: number): MatchStatus {
   const rejected = result.prefiltered || 0;
   const rejectedNote = rejected > 0 ? `, ${rejected} ${REJECTED_CANDIDATES}` : "";
-  const errors = [...(result.errors || [])];
-  if (result.failed) errors.push(`could not compare ${result.failed} artwork candidates`);
-  const errorNote = errors.length ? `; incomplete comparison: ${errors.join("; ")}` : "";
   const against = result.reference ? ` against ${REFERENCE_LABELS[result.reference]}` : "";
+  const errors = comparisonErrors(result);
 
-  const matches = result.matches?.length || 0;
-  if (matches > 0) {
-    const perfect = result.matches?.filter((match) => match.perfect_match).length || 0;
-    const perfectNote = perfect ? `, ${perfect} identical to the local file` : "";
-    return {
-      text: `Matched ${matches} of ${result.total_compared || 0} compared${against}${perfectNote}${rejectedNote}${errorNote}`,
-      settled: true,
-    };
+  if (result.matches?.length) {
+    return matchedStatusLine(result, against, rejectedNote, errors);
   }
-
-  if (errors.length) return { text: `Error - ${errors.join("; ")}`, settled: false };
-  if (result.reason) return { text: `No match - ${result.reason}`, settled: false };
-  if (!result.total_compared) {
-    const reason = rejected
-      ? `${countOf(rejected, "candidate")} ${REJECTED_CANDIDATES}`
-      : "no candidates returned by enabled artwork providers";
-    return { text: `No match - ${reason}`, settled: false };
+  if (errors.length) {
+    return { text: `Error - ${errors.join("; ")}`, settled: false };
   }
-
   return {
-    text: `No match - nothing within distance ${threshold}${against}${rejectedNote}`,
+    text: `No match - ${unmatchedReason(result, threshold, against, rejected, rejectedNote)}`,
     settled: false,
   };
 }

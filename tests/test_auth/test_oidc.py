@@ -243,10 +243,33 @@ async def test_provider_failure_does_not_retry_code_exchange(
 @pytest.mark.parametrize(
     "target",
     [
+        "/",
+        "/movies",
+        "/movies/1-alien/art/poster",
+        "/shows",
+        "/shows/42-example/art/seasons/1",
+        "/collections",
+        "/collections/new?tmdb_id=10",
+        "/collections/groups/Franchises",
+        "/collections/12-saga/themes",
+        "/overturedb",
+        "/overturedb/movies/tmdb-603",
+        "/overturedb/collections/tmdb-86311?group=Franchises",
+    ],
+)
+def test_accepts_application_navigation(target: str) -> None:
+    assert validate_return_to(target) == target
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
         "https://evil.test",
         "//evil.test",
         "/\\evil.test",
         "/api/auth/oidc/login",
+        "/login",
+        "/ws",
         "/movies/../../evil",
         "/%2Fevil.test",
         "/movies/%0aevil",

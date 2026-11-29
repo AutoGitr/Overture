@@ -203,7 +203,12 @@ describe("DetailPanel", () => {
     });
     expect(screen.getByRole("tab", { name: "Themes", selected: true })).toBeInTheDocument();
     const art = within(screen.getByRole("tablist", { name: "Art categories" }));
-    expect(art.getByRole("tab", { name: "Poster", selected: false })).toBeInTheDocument();
+    const posterTab = art.getByRole("tab", { name: "Poster", selected: false });
+    expect(posterTab).toHaveAttribute("tabindex", "0");
+    expect(art.getByRole("tab", { name: "Background", selected: false })).toHaveAttribute(
+      "tabindex",
+      "-1",
+    );
     expect(screen.queryByRole("button", { name: /^Paste URL/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Search YouTube" })).toBeNull();
     expect(screen.getByRole("group", { name: "Record actions" })).toBeInTheDocument();

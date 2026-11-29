@@ -21,8 +21,14 @@
 - **Collections:** **Export**, on a group's or a collection's page and among the collection operations for everything the filters match, saves them as a file another install loads beside **Presets**, or that you can contribute to OvertureDB as a preset. It holds only what you set, without the settings each collection inherits.
 - **Interface:** Choosing a saved **Custom filter** shows its conditions at once, ready to change and save.
 
+### 🌟 Enhancements
+
+- **Interface:** The top-right menu opens and closes on click rather than hovering, and popups load separately from the initial page so Overture opens with less JavaScript upfront.
+- **OvertureDB:** Catalog and preset downloads verify OvertureDB's `SHA256SUMS`, and scheduled catalog syncs skip re-importing when the published catalog is unchanged.
+
 ### 🐛 Bug fixes
 
+- **Authentication:** Signing in with OIDC from a `/collections` or `/overturedb` link returns to that page instead of failing validation.
 - **Collections:** Plex separators sync without a 404 error: Plex's library edits reach only collections that hold items, so an empty separator is edited directly and has no Home row to set.
 - **Collections:** The Franchises set makes a collection for every franchise a universe holds, such as Star Wars Universe beside each Star Wars franchise; a collection gathering several TMDB franchises is none of them, and no longer takes the lowest-numbered one's art, theme and server collection.
 - **Collections:** A sync writes a managed collection's sort title and summary on every server alike: a value is locked, and none hands the field back to the server unlocked, instead of leaving a sort title Overture no longer sets locked at its old value. Jellyfin and Emby no longer lock an empty summary.
@@ -30,6 +36,7 @@
 - **Collections:** Reading a group's defaults with Automatic art or OvertureDB poster styles set no longer logs a Pydantic serializer warning.
 - **Collections:** A separator no longer prepends its group to sort titles unseen: turning **Separator** on fills an empty group **Sort title** with `{group} {title}`, which you can change or clear, and groups that relied on the hidden default now show it there.
 - **Docker:** Every image build applies Debian's latest security updates, instead of reusing an earlier build's.
+- **Interface:** Clear buttons on tabs show their cross icon on keyboard focus and appear on touch screens only on the active tab, and **Art** category tabs stay reachable by keyboard from **Themes** and **Configure**.
 - **Library:** Removing a title's art or theme from both its folder and the server deletes Overture's file first, so Jellyfin and Emby no longer fail with a 502 when they may only read the media folder.
 - **Logs:** A failed Plex request logs its path, hiding only the plex.direct address.
 - **Media servers:** An error from a media server says what the server answered, such as Jellyfin's reason for refusing a request, instead of the HTTP status alone.

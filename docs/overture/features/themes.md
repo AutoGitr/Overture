@@ -47,10 +47,11 @@ server's copy, or any combination that applies.
 
 ## Collection themes
 
-Collections take themes too. Collection themes use OvertureDB and ThemerrDB in
-the configured order; YouTube search applies to movies and shows. On Jellyfin,
-BoxSet themes are written into the collections directory named by the
-server's `COLLECTIONS_PATH`.
+Collections take themes too: search YouTube or paste a link on a collection's
+**Themes** tab, or let **Automatic theme** and **Assets** runs take OvertureDB
+and ThemerrDB picks in the configured order (automated YouTube search applies
+to movies and shows). On Jellyfin, BoxSet themes are written into the
+collections directory named by the server's `COLLECTIONS_PATH`.
 
 ## Contributing themes
 

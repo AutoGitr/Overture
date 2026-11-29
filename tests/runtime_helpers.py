@@ -511,7 +511,7 @@ class NoopCatalog(CatalogService):
         raise NotImplementedError("Provide a catalog service for item lookup tests")
 
     @override
-    def start_background_sync(self) -> bool:
+    def start_background_sync(self, *, scheduled: bool = False) -> bool:
         if self._running:
             return False
         self._running = True

@@ -67,7 +67,11 @@ else
 fi
 
 echo "=== Auditing GitHub Workflows ==="
-uv run zizmor --offline --quiet .github/workflows
+if [ "$FIX" = true ]; then
+    uv run zizmor --fix=all --offline --quiet .github/workflows
+else
+    uv run zizmor --offline --quiet .github/workflows
+fi
 
 OVERTUREDB_DIR="$ROOT_DIR/../OvertureDB"
 if [ -d "$OVERTUREDB_DIR/schema" ]; then

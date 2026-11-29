@@ -26,24 +26,13 @@
   let menuWrapper: HTMLDivElement | null = null;
   let menuButton: HTMLButtonElement;
   const menuId = $props.id();
-  /** The pointer that pressed the menu button; empty for a keyboard press. */
-  let pressedWith = "";
 
   function closeMenu() {
     menuOpen = false;
   }
 
-  // A mouse or pen opens the menu by hovering and closes it by leaving; a
-  // click never pins it open. Touch and keyboard have no hover, so a tap or
-  // Enter toggles it instead.
-  function hovers(event: PointerEvent) {
-    return event.pointerType !== "touch";
-  }
-
-  function pressMenuButton() {
-    if (pressedWith === "mouse" || pressedWith === "pen") menuOpen = true;
-    else menuOpen = !menuOpen;
-    pressedWith = "";
+  function toggleMenu() {
+    menuOpen = !menuOpen;
   }
 
   function handleDocumentPointerDown(event: PointerEvent) {
@@ -97,12 +86,6 @@
   class="header-menu-wrapper"
   role="presentation"
   bind:this={menuWrapper}
-  onpointerenter={(event) => {
-    if (hovers(event)) menuOpen = true;
-  }}
-  onpointerleave={(event) => {
-    if (hovers(event)) closeMenu();
-  }}
   onfocusout={(event) => {
     const next = event.relatedTarget;
     if (!(next instanceof Node && menuWrapper?.contains(next))) closeMenu();
@@ -113,11 +96,11 @@
     class={["btn btn-ghost btn-icon", { active: menuOpen }]}
     title={menuOpen ? undefined : "Menu"}
     aria-label="Open menu"
+    aria-haspopup="true"
     aria-controls={menuId}
     aria-expanded={menuOpen}
     bind:this={menuButton}
-    onpointerdown={(event) => (pressedWith = event.pointerType)}
-    onclick={pressMenuButton}
+    onclick={toggleMenu}
   >
     <Menu size={18} />
   </button>

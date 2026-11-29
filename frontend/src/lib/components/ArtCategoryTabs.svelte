@@ -65,11 +65,12 @@
   } = $props();
 </script>
 
-{#each ART_TABS.filter((tab) => tab.key !== "seasons" || seasons) as tab (tab.key)}
+{#each ART_TABS.filter((tab) => tab.key !== "seasons" || seasons) as tab, index (tab.key)}
   <StatusTab
     icon={tab.icon}
     label={tab.label}
     active={active === tab.key}
+    focusable={active === null ? index === 0 : active === tab.key}
     status={statuses[tab.key]}
     note={notes[tab.key]}
     onselect={() => onselect(tab.key)}

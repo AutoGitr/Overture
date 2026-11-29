@@ -1,7 +1,7 @@
 <script lang="ts">
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { Router } from "sv-router";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, type Component } from "svelte";
   import {
     getCatalogStatusOptions,
     getSettingsOptions,
@@ -24,7 +24,7 @@
   import PopupShell from "./lib/components/PopupShell.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
 
-  import { POPUP_COMPONENTS } from "./lib/popups/registry";
+  import type { ActivePopupType } from "./lib/popups/registry";
 
   const queryClient = useQueryClient();
 
@@ -82,7 +82,32 @@
     console.error(error);
   }
 
-  let ActivePopup = $derived(uiState.openPopup ? POPUP_COMPONENTS[uiState.openPopup] : null);
+  let popups: Record<ActivePopupType, Component> | null = null;
+  let popupsLoad: Promise<Record<ActivePopupType, Component>> | null = null;
+  let popupAttempt = $state(0);
+
+  function fetchPopups(): Promise<Record<ActivePopupType, Component>> {
+    return (popupsLoad ??= import("./lib/popups/registry")
+      .then(({ POPUP_COMPONENTS }) => {
+        popups = POPUP_COMPONENTS;
+        return POPUP_COMPONENTS;
+      })
+      .catch((error: unknown) => {
+        popupsLoad = null;
+        throw error;
+      }));
+  }
+
+  function resolvePopup(name: ActivePopupType, _attempt: number) {
+    if (popups) return popups[name];
+    return fetchPopups().then(
+      (loaded) => loaded[name],
+      (error: unknown) => {
+        reportFailure(error);
+        throw error;
+      },
+    );
+  }
 
   function waitForHiddenLayoutFrame(): Promise<void> {
     if (document.hidden) {
@@ -112,7 +137,10 @@
     ]);
     await tick();
     await waitForHiddenLayoutFrame();
-    if (!isCancelled()) ready = true;
+    if (!isCancelled()) {
+      ready = true;
+      void fetchPopups().catch(() => {});
+    }
   }
 
   onMount(() => {
@@ -206,23 +234,33 @@
     </div>
   </div>
 
-  {#key ActivePopup}
-    {#if ActivePopup}
-      <svelte:boundary onerror={reportFailure}>
-        <ActivePopup />
-        {#snippet failed(error, reset)}
-          <PopupShell
-            title="This window stopped working"
-            size="dialog"
-            onclose={() => uiState.closePopup()}
-          >
-            {@render failure(error, reset)}
-          </PopupShell>
-        {/snippet}
-      </svelte:boundary>
-    {/if}
-  {/key}
+  {#if uiState.openPopup}
+    {#key uiState.openPopup}
+      {#await resolvePopup(uiState.openPopup, popupAttempt) then ActivePopup}
+        <svelte:boundary onerror={reportFailure}>
+          <ActivePopup />
+          {#snippet failed(error, reset)}
+            {@render popupFailure(error, reset)}
+          {/snippet}
+        </svelte:boundary>
+      {:catch error}
+        {@render popupFailure(error, () => {
+          popupAttempt += 1;
+        })}
+      {/await}
+    {/key}
+  {/if}
 </div>
+
+{#snippet popupFailure(error: unknown, reset: () => void)}
+  <PopupShell
+    title="This window stopped working"
+    size="dialog"
+    onclose={() => uiState.closePopup()}
+  >
+    {@render failure(error, reset)}
+  </PopupShell>
+{/snippet}
 
 {#snippet failure(error: unknown, reset: () => void)}
   <Notice

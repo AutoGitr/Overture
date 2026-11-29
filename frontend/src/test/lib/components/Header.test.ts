@@ -67,7 +67,7 @@ describe("Header", () => {
     expect(link).toHaveAttribute("target", "_self");
   });
 
-  it("opens the overflow menu on mouse hover only, and a click does not pin it", async () => {
+  it("toggles the overflow menu on click rather than opening on pointer hover", async () => {
     renderWithQueryClient(Header, { onLogout: vi.fn() });
 
     const menu = screen.getByLabelText("Open menu");
@@ -75,15 +75,16 @@ describe("Header", () => {
     expect(menu).toHaveAttribute("aria-expanded", "false");
 
     await fireEvent.pointerEnter(wrapper, { pointerType: "mouse" });
-    expect(menu).toHaveAttribute("aria-expanded", "true");
+    expect(menu).toHaveAttribute("aria-expanded", "false");
 
-    await fireEvent.pointerDown(menu, { pointerType: "mouse" });
     await fireEvent.click(menu);
     expect(menu).toHaveAttribute("aria-expanded", "true");
 
     await fireEvent.pointerLeave(wrapper, { pointerType: "mouse" });
+    expect(menu).toHaveAttribute("aria-expanded", "true");
+
+    await fireEvent.click(menu);
     expect(menu).toHaveAttribute("aria-expanded", "false");
-    expect(menu.querySelector(".lucide-x")).toBeNull();
   });
 
   it("toggles the overflow menu with a tap, since touch has no hover", async () => {

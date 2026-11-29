@@ -12,8 +12,10 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy import overture.services.catalog.remote as catalog_mod
 lazy from overture.catalog_contract.contract import (
+    PRESET_VERSION,
     SCHEMA_VERSION,
     dump_catalog,
+    dump_presets,
     read_catalog,
 )
 lazy from overture.config import Settings
@@ -22,11 +24,13 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import ArtType, MediaType, ThemeBulkSource
 lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.schemas.catalog import CatalogSyncStats
+lazy from overture.services.catalog import presets as catalog_presets
 lazy from overture.services.catalog import staging
 lazy from overture.services.catalog.index import CatalogIndex
 lazy from overture.services.catalog.lookup import (
     build_candidate,
 )
+lazy from overture.utils.hashing import sha256_digest
 lazy from overture.utils.time import utc_now
 lazy from tests.http_mock import RecordingMockTransport
 
@@ -155,6 +159,21 @@ def test_catalog_candidate_shapes_source_and_preview() -> None:
     assert build_candidate(None, ArtType.POSTER) is None
 
 
+def _catalog_transport(
+    compressed: bytes, *, digest: str | None = None
+) -> RecordingMockTransport:
+    published = digest if digest is not None else sha256_digest(compressed)
+    checksums = f"{published}  catalog.jsonl.gz\n".encode()
+    return RecordingMockTransport(
+        lambda request: httpx2.Response(
+            200,
+            content=checksums
+            if request.url.path.endswith("/SHA256SUMS")
+            else compressed,
+        )
+    )
+
+
 async def test_download_catalog_streams_the_gzip_catalog_and_reports_stats(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -166,10 +185,8 @@ async def test_download_catalog_streams_the_gzip_catalog_and_reports_stats(
     )
     content = catalog_jsonl(catalog_payload())
     compressed = gzip.compress(content)
-
-    transport = RecordingMockTransport(
-        lambda _: httpx2.Response(200, content=compressed)
-    )
+    expected = sha256_digest(compressed)
+    transport = _catalog_transport(compressed)
 
     original_async_client = httpx2.AsyncClient
 
@@ -181,13 +198,98 @@ async def test_download_catalog_streams_the_gzip_catalog_and_reports_stats(
 
     path = tmp_path / "catalog.jsonl"
     stats = CatalogSyncStats()
-    await staging.download(path, stats)
+    digest = await staging.download(path, stats)
 
     assert transport.called
+    assert digest == expected
     assert path.read_bytes() == content
     assert stats.catalog_url == "https://acme.github.io/db/catalog.jsonl.gz"
     assert stats.catalog_bytes == len(compressed)
     assert stats.schema_version == SCHEMA_VERSION
+
+    unchanged = tmp_path / "unchanged.jsonl"
+    assert (
+        await staging.download(unchanged, CatalogSyncStats(), previous_sha256=expected)
+        is None
+    )
+    assert not unchanged.exists()
+
+
+async def test_download_catalog_rejects_mismatched_checksum(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        catalog_mod,
+        "CATALOG_URL",
+        "https://acme.github.io/db/catalog.jsonl.gz",
+    )
+    compressed = gzip.compress(catalog_jsonl(catalog_payload()))
+    transport = _catalog_transport(compressed, digest="0" * 64)
+    original_async_client = httpx2.AsyncClient
+
+    def mock_client(*args: Any, **kwargs: Any) -> httpx2.AsyncClient:
+        kwargs["transport"] = transport
+        return original_async_client(*args, **kwargs)
+
+    monkeypatch.setattr(staging, "create_client", mock_client)
+    with pytest.raises(ValueError, match="download failed"):
+        await staging.download(tmp_path / "catalog.jsonl", CatalogSyncStats())
+
+
+async def test_fetch_presets_verifies_checksums(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        catalog_mod,
+        "PRESETS_URL",
+        "https://acme.github.io/db/presets.json",
+    )
+    payload = dump_presets(
+        {"generated_at": "2026-11-01T00:00:00Z", "source_revision": "a" * 40},
+        [
+            {
+                "id": "charts",
+                "preset_version": PRESET_VERSION,
+                "name": "Charts",
+                "category": "charts",
+                "description": "Popular movies.",
+                "groups": [],
+                "collections": [
+                    {
+                        "title": "Trending",
+                        "criteria": {
+                            "movie": {"mode": "all", "conditions": [], "groups": []}
+                        },
+                    }
+                ],
+            }
+        ],
+    )
+    good_sums = f"{sha256_digest(payload)}  presets.json\n".encode()
+    bad_sums = f"{'0' * 64}  presets.json\n".encode()
+    original_async_client = httpx2.AsyncClient
+    checksums = good_sums
+
+    def mock_client(*args: Any, **kwargs: Any) -> httpx2.AsyncClient:
+        kwargs["transport"] = RecordingMockTransport(
+            lambda request: httpx2.Response(
+                200,
+                content=checksums
+                if request.url.path.endswith("/SHA256SUMS")
+                else payload,
+            )
+        )
+        return original_async_client(*args, **kwargs)
+
+    monkeypatch.setattr(catalog_presets, "create_client", mock_client)
+    header, presets = await catalog_presets.fetch_presets()
+    assert header["source_revision"] == "a" * 40
+    assert len(presets) == 1
+
+    checksums = bad_sums
+    with pytest.raises(ValueError, match="presets could not be downloaded"):
+        await catalog_presets.fetch_presets()
 
 
 async def test_catalog_decompression_rejects_payload_over_limit(
@@ -200,9 +302,7 @@ async def test_catalog_decompression_rejects_payload_over_limit(
         "CATALOG_URL",
         "https://catalog.test/catalog.jsonl.gz",
     )
-    transport = RecordingMockTransport(
-        lambda _: httpx2.Response(200, content=compressed)
-    )
+    transport = _catalog_transport(compressed)
     original_async_client = httpx2.AsyncClient
 
     def mock_client(*args: Any, **kwargs: Any) -> httpx2.AsyncClient:

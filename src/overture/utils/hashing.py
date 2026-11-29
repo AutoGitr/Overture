@@ -54,3 +54,25 @@ def copy_with_hash(source: Path, destination: BinaryIO) -> str:
 def text_digest(text: str, length: int | None = None) -> str:
     """Return the SHA-256 digest of *text*, cut to its first *length* characters."""
     return hashlib.sha256(text.encode()).hexdigest()[:length]
+
+
+def sha256_digest(data: bytes) -> str:
+    """Return the lowercase hexadecimal SHA-256 digest of *data*."""
+    return hashlib.sha256(data).hexdigest()
+
+
+class Sha256:
+    """Incremental SHA-256 digest over streamed byte chunks."""
+
+    __slots__ = ("_hasher",)
+
+    def __init__(self) -> None:
+        self._hasher = hashlib.sha256()
+
+    def update(self, data: bytes | bytearray) -> None:
+        """Feed *data* into the running SHA-256 state."""
+        self._hasher.update(data)
+
+    def hexdigest(self) -> str:
+        """Return the lowercase hexadecimal SHA-256 digest."""
+        return self._hasher.hexdigest()

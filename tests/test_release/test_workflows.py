@@ -71,14 +71,14 @@ def test_workflows_pin_actions_bound_runtime_and_do_not_persist_credentials() ->
         assert all("permissions" in job for job in workflow["jobs"].values()), path.name
         for action in re.findall(r"(?m)^\s*-?\s*uses: (.+)$", raw):
             assert re.fullmatch(
-                r"\./\.github/workflows/[\w-]+\.yml", action
+                r"\$/\.github/workflows/[\w-]+\.yml", action
             ) or re.search(r"@[0-9a-f]{40} # v\d+\.\d+\.\d+$", action), (
                 f"{path.name}: {action}"
             )
         for job in workflow["jobs"].values():
             assert "${{ matrix." not in job.get("name", ""), path.name
             if "uses" in job:
-                assert re.fullmatch(r"\./\.github/workflows/[\w-]+\.yml", job["uses"])
+                assert re.fullmatch(r"\$/\.github/workflows/[\w-]+\.yml", job["uses"])
                 continue
             assert re.fullmatch(r"ubuntu-\d{2}\.04", job["runs-on"])
             assert job["timeout-minutes"] <= 40
@@ -130,7 +130,7 @@ def test_codeql_runs_for_analysed_code_and_then_analyses_every_language(
     assert _filtered_in(path, patterns) is analysed
     job = workflow["jobs"]["analyze"]
     # The analysis itself is shared with OvertureDB.
-    assert job["uses"] == "./.github/workflows/codeql-analysis.yml"
+    assert job["uses"] == "$/.github/workflows/codeql-analysis.yml"
     assert set(json.loads(job["with"]["languages"])) == {
         "python",
         "javascript-typescript",

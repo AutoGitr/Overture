@@ -27,47 +27,67 @@ lazy from ...domain import CatalogMediaType
 lazy from ...integrations.http import create_client
 lazy from ...repositories.catalog import CatalogRepository
 lazy from ...schemas.catalog import CatalogSyncStats
+lazy from ...utils.hashing import Sha256
 lazy from ...utils.scratch import scratch_database
 lazy from ...utils.threads import owned_thread
 lazy from . import remote
 
 
-async def download(path: Path, stats: CatalogSyncStats) -> None:
-    """Stream a bounded, complete gzip member to disk, noting its size in *stats*.
+async def _stream_gzip(
+    client: httpx2.AsyncClient, url: str, path: Path
+) -> tuple[int, int, str]:
+    """Stream one complete gzip member from *url* to *path*, returning sizes + hash."""
+    decoder = zlib.decompressobj(zlib.MAX_WBITS | 16)
+    hasher = Sha256()
+    compressed = expanded = 0
+    with path.open("wb") as stream:
+        async with client.stream("GET", url) as response:
+            response.raise_for_status()
+            async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+                compressed += len(chunk)
+                if compressed > remote.MAX_CATALOG_COMPRESSED_BYTES:
+                    raise ValueError("Catalog exceeds compressed size limit")
+                hasher.update(chunk)
+                pending = chunk
+                while pending:
+                    data = decoder.decompress(pending, 64 * 1024)
+                    pending = decoder.unconsumed_tail
+                    expanded += len(data)
+                    if expanded > remote.MAX_CATALOG_UNCOMPRESSED_BYTES:
+                        raise ValueError("Catalog exceeds decompressed size limit")
+                    await owned_thread(stream.write, data)
+    if not decoder.eof or decoder.unused_data:
+        raise ValueError("Catalog is not one complete gzip stream")
+    return compressed, expanded, hasher.hexdigest()
+
+
+async def download(
+    path: Path,
+    stats: CatalogSyncStats,
+    *,
+    previous_sha256: str | None = None,
+) -> str | None:
+    """Stream a verified gzip catalog to *path*, or return ``None`` when unchanged.
 
     Raises:
-        ValueError: When the catalog cannot be downloaded in full.
+        ValueError: When the catalog or its checksum cannot be verified.
     """
     url = remote.CATALOG_URL
-    decoder = zlib.decompressobj(zlib.MAX_WBITS | 16)
-    compressed = expanded = 0
     try:
         async with create_client(follow_redirects=True) as client:
-            with path.open("wb") as stream:
-                async with client.stream("GET", url) as response:
-                    response.raise_for_status()
-                    async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
-                        compressed += len(chunk)
-                        if compressed > remote.MAX_CATALOG_COMPRESSED_BYTES:
-                            raise ValueError("Catalog exceeds compressed size limit")
-                        pending = chunk
-                        while pending:
-                            data = decoder.decompress(pending, 64 * 1024)
-                            pending = decoder.unconsumed_tail
-                            expanded += len(data)
-                            if expanded > remote.MAX_CATALOG_UNCOMPRESSED_BYTES:
-                                raise ValueError(
-                                    "Catalog exceeds decompressed size limit"
-                                )
-                            await owned_thread(stream.write, data)
-        if not decoder.eof or decoder.unused_data:
-            raise ValueError("Catalog is not one complete gzip stream")
+            expected = await remote.fetch_expected_sha256(client, url)
+            if previous_sha256 is not None and expected == previous_sha256:
+                return None
+            compressed, expanded, digest = await _stream_gzip(client, url, path)
+            if digest != expected:
+                raise ValueError("Catalog failed SHA256SUMS verification")
     except (httpx2.HTTPError, OSError, ValueError, zlib.error) as exc:
         raise ValueError("catalog download failed") from exc
     stats.catalog_url = url
     stats.catalog_bytes = compressed
     stats.catalog_uncompressed_bytes = expanded
     stats.schema_version = SCHEMA_VERSION
+    return digest
 
 
 def _stage(path: Path, database: Path) -> int:

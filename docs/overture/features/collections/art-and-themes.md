@@ -8,8 +8,9 @@ description: Automatic and generated collection art, OvertureDB posters and coll
 
 Collection posters and backgrounds come from OvertureDB, TMDB, local-image
 matching against the server's current image, your own uploads, or art Overture
-generates from the title; they are uploaded to the media server. Collection themes
-use OvertureDB and ThemerrDB in the configured order.
+generates from the title; they are uploaded to the media server. Collection
+themes can be searched or pasted from YouTube on the **Themes** tab, while
+automatic and bulk runs use OvertureDB and ThemerrDB in the configured order.
 
 ## Art generated from the title
 

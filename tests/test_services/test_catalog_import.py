@@ -22,6 +22,7 @@ lazy from overture.services.catalog.service import CatalogService
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.schedule_store import CATALOG_SCHEDULE, load_schedule
 lazy from overture.services.scheduler import SchedulerService
+lazy from overture.utils.hashing import sha256_digest
 lazy from overture.utils.time import utc_now
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import JobProbe, NoopProviderRegistry, database_for
@@ -42,8 +43,12 @@ lazy from tests.test_services.test_catalog_edges import (
 async def test_gzip_requires_one_complete_bounded_stream(
     content: bytes, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    checksums = f"{sha256_digest(content)}  catalog.jsonl.gz\n".encode()
     transport = httpx2.MockTransport(
-        lambda _request: httpx2.Response(200, content=content)
+        lambda request: httpx2.Response(
+            200,
+            content=checksums if request.url.path.endswith("/SHA256SUMS") else content,
+        )
     )
     monkeypatch.setattr(
         remote,
@@ -158,3 +163,57 @@ async def test_catalog_replacement_is_atomic(
         assert schedule.payload.last_status == ("failed" if failure else "success")
         assert bool(schedule.payload.last_synced_at) is (failure is None)
         assert payload["stats"]["items"] == (0 if failure else 2)
+
+
+async def test_scheduled_sync_skips_import_when_published_sha256_is_unchanged(
+    isolated_session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    *,
+    app_config: Settings,
+) -> None:
+    database = database_for(isolated_session_factory)
+    service = CatalogService(
+        scheduler=SchedulerService(app_config=app_config),
+        publisher=NullEventPublisher(),
+        app_config=app_config,
+        database=database,
+        config_dir=tmp_path,
+        needs=AssetNeeds(
+            database=database,
+            provider_registry=NoopProviderRegistry(),
+        ),
+    )
+    digest = "b" * 64
+    downloads: list[str | None] = []
+
+    async def download(
+        path: Path, stats: CatalogSyncStats, *, previous_sha256: str | None = None
+    ) -> str | None:
+        downloads.append(previous_sha256)
+        if previous_sha256 == digest:
+            return None
+        await asyncio.to_thread(path.write_bytes, catalog_jsonl(catalog_payload()))
+        stats.catalog_url = "https://catalog.test/catalog.jsonl.gz"
+        stats.schema_version = SCHEMA_VERSION
+        return digest
+
+    monkeypatch.setattr(staging, "download", download)
+
+    first = JobProbe(lifecycle=service.job.lifecycle)
+    await service.run_sync(first.context, scheduled=True)
+    assert first.terminal()[0] == "catalog.sync.completed"
+    assert downloads == [None]
+
+    second = JobProbe(lifecycle=service.job.lifecycle)
+    await service.run_sync(second.context, scheduled=True)
+    event, payload = second.terminal()
+    assert event == "catalog.sync.completed"
+    assert downloads == [None, digest]
+    assert payload["stats"]["items"] == 2
+    assert payload["log"]["outcome"] == "Unchanged"
+
+    manual = JobProbe(lifecycle=service.job.lifecycle)
+    await service.run_sync(manual.context)
+    assert manual.terminal()[0] == "catalog.sync.completed"
+    assert downloads == [None, digest, None]

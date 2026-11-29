@@ -36,6 +36,7 @@ server {
     server_name overture.example.com;
     ssl_certificate /etc/letsencrypt/live/overture.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/overture.example.com/privkey.pem;
+    client_max_body_size 20m;
 
     location / {
         proxy_pass http://127.0.0.1:5885;

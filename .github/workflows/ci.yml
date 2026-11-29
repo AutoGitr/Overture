@@ -559,7 +559,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: ./.github/workflows/native.yml
+    uses: $/.github/workflows/native.yml
 
   ci-result:
     permissions: {}

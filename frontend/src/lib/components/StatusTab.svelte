@@ -1,11 +1,13 @@
 <script lang="ts">
   import X from "@lucide/svelte/icons/x";
+  import { MediaQuery } from "svelte/reactivity";
   import type { StatusTone } from "../utils/sidebarShared";
 
   let {
     icon: Icon,
     label,
     active = false,
+    focusable,
     status = null,
     note = null,
     onselect,
@@ -17,6 +19,8 @@
     icon: typeof X;
     label: string;
     active?: boolean;
+    /** Whether keyboard Tab stops on this tab; defaults to `active`. */
+    focusable?: boolean;
     /** The section's asset status, in the sidebar's tones; null shows none. */
     status?: StatusTone | null;
     /** Why the status is what it is, shown on hover; null says nothing more. */
@@ -28,13 +32,18 @@
     onclear?: (() => void) | null;
     clearDisabled?: boolean;
   } = $props();
+
+  // Touch screens have no hover preview, so only the already-open tab exposes
+  // its clear button; tapping an inactive tab always opens that tab instead.
+  const touchOnly = new MediaQuery("(hover: none)");
+  let showClear = $derived(Boolean(onclear) && (!touchOnly.current || active));
 </script>
 
 <!-- The icon carries the status. With something to remove it is its own
-     button, a cross on hover; otherwise it belongs to the label. Both forms
-     are the same width, so the tab never moves. -->
+     button, a cross on hover or focus; otherwise it belongs to the label. Both
+     forms are the same width, so the tab never moves. -->
 <div class={["tab-item status-tab", { active }]} role="presentation" title={note ?? undefined}>
-  {#if onclear}
+  {#if showClear}
     <button
       type="button"
       class="status-tab-clear"
@@ -65,7 +74,7 @@
       class="status-tab-label"
       role="tab"
       aria-selected={active}
-      tabindex={active ? 0 : -1}
+      tabindex={(focusable ?? active) ? 0 : -1}
       onclick={onselect}
     >
       {@render content()}
@@ -110,12 +119,22 @@
     color: var(--danger);
   }
 
-  .status-tab-clear:hover:not(:disabled) :global(.status-icon) {
+  .status-tab-clear:is(:hover, :focus-visible):not(:disabled) :global(.status-icon) {
     display: none;
   }
 
-  .status-tab-clear:hover:not(:disabled) :global(.clear-icon) {
+  .status-tab-clear:is(:hover, :focus-visible):not(:disabled) :global(.clear-icon) {
     display: block;
+  }
+
+  @media (hover: none) {
+    .status-tab-clear:not(:disabled) :global(.status-icon) {
+      display: none;
+    }
+
+    .status-tab-clear:not(:disabled) :global(.clear-icon) {
+      display: block;
+    }
   }
 
   .status-tab-clear:disabled {
