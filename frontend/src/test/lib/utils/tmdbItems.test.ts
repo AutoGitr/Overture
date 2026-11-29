@@ -16,7 +16,7 @@ import {
   cancelPendingAutoAdvance,
 } from "../../../lib/utils/autoAdvance";
 import { openPersistedItem } from "../../../lib/utils/tmdbItems";
-import { mediaItem, season } from "../../helpers/fixtures";
+import { mediaItem, mediaSummary, season } from "../../helpers/fixtures";
 import { searchInSidebar, showInSidebar } from "../../helpers/sidebar";
 
 vi.mock("../../../lib/rest/cache", () => ({
@@ -100,7 +100,7 @@ describe("persisting a TMDB preview", () => {
     settingsState.load(appSettings({ auto_advance: "slots_and_items", workflow: "themes" }));
     routed.view = { mode: "themes", artSubTab: "poster", drillSeasonNum: null };
     vi.mocked(findCachedLibraryItem).mockReturnValue(
-      mediaItem({ id: 9, assets: { theme: { status: "complete" } } }),
+      mediaSummary({ id: 9, assets: { theme: { status: "complete" } } }),
     );
     settingsState.current.auto_advance_skip_completed = true;
 

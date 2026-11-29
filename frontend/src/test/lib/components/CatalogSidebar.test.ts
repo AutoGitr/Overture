@@ -13,7 +13,7 @@ import { settingsState } from "../../../lib/stores/settingsState.svelte";
 import { sidebarState } from "../../../lib/stores/sidebarState.svelte";
 import { uiState } from "../../../lib/stores/uiState.svelte";
 import { defaultCatalogFilters } from "../../../lib/utils/sidebarFilters";
-import { appSettings, catalogRow, mediaItem, catalogStatus } from "../../helpers/fixtures";
+import { appSettings, catalogRow, mediaSummary, catalogStatus } from "../../helpers/fixtures";
 import { mockFetchRoutes } from "../../helpers/fetch";
 import { renderWithQueryClient } from "../../helpers/render";
 import { filterState } from "../../../lib/stores/filterState.svelte";
@@ -52,7 +52,7 @@ describe("catalog sidebar", () => {
     mockFetchRoutes({ "/api/library/libraries": [] });
   });
   it("shows full catalog rows and their previews, and opens entries and art or themes", async () => {
-    const { container } = renderWithQueryClient(Sidebar, { movies: [mediaItem()] });
+    const { container } = renderWithQueryClient(Sidebar, { movies: [mediaSummary()] });
     expect(await screen.findByRole("button", { name: "Select Arrival" })).toBeInTheDocument();
     await waitFor(() =>
       expect(container.querySelector(`img[src="${alien.poster_preview_url}"]`)).not.toBeNull(),

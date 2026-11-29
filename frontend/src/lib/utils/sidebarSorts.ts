@@ -1,7 +1,7 @@
 import type {
   CatalogEntryRow,
   CollectionRead,
-  MediaItemRead,
+  MediaItemSummary,
 } from "../../generated/rest/types.gen";
 import { ASPECT_RATIOS, UNMANAGED_GROUP } from "../../generated/settings";
 import { keysOf } from "./records";
@@ -23,7 +23,7 @@ type SortKey = number | string | null;
 interface SortDef {
   label: string;
   shortLabel: string;
-  library?: (row: MediaItemRead) => SortKey;
+  library?: (row: MediaItemSummary) => SortKey;
   collections?: (row: CollectionRead) => SortKey;
   overturedb?: (row: CatalogEntryRow) => SortKey;
   groups?: (row: CollectionGroupRow) => SortKey;

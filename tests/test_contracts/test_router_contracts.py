@@ -48,6 +48,11 @@ lazy from overture.routers import settings as settings_router
 lazy from overture.routers.art import SaveArtRequest
 lazy from overture.routers.sync import SyncRunRequest, SyncScheduleWrite
 lazy from overture.schemas.app import HealthResponse, ReadinessResponse
+lazy from overture.schemas.assets import (
+    ArtAssetSummary,
+    ThemeAssetSummary,
+    TitleAssetsSummary,
+)
 lazy from overture.schemas.bulk import (
     BulkAssetsArtConfig,
     BulkAssetsRequest,
@@ -62,6 +67,7 @@ lazy from overture.schemas.common import SaveSelectionResponse
 lazy from overture.schemas.library import (
     LibrarySectionRead,
     MediaItemListResponse,
+    MediaItemSummary,
     folder_roots_response,
     media_item_read_from_model,
     season_read_from_model,
@@ -378,7 +384,17 @@ class TestLibraryResponseMappers:
             ),
         )
 
-        assert MediaItemListResponse(items=[item], total=1).total == 1
+        summary = MediaItemSummary(
+            id=item.id,
+            media_type=item.media_type,
+            title=item.title,
+            assets=TitleAssetsSummary(
+                poster=ArtAssetSummary(status=AssetStatus.MISSING),
+                background=ArtAssetSummary(status=AssetStatus.MISSING),
+                theme=ThemeAssetSummary(status=AssetStatus.MISSING),
+            ),
+        )
+        assert MediaItemListResponse(items=[summary], total=1).total == 1
         library = LibrarySectionRead(
             id="movies",
             title="Movies",

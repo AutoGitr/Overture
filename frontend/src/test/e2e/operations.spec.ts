@@ -5,7 +5,7 @@ import {
   collection,
   jobMetadata,
   logEntry,
-  mediaItem,
+  mediaSummary,
   mediaServers,
 } from "../helpers/fixtures";
 import { epoch, expect, logIn, realtimeSnapshot, test } from "./fixtures";
@@ -195,8 +195,18 @@ test("assets runs only the current sidebar search results", async ({ page }) => 
       json: {
         items: movies
           ? [
-              mediaItem({ id: 1, title: "Alien", directors: ["Ridley Scott"], monitored: false }),
-              mediaItem({ id: 3, title: "Aliens", directors: ["James Cameron"], monitored: true }),
+              mediaSummary({
+                id: 1,
+                title: "Alien",
+                directors: ["Ridley Scott"],
+                monitored: false,
+              }),
+              mediaSummary({
+                id: 3,
+                title: "Aliens",
+                directors: ["James Cameron"],
+                monitored: true,
+              }),
             ]
           : [],
         total: movies ? 2 : 0,

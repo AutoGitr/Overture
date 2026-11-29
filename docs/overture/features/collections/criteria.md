@@ -75,10 +75,10 @@ saved collection leaves it out too.
 
 On Plex, **Collection type** chooses who evaluates the criteria:
 
-- **Regular**, which Overture evaluates on each sync from the metadata, TMDB
-  facts and lists it stored.
+- **Regular**, which Overture evaluates on each sync from the metadata, local
+  stream details, TMDB facts and lists it stored.
 - **Smart**, a Plex smart collection Plex keeps current with every Plex filter,
-  including languages, HDR, codecs and play state for each user.
+  including play state for each user.
 
 Plex cannot match text holding an apostrophe exactly, such as the title
 _'Allo 'Allo!_, so in a smart collection **is** matches a text that starts and
@@ -93,12 +93,17 @@ labels on each sync. A show's **Network** is a TMDB fact too, so a smart
 collection tests TMDB's networks through a label rather than Plex's own,
 whose names differ, and both kinds select the same shows.
 
-Some fields only Plex tests, so they are offered in smart collections alone:
-**Subtitle codec**, **File size (GB)** and **Bitrate (Mbps)**, which a show
-tests on its episodes, and for shows **Episode added** and **Episode last
-played**, such as shows with an episode added in the last 14 days. Smart show
-collections can also be ordered by **Latest episode added** and **Unplayed
-episodes**.
+Stream metadata (**Audio language**, **Subtitle language**, **Video codec**,
+**Audio codec**, **Subtitle codec**, **Audio layout**, **HDR**, **Dolby Vision**,
+**HDR10+**, **Dolby Atmos**, and for movies **File size (GB)** and
+**Bitrate (Mbps)**) is synced from Plex, Jellyfin and Emby so regular collections
+evaluate it across every server.
+
+A few fields remain exclusive to Plex smart collections: show-level **File size
+(GB)** and **Bitrate (Mbps)** (tested per episode), play-state filters, and for
+shows **Episode added** and **Episode last played**, such as shows with an
+episode added in the last 14 days. Smart show collections can also be ordered by
+**Latest episode added** and **Unplayed episodes**.
 
 **In the last** and **not in the last** count days back from the moment a
 condition is tested, as Plex does, so a title added 365 days and an hour ago

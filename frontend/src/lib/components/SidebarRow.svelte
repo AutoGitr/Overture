@@ -5,7 +5,7 @@
   import type {
     CatalogEntryRow,
     CollectionRead,
-    MediaItemRead,
+    MediaItemSummary,
     TmdbCollectionResult,
     TmdbItemResult,
   } from "../../generated/rest/types.gen";
@@ -41,7 +41,7 @@
     index: number;
     active: boolean;
     catalogEntry?: CatalogEntryRow | null;
-    item?: MediaItemRead | null;
+    item?: MediaItemSummary | null;
     collection?: CollectionRead | null;
     /** A TMDB search result, not yet stored. */
     tmdbResult?: TmdbItemResult | TmdbCollectionResult | null;

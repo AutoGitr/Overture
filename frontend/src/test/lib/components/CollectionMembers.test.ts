@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import CollectionMembers from "../../../lib/components/CollectionMembers.svelte";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
 import type { CollectionEditor } from "../../../lib/utils/collectionEditor.svelte";
-import { appSettings, collectionDetail, mediaItem, mediaServers } from "../../helpers/fixtures";
+import { appSettings, collectionDetail, mediaSummary, mediaServers } from "../../helpers/fixtures";
 import { renderWithQueryClient } from "../../helpers/render";
 
 describe("CollectionMembers", () => {
@@ -18,9 +18,9 @@ describe("CollectionMembers", () => {
       { id: "s", title: "Series", media_type: "show" as const, server_id: 1, count: 1 },
     ];
     const items = [
-      mediaItem({ id: 1, title: "Show", media_type: "show", library_id: "s" }),
-      mediaItem({ id: 2, title: "Film", library_id: "m" }),
-      mediaItem({ id: 3, title: "Anime", library_id: "a" }),
+      mediaSummary({ id: 1, title: "Show", media_type: "show", library_id: "s" }),
+      mediaSummary({ id: 2, title: "Film", library_id: "m" }),
+      mediaSummary({ id: 3, title: "Anime", library_id: "a" }),
     ];
     // The collection names its libraries and members in another order.
     const editor = {
@@ -59,8 +59,8 @@ describe("CollectionMembers", () => {
       busy: false,
     } as unknown as CollectionEditor;
     const items = [
-      mediaItem({ id: 1, title: "Jelly film", library_id: "j" }),
-      mediaItem({ id: 2, title: "Plex film", library_id: "p" }),
+      mediaSummary({ id: 1, title: "Jelly film", library_id: "j" }),
+      mediaSummary({ id: 2, title: "Plex film", library_id: "p" }),
     ];
 
     renderWithQueryClient(CollectionMembers, { editor, libraryItems: items, libraries });

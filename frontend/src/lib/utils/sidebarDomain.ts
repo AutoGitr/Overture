@@ -1,7 +1,7 @@
 import type {
   CatalogEntryRow,
   CollectionRead,
-  MediaItemRead,
+  MediaItemSummary,
 } from "../../generated/rest/types.gen";
 
 import { keysOf } from "./records";
@@ -69,17 +69,17 @@ export function arrangeTmdbResults<T extends { title: string; year?: number | nu
 }
 
 export function filterSidebarItems(options: {
-  items: MediaItemRead[];
+  items: MediaItemSummary[];
   filters: FilterState;
   catalogEnabled: boolean;
   collectionMembers?: ReadonlySet<number>;
   /** The saved custom filter's test, when one applies. */
-  customFilter?: ((item: MediaItemRead) => boolean) | null;
+  customFilter?: ((item: MediaItemSummary) => boolean) | null;
   searchQuery: string;
   searchField: SidebarSearchField;
   sortField: SidebarSortField;
   sortDir: SidebarSortDir;
-}): MediaItemRead[] {
+}): MediaItemSummary[] {
   const predicates = libraryPredicates(
     options.filters,
     options.catalogEnabled,

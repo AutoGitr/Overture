@@ -329,10 +329,12 @@ jobs:
             "$IMAGE" "$VERSION" "$DOCKERHUB_IMAGE" "$VERSION" "$DIGEST" \
             "https://autogitr.github.io/Overture/overture/administration/verify-a-release" >> release-notes.md
 
-      - name: Download the qualified native archive
+      - name: Download the qualified native archives
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "$GITHUB_RUN_ID" --name native-archive --dir native-release
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name native-archive-x86_64 --dir native-release
+          gh run download "$GITHUB_RUN_ID" --name native-archive-arm64 --dir native-release
 
       - name: Sign and verify native artifacts
         env:

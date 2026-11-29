@@ -3,9 +3,16 @@ set -euo pipefail
 
 fail() { echo "Error: $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || fail "Run this installer with sudo."
-[[ $(uname -m) == x86_64 ]] || fail "This release supports Linux x86_64 only."
+case "$(uname -m)" in
+    x86_64) host_arch=x86_64 ;;
+    aarch64|arm64) host_arch=arm64 ;;
+    *) fail "Unsupported host architecture: $(uname -m)." ;;
+esac
 [[ -d /run/systemd/system ]] || fail "A running systemd installation is required."
 bundle=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+bundle_arch=$(<"$bundle/architecture")
+[[ $host_arch == "$bundle_arch" ]] \
+    || fail "This release targets Linux $bundle_arch, not $host_arch."
 # The build verified that no bundled binary needs a newer glibc than this.
 required=$(<"$bundle/glibc-minimum")
 glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | cut -d' ' -f2) || glibc=""

@@ -563,7 +563,9 @@ class Library:
                     continue
                 checked += 1
                 file = asset.get("file")
-                digest = file["hash"] if file else asset["content_hash"]
+                digest = asset.get("file_hash") or (
+                    file["hash"] if file else asset.get("content_hash")
+                )
                 status, kind = (
                     await self.overture.status(f"{base}/local-image/{art}?t={digest}")
                     if digest

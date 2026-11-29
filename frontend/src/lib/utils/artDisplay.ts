@@ -3,6 +3,7 @@ import type {
   AssetRead,
   CollectionRead,
   MediaItemRead,
+  MediaItemSummary,
   ProxyCollectionImageData,
   SeasonRead,
 } from "../../generated/rest/types.gen";
@@ -15,6 +16,9 @@ import {
   seasonProviderArtUrl,
 } from "../rest/urls";
 import { SELECTED_ART_SOURCE_LABELS } from "../../generated/settings";
+
+/** Either the slim library list summary or a full item detail record. */
+export type MediaItemLike = MediaItemSummary | MediaItemRead;
 
 /** The rendition sized for the detail page; no size means the original image. */
 type ImageSize = NonNullable<NonNullable<ProxyCollectionImageData["query"]>["size"]>;
@@ -64,18 +68,22 @@ export function catalogLocalArtUrl(
   return null;
 }
 
+function hasItemFolder(item: MediaItemLike): boolean {
+  return "has_folder" in item ? item.has_folder : Boolean(item.folder_path);
+}
+
 /**
  * An item's art: its local file first, then the image the lead media server
  * shows, when it shows one. Without a size it is the original image.
  */
 function itemArtUrl(
-  item: MediaItemRead | null,
+  item: MediaItemLike | null,
   artType: "poster" | "background",
   size?: ImageSize,
 ): string | null {
   if (!item) return null;
   const asset = item.assets[artType];
-  const hash = asset.file?.hash;
+  const hash = "file_hash" in asset ? asset.file_hash : asset.file?.hash;
   if (hash) {
     return localItemImageUrl({ item_id: item.id, art_type: artType }, { t: hash, size });
   }
@@ -86,9 +94,9 @@ function itemArtUrl(
   }
   // Remote links are never shown in place of a file, except for an item
   // without a folder (chosen from TMDB), which can only ever show its choice.
-  if (item.folder_path) return null;
+  if (hasItemFolder(item)) return null;
   if (artType === "background") return asset.url;
-  return size ? assetPreviewUrl(asset) : asset.url;
+  return size ? (asset.preview_url ?? asset.url) : asset.url;
 }
 
 /**
@@ -98,19 +106,19 @@ function itemArtUrl(
  * uses its preview.
  */
 export function itemArtDisplayUrl(
-  item: MediaItemRead | null,
+  item: MediaItemLike | null,
   artType: "poster" | "background",
 ): string | null {
   return itemArtUrl(item, artType, "display");
 }
 
 /** The original poster, for opening in a new tab. */
-export function itemPosterOriginalUrl(item: MediaItemRead | null): string | null {
+export function itemPosterOriginalUrl(item: MediaItemLike | null): string | null {
   return itemArtUrl(item, "poster");
 }
 
 export function seasonPosterUrls(
-  item: MediaItemRead | null,
+  item: MediaItemLike | null,
   season: SeasonRead,
 ): { src: string | null; fallbackSrc: string | null } {
   if (!item) return { src: null, fallbackSrc: null };
@@ -128,7 +136,7 @@ export function seasonPosterUrls(
 
   if (localUrl) return { src: localUrl, fallbackSrc: serverUrl };
   // As for items, only a season of an item without a folder shows its remote choice.
-  const chosenUrl = item.folder_path ? null : assetPreviewUrl(season.poster);
+  const chosenUrl = hasItemFolder(item) ? null : assetPreviewUrl(season.poster);
   return { src: serverUrl ?? chosenUrl, fallbackSrc: null };
 }
 
@@ -138,7 +146,7 @@ export function candidateImageUrl(art: ArtCandidate): string {
 }
 
 /** The detail page's poster and, when it is shown, background for an item. */
-export function itemDetailImageUrls(item: MediaItemRead, withBackground: boolean): string[] {
+export function itemDetailImageUrls(item: MediaItemLike, withBackground: boolean): string[] {
   return [
     itemArtDisplayUrl(item, "poster"),
     withBackground ? itemArtDisplayUrl(item, "background") : null,

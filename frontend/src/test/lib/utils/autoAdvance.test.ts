@@ -17,7 +17,7 @@ import {
   scheduleAutoAdvance,
   type AutoAdvanceSettings,
 } from "../../../lib/utils/autoAdvance";
-import { mediaItem, season, withAsset } from "../../helpers/fixtures";
+import { mediaItem, season, toMediaSummary, withAsset } from "../../helpers/fixtures";
 import { showInSidebar } from "../../helpers/sidebar";
 
 const { preloadImages } = vi.hoisted(() => ({ preloadImages: vi.fn() }));
@@ -59,7 +59,10 @@ const s2 = season({ id: 20, season_num: 2 });
 const completedSeason = season({ ...s2, poster: { status: "complete" } });
 
 function setLibrary(items: ReturnType<typeof mediaItem>[]) {
-  queryClient.setQueryData(listItemsOptions().queryKey, { items, total: items.length });
+  queryClient.setQueryData(listItemsOptions().queryKey, {
+    items: items.map(toMediaSummary),
+    total: items.length,
+  });
   showInSidebar({
     current: { type: "movie", itemIds: [current.id, ...items.map((item) => item.id)] },
   });
@@ -211,9 +214,9 @@ describe("next item navigation", () => {
       setLibrary([next]);
       advanceToNextItem(current, { ...baseSettings, workflow });
       if (workflow === "themes") {
-        expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(next);
+        expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(toMediaSummary(next));
       } else {
-        expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(next, "poster");
+        expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toMediaSummary(next), "poster");
       }
     },
   );
@@ -226,7 +229,7 @@ describe("next item navigation", () => {
       workflow: "art",
       auto_advance_skip_completed: true,
     });
-    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(next, "poster");
+    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toMediaSummary(next), "poster");
     expect(goToItemThemes).not.toHaveBeenCalled();
   });
 
@@ -246,14 +249,14 @@ describe("next item navigation", () => {
     expect(advanceToNextItem(current, { ...baseSettings, auto_advance_skip_completed: true })).toBe(
       true,
     );
-    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(next, "background");
+    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toMediaSummary(next), "background");
   });
 
   it("opens Themes for an item whose art is complete", () => {
     const next = withAsset(complete, "theme", { status: "missing" });
     setLibrary([next]);
     advanceToNextItem(current, { ...baseSettings, auto_advance_skip_completed: true });
-    expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(next);
+    expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(toMediaSummary(next));
   });
 
   it("skips complete themes even if their artwork is missing", () => {
@@ -265,7 +268,7 @@ describe("next item navigation", () => {
       workflow: "themes",
       auto_advance_skip_completed: true,
     });
-    expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(next);
+    expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(toMediaSummary(next));
   });
 
   it.each(["cached", "uncached"])("preserves the themes workflow for %s items", (cache) => {

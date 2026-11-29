@@ -3,7 +3,7 @@ import type {
   CatalogEntryRow,
   CollectionGroupRead,
   CollectionRead,
-  MediaItemRead,
+  MediaItemSummary,
 } from "../../generated/rest/types.gen";
 import { SELECTED_ART_SOURCE_LABELS, UNMANAGED_GROUP } from "../../generated/settings";
 import type { NumberRange } from "../stores/filterState.svelte";
@@ -49,7 +49,7 @@ export interface MenuEntry<F extends string> {
 }
 
 export type Predicate<T> = (entry: T) => boolean;
-export type Row = MediaItemRead | CollectionRead;
+export type Row = MediaItemSummary | CollectionRead;
 
 export const titleCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 

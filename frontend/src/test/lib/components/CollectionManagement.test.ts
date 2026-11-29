@@ -19,7 +19,7 @@ import {
   collectionCapabilities,
   collectionDetail,
   collectionRule,
-  mediaItem,
+  mediaSummary,
   artCandidate,
   mediaServers,
   withAsset,
@@ -28,10 +28,10 @@ import { answerConfirmation } from "../../helpers/notifications";
 import { chooseOption, renderWithQueryClient } from "../../helpers/render";
 
 const members = [
-  mediaItem({ id: 1, title: "First", library_id: "movies", server_item_id: "m1" }),
-  mediaItem({ id: 2, title: "Second", library_id: "movies", server_item_id: "m2" }),
+  mediaSummary({ id: 1, title: "First", library_id: "movies", server_item_id: "m1" }),
+  mediaSummary({ id: 2, title: "Second", library_id: "movies", server_item_id: "m2" }),
 ];
-const third = mediaItem({ id: 3, title: "Third", library_id: "other", server_item_id: "m3" });
+const third = mediaSummary({ id: 3, title: "Third", library_id: "other", server_item_id: "m3" });
 // Append keeps members chosen by hand as well as what the criteria match.
 const rule = collectionRule({ sync_mode: "append" });
 const detail = collectionDetail({
@@ -525,7 +525,7 @@ describe("collection management", () => {
   });
 
   it("drops a member anywhere on another row of its library at that row's position", async () => {
-    const all = [...members, mediaItem({ ...third, library_id: "movies", server_item_id: "m3" })];
+    const all = [...members, { ...third, library_ids: ["movies"] }];
     const { calls } = mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,

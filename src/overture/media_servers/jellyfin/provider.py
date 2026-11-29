@@ -25,6 +25,7 @@ lazy from ..adapters import (
     ServerSeason,
     ServerSection,
     ServerWebLinks,
+    StreamMetadata,
     server_path,
     video_resolution,
 )
@@ -37,6 +38,7 @@ lazy from .client import (
     IMAGE_TYPES,
     ITEM_TYPES,
     JellyfinClient,
+    mediabrowser_stream_metadata,
     provider_ids,
 )
 
@@ -117,13 +119,10 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
 
     async def _show_details(
         self, parent_id: str
-    ) -> tuple[dict[str, list[ServerSeason]], dict[str, set[str]]]:
-        """Read the seasons, and the resolutions of the episodes, under a library
-        or one show, each by show.
-
-        One listing covers every season under *parent_id* and one more reads
-        its episodes: without a user the servers omit season child counts.
-        """
+    ) -> tuple[
+        dict[str, list[ServerSeason]], dict[str, set[str]], dict[str, StreamMetadata]
+    ]:
+        """Read the seasons, resolutions and stream metadata under a library or show."""
         rows: dict[str, list[MediaBrowserItem]] = {}
         seen: set[str] = set()
         async for page in self.client.iter_seasons(parent_id):
@@ -139,20 +138,24 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
                     raise MediaServerError("Media server returned too many seasons")
                 show_seasons.append(season)
         if not rows:
-            return {}, {}
+            return {}, {}, {}
         episodes = await self.client.tally_episodes(parent_id)
         # A season the server could not number, such as "Season Unknown" for
         # episodes it could not place, has no number to key it by: 0 is Specials.
-        return {
-            show_id: [
-                self._server_season(
-                    season, season_num, episodes.per_season[season["Id"]]
-                )
-                for season in show_seasons
-                if (season_num := season.get("IndexNumber")) is not None
-            ]
-            for show_id, show_seasons in rows.items()
-        }, episodes.resolutions
+        return (
+            {
+                show_id: [
+                    self._server_season(
+                        season, season_num, episodes.per_season[season["Id"]]
+                    )
+                    for season in show_seasons
+                    if (season_num := season.get("IndexNumber")) is not None
+                ]
+                for show_id, show_seasons in rows.items()
+            },
+            episodes.resolutions,
+            episodes.stream_metadata,
+        )
 
     def _to_server_item(
         self,
@@ -172,7 +175,7 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
         community_rating = metadata.get("CommunityRating")
         critic_rating = metadata.get("CriticRating")
         runtime_ticks = metadata.get("RunTimeTicks")
-        return ServerItem(
+        server_item = ServerItem(
             id=item_id,
             title=metadata.get("Name") or "",
             sort_title=metadata.get("SortName") or None,
@@ -229,6 +232,9 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
                 naive_tz=self._app_config.tzinfo,
             ),
         )
+        if movie:
+            mediabrowser_stream_metadata(metadata).apply_to(server_item, movie=True)
+        return server_item
 
     @override
     async def _list_sections(self) -> list[ServerSection]:
@@ -258,10 +264,10 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
         """
         for section in await self.select_sections(library_ids):
             show = section.media_type is MediaType.SHOW
-            seasons, resolutions = (
+            seasons, resolutions, stream_metadata = (
                 await self._show_details(section.key)
                 if show and since is None
-                else ({}, {})
+                else ({}, {}, {})
             )
             async for page in self.client.iter_section_items(
                 section.key, ITEM_TYPES[section.media_type]
@@ -281,9 +287,15 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
                 if show:
                     for item in batch:
                         if since is not None:
-                            seasons, resolutions = await self._show_details(item.id)
+                            (
+                                seasons,
+                                resolutions,
+                                stream_metadata,
+                            ) = await self._show_details(item.id)
                         item.seasons = seasons.pop(item.id, [])
                         item.resolutions = tuple(sorted(resolutions.pop(item.id, ())))
+                        if (meta := stream_metadata.pop(item.id, None)) is not None:
+                            meta.apply_to(item, movie=False)
                 if batch:
                     yield batch
 

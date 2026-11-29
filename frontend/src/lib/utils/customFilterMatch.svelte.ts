@@ -1,6 +1,6 @@
 import { createQuery } from "@tanstack/svelte-query";
 import { listSavedFiltersOptions } from "../../generated/rest/@tanstack/svelte-query.gen";
-import type { MediaItemRead, MediaType } from "../../generated/rest/types.gen";
+import type { MediaItemSummary, MediaType } from "../../generated/rest/types.gen";
 import { libraryFilterMatchOptions } from "../rest/queries";
 import { criteriaPredicate, isEmptyCriteria, serverConditions } from "./libraryCriteria";
 
@@ -29,7 +29,7 @@ export class CustomFilterMatch {
    * Whether a title passes; null without a filter, and none pass until the
    * server has answered.
    */
-  readonly predicate: ((item: MediaItemRead) => boolean) | null = $derived.by(() => {
+  readonly predicate: ((item: MediaItemSummary) => boolean) | null = $derived.by(() => {
     const criteria = this.#criteria;
     if (!criteria) return null;
     if (this.#conditions.length === 0) return criteriaPredicate(criteria, []);

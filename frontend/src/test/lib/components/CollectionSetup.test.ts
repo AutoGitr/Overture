@@ -10,7 +10,7 @@ import {
   collectionCapabilities,
   collectionDetail,
   collectionRule,
-  mediaItem,
+  mediaSummary as mediaItem,
   mediaServers,
 } from "../../helpers/fixtures";
 import { chooseOption, renderWithQueryClient } from "../../helpers/render";

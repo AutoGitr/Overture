@@ -3,6 +3,7 @@ import type {
   AppSettingsRead,
   ArtType,
   MediaItemRead,
+  MediaItemSummary,
   SeasonRead,
 } from "../../generated/rest/types.gen";
 import { findCachedLibraryItem } from "../rest/cache";
@@ -28,7 +29,7 @@ import {
   type AdvanceEntry,
   type AdvanceWalk,
 } from "../stores/sidebarState.svelte";
-import { itemDetailImageUrls } from "./artDisplay";
+import { itemDetailImageUrls, type MediaItemLike } from "./artDisplay";
 import { preloadImages } from "./imagePreload";
 
 export type AutoAdvanceSettings = Pick<
@@ -105,7 +106,7 @@ export function computeNextThemeTarget(settings: AutoAdvanceSettings): Navigatio
 
 function executeAutoAdvanceTarget(
   target: NavigationTarget,
-  currentItem: MediaItemRead,
+  currentItem: MediaItemLike,
   settings: AutoAdvanceSettings,
   order: readonly AdvanceEntry[],
 ): void {
@@ -127,7 +128,7 @@ function executeAutoAdvanceTarget(
 }
 
 /** Whether a sidebar row is the item, including as the TMDB title it was stored from. */
-function isEntryFor(entry: AdvanceEntry, item: MediaItemRead): boolean {
+function isEntryFor(entry: AdvanceEntry, item: MediaItemLike): boolean {
   return entry.kind === "item"
     ? entry.id === item.id
     : entry.tmdb_id === item.tmdb_id && entry.media_type === item.media_type;
@@ -135,10 +136,10 @@ function isEntryFor(entry: AdvanceEntry, item: MediaItemRead): boolean {
 
 /** The entry auto-advance moves on to from *currentItem*, with its cached item if stored. */
 function nextAdvanceEntry(
-  currentItem: MediaItemRead,
+  currentItem: MediaItemLike,
   settings: AutoAdvanceSettings,
   order: readonly AdvanceEntry[],
-): { entry: AdvanceEntry; candidate: MediaItemRead | undefined } | null {
+): { entry: AdvanceEntry; candidate: MediaItemSummary | undefined } | null {
   const currentIdx = order.findIndex((entry) => isEntryFor(entry, currentItem));
   if (currentIdx === -1) return null;
 
@@ -163,7 +164,7 @@ function nextAdvanceEntry(
  * Fetch the detail images of the item auto-advance would open next, so they
  * show at once when it does.
  */
-export function preloadNextItem(currentItem: MediaItemRead, settings: AutoAdvanceSettings): void {
+export function preloadNextItem(currentItem: MediaItemLike, settings: AutoAdvanceSettings): void {
   if (settings.auto_advance !== "slots_and_items") return;
   const next = nextAdvanceEntry(currentItem, settings, ongoingWalk()?.items ?? advanceOrder());
   if (next?.candidate) {
@@ -173,7 +174,7 @@ export function preloadNextItem(currentItem: MediaItemRead, settings: AutoAdvanc
 
 /** Use the list from selection time: saving can remove or reorder a filtered row. */
 export function advanceToNextItem(
-  currentItem: MediaItemRead,
+  currentItem: MediaItemLike,
   settings: AutoAdvanceSettings,
   order: readonly AdvanceEntry[] = advanceOrder(),
 ): boolean {

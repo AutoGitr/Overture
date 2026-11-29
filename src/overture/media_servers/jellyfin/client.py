@@ -2,7 +2,7 @@
 
 lazy import base64
 lazy import operator
-lazy from collections import Counter
+lazy from collections import Counter, defaultdict
 lazy from collections.abc import AsyncIterator
 lazy from dataclasses import dataclass, field
 lazy from itertools import batched
@@ -22,6 +22,10 @@ lazy from ..adapters import (
     ItemIdentity,
     MemberWrite,
     ServerTheme,
+    StreamMetadata,
+    audio_layout_label,
+    stream_codec_label,
+    stream_language_label,
     video_resolution,
 )
 lazy from ..errors import MediaServerError
@@ -31,6 +35,7 @@ lazy from ..wire import (
     MediaBrowserImage,
     MediaBrowserItem,
     MediaBrowserSection,
+    MediaBrowserStream,
     media_browser_items,
     media_browser_page,
     media_browser_server_id,
@@ -64,6 +69,118 @@ class EpisodeTally:
     per_season: Counter[str] = field(default_factory=Counter[str])
     #: The resolutions each show's episodes come in, by show ID.
     resolutions: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
+    #: Aggregated audio/subtitle/codec/HDR/Atmos metadata per show ID.
+    stream_metadata: dict[str, StreamMetadata] = field(
+        default_factory=lambda: defaultdict(StreamMetadata)
+    )
+
+
+def _record_mediabrowser_stream(
+    meta: StreamMetadata, stream: MediaBrowserStream
+) -> None:
+    """Fold one Jellyfin or Emby media stream into *meta*."""
+    kind = stream.get("Type")
+    codec = stream_codec_label(stream.get("Codec"))
+    text = " ".join(
+        part
+        for part in (
+            stream.get("Profile"),
+            stream.get("DisplayTitle"),
+            stream.get("Title"),
+        )
+        if part
+    ).casefold()
+    if kind == "Video":
+        if codec:
+            meta.video_codecs.add(codec)
+        _record_mediabrowser_video_flags(meta, stream, text)
+    elif kind == "Audio":
+        if codec:
+            meta.audio_codecs.add(codec)
+        if lang := stream_language_label(
+            stream.get("DisplayLanguage"), stream.get("Language")
+        ):
+            meta.audio_languages.add(lang)
+        if layout := audio_layout_label(
+            stream.get("ChannelLayout"), stream.get("Channels")
+        ):
+            meta.audio_layouts.add(layout)
+        if (
+            stream.get("AudioSpatialFormat") or ""
+        ).casefold() == "dolbyatmos" or "atmos" in text:
+            meta.atmos = True
+    elif kind == "Subtitle":
+        if codec:
+            meta.subtitle_codecs.add(codec)
+        if lang := stream_language_label(
+            stream.get("DisplayLanguage"), stream.get("Language")
+        ):
+            meta.subtitle_languages.add(lang)
+
+
+def _record_mediabrowser_video_flags(
+    meta: StreamMetadata, stream: MediaBrowserStream, text: str
+) -> None:
+    vrange = (stream.get("VideoRange") or "").casefold()
+    vrtype = (stream.get("VideoRangeType") or "").casefold()
+    ext = (stream.get("ExtendedVideoType") or "").casefold()
+    trc = (stream.get("ColorTransfer") or "").casefold()
+    dv = (
+        stream.get("DvProfile") is not None
+        or "dovi" in vrtype
+        or "dolbyvision" in vrtype
+        or "dolbyvision" in ext
+        or "dovi" in vrange
+        or "dolby vision" in text
+    )
+    hdr10p = (
+        bool(stream.get("Hdr10PlusPresentFlag"))
+        or "hdr10plus" in vrtype
+        or "hdr10plus" in ext
+        or "hdr10+" in text
+    )
+    if (
+        dv
+        or hdr10p
+        or (bool(vrange) and vrange != "sdr")
+        or (bool(vrtype) and vrtype != "sdr")
+        or trc in {"smpte2084", "arib-std-b67"}
+        or ext in {"hdr10", "hdr10plus", "hyperloggamma", "dolbyvision"}
+        or "hdr" in text
+    ):
+        meta.hdr = True
+    if dv:
+        meta.dolby_vision = True
+    if hdr10p:
+        meta.hdr10_plus = True
+
+
+def mediabrowser_stream_metadata(item: MediaBrowserItem) -> StreamMetadata:
+    """Extract stream codecs, languages, layouts, dynamic range, size and bitrate."""
+    meta = StreamMetadata()
+    sources = item.get("MediaSources") or []
+    streams = [
+        stream for source in sources for stream in (source.get("MediaStreams") or [])
+    ] or (item.get("MediaStreams") or [])
+    if sources or streams:
+        meta.seen_media = True
+    sizes = [
+        size
+        for source in sources
+        if isinstance((size := source.get("Size")), int) and size > 0
+    ]
+    if sizes:
+        meta.file_size_bytes = max(sizes)
+    bitrates = [
+        bitrate // 1000
+        for source in sources
+        if isinstance((bitrate := source.get("Bitrate")), int) and bitrate > 0
+    ]
+    if bitrates:
+        meta.bitrate_kbps = max(bitrates)
+    for stream in streams:
+        _record_mediabrowser_stream(meta, stream)
+    return meta
 
 
 def _server_path(path: str) -> PurePath:
@@ -99,7 +216,7 @@ class JellyfinClient(MediaServerHttpClient):
     #: get_people fetches on change.
     _ITEM_FIELDS: ClassVar[str] = (
         "Genres,ProviderIds,Path,Studios,DateCreated,DateLastMediaAdded,"
-        "Tags,ProductionLocations,Width,SortName"
+        "Tags,ProductionLocations,Width,SortName,MediaSources"
     )
     #: Lists a library's titles each on its own. With grouping into
     #: collections on, Jellyfin lists a collection in place of its titles,
@@ -175,7 +292,7 @@ class JellyfinClient(MediaServerHttpClient):
         return self.query_params(
             parentId=parent_id,
             includeItemTypes="Episode",
-            fields="Width",
+            fields="Width,MediaSources",
             recursive="true",
             enableImages="false",
             enableUserData="false",
@@ -213,17 +330,19 @@ class JellyfinClient(MediaServerHttpClient):
         return self._item_pages(self._season_params(parent_id))
 
     async def tally_episodes(self, parent_id: str) -> EpisodeTally:
-        """Count the episodes under a library or show by season, and name the
-        resolutions each show's episodes come in."""
+        """Count the episodes under a library or show by season, and aggregate
+        resolutions and stream metadata per show."""
         tally = EpisodeTally()
         async for page in self._item_pages(self._episode_params(parent_id)):
             for episode in page:
                 if season_id := episode.get("SeasonId"):
                     tally.per_season[season_id] += 1
-                if (show_id := episode.get("SeriesId")) and (
-                    resolution := video_resolution(episode.get("Width"))
-                ):
-                    tally.resolutions.setdefault(show_id, set()).add(resolution)
+                if show_id := episode.get("SeriesId"):
+                    if resolution := video_resolution(episode.get("Width")):
+                        tally.resolutions.setdefault(show_id, set()).add(resolution)
+                    episode_meta = mediabrowser_stream_metadata(episode)
+                    if episode_meta.seen_media:
+                        tally.stream_metadata[show_id].merge(episode_meta)
         return tally
 
     async def get_boxsets(self) -> list[MediaBrowserItem]:

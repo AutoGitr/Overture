@@ -56,6 +56,13 @@ class TermKind(StrEnum):
     #: The resolutions a title's video comes in: a movie's versions, a show's
     #: episodes.
     RESOLUTION = "resolution"
+    #: Audio, subtitle and stream codec metadata across a movie or show.
+    AUDIO_LANGUAGE = "audio_language"
+    SUBTITLE_LANGUAGE = "subtitle_language"
+    VIDEO_CODEC = "video_codec"
+    AUDIO_CODEC = "audio_codec"
+    SUBTITLE_CODEC = "subtitle_codec"
+    AUDIO_LAYOUT = "audio_layout"
 
 
 class CatalogMediaType(StrEnum):

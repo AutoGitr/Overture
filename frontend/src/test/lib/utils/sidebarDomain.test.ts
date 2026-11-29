@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { CollectionRead, MediaItemRead } from "../../../generated/rest/types.gen";
+import type {
+  CollectionRead,
+  MediaItemRead,
+  MediaItemSummary,
+} from "../../../generated/rest/types.gen";
 
 import {
   arrangeTmdbResults,
@@ -23,7 +27,7 @@ import {
   sortMenu,
   type SidebarSortField,
 } from "../../../lib/utils/sidebarSorts";
-import { catalogRow, collection, mediaItem } from "../../helpers/fixtures";
+import { catalogRow, collection, mediaItem, toMediaSummary } from "../../helpers/fixtures";
 import { defaultFilters, type FilterState } from "../../../lib/stores/filterState.svelte";
 
 function withFilters(patch: Partial<FilterState>): FilterState {
@@ -31,11 +35,11 @@ function withFilters(patch: Partial<FilterState>): FilterState {
 }
 
 function filterItems(
-  items: MediaItemRead[],
+  items: (MediaItemSummary | MediaItemRead)[],
   options: Partial<Parameters<typeof filterSidebarItems>[0]> = {},
 ): string[] {
   return filterSidebarItems({
-    items,
+    items: items.map((item) => ("has_folder" in item ? item : toMediaSummary(item))),
     filters: defaultFilters(),
     catalogEnabled: false,
     searchQuery: "",

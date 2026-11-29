@@ -6,7 +6,7 @@ import {
   serverConditions,
 } from "../../../lib/utils/libraryCriteria";
 import { emptyGroup } from "../../../lib/utils/collectionCriteria";
-import { mediaItem } from "../../helpers/fixtures";
+import { mediaSummary } from "../../helpers/fixtures";
 
 const horror = { kind: "field", field: "genre", operator: "is", value: "Horror" } as const;
 const unarted = { kind: "field", field: "art_status", operator: "is", value: "MISSING" } as const;
@@ -27,20 +27,25 @@ describe("library criteria", () => {
 
   it("combines live status with what the server matched", () => {
     const items = [
-      mediaItem({
+      mediaSummary({
         id: 1,
         title: "Unarted horror",
         art_status: "missing",
         assets: { poster: { width: null } },
       }),
-      mediaItem({
+      mediaSummary({
         id: 2,
         title: "Narrow horror",
         art_status: "complete",
         assets: { poster: { width: 500 } },
       }),
-      mediaItem({ id: 3, title: "Unarted drama", art_status: "missing" }),
-      mediaItem({ id: 4, title: "Unmonitored horror", art_status: "complete", monitored: false }),
+      mediaSummary({ id: 3, title: "Unarted drama", art_status: "missing" }),
+      mediaSummary({
+        id: 4,
+        title: "Unmonitored horror",
+        art_status: "complete",
+        monitored: false,
+      }),
     ];
     const group: FilterGroupOutput = {
       mode: "all",

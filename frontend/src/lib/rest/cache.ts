@@ -9,6 +9,7 @@ import {
   listSyncSchedulesQueryKey,
 } from "../../generated/rest/@tanstack/svelte-query.gen";
 import type {
+  ArtAssetSummary,
   AssetRead,
   BulkItemOperation,
   CatalogEntryDetail,
@@ -19,6 +20,7 @@ import type {
   CollectionRuleRead,
   MediaItemListResponse,
   MediaItemRead,
+  MediaItemSummary,
 } from "../../generated/rest/types.gen";
 import type { ApiTag, SchedulesChangedEvent } from "../../generated/ws";
 import { queryClient, queryOperationId } from "./queryClient";
@@ -88,12 +90,69 @@ function outdateTmdbMatches(): void {
   });
 }
 
+function toArtSummary(asset: MediaItemRead["assets"]["poster"]): ArtAssetSummary {
+  return {
+    status: asset.status,
+    source: asset.source,
+    width: asset.width,
+    height: asset.height,
+    file_hash: asset.file?.hash ?? null,
+    url: asset.url,
+    preview_url: asset.preview_url,
+  };
+}
+
+export function toLibrarySummary(item: MediaItemRead): MediaItemSummary {
+  const { poster, background, theme } = item.assets;
+  return {
+    id: item.id,
+    media_type: item.media_type,
+    title: item.title,
+    sort_title: item.sort_title,
+    year: item.year,
+    tmdb_id: item.tmdb_id,
+    tvdb_id: item.tvdb_id,
+    imdb_id: item.imdb_id,
+    has_folder: Boolean(item.folder_path),
+    library_ids: [...new Set(item.copies.map((copy) => copy.library_id))],
+    monitored: item.monitored,
+    directors: item.directors,
+    studio: item.studio,
+    assets: {
+      poster: toArtSummary(poster),
+      background: toArtSummary(background),
+      theme: {
+        status: theme.status,
+        youtube_id: theme.youtube_id,
+        youtube_id_source: theme.youtube_id_source,
+        youtube_title: theme.youtube_title,
+        duration: theme.duration,
+      },
+    },
+    art_status: item.art_status,
+    season_posters_status: item.season_posters_status,
+    server_poster_version: item.server_poster_version,
+    server_background_version: item.server_background_version,
+    season_posters_sources: item.season_posters_sources,
+    season_posters_width: item.season_posters_width,
+    has_incorrect_aspect_ratio: item.has_incorrect_aspect_ratio,
+    catalog_complete: item.catalog_complete,
+    catalog_themerrdb: item.catalog_themerrdb,
+    metadata_issues: item.metadata_issues,
+    catalog_selections: item.catalog_selections,
+    last_synced_at: item.last_synced_at,
+    last_matched_at: item.last_matched_at,
+    server_added_at: item.server_added_at,
+  };
+}
+
 export function upsertLibraryItem(item: MediaItemRead): void {
   if (item.server_removed_at) {
     removeLibraryItem(item.id);
     return;
   }
 
+  const summary = toLibrarySummary(item);
   let added = false;
   patchLibraryQueries((response, queryKey) => {
     const existing = response.items.some((current) => current.id === item.id);
@@ -108,13 +167,13 @@ export function upsertLibraryItem(item: MediaItemRead): void {
       }
       return {
         ...response,
-        items: response.items.map((current) => (current.id === item.id ? item : current)),
+        items: response.items.map((current) => (current.id === item.id ? summary : current)),
       };
     }
     if (belongs) {
       added = true;
       return {
-        items: [...response.items, item],
+        items: [...response.items, summary],
         total: response.total + 1,
       };
     }
@@ -145,7 +204,7 @@ export function removeLibraryItem(itemId: number): void {
   queryClient.removeQueries({ queryKey: getItemOptions({ path: { item_id: itemId } }).queryKey });
 }
 
-export function findCachedLibraryItem(itemId: number): MediaItemRead | undefined {
+export function findCachedLibraryItem(itemId: number): MediaItemSummary | undefined {
   for (const [, response] of queryClient.getQueriesData<MediaItemListResponse>({
     predicate: ({ queryKey }) => isTaggedQuery(queryKey, "listItems"),
   })) {

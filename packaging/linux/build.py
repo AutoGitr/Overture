@@ -17,6 +17,22 @@ GLIBC_MINIMUM = (2, 28)
 #: Where the Dockerfile copies this directory's files, the tools and the licenses.
 SOURCE = Path(__file__).parent
 _GLIBC_SYMBOL = re.compile(rb"GLIBC_(\d+)\.(\d+)")
+#: Map host machine names to (manylinux wheel arch, release archive arch).
+_ARCH_ALIASES = {
+    "x86_64": ("x86_64", "x86_64"),
+    "amd64": ("x86_64", "x86_64"),
+    "aarch64": ("aarch64", "arm64"),
+    "arm64": ("aarch64", "arm64"),
+}
+
+
+def target_architecture(machine: str | None = None) -> tuple[str, str]:
+    """Return ``(wheel_arch, archive_arch)`` for *machine* or raise ``RuntimeError``."""
+    raw = (platform.machine() if machine is None else machine).strip().lower()
+    mapped = _ARCH_ALIASES.get(raw)
+    if mapped is None:
+        raise RuntimeError(f"Unsupported Linux target architecture: {raw or 'unknown'}")
+    return mapped
 
 
 def run(*command: str | Path, cwd: Path | None = None) -> str:
@@ -30,8 +46,11 @@ def run(*command: str | Path, cwd: Path | None = None) -> str:
     ).stdout.strip()
 
 
-def install_runtime(runtime: Path, project: Path, work: Path) -> None:
+def install_runtime(
+    runtime: Path, project: Path, work: Path, wheel_arch: str | None = None
+) -> None:
     """Install a relocatable interpreter, then the locked packages and Overture."""
+    wheel_arch = wheel_arch or target_architecture()[0]
     version = platform.python_version()
     run("uv", "python", "install", "--no-bin", "--install-dir", work, version)
     (interpreter,) = (
@@ -64,7 +83,7 @@ def install_runtime(runtime: Path, project: Path, work: Path) -> None:
         "--target",
         site,
         "--python-platform",
-        "x86_64-manylinux_{}_{}".format(*GLIBC_MINIMUM),
+        f"{wheel_arch}-manylinux_{GLIBC_MINIMUM[0]}_{GLIBC_MINIMUM[1]}",
     )
     run(*install, "--requirement", requirements)
     run(*install, "--no-deps", *(work / "wheel").glob("*.whl"))
@@ -90,9 +109,10 @@ def required_glibc(bundle: Path) -> tuple[int, int]:
 
 def build(project: Path, output: Path) -> Path:
     """Create the bundle, check its glibc floor and write the checksummed archive."""
-    bundle = output / f"overture-{version('overture')}-linux-x86_64"
+    wheel_arch, archive_arch = target_architecture()
+    bundle = output / f"overture-{version('overture')}-linux-{archive_arch}"
     with tempfile.TemporaryDirectory() as work:
-        install_runtime(bundle / "runtime", project, Path(work))
+        install_runtime(bundle / "runtime", project, Path(work), wheel_arch)
     shutil.copytree(SOURCE / "tools", bundle / "tools")
     shutil.copytree(SOURCE / "licenses", bundle / "licenses")
     (bundle / "bin").mkdir()
@@ -114,6 +134,7 @@ def build(project: Path, output: Path) -> Path:
             )
         )
     (bundle / "glibc-minimum").write_text("{}.{}\n".format(*GLIBC_MINIMUM))
+    (bundle / "architecture").write_text(f"{archive_arch}\n", encoding="ascii")
     run(bundle / "bin/overture", "--version")
     archive = output / f"{bundle.name}.tar.gz"
     with tarfile.open(archive, "w:gz") as tar:

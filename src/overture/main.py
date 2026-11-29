@@ -24,6 +24,7 @@ lazy from fastapi.routing import APIRoute
 lazy from fastapi.staticfiles import StaticFiles
 lazy from pydantic import SecretStr
 lazy from starlette.exceptions import HTTPException as StarletteHTTPException
+lazy from starlette.middleware.gzip import GZipMiddleware
 lazy from starlette.responses import HTMLResponse, JSONResponse
 
 lazy from .config import API_PREFIX, Settings
@@ -166,6 +167,7 @@ def create_app(
     )
     app.state.runtime = runtime
     app.openapi = partial(_openapi, app.openapi)
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.middleware("http")(partial(security_middleware, app_config=config))
     # Registered second so request logging is outermost: it also records
     # requests rejected by CSRF validation and is the unhandled-error boundary.

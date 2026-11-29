@@ -7,7 +7,8 @@ description: Every setting Overture reads at start.
 # Environment variables
 
 These variables set up the connection, sign-in and runtime; everything else is
-set in the web interface. Docker reads them from `.env` or
+set in the web interface (see [Settings](../features/settings.md)). Docker reads
+them from `.env` or
 [Docker secrets](docker.md#docker-secrets), and the Linux service from its
 [settings file](linux-service.md#settings-file). Empty values count as unset.
 

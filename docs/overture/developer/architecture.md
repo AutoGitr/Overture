@@ -103,9 +103,16 @@ credentials never reach URLs, responses or the browser.
 - Views live in `lib/router/` (pages), `lib/components/` and `lib/popups/`;
   client state in `lib/stores/`; pure helpers and `.svelte.ts` classes in
   `lib/utils/`. `src/test/` mirrors `src/`.
+- Library listing (`GET /api/library/items`) returns compact `MediaItemSummary`
+  rows projected from SQL column queries; item pages open immediately from the
+  cached summary while `GET /api/items/{id}` loads full `MediaItemRead` copies,
+  deliveries and candidates.
 - Server data lives in the query cache. What is open, and in which view,
   lives in the URL. Stores hold only client state, such as UI preferences, and
   realtime projections.
+- Svelte 5 components derive values rather than copying props or queries into
+  `$state`; local state that resets when inputs change uses writable `$derived`,
+  and forms seeded once from server data use `draftOf` (`lib/utils/draft.svelte.ts`).
 - Styles are scoped to the component that renders the markup; `app.css` holds
   only design tokens and app-wide utilities.
 

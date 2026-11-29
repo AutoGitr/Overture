@@ -251,3 +251,40 @@ async def test_an_art_url_must_be_a_plain_web_address(
 
     with pytest.raises(MediaServerError, match="invalid asset URL"):
         await client.get_art_url("30", "thumb")
+
+
+async def test_show_stream_metadata_reads_episode_filters_and_flags(
+    plex: tuple[PlexClient, RecordingMockTransport],
+    routes: dict[str, Route],
+) -> None:
+    client, _ = plex
+    choices_by_field = {
+        "audioLanguage": [{"key": "eng", "title": "English"}],
+        "subtitleLanguage": [{"key": "fre", "title": "French"}],
+        "videoCodec": [{"key": "hevc", "title": "hevc"}],
+        "audioCodec": [{"key": "eac3", "title": "eac3"}],
+        "subtitleCodec": [{"key": "ass", "title": "ass"}],
+        "audioLayout": [{"key": "5.1(side)", "title": "5.1(side)"}],
+    }
+    for field_name, directory in choices_by_field.items():
+        routes[f"/library/sections/2/{field_name}"] = lambda _r, d=directory: (
+            httpx2.Response(200, json={"MediaContainer": {"Directory": d}})
+        )
+
+    def section_shows(request: httpx2.Request) -> httpx2.Response:
+        params = request.url.params
+        if "episode.dovi" in params or "episode.audioLanguage" in params:
+            rows = [{"ratingKey": "20"}]
+        else:
+            rows = []
+        return httpx2.Response(200, json={"MediaContainer": {"Metadata": rows}})
+
+    routes["/library/sections/2/all"] = section_shows
+
+    result = await client.get_show_stream_metadata("2")
+    assert set(result) == {"20"}
+    meta = result["20"]
+    assert meta.audio_languages == {"English"}
+    assert meta.hdr is True
+    assert meta.dolby_vision is True
+    assert meta.atmos is False

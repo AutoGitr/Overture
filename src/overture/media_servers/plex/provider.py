@@ -27,13 +27,17 @@ lazy from ..adapters import (
     ServerSeason,
     ServerSection,
     ServerWebLinks,
+    StreamMetadata,
     UploadThemes,
+    audio_layout_label,
     server_path,
+    stream_codec_label,
+    stream_language_label,
 )
 lazy from ..base import BaseMediaServerProvider
 lazy from ..errors import MediaServerError
 lazy from ..health import MediaServerHealthTracker
-lazy from ..wire import PlexDirector, PlexMetadata
+lazy from ..wire import PlexDirector, PlexMedia, PlexMetadata, PlexStream
 lazy from .client import (
     PLEX_COLLECTION_FILTERING,
     PLEX_COLLECTION_MODES,
@@ -128,6 +132,99 @@ def _plex_guids(metadata: PlexMetadata) -> dict[str, str]:
 def _plex_tags(tags: list[PlexDirector] | None) -> tuple[str, ...]:
     """The names of a row's tags, such as its genres or actors."""
     return tuple(tag for entry in tags or [] if (tag := entry.get("tag")))
+
+
+def _record_video_stream(
+    meta: StreamMetadata, codec: str | None, stream: PlexStream, text: str
+) -> None:
+    if codec:
+        meta.video_codecs.add(codec)
+    trc = (stream.get("colorTrc") or "").casefold()
+    dv = "dovi" in text or "dolby vision" in text
+    hdr10p = "hdr10+" in text
+    if dv or hdr10p or trc in {"smpte2084", "arib-std-b67"} or "hdr" in text:
+        meta.hdr = True
+    if dv:
+        meta.dolby_vision = True
+    if hdr10p:
+        meta.hdr10_plus = True
+
+
+def _record_audio_stream(
+    meta: StreamMetadata,
+    codec: str | None,
+    stream: PlexStream,
+    text: str,
+    audio_channels: int | None,
+) -> None:
+    if codec:
+        meta.audio_codecs.add(codec)
+    if lang := stream_language_label(
+        stream.get("language"), stream.get("languageCode")
+    ):
+        meta.audio_languages.add(lang)
+    if layout := audio_layout_label(stream.get("audioChannelLayout"), audio_channels):
+        meta.audio_layouts.add(layout)
+    if "atmos" in text:
+        meta.atmos = True
+
+
+def _record_plex_stream(
+    meta: StreamMetadata, stream: PlexStream, audio_channels: int | None
+) -> None:
+    """Fold one Plex media stream into *meta*."""
+    stream_type = stream.get("streamType")
+    codec = stream_codec_label(stream.get("codec"))
+    text = " ".join(
+        part for part in (stream.get("profile"), stream.get("displayTitle")) if part
+    ).casefold()
+    if stream_type == 1:
+        _record_video_stream(meta, codec, stream, text)
+    elif stream_type == 2:
+        _record_audio_stream(meta, codec, stream, text, audio_channels)
+    elif stream_type == 3:
+        if codec:
+            meta.subtitle_codecs.add(codec)
+        if lang := stream_language_label(
+            stream.get("language"), stream.get("languageCode")
+        ):
+            meta.subtitle_languages.add(lang)
+
+
+def _plex_stream_metadata(media: Sequence[PlexMedia]) -> StreamMetadata:
+    """Extract stream codecs, languages, layouts, HDR and size from *media*."""
+    meta = StreamMetadata()
+    for version in media:
+        meta.seen_media = True
+        parts = version.get("Part") or []
+        version_size = sum(
+            size
+            for part in parts
+            if isinstance((size := part.get("size")), int) and size > 0
+        )
+        if version_size:
+            meta.file_size_bytes = max(meta.file_size_bytes or 0, version_size)
+        if isinstance((bitrate := version.get("bitrate")), int) and bitrate > 0:
+            meta.bitrate_kbps = max(meta.bitrate_kbps or 0, bitrate)
+        if codec := stream_codec_label(version.get("videoCodec")):
+            meta.video_codecs.add(codec)
+        if codec := stream_codec_label(version.get("audioCodec")):
+            meta.audio_codecs.add(codec)
+        if "atmos" in (version.get("audioProfile") or "").casefold():
+            meta.atmos = True
+        vprof = (version.get("videoProfile") or "").casefold()
+        if "dovi" in vprof or "dolby vision" in vprof:
+            meta.dolby_vision = True
+            meta.hdr = True
+        streams = [stream for part in parts for stream in (part.get("Stream") or [])]
+        for stream in streams:
+            _record_plex_stream(meta, stream, version.get("audioChannels"))
+        if not any(
+            stream.get("streamType") == 2 and stream.get("audioChannelLayout")
+            for stream in streams
+        ) and (layout := audio_layout_label(None, version.get("audioChannels"))):
+            meta.audio_layouts.add(layout)
+    return meta
 
 
 def _plex_season(season: PlexMetadata, season_num: int, plex_base: str) -> ServerSeason:
@@ -225,7 +322,7 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
         # Plex leaves out zero counts and offsets.
         plays = metadata.get("viewCount") or 0
         leaves = metadata.get("leafCount") or 0
-        return ServerItem(
+        server_item = ServerItem(
             id=rating_key,
             title=metadata.get("title", ""),
             sort_title=metadata.get("titleSort") or None,
@@ -281,6 +378,9 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
             server_added_at=parse_utc_datetime(metadata.get("addedAt")),
             server_updated_at=parse_utc_datetime(metadata.get("updatedAt")),
         )
+        if movie:
+            _plex_stream_metadata(media).apply_to(server_item, movie=True)
+        return server_item
 
     @override
     async def _iter_items(
@@ -301,6 +401,9 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
             )
             resolutions = (
                 await self.client.get_show_resolutions(section.key) if show else {}
+            )
+            stream_metadata = (
+                await self.client.get_show_stream_metadata(section.key) if show else {}
             )
 
             item = partial(
@@ -332,6 +435,14 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
                     if show:
                         self._fill_show_details(full, row, plex_base)
                         full.resolutions = tuple(sorted(resolutions.get(key, ())))
+                        meta = stream_metadata.get(key)
+                        if meta is None and (
+                            row.get("leafCount")
+                            or any(s.file_count for s in full.seasons)
+                        ):
+                            meta = StreamMetadata(seen_media=True)
+                        if meta is not None:
+                            meta.apply_to(full, movie=False)
                     batch.append(full)
                 yield batch
 

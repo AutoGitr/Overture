@@ -1,7 +1,7 @@
 <script lang="ts">
   import type {
     CollectionDetail,
-    MediaItemRead,
+    MediaItemSummary,
     LibrarySectionRead,
   } from "../../generated/rest/types.gen";
   import { route } from "../router/routes";
@@ -39,7 +39,7 @@
     collection?: CollectionDetail;
     /** A collection, a new collection or set, or a group. */
     editor: CollectionEditor | CollectionDraft | CollectionGroupEditor;
-    libraryItems?: MediaItemRead[];
+    libraryItems?: MediaItemSummary[];
     groups?: string[];
     formId: string;
     libraries: LibrarySectionRead[];

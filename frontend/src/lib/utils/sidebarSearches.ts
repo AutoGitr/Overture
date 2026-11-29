@@ -1,7 +1,7 @@
 import type {
   CatalogEntryRow,
   CollectionRead,
-  MediaItemRead,
+  MediaItemSummary,
   TmdbSearchBy,
 } from "../../generated/rest/types.gen";
 import { countOf } from "./plural";
@@ -26,7 +26,7 @@ interface SearchDef {
   collectionsLabel?: string;
   placeholder?: string;
   movieOnly?: boolean;
-  library?: Matcher<MediaItemRead>;
+  library?: Matcher<MediaItemSummary>;
   collections?: Matcher<CollectionRead>;
   overturedb?: Matcher<CatalogEntryRow>;
   /** Searches TMDB on the server, for this, instead of filtering the library. */

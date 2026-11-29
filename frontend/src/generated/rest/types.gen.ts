@@ -438,6 +438,36 @@ export type ArrTagRead = {
 };
 
 /**
+ * ArtAssetSummary
+ *
+ * Poster or background status and thumbnail identity in list views.
+ */
+export type ArtAssetSummary = {
+    /**
+     * File Hash
+     */
+    file_hash: string | null;
+    /**
+     * Height
+     */
+    height: number | null;
+    /**
+     * Preview Url
+     */
+    preview_url: string | null;
+    source: ArtSource | null;
+    status: AssetStatus;
+    /**
+     * Url
+     */
+    url: string | null;
+    /**
+     * Width
+     */
+    width: number | null;
+};
+
+/**
  * ArtBulkSource
  *
  * Artwork source an Assets run can try.
@@ -4699,7 +4729,7 @@ export type MediaItemListResponse = {
     /**
      * Items
      */
-    items: Array<MediaItemRead>;
+    items: Array<MediaItemSummary>;
     /**
      * Total
      */
@@ -4826,6 +4856,114 @@ export type MediaItemRead = {
      * Tmdb Collection Id
      */
     tmdb_collection_id: number | null;
+    /**
+     * Tmdb Id
+     */
+    tmdb_id: number | null;
+    /**
+     * Tvdb Id
+     */
+    tvdb_id: number | null;
+    /**
+     * Year
+     */
+    year: number | null;
+};
+
+/**
+ * MediaItemSummary
+ *
+ * Compact media item representation returned by library list queries.
+ */
+export type MediaItemSummary = {
+    art_status: AssetStatus;
+    assets: TitleAssetsSummary;
+    /**
+     * Catalog Complete
+     */
+    catalog_complete: boolean;
+    /**
+     * How each selection compares with the item's OvertureDB entry; null without an entry.
+     */
+    catalog_selections: CatalogSelections | null;
+    /**
+     * Catalog Themerrdb
+     */
+    catalog_themerrdb: boolean;
+    /**
+     * Directors
+     */
+    directors: Array<string>;
+    /**
+     * Has Folder
+     */
+    has_folder: boolean;
+    /**
+     * Has Incorrect Aspect Ratio
+     */
+    has_incorrect_aspect_ratio: boolean;
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Imdb Id
+     */
+    imdb_id: string | null;
+    /**
+     * Last Matched At
+     */
+    last_matched_at: string | null;
+    /**
+     * Last Synced At
+     */
+    last_synced_at: string | null;
+    /**
+     * Library Ids
+     */
+    library_ids: Array<string>;
+    media_type: MediaType;
+    /**
+     * Metadata Issues
+     */
+    metadata_issues: Array<MetadataIssue>;
+    /**
+     * Monitored
+     */
+    monitored: boolean;
+    /**
+     * Season Posters Sources
+     */
+    season_posters_sources: Array<ArtSource>;
+    season_posters_status: AssetStatus;
+    /**
+     * Season Posters Width
+     */
+    season_posters_width: number | null;
+    /**
+     * Server Added At
+     */
+    server_added_at: string | null;
+    /**
+     * Server Background Version
+     */
+    server_background_version: string | null;
+    /**
+     * Server Poster Version
+     */
+    server_poster_version: string | null;
+    /**
+     * Sort Title
+     */
+    sort_title: string | null;
+    /**
+     * Studio
+     */
+    studio: string | null;
+    /**
+     * Title
+     */
+    title: string;
     /**
      * Tmdb Id
      */
@@ -6555,6 +6693,28 @@ export type SyncStatusResponse = {
 };
 
 /**
+ * ThemeAssetSummary
+ *
+ * Theme status, source, video identity and duration in list views.
+ */
+export type ThemeAssetSummary = {
+    /**
+     * Duration
+     */
+    duration: number | null;
+    status: AssetStatus;
+    /**
+     * Youtube Id
+     */
+    youtube_id: string | null;
+    youtube_id_source: ThemeIdSource | null;
+    /**
+     * Youtube Title
+     */
+    youtube_title: string | null;
+};
+
+/**
  * ThemeBulkSource
  *
  * Theme source an Assets run can try.
@@ -6638,6 +6798,17 @@ export type TitleAssets = {
     background: AssetRead;
     poster: AssetRead;
     theme: AssetRead;
+};
+
+/**
+ * TitleAssetsSummary
+ *
+ * Compact poster, background and theme state for list views.
+ */
+export type TitleAssetsSummary = {
+    background: ArtAssetSummary;
+    poster: ArtAssetSummary;
+    theme: ThemeAssetSummary;
 };
 
 /**

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { QueryClientProvider, type QueryClient } from "@tanstack/svelte-query";
-  import type { MediaItemRead } from "../../generated/rest/types.gen";
+  import type { MediaItemRead, MediaItemSummary } from "../../generated/rest/types.gen";
   import Sidebar from "../../lib/components/Sidebar.svelte";
+  import { toMediaSummary } from "./fixtures";
 
   let {
     client,
@@ -13,13 +14,16 @@
   }: {
     client: QueryClient;
     loading?: boolean;
-    movies?: MediaItemRead[];
+    movies?: (MediaItemSummary | MediaItemRead)[];
     totalMovies?: number;
     totalShows?: number;
-    shows?: MediaItemRead[];
+    shows?: (MediaItemSummary | MediaItemRead)[];
   } = $props();
+
+  const normalize = (items: (MediaItemSummary | MediaItemRead)[]): MediaItemSummary[] =>
+    items.map((item) => ("has_folder" in item ? item : toMediaSummary(item)));
 </script>
 
 <QueryClientProvider {client}>
-  <Sidebar {loading} {movies} {totalMovies} {totalShows} {shows} />
+  <Sidebar {loading} movies={normalize(movies)} {totalMovies} {totalShows} shows={normalize(shows)} />
 </QueryClientProvider>

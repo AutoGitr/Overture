@@ -56,6 +56,10 @@ def _minutes(item: CollectionItem) -> int | None:
     return seconds // 60 if seconds is not None else None
 
 
+def _whole_units(value: int | None, scale: int) -> int | None:
+    return value // scale if value is not None else None
+
+
 def _one(value: str | None) -> list[str]:
     return [value] if value else []
 
@@ -77,6 +81,12 @@ TERM_FIELDS: Mapping[FilterField, TermKind] = {
     FilterField.COMPANY: TermKind.COMPANY,
     FilterField.STREAMING: TermKind.STREAMING,
     FilterField.RESOLUTION: TermKind.RESOLUTION,
+    FilterField.AUDIO_LANGUAGE: TermKind.AUDIO_LANGUAGE,
+    FilterField.SUBTITLE_LANGUAGE: TermKind.SUBTITLE_LANGUAGE,
+    FilterField.VIDEO_CODEC: TermKind.VIDEO_CODEC,
+    FilterField.AUDIO_CODEC: TermKind.AUDIO_CODEC,
+    FilterField.SUBTITLE_CODEC: TermKind.SUBTITLE_CODEC,
+    FilterField.AUDIO_LAYOUT: TermKind.AUDIO_LAYOUT,
 }
 
 
@@ -130,6 +140,14 @@ _GETTERS: dict[FilterField, _Getter] = {
     FilterField.UNPLAYED: lambda item: item.unplayed,
     FilterField.IN_PROGRESS: lambda item: item.in_progress,
     FilterField.VERSIONS: lambda item: item.versions,
+    FilterField.FILE_SIZE: lambda item: _whole_units(
+        item.file_size_bytes, 1_000_000_000
+    ),
+    FilterField.BITRATE: lambda item: _whole_units(item.bitrate_kbps, 1000),
+    FilterField.HDR: lambda item: item.hdr,
+    FilterField.DOLBY_VISION: lambda item: item.dolby_vision,
+    FilterField.HDR10_PLUS: lambda item: item.hdr10_plus,
+    FilterField.ATMOS: lambda item: item.atmos,
     FilterField.FOLDER: lambda item: item.folder_path,
     FilterField.ORIGINAL_LANGUAGE: lambda item: _one(item.original_language),
     FilterField.TMDB_RATING: lambda item: item.tmdb_rating,

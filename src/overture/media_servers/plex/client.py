@@ -4,7 +4,7 @@ lazy import asyncio
 lazy import bisect
 lazy import logging
 lazy import urllib.parse
-lazy from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+lazy from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 lazy from ipaddress import IPv4Address
 lazy from typing import Any, ClassVar, Literal, override
 
@@ -25,7 +25,16 @@ lazy from ...utils.collection_fields import PLEX_COLLECTION_KEY
 lazy from ...utils.image_fetch import sniff_image_size
 lazy from ...utils.ssrf import LOOPBACK_HOSTS
 lazy from ...version import APP_VERSION
-lazy from ..adapters import CollectionDetails, ItemIdentity, MemberWrite, ServerTheme
+lazy from ..adapters import (
+    CollectionDetails,
+    ItemIdentity,
+    MemberWrite,
+    ServerTheme,
+    StreamMetadata,
+    audio_layout_label,
+    stream_codec_label,
+    stream_language_label,
+)
 lazy from ..errors import MediaServerError
 lazy from ..health import MediaServerHealthTracker
 lazy from ..http_client import MediaServerHttpClient
@@ -96,6 +105,48 @@ PLEX_COLLECTION_FILTERING: frozendict[CollectionFiltering, int] = frozendict(
         CollectionFiltering.ADMIN: 0,
         CollectionFiltering.USER: 1,
     }
+)
+
+
+#: Episode filter keys populating show-level tag sets: (query_key, attr, normalizer).
+_SHOW_TAG_FILTERS: tuple[tuple[str, str, Callable[[str, str], str | None]], ...] = (
+    (
+        "episode.audioLanguage",
+        "audio_languages",
+        stream_language_label,
+    ),
+    (
+        "episode.subtitleLanguage",
+        "subtitle_languages",
+        stream_language_label,
+    ),
+    (
+        "episode.videoCodec",
+        "video_codecs",
+        lambda title, _key: stream_codec_label(title),
+    ),
+    (
+        "episode.audioCodec",
+        "audio_codecs",
+        lambda title, _key: stream_codec_label(title),
+    ),
+    (
+        "episode.subtitleCodec",
+        "subtitle_codecs",
+        lambda title, _key: stream_codec_label(title),
+    ),
+    (
+        "episode.audioLayout",
+        "audio_layouts",
+        lambda title, _key: audio_layout_label(title),
+    ),
+)
+#: Episode boolean filter keys: (query_key, attr).
+_SHOW_FLAG_FILTERS: tuple[tuple[str, str], ...] = (
+    ("episode.hdr", "hdr"),
+    ("episode.dovi", "dolby_vision"),
+    ("episode.hdr10plus", "hdr10_plus"),
+    ("episode.atmos", "atmos"),
 )
 
 
@@ -486,6 +537,45 @@ class PlexClient(MediaServerHttpClient):
             )
             for row in plex_items(data):
                 held.setdefault(str(row["ratingKey"]), set()).add(resolution)
+        return held
+
+    async def get_show_stream_metadata(
+        self, section_key: str
+    ) -> dict[str, StreamMetadata]:
+        """Return episode stream metadata aggregated per show in *section_key*."""
+        held: dict[str, StreamMetadata] = {}
+        for filter_key, attr, normalizer in _SHOW_TAG_FILTERS:
+            for key, title in await self.get_filter_choices(
+                section_key, MediaType.SHOW, filter_key
+            ):
+                label = normalizer(title, key)
+                if not label:
+                    continue
+                data = await self._get(
+                    f"/library/sections/{section_key}/all",
+                    params={
+                        "type": _PLEX_TYPES[MediaType.SHOW],
+                        filter_key: key,
+                    },
+                )
+                for row in plex_items(data):
+                    meta = held.setdefault(
+                        str(row["ratingKey"]), StreamMetadata(seen_media=True)
+                    )
+                    getattr(meta, attr).add(label)
+        for filter_key, attr in _SHOW_FLAG_FILTERS:
+            data = await self._get(
+                f"/library/sections/{section_key}/all",
+                params={"type": _PLEX_TYPES[MediaType.SHOW], filter_key: "1"},
+            )
+            for row in plex_items(data):
+                meta = held.setdefault(
+                    str(row["ratingKey"]), StreamMetadata(seen_media=True)
+                )
+                setattr(meta, attr, True)
+        for meta in held.values():
+            if meta.dolby_vision or meta.hdr10_plus:
+                meta.hdr = True
         return held
 
     async def get_metadata(

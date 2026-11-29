@@ -36,6 +36,7 @@ lazy from overture.domain import (
     JobStatus,
     JobType,
     MediaType,
+    MetadataIssue,
     ServerAsset,
     ServerType,
 )
@@ -200,7 +201,9 @@ async def test_library_reports_whether_catalog_ids_agree(
 
     result = await service.list_items()
     detail = await service.get_item(1)
-    assert result.items[0].catalog_ids == agreement
+    assert (MetadataIssue.ID_MISMATCH in result.items[0].metadata_issues) is (
+        agreement == "mismatching"
+    )
     assert detail.catalog_ids == agreement
 
 
@@ -274,10 +277,10 @@ async def test_library_reads_use_cached_theme_state_without_filesystem_access(
         item = await library_service.get_item(1)
 
     assert [entry.id for entry in result.items] == [1]
-    for read in (result.items[0], item):
-        theme_file = read.assets.theme.file
-        assert theme_file is not None
-        assert theme_file.hash == "theme-hash"
+    assert result.items[0].assets.theme.status == item.assets.theme.status
+    theme_file = item.assets.theme.file
+    assert theme_file is not None
+    assert theme_file.hash == "theme-hash"
 
 
 async def test_list_items_reports_asset_state_and_filters_by_type(
@@ -381,7 +384,7 @@ async def test_list_items_reports_asset_state_and_filters_by_type(
     assert rows["Missing Hash Movie"].assets.poster.status == "partial"
     assert rows["Missing Hash Movie"].assets.theme.status == "partial"
     assert rows["Missing Show"].art_status == "missing"
-    assert rows["Missing Show"].folder_path is None
+    assert rows["Missing Show"].has_folder is False
     assert rows["Missing Show"].tmdb_id is None
 
     result = await library_service.list_items(media_type=MediaType.MOVIE)

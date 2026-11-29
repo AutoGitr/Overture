@@ -5,6 +5,7 @@ import {
   collection,
   collectionDetail,
   mediaItem,
+  mediaSummary,
   mediaServers,
 } from "../helpers/fixtures";
 
@@ -310,13 +311,13 @@ test("collection member rows show posters, link to items and omit show matching 
   page,
 }) => {
   const members = [
-    mediaItem({
+    mediaSummary({
       id: 1,
       title: "Alien",
       year: 1979,
       assets: { poster: { url: "https://image.tmdb.org/t/p/original/alien.jpg" } },
     }),
-    mediaItem({
+    mediaSummary({
       id: 3,
       title: "Aliens",
       year: 1986,
@@ -335,7 +336,7 @@ test("collection member rows show posters, link to items and omit show matching 
     route.fulfill({ json: appSettings({ collections_supported: true, tmdb_configured: true }) }),
   );
   await page.route("**/api/collections{,?*}", (route) => route.fulfill({ json: [] }));
-  await page.route("**/api/library/items*", (route) =>
+  await page.route("**/api/library/items{,?*}", (route) =>
     route.fulfill({ json: { items: members, total: members.length } }),
   );
   await page.route("**/api/collections/1{,?*}", (route) =>

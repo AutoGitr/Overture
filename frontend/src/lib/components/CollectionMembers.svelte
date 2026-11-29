@@ -8,7 +8,7 @@
   import FallbackImage from "./FallbackImage.svelte";
   import type {
     LibrarySectionRead,
-    MediaItemRead,
+    MediaItemSummary,
     TmdbItemResult,
   } from "../../generated/rest/types.gen";
   import { goToCatalogEntry, goToItem } from "../router/routes";
@@ -28,10 +28,10 @@
     libraries = [],
   }: {
     /** What a catalog entry holds; a library collection's members are its editor's. */
-    members?: (MediaItemRead | TmdbItemResult)[];
+    members?: (MediaItemSummary | TmdbItemResult)[];
     catalog?: boolean;
     editor?: CollectionEditor;
-    libraryItems?: MediaItemRead[];
+    libraryItems?: MediaItemSummary[];
     libraries?: LibrarySectionRead[];
   } = $props();
 
@@ -53,11 +53,9 @@
       ),
   );
   /** The first of the collection's libraries holding a member, where it is listed. */
-  function libraryOf(member: MediaItemRead): string {
+  function libraryOf(member: MediaItemSummary): string {
     return (
-      collectionLibraries.find((library) =>
-        member.copies.some((copy) => copy.library_id === library.id),
-      )?.id ?? ""
+      collectionLibraries.find((library) => member.library_ids.includes(library.id))?.id ?? ""
     );
   }
   /**
@@ -86,7 +84,7 @@
   );
 
   // Plex orders each library's copy of a collection on its own.
-  function moveWithin(group: MediaItemRead[], index: number, target: number) {
+  function moveWithin(group: MediaItemSummary[], index: number, target: number) {
     const member = group[index];
     const neighbour = group[target];
     if (!editor || !member || !neighbour) return;
@@ -94,7 +92,7 @@
   }
   let available = $derived(editor?.availableMembers(libraryItems) ?? []);
 
-  function open(member: MediaItemRead | TmdbItemResult) {
+  function open(member: MediaItemSummary | TmdbItemResult) {
     if (catalog && "catalog_entry_key" in member && member.catalog_entry_key) {
       goToCatalogEntry({ media_type: member.media_type, entry_key: member.catalog_entry_key });
       return;

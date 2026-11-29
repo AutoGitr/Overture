@@ -11,9 +11,14 @@ lazy from pathlib import Path
 lazy from typing import Any, cast
 
 lazy import pytest
+lazy from fastapi.middleware.gzip import GZipMiddleware
+lazy from fastapi.responses import JSONResponse
 lazy from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 lazy from sqlmodel import func, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
+lazy from starlette.applications import Starlette
+lazy from starlette.routing import Route
+lazy from starlette.testclient import TestClient
 
 lazy from overture import protocols
 lazy from overture.catalog_contract.contract import SCHEMA_VERSION
@@ -25,8 +30,10 @@ lazy from overture.db.models.catalog import (
 )
 lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
 lazy from overture.db.session import as_writer, configure_sqlite
 lazy from overture.domain import (
+    ArtType,
     CollectionOrder,
     FilterField,
     FilterOperator,
@@ -49,10 +56,12 @@ lazy from overture.services.collections.criteria import (
     evaluate,
     order_items,
 )
+lazy from overture.services.library.items import list_library_summaries
 lazy from overture.services.sync.reconciler import LibraryReconciler
 lazy from overture.utils.time import utc_now
 lazy from overture.utils.types import JsonValue
 lazy from overture.ws.connection_manager import ConnectionManager
+lazy from tests.factories import seed_asset
 lazy from tests.media_servers import seed_test_server, served_item
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import NoopDownloads, database_for, make_local_assets
@@ -391,5 +400,120 @@ async def test_resolving_a_rule_stays_within_time_memory_and_stall_budgets(
         assert elapsed <= time_budget, (elapsed, time_budget, item_count)
         assert stall.longest <= stall_budget, (stall.longest, item_count)
         assert peak <= memory_budget, (peak, memory_budget, item_count)
+    finally:
+        await engine.dispose()
+
+
+async def test_library_listing_chunks_large_libraries_and_gzips(
+    tmp_path: Path, *, app_config: Settings
+) -> None:
+    """Listing > CHUNK_SIZE items with catalog/seasons stays fast and gzipped."""
+    item_count = _count("OVERTURE_LIST_CAPACITY_ITEMS", 1_200)
+    time_budget = float(os.environ.get("OVERTURE_LIST_BUDGET_SECONDS", "3"))
+    memory_budget = 64 * 1024 * 1024
+    engine = await _database(tmp_path / "list.db")
+    sessions = async_sessionmaker(
+        as_writer(engine), class_=AsyncSession, expire_on_commit=False
+    )
+    async with sessions() as session:
+        session.add(
+            Library(
+                id="1:movies", media_type=MediaType.MOVIE, server_id=1, title="Movies"
+            )
+        )
+        session.add(
+            Library(id="1:shows", media_type=MediaType.SHOW, server_id=1, title="Shows")
+        )
+        await session.flush()
+        items = [
+            served_item(
+                id=i,
+                media_type=MediaType.SHOW if i % 4 == 0 else MediaType.MOVIE,
+                title=f"Item {i:05d}",
+                tmdb_id=i,
+                tvdb_id=i if i % 4 == 0 else None,
+                imdb_id=f"tt{i:07d}",
+                folder_path=f"/media/{i}",
+                server_item_id=f"s-{i}",
+                library_id="1:shows" if i % 4 == 0 else "1:movies",
+            )
+            for i in range(1, item_count + 1)
+        ]
+        session.add_all(items)
+        await session.flush()
+        for item in items:
+            seed_asset(
+                item, ArtType.POSTER, file_hash="a" * 32, width=1000, height=1500
+            )
+        session.add_all(
+            Season(media_item_id=i, season_num=1, file_count=4)
+            for i in range(1, item_count + 1)
+            if i % 4 == 0
+        )
+        session.add_all(
+            CatalogItem(
+                id=i,
+                media_type=MediaType.SHOW if i % 4 == 0 else MediaType.MOVIE,
+                tmdb_id=i,
+                tvdb_id=i if i % 4 == 0 else None,
+                poster_url=f"https://image.tmdb.org/t/p/original/p{i}.jpg",
+                background_url=f"https://image.tmdb.org/t/p/original/b{i}.jpg",
+            )
+            for i in range(1, item_count + 1)
+        )
+        session.add_all(
+            CatalogItemSeason(
+                catalog_item_id=i,
+                season_num=1,
+                poster_url=f"https://image.tmdb.org/t/p/original/s{i}.jpg",
+            )
+            for i in range(1, item_count + 1)
+            if i % 4 == 0
+        )
+        await session.commit()
+
+    tracemalloc.start()
+    started = time.perf_counter()
+    try:
+        async with sessions() as session:
+            summaries = await list_library_summaries(session)
+        elapsed = time.perf_counter() - started
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    try:
+        assert len(summaries) == item_count
+        assert elapsed <= time_budget, (elapsed, time_budget, item_count)
+        assert peak <= memory_budget, (peak, memory_budget, item_count)
+        payload = {
+            "items": [s.model_dump(mode="json") for s in summaries],
+            "total": item_count,
+        }
+
+        async def _endpoint(_request: Any) -> JSONResponse:
+            return JSONResponse(payload)
+
+        app = GZipMiddleware(
+            Starlette(routes=[Route("/items", _endpoint)]),
+            minimum_size=1024,
+        )
+        wire_bytes = 0
+
+        async def measure(scope: Any, receive: Any, send: Any) -> None:
+            async def counting_send(message: Any) -> None:
+                nonlocal wire_bytes
+                if message["type"] == "http.response.body":
+                    wire_bytes += len(message.get("body", b""))
+                await send(message)
+
+            await app(scope, receive, counting_send)
+
+        with TestClient(measure) as client:
+            response = client.get("/items", headers={"Accept-Encoding": "gzip"})
+        assert response.status_code == 200
+        assert response.headers.get("content-encoding") == "gzip"
+        assert wire_bytes < len(json.dumps(payload).encode()) // 3
+        _ = app_config
     finally:
         await engine.dispose()

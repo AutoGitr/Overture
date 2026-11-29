@@ -7,7 +7,7 @@
   } from "../../generated/rest/@tanstack/svelte-query.gen";
   import type {
     CatalogEntryRow,
-    MediaItemRead,
+    MediaItemSummary,
     CollectionRead,
     TmdbCollectionResult,
     TmdbSearchBy,
@@ -64,8 +64,8 @@
     query: string;
     tab: SidebarTab;
     /** The tab's stored items; a result that is one of them shows as it. */
-    libraryItems: MediaItemRead[];
-    libraryRow: Snippet<[MediaItemRead, number, string]>;
+    libraryItems: MediaItemSummary[];
+    libraryRow: Snippet<[MediaItemSummary, number, string]>;
     collections?: CollectionRead[];
     /** In the OvertureDB view: a result the catalog holds shows and opens as its entry. */
     catalogEntries?: CatalogEntryRow[];
@@ -157,7 +157,7 @@
     ),
   );
 
-  function storedItem(result: Result): MediaItemRead | undefined {
+  function storedItem(result: Result): MediaItemSummary | undefined {
     return result.kind === "item" ? libraryByTmdbId.get(result.tmdb_id) : undefined;
   }
 

@@ -1,7 +1,7 @@
 import type {
   CatalogSelections,
   CollectionRead,
-  MediaItemRead,
+  MediaItemSummary,
   MetadataIssue,
 } from "../../generated/rest/types.gen";
 import {
@@ -184,7 +184,7 @@ interface FilterDef {
     filters: FilterState,
     catalogEnabled: boolean,
     members: ReadonlySet<number>,
-  ) => Predicate<MediaItemRead> | null;
+  ) => Predicate<MediaItemSummary> | null;
   collections?: (filters: FilterState, catalogEnabled: boolean) => Predicate<CollectionRead> | null;
 }
 
@@ -259,7 +259,7 @@ export const FILTERS = {
     order: 10,
     library: (filters) =>
       filters.libraryIds.length
-        ? (item) => item.copies.some((copy) => filters.libraryIds.includes(copy.library_id))
+        ? (item) => item.library_ids.some((id) => filters.libraryIds.includes(id))
         : null,
     collections: (filters) =>
       filters.libraryIds.length
@@ -462,7 +462,8 @@ export const FILTERS = {
     group: "status",
     order: 80,
     // Items the server removed are not listed, so only unlinked ones are missing.
-    library: (filters) => triState(filters.mediaServer, "missing", (item) => !item.copies.length),
+    library: (filters) =>
+      triState(filters.mediaServer, "missing", (item) => !item.library_ids.length),
     collections: (filters) => triState(filters.mediaServer, "missing", (row) => row.withheld),
   },
 } as const satisfies Record<string, FilterDef>;
@@ -492,7 +493,7 @@ export function libraryPredicates(
   filters: FilterState,
   catalogEnabled: boolean,
   members: ReadonlySet<number> = new Set(),
-): Predicate<MediaItemRead>[] {
+): Predicate<MediaItemSummary>[] {
   return keysOf(FILTERS).flatMap((key) => {
     const filter: FilterDef = FILTERS[key];
     return filter.library?.(filters, catalogEnabled, members) ?? [];

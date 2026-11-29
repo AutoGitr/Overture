@@ -4,6 +4,7 @@
 
 ### 🚨 Breaking Changes
 
+- **API:** `GET /api/library/items` returns compact `MediaItemSummary` items (with `has_folder` and `library_ids` in place of `folder_path`, `copies`, `deliveries` and candidate detail) so large libraries load quickly; fetch `GET /api/items/{id}` for full item detail.
 - **API:** collection groups are one resource: `GET /api/collection-groups` lists each group with its set, and `GET`, `PUT`, `PATCH` and `DELETE /api/collection-groups/{name}` read, save, rename and delete one. `/api/collections/group-policy` and `GET /api/collections/sets` are gone, and the group's name moves from the query to the path.
 - **API:** the OpenAPI schema declares the session cookie and the API key as the `Session` and `ApiKey` security schemes, which every operation that needs signing in names, instead of listing them as a cookie and a header parameter on each; a client generated from the schema sends the key through its authentication option.
 - **Backups:** a backup taken before a database upgrade is named after the version the copy is at, as `overture_<time>_at_<version>.db`. Backups named `overture_<time>_before_<version>.db` hold the same thing but are no longer listed, kept by retention or removed; rename `_before_` to `_at_` to keep managing one, or delete it.
@@ -12,6 +13,7 @@
 
 ### 🚀 Features
 
+- **Collections:** stream metadata (audio and subtitle languages, audio, video and subtitle codecs, audio layout, HDR, Dolby Vision, HDR10+ and Dolby Atmos, plus movie file size and bitrate) syncs from Plex, Jellyfin and Emby and works in regular collections; OvertureDB's codec, channel and language presets now create regular collections everywhere.
 - **Collections:** Clicking a group opens its own page, laid out as a collection's: its name, its set, its collections, settings and active dates, with **Export** and **Delete group**. It replaces the **Collection groups** popup; type a new name in a collection's **Group** to make a group.
 - **Collections:** **Presets**, first in a new collection's Setup, fills the form from one of OvertureDB's ready-made collections or sets, such as Holidays, Decades, Franchises and TMDB charts, grouped by category, in every library of its media type on every server; change anything before saving. A preset says what its collections are, such as their criteria, titles, order and active dates; how they are shown, their art and themes follow your defaults, such as **Automatic art**.
 - **Collections:** A collection or set saved from a preset remembers it: when OvertureDB changes the preset, its **Setup** says what changed, and **Take changes** applies only those parts, keeping everything you changed, while **Keep mine** leaves it as it is.
@@ -20,10 +22,14 @@
 - **Collections:** **Choose several** beside **Presets** adds every preset collection and set you tick at once, each as choosing it alone and saving would.
 - **Collections:** **Export**, on a group's or a collection's page and among the collection operations for everything the filters match, saves them as a file another install loads beside **Presets**, or that you can contribute to OvertureDB as a preset. It holds only what you set, without the settings each collection inherits.
 - **Interface:** Choosing a saved **Custom filter** shows its conditions at once, ready to change and save.
+- **Packaging:** native Linux releases add `arm64` archives (`overture-<version>-linux-arm64.tar.gz`) tested on Ubuntu and Debian alongside `x86_64`.
 
 ### 🌟 Enhancements
 
+- **Docker:** `yt-dlp` and Deno caches persist under `/config/cache` instead of temporary `/tmp` storage.
 - **Interface:** The top-right menu opens and closes on click rather than hovering, and popups load separately from the initial page so Overture opens with less JavaScript upfront.
+- **Library:** library listing chunks large libraries into bounded database batches and compresses API responses with gzip.
+- **OvertureDB:** catalog downloads target `/v<schema_version>/` on GitHub Pages so schema updates never break older Overture releases.
 - **OvertureDB:** Catalog and preset downloads verify OvertureDB's `SHA256SUMS`, and scheduled catalog syncs skip re-importing when the published catalog is unchanged.
 
 ### 🐛 Bug fixes

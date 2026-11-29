@@ -66,6 +66,13 @@ def _plex_show_section(
         return httpx2.Response(
             200, json={"MediaContainer": {"Metadata": [{"ratingKey": "100"}]}}
         )
+    if path.startswith("/library/sections/1/") and params.get("type") == "4":
+        return httpx2.Response(200, json={"MediaContainer": {"Directory": []}})
+    if path == "/library/sections/1/all" and any(
+        key.startswith("episode.") for key in params
+    ):
+        assert params.get("type") == "2"
+        return httpx2.Response(200, json={"MediaContainer": {"Metadata": []}})
     assert path == "/library/sections/1/all"
     shows: list[dict[str, Any]] = [
         {
@@ -328,7 +335,7 @@ async def test_jellyfin_reads_seasons_and_episode_counts_once_per_library(
             if include_types == "Episode":
                 assert params.get("parentId") == "lib1"
                 assert params.get("limit") == "5000"
-                assert params.get("fields") == "Width"
+                assert params.get("fields") == "Width,MediaSources"
                 seasons = ["s1", "s1", "s1", "s2", None]
                 widths = [1920, 3840, 1920, None, 640]
                 return httpx2.Response(
@@ -340,6 +347,35 @@ async def test_jellyfin_reads_seasons_and_episode_counts_once_per_library(
                                 "SeasonId": season,
                                 "SeriesId": "show1",
                                 "Width": width,
+                                "MediaSources": [
+                                    {
+                                        "Size": 1_500_000_000,
+                                        "Bitrate": 8_000_000,
+                                        "MediaStreams": [
+                                            {
+                                                "Type": "Video",
+                                                "Codec": "hevc",
+                                                "VideoRange": "HDR",
+                                                "VideoRangeType": "HDR10Plus",
+                                                "Hdr10PlusPresentFlag": True,
+                                            },
+                                            {
+                                                "Type": "Audio",
+                                                "Codec": "eac3",
+                                                "Language": "jpn",
+                                                "ChannelLayout": "5.1",
+                                                "AudioSpatialFormat": "DolbyAtmos",
+                                            },
+                                            {
+                                                "Type": "Subtitle",
+                                                "Codec": "ass",
+                                                "Language": "eng",
+                                            },
+                                        ],
+                                    }
+                                ]
+                                if index == 0
+                                else [],
                             }
                             for index, (season, width) in enumerate(
                                 zip(seasons, widths, strict=True)
@@ -350,12 +386,12 @@ async def test_jellyfin_reads_seasons_and_episode_counts_once_per_library(
             if include_types == "Movie":
                 assert params.get("fields") == (
                     "Genres,ProviderIds,Path,Studios,DateCreated,DateLastMediaAdded,"
-                    "Tags,ProductionLocations,Width,SortName,Etag"
+                    "Tags,ProductionLocations,Width,SortName,MediaSources,Etag"
                 )
             else:
                 assert params.get("fields") == (
                     "Genres,ProviderIds,Path,Studios,DateCreated,DateLastMediaAdded,"
-                    "Tags,ProductionLocations,Width,SortName"
+                    "Tags,ProductionLocations,Width,SortName,MediaSources"
                 )
             assert params.get("enableUserData") == "false"
             if params.get("parentId") == "lib2":
@@ -372,6 +408,27 @@ async def test_jellyfin_reads_seasons_and_episode_counts_once_per_library(
                                 "Etag": "movie-etag",
                                 "ImageTags": {"Primary": "poster-tag"},
                                 "BackdropImageTags": ["background-tag"],
+                                "MediaSources": [
+                                    {
+                                        "Size": 6_400_000_000,
+                                        "Bitrate": 18_500_000,
+                                        "MediaStreams": [
+                                            {
+                                                "Type": "Video",
+                                                "Codec": "h264",
+                                                "VideoRange": "HDR",
+                                                "DvProfile": 7,
+                                            },
+                                            {
+                                                "Type": "Audio",
+                                                "Codec": "truehd",
+                                                "Language": "eng",
+                                                "ChannelLayout": "7.1",
+                                                "DisplayTitle": "TrueHD 7.1 Atmos",
+                                            },
+                                        ],
+                                    }
+                                ],
                             }
                         ]
                     },
@@ -417,6 +474,20 @@ async def test_jellyfin_reads_seasons_and_episode_counts_once_per_library(
     assert seasons[2].file_count == 1
     # A show comes in each resolution its episodes do.
     assert items[1].resolutions == ("1080", "4k", "sd")
+    assert items[0].video_codecs == ("H.264",)
+    assert items[0].audio_codecs == ("TrueHD",)
+    assert items[0].audio_languages == ("English",)
+    assert items[0].audio_layouts == ("7.1",)
+    assert items[0].file_size_bytes == 6_400_000_000
+    assert items[0].bitrate_kbps == 18500
+    assert (items[0].hdr, items[0].dolby_vision, items[0].atmos) == (True, True, True)
+    assert items[1].video_codecs == ("HEVC",)
+    assert items[1].audio_codecs == ("EAC3",)
+    assert items[1].subtitle_codecs == ("ASS",)
+    assert items[1].audio_languages == ("Japanese",)
+    assert items[1].subtitle_languages == ("English",)
+    assert items[1].audio_layouts == ("5.1",)
+    assert (items[1].hdr, items[1].hdr10_plus, items[1].atmos) == (True, True, True)
     listed = [r.url.params.get("includeItemTypes") for r in transport.requests]
     assert listed.count("Season") == listed.count("Episode") == 1
     assert await provider.get_directors(["movie1", "movie2"]) == {
@@ -608,12 +679,12 @@ async def test_emby_uses_prefixed_api_and_real_episode_counts(
             if include_types == "Movie":
                 assert params.get("Fields") == (
                     "ProviderIds,Path,Studios,Genres,DateCreated,ProductionYear,Tags,"
-                    "SortName,Etag"
+                    "SortName,MediaSources,Etag"
                 )
             else:
                 assert params.get("Fields") == (
                     "ProviderIds,Path,Studios,Genres,DateCreated,ProductionYear,Tags,"
-                    "SortName"
+                    "SortName,MediaSources"
                 )
             assert params.get("EnableUserData") == "false"
             assert params.get("EnableImages") == "true"

@@ -69,6 +69,37 @@ class CopyRepository:
                 found[copy.media_item_id].append(copy)
         return found
 
+    async def listed_copy_summaries(
+        self, item_ids: Collection[int]
+    ) -> dict[int, list[tuple[str, str | None, str | None]]]:
+        """Return ``(library_id, poster_version, background_version)`` per item."""
+        found: dict[int, list[tuple[str, str | None, str | None]]] = {}
+        listed = col(MediaItemCopy.library_id).in_(
+            select(Library.id).where(col(Library.removed_at).is_(None))
+        )
+        for batch in batched(item_ids, CHUNK_SIZE, strict=False):
+            rows = await self.session.exec(
+                select(
+                    MediaItemCopy.media_item_id,
+                    MediaItemCopy.library_id,
+                    MediaItemCopy.poster_version,
+                    MediaItemCopy.background_version,
+                )
+                .join(MediaServer, col(MediaServer.id) == col(MediaItemCopy.server_id))
+                .where(
+                    col(MediaItemCopy.media_item_id).in_(batch),
+                    _live(),
+                    col(MediaServer.position).is_not(None),
+                    listed,
+                )
+                .order_by(col(MediaServer.position))
+            )
+            for item_id, library_id, poster_version, background_version in rows.all():
+                found.setdefault(item_id, []).append(
+                    (library_id, poster_version, background_version)
+                )
+        return found
+
     async def listed_copies(
         self, item_ids: Collection[int]
     ) -> dict[int, list[MediaItemCopy]]:

@@ -162,3 +162,33 @@ def assets_read(owner: MediaItem | MediaCollection) -> TitleAssets:
         background=asset_read(read_asset(owner, ServerAsset.BACKGROUND)),
         theme=asset_read(read_asset(owner, ServerAsset.THEME)),
     )
+
+
+class ArtAssetSummary(StrictBaseModel):
+    """Poster or background status and thumbnail identity in list views."""
+
+    status: AssetStatus
+    source: ArtSource | None = None
+    width: int | None = None
+    height: int | None = None
+    file_hash: str | None = None
+    url: str | None = None
+    preview_url: str | None = None
+
+
+class ThemeAssetSummary(StrictBaseModel):
+    """Theme status, source, video identity and duration in list views."""
+
+    status: AssetStatus
+    youtube_id: str | None = None
+    youtube_id_source: ThemeIdSource | None = None
+    youtube_title: str | None = None
+    duration: int | None = None
+
+
+class TitleAssetsSummary(StrictBaseModel):
+    """Compact poster, background and theme state for list views."""
+
+    poster: ArtAssetSummary
+    background: ArtAssetSummary
+    theme: ThemeAssetSummary

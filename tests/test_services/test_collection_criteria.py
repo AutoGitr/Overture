@@ -602,11 +602,17 @@ def test_fields_adapt_to_the_server_and_evaluation() -> None:
     assert not field_available(
         FilterField.UNPLAYED, ServerType.JELLYFIN, MediaType.MOVIE, smart=False
     )
-    assert not field_available(
+    assert field_available(
         FilterField.AUDIO_LANGUAGE, ServerType.PLEX, MediaType.MOVIE, smart=False
     )
     assert field_available(
-        FilterField.AUDIO_LANGUAGE, ServerType.PLEX, MediaType.MOVIE, smart=True
+        FilterField.AUDIO_LANGUAGE, ServerType.JELLYFIN, MediaType.SHOW, smart=False
+    )
+    assert not field_available(
+        FilterField.AGE_RATING, ServerType.PLEX, MediaType.MOVIE, smart=False
+    )
+    assert field_available(
+        FilterField.AGE_RATING, ServerType.PLEX, MediaType.MOVIE, smart=True
     )
     assert not field_available(
         FilterField.TITLE, ServerType.EMBY, MediaType.MOVIE, smart=True
@@ -735,3 +741,63 @@ def test_only_text_and_tag_fields_match_ignoring_case() -> None:
         FieldKind.TEXT,
         FieldKind.TAG,
     }
+
+
+def test_local_stream_metadata_criteria_evaluate_all_technical_fields() -> None:
+    uhd = _item(
+        1,
+        title="Dune",
+        hdr=True,
+        dolby_vision=True,
+        hdr10_plus=False,
+        atmos=True,
+        file_size_bytes=12_900_000_000,
+        bitrate_kbps=24_500,
+        audio_language=["English", "French"],
+        subtitle_language=["English", "Spanish"],
+        video_codec=["HEVC"],
+        audio_codec=["TrueHD"],
+        subtitle_codec=["PGS"],
+        audio_layout=["7.1"],
+    )
+    sdr = _item(
+        2,
+        media_type=MediaType.SHOW,
+        title="Classic Show",
+        hdr=False,
+        dolby_vision=False,
+        hdr10_plus=True,
+        atmos=False,
+        audio_language=["Japanese"],
+        subtitle_language=["English"],
+        video_codec=["H.264"],
+        audio_codec=["AAC"],
+        subtitle_codec=["ASS"],
+        audio_layout=["Stereo"],
+    )
+
+    assert _matches(uhd, _field(FilterField.HDR, FilterOperator.IS, True))
+    assert _matches(uhd, _field(FilterField.DOLBY_VISION, FilterOperator.IS, True))
+    assert _matches(uhd, _field(FilterField.HDR10_PLUS, FilterOperator.IS, False))
+    assert _matches(uhd, _field(FilterField.ATMOS, FilterOperator.IS, True))
+    assert _matches(uhd, _field(FilterField.FILE_SIZE, FilterOperator.IS, 12))
+    assert _matches(uhd, _field(FilterField.BITRATE, FilterOperator.GTE, 24))
+    assert _matches(
+        uhd, _field(FilterField.AUDIO_LANGUAGE, FilterOperator.IS, "french")
+    )
+    assert _matches(
+        uhd, _field(FilterField.SUBTITLE_LANGUAGE, FilterOperator.IS, "spanish")
+    )
+    assert _matches(uhd, _field(FilterField.VIDEO_CODEC, FilterOperator.IS, "hevc"))
+    assert _matches(uhd, _field(FilterField.AUDIO_CODEC, FilterOperator.IS, "truehd"))
+    assert _matches(uhd, _field(FilterField.SUBTITLE_CODEC, FilterOperator.IS, "pgs"))
+    assert _matches(uhd, _field(FilterField.AUDIO_LAYOUT, FilterOperator.IS, "7.1"))
+
+    assert not _matches(sdr, _field(FilterField.HDR, FilterOperator.IS, True))
+    assert _matches(sdr, _field(FilterField.HDR10_PLUS, FilterOperator.IS, True))
+    assert _matches(
+        sdr, _field(FilterField.AUDIO_LANGUAGE, FilterOperator.IS, "japanese")
+    )
+    assert _matches(sdr, _field(FilterField.SUBTITLE_CODEC, FilterOperator.IS, "ass"))
+    assert _matches(sdr, _field(FilterField.AUDIO_LAYOUT, FilterOperator.IS, "stereo"))
+    assert not _matches(sdr, _field(FilterField.FILE_SIZE, FilterOperator.GTE, 0))

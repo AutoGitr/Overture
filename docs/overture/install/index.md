@@ -50,8 +50,8 @@ to curate OvertureDB alone.
    start choosing.
 
 Every setting that is read at start is listed under
-[Environment variables](environment-variables.md); everything else is set in the
-web interface.
+[Environment variables](environment-variables.md); everything else is configured
+in [Settings](../features/settings.md) in the web interface.
 
 ## What is tested
 

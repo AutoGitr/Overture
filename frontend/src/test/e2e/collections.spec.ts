@@ -3,12 +3,12 @@ import {
   appSettings,
   collectionDetail,
   collectionRule,
-  mediaItem,
+  mediaSummary,
   mediaServers,
 } from "../helpers/fixtures";
 
-const first = mediaItem({ id: 1, title: "First", library_id: "movies", server_item_id: "m1" });
-const second = mediaItem({ id: 2, title: "Second", library_id: "movies", server_item_id: "m2" });
+const first = mediaSummary({ id: 1, title: "First", library_id: "movies", server_item_id: "m1" });
+const second = mediaSummary({ id: 2, title: "Second", library_id: "movies", server_item_id: "m2" });
 
 test("a collection set previews and creates its collections without horizontal overflow", async ({
   page,

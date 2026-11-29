@@ -36,14 +36,32 @@ def wire_object(payload: object) -> dict[str, Any]:
     return parse_wire(_OBJECT, payload)
 
 
+class PlexStream(TypedDict, total=False):
+    streamType: int | None
+    codec: str | None
+    colorTrc: str | None
+    displayTitle: str | None
+    profile: str | None
+    language: str | None
+    languageCode: str | None
+    audioChannelLayout: str | None
+
+
 class PlexPart(TypedDict, total=False):
     file: str
+    size: int | None
+    Stream: list[PlexStream] | None
 
 
 class PlexMedia(TypedDict, total=False):
     Part: list[PlexPart] | None
     videoResolution: str | None
+    videoCodec: str | None
     audioCodec: str | None
+    audioChannels: int | None
+    audioProfile: str | None
+    videoProfile: str | None
+    bitrate: int | None
 
 
 class PlexLocation(TypedDict, total=False):
@@ -120,6 +138,32 @@ class MediaBrowserNamed(TypedDict, total=False):
     Name: str | None
 
 
+class MediaBrowserStream(TypedDict, total=False):
+    Type: str | None
+    Codec: str | None
+    Profile: str | None
+    Language: str | None
+    DisplayLanguage: str | None
+    Channels: int | None
+    ChannelLayout: str | None
+    ColorTransfer: str | None
+    VideoRange: str | None
+    VideoRangeType: str | None
+    DvProfile: int | None
+    Hdr10PlusPresentFlag: bool | None
+    AudioSpatialFormat: str | None
+    ExtendedVideoType: str | None
+    ExtendedVideoSubType: str | None
+    DisplayTitle: str | None
+    Title: str | None
+
+
+class MediaBrowserMediaSource(TypedDict, total=False):
+    Size: int | None
+    Bitrate: int | None
+    MediaStreams: list[MediaBrowserStream] | None
+
+
 class MediaBrowserItem(TypedDict, total=False):
     Id: Required[Identifier]
     Name: str | None
@@ -151,6 +195,8 @@ class MediaBrowserItem(TypedDict, total=False):
     SeasonId: str | None
     IndexNumber: int | None
     RunTimeTicks: int | None
+    MediaSources: list[MediaBrowserMediaSource] | None
+    MediaStreams: list[MediaBrowserStream] | None
 
 
 class MediaBrowserImage(TypedDict, total=False):

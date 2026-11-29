@@ -21,8 +21,8 @@ COSIGN_REPOSITORY=ghcr.io/autogitr/overture-signatures cosign verify \
 cosign verify docker.io/autogitr/overture:<version> \
   --certificate-identity-regexp "$IDENTITY" --certificate-oidc-issuer "$ISSUER"
 
-cosign verify-blob overture-<version>-linux-x86_64.tar.gz \
-  --bundle overture-<version>-linux-x86_64.tar.gz.sigstore.json \
+cosign verify-blob overture-<version>-linux-<arch>.tar.gz \
+  --bundle overture-<version>-linux-<arch>.tar.gz.sigstore.json \
   --certificate-identity-regexp "$IDENTITY" --certificate-oidc-issuer "$ISSUER"
 
 # Every file attached to the release

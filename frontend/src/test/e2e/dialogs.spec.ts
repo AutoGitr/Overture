@@ -1,13 +1,13 @@
 import { expect, logIn, test } from "./fixtures";
-import { appSettings, mediaItem } from "../helpers/fixtures";
+import { appSettings, mediaSummary } from "../helpers/fixtures";
 
 test("the ID mismatch issue shows only items whose catalog IDs differ", async ({ page }) => {
   await page.route("**/api/library/items?*", (request) =>
     request.fulfill({
       json: {
         items: [
-          mediaItem({ id: 1, title: "Mismatch", metadata_issues: ["id_mismatch"] }),
-          mediaItem({ id: 2, title: "Matching", metadata_issues: [] }),
+          mediaSummary({ id: 1, title: "Mismatch", metadata_issues: ["id_mismatch"] }),
+          mediaSummary({ id: 2, title: "Matching", metadata_issues: [] }),
         ],
         total: 2,
       },

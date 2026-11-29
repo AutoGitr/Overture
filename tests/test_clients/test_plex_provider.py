@@ -7,7 +7,11 @@ lazy import pytest
 
 lazy from overture.config import MediaServerConfig, Settings
 lazy from overture.domain import ArtType, ImageSize, MediaType, ServerType
-lazy from overture.media_servers.adapters import ServerItem, ServerSeason
+lazy from overture.media_servers.adapters import (
+    ServerItem,
+    ServerSeason,
+    StreamMetadata,
+)
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.plex import provider as provider_module
 lazy from overture.media_servers.plex.client import PlexClient
@@ -35,6 +39,8 @@ class FakePlexClient:
         self.in_progress: set[str] = set()
         #: Each show's episode resolutions, by its rating key.
         self.resolutions: dict[str, set[str]] = {}
+        #: Each show's aggregated episode stream metadata, by rating key.
+        self.stream_metadata: dict[str, StreamMetadata] = {}
         self.art_fields: list[tuple[str, str]] = []
 
     async def get_machine_identifier(self) -> str:
@@ -69,6 +75,11 @@ class FakePlexClient:
 
     async def get_show_resolutions(self, section_key: str) -> dict[str, set[str]]:
         return self.resolutions
+
+    async def get_show_stream_metadata(
+        self, section_key: str
+    ) -> dict[str, StreamMetadata]:
+        return self.stream_metadata
 
     async def get_collections(self, section_key: str) -> list[dict[str, Any]]:
         return [
@@ -315,4 +326,149 @@ async def test_collections_are_listed_with_their_library_members_and_theme(
         MediaType.SHOW,
         None,
         None,
+    )
+
+
+async def test_plex_extracts_movie_and_show_stream_metadata(
+    app_config: Settings,
+) -> None:
+    show_meta = StreamMetadata(
+        audio_languages={"English", "Japanese"},
+        subtitle_languages={"English"},
+        video_codecs={"HEVC"},
+        audio_codecs={"EAC3"},
+        subtitle_codecs={"ASS"},
+        audio_layouts={"5.1"},
+        hdr=True,
+        dolby_vision=False,
+        hdr10_plus=True,
+        atmos=False,
+        seen_media=True,
+    )
+    client = FakePlexClient(
+        pages={
+            "1": [
+                {
+                    "ratingKey": "10",
+                    "title": "Dune",
+                    "Media": [
+                        {
+                            "bitrate": 24500,
+                            "audioChannels": 8,
+                            "Part": [
+                                {
+                                    "file": "/movies/Dune/Dune.mkv",
+                                    "size": 12_500_000_000,
+                                    "Stream": [
+                                        {
+                                            "streamType": 1,
+                                            "codec": "hevc",
+                                            "colorTrc": "smpte2084",
+                                            "displayTitle": "4K DoVi (HEVC Main 10)",
+                                        },
+                                        {
+                                            "streamType": 2,
+                                            "codec": "truehd",
+                                            "profile": "Dolby Atmos",
+                                            "language": "English",
+                                            "languageCode": "eng",
+                                            "audioChannelLayout": "7.1",
+                                        },
+                                        {
+                                            "streamType": 3,
+                                            "codec": "hdmv_pgs_subtitle",
+                                            "language": "French",
+                                            "languageCode": "fre",
+                                        },
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            ],
+            "2": [
+                {"ratingKey": "20", "title": "Arcane", "childCount": 1, "leafCount": 9}
+            ],
+        },
+        details=[
+            {
+                "ratingKey": "10",
+                "title": "Dune",
+                "Media": [
+                    {
+                        "bitrate": 24500,
+                        "audioChannels": 8,
+                        "Part": [
+                            {
+                                "file": "/movies/Dune/Dune.mkv",
+                                "size": 12_500_000_000,
+                                "Stream": [
+                                    {
+                                        "streamType": 1,
+                                        "codec": "hevc",
+                                        "colorTrc": "smpte2084",
+                                        "displayTitle": "4K DoVi (HEVC Main 10)",
+                                    },
+                                    {
+                                        "streamType": 2,
+                                        "codec": "truehd",
+                                        "profile": "Dolby Atmos",
+                                        "language": "English",
+                                        "languageCode": "eng",
+                                        "audioChannelLayout": "7.1",
+                                    },
+                                    {
+                                        "streamType": 3,
+                                        "codec": "hdmv_pgs_subtitle",
+                                        "language": "French",
+                                        "languageCode": "fre",
+                                    },
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            },
+            {
+                "ratingKey": "20",
+                "title": "Arcane",
+                "childCount": 1,
+                "leafCount": 9,
+                "Children": {
+                    "Metadata": [{"ratingKey": "21", "index": 1, "leafCount": 9}]
+                },
+            },
+        ],
+    )
+    client.stream_metadata = {"20": show_meta}
+
+    dune, arcane = await _items(_provider(app_config, client))
+
+    assert dune.video_codecs == ("HEVC",)
+    assert dune.audio_codecs == ("TrueHD",)
+    assert dune.subtitle_codecs == ("PGS",)
+    assert dune.audio_languages == ("English",)
+    assert dune.subtitle_languages == ("French",)
+    assert dune.audio_layouts == ("7.1",)
+    assert (dune.hdr, dune.dolby_vision, dune.hdr10_plus, dune.atmos) == (
+        True,
+        True,
+        False,
+        True,
+    )
+    assert dune.file_size_bytes == 12_500_000_000
+    assert dune.bitrate_kbps == 24500
+
+    assert arcane.video_codecs == ("HEVC",)
+    assert arcane.audio_codecs == ("EAC3",)
+    assert arcane.subtitle_codecs == ("ASS",)
+    assert arcane.audio_languages == ("English", "Japanese")
+    assert arcane.subtitle_languages == ("English",)
+    assert arcane.audio_layouts == ("5.1",)
+    assert (arcane.hdr, arcane.dolby_vision, arcane.hdr10_plus, arcane.atmos) == (
+        True,
+        False,
+        True,
+        False,
     )

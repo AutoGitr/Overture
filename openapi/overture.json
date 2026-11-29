@@ -987,6 +987,91 @@
         "title": "ArrTagRead",
         "type": "object"
       },
+      "ArtAssetSummary": {
+        "additionalProperties": false,
+        "description": "Poster or background status and thumbnail identity in list views.",
+        "properties": {
+          "file_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Hash"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "preview_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Url"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArtSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/AssetStatus"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "required": [
+          "status",
+          "source",
+          "width",
+          "height",
+          "file_hash",
+          "url",
+          "preview_url"
+        ],
+        "title": "ArtAssetSummary",
+        "type": "object"
+      },
       "ArtBulkSource": {
         "description": "Artwork source an Assets run can try.",
         "enum": [
@@ -10544,7 +10629,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/MediaItemRead"
+              "$ref": "#/components/schemas/MediaItemSummary"
             },
             "title": "Items",
             "type": "array"
@@ -10875,14 +10960,9 @@
           "tmdb_id",
           "tvdb_id",
           "imdb_id",
-          "tmdb_collection_id",
-          "library_collection_id",
-          "folder_path",
-          "copies",
           "monitored",
           "directors",
           "studio",
-          "assets",
           "art_status",
           "season_posters_status",
           "server_poster_version",
@@ -10890,19 +10970,283 @@
           "season_posters_sources",
           "season_posters_width",
           "has_incorrect_aspect_ratio",
-          "catalog_entry_key",
           "catalog_complete",
           "catalog_themerrdb",
-          "catalog_ids",
           "metadata_issues",
           "catalog_selections",
           "last_synced_at",
           "last_matched_at",
-          "created_at",
           "server_added_at",
+          "tmdb_collection_id",
+          "library_collection_id",
+          "folder_path",
+          "copies",
+          "assets",
+          "catalog_entry_key",
+          "catalog_ids",
+          "created_at",
           "server_removed_at"
         ],
         "title": "MediaItemRead",
+        "type": "object"
+      },
+      "MediaItemSummary": {
+        "additionalProperties": false,
+        "description": "Compact media item representation returned by library list queries.",
+        "properties": {
+          "art_status": {
+            "$ref": "#/components/schemas/AssetStatus",
+            "default": "missing"
+          },
+          "assets": {
+            "$ref": "#/components/schemas/TitleAssetsSummary"
+          },
+          "catalog_complete": {
+            "default": false,
+            "title": "Catalog Complete",
+            "type": "boolean"
+          },
+          "catalog_selections": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogSelections"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How each selection compares with the item's OvertureDB entry; null without an entry."
+          },
+          "catalog_themerrdb": {
+            "default": false,
+            "title": "Catalog Themerrdb",
+            "type": "boolean"
+          },
+          "directors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Directors",
+            "type": "array"
+          },
+          "has_folder": {
+            "default": false,
+            "title": "Has Folder",
+            "type": "boolean"
+          },
+          "has_incorrect_aspect_ratio": {
+            "default": false,
+            "title": "Has Incorrect Aspect Ratio",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "imdb_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imdb Id"
+          },
+          "last_matched_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Matched At"
+          },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Synced At"
+          },
+          "library_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Library Ids",
+            "type": "array"
+          },
+          "media_type": {
+            "$ref": "#/components/schemas/MediaType"
+          },
+          "metadata_issues": {
+            "items": {
+              "$ref": "#/components/schemas/MetadataIssue"
+            },
+            "title": "Metadata Issues",
+            "type": "array"
+          },
+          "monitored": {
+            "default": true,
+            "title": "Monitored",
+            "type": "boolean"
+          },
+          "season_posters_sources": {
+            "items": {
+              "$ref": "#/components/schemas/ArtSource"
+            },
+            "title": "Season Posters Sources",
+            "type": "array"
+          },
+          "season_posters_status": {
+            "$ref": "#/components/schemas/AssetStatus",
+            "default": "missing"
+          },
+          "season_posters_width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Posters Width"
+          },
+          "server_added_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Added At"
+          },
+          "server_background_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Background Version"
+          },
+          "server_poster_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Poster Version"
+          },
+          "sort_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort Title"
+          },
+          "studio": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Studio"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tmdb Id"
+          },
+          "tvdb_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tvdb Id"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "id",
+          "media_type",
+          "title",
+          "sort_title",
+          "year",
+          "tmdb_id",
+          "tvdb_id",
+          "imdb_id",
+          "monitored",
+          "directors",
+          "studio",
+          "art_status",
+          "season_posters_status",
+          "server_poster_version",
+          "server_background_version",
+          "season_posters_sources",
+          "season_posters_width",
+          "has_incorrect_aspect_ratio",
+          "catalog_complete",
+          "catalog_themerrdb",
+          "metadata_issues",
+          "catalog_selections",
+          "last_synced_at",
+          "last_matched_at",
+          "server_added_at",
+          "has_folder",
+          "library_ids",
+          "assets"
+        ],
+        "title": "MediaItemSummary",
         "type": "object"
       },
       "MediaServerRead": {
@@ -14430,6 +14774,67 @@
         "title": "SyncStatusResponse",
         "type": "object"
       },
+      "ThemeAssetSummary": {
+        "additionalProperties": false,
+        "description": "Theme status, source, video identity and duration in list views.",
+        "properties": {
+          "duration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AssetStatus"
+          },
+          "youtube_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Youtube Id"
+          },
+          "youtube_id_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThemeIdSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "youtube_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Youtube Title"
+          }
+        },
+        "required": [
+          "status",
+          "youtube_id",
+          "youtube_id_source",
+          "youtube_title",
+          "duration"
+        ],
+        "title": "ThemeAssetSummary",
+        "type": "object"
+      },
       "ThemeBulkSource": {
         "description": "Theme source an Assets run can try.",
         "enum": [
@@ -14601,6 +15006,28 @@
           "theme"
         ],
         "title": "TitleAssets",
+        "type": "object"
+      },
+      "TitleAssetsSummary": {
+        "additionalProperties": false,
+        "description": "Compact poster, background and theme state for list views.",
+        "properties": {
+          "background": {
+            "$ref": "#/components/schemas/ArtAssetSummary"
+          },
+          "poster": {
+            "$ref": "#/components/schemas/ArtAssetSummary"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/ThemeAssetSummary"
+          }
+        },
+        "required": [
+          "poster",
+          "background",
+          "theme"
+        ],
+        "title": "TitleAssetsSummary",
         "type": "object"
       },
       "TmdbChart": {

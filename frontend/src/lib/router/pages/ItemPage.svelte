@@ -19,15 +19,9 @@
   let tmdbId = $derived(slug?.kind === "tmdb" ? slug.tmdbId : 0);
   let view = $derived(routedItemView());
 
-  // `initialData` lets us reuse the item the user just clicked on from the
-  // already-loaded library list (a different query key) so the detail view
-  // appears instantly instead of waiting on a redundant network round-trip.
-  // TanStack Query still treats this as "just fetched" data, so it remains
-  // subject to the entity query's normal staleTime-driven background refresh.
   const itemQuery = createQuery(() => ({
     ...getItemOptions({ path: { item_id: itemId } }),
     enabled: itemId > 0,
-    initialData: () => findCachedLibraryItem(itemId),
   }));
   // A TMDB title opens unsaved until its first selection stores it.
   const previewQuery = createQuery(() => ({
@@ -37,8 +31,12 @@
   let activeQuery = $derived(tmdbId ? previewQuery : itemQuery);
 
   // A query briefly keeps the previous route's data while its key changes, so
-  // only data for the routed ID is shown.
+  // only data for the routed ID is shown. The list summary renders header and
+  // artwork immediately while full copies, deliveries and candidates load.
   let item = $derived(itemQuery.data?.id === itemId ? itemQuery.data : null);
+  let summary = $derived(
+    itemId > 0 && !itemQuery.isError ? (findCachedLibraryItem(itemId) ?? null) : null,
+  );
   // A stale cached title may since have been stored, so it waits for the
   // re-check rather than opening as new; a fresh one opens at once.
   let checkedPreview = $derived(
@@ -56,7 +54,8 @@
 
   // Auto-advance opens the next item from here: its images load meanwhile.
   $effect(() => {
-    if (item) preloadNextItem(item, settingsState.current);
+    const current = item ?? summary;
+    if (current) preloadNextItem(current, settingsState.current);
   });
 
   // Cancel both delayed navigation and in-flight selections when the route changes.
@@ -83,7 +82,7 @@
   label={tmdbId ? "TMDB title" : "item"}
   error={activeQuery.error}
   loading={activeQuery.isFetching}
-  hasData={!!(item ?? checkedPreview)}
+  hasData={!!(item ?? summary ?? checkedPreview)}
   onretry={() => activeQuery.refetch()}
 />
-<DetailPanel {item} {preview} {view} />
+<DetailPanel {item} {summary} {preview} {view} />

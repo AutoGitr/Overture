@@ -14,6 +14,7 @@ import {
   appSettings,
   collectionCapabilities,
   mediaItem,
+  mediaSummary,
   realtimeSnapshot as snapshotFixture,
 } from "../helpers/fixtures";
 
@@ -116,25 +117,34 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
         authenticated = false;
         return route.fulfill({ json: { status: "ok", redirect_url: "/login?autologin=0" } });
       });
-      await page.route("**/api/library/items*", (route) => {
+      await page.route("**/api/library/items{,?*}", (route) => {
         const movies = new URL(route.request().url()).searchParams.get("media_type") === "movie";
         return route.fulfill({
           json: {
             items: [
               movies
-                ? mediaItem({ id: 1, title: "Alien", media_type: "movie", year: 1979 })
-                : mediaItem({ id: 2, title: "Twin Peaks", media_type: "show", year: 1990 }),
+                ? mediaSummary({ id: 1, title: "Alien", media_type: "movie", year: 1979 })
+                : mediaSummary({ id: 2, title: "Twin Peaks", media_type: "show", year: 1990 }),
             ],
             total: 1,
           },
         });
       });
       // A reload empties the query cache, so the open item is fetched on its own.
-      await page.route("**/api/library/items/1", (route) =>
-        route.fulfill({
-          json: mediaItem({ id: 1, title: "Alien", media_type: "movie", year: 1979 }),
-        }),
-      );
+      await page.route(/\/api\/library\/items\/\d+$/, (route) => {
+        const id = Number(new URL(route.request().url()).pathname.split("/").pop());
+        return route.fulfill({
+          json:
+            id === 2
+              ? mediaItem({ id: 2, title: "Twin Peaks", media_type: "show", year: 1990 })
+              : mediaItem({
+                  id,
+                  title: id === 1 ? "Alien" : `Item ${id}`,
+                  media_type: "movie",
+                  year: 1979,
+                }),
+        });
+      });
       await page.route("**/api/settings", (route) =>
         route.fulfill({ json: appSettings({ workflow: "art", auto_match_art: false }) }),
       );

@@ -1,6 +1,5 @@
 import { SvelteMap } from "svelte/reactivity";
-import type { MediaItemRead } from "../../generated/rest/types.gen";
-import { itemArtDisplayUrl } from "../utils/artDisplay";
+import { itemArtDisplayUrl, type MediaItemLike } from "../utils/artDisplay";
 
 type DetailArtType = "poster" | "background";
 
@@ -28,7 +27,7 @@ function previewKey(itemId: number, artType: DetailArtType) {
 class ArtPreviewState {
   private previews = new SvelteMap<string, ArtPreview>();
 
-  show(item: MediaItemRead, artType: DetailArtType, previewUrl: string, jobId: string | null) {
+  show(item: MediaItemLike, artType: DetailArtType, previewUrl: string, jobId: string | null) {
     this.previews.set(previewKey(item.id, artType), {
       previewUrl,
       replacing: itemArtDisplayUrl(item, artType),
@@ -37,7 +36,7 @@ class ArtPreviewState {
   }
 
   /** The preview to show for the item's art, or null to show the item's own. */
-  previewFor(item: MediaItemRead, artType: DetailArtType): string | null {
+  previewFor(item: MediaItemLike, artType: DetailArtType): string | null {
     const preview = this.previews.get(previewKey(item.id, artType));
     if (!preview || preview.replacing !== itemArtDisplayUrl(item, artType)) {
       return null;
@@ -46,7 +45,7 @@ class ArtPreviewState {
   }
 
   /** Fresh item data: a preview whose art has been replaced has done its job. */
-  itemUpdated(item: MediaItemRead) {
+  itemUpdated(item: MediaItemLike) {
     for (const artType of ART_TYPES) {
       const key = previewKey(item.id, artType);
       const preview = this.previews.get(key);

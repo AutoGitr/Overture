@@ -3,7 +3,11 @@
   import { createQuery } from "@tanstack/svelte-query";
   import type { Snippet } from "svelte";
   import { getCatalogItemIssueOptions } from "../../generated/rest/@tanstack/svelte-query.gen";
-  import type { MediaItemRead, TmdbItemPreview } from "../../generated/rest/types.gen";
+  import type {
+    MediaItemRead,
+    MediaItemSummary,
+    TmdbItemPreview,
+  } from "../../generated/rest/types.gen";
   import type { CatalogContext } from "../utils/catalogDraft";
   import { createSeasonsQuery, createServerLinks } from "../rest/queries";
   import {
@@ -44,6 +48,7 @@
 
   let {
     item = null,
+    summary = null,
     preview = null,
     catalog = null,
     members,
@@ -51,6 +56,7 @@
     view = { mode: "art", artSubTab: "poster", drillSeasonNum: null },
   }: {
     item?: MediaItemRead | null;
+    summary?: MediaItemSummary | null;
     /** A TMDB title open before its first selection stores it as an item. */
     preview?: TmdbItemPreview | null;
     catalog?: CatalogContext | null;
@@ -72,7 +78,8 @@
   let catalogTones = $derived(
     catalogEntry ? catalogStatus({ ...catalogEntry, poster_url: catalogPoster }) : null,
   );
-  let subject = $derived(item ?? preview ?? catalogEntry ?? null);
+  let artTarget = $derived(item ?? summary);
+  let subject = $derived(artTarget ?? preview ?? catalogEntry ?? null);
   let artType = $derived(viewArtType(view));
   const seasonsQuery = createSeasonsQuery(() => item);
   const serverLinks = createServerLinks();
@@ -105,8 +112,8 @@
         tab.key,
         catalogTones?.[tab.key] ??
           statusTone(
-            item ? tab.status(item) : "missing",
-            !!item && downloadState.isDownloadingType(item.id, "art", tab.artType),
+            artTarget ? tab.status(artTarget) : "missing",
+            !!artTarget && downloadState.isDownloadingType(artTarget.id, "art", tab.artType),
           ),
       ]),
     ),
@@ -114,8 +121,9 @@
 
   // A choice being fetched shows its preview until the item shows the file.
   let backgroundUrl = $derived(
-    item
-      ? (artPreviewState.previewFor(item, "background") ?? itemArtDisplayUrl(item, "background"))
+    artTarget
+      ? (artPreviewState.previewFor(artTarget, "background") ??
+          itemArtDisplayUrl(artTarget, "background"))
       : catalogEntry
         ? detail &&
           (catalogLocalArtUrl(detail, catalogEntry.background_url, "background") ??
@@ -123,8 +131,8 @@
         : (preview?.background_url ?? null),
   );
   let posterUrl = $derived(
-    item
-      ? (artPreviewState.previewFor(item, "poster") ?? itemArtDisplayUrl(item, "poster"))
+    artTarget
+      ? (artPreviewState.previewFor(artTarget, "poster") ?? itemArtDisplayUrl(artTarget, "poster"))
       : catalogEntry
         ? (detail && catalogLocalArtUrl(detail, catalogPoster, "poster")) ?? catalogPoster
         : preview
@@ -134,8 +142,8 @@
   let subjectKey = $derived(
     detail
       ? `catalog:${detail.entry.media_type}:${detail.entry_key}`
-      : item
-        ? `item:${item.id}`
+      : artTarget
+        ? `item:${artTarget.id}`
         : preview
           ? `tmdb:${preview.media_type}:${preview.tmdb_id}`
           : null,
@@ -274,13 +282,13 @@
       mode={view.mode}
       artStatus={catalogTones?.art ??
         statusTone(
-          item?.art_status ?? "missing",
-          !!item && downloadState.isDownloadingType(item.id, "art"),
+          artTarget?.art_status ?? "missing",
+          !!artTarget && downloadState.isDownloadingType(artTarget.id, "art"),
         )}
       themeStatus={catalogTones?.theme ??
         statusTone(
-          item?.assets.theme.status ?? "missing",
-          !!item && downloadState.isDownloadingType(item.id, "theme"),
+          artTarget?.assets.theme.status ?? "missing",
+          !!artTarget && downloadState.isDownloadingType(artTarget.id, "theme"),
         )}
       onart={() => selectView({ mode: "art", artSubTab: "poster", drillSeasonNum: null })}
       onthemes={() => selectView({ mode: "themes", artSubTab: "poster", drillSeasonNum: null })}

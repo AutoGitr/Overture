@@ -24,6 +24,14 @@ SCHEMAS: dict[str, dict[str, tuple[str, ...]]] = {
         "emby": ("BaseItemPerson",),
     },
     "MediaBrowserNamed": {"jellyfin": ("NameGuidPair",), "emby": ("NameIdPair",)},
+    "MediaBrowserMediaSource": {
+        "jellyfin": ("MediaSourceInfo",),
+        "emby": ("MediaSourceInfo",),
+    },
+    "MediaBrowserStream": {
+        "jellyfin": ("MediaStream",),
+        "emby": ("MediaStream",),
+    },
     "MediaBrowserSection": {
         "jellyfin": ("VirtualFolderInfo",),
         "emby": ("VirtualFolderInfo",),
@@ -38,6 +46,7 @@ SCHEMAS: dict[str, dict[str, tuple[str, ...]]] = {
     "PlexMetadata": {"plex": ("Metadata",)},
     "PlexMedia": {"plex": ("Media",)},
     "PlexPart": {"plex": ("Part",)},
+    "PlexStream": {"plex": ("Stream",)},
     "PlexSection": {"plex": ("Directory",)},
     "PlexGuid": {"plex": ("Tag",)},
     "PlexDirector": {"plex": ("Tag",)},

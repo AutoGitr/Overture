@@ -24,7 +24,7 @@ import {
   collectionCapabilities,
   collectionDetail,
   collectionRule,
-  mediaItem,
+  mediaSummary as mediaItem,
   dimension,
   mediaServers,
 } from "../../helpers/fixtures";

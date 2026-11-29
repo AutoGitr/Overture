@@ -2532,6 +2532,48 @@ def test_a_separated_group_holds_the_sort_title_it_gave_unsaid() -> None:
         )
 
 
+def test_local_stream_metadata_upgrades_and_downgrades_cleanly() -> None:
+    with _at_revision("c2e7a4f9d816") as (conn, config):
+        conn.exec_driver_sql(
+            "INSERT INTO media_items (id, media_type, title, monitored) "
+            "VALUES (1, 'movie', 'Movie', 1), (2, 'show', 'Show', 1)"
+        )
+
+        command.upgrade(config, "d4e8b2c7a913")
+        conn.exec_driver_sql(
+            "UPDATE media_items SET hdr = 1, dolby_vision = 1, hdr10_plus = 0, "
+            "atmos = 1, file_size_bytes = 5000000000, bitrate_kbps = 25000 WHERE id = 1"
+        )
+        conn.exec_driver_sql("UPDATE media_items SET hdr = 1, atmos = 0 WHERE id = 2")
+        # Movies may hold file sizes, shows may not.
+        with pytest.raises(IntegrityError):
+            conn.exec_driver_sql(
+                "UPDATE media_items SET file_size_bytes = 100 WHERE id = 2"
+            )
+        conn.exec_driver_sql(
+            "INSERT INTO terms (id, kind, name) VALUES (1, 'audio_language', 'English')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO media_item_terms (media_item_id, kind, position, term_id) "
+            "VALUES (1, 'audio_language', 0, 1)"
+        )
+
+        command.downgrade(config, "c2e7a4f9d816")
+        columns = {col["name"] for col in inspect(conn).get_columns("media_items")}
+        assert not (
+            columns
+            & {
+                "hdr",
+                "dolby_vision",
+                "hdr10_plus",
+                "atmos",
+                "file_size_bytes",
+                "bitrate_kbps",
+            }
+        )
+        assert conn.exec_driver_sql("SELECT COUNT(*) FROM terms").scalar() == 0
+
+
 def test_every_revision_has_a_test_here() -> None:
     """Each migration is exercised on rows as the app stores them, in this file."""
     tests = Path(__file__).read_text()

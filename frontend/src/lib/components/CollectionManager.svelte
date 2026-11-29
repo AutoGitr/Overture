@@ -7,7 +7,7 @@
   import type {
     CollectionDetail,
     CollectionRead,
-    MediaItemRead,
+    MediaItemSummary,
     LibrarySectionRead,
     TmdbCollectionResponse,
   } from "../../generated/rest/types.gen";
@@ -63,7 +63,7 @@
     /** Its rule, members and themes, null while they load. */
     detail: CollectionDetail | null;
     seed?: TmdbCollectionResponse | null;
-    libraryItems: MediaItemRead[];
+    libraryItems: MediaItemSummary[];
     groups: string[];
     libraries: LibrarySectionRead[];
   } = $props();

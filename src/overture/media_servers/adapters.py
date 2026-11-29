@@ -78,6 +78,290 @@ def video_resolution(width: int | None) -> str | None:
     return "sd"
 
 
+_LANGUAGE_NAMES: frozendict[str, str] = frozendict(
+    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        "ar": "Arabic",
+        "ara": "Arabic",
+        "bg": "Bulgarian",
+        "bul": "Bulgarian",
+        "bn": "Bengali",
+        "ben": "Bengali",
+        "ca": "Catalan",
+        "cat": "Catalan",
+        "cs": "Czech",
+        "ces": "Czech",
+        "cze": "Czech",
+        "da": "Danish",
+        "dan": "Danish",
+        "de": "German",
+        "deu": "German",
+        "ger": "German",
+        "el": "Greek",
+        "ell": "Greek",
+        "gre": "Greek",
+        "en": "English",
+        "eng": "English",
+        "es": "Spanish",
+        "spa": "Spanish",
+        "et": "Estonian",
+        "est": "Estonian",
+        "eu": "Basque",
+        "eus": "Basque",
+        "baq": "Basque",
+        "fa": "Persian",
+        "fas": "Persian",
+        "per": "Persian",
+        "fi": "Finnish",
+        "fin": "Finnish",
+        "fr": "French",
+        "fra": "French",
+        "fre": "French",
+        "ga": "Irish",
+        "gle": "Irish",
+        "gl": "Galician",
+        "glg": "Galician",
+        "he": "Hebrew",
+        "heb": "Hebrew",
+        "hi": "Hindi",
+        "hin": "Hindi",
+        "hr": "Croatian",
+        "hrv": "Croatian",
+        "hu": "Hungarian",
+        "hun": "Hungarian",
+        "id": "Indonesian",
+        "ind": "Indonesian",
+        "is": "Icelandic",
+        "isl": "Icelandic",
+        "ice": "Icelandic",
+        "it": "Italian",
+        "ita": "Italian",
+        "ja": "Japanese",
+        "jpn": "Japanese",
+        "kn": "Kannada",
+        "kan": "Kannada",
+        "ko": "Korean",
+        "kor": "Korean",
+        "la": "Latin",
+        "lat": "Latin",
+        "lt": "Lithuanian",
+        "lit": "Lithuanian",
+        "lv": "Latvian",
+        "lav": "Latvian",
+        "ml": "Malayalam",
+        "mal": "Malayalam",
+        "mr": "Marathi",
+        "mar": "Marathi",
+        "ms": "Malay",
+        "msa": "Malay",
+        "may": "Malay",
+        "nl": "Dutch",
+        "nld": "Dutch",
+        "dut": "Dutch",
+        "no": "Norwegian",
+        "nor": "Norwegian",
+        "nob": "Norwegian",
+        "nno": "Norwegian",
+        "pa": "Punjabi",
+        "pan": "Punjabi",
+        "pl": "Polish",
+        "pol": "Polish",
+        "pt": "Portuguese",
+        "por": "Portuguese",
+        "ro": "Romanian",
+        "ron": "Romanian",
+        "rum": "Romanian",
+        "ru": "Russian",
+        "rus": "Russian",
+        "sk": "Slovak",
+        "slk": "Slovak",
+        "slo": "Slovak",
+        "sl": "Slovenian",
+        "slv": "Slovenian",
+        "sr": "Serbian",
+        "srp": "Serbian",
+        "sv": "Swedish",
+        "swe": "Swedish",
+        "ta": "Tamil",
+        "tam": "Tamil",
+        "te": "Telugu",
+        "tel": "Telugu",
+        "th": "Thai",
+        "tha": "Thai",
+        "tl": "Tagalog",
+        "tgl": "Tagalog",
+        "fil": "Filipino",
+        "tr": "Turkish",
+        "tur": "Turkish",
+        "uk": "Ukrainian",
+        "ukr": "Ukrainian",
+        "ur": "Urdu",
+        "urd": "Urdu",
+        "vi": "Vietnamese",
+        "vie": "Vietnamese",
+        "cy": "Welsh",
+        "cym": "Welsh",
+        "wel": "Welsh",
+        "zh": "Chinese",
+        "zho": "Chinese",
+        "chi": "Chinese",
+    }
+)
+_UNKNOWN_LANGUAGES = frozenset({"und", "undetermined", "unknown", "zxx"})
+_CODEC_LABELS: frozendict[str, str] = frozendict(
+    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        "aac": "AAC",
+        "ac-3": "AC3",
+        "ac3": "AC3",
+        "alac": "ALAC",
+        "ass": "ASS",
+        "av01": "AV1",
+        "av1": "AV1",
+        "avc": "H.264",
+        "avc1": "H.264",
+        "dca": "DTS",
+        "dts": "DTS",
+        "dts-hd": "DTS",
+        "dvb_subtitle": "DVB",
+        "dvd_subtitle": "VOBSUB",
+        "dvdsub": "VOBSUB",
+        "eac3": "EAC3",
+        "ec-3": "EAC3",
+        "eia_608": "CC",
+        "eia_708": "CC",
+        "flac": "FLAC",
+        "h264": "H.264",
+        "h265": "HEVC",
+        "hdmv_pgs_subtitle": "PGS",
+        "hevc": "HEVC",
+        "hvc1": "HEVC",
+        "mlp": "MLP",
+        "mov_text": "MOV_TEXT",
+        "mp2": "MP2",
+        "mp3": "MP3",
+        "mpeg2": "MPEG-2",
+        "mpeg2video": "MPEG-2",
+        "mpeg4": "MPEG-4",
+        "msmpeg4v3": "MPEG-4",
+        "opus": "Opus",
+        "pgs": "PGS",
+        "pgssub": "PGS",
+        "srt": "SRT",
+        "ssa": "SSA",
+        "subrip": "SRT",
+        "truehd": "TrueHD",
+        "tx3g": "MOV_TEXT",
+        "vc1": "VC-1",
+        "vobsub": "VOBSUB",
+        "vorbis": "Vorbis",
+        "vp8": "VP8",
+        "vp9": "VP9",
+        "vtt": "WebVTT",
+        "webvtt": "WebVTT",
+    }
+)
+_LAYOUT_NAMES: frozendict[str, str] = frozendict(
+    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        "1.0": "Mono",
+        "mono": "Mono",
+        "2.0": "Stereo",
+        "stereo": "Stereo",
+        "quad": "Quad",
+    }
+)
+_CHANNEL_LAYOUTS: frozendict[int, str] = frozendict(
+    {1: "Mono", 2: "Stereo", 3: "2.1", 4: "Quad", 6: "5.1", 8: "7.1"}  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+)
+
+
+def stream_language_label(
+    name: str | None = None, code: str | None = None
+) -> str | None:
+    """Return a readable stream language name from *name* or an ISO-639 *code*."""
+    cleaned = (name or "").strip()
+    if cleaned and cleaned.casefold() not in _UNKNOWN_LANGUAGES:
+        return _LANGUAGE_NAMES.get(cleaned.casefold(), cleaned)
+    raw = (code or "").strip()
+    if not raw:
+        return None
+    primary = raw.split("-", 1)[0].casefold()
+    if primary in _UNKNOWN_LANGUAGES:
+        return None
+    return _LANGUAGE_NAMES.get(primary, raw)
+
+
+def stream_codec_label(codec: str | None) -> str | None:
+    """Return the canonical display name for a stream *codec*."""
+    cleaned = (codec or "").strip()
+    if not cleaned:
+        return None
+    folded = cleaned.casefold()
+    if folded.startswith("pcm_"):
+        return "PCM"
+    return _CODEC_LABELS.get(folded, cleaned.upper())
+
+
+def audio_layout_label(layout: str | None, channels: int | None = None) -> str | None:
+    """Return a canonical audio channel layout label such as ``Stereo`` or ``5.1``."""
+    cleaned = (layout or "").strip()
+    if cleaned:
+        base = cleaned.split("(", 1)[0].strip()
+        if base:
+            return _LAYOUT_NAMES.get(base.casefold(), base)
+    if channels is not None and channels > 0:
+        return _CHANNEL_LAYOUTS.get(channels, f"{channels}.0")
+    return None
+
+
+@dataclass(slots=True)
+class StreamMetadata:
+    """Accumulated technical stream metadata across a title's files or episodes."""
+
+    audio_languages: set[str] = field(default_factory=set[str])
+    subtitle_languages: set[str] = field(default_factory=set[str])
+    video_codecs: set[str] = field(default_factory=set[str])
+    audio_codecs: set[str] = field(default_factory=set[str])
+    subtitle_codecs: set[str] = field(default_factory=set[str])
+    audio_layouts: set[str] = field(default_factory=set[str])
+    hdr: bool = False
+    dolby_vision: bool = False
+    hdr10_plus: bool = False
+    atmos: bool = False
+    file_size_bytes: int | None = None
+    bitrate_kbps: int | None = None
+    seen_media: bool = False
+
+    def merge(self, other: StreamMetadata) -> None:
+        """Merge another item's or episode's stream facts into this set."""
+        self.audio_languages |= other.audio_languages
+        self.subtitle_languages |= other.subtitle_languages
+        self.video_codecs |= other.video_codecs
+        self.audio_codecs |= other.audio_codecs
+        self.subtitle_codecs |= other.subtitle_codecs
+        self.audio_layouts |= other.audio_layouts
+        self.hdr = self.hdr or other.hdr
+        self.dolby_vision = self.dolby_vision or other.dolby_vision
+        self.hdr10_plus = self.hdr10_plus or other.hdr10_plus
+        self.atmos = self.atmos or other.atmos
+        self.seen_media = self.seen_media or other.seen_media
+
+    def apply_to(self, item: ServerItem, *, movie: bool) -> None:
+        """Write extracted stream facts onto *item*."""
+        item.audio_languages = tuple(sorted(self.audio_languages))
+        item.subtitle_languages = tuple(sorted(self.subtitle_languages))
+        item.video_codecs = tuple(sorted(self.video_codecs))
+        item.audio_codecs = tuple(sorted(self.audio_codecs))
+        item.subtitle_codecs = tuple(sorted(self.subtitle_codecs))
+        item.audio_layouts = tuple(sorted(self.audio_layouts))
+        if self.seen_media:
+            item.hdr = self.hdr
+            item.dolby_vision = self.dolby_vision
+            item.hdr10_plus = self.hdr10_plus
+            item.atmos = self.atmos
+        if movie:
+            item.file_size_bytes = self.file_size_bytes
+            item.bitrate_kbps = self.bitrate_kbps
+
+
 @dataclass(slots=True, frozen=True)
 class ServerSection:
     """One movie or show library on the media server."""
@@ -160,6 +444,18 @@ class ServerItem:
     #: Every resolution its video comes in, named as Plex names them: a
     #: movie's versions, a show's episodes.
     resolutions: tuple[str, ...] = ()
+    audio_languages: tuple[str, ...] = ()
+    subtitle_languages: tuple[str, ...] = ()
+    video_codecs: tuple[str, ...] = ()
+    audio_codecs: tuple[str, ...] = ()
+    subtitle_codecs: tuple[str, ...] = ()
+    audio_layouts: tuple[str, ...] = ()
+    hdr: bool | None = None
+    dolby_vision: bool | None = None
+    hdr10_plus: bool | None = None
+    atmos: bool | None = None
+    file_size_bytes: int | None = None
+    bitrate_kbps: int | None = None
     critic_rating: float | None = None
     audience_rating: float | None = None
     user_rating: float | None = None

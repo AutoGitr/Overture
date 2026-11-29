@@ -1,5 +1,5 @@
 import { createQuery } from "@tanstack/svelte-query";
-import type { MediaItemRead } from "../../generated/rest/types.gen";
+import type { MediaItemSummary } from "../../generated/rest/types.gen";
 import {
   listCatalogEntriesOptions,
   listCollectionGroupsOptions,
@@ -39,8 +39,8 @@ import { filterState } from "../stores/filterState.svelte";
 
 /** The library titles the app has loaded, which the sidebar lists. */
 export interface SidebarLibrary {
-  movies: MediaItemRead[];
-  shows: MediaItemRead[];
+  movies: MediaItemSummary[];
+  shows: MediaItemSummary[];
   loading: boolean;
   error: string;
 }

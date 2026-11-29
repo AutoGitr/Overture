@@ -80,6 +80,14 @@ media type it was made for. **Add saved filter...** in any criteria, a
 collection's included, adds a saved filter that fits them as a group. Status conditions follow every
 download and choice at once; metadata conditions update after each sync.
 
+## Keyboard shortcuts
+
+- `/` (when focus is not inside a text field) or `Ctrl+K` (`Cmd+K` on macOS):
+  focus and select the sidebar search box.
+- `ArrowLeft`, `ArrowRight`, `Home`, `End` on a focused detail mode or art
+  category tab: switch to the previous, next, first or last tab.
+- `Escape`: close the open header menu and return focus to its button.
+
 ## Install as an app
 
 Overture is a progressive web app. To install it, open it in Chrome, Edge or

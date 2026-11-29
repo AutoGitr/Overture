@@ -98,7 +98,21 @@ services:
 ```
 
 The Docker image sets its own listening address and config folder; change the
-published port in `compose.yaml` instead.
+published port in `compose.yaml` instead. Runtime caches used by `yt-dlp` and
+Deno (`XDG_CACHE_HOME=/config/cache`, `DENO_DIR=/config/cache/deno`) persist
+inside `/config/cache` so theme lookups keep their challenge-solver cache across
+container restarts and upgrades while the root filesystem stays read-only.
+
+## NAS mounts and permissions
+
+- Keep `./config` on fast local disk rather than a network share: SQLite needs
+  reliable local file locking and suffers high latency over SMB/NFS.
+- Mount your media share on the Docker host first (or via a host bind mount) at
+  the exact container path reported by your media server, so Overture writes
+  artwork directly into each title folder and moves/renames atomically within
+  that mount.
+- Set `user: "<uid>:<gid>"` in `compose.yaml` (and match `chown` on `./config`)
+  to match the user and group owning the media folders on the host or NAS.
 
 ## Docker secrets
 

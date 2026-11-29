@@ -6,7 +6,7 @@ description: Install Overture as a systemd service from the self-contained archi
 
 # Linux service
 
-For Linux `x86_64` with systemd.
+For Linux `x86_64` and `arm64` with systemd.
 
 The archive bundles its own Python, web interface, FFmpeg and Deno, so
 installation runs offline. It needs glibc 2.28 or newer, as in Debian 12+,
@@ -22,10 +22,13 @@ library (`libfribidi0` or `fribidi`), which most distributions install.
    [verify](../administration/verify-a-release.md) it with.
 
    ```sh
-   sha256sum --check overture-<version>-linux-x86_64.tar.gz.sha256
-   tar -xzf overture-<version>-linux-x86_64.tar.gz
-   sudo bash overture-<version>-linux-x86_64/install.sh
+   sha256sum --check overture-<version>-linux-<arch>.tar.gz.sha256
+   tar -xzf overture-<version>-linux-<arch>.tar.gz
+   sudo bash overture-<version>-linux-<arch>/install.sh
    ```
+
+   Replace `<arch>` with `x86_64` or `arm64` to match `uname -m` (the installer
+   verifies the archive architecture automatically).
 
    Setup asks for your [media server](media-servers.mdx), its key, the sign-in
    method and the address to listen on. The default, `127.0.0.1:5885`, is

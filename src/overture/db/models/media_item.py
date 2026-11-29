@@ -32,8 +32,9 @@ class MediaItem(SQLModel, table=True):
     __table_args__ = (
         # Movies and shows share the table; each keeps the other's fields empty.
         CheckConstraint(
-            "media_type = 'movie' OR (tmdb_collection_id IS NULL AND edition IS NULL"
-            " AND versions IS NULL)",
+            "media_type = 'movie' OR ("
+            "tmdb_collection_id IS NULL AND edition IS NULL AND versions IS NULL"
+            " AND file_size_bytes IS NULL AND bitrate_kbps IS NULL)",
             name="ck_media_items_movie_fields",
         ),
         CheckConstraint(
@@ -78,6 +79,14 @@ class MediaItem(SQLModel, table=True):
     release_date: str | None = None
     #: Plex lists each version of a movie as its own media.
     versions: int | None = None
+    #: Dynamic range and immersive audio flags across the title's media streams.
+    hdr: bool | None = None
+    dolby_vision: bool | None = None
+    hdr10_plus: bool | None = None
+    atmos: bool | None = None
+    #: Largest version file size in bytes and video/container bitrate in kbps (movies).
+    file_size_bytes: int | None = None
+    bitrate_kbps: int | None = None
 
     # What TMDB says about the title, read by TMDB enrichment.
     original_language: str | None = None

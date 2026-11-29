@@ -19,7 +19,7 @@ import {
   catalogRow,
   collection,
   collectionCapabilities,
-  mediaItem,
+  mediaSummary as mediaItem,
   catalogStatus,
   mediaServers,
 } from "../../helpers/fixtures";

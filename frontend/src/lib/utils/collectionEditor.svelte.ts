@@ -16,7 +16,7 @@ import type {
   DeleteCollectionData,
   FilterGroupOutput,
   LibrarySectionRead,
-  MediaItemRead,
+  MediaItemSummary,
   MediaType,
 } from "../../generated/rest/types.gen";
 import { patchCollectionRule, storeCollectionDetail } from "../rest/cache";
@@ -158,14 +158,13 @@ export class CollectionEditor extends CollectionRuleForm {
     );
   }
 
-  availableMembers(libraryItems: MediaItemRead[]) {
+  availableMembers(libraryItems: MediaItemSummary[]) {
     const query = this.memberSearch.trim().toLowerCase();
     if (!query) return [];
     const memberIds = new SvelteSet(this.memberIds);
     return libraryItems.filter(
       (item) =>
-        item.copies.some((copy) => this.collection.library_ids.includes(copy.library_id)) &&
-        !item.server_removed_at &&
+        item.library_ids.some((id) => this.collection.library_ids.includes(id)) &&
         !memberIds.has(item.id) &&
         item.title.toLowerCase().includes(query),
     );

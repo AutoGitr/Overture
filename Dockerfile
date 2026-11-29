@@ -81,8 +81,8 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     OVERTURE_CONFIG_DIR=/config \
     OVERTURE_HOST=0.0.0.0 \
-    DENO_DIR=/tmp/deno \
-    XDG_CACHE_HOME=/tmp/cache \
+    DENO_DIR=/config/cache/deno \
+    XDG_CACHE_HOME=/config/cache \
     TZ=UTC \
     PATH="/app/.venv/bin:$PATH"
 

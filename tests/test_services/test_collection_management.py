@@ -127,6 +127,7 @@ lazy from overture.schemas.library_filters import (
 )
 lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.collections import set_runner
 lazy from overture.services.collections.criteria import CriteriaContext, evaluate
 lazy from overture.services.collections.recommend import recommend_kind
 lazy from overture.services.collections.rules import member_criteria
@@ -136,6 +137,7 @@ lazy from overture.services.downloads.service import DownloadService
 lazy from overture.services.media_server_roster import MediaServerRoster
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.sync.reconciler import LibraryReconciler
+lazy from overture.utils import collection_fields
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.collection_fields import FIELDS
 lazy from overture.utils.errors import PublicServiceError
@@ -2117,7 +2119,9 @@ async def test_rules_accept_only_what_the_server_and_library_offer(
     with pytest.raises(PublicServiceError, match="only available in Plex smart"):
         await manager.service.editor.save_rule(
             movies,
-            library_rule(criteria=where(FilterField.HDR, FilterOperator.IS, True)),
+            library_rule(
+                criteria=where(FilterField.AGE_RATING, FilterOperator.GTE, 16)
+            ),
         )
     with pytest.raises(PublicServiceError, match="is not available for shows on Plex"):
         await manager.service.editor.save_rule(
@@ -2164,8 +2168,15 @@ async def test_capabilities_follow_the_server(
     assert CollectionOrder.CUSTOM in plex.orders
     assert CollectionOrder.CUSTOM not in plex.smart_orders
     fields = {field.field: field for field in plex.fields}
-    assert (fields[FilterField.HDR].local, fields[FilterField.HDR].smart) == (
+    assert (
+        fields[FilterField.AGE_RATING].local,
+        fields[FilterField.AGE_RATING].smart,
+    ) == (
         False,
+        True,
+    )
+    assert (fields[FilterField.HDR].local, fields[FilterField.HDR].smart) == (
+        True,
         True,
     )
     assert FilterField.NETWORK not in fields
@@ -2199,16 +2210,38 @@ async def test_mdblist_lists_name_their_owner_and_size(manager: Manager) -> None
 
 async def test_field_values_count_library_metadata_or_ask_plex(
     manager: Manager,
+    database: Database,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     genres = await manager.service.discovery.field_values(
         MediaType.MOVIE, "1:movies", FilterField.GENRE
     )
     assert [(entry.value, entry.count) for entry in genres] == [("Action", 3)]
-    manager.provider.choices = {"audioLanguage": [("eng", "English")]}
+    async with database.write_session() as session:
+        item = await session.get(MediaItem, manager.ids[0])
+        assert item is not None
+        await assign(session, item, audio_language=["English"])
     languages = await manager.service.discovery.field_values(
         MediaType.MOVIE, "1:movies", FilterField.AUDIO_LANGUAGE
     )
-    assert [entry.value for entry in languages] == ["English"]
+    assert [(entry.value, entry.count) for entry in languages] == [("English", 1)]
+
+    # A tag field Plex alone evaluates is asked of Plex without counts.
+    spec = collection_fields.FIELDS[FilterField.AUDIO_LANGUAGE]
+    plex_only = collection_fields.FieldSpec(
+        spec.label, spec.kind, spec.media_types, frozenset(), spec.plex
+    )
+    monkeypatch.setattr(
+        collection_fields,
+        "FIELDS",
+        {**collection_fields.FIELDS, FilterField.AUDIO_LANGUAGE: plex_only},
+    )
+    manager.provider.choices = {"audioLanguage": [("fre", "French")]}
+    plex_languages = await manager.service.discovery.field_values(
+        MediaType.MOVIE, "1:movies", FilterField.AUDIO_LANGUAGE
+    )
+    assert [entry.value for entry in plex_languages] == ["French"]
+
     saga = await create(manager)
     collections = await manager.service.discovery.field_values(
         MediaType.MOVIE, "1:movies", FilterField.COLLECTION
@@ -3243,7 +3276,49 @@ async def test_aliases_rename_and_merge_values(manager: Manager) -> None:
     ]
 
 
-async def test_plex_counts_a_dimension_only_it_knows(manager: Manager) -> None:
+async def test_plex_counts_a_dimension_only_it_knows(
+    manager: Manager,
+    database: Database,
+    app_config: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Local sync counts audio languages directly on every server, including Jellyfin.
+    async with database.write_session() as session:
+        for item_id in manager.ids[:2]:
+            item = await session.get(MediaItem, item_id)
+            assert item is not None
+            await assign(session, item, audio_language=["English"])
+    local_preview = await manager.service.sets.preview(
+        CollectionSetPreview(
+            generator=CollectionGenerator(
+                dimension=SetDimension.AUDIO_LANGUAGE,
+                library_ids=["1:movies"],
+                smart=False,
+            ),
+            minimum_items=2,
+        )
+    )
+    assert [
+        (entry.title, entry.member_count, entry.below_minimum)
+        for entry in local_preview
+    ] == [("English", 2, False)]
+
+    jellyfin = make_jellyfin_service(manager, app_config, database)
+    jellyfin_dims = {
+        entry.dimension: entry
+        for entry in jellyfin.discovery.capabilities(MediaType.MOVIE).dimensions
+    }
+    assert SetDimension.AUDIO_LANGUAGE in jellyfin_dims
+    assert not jellyfin_dims[SetDimension.AUDIO_LANGUAGE].smart_only
+
+    # Dimensions marked Plex-only fall back to asking Plex and require smart sets.
+    spec = collection_fields.FIELDS[FilterField.AUDIO_LANGUAGE]
+    plex_only = collection_fields.FieldSpec(
+        spec.label, spec.kind, spec.media_types, frozenset(), spec.plex
+    )
+    patched = {**collection_fields.FIELDS, FilterField.AUDIO_LANGUAGE: plex_only}
+    monkeypatch.setattr(collection_fields, "FIELDS", patched)
+    monkeypatch.setattr(set_runner, "FIELDS", patched)
     manager.provider.choices = {
         "audioLanguage": [("eng", "English"), ("fra", "French")]
     }
@@ -3636,9 +3711,9 @@ def test_assigning_or_adopting_into_a_group_names_one() -> None:
             (CollectionKind.SMART, "Plex filters every condition natively"),
         ),
         (
-            where(FilterField.HDR, FilterOperator.IS, True),
+            where(FilterField.AGE_RATING, FilterOperator.GTE, 16),
             CollectionOrder.TITLE_ASC,
-            (CollectionKind.SMART, "Only Plex can test HDR is."),
+            (CollectionKind.SMART, "Only Plex can test Minimum age is at least."),
         ),
         (
             sources(TmdbItemSource(tmdb_ids=[11])),
@@ -3650,11 +3725,15 @@ def test_assigning_or_adopting_into_a_group_names_one() -> None:
             CollectionOrder.TITLE_ASC,
             (CollectionKind.REGULAR, "Plex has no filter for TMDB rating is at least"),
         ),
-        # Only Plex tests HDR, and a smart collection tests TMDB facts by label.
+        # Only Plex tests Minimum age, and a smart collection tests TMDB facts by label.
         (
             FilterGroup(
                 conditions=[
-                    FieldCondition(field=FilterField.HDR, value=True),
+                    FieldCondition(
+                        field=FilterField.AGE_RATING,
+                        operator=FilterOperator.GTE,
+                        value=16,
+                    ),
                     FieldCondition(
                         field=FilterField.TMDB_RATING,
                         operator=FilterOperator.GTE,
@@ -3663,7 +3742,7 @@ def test_assigning_or_adopting_into_a_group_names_one() -> None:
                 ]
             ),
             CollectionOrder.TITLE_ASC,
-            (CollectionKind.SMART, "Only Plex can test HDR is."),
+            (CollectionKind.SMART, "Only Plex can test Minimum age is at least."),
         ),
         (
             where(FilterField.STUDIO, FilterOperator.IS, "Studio"),
@@ -4648,7 +4727,17 @@ async def test_preview_smart_collection_with_labelled_fields_evaluates_locally(
 
 async def test_generator_validation_rejects_sources_when_plex_counts(
     manager: Manager,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    spec = collection_fields.FIELDS[FilterField.AUDIO_LANGUAGE]
+    plex_only = collection_fields.FieldSpec(
+        spec.label, spec.kind, spec.media_types, frozenset(), spec.plex
+    )
+    monkeypatch.setattr(
+        collection_fields,
+        "FIELDS",
+        {**collection_fields.FIELDS, FilterField.AUDIO_LANGUAGE: plex_only},
+    )
     generator = CollectionGenerator(
         dimension=SetDimension.AUDIO_LANGUAGE,
         library_ids=["1:movies"],

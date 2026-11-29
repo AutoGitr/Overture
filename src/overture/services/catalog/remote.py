@@ -6,13 +6,15 @@ lazy from typing import Any
 
 lazy import httpx2
 
-lazy from ...catalog_contract.contract import entry_art_urls
+lazy from ...catalog_contract.contract import SCHEMA_VERSION, entry_art_urls
 lazy from ...config import Settings
 lazy from ...utils.art_urls import public_art_url
 
 OVERTUREDB_REPO_URL = "https://github.com/AutoGitr/OvertureDB"
-#: The catalog OvertureDB publishes on GitHub Pages, as one gzip stream.
-CATALOG_URL = "https://AutoGitr.github.io/OvertureDB/catalog.jsonl.gz"
+#: The catalog OvertureDB publishes for this schema version, as one gzip stream.
+CATALOG_URL = (
+    f"https://AutoGitr.github.io/OvertureDB/v{SCHEMA_VERSION}/catalog.jsonl.gz"
+)
 MAX_CATALOG_COMPRESSED_BYTES = 50 * 1024 * 1024
 MAX_CATALOG_UNCOMPRESSED_BYTES = 250 * 1024 * 1024
 #: The presets OvertureDB publishes beside the catalog, as one JSON file.

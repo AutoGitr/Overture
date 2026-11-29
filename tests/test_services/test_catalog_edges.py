@@ -397,3 +397,21 @@ def test_catalog_index_youtube_id_prefers_primary_and_falls_back() -> None:
         index.theme(MediaItem(media_type=MediaType.MOVIE, title="Unsaved"), BOTH).value
         is None
     )
+
+
+async def test_default_catalog_url_targets_schema_version_directory_and_checksums() -> (
+    None
+):
+    assert catalog_mod.CATALOG_URL.endswith(f"/v{SCHEMA_VERSION}/catalog.jsonl.gz")
+    digest = "a" * 64
+    transport = RecordingMockTransport(
+        lambda request: httpx2.Response(
+            200, content=f"{digest}  catalog.jsonl.gz\n".encode()
+        )
+    )
+    async with httpx2.AsyncClient(transport=transport) as client:
+        assert (
+            await catalog_mod.fetch_expected_sha256(client, catalog_mod.CATALOG_URL)
+            == digest
+        )
+    assert transport.requests[0].url.path.endswith(f"/v{SCHEMA_VERSION}/SHA256SUMS")

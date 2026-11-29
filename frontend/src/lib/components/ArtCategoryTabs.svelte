@@ -1,7 +1,8 @@
 <script module lang="ts">
   import Image from "@lucide/svelte/icons/image";
   import MountainSnow from "@lucide/svelte/icons/mountain-snow";
-  import type { ArtType, AssetStatus, MediaItemRead } from "../../generated/rest/types.gen";
+  import type { ArtType, AssetStatus } from "../../generated/rest/types.gen";
+  import type { MediaItemLike } from "../utils/artDisplay";
   import type { ArtSubTab } from "../router/routes";
   import { MEDIA_ICONS } from "../utils/mediaIcons";
 
@@ -10,7 +11,7 @@
     label: string;
     icon: typeof Image;
     artType: ArtType;
-    status: (item: MediaItemRead) => AssetStatus;
+    status: (item: MediaItemLike) => AssetStatus;
   }[] = [
     {
       key: "poster",

@@ -370,6 +370,12 @@ async def apply_server_metadata(
             TermKind.COUNTRY: server_item.countries,
             TermKind.LABEL: server_item.labels,
             TermKind.RESOLUTION: server_item.resolutions,
+            TermKind.AUDIO_LANGUAGE: server_item.audio_languages,
+            TermKind.SUBTITLE_LANGUAGE: server_item.subtitle_languages,
+            TermKind.VIDEO_CODEC: server_item.video_codecs,
+            TermKind.AUDIO_CODEC: server_item.audio_codecs,
+            TermKind.SUBTITLE_CODEC: server_item.subtitle_codecs,
+            TermKind.AUDIO_LAYOUT: server_item.audio_layouts,
             TermKind.DIRECTOR: server_item.directors
             if server_item.media_type == MediaType.MOVIE
             else (),
@@ -390,6 +396,13 @@ async def apply_server_metadata(
     item.in_progress = server_item.in_progress
     item.release_date = server_item.release_date
     item.versions = server_item.versions
+    item.hdr = server_item.hdr
+    item.dolby_vision = server_item.dolby_vision
+    item.hdr10_plus = server_item.hdr10_plus
+    item.atmos = server_item.atmos
+    movie = server_item.media_type == MediaType.MOVIE
+    item.file_size_bytes = server_item.file_size_bytes if movie else None
+    item.bitrate_kbps = server_item.bitrate_kbps if movie else None
     return changed
 
 

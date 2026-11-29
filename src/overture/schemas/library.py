@@ -18,7 +18,13 @@ lazy from ..domain import (
     MetadataIssue,
     ServerAsset,
 )
-lazy from .assets import AssetRead, TitleAssets, asset_read, assets_read
+lazy from .assets import (
+    AssetRead,
+    TitleAssets,
+    TitleAssetsSummary,
+    asset_read,
+    assets_read,
+)
 lazy from .base import PositiveId, PublicText, StrictBaseModel
 lazy from .catalog import CatalogSelections
 lazy from .common import SaveSelectionResponse
@@ -36,8 +42,8 @@ class ItemCopyRead(StrictBaseModel):
     library_id: str
 
 
-class MediaItemRead(StrictBaseModel):
-    """Public media item response."""
+class _MediaItemBase(StrictBaseModel):
+    """Fields shared between full item details and library list summaries."""
 
     id: int
     media_type: MediaType
@@ -49,18 +55,10 @@ class MediaItemRead(StrictBaseModel):
     tmdb_id: int | None = None
     tvdb_id: int | None = None
     imdb_id: str | None = None
-    #: The TMDB collection a movie belongs to.
-    tmdb_collection_id: int | None = None
-    library_collection_id: int | None = None
-    folder_path: str | None = None
-    #: The copies the configured servers list, in no particular order.
-    copies: list[ItemCopyRead] = Field(default_factory=list[ItemCopyRead])
     monitored: bool = True
     directors: list[str] = Field(default_factory=list[str])
     studio: str | None = None
 
-    #: The poster, background and theme.
-    assets: TitleAssets
     #: The poster, background and, for a show, every tracked season's poster,
     #: taken together.
     art_status: AssetStatus = AssetStatus.MISSING
@@ -77,19 +75,10 @@ class MediaItemRead(StrictBaseModel):
     #: them all; null when no season poster's width is known.
     season_posters_width: int | None = None
     has_incorrect_aspect_ratio: bool = False
-    #: The item's OvertureDB entry, which the catalog view opens.
-    catalog_entry_key: str | None = None
 
     # Computed
     catalog_complete: bool = False
     catalog_themerrdb: bool = False
-    catalog_ids: Literal["matching", "mismatching"] | None = Field(
-        default=None,
-        description=(
-            "Whether the IDs the item and its OvertureDB entry both carry agree; "
-            "null without an entry."
-        ),
-    )
     #: The gaps and conflicts in the title's metadata.
     metadata_issues: list[MetadataIssue] = Field(default_factory=list[MetadataIssue])
     catalog_selections: CatalogSelections | None = Field(
@@ -103,15 +92,47 @@ class MediaItemRead(StrictBaseModel):
     # Timestamps
     last_synced_at: datetime | None = None
     last_matched_at: datetime | None = None
-    created_at: datetime | None = None
     server_added_at: datetime | None = None
+
+
+class MediaItemRead(_MediaItemBase):
+    """Public media item response."""
+
+    #: The TMDB collection a movie belongs to.
+    tmdb_collection_id: int | None = None
+    library_collection_id: int | None = None
+    folder_path: str | None = None
+    #: The copies the configured servers list, in no particular order.
+    copies: list[ItemCopyRead] = Field(default_factory=list[ItemCopyRead])
+    #: The poster, background and theme.
+    assets: TitleAssets
+    #: The item's OvertureDB entry, which the catalog view opens.
+    catalog_entry_key: str | None = None
+    catalog_ids: Literal["matching", "mismatching"] | None = Field(
+        default=None,
+        description=(
+            "Whether the IDs the item and its OvertureDB entry both carry agree; "
+            "null without an entry."
+        ),
+    )
+    created_at: datetime | None = None
     server_removed_at: datetime | None = None
+
+
+class MediaItemSummary(_MediaItemBase):
+    """Compact media item representation returned by library list queries."""
+
+    has_folder: bool = False
+    #: Libraries holding a live copy of the title on a configured server.
+    library_ids: list[str] = Field(default_factory=list[str])
+    #: Compact poster, background and theme state.
+    assets: TitleAssetsSummary
 
 
 class MediaItemListResponse(StrictBaseModel):
     """Library item list response."""
 
-    items: list[MediaItemRead]
+    items: list[MediaItemSummary]
     total: int
 
 

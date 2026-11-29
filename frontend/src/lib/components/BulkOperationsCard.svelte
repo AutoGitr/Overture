@@ -16,7 +16,7 @@
     BulkItemOperation,
     BulkItemOperationResult,
     CollectionRead,
-    MediaItemRead,
+    MediaItemSummary,
   } from "../../generated/rest/types.gen";
   import { applyBulkItemOperation, bulkSetCollectionMonitoredInCache } from "../rest/cache";
   import { chooseAction, confirmAction, createNotifier } from "../stores/notificationState.svelte";
@@ -90,7 +90,7 @@
   const filteredCollection = new CollectionMembers(() =>
     uiState.sidebarMode === "items" ? filters.collectionId : null,
   );
-  let items: MediaItemRead[] = $derived(
+  let items: MediaItemSummary[] = $derived(
     uiState.sidebarMode === "items"
       ? filterSidebarItems({
           items: itemsQuery.data?.items ?? [],

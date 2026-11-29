@@ -184,11 +184,20 @@ def item_copy_id(item: dict[str, Any], library_id: str) -> str:
     return next(
         (
             str(copy["server_item_id"])
-            for copy in item["copies"]
+            for copy in item.get("copies", ())
             if copy["library_id"] == library_id
         ),
         "",
     )
+
+
+async def ensure_item_detail(
+    overture: Overture, item: dict[str, Any]
+) -> dict[str, Any]:
+    """Fetch full item detail when *item* came from the compact list summary."""
+    if "copies" not in item:
+        item.update(await overture.get(f"/api/library/items/{item['id']}"))
+    return item
 
 
 def collection_copy(row: dict[str, Any], library_id: str) -> dict[str, Any] | None:

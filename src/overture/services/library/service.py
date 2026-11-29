@@ -62,6 +62,7 @@ lazy from ..themes.service import ThemesService
 lazy from .items import (
     emit_library_item_removed,
     emit_library_item_upserted,
+    list_library_summaries,
     media_item_reads_with_catalog_status,
     require_item,
 )
@@ -187,9 +188,8 @@ class LibraryService:
         The client filters, searches and sorts the full list itself.
         """
         async with self._database.read_session() as db:
-            items = await MediaItemRepository(db).list_visible(media_type)
-            reads = await media_item_reads_with_catalog_status(db, items)
-        return MediaItemListResponse(items=reads, total=len(reads))
+            items = await list_library_summaries(db, media_type)
+        return MediaItemListResponse(items=items, total=len(items))
 
     async def get_item(self, item_id: int) -> MediaItemRead:
         """Get a single media item."""

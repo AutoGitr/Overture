@@ -80,7 +80,7 @@ def test_workflows_pin_actions_bound_runtime_and_do_not_persist_credentials() ->
             if "uses" in job:
                 assert re.fullmatch(r"\$/\.github/workflows/[\w-]+\.yml", job["uses"])
                 continue
-            assert re.fullmatch(r"ubuntu-\d{2}\.04", job["runs-on"])
+            assert re.fullmatch(r"ubuntu-\d{2}\.04(-arm)?", job["runs-on"])
             assert job["timeout-minutes"] <= 40
             _assert_job_steps(job["steps"])
 

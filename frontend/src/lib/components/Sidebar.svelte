@@ -3,7 +3,7 @@
   import type {
     CatalogEntryRow,
     CollectionRead,
-    MediaItemRead,
+    MediaItemSummary,
   } from "../../generated/rest/types.gen";
   import {
     goToCatalogEntry,
@@ -58,10 +58,10 @@
   }: {
     loading?: boolean;
     error?: string;
-    movies?: MediaItemRead[];
+    movies?: MediaItemSummary[];
     totalMovies?: number;
     totalShows?: number;
-    shows?: MediaItemRead[];
+    shows?: MediaItemSummary[];
   } = $props();
 
   const listing = new SidebarListing(() => ({ movies, shows, loading, error }));
@@ -129,7 +129,7 @@
   );
 </script>
 
-{#snippet libraryRow(item: MediaItemRead, index: number, style: string)}
+{#snippet libraryRow(item: MediaItemSummary, index: number, style: string)}
   <SidebarRow
     {style}
     {index}

@@ -37,7 +37,8 @@ release commit and `vX.Y.Z` tag together.
 ### What the workflow does
 
 The workflow runs CI, native Linux qualification and release validation,
-builds the native archive, pushes the `amd64` and `arm64` image by digest,
+builds the `x86_64` and `arm64` native archives, pushes the `amd64` and `arm64`
+image by digest,
 scans and signs it, attaches SBOMs and provenance, and smoke-tests both
 platforms. Only then does it add the container tags (`X.Y.Z`, `X.Y`, `X` and
 `latest`) and create the GitHub release, whose notes are the version's

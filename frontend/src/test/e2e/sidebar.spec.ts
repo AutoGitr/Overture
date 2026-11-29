@@ -6,6 +6,7 @@ import {
   catalogRow,
   collection,
   mediaItem,
+  mediaSummary,
   mediaServers,
 } from "../helpers/fixtures";
 
@@ -15,7 +16,7 @@ test("sidebar row hit areas preserve selection, poster links, and badge actions"
   isMobile,
 }) => {
   const items = Array.from({ length: 100 }, (_, index) =>
-    mediaItem({
+    mediaSummary({
       id: index + 1,
       title: `Movie ${String(index).padStart(3, "0")}`,
       server_item_id: "1",
@@ -24,6 +25,16 @@ test("sidebar row hit areas preserve selection, poster links, and badge actions"
   );
   await page.route("**/api/library/items?*", (route) =>
     route.fulfill({ json: { items, total: items.length } }),
+  );
+  await page.route("**/api/library/items/100", (route) =>
+    route.fulfill({
+      json: mediaItem({
+        id: 100,
+        title: "Movie 099",
+        server_item_id: "1",
+        server_poster_version: "v1",
+      }),
+    }),
   );
   await context.route("**/api/library/items/*/provider-**", (route) =>
     route.fulfill({
@@ -91,18 +102,27 @@ test("a collection theme badge opens its theme view", async ({ page }) => {
 
 test("a ten-thousand-item library stays virtualized and interactive", async ({ page }) => {
   const items = Array.from({ length: 10_000 }, (_, index) =>
-    mediaItem({
+    mediaSummary({
       id: index + 1,
       title: `Movie ${String(index).padStart(5, "0")}`,
       year: 2000 + (index % 25),
     }),
   );
-  await page.route("**/api/library/items*", async (route) => {
+  await page.route("**/api/library/items{,?*}", async (route) => {
     const url = new URL(route.request().url());
     const mediaType = url.searchParams.get("media_type");
     if (mediaType !== "movie") return route.fallback();
     await route.fulfill({ json: { items, total: items.length } });
   });
+  await page.route("**/api/library/items/10000", (route) =>
+    route.fulfill({
+      json: mediaItem({
+        id: 10000,
+        title: "Movie 09999",
+        year: 2024,
+      }),
+    }),
+  );
 
   const loadStarted = Date.now();
   await logIn(page);

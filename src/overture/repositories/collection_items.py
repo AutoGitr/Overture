@@ -59,6 +59,12 @@ class CollectionItem(NamedTuple):
     in_progress: bool | None
     release_date: str | None
     versions: int | None
+    hdr: bool | None
+    dolby_vision: bool | None
+    hdr10_plus: bool | None
+    atmos: bool | None
+    file_size_bytes: int | None
+    bitrate_kbps: int | None
     original_language: str | None
     tmdb_rating: float | None
     tmdb_votes: int | None

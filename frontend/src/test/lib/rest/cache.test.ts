@@ -28,6 +28,7 @@ import {
   patchCollectionTheme,
   storeCatalogDetail,
   refreshItem,
+  toLibrarySummary,
   removeLibraryItem,
   upsertLibraryItem,
 } from "../../../lib/rest/cache";
@@ -63,11 +64,11 @@ const showKey = listItemsOptions({ query: { media_type: "show" } }).queryKey;
 
 function seedLibrary(movies: MediaItemRead[] = [], shows: MediaItemRead[] = []) {
   queryClient.setQueryData(movieKey, {
-    items: movies,
+    items: movies.map(toLibrarySummary),
     total: movies.length,
   });
   queryClient.setQueryData(showKey, {
-    items: shows,
+    items: shows.map(toLibrarySummary),
     total: shows.length,
   });
 }
@@ -122,7 +123,7 @@ describe("REST cache helpers", () => {
         expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
       }
       // Nothing is patched locally with a guessed status.
-      expect(findCachedLibraryItem(item.id)).toEqual(item);
+      expect(findCachedLibraryItem(item.id)).toEqual(toLibrarySummary(item));
     },
   );
 
@@ -155,7 +156,7 @@ describe("REST cache helpers", () => {
 
     expect(findCachedLibraryItem(show.id)?.monitored).toBe(false);
     expect(queryClient.getQueryData(detailKey)).toMatchObject({ monitored: false });
-    expect(findCachedLibraryItem(movie.id)).toEqual(movie);
+    expect(findCachedLibraryItem(movie.id)).toEqual(toLibrarySummary(movie));
     expect(calls).toHaveLength(0);
   });
 
@@ -173,7 +174,7 @@ describe("REST cache helpers", () => {
       items: [{ id: 2 }],
       total: 1,
     });
-    expect(findCachedLibraryItem(2)).toEqual(show);
+    expect(findCachedLibraryItem(2)).toEqual(toLibrarySummary(show));
   });
 
   it("preserves item order in-place when updating existing entries", () => {
@@ -326,7 +327,10 @@ describe("TMDB matches", () => {
 
   beforeEach(() => {
     queryClient.clear();
-    queryClient.setQueryData<MediaItemListResponse>(libraryKey, { items: [movie], total: 1 });
+    queryClient.setQueryData<MediaItemListResponse>(libraryKey, {
+      items: [toLibrarySummary(movie)],
+      total: 1,
+    });
     queryClient.setQueryData(tmdbKey, {
       media_type: "movie",
       tmdb_id: 603,

@@ -60,7 +60,9 @@ the one you already have; see
 
 ## Review quickly
 
-Filter by missing artwork, and turn on auto-advance in Settings to move from
-poster to background to theme to the next item as you save. Completed items
-can be skipped, and optionally stop being monitored, so bulk runs leave them
-alone.
+Filter by missing artwork, and turn on auto-advance in
+[Settings](settings.md) to move from poster to background to theme to the next
+item as you save. Use `ArrowLeft` / `ArrowRight` / `Home` / `End` on focused art
+category tabs (`Poster`, `Background`, `Seasons`) or `/` (`Ctrl+K` / `Cmd+K`) to
+jump back to the sidebar search box. Completed items can be skipped, and
+optionally stop being monitored, so bulk runs leave them alone.

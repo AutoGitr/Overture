@@ -1,12 +1,14 @@
 """Season query helpers."""
 
 lazy from datetime import datetime
+lazy from itertools import batched
 
 lazy from sqlmodel import col, or_, select, update
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from ..db.models.media_item import MediaItem
 lazy from ..db.models.season import Season
+lazy from ..db.session import CHUNK_SIZE
 lazy from ..domain import ArtType
 
 #: Seasons whose artwork counts: those with video files, and every season of
@@ -89,26 +91,12 @@ class SeasonRepository:
         """Return the tracked seasons of the parent items."""
         if not media_item_ids:
             return []
-        stmt = select(Season).where(
-            col(Season.media_item_id).in_(media_item_ids), TRACKED_SEASON
-        )
-        if ordered:
-            stmt = stmt.order_by(col(Season.media_item_id), col(Season.season_num))
-        result = await self.session.exec(stmt)
-        return list(result.all())
-
-    async def tracked_season_nums_by_item_ids(
-        self, media_item_ids: list[int]
-    ) -> dict[int, set[int]]:
-        """Return tracked season numbers keyed by media item ID."""
-        if not media_item_ids:
-            return {}
-        result = await self.session.exec(
-            select(Season.media_item_id, Season.season_num).where(
-                col(Season.media_item_id).in_(media_item_ids), TRACKED_SEASON
+        seasons: list[Season] = []
+        for batch in batched(media_item_ids, CHUNK_SIZE, strict=False):
+            stmt = select(Season).where(
+                col(Season.media_item_id).in_(batch), TRACKED_SEASON
             )
-        )
-        seasons_by_item_id: dict[int, set[int]] = {}
-        for item_id, season_num in result.all():
-            seasons_by_item_id.setdefault(item_id, set()).add(season_num)
-        return seasons_by_item_id
+            seasons.extend((await self.session.exec(stmt)).all())
+        if ordered:
+            seasons.sort(key=lambda season: (season.media_item_id, season.season_num))
+        return seasons

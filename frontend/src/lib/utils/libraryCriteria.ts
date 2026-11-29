@@ -1,7 +1,7 @@
 import type {
   ConditionOutput,
   FilterGroupOutput,
-  MediaItemRead,
+  MediaItemSummary,
 } from "../../generated/rest/types.gen";
 import { LIBRARY_STATUS_FIELDS } from "../../generated/settings";
 
@@ -16,8 +16,8 @@ type LibraryStatusField = (typeof LIBRARY_STATUS_FIELDS)[number];
 type StatusValue = string | number | boolean | readonly string[] | null;
 
 const agreement =
-  (slot: keyof NonNullable<MediaItemRead["catalog_selections"]>) =>
-  (item: MediaItemRead): StatusValue => {
+  (slot: keyof NonNullable<MediaItemSummary["catalog_selections"]>) =>
+  (item: MediaItemSummary): StatusValue => {
     const value = item.catalog_selections?.[slot];
     return value ? [value] : [];
   };
@@ -47,7 +47,7 @@ const STATUS_VALUES = {
   overturedb_background: agreement("background"),
   overturedb_season_posters: agreement("season_posters"),
   overturedb_theme: agreement("theme"),
-} satisfies Record<LibraryStatusField, (item: MediaItemRead) => StatusValue>;
+} satisfies Record<LibraryStatusField, (item: MediaItemSummary) => StatusValue>;
 
 const STATUS_FIELDS: ReadonlySet<string> = new Set(LIBRARY_STATUS_FIELDS);
 
@@ -110,10 +110,10 @@ function matchesStatus(
 export function criteriaPredicate(
   group: FilterGroupOutput,
   matches: readonly (readonly number[])[],
-): (item: MediaItemRead) => boolean {
+): (item: MediaItemSummary) => boolean {
   const tested = serverConditions(group);
   const matched = new Map(tested.map((condition, index) => [condition, new Set(matches[index])]));
-  const test = (item: MediaItemRead, current: FilterGroupOutput): boolean => {
+  const test = (item: MediaItemSummary, current: FilterGroupOutput): boolean => {
     const results = [
       ...current.conditions.map((condition) =>
         isStatusCondition(condition)

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { epoch, expect, logIn, test } from "./fixtures";
-import { mediaItem } from "../helpers/fixtures";
+import { mediaSummary } from "../helpers/fixtures";
 
 const TITLES = 10_000;
 /** The longest the page may stop responding; a frame every 50 ms feels instant. */
@@ -33,7 +33,7 @@ const settle = (page: Page) =>
   page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 250)));
 
 const items = Array.from({ length: TITLES }, (_, index) =>
-  mediaItem({ id: index + 1, title: `Movie ${String(index).padStart(5, "0")}` }),
+  mediaSummary({ id: index + 1, title: `Movie ${String(index).padStart(5, "0")}` }),
 );
 
 test.beforeEach(async ({ page }) => {
