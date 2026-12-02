@@ -51,8 +51,8 @@ lazy from overture.services.art.candidates import (
     CandidateSources,
 )
 lazy from overture.services.art.matcher import ArtMatcher, CandidateComparison
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
@@ -76,7 +76,7 @@ URL = "https://image.tmdb.org/t/p/original/collection.jpg"
 TPDB = "https://theposterdb.com/api/assets/2503"
 
 
-class Hashes(PhashService):
+class Hashes(ImageWorkers):
     def __init__(self) -> None:
         pass
 
@@ -87,7 +87,7 @@ class Hashes(PhashService):
 
 class Matcher(ArtMatcher):
     def __init__(self) -> None:
-        self.phash = Hashes()
+        self.image_workers = Hashes()
 
     @override
     async def match_candidates(
@@ -203,13 +203,15 @@ async def test_collection_art_upload_records_validated_bytes_and_shared_slot(
         )
         await session.flush()
         session.add(managing_rule(1))
-    image_cache = ImageCache(tmp_path / "images", tmp_path / "uploads")
+    image_cache = ImageCache(
+        tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
     service = art_service(
         app_config=app_config,
         database=database,
         asset_storage=AssetStorage(app_config=app_config),
         matcher=Matcher(),
-        phash=Hashes(),
+        image_workers=Hashes(),
         downloads=unused(DownloadService),
         publisher=publisher,
         provider_registry=NoopProviderRegistry(provider),
@@ -354,13 +356,15 @@ async def test_adopting_a_collection_image_keeps_it_delivered_without_an_upload(
         database=database,
         asset_storage=AssetStorage(app_config=app_config),
         matcher=Matcher(),
-        phash=Hashes(),
+        image_workers=Hashes(),
         downloads=unused(DownloadService),
         publisher=FakePublisher(),
         provider_registry=NoopProviderRegistry(provider),
         candidates=Candidates(),
         image_clients=images,
-        image_cache=ImageCache(tmp_path / "images", tmp_path / "uploads"),
+        image_cache=ImageCache(
+            tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
+        ),
         remover=unused(AssetRemover),
     )
     try:
@@ -408,13 +412,15 @@ async def test_an_uploaded_collection_image_is_shown_from_the_cache_and_sent_aga
         database=database,
         asset_storage=AssetStorage(app_config=app_config),
         matcher=Matcher(),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         downloads=unused(DownloadService),
         publisher=FakePublisher(),
         provider_registry=NoopProviderRegistry(provider),
         candidates=Candidates(),
         image_clients=unused(ProxyClientManager),
-        image_cache=ImageCache(tmp_path / "images", tmp_path / "uploads"),
+        image_cache=ImageCache(
+            tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
+        ),
         remover=AssetRemover(
             asset_storage=AssetStorage(app_config=app_config),
             provider_registry=NoopProviderRegistry(provider),
@@ -488,13 +494,15 @@ async def test_an_inactive_collection_records_its_art_for_the_sync_that_restores
         database=database,
         asset_storage=AssetStorage(app_config=app_config),
         matcher=Matcher(),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         downloads=unused(DownloadService),
         publisher=FakePublisher(),
         provider_registry=NoopProviderRegistry(provider),
         candidates=Candidates(),
         image_clients=unused(ProxyClientManager),
-        image_cache=ImageCache(tmp_path / "images", tmp_path / "uploads"),
+        image_cache=ImageCache(
+            tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
+        ),
         remover=AssetRemover(
             asset_storage=AssetStorage(app_config=app_config),
             provider_registry=NoopProviderRegistry(provider),
@@ -634,13 +642,15 @@ async def test_generated_art_is_offered_chosen_and_generated_again_for_a_new_tit
         database=database,
         asset_storage=AssetStorage(app_config=app_config),
         matcher=Matcher(),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         downloads=unused(DownloadService),
         publisher=FakePublisher(),
         provider_registry=NoopProviderRegistry(provider),
         candidates=Candidates(),
         image_clients=unused(ProxyClientManager),
-        image_cache=ImageCache(tmp_path / "images", tmp_path / "uploads"),
+        image_cache=ImageCache(
+            tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
+        ),
         remover=AssetRemover(
             asset_storage=AssetStorage(app_config=app_config),
             provider_registry=NoopProviderRegistry(provider),
@@ -778,13 +788,15 @@ async def test_generated_backgrounds_never_show_text_and_title_only_posters_stay
         database=database,
         asset_storage=AssetStorage(app_config=app_config),
         matcher=Matcher(),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         downloads=unused(DownloadService),
         publisher=FakePublisher(),
         provider_registry=NoopProviderRegistry(provider),
         candidates=Candidates(),
         image_clients=unused(ProxyClientManager),
-        image_cache=ImageCache(tmp_path / "images", tmp_path / "uploads"),
+        image_cache=ImageCache(
+            tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
+        ),
         remover=AssetRemover(
             asset_storage=AssetStorage(app_config=app_config),
             provider_registry=NoopProviderRegistry(provider),

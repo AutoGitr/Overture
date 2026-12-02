@@ -34,6 +34,7 @@ lazy from ...utils.time import utc_now, utc_now_iso
 lazy from ..needs import AssetNeeds
 lazy from ..schedule_store import (
     CATALOG_SCHEDULE,
+    CatalogImport,
     CatalogPayload,
     Schedule,
     load_schedule,
@@ -73,8 +74,11 @@ class CatalogService:
         database: Database,
         config_dir: Path,
         needs: AssetNeeds,
+        app_version: str,
     ) -> None:
+        """Sync the catalog as release *app_version* reads it."""
         self._app_config = app_config
+        self._app_version = app_version
         self._needs = needs
         self._database = database
         self._config_dir = config_dir
@@ -187,19 +191,22 @@ class CatalogService:
             snapshot=snapshot,
         )
 
-    async def _previous_sha256(self) -> str | None:
-        """Return the last imported catalog SHA-256 when the catalog is healthy."""
+    async def _imported_sha256(self) -> str | None:
+        """Return the SHA-256 of the catalog this release last imported whole."""
         async with self._database.read_session() as session:
             schedule = await load_schedule(
                 session, CATALOG_SCHEDULE, timezone=self._app_config.TZ
             )
         payload = schedule.payload
+        imported = payload.last_import
         if (
             payload.last_status == "success"
             and payload.last_stats is not None
             and payload.last_stats.entries > 0
+            and imported is not None
+            and imported.version == self._app_version
         ):
-            return payload.last_sha256
+            return imported.sha256
         return None
 
     async def _record_unchanged(self, context: JobContext, synced_at: datetime) -> None:
@@ -229,7 +236,7 @@ class CatalogService:
         """Download, validate, and persist the catalog."""
         synced_at = utc_now()
         stats = CatalogSyncStats()
-        previous_sha256 = await self._previous_sha256() if scheduled else None
+        previous_sha256 = await self._imported_sha256() if scheduled else None
         unchanged = False
 
         try:
@@ -244,14 +251,10 @@ class CatalogService:
             with operation_directory(self._config_dir) as directory:
                 source = directory / "catalog.jsonl"
                 snapshot = directory / "catalog.sqlite"
-                digest = (
-                    await staging.download(
-                        source, stats, previous_sha256=previous_sha256
-                    )
-                    if previous_sha256 is not None
-                    else await staging.download(source, stats)
+                digest = await staging.download(
+                    source, stats, previous_sha256=previous_sha256
                 )
-                if previous_sha256 is not None and digest is None:
+                if digest is None:
                     unchanged = True
                 else:
                     stats.entries = await staging.prepare(
@@ -275,7 +278,9 @@ class CatalogService:
                             last_status="success",
                             last_synced_at=synced_at,
                             last_stats=stats,
-                            last_sha256=digest,
+                            last_import=CatalogImport(
+                                sha256=digest, version=self._app_version
+                            ),
                         )
         except (
             httpx2.HTTPError,

@@ -25,8 +25,8 @@ lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.repositories.copies import CopyRepository
 lazy from overture.services.art.candidates import ArtCandidates
 lazy from overture.services.art.matcher import ArtMatcher
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.server_identity import resolve_art_owners
 lazy from overture.services.storage.assets import AssetStorage
@@ -139,7 +139,7 @@ async def test_art_sources_release_connection_during_discovery_and_candidates(
         database=database,
         asset_storage=AssetStorage(app_config=app_config),
         matcher=unused(ArtMatcher),
-        phash=unused(PhashService),
+        image_workers=unused(ImageWorkers),
         downloads=unused(DownloadService),
         publisher=RecordingPublisher(),
         provider_registry=registry,

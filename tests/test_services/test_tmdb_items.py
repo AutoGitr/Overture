@@ -43,10 +43,10 @@ lazy from overture.schemas.tmdb import TmdbItemResult
 lazy from overture.services.art import service as art_module
 lazy from overture.services.art.candidates import ArtCandidates
 lazy from overture.services.art.matcher import ArtMatcher
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.catalog.browse import CatalogBrowser
 lazy from overture.services.downloads.queue import JobTarget
 lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
@@ -186,7 +186,7 @@ def _asset_services(
             database=database,
             asset_storage=asset_storage,
             matcher=unused(ArtMatcher),
-            phash=unused(PhashService),
+            image_workers=unused(ImageWorkers),
             downloads=downloads_svc,
             publisher=NullEventPublisher(),
             provider_registry=NoopProviderRegistry(),

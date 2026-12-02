@@ -44,9 +44,9 @@ lazy from overture.services.art.candidates import ArtCandidates
 lazy from overture.services.art.choice import ArtSelector
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.art.uploads import ArtUploads
 lazy from overture.services.downloads.theme import DownloadThemeHandler
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.server_audit.compare import audit_target
 lazy from overture.services.server_audit.context import AuditContext
@@ -108,8 +108,8 @@ class ArtRegistry(NoopProviderRegistry):
 
 
 @pytest.fixture
-async def phash(app_config: Settings) -> AsyncIterator[PhashService]:
-    service = PhashService(app_config=app_config, executor=ThreadPoolExecutor(1))
+async def image_workers(app_config: Settings) -> AsyncIterator[ImageWorkers]:
+    service = ImageWorkers(app_config.IMAGE_WORKERS, executor=ThreadPoolExecutor(1))
     yield service
     await service.close()
 
@@ -119,7 +119,7 @@ async def _audit(
     *,
     app_config: Settings,
     database: Database,
-    phash: PhashService,
+    image_workers: ImageWorkers,
     local: bytes | None = None,
     server_url: str | None = SERVER_URL,
     served: httpx2.Response | None = None,
@@ -147,16 +147,16 @@ async def _audit(
         provider_registry=ArtRegistry(ArtProvider(server_url)),
         asset_storage=AssetStorage(app_config=app_config),
         local_assets=make_local_assets(
-            app_config=app_config, database=database, phash=phash
+            app_config=app_config, database=database, image_workers=image_workers
         ),
-        phash=phash,
+        image_workers=image_workers,
         database=database,
         collection_art=unused(CollectionArtService),
         server_copies=make_server_copies(
             app_config=app_config,
             image_clients=StaticImageClients(factory()),
             config_dir=tmp_path / "config",
-            phash=phash,
+            image_workers=image_workers,
         ),
         theme_handler=unused(DownloadThemeHandler),
         publisher=NullEventPublisher(),
@@ -170,13 +170,17 @@ def _image(data: bytes) -> httpx2.Response:
 
 
 async def test_the_same_image_on_the_server_is_a_visual_match(
-    tmp_path: Path, *, app_config: Settings, database: Database, phash: PhashService
+    tmp_path: Path,
+    *,
+    app_config: Settings,
+    database: Database,
+    image_workers: ImageWorkers,
 ) -> None:
     result, requests = await _audit(
         tmp_path,
         app_config=app_config,
         database=database,
-        phash=phash,
+        image_workers=image_workers,
         local=_jpeg(),
         served=_image(_jpeg()),
     )
@@ -193,13 +197,17 @@ async def test_the_same_image_on_the_server_is_a_visual_match(
 
 
 async def test_a_different_image_on_the_server_reports_its_distance(
-    tmp_path: Path, *, app_config: Settings, database: Database, phash: PhashService
+    tmp_path: Path,
+    *,
+    app_config: Settings,
+    database: Database,
+    image_workers: ImageWorkers,
 ) -> None:
     result, _ = await _audit(
         tmp_path,
         app_config=app_config,
         database=database,
-        phash=phash,
+        image_workers=image_workers,
         local=_jpeg(),
         served=_image(_jpeg(flipped=True)),
     )
@@ -246,13 +254,13 @@ async def test_an_image_that_cannot_be_compared_says_why(
     *,
     app_config: Settings,
     database: Database,
-    phash: PhashService,
+    image_workers: ImageWorkers,
 ) -> None:
     result, requests = await _audit(
         tmp_path,
         app_config=app_config,
         database=database,
-        phash=phash,
+        image_workers=image_workers,
         local=_jpeg() if has_local else None,
         server_item_id=server_item_id,
         server_url=server_url,
@@ -263,13 +271,17 @@ async def test_an_image_that_cannot_be_compared_says_why(
 
 
 async def test_a_server_image_that_fails_to_download_is_an_error(
-    tmp_path: Path, *, app_config: Settings, database: Database, phash: PhashService
+    tmp_path: Path,
+    *,
+    app_config: Settings,
+    database: Database,
+    image_workers: ImageWorkers,
 ) -> None:
     result, _ = await _audit(
         tmp_path,
         app_config=app_config,
         database=database,
-        phash=phash,
+        image_workers=image_workers,
         local=_jpeg(),
         served=httpx2.Response(503),
     )
@@ -280,22 +292,26 @@ async def test_a_server_image_that_fails_to_download_is_an_error(
 
 
 async def test_an_item_gone_from_the_library_is_an_error(
-    tmp_path: Path, *, app_config: Settings, database: Database, phash: PhashService
+    tmp_path: Path,
+    *,
+    app_config: Settings,
+    database: Database,
+    image_workers: ImageWorkers,
 ) -> None:
     context = AuditContext(
         provider_registry=ArtRegistry(ArtProvider(SERVER_URL)),
         asset_storage=AssetStorage(app_config=app_config),
         local_assets=make_local_assets(
-            app_config=app_config, database=database, phash=phash
+            app_config=app_config, database=database, image_workers=image_workers
         ),
-        phash=phash,
+        image_workers=image_workers,
         database=database,
         collection_art=unused(CollectionArtService),
         server_copies=make_server_copies(
             app_config=app_config,
             image_clients=StaticImageClients(),
             config_dir=tmp_path,
-            phash=phash,
+            image_workers=image_workers,
         ),
         theme_handler=unused(DownloadThemeHandler),
         publisher=NullEventPublisher(),
@@ -334,7 +350,7 @@ def _collection_art(
     *,
     app_config: Settings,
     database: Database,
-    phash: PhashService,
+    image_workers: ImageWorkers,
     image_clients: StaticImageClients,
 ) -> CollectionArtService:
     """The collection art an audit compares, keeping its images in *image_cache*."""
@@ -343,14 +359,16 @@ def _collection_art(
         database=database,
         asset_locks=AssetStorage(app_config=app_config).asset_locks,
         matcher=unused(ArtMatcher),
-        phash=phash,
+        image_workers=image_workers,
         publisher=unused(EventPublisher),
         provider_registry=NoopProviderRegistry(),
         candidates=unused(ArtCandidates),
         image_clients=image_clients,
         image_cache=image_cache,
         selector=unused(ArtSelector),
-        uploads=ArtUploads(database=database, image_cache=image_cache, phash=phash),
+        uploads=ArtUploads(
+            database=database, image_cache=image_cache, image_workers=image_workers
+        ),
         remover=unused(AssetRemover),
         server_copies=unused(ServerCopies),
     )
@@ -363,10 +381,12 @@ async def _audit_collection(
     uploaded: bytes | None,
     app_config: Settings,
     database: Database,
-    phash: PhashService,
+    image_workers: ImageWorkers,
     recorded_phash: bool = True,
 ) -> ServerAuditResult:
-    image_cache = ImageCache(tmp_path / "cache", tmp_path / "uploads")
+    image_cache = ImageCache(
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
     kept = await image_cache.store_original(uploaded) if uploaded is not None else None
     async with database.write_session() as session:
         row = stored_collection(
@@ -380,7 +400,9 @@ async def _audit_collection(
         shown_on_server(row)
         if uploaded is not None and kept is not None:
             fingerprint = (
-                await phash.compute_from_bytes(uploaded) if recorded_phash else None
+                await image_workers.compute_from_bytes(uploaded)
+                if recorded_phash
+                else None
             )
             seed_asset(
                 row,
@@ -398,23 +420,23 @@ async def _audit_collection(
         provider_registry=NoopProviderRegistry(CollectionProvider(SERVER_URL)),
         asset_storage=AssetStorage(app_config=app_config),
         local_assets=make_local_assets(
-            app_config=app_config, database=database, phash=phash
+            app_config=app_config, database=database, image_workers=image_workers
         ),
-        phash=phash,
+        image_workers=image_workers,
         database=database,
         collection_art=_collection_art(
             tmp_path,
             image_cache,
             app_config=app_config,
             database=database,
-            phash=phash,
+            image_workers=image_workers,
             image_clients=image_clients,
         ),
         server_copies=make_server_copies(
             app_config=app_config,
             image_clients=image_clients,
             config_dir=tmp_path / "config",
-            phash=phash,
+            image_workers=image_workers,
         ),
         theme_handler=unused(DownloadThemeHandler),
         publisher=NullEventPublisher(),
@@ -482,7 +504,7 @@ async def test_a_collection_image_overture_uploaded_is_compared_with_the_servers
     *,
     app_config: Settings,
     database: Database,
-    phash: PhashService,
+    image_workers: ImageWorkers,
 ) -> None:
     result = await _audit_collection(
         tmp_path,
@@ -490,7 +512,7 @@ async def test_a_collection_image_overture_uploaded_is_compared_with_the_servers
         uploaded=_jpeg(),
         app_config=app_config,
         database=database,
-        phash=phash,
+        image_workers=image_workers,
     )
 
     assert (result.collection_id, result.item_id, result.title) == (1, None, "Saga")
@@ -508,7 +530,11 @@ async def test_a_collection_image_overture_uploaded_is_compared_with_the_servers
 
 
 async def test_a_collection_without_an_upload_has_nothing_to_compare(
-    tmp_path: Path, *, app_config: Settings, database: Database, phash: PhashService
+    tmp_path: Path,
+    *,
+    app_config: Settings,
+    database: Database,
+    image_workers: ImageWorkers,
 ) -> None:
     result = await _audit_collection(
         tmp_path,
@@ -516,14 +542,18 @@ async def test_a_collection_without_an_upload_has_nothing_to_compare(
         uploaded=None,
         app_config=app_config,
         database=database,
-        phash=phash,
+        image_workers=image_workers,
     )
 
     assert result.status is AuditStatus.LOCAL_MISSING
 
 
 async def test_a_collection_image_without_a_fingerprint_is_fingerprinted_from_its_copy(
-    tmp_path: Path, *, app_config: Settings, database: Database, phash: PhashService
+    tmp_path: Path,
+    *,
+    app_config: Settings,
+    database: Database,
+    image_workers: ImageWorkers,
 ) -> None:
     result = await _audit_collection(
         tmp_path,
@@ -531,7 +561,7 @@ async def test_a_collection_image_without_a_fingerprint_is_fingerprinted_from_it
         uploaded=_jpeg(),
         app_config=app_config,
         database=database,
-        phash=phash,
+        image_workers=image_workers,
         recorded_phash=False,
     )
 
@@ -541,11 +571,15 @@ async def test_a_collection_image_without_a_fingerprint_is_fingerprinted_from_it
     assert row is not None
     assert read_asset(
         row, ServerAsset.POSTER
-    ).fingerprint == await phash.compute_from_bytes(_jpeg())
+    ).fingerprint == await image_workers.compute_from_bytes(_jpeg())
 
 
 async def test_collection_audit_broadcasts_status_change_and_keeps_concurrent_upload(
-    tmp_path: Path, *, app_config: Settings, database: Database, phash: PhashService
+    tmp_path: Path,
+    *,
+    app_config: Settings,
+    database: Database,
+    image_workers: ImageWorkers,
 ) -> None:
     class RecordingPublisher(EventPublisher):
         def __init__(self) -> None:
@@ -561,10 +595,12 @@ async def test_collection_audit_broadcasts_status_change_and_keeps_concurrent_up
         async def broadcast_built(self, builder: object) -> bool:
             return False
 
-    image_cache = ImageCache(tmp_path / "cache", tmp_path / "uploads")
+    image_cache = ImageCache(
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
     uploaded = _jpeg()
     kept = await image_cache.store_original(uploaded)
-    fingerprint = await phash.compute_from_bytes(uploaded)
+    fingerprint = await image_workers.compute_from_bytes(uploaded)
     async with database.write_session() as session:
         row = stored_collection(
             id=1,
@@ -592,23 +628,23 @@ async def test_collection_audit_broadcasts_status_change_and_keeps_concurrent_up
         provider_registry=NoopProviderRegistry(CollectionProvider(SERVER_URL)),
         asset_storage=AssetStorage(app_config=app_config),
         local_assets=make_local_assets(
-            app_config=app_config, database=database, phash=phash
+            app_config=app_config, database=database, image_workers=image_workers
         ),
-        phash=phash,
+        image_workers=image_workers,
         database=database,
         collection_art=_collection_art(
             tmp_path,
             image_cache,
             app_config=app_config,
             database=database,
-            phash=phash,
+            image_workers=image_workers,
             image_clients=image_clients,
         ),
         server_copies=make_server_copies(
             app_config=app_config,
             image_clients=image_clients,
             config_dir=tmp_path / "config",
-            phash=phash,
+            image_workers=image_workers,
         ),
         publisher=publisher,
         theme_handler=unused(DownloadThemeHandler),
@@ -655,7 +691,7 @@ async def test_collection_audit_broadcasts_status_change_and_keeps_concurrent_up
         provider_registry=NoopProviderRegistry(RacingProvider(SERVER_URL)),
         asset_storage=context.asset_storage,
         local_assets=context.local_assets,
-        phash=phash,
+        image_workers=image_workers,
         database=database,
         collection_art=context.collection_art,
         server_copies=context.server_copies,
@@ -673,12 +709,18 @@ async def test_collection_audit_broadcasts_status_change_and_keeps_concurrent_up
 
 
 async def test_a_cross_library_collection_copy_is_audited_once(
-    tmp_path: Path, *, app_config: Settings, database: Database, phash: PhashService
+    tmp_path: Path,
+    *,
+    app_config: Settings,
+    database: Database,
+    image_workers: ImageWorkers,
 ) -> None:
-    image_cache = ImageCache(tmp_path / "cache", tmp_path / "uploads")
+    image_cache = ImageCache(
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
     uploaded = _jpeg()
     kept = await image_cache.store_original(uploaded)
-    fingerprint = await phash.compute_from_bytes(uploaded)
+    fingerprint = await image_workers.compute_from_bytes(uploaded)
     async with database.write_session() as session:
         session.add(
             Library(
@@ -723,23 +765,23 @@ async def test_a_cross_library_collection_copy_is_audited_once(
         provider_registry=NoopProviderRegistry(CollectionProvider(SERVER_URL)),
         asset_storage=AssetStorage(app_config=app_config),
         local_assets=make_local_assets(
-            app_config=app_config, database=database, phash=phash
+            app_config=app_config, database=database, image_workers=image_workers
         ),
-        phash=phash,
+        image_workers=image_workers,
         database=database,
         collection_art=_collection_art(
             tmp_path,
             image_cache,
             app_config=app_config,
             database=database,
-            phash=phash,
+            image_workers=image_workers,
             image_clients=image_clients,
         ),
         server_copies=make_server_copies(
             app_config=app_config,
             image_clients=image_clients,
             config_dir=tmp_path / "config",
-            phash=phash,
+            image_workers=image_workers,
         ),
         theme_handler=unused(DownloadThemeHandler),
         publisher=NullEventPublisher(),

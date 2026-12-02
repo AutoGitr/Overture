@@ -31,8 +31,10 @@ _PAGED = {"/api/catalog/export"}
 #: Reads that return every title or collection, with the entities each may build.
 _LISTINGS = {
     "/api/collections": 3,
-    # A show's tracked season and its poster asset (column projections load 0 entities).
-    "/api/library/items": 1,
+    # The title, its poster, background and theme with the folder each is
+    # delivered to, its copy on the one server, and a show's season: the list
+    # view is the item read projected, so both derive each field alike.
+    "/api/library/items": 9,
     "/api/catalog/export": 5,
     "/api/stats": 3,
 }

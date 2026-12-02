@@ -352,9 +352,7 @@ async def test_local_image_returns_its_connection_before_rendering_thumbnail(
     original = tmp_path / "cache" / "originals" / "aa" / f"{'a' * 64}.jpg"
     original.parent.mkdir(parents=True)
     original.write_bytes(b"")
-    monkeypatch.setattr(
-        "overture.services.storage.image_cache.render_thumb", fail_render
-    )
+    monkeypatch.setattr("overture.services.image_workers.render_thumb", fail_render)
     client.cookies.set("overture_token", session_token)
 
     response = client.get("/api/library/items/1/local-image/poster?size=display")

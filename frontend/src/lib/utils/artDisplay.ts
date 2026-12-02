@@ -68,10 +68,6 @@ export function catalogLocalArtUrl(
   return null;
 }
 
-function hasItemFolder(item: MediaItemLike): boolean {
-  return "has_folder" in item ? item.has_folder : Boolean(item.folder_path);
-}
-
 /**
  * An item's art: its local file first, then the image the lead media server
  * shows, when it shows one. Without a size it is the original image.
@@ -94,7 +90,7 @@ function itemArtUrl(
   }
   // Remote links are never shown in place of a file, except for an item
   // without a folder (chosen from TMDB), which can only ever show its choice.
-  if (hasItemFolder(item)) return null;
+  if (item.has_folder) return null;
   if (artType === "background") return asset.url;
   return size ? (asset.preview_url ?? asset.url) : asset.url;
 }
@@ -136,7 +132,7 @@ export function seasonPosterUrls(
 
   if (localUrl) return { src: localUrl, fallbackSrc: serverUrl };
   // As for items, only a season of an item without a folder shows its remote choice.
-  const chosenUrl = hasItemFolder(item) ? null : assetPreviewUrl(season.poster);
+  const chosenUrl = item.has_folder ? null : assetPreviewUrl(season.poster);
   return { src: serverUrl ?? chosenUrl, fallbackSrc: null };
 }
 

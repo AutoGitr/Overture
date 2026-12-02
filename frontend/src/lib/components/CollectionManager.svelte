@@ -13,7 +13,10 @@
   } from "../../generated/rest/types.gen";
   import { createQuery } from "@tanstack/svelte-query";
   import { untrack } from "svelte";
-  import { getCatalogCollectionIssueOptions } from "../../generated/rest/@tanstack/svelte-query.gen";
+  import {
+    getCatalogCollectionIssueOptions,
+    getPresetIssueOptions,
+  } from "../../generated/rest/@tanstack/svelte-query.gen";
   import ContributeIssueLink from "./ContributeIssueLink.svelte";
   import DataStatus from "./DataStatus.svelte";
   import { CollectionDraft } from "../utils/collectionDraft.svelte";
@@ -100,7 +103,12 @@
   const catalog = new CatalogBrowsing();
   const collectionIssue = createQuery(() => ({
     ...getCatalogCollectionIssueOptions({ path: { collection_id: collection?.id ?? 0 } }),
-    enabled: !!collection?.tmdb_collection_id && catalog.enabled,
+    enabled: !!collection?.tmdb_collection_id && catalog.enabled && view !== "configure",
+  }));
+  // Configuring, what is contributed is the collection itself, as a preset.
+  const presetIssue = createQuery(() => ({
+    ...getPresetIssueOptions({ query: { collection_id: collection?.id ?? 0 } }),
+    enabled: !!collection?.managed && view === "configure",
   }));
   const panelId = $props.id();
   const formId = `${panelId}-configure`;
@@ -176,7 +184,14 @@
           }}
         />
       {/if}
-      <ContributeIssueLink issue={collectionIssue.data} />
+      {#if view === "configure"}
+        <ContributeIssueLink
+          issue={presetIssue.data}
+          label="Contribute to OvertureDB as a preset on GitHub"
+        />
+      {:else}
+        <ContributeIssueLink issue={collectionIssue.data} />
+      {/if}
     {/if}
   {/snippet}
   {#snippet recordActions()}

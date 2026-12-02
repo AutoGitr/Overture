@@ -28,7 +28,7 @@ lazy from overture.services.art.matcher import (
     CandidateComparison,
 )
 lazy from overture.services.art.matcher_cache import ArtMatcherCache
-lazy from overture.services.art.phash import PHASH_HEX_LENGTH, PhashService
+lazy from overture.services.image_workers import PHASH_HEX_LENGTH, ImageWorkers
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.hashing import compute_bytes_hash
 lazy from overture.utils.image_fetch import FetchedImage
@@ -116,7 +116,7 @@ def _matcher(
     candidates: ArtCandidates | None = None,
 ) -> ArtMatcher:
     return ArtMatcher(
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         local_assets=make_local_assets(
             app_config=app_config,
             database=database,

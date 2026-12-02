@@ -45,7 +45,6 @@ lazy from ...schemas.collections import (
 lazy from ...utils.art_urls import art_preview_url
 lazy from ...utils.collection_fields import FIELDS
 lazy from ...utils.errors import PublicServiceError
-lazy from ..catalog.issue import preset_issue
 lazy from ..catalog.presets import fetch_presets
 lazy from .access import CollectionAccess
 lazy from .groups import CollectionGroups
@@ -250,7 +249,6 @@ class CollectionPresets:
             count=len(groups) + len(collections),
             refused=refused,
             warnings=warnings,
-            issue=preset_issue(body.preset),
         )
 
     async def _export_group(self, name: str) -> PortableGroup:

@@ -25,7 +25,7 @@ lazy from ...utils.progress import ProgressCallback, StepProgress
 lazy from ...utils.security import remove_sensitive_url_params
 lazy from ...utils.ssrf import is_private_url
 lazy from ...utils.threads import owned_thread
-lazy from ..art.phash import PhashService
+lazy from ..image_workers import ImageWorkers
 lazy from ..storage.assets import AssetStorage, require_folder_path
 lazy from ..storage.image_cache import ImageCache
 lazy from ..themes.youtube_resolver import DownloadError
@@ -41,7 +41,7 @@ class DownloadArtHandler:
         provider_registry: ProviderRegistry,
         asset_storage: AssetStorage,
         image_cache: ImageCache,
-        phash: PhashService,
+        image_workers: ImageWorkers,
         image_clients: ProxyClientManager,
         app_config: Settings,
         database: Database,
@@ -51,7 +51,7 @@ class DownloadArtHandler:
         self.provider_registry = provider_registry
         self.asset_storage = asset_storage
         self._image_cache = image_cache
-        self.phash = phash
+        self.image_workers = image_workers
         self._image_clients = image_clients
 
     async def _fetch_source_image(
@@ -197,7 +197,7 @@ class DownloadArtHandler:
         else:
             raise DownloadError("No artwork source specified")
         await progress.enter("hashing")
-        phash = await self.phash.compute_from_bytes(image_data)
+        phash = await self.image_workers.compute_from_bytes(image_data)
 
         await progress.enter("writing")
         # Kept before anything is written beside the media, so the slot that

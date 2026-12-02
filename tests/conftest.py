@@ -63,8 +63,8 @@ lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.main import create_app
 lazy from overture.runtime import build_runtime
 lazy from overture.runtime_paths import database_path
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.auth import AuthService
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.utils import image_fetch, rate_limit
 lazy from overture.utils.http_security import CSRF_COOKIE, CSRF_HEADER
 lazy from overture.utils.locks import KeyedLock
@@ -111,27 +111,27 @@ def app_config() -> Settings:
 
 
 @pytest.fixture(autouse=True)
-def _terminate_phash_pools(
+def _terminate_image_worker_pools(
     request: pytest.FixtureRequest,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Generator[None]:
-    """Use a thread pool for pHash by default and shut down every pool at teardown.
+    """Run image work in a thread pool by default and shut down every pool at teardown.
 
     Spawning a fresh Python interpreter per test dominates service tests that
-    only need real Pillow/DCT hashing. Tests marked ``real_process_pool`` keep
+    only need real Pillow decoding and hashing. Tests marked ``real_process_pool`` keep
     the production ``ProcessPoolExecutor`` to exercise process isolation.
     """
     real_pool = request.node.get_closest_marker("real_process_pool") is not None
-    services: list[PhashService] = []
-    initialise = PhashService.__init__
+    services: list[ImageWorkers] = []
+    initialise = ImageWorkers.__init__
 
-    def tracked(self: PhashService, **kwargs: Any) -> None:
+    def tracked(self: ImageWorkers, size: int, **kwargs: Any) -> None:
         if not real_pool and kwargs.get("executor") is None:
             kwargs["executor"] = ThreadPoolExecutor(max_workers=2)
-        initialise(self, **kwargs)
+        initialise(self, size, **kwargs)
         services.append(self)
 
-    monkeypatch.setattr(PhashService, "__init__", tracked)
+    monkeypatch.setattr(ImageWorkers, "__init__", tracked)
     yield
     for service in services:
         service.shutdown()

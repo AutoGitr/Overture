@@ -21,7 +21,7 @@ lazy from ...repositories.seasons import SeasonRepository
 lazy from ...utils.concurrency import in_order
 lazy from ...utils.path import is_within_roots, real_path
 lazy from ...utils.threads import owned_thread
-lazy from ..art.phash import PhashService
+lazy from ..image_workers import ImageWorkers
 lazy from ..library.items import emit_library_item_upserted, emit_library_items_upserted
 lazy from ..storage.assets import AssetStorage, FolderListing
 lazy from ..storage.image_cache import ImageCache
@@ -75,13 +75,13 @@ class LocalAssets:
         self,
         *,
         asset_storage: AssetStorage,
-        phash: PhashService,
+        image_workers: ImageWorkers,
         image_cache: ImageCache,
         database: Database,
         publisher: protocols.EventPublisher,
     ) -> None:
         self.asset_storage = asset_storage
-        self._art = LocalArtInspector(asset_storage, phash, image_cache)
+        self._art = LocalArtInspector(asset_storage, image_workers, image_cache)
         self._database = database
         self._publisher = publisher
 

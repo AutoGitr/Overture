@@ -16,7 +16,6 @@ Entries never change once written, so a URL that names a hash can be cached
 for good. Reading an original looks in the uploads first.
 """
 
-lazy import asyncio
 lazy import os
 lazy import re
 lazy import shutil
@@ -30,15 +29,11 @@ lazy from ...domain import THUMB_BOUNDS
 lazy from ...utils.assets import SAVED_EXTENSIONS
 lazy from ...utils.file import staged_file, staged_leftovers
 lazy from ...utils.hashing import compute_bytes_hash, compute_file_hash, copy_with_hash
-lazy from ...utils.image import (
-    SAVED_MEDIA_TYPES,
-    THUMB_EXTENSION,
-    inspect_saved_image,
-    render_thumb,
-)
+lazy from ...utils.image import SAVED_MEDIA_TYPES, THUMB_EXTENSION, inspect_saved_image
 lazy from ...utils.locks import KeyedLock
 lazy from ...utils.path import is_within_roots, real_path
 lazy from ...utils.threads import owned_thread
+lazy from ..image_workers import ImageWorkers
 lazy from .assets import PathTraversalError
 
 _ORIGINALS = "originals"
@@ -51,9 +46,6 @@ _UPLOAD_STAGING = ".staging"
 #: The cache's own folder in Overture 0.3 and earlier, which held the uploads.
 _LEGACY = "images"
 _HASH = re.compile(r"[0-9a-f]{64}")
-#: Thumbnails rendered at once. Rendering is CPU-bound: a sidebar full of new
-#: thumbnails queues here instead of occupying every worker thread.
-_CONCURRENT_RENDERS = 4
 
 
 def _regular_stat(path: Path) -> os.stat_result | None:
@@ -105,10 +97,11 @@ class ImageCacheUsage:
 class ImageCache:
     """Keep, find and prune the images shown for local artwork."""
 
-    def __init__(self, root: Path, uploads: Path) -> None:
+    def __init__(self, root: Path, uploads: Path, *, workers: ImageWorkers) -> None:
+        """Keep images under *root* and *uploads*, rendering thumbnails in *workers*."""
         self._root = root
         self._uploads = uploads
-        self._renders = asyncio.Semaphore(_CONCURRENT_RENDERS)
+        self._workers = workers
         self._thumb_locks = KeyedLock[str]()
 
     def _entry(self, kind: str, file_hash: str, extension: str) -> Path:
@@ -287,8 +280,7 @@ class ImageCache:
             # Another request may have rendered it while this one waited.
             if await owned_thread(path.is_file):
                 return path
-            async with self._renders:
-                data = await owned_thread(render_thumb, original.path, THUMB_BOUNDS)
+            data = await self._workers.render_thumb(original.path, THUMB_BOUNDS)
             await owned_thread(self._keep_thumb, path, data)
         return path
 

@@ -56,18 +56,10 @@ export class CollectionExport {
     // Following the link resolves the blob URL at once, so the download keeps
     // the file after the URL is revoked.
     URL.revokeObjectURL(url);
-    const issue = exported.issue?.url;
-    const count = exported.count;
     (notes ? this.feedback.warning : this.feedback.success)(
-      notes || "Load it beside Presets on another install, or contribute it to OvertureDB.",
+      notes || "Load it beside Presets on another install.",
       {
-        title: `Exported ${countOf(count, "group or collection", "groups and collections")}`,
-        action: issue
-          ? {
-              label: "Contribute to OvertureDB",
-              run: () => window.open(issue, "_blank", "noopener"),
-            }
-          : undefined,
+        title: `Exported ${countOf(exported.count, "group or collection", "groups and collections")}`,
       },
     );
   }

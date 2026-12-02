@@ -13,8 +13,8 @@ lazy from ...schemas.art import ArtUploadResponse
 lazy from ...utils.errors import PublicServiceError
 lazy from ...utils.image import UnsupportedImageFormatError, inspect_saved_image
 lazy from ...utils.threads import owned_thread
+lazy from ..image_workers import ImageWorkers
 lazy from ..storage.image_cache import CachedOriginal, ImageCache
-lazy from .phash import PhashService
 
 logger = logging.getLogger(__name__)
 
@@ -31,11 +31,15 @@ class ArtUploads:
     """
 
     def __init__(
-        self, *, database: Database, image_cache: ImageCache, phash: PhashService
+        self,
+        *,
+        database: Database,
+        image_cache: ImageCache,
+        image_workers: ImageWorkers,
     ) -> None:
         self._database = database
         self._image_cache = image_cache
-        self._phash = phash
+        self._image_workers = image_workers
 
     async def adopt_from_cache(self) -> None:
         """Move the uploads an asset or queued download selects out of the cache."""
@@ -91,7 +95,7 @@ class ArtUploads:
         _, width, height = await owned_thread(inspect_saved_image, original.path)
         return ContentFacts(
             content_hash=original.file_hash,
-            fingerprint=await self._phash.compute_from_file(str(original.path)),
+            fingerprint=await self._image_workers.compute_from_file(str(original.path)),
             width=width,
             height=height,
         )

@@ -3,11 +3,16 @@
   import type { ContributionIssue } from "../../generated/rest/types.gen";
   import IdBadge from "./IdBadge.svelte";
 
-  /** Opens the OvertureDB issue that contributes one entry, filled in. */
-  let { issue }: { issue: ContributionIssue | null | undefined } = $props();
-  let title = $derived(
-    ["Contribute to OvertureDB on GitHub", ...(issue?.notes ?? [])].join("\n"),
-  );
+  /** Opens the OvertureDB issue that contributes an entry or a preset, filled in. */
+  let {
+    issue,
+    label = "Contribute to OvertureDB on GitHub",
+  }: {
+    issue: ContributionIssue | null | undefined;
+    /** What the issue contributes, before its notes. */
+    label?: string;
+  } = $props();
+  let title = $derived([label, ...(issue?.notes ?? [])].join("\n"));
 </script>
 
 {#if issue?.url}

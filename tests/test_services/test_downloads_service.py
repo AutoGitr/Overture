@@ -39,7 +39,6 @@ lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.plex import PlexProvider
 lazy from overture.repositories.downloads import DownloadJobRepository
 lazy from overture.services.art.collection_art import CollectionArtService
-lazy from overture.services.art.phash import PHASH_HEX_LENGTH, PhashService
 lazy from overture.services.downloads import art as art_module
 lazy from overture.services.downloads.art import DownloadArtHandler
 lazy from overture.services.downloads.events import DownloadEventPublisher, job_target
@@ -48,6 +47,7 @@ lazy from overture.services.downloads.results import DownloadedTheme
 lazy from overture.services.downloads.service import DownloadService
 lazy from overture.services.downloads.theme import DownloadThemeHandler
 lazy from overture.services.downloads.watch import DownloadOutcome
+lazy from overture.services.image_workers import PHASH_HEX_LENGTH, ImageWorkers
 lazy from overture.services.storage.assets import AssetStorage, StoredFile
 lazy from overture.services.themes.youtube_resolver import (
     DownloadError,
@@ -104,7 +104,7 @@ async def test_unexpected_processing_failure_preserves_terminal_jobs_and_settles
     manager = _download_manager(
         publisher,
         provider=RefreshingProvider(),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
         database=database,
@@ -162,7 +162,7 @@ async def test_unpersistable_failure_stops_the_lane_and_still_settles_watch(
     manager = _download_manager(
         RecordingPublisher(),
         provider=RefreshingProvider(),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
         database=database,
@@ -210,7 +210,7 @@ async def test_start_stops_interrupted_job_before_workers_claim_it(
     manager = _download_manager(
         RecordingPublisher(),
         provider=RefreshingProvider(),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
         database=database,
@@ -284,7 +284,7 @@ def _download_manager(
     publisher: RecordingPublisher,
     *,
     provider: RefreshingProvider | PlexProvider,
-    phash: PhashService,
+    image_workers: ImageWorkers,
     youtube_resolver: YouTubeResolver,
     image_clients: StaticImageClients | None = None,
     app_config: Settings,
@@ -297,7 +297,7 @@ def _download_manager(
             provider_registry=NoopProviderRegistry(provider),
             asset_storage=asset_storage,
             image_cache=make_image_cache(app_config),
-            phash=phash,
+            image_workers=image_workers,
             image_clients=cast("Any", image_clients or StaticImageClients()),
             app_config=app_config,
             database=database,
@@ -331,7 +331,7 @@ async def test_start_cancels_jobs_left_by_a_previous_run(
     manager = _download_manager(
         RecordingPublisher(),
         provider=RefreshingProvider(),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
         database=database,
@@ -406,7 +406,7 @@ async def test_shutdown_owns_remote_upload_until_it_settles(
     manager = _download_manager(
         publisher,
         provider=provider,
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
         database=database,
@@ -468,7 +468,7 @@ async def test_process_art_job_downloads_writes_hashes_and_refreshes_provider(
 ) -> None:
     provider = RefreshingProvider()
     publisher = RecordingPublisher()
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
 
     async def fake_private_url(_url: str) -> bool:
         return False
@@ -483,7 +483,7 @@ async def test_process_art_job_downloads_writes_hashes_and_refreshes_provider(
 
     monkeypatch.setattr(art_module, "is_private_url", fake_private_url)
     monkeypatch.setattr(art_module, "fetch_image", fake_fetch_image)
-    monkeypatch.setattr(phash, "compute_from_bytes", fake_phash)
+    monkeypatch.setattr(image_workers, "compute_from_bytes", fake_phash)
 
     movie_dir = tmp_path / "Movie"
     movie_dir.mkdir()
@@ -512,7 +512,7 @@ async def test_process_art_job_downloads_writes_hashes_and_refreshes_provider(
     manager = _download_manager(
         publisher,
         provider=provider,
-        phash=phash,
+        image_workers=image_workers,
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
         database=database,
@@ -560,7 +560,7 @@ async def test_art_job_writes_only_when_the_bytes_differ(
     """A download identical to the file on disk records it and writes nothing."""
     provider = RefreshingProvider()
     publisher = RecordingPublisher()
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     downloaded = _jpeg_bytes()
 
     async def fake_private_url(_url: str) -> bool:
@@ -576,7 +576,7 @@ async def test_art_job_writes_only_when_the_bytes_differ(
 
     monkeypatch.setattr(art_module, "is_private_url", fake_private_url)
     monkeypatch.setattr(art_module, "fetch_image", fake_fetch_image)
-    monkeypatch.setattr(phash, "compute_from_bytes", fake_phash)
+    monkeypatch.setattr(image_workers, "compute_from_bytes", fake_phash)
 
     movie_dir = tmp_path / "Movie"
     movie_dir.mkdir()
@@ -609,7 +609,7 @@ async def test_art_job_writes_only_when_the_bytes_differ(
     manager = _download_manager(
         publisher,
         provider=provider,
-        phash=phash,
+        image_workers=image_workers,
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
         database=database,
@@ -657,7 +657,7 @@ async def test_process_art_job_allows_trusted_private_media_server_url(
     configure(app_config, verify_tls=False)
     provider = RefreshingProvider(headers={"X-Plex-Token": "server-token"})
     publisher = RecordingPublisher()
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     fetches: list[dict[str, Any]] = []
     image_clients = StaticImageClients()
 
@@ -681,7 +681,7 @@ async def test_process_art_job_allows_trusted_private_media_server_url(
 
     monkeypatch.setattr(art_module, "is_private_url", fake_private_url)
     monkeypatch.setattr(art_module, "fetch_image", fake_fetch_image)
-    monkeypatch.setattr(phash, "compute_from_bytes", fake_phash)
+    monkeypatch.setattr(image_workers, "compute_from_bytes", fake_phash)
 
     movie_dir = tmp_path / "Movie"
     movie_dir.mkdir()
@@ -714,7 +714,7 @@ async def test_process_art_job_allows_trusted_private_media_server_url(
     manager = _download_manager(
         publisher,
         provider=provider,
-        phash=phash,
+        image_workers=image_workers,
         youtube_resolver=unused(YouTubeResolver),
         image_clients=image_clients,
         app_config=app_config,
@@ -755,7 +755,7 @@ async def test_process_art_job_blocks_untrusted_private_url(
     database: Database,
 ) -> None:
     provider = RefreshingProvider()
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
 
     async def fake_private_url(_url: str) -> bool:
         return True
@@ -781,7 +781,7 @@ async def test_process_art_job_blocks_untrusted_private_url(
         provider_registry=NoopProviderRegistry(provider),
         asset_storage=AssetStorage(app_config=app_config),
         image_cache=make_image_cache(app_config),
-        phash=phash,
+        image_workers=image_workers,
         image_clients=cast("Any", StaticImageClients()),
         app_config=app_config,
         database=database,
@@ -841,7 +841,7 @@ async def test_art_download_failures_say_why(
         provider_registry=NoopProviderRegistry(RefreshingProvider()),
         asset_storage=AssetStorage(app_config=app_config),
         image_cache=make_image_cache(app_config),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         image_clients=cast("Any", StaticImageClients()),
         app_config=app_config,
         database=database,
@@ -862,7 +862,7 @@ async def test_process_season_poster_job_updates_asset_and_parent_aggregates(
 ) -> None:
     provider = RefreshingProvider()
     publisher = RecordingPublisher()
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
 
     async def fake_private_url(_url: str) -> bool:
         return False
@@ -877,7 +877,7 @@ async def test_process_season_poster_job_updates_asset_and_parent_aggregates(
 
     monkeypatch.setattr(art_module, "is_private_url", fake_private_url)
     monkeypatch.setattr(art_module, "fetch_image", fake_fetch_image)
-    monkeypatch.setattr(phash, "compute_from_bytes", fake_phash)
+    monkeypatch.setattr(image_workers, "compute_from_bytes", fake_phash)
 
     show_dir = tmp_path / "Show"
     show_dir.mkdir()
@@ -915,7 +915,7 @@ async def test_process_season_poster_job_updates_asset_and_parent_aggregates(
     manager = _download_manager(
         publisher,
         provider=provider,
-        phash=phash,
+        image_workers=image_workers,
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
         database=database,
@@ -1002,7 +1002,7 @@ async def test_process_theme_job_writes_theme_and_updates_item(
     manager = _download_manager(
         publisher,
         provider=provider,
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         youtube_resolver=cast("Any", FakeYoutubeResolver()),
         app_config=app_config,
         database=database,
@@ -1064,7 +1064,7 @@ async def test_snapshot_events_restore_every_persisted_active_download(
             provider_registry=NoopProviderRegistry(),
             asset_storage=asset_storage,
             image_cache=make_image_cache(app_config),
-            phash=PhashService(app_config=app_config),
+            image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
             image_clients=cast("Any", StaticImageClients()),
             app_config=app_config,
             database=database,
@@ -1178,7 +1178,7 @@ async def test_another_writer_can_commit_while_a_download_is_in_flight(
     manager = _download_manager(
         publisher,
         provider=provider,
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         youtube_resolver=cast("Any", WritingResolver()),
         app_config=app_config,
         database=database,
@@ -1203,7 +1203,7 @@ async def test_process_job_settles_the_watch_for_a_job_that_never_ran(
     manager = _download_manager(
         RecordingPublisher(),
         provider=RefreshingProvider(),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
         database=database,
@@ -1251,7 +1251,7 @@ async def test_cancel_jobs_marks_pending_jobs_cancelled_and_settles_watch(
     manager = _download_manager(
         publisher,
         provider=RefreshingProvider(),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
         database=database,
@@ -1316,7 +1316,7 @@ async def test_cancel_jobs_cancels_running_task(
     manager = _download_manager(
         publisher,
         provider=RefreshingProvider(),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         youtube_resolver=cast("YouTubeResolver", HangingResolver()),
         app_config=app_config,
         database=database,
@@ -1439,7 +1439,7 @@ async def test_stop_during_file_write_finishes_file_and_metadata(
     manager = _download_manager(
         publisher,
         provider=RefreshingProvider(),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         youtube_resolver=cast("YouTubeResolver", Resolver()),
         app_config=app_config,
         database=database,
@@ -1528,7 +1528,7 @@ async def test_idle_workers_sleep_without_claiming_or_delaying_shutdown(
     manager = _download_manager(
         RecordingPublisher(),
         provider=RefreshingProvider(),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
         database=database,
@@ -1575,7 +1575,7 @@ async def test_the_snapshot_lists_active_jobs_in_queue_order(
     manager = _download_manager(
         RecordingPublisher(),
         provider=RefreshingProvider(),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
         database=database,
@@ -1620,7 +1620,7 @@ async def test_art_download_from_a_down_media_server_gives_its_reason(
         provider_registry=registry,
         asset_storage=AssetStorage(app_config=app_config),
         image_cache=make_image_cache(app_config),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         image_clients=cast("Any", StaticImageClients()),
         app_config=app_config,
         database=database,

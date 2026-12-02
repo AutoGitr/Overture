@@ -9,6 +9,7 @@ lazy import os
 lazy from pathlib import Path
 lazy from typing import Any
 lazy from unittest.mock import AsyncMock, patch
+lazy from urllib.parse import parse_qs, urlsplit
 
 lazy import pytest
 
@@ -31,6 +32,7 @@ lazy from overture.schemas.collection_presets import (
     PresetImage,
     PresetMetadata,
     PresetPoster,
+    PresetSubject,
     PresetUseCreate,
     PresetUseReview,
 )
@@ -43,6 +45,7 @@ lazy from overture.schemas.collections import (
     CollectionRuleWrite,
     FilterGroup,
 )
+lazy from overture.services.catalog import issue as catalog_issue
 lazy from overture.services.collections.sources import source_integration
 lazy from overture.utils.errors import PublicServiceError
 lazy from tests.collection_helpers import library_rule
@@ -189,11 +192,37 @@ async def test_an_export_is_a_file_another_install_can_add(
         "criteria": {"movie": ACTION.model_dump(mode="json")},
     }
 
-    assert exported.issue is not None
-    assert exported.issue.url is not None
-    assert exported.issue.url.startswith(
-        "https://github.com/AutoGitr/OvertureDB/issues/new?template=preset.yml"
-    )
+
+async def test_the_preset_issue_fills_the_title_and_file_and_names_its_source(
+    manager: Manager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = manager.service
+    _, [body] = _form_bodies(holidays(groups=[]))
+    collection = await service.editor.create(body)
+    subject = PresetSubject(collection_id=collection.id)
+
+    issue = await service.preset_uses.issue(subject)
+    assert issue.url is not None
+    query = parse_qs(urlsplit(issue.url).query)
+    assert query["template"] == ["preset.yml"]
+    assert query["preset_title"] == ["Action Night"]
+    file = json.loads(query["preset_file"][0])
+    assert [entry["title"] for entry in file["collections"]] == ["Action Night"]
+    assert issue.notes == ["Describe the preset and choose its category"]
+
+    with _gallery(holidays()):
+        await service.preset_uses.record(
+            PresetUseCreate(
+                preset_id="holidays", item="Action Night", collection_id=collection.id
+            )
+        )
+    # A file too long for a link is attached by hand instead.
+    monkeypatch.setattr(catalog_issue, "MAX_ISSUE_URL_LENGTH", 200)
+    issue = await service.preset_uses.issue(subject)
+    assert issue.url is not None
+    assert "preset_file" not in parse_qs(urlsplit(issue.url).query)
+    assert issue.notes[0] == "Attach the exported file under Preset file"
+    assert "give holidays as the Preset ID" in issue.notes[-1]
 
 
 async def test_an_export_of_nothing_portable_has_no_file(

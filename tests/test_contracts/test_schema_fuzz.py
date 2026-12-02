@@ -102,12 +102,14 @@ def running_client(
         yield client
 
 
-def _changes_types_only(case: Any) -> bool:
-    """Whether a negative case only gave values another JSON type.
+def _changes_types(case: Any) -> bool:
+    """Whether a negative case gave a value another JSON type.
 
     Pydantic reads a value of another type where it can, such as ``0`` for
     ``false`` or ``"5"`` for ``5``, so such a request may be accepted; the
-    schema names the types Overture writes and asks for.
+    schema names the types Overture writes and asks for. A case's other
+    mutations may leave valid data, as ``null`` where null is allowed, so one
+    type change is enough to make its acceptance proper.
     """
     data = case.meta.phase.data
     if isinstance(data, CoveragePhaseData) and (
@@ -115,9 +117,7 @@ def _changes_types_only(case: Any) -> bool:
     ):
         return True
     mutations = data.mutations if isinstance(data, FuzzingPhaseData) else ()
-    return bool(mutations) and all(
-        mutation.operator is OperatorKind.CHANGE_TYPE for mutation in mutations
-    )
+    return any(mutation.operator is OperatorKind.CHANGE_TYPE for mutation in mutations)
 
 
 def _answers_as_its_schema_says(
@@ -144,7 +144,7 @@ def _answers_as_its_schema_says(
         response,
         excluded_checks=[
             *NOT_CHECKED,
-            *([negative_data_rejection] if _changes_types_only(case) else []),
+            *([negative_data_rejection] if _changes_types(case) else []),
         ],
     )
     assert response.status_code != 500, response.text

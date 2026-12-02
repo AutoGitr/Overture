@@ -87,7 +87,7 @@ def _local_assets(
         app_config=app_config,
         database=database,
         asset_storage=AssetStorage(app_config=app_config),
-        phash=fast_fingerprints(monkeypatch, app_config=app_config),
+        image_workers=fast_fingerprints(monkeypatch, app_config=app_config),
     )
 
 

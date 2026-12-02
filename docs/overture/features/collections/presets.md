@@ -100,7 +100,11 @@ It warns about collections that test labels another install may lack.
 
 ## Contributing a preset
 
-After an export, the GitHub button beside it opens OvertureDB's preset form
-with the file's details; attach the file there. See
-[Presets](/overturedb/contributing/presets) in the OvertureDB guide for what a
-preset may hold.
+The GitHub badge on a group's page, and on a collection's **Configure** tab,
+opens OvertureDB's preset form filled in with its title and its exported file.
+A file too long for a link is left for you to attach under **Preset file**, and
+the badge's tooltip says so. Give the preset a description and category, and
+submit it. When the collection or set was saved from an OvertureDB preset, the
+tooltip names that preset's ID, which changes the preset instead of adding a
+new one. See [Presets](/overturedb/contributing/presets) in the OvertureDB guide
+for what a preset may hold.

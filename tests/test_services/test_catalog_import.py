@@ -108,6 +108,7 @@ async def test_catalog_replacement_is_atomic(
 ) -> None:
     database = database_for(isolated_session_factory)
     service = CatalogService(
+        app_version="1.0.0",
         scheduler=SchedulerService(app_config=app_config),
         publisher=NullEventPublisher(),
         app_config=app_config,
@@ -135,10 +136,14 @@ async def test_catalog_replacement_is_atomic(
     elif failure == "unsafe_url":
         incoming["entries"][1]["poster_url"] = "https://127.0.0.1/private.jpg"
 
-    async def download(path: Path, stats: CatalogSyncStats) -> None:
+    async def download(
+        path: Path, stats: CatalogSyncStats, *, previous_sha256: str | None
+    ) -> str:
+        assert previous_sha256 is None
         await asyncio.to_thread(path.write_bytes, catalog_jsonl(incoming))
         stats.catalog_url = "https://catalog.test/catalog.jsonl.gz"
         stats.schema_version = SCHEMA_VERSION
+        return "a" * 64
 
     monkeypatch.setattr(staging, "download", download)
     if failure == "database":
@@ -165,7 +170,7 @@ async def test_catalog_replacement_is_atomic(
         assert payload["stats"]["items"] == (0 if failure else 2)
 
 
-async def test_scheduled_sync_skips_import_when_published_sha256_is_unchanged(
+async def test_scheduled_sync_skips_a_catalog_this_release_imported(
     isolated_session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -173,17 +178,22 @@ async def test_scheduled_sync_skips_import_when_published_sha256_is_unchanged(
     app_config: Settings,
 ) -> None:
     database = database_for(isolated_session_factory)
-    service = CatalogService(
-        scheduler=SchedulerService(app_config=app_config),
-        publisher=NullEventPublisher(),
-        app_config=app_config,
-        database=database,
-        config_dir=tmp_path,
-        needs=AssetNeeds(
+
+    def release(version: str) -> CatalogService:
+        return CatalogService(
+            app_version=version,
+            scheduler=SchedulerService(app_config=app_config),
+            publisher=NullEventPublisher(),
+            app_config=app_config,
             database=database,
-            provider_registry=NoopProviderRegistry(),
-        ),
-    )
+            config_dir=tmp_path,
+            needs=AssetNeeds(
+                database=database,
+                provider_registry=NoopProviderRegistry(),
+            ),
+        )
+
+    service = release("1.0.0")
     digest = "b" * 64
     downloads: list[str | None] = []
 
@@ -217,3 +227,10 @@ async def test_scheduled_sync_skips_import_when_published_sha256_is_unchanged(
     await service.run_sync(manual.context)
     assert manual.terminal()[0] == "catalog.sync.completed"
     assert downloads == [None, digest, None]
+
+    # Another release reads the same catalog its own way, so imports it again.
+    upgraded = release("1.1.0")
+    after_upgrade = JobProbe(lifecycle=upgraded.job.lifecycle)
+    await upgraded.run_sync(after_upgrade.context, scheduled=True)
+    assert after_upgrade.terminal()[1]["log"]["outcome"] != "Unchanged"
+    assert downloads == [None, digest, None, None]

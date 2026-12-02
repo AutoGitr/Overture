@@ -29,7 +29,7 @@ AUDIT_ERRORS = (httpx2.HTTPError, SQLAlchemyError, OSError, ValueError)
 
 
 #: Targets audited at once. A target mostly waits on the media server, so a
-#: few overlap well; fingerprinting stays bounded by ``PHASH_WORKERS``.
+#: few overlap well; fingerprinting stays bounded by the image workers.
 AUDIT_CONCURRENCY = 8
 
 

@@ -1,3 +1,4 @@
+import { toLibrarySummary } from "../../../lib/rest/cache";
 import { appSettings, assetFile } from "../../helpers/fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listItemsOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
@@ -17,7 +18,7 @@ import {
   scheduleAutoAdvance,
   type AutoAdvanceSettings,
 } from "../../../lib/utils/autoAdvance";
-import { mediaItem, season, toMediaSummary, withAsset } from "../../helpers/fixtures";
+import { mediaItem, season, withAsset } from "../../helpers/fixtures";
 import { showInSidebar } from "../../helpers/sidebar";
 
 const { preloadImages } = vi.hoisted(() => ({ preloadImages: vi.fn() }));
@@ -60,7 +61,7 @@ const completedSeason = season({ ...s2, poster: { status: "complete" } });
 
 function setLibrary(items: ReturnType<typeof mediaItem>[]) {
   queryClient.setQueryData(listItemsOptions().queryKey, {
-    items: items.map(toMediaSummary),
+    items: items.map(toLibrarySummary),
     total: items.length,
   });
   showInSidebar({
@@ -214,9 +215,9 @@ describe("next item navigation", () => {
       setLibrary([next]);
       advanceToNextItem(current, { ...baseSettings, workflow });
       if (workflow === "themes") {
-        expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(toMediaSummary(next));
+        expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next));
       } else {
-        expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toMediaSummary(next), "poster");
+        expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), "poster");
       }
     },
   );
@@ -229,7 +230,7 @@ describe("next item navigation", () => {
       workflow: "art",
       auto_advance_skip_completed: true,
     });
-    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toMediaSummary(next), "poster");
+    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), "poster");
     expect(goToItemThemes).not.toHaveBeenCalled();
   });
 
@@ -249,14 +250,14 @@ describe("next item navigation", () => {
     expect(advanceToNextItem(current, { ...baseSettings, auto_advance_skip_completed: true })).toBe(
       true,
     );
-    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toMediaSummary(next), "background");
+    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), "background");
   });
 
   it("opens Themes for an item whose art is complete", () => {
     const next = withAsset(complete, "theme", { status: "missing" });
     setLibrary([next]);
     advanceToNextItem(current, { ...baseSettings, auto_advance_skip_completed: true });
-    expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(toMediaSummary(next));
+    expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next));
   });
 
   it("skips complete themes even if their artwork is missing", () => {
@@ -268,7 +269,7 @@ describe("next item navigation", () => {
       workflow: "themes",
       auto_advance_skip_completed: true,
     });
-    expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(toMediaSummary(next));
+    expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next));
   });
 
   it.each(["cached", "uncached"])("preserves the themes workflow for %s items", (cache) => {

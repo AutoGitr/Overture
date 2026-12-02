@@ -25,9 +25,9 @@ lazy from overture.main import create_app
 lazy from overture.runtime_paths import image_cache_path, uploads_path
 lazy from overture.schemas.art import ArtCandidate
 lazy from overture.schemas.common import MonitoredResponse
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.catalog.service import CatalogService
 lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.library.service import LibraryService
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.needs import AssetNeeds
@@ -76,13 +76,14 @@ async def test_http_services_use_bound_database_events_and_queue(
         events,
         provider_registry=registry,
         asset_storage=AssetStorage(app_config=app_config),
-        phash=unused(PhashService),
+        image_workers=unused(ImageWorkers),
         image_clients=unused(ProxyClientManager),
         youtube_resolver=NoopYoutube(),
         app_config=app_config,
         database=database,
     )
     catalog = CatalogService(
+        app_version="1.0.0",
         scheduler=SchedulerService(app_config=app_config),
         publisher=events,
         app_config=app_config,
@@ -369,8 +370,8 @@ async def test_art_uploads_take_the_image_file_as_the_body(
 
     assert kept.status_code == 200
     assert kept.json()["width"] == 20
-    assert ImageCache(image_cache_path(tmp_path), uploads_path(tmp_path)).has_original(
-        kept.json()["upload_hash"]
-    )
+    assert ImageCache(
+        image_cache_path(tmp_path), uploads_path(tmp_path), workers=ImageWorkers(1)
+    ).has_original(kept.json()["upload_hash"])
     assert refused.status_code == 415
     assert too_large.status_code == 413

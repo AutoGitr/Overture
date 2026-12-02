@@ -4,7 +4,7 @@ lazy from collections.abc import Collection
 lazy from datetime import datetime
 lazy from itertools import batched
 lazy from pathlib import Path
-lazy from typing import Any, NamedTuple, cast
+lazy from typing import Any, cast
 
 lazy from sqlalchemy.orm import QueryableAttribute, raiseload
 lazy from sqlalchemy.sql.elements import ColumnElement
@@ -19,83 +19,15 @@ lazy from ..db.models.media_item_copy import MediaItemCopy
 lazy from ..db.models.season import Season
 lazy from ..db.session import CHUNK_SIZE
 lazy from ..domain import (
-    ArtStyle,
-    AssetStatus,
-    DeliveryChannel,
     ItemRecordOperation,
     MediaType,
     ServerAsset,
-    ThemeIdSource,
     guid_int,
     guid_text,
     media_sort_key,
     text_sort_key,
 )
 lazy from .copies import in_libraries, on_server
-
-
-class VisibleItemRow(NamedTuple):
-    """Projected ``media_items`` columns needed to build a library summary row."""
-
-    id: int
-    media_type: MediaType
-    title: str
-    sort_title: str | None
-    year: int | None
-    tmdb_id: int | None
-    tvdb_id: int | None
-    imdb_id: str | None
-    folder_path: str | None
-    monitored: bool
-    studio: str | None
-    last_synced_at: datetime | None
-    last_matched_at: datetime | None
-    server_added_at: datetime | None
-
-
-class SummaryAssetRow(NamedTuple):
-    """Projected ``assets`` + local ``asset_deliveries`` columns for a list row."""
-
-    kind: ServerAsset
-    status: AssetStatus
-    url: str | None
-    upload_hash: str | None
-    generated_style: ArtStyle | None
-    youtube_id: str | None
-    youtube_id_source: ThemeIdSource | None
-    youtube_title: str | None
-    youtube_duration: int | None
-    width: int | None
-    height: int | None
-    duration: int | None
-    file_hash: str | None
-    file_width: int | None
-    file_height: int | None
-    file_duration: int | None
-
-
-_VISIBLE_COLUMNS: list[Any] = [
-    col(getattr(MediaItem, name)) for name in VisibleItemRow._fields
-]
-_SUMMARY_ASSET_COLUMNS: list[Any] = [
-    col(Asset.media_item_id),
-    col(Asset.kind),
-    col(Asset.status),
-    col(Asset.url),
-    col(Asset.upload_hash),
-    col(Asset.generated_style),
-    col(Asset.youtube_id),
-    col(Asset.youtube_id_source),
-    col(Asset.youtube_title),
-    col(Asset.youtube_duration),
-    col(Asset.width),
-    col(Asset.height),
-    col(Asset.duration),
-    col(AssetDelivery.observed_hash),
-    col(AssetDelivery.width),
-    col(AssetDelivery.height),
-    col(AssetDelivery.duration),
-]
 
 
 def _matching(for_update: bool) -> SelectOfScalar[MediaItem]:
@@ -551,47 +483,17 @@ class MediaItemRepository:
             name: sorted(values, key=text_sort_key) for name, values in roots.items()
         }
 
-    async def list_visible_rows(
+    async def list_visible(
         self, media_type: MediaType | None = None
-    ) -> list[VisibleItemRow]:
-        """Return projected columns for every visible item, in library sort order."""
-        stmt = cast("Select[Any]", select(*_VISIBLE_COLUMNS)).where(
-            col(MediaItem.server_removed_at).is_(None)
-        )
+    ) -> list[MediaItem]:
+        """Return every visible item, optionally of one type, in library order."""
+        stmt = select(MediaItem).where(col(MediaItem.server_removed_at).is_(None))
         if media_type:
             stmt = stmt.where(col(MediaItem.media_type) == media_type)
-        rows = [
-            VisibleItemRow._make(raw)
-            for raw in (await self.session.exec(stmt)).all()
-            if raw[0] is not None
-        ]
-        rows.sort(key=lambda row: media_sort_key(row.media_type, row.title, row.id))
-        return rows
-
-    async def item_asset_summaries(
-        self, item_ids: Collection[int]
-    ) -> dict[int, dict[ServerAsset, SummaryAssetRow]]:
-        """Return projected asset + local file facts for each item in *item_ids*."""
-        found: dict[int, dict[ServerAsset, SummaryAssetRow]] = {}
-        local_delivery = and_(
-            col(AssetDelivery.asset_id) == col(Asset.id),
-            col(AssetDelivery.server_id).is_(None),
-            col(AssetDelivery.channel) == DeliveryChannel.FILE,
-            col(AssetDelivery.observed_hash).is_not(None),
+        return sorted(
+            (await self.session.exec(stmt)).all(),
+            key=lambda item: media_sort_key(item.media_type, item.title, item.id),
         )
-        for batch in batched(item_ids, CHUNK_SIZE, strict=False):
-            stmt = (
-                cast("Select[Any]", select(*_SUMMARY_ASSET_COLUMNS))
-                .outerjoin(AssetDelivery, local_delivery)
-                .where(col(Asset.media_item_id).in_(batch))
-            )
-            for raw in (await self.session.exec(stmt)).all():
-                item_id = raw[0]
-                if item_id is None:
-                    continue
-                asset_row = SummaryAssetRow._make(raw[1:])
-                found.setdefault(item_id, {})[asset_row.kind] = asset_row
-        return found
 
     async def mark_matched(self, item_ids: set[int], when: datetime) -> None:
         """Stamp ``last_matched_at`` on many items with one statement."""

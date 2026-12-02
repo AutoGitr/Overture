@@ -56,15 +56,19 @@ class _MediaItemBase(StrictBaseModel):
     tvdb_id: int | None = None
     imdb_id: str | None = None
     monitored: bool = True
+    #: The title has a folder in the media folders, where its local art goes.
+    has_folder: bool = False
+    #: Libraries holding a live copy of the title on a configured server.
+    library_ids: list[str] = Field(default_factory=list[str])
     directors: list[str] = Field(default_factory=list[str])
     studio: str | None = None
 
     #: The poster, background and, for a show, every tracked season's poster,
     #: taken together.
     art_status: AssetStatus = AssetStatus.MISSING
-    #: Every tracked season's poster taken together; a show without one is
-    #: missing them.
-    season_posters_status: AssetStatus = AssetStatus.MISSING
+    #: A show's tracked season posters taken together; a show without one is
+    #: missing them, and a movie has none to take.
+    season_posters_status: AssetStatus | None = None
     #: The version of the poster and background the lead server shows, which
     #: names the image to fetch from it; null when it shows none.
     server_poster_version: str | None = None
@@ -122,11 +126,16 @@ class MediaItemRead(_MediaItemBase):
 class MediaItemSummary(_MediaItemBase):
     """Compact media item representation returned by library list queries."""
 
-    has_folder: bool = False
-    #: Libraries holding a live copy of the title on a configured server.
-    library_ids: list[str] = Field(default_factory=list[str])
     #: Compact poster, background and theme state.
     assets: TitleAssetsSummary
+
+    @classmethod
+    def of(cls, read: MediaItemRead) -> MediaItemSummary:
+        """The list view of *read*: its shared fields, and its assets in brief."""
+        return cls.model_construct(
+            **{name: getattr(read, name) for name in _MediaItemBase.model_fields},
+            assets=TitleAssetsSummary.of(read.assets),
+        )
 
 
 class MediaItemListResponse(StrictBaseModel):
@@ -220,6 +229,8 @@ def media_item_read_from_model(
         {
             # Item metadata stays internal: it serves collection criteria only.
             **item.model_dump(include=set(MediaItemRead.model_fields)),
+            "has_folder": bool(item.folder_path),
+            "library_ids": list(dict.fromkeys(copy.library_id for copy in copies)),
             "directors": list(directors),
             "assets": assets_read(item),
             "art_status": art.art,

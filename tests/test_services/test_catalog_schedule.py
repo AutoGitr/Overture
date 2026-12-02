@@ -83,6 +83,7 @@ class TestCatalogHelper:
             provider_registry=NoopProviderRegistry(),
         )
         service = CatalogService(
+            app_version="1.0.0",
             scheduler=SchedulerService(app_config=app_config),
             publisher=NullEventPublisher(),
             app_config=app_config,
@@ -147,6 +148,7 @@ class TestCatalogHelper:
             )
 
         service = CatalogService(
+            app_version="1.0.0",
             scheduler=SchedulerService(app_config=app_config),
             publisher=RecordingPublisher(),
             app_config=app_config,
@@ -194,6 +196,7 @@ class TestCatalogHelper:
         )
 
         service = CatalogService(
+            app_version="1.0.0",
             scheduler=SchedulerService(app_config=app_config),
             publisher=NullEventPublisher(),
             app_config=app_config,
@@ -247,7 +250,7 @@ class TestScheduleHelper:
             "last_synced_at": None,
             "last_status": "never_synced",
             "last_stats": None,
-            "last_sha256": None,
+            "last_import": None,
         }
 
     def test_payload_models_reject_out_of_range_values(self) -> None:
@@ -287,6 +290,7 @@ async def test_a_first_start_syncs_the_catalog_overturedb_starts_enabled_with(
         )
 
     service = CatalogService(
+        app_version="1.0.0",
         scheduler=SchedulerService(app_config=app_config),
         publisher=NullEventPublisher(),
         app_config=app_config,

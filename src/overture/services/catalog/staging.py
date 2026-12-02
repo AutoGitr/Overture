@@ -67,7 +67,11 @@ async def download(
     *,
     previous_sha256: str | None = None,
 ) -> str | None:
-    """Stream a verified gzip catalog to *path*, or return ``None`` when unchanged.
+    """Stream the verified gzip catalog to *path*, returning its SHA-256.
+
+    Returns:
+        ``None``, downloading nothing, when the published catalog is the one
+        *previous_sha256* names.
 
     Raises:
         ValueError: When the catalog or its checksum cannot be verified.

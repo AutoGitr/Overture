@@ -16,10 +16,12 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from ...db.models.collection_group import CollectionGroup
 lazy from ...db.models.preset_use import PresetUse
 lazy from ...repositories.collections import CollectionRepository
+lazy from ...schemas.catalog import ContributionIssue
 lazy from ...schemas.collection_presets import (
     CollectionPresetFile,
     PortableCollection,
     PortableGroup,
+    PresetExportRequest,
     PresetListing,
     PresetSubject,
     PresetUseCreate,
@@ -35,6 +37,7 @@ lazy from ...schemas.collections import (
     CollectionRuleWrite,
 )
 lazy from ...utils.errors import PublicServiceError
+lazy from ..catalog.issue import preset_issue
 lazy from .access import CollectionAccess
 lazy from .display import saved_options
 lazy from .editor import CollectionEditor
@@ -101,6 +104,29 @@ class PresetUseTracker:
         self._presets = presets
         self._editor = editor
         self._groups = groups
+
+    async def issue(self, subject: PresetSubject) -> ContributionIssue:
+        """Return the OvertureDB issue that contributes *subject* as a preset.
+
+        Raises:
+            PublicServiceError: 404 for a collection or group that does not
+                exist, 409 for a collection Overture does not manage.
+        """
+        async with self._access.database.read_session() as session:
+            owner = await self._owner(session, subject)
+            source = (
+                await session.exec(select(PresetUse.preset_id).where(owner))
+            ).first()
+            if subject.collection_id is None:
+                title = subject.group or ""
+                request = PresetExportRequest(groups=[title])
+            else:
+                title = (
+                    await self._access.require(session, subject.collection_id)
+                ).title
+                request = PresetExportRequest(collection_ids=[subject.collection_id])
+        exported = await self._presets.export(request)
+        return preset_issue(exported, title=title, source=source)
 
     async def list(self) -> PresetUses:
         """Return every use, each with what OvertureDB has changed in its item since."""

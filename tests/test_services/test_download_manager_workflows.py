@@ -30,7 +30,6 @@ lazy from overture.domain import (
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.jobs.kinds import INTERRUPTED_MESSAGE, DownloadStatus
 lazy from overture.schemas.library import BulkItemOperation
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.downloads.events import DownloadEventPublisher, job_target
 lazy from overture.services.downloads.queue import JobTarget
 lazy from overture.services.downloads.results import (
@@ -39,6 +38,7 @@ lazy from overture.services.downloads.results import (
     PreparedDownload,
 )
 lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.assets import AssetStorage, StoredFile
 lazy from overture.services.themes.youtube_resolver import YouTubeResolver
 lazy from overture.utils.art_urls import PublicArtUrl
@@ -87,7 +87,7 @@ def _download_service(
         publisher,
         provider_registry=NoopProviderRegistry(),
         asset_storage=AssetStorage(app_config=app_config),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         image_clients=unused(ProxyClientManager),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
@@ -753,7 +753,7 @@ async def test_shutdown_during_local_commit_preserves_completion(
         publisher,
         provider_registry=NoopProviderRegistry(),
         asset_storage=asset_storage,
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         image_clients=unused(ProxyClientManager),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config.model_copy(update={"ART_DOWNLOAD_WORKERS": 1}),

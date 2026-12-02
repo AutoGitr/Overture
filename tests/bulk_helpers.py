@@ -25,12 +25,12 @@ lazy from overture.jobs.runner import JobContext
 lazy from overture.services.art.candidates import ArtCandidates
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
-lazy from overture.services.art.phash import PHASH_HEX_LENGTH, PhashService
 lazy from overture.services.asset_runs import run as asset_run
 lazy from overture.services.asset_runs.plan import AssetPlan, Target, slot
 lazy from overture.services.asset_runs.sources import BatchFacts
 lazy from overture.services.catalog.index import CatalogIndex
 lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.image_workers import PHASH_HEX_LENGTH, ImageWorkers
 lazy from overture.services.schedule_store import CATALOG_SCHEDULE, save_schedule
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.themes.youtube_resolver import YouTubeResolver
@@ -102,7 +102,7 @@ def make_bulk_downloads(
         NullEventPublisher(),
         provider_registry=NoopProviderRegistry(provider),
         asset_storage=AssetStorage(app_config=app_config),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         image_clients=unused(ProxyClientManager),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
@@ -115,7 +115,7 @@ def art_matcher(*, app_config: Settings, database: Database) -> ArtMatcher:
     asset_storage = AssetStorage(app_config=app_config)
     provider_registry = NoopProviderRegistry()
     return ArtMatcher(
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         local_assets=make_local_assets(
             app_config=app_config, database=database, asset_storage=asset_storage
         ),
@@ -268,15 +268,15 @@ CATALOG_BYTES = b"catalog artwork"
 
 def fast_fingerprints(
     monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
-) -> PhashService:
+) -> ImageWorkers:
     """Fingerprint files without the decoding pool; the matrix never compares."""
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
 
     async def fingerprint(_path: str) -> str:
         return "0" * PHASH_HEX_LENGTH
 
-    monkeypatch.setattr(phash, "compute_from_file", fingerprint)
-    return phash
+    monkeypatch.setattr(image_workers, "compute_from_file", fingerprint)
+    return image_workers
 
 
 async def no_tags(_path: Path) -> ThemeAudioMetadata:

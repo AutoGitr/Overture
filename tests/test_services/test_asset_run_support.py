@@ -12,13 +12,13 @@ lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.domain import ArtType, MediaType, ServerAsset
 lazy from overture.integrations.proxy import ProxyClientManager
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.asset_runs.support import (
     SelectionChangedError,
     queue_download,
 )
 lazy from overture.services.downloads.queue import JobTarget
 lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.themes.youtube_resolver import YouTubeResolver
 lazy from overture.utils.art_urls import PublicArtUrl
@@ -42,7 +42,7 @@ def _download_service(
         unused(protocols.EventPublisher),
         provider_registry=NoopProviderRegistry(),
         asset_storage=AssetStorage(app_config=app_config),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         image_clients=unused(ProxyClientManager),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,

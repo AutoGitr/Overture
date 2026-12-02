@@ -288,7 +288,7 @@ async def test_fetch_presets_verifies_checksums(
     assert len(presets) == 1
 
     checksums = bad_sums
-    with pytest.raises(ValueError, match="presets could not be downloaded"):
+    with pytest.raises(ValueError, match="do not match their SHA256SUMS"):
         await catalog_presets.fetch_presets()
 
 

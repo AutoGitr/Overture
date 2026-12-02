@@ -53,7 +53,7 @@ def copy_with_hash(source: Path, destination: BinaryIO) -> str:
 
 def text_digest(text: str, length: int | None = None) -> str:
     """Return the SHA-256 digest of *text*, cut to its first *length* characters."""
-    return hashlib.sha256(text.encode()).hexdigest()[:length]
+    return sha256_digest(text.encode())[:length]
 
 
 def sha256_digest(data: bytes) -> str:

@@ -19,9 +19,9 @@ lazy from overture.schemas.server_audit import (
     ServerAuditResult,
 )
 lazy from overture.services.art.collection_art import CollectionArtService
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.asset_manager import scan as asset_scan
 lazy from overture.services.downloads.theme import DownloadThemeHandler
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.server_audit import compare as server_audit
 lazy from overture.services.server_audit.context import AuditContext
 lazy from overture.services.server_audit.work import AuditTarget
@@ -180,13 +180,13 @@ async def test_server_audit_streams_actionable_results_and_terminal_counts(
         provider_registry=registry,
         asset_storage=AssetStorage(app_config=app_config),
         local_assets=make_local_assets(app_config=app_config, database=database),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         database=database,
         server_copies=make_server_copies(
             app_config=app_config,
             image_clients=StaticImageClients(),
             config_dir=tmp_path,
-            phash=PhashService(app_config=app_config),
+            image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         ),
         theme_handler=unused(DownloadThemeHandler),
         publisher=NullEventPublisher(),

@@ -71,9 +71,13 @@ describe("art display URLs", () => {
   });
 
   it("shows the chosen links of an item without a folder", () => {
-    const chosen = withAsset({ ...withoutFiles(movie), folder_path: null, copies: [] }, "poster", {
-      preview_url: "https://image.test/poster-small.jpg",
-    });
+    const chosen = withAsset(
+      { ...withoutFiles(movie), folder_path: null, has_folder: false, copies: [] },
+      "poster",
+      {
+        preview_url: "https://image.test/poster-small.jpg",
+      },
+    );
     // Shown by its preview everywhere, as a search result shows it; opened in full.
     expect(itemArtDisplayUrl(chosen, "poster")).toBe("https://image.test/poster-small.jpg");
     expect(itemPosterOriginalUrl(chosen)).toBe("https://image.test/poster.jpg");

@@ -2,7 +2,7 @@
 
 lazy from collections.abc import Collection, Iterator, Sequence
 lazy from itertools import batched
-lazy from typing import Literal, Protocol
+lazy from typing import Literal
 
 lazy from sqlmodel import and_, col, delete, or_, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
@@ -14,30 +14,12 @@ lazy from ..db.models.catalog import (
     CatalogItem,
     CatalogItemSeason,
 )
+lazy from ..db.models.media_item import MediaItem
 lazy from ..db.session import CHUNK_SIZE
 lazy from ..domain import AssetStatus, MediaType
 
 #: One external identifier: media type, ID field name, and its value.
 type _ExternalId = tuple[str, str, int | str]
-
-
-class ExternalIdentity(Protocol):
-    """Any stored or projected title carrying external IDs."""
-
-    @property
-    def id(self) -> int | None: ...
-
-    @property
-    def media_type(self) -> MediaType | str: ...
-
-    @property
-    def tmdb_id(self) -> int | None: ...
-
-    @property
-    def tvdb_id(self) -> int | None: ...
-
-    @property
-    def imdb_id(self) -> str | None: ...
 
 
 class CatalogRepository:
@@ -72,16 +54,16 @@ class CatalogRepository:
         return found
 
     @staticmethod
-    def _external_ids(item: ExternalIdentity | CatalogItem) -> Iterator[_ExternalId]:
+    def _external_ids(item: MediaItem | CatalogItem) -> Iterator[_ExternalId]:
         """Yield the item's usable external IDs, most preferred (TMDB) first."""
         for field in IDENTITY_FIELDS:
             value = getattr(item, field)
             if value not in {None, ""}:
-                yield (str(item.media_type), field, value)
+                yield (item.media_type, field, value)
 
     @classmethod
     def ids_agreement(
-        cls, item: ExternalIdentity, public_item: CatalogItem | None
+        cls, item: MediaItem, public_item: CatalogItem | None
     ) -> Literal["matching", "mismatching"] | None:
         """Say whether the IDs both carry agree; ``None`` when there is no entry."""
         if public_item is None:
@@ -94,7 +76,7 @@ class CatalogRepository:
         return "mismatching" if conflict else "matching"
 
     async def items_by_media_item_id(
-        self, items: Sequence[ExternalIdentity]
+        self, items: Sequence[MediaItem]
     ) -> dict[int, CatalogItem]:
         """Return the catalog row for each stored item, bounded per query."""
         return {
@@ -105,9 +87,7 @@ class CatalogRepository:
             if item.id is not None and public_item is not None
         }
 
-    async def match_items(
-        self, items: Sequence[ExternalIdentity]
-    ) -> list[CatalogItem | None]:
+    async def match_items(self, items: Sequence[MediaItem]) -> list[CatalogItem | None]:
         """Return each item's catalog row, or ``None``, in input order.
 
         External IDs are queried in chunks bounded by ``CHUNK_SIZE`` so huge

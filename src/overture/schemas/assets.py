@@ -175,6 +175,19 @@ class ArtAssetSummary(StrictBaseModel):
     url: str | None = None
     preview_url: str | None = None
 
+    @classmethod
+    def of(cls, read: AssetRead) -> ArtAssetSummary:
+        """The list view of the artwork *read*."""
+        return cls(
+            status=read.status,
+            source=read.source,
+            width=read.width,
+            height=read.height,
+            file_hash=read.file.hash if read.file else None,
+            url=read.url,
+            preview_url=read.preview_url,
+        )
+
 
 class ThemeAssetSummary(StrictBaseModel):
     """Theme status, source, video identity and duration in list views."""
@@ -185,6 +198,17 @@ class ThemeAssetSummary(StrictBaseModel):
     youtube_title: str | None = None
     duration: int | None = None
 
+    @classmethod
+    def of(cls, read: AssetRead) -> ThemeAssetSummary:
+        """The list view of the theme *read*."""
+        return cls(
+            status=read.status,
+            youtube_id=read.youtube_id,
+            youtube_id_source=read.youtube_id_source,
+            youtube_title=read.youtube_title,
+            duration=read.duration,
+        )
+
 
 class TitleAssetsSummary(StrictBaseModel):
     """Compact poster, background and theme state for list views."""
@@ -192,3 +216,12 @@ class TitleAssetsSummary(StrictBaseModel):
     poster: ArtAssetSummary
     background: ArtAssetSummary
     theme: ThemeAssetSummary
+
+    @classmethod
+    def of(cls, assets: TitleAssets) -> TitleAssetsSummary:
+        """The list view of a title's *assets*."""
+        return cls(
+            poster=ArtAssetSummary.of(assets.poster),
+            background=ArtAssetSummary.of(assets.background),
+            theme=ThemeAssetSummary.of(assets.theme),
+        )

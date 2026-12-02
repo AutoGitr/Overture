@@ -1,3 +1,4 @@
+import { toLibrarySummary } from "../../../lib/rest/cache";
 import { describe, expect, it } from "vitest";
 import type {
   CollectionRead,
@@ -27,7 +28,7 @@ import {
   sortMenu,
   type SidebarSortField,
 } from "../../../lib/utils/sidebarSorts";
-import { catalogRow, collection, mediaItem, toMediaSummary } from "../../helpers/fixtures";
+import { catalogRow, collection, mediaItem } from "../../helpers/fixtures";
 import { defaultFilters, type FilterState } from "../../../lib/stores/filterState.svelte";
 
 function withFilters(patch: Partial<FilterState>): FilterState {
@@ -39,7 +40,7 @@ function filterItems(
   options: Partial<Parameters<typeof filterSidebarItems>[0]> = {},
 ): string[] {
   return filterSidebarItems({
-    items: items.map((item) => ("has_folder" in item ? item : toMediaSummary(item))),
+    items: items.map((item) => ("copies" in item ? toLibrarySummary(item) : item)),
     filters: defaultFilters(),
     catalogEnabled: false,
     searchQuery: "",

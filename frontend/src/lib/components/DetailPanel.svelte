@@ -108,14 +108,18 @@
 
   let artStatuses = $derived(
     Object.fromEntries(
-      ART_TABS.map((tab) => [
-        tab.key,
-        catalogTones?.[tab.key] ??
-          statusTone(
-            artTarget ? tab.status(artTarget) : "missing",
-            !!artTarget && downloadState.isDownloadingType(artTarget.id, "art", tab.artType),
-          ),
-      ]),
+      ART_TABS.map((tab) => {
+        const status = artTarget ? tab.status(artTarget) : "missing";
+        return [
+          tab.key,
+          catalogTones?.[tab.key] ??
+            (status &&
+              statusTone(
+                status,
+                !!artTarget && downloadState.isDownloadingType(artTarget.id, "art", tab.artType),
+              )),
+        ];
+      }),
     ),
   );
 

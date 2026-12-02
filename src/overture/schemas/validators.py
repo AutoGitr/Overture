@@ -45,33 +45,53 @@ type LibraryIds = Annotated[
 type CronExpression = Annotated[str, AfterValidator(validate_cron_expression)]
 
 
+#: Most characters a collection group name has.
+GROUP_NAME_LENGTH = 200
+#: A name with a character besides spaces and dots, or three dots in a row: a
+#: group's name is a URL path segment, and a URL resolves "." and ".." away.
+GROUP_NAME_PATTERN = r"[^\s.]|\.{3}"
+
+
 def check_group_name(name: str) -> str:
-    """Refuse the virtual Unmanaged group's name for a stored group.
+    """Refuse a name no stored group can have.
 
     Raises:
-        ValueError: When *name* is the reserved name, in any case.
+        ValueError: When *name* is the reserved Unmanaged group's, in any case,
+            or a URL's "." or "..".
     """
     if name.strip().casefold() == UNMANAGED_GROUP.casefold():
         raise ValueError(
             f'"{UNMANAGED_GROUP}" is reserved for collections without rules'
         )
+    if name in {".", ".."}:
+        raise ValueError("A group name is more than dots")
     return name
 
 
-#: A collection group name other than the reserved Unmanaged, without outer spaces.
+#: A collection group name other than the reserved Unmanaged, without outer
+#: spaces; blank when it names none.
 type GroupName = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, max_length=200),
+    StringConstraints(strip_whitespace=True, max_length=GROUP_NAME_LENGTH),
     AfterValidator(check_group_name),
 ]
 
-#: The group a managed collection belongs to: every one names a group. Spaces
-#: alone are stripped to nothing, so the schema asks for a character besides.
-type RequiredGroupName = Annotated[GroupName, Field(min_length=1, pattern=r"\S")]
+#: The group a managed collection belongs to: every one names a group. The
+#: constraints sit with the stripping, where the schema states them all.
+type RequiredGroupName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=GROUP_NAME_LENGTH,
+        pattern=GROUP_NAME_PATTERN,
+    ),
+    AfterValidator(check_group_name),
+]
 
 #: Collection groups a run covers, without repeats; at least one when given.
 type GroupNames = Annotated[
-    UniqueList[Annotated[str, Field(min_length=1, max_length=200)]],
+    UniqueList[Annotated[str, Field(min_length=1, max_length=GROUP_NAME_LENGTH)]],
     Field(min_length=1),
 ]
 

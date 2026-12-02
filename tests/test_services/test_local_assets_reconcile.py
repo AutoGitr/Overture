@@ -57,7 +57,7 @@ async def test_reconcile_records_item_and_season_art_only_inside_the_roots(
     local_assets = make_local_assets(
         app_config=app_config,
         database=database,
-        phash=fast_fingerprints(monkeypatch, app_config=app_config),
+        image_workers=fast_fingerprints(monkeypatch, app_config=app_config),
     )
 
     await local_assets.reconcile(

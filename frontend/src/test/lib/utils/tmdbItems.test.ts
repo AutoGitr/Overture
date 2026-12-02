@@ -19,7 +19,8 @@ import { openPersistedItem } from "../../../lib/utils/tmdbItems";
 import { mediaItem, mediaSummary, season } from "../../helpers/fixtures";
 import { searchInSidebar, showInSidebar } from "../../helpers/sidebar";
 
-vi.mock("../../../lib/rest/cache", () => ({
+vi.mock("../../../lib/rest/cache", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../lib/rest/cache")>()),
   upsertLibraryItem: vi.fn(),
   findCachedLibraryItem: vi.fn(),
 }));

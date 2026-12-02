@@ -17,6 +17,7 @@ lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.domain import ArtType, JobStatus, JobType, MediaType, ServerAsset
 lazy from overture.services import retention
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from tests.factories import seed_asset
@@ -158,7 +159,9 @@ async def test_retention_pass_prunes_unreferenced_cached_images_after_grace_wind
     tmp_path: Path,
     database: Database,
 ) -> None:
-    image_cache = ImageCache(tmp_path / "cache", tmp_path / "uploads")
+    image_cache = ImageCache(
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
     referenced = await image_cache.store_original(_jpeg_bytes("red"))
     stale_unused = await image_cache.store_original(_jpeg_bytes("blue"))
     fresh_unused = await image_cache.store_original(_jpeg_bytes("green"))
@@ -199,7 +202,9 @@ async def test_retention_pass_prunes_unreferenced_cached_images_after_grace_wind
 async def test_image_cache_usage_counts_originals_and_thumbnails(
     tmp_path: Path,
 ) -> None:
-    image_cache = ImageCache(tmp_path / "cache", tmp_path / "uploads")
+    image_cache = ImageCache(
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
     assert (await image_cache.usage()).originals.files == 0
     original = await image_cache.store_original(_jpeg_bytes("red"))
     await image_cache.store_original(_jpeg_bytes("blue"))

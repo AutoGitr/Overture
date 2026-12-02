@@ -14,7 +14,7 @@ lazy from ...integrations.proxy import ProxyClientManager
 lazy from ...media_servers.registry import ProviderRegistry
 lazy from ...utils.cache import AsyncMemoizer
 lazy from ...utils.image_fetch import FetchedImage, fetch_image
-lazy from .phash import PhashService
+lazy from ..image_workers import ImageWorkers
 
 logger = logging.getLogger(__name__)
 
@@ -45,14 +45,14 @@ class ArtMatcherCache:
     def __init__(
         self,
         *,
-        phash: PhashService,
+        image_workers: ImageWorkers,
         provider_registry: ProviderRegistry,
         image_clients: ProxyClientManager,
         maxsize: int = 4096,
         app_config: Settings,
     ) -> None:
         self._app_config = app_config
-        self._phash = phash
+        self._image_workers = image_workers
         self._provider_registry = provider_registry
         self._image_clients = image_clients
         self._hashes: AsyncMemoizer[str] = AsyncMemoizer(maxsize=maxsize)
@@ -74,7 +74,9 @@ class ArtMatcherCache:
         """Return the pHash for *url*, computing and caching when needed."""
 
         async def compute() -> str:
-            return await self._phash.compute_from_bytes((await self.fetch(url)).data)
+            return await self._image_workers.compute_from_bytes(
+                (await self.fetch(url)).data
+            )
 
         try:
             return (

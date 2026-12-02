@@ -26,8 +26,8 @@ lazy from overture.schemas.server_audit import (
     ServerAuditThemeDeleteTarget,
 )
 lazy from overture.services.art.collection_art import CollectionArtService
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.downloads.theme import DownloadThemeHandler
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.server_audit import fix as module
 lazy from overture.services.server_audit.context import AuditContext
 lazy from overture.services.server_audit.fix import (
@@ -126,21 +126,21 @@ def immediate_checks(monkeypatch: pytest.MonkeyPatch) -> None:
 def _context(
     tmp_path: Path, *, app_config: Settings, database: Database
 ) -> AuditContext:
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     return AuditContext(
         collection_art=unused(CollectionArtService),
         provider_registry=NoopProviderRegistry(),
         asset_storage=AssetStorage(app_config=app_config),
         local_assets=make_local_assets(
-            app_config=app_config, database=database, phash=phash
+            app_config=app_config, database=database, image_workers=image_workers
         ),
-        phash=phash,
+        image_workers=image_workers,
         database=database,
         server_copies=make_server_copies(
             app_config=app_config,
             image_clients=StaticImageClients(),
             config_dir=tmp_path,
-            phash=phash,
+            image_workers=image_workers,
         ),
         theme_handler=unused(DownloadThemeHandler),
         publisher=NullEventPublisher(),

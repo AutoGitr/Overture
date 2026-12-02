@@ -4373,7 +4373,7 @@
         "description": "The group a collection joins when Overture adopts it.",
         "properties": {
           "group": {
-            "$ref": "#/components/schemas/RequiredGroupName-Input"
+            "$ref": "#/components/schemas/RequiredGroupName"
           }
         },
         "required": [
@@ -5953,7 +5953,7 @@
           "group": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/RequiredGroupName-Input"
+                "$ref": "#/components/schemas/RequiredGroupName"
               },
               {
                 "type": "null"
@@ -6612,7 +6612,7 @@
         "description": "A replacement group name, scoped by the request.",
         "properties": {
           "name": {
-            "$ref": "#/components/schemas/RequiredGroupName-Input"
+            "$ref": "#/components/schemas/RequiredGroupName"
           }
         },
         "required": [
@@ -10742,6 +10742,11 @@
             ],
             "title": "Folder Path"
           },
+          "has_folder": {
+            "default": false,
+            "title": "Has Folder",
+            "type": "boolean"
+          },
           "has_incorrect_aspect_ratio": {
             "default": false,
             "title": "Has Incorrect Aspect Ratio",
@@ -10797,6 +10802,13 @@
             ],
             "title": "Library Collection Id"
           },
+          "library_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Library Ids",
+            "type": "array"
+          },
           "media_type": {
             "$ref": "#/components/schemas/MediaType"
           },
@@ -10820,8 +10832,14 @@
             "type": "array"
           },
           "season_posters_status": {
-            "$ref": "#/components/schemas/AssetStatus",
-            "default": "missing"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "season_posters_width": {
             "anyOf": [
@@ -10961,6 +10979,8 @@
           "tvdb_id",
           "imdb_id",
           "monitored",
+          "has_folder",
+          "library_ids",
           "directors",
           "studio",
           "art_status",
@@ -11108,8 +11128,14 @@
             "type": "array"
           },
           "season_posters_status": {
-            "$ref": "#/components/schemas/AssetStatus",
-            "default": "missing"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "season_posters_width": {
             "anyOf": [
@@ -11226,6 +11252,8 @@
           "tvdb_id",
           "imdb_id",
           "monitored",
+          "has_folder",
+          "library_ids",
           "directors",
           "studio",
           "art_status",
@@ -11242,8 +11270,6 @@
           "last_synced_at",
           "last_matched_at",
           "server_added_at",
-          "has_folder",
-          "library_ids",
           "assets"
         ],
         "title": "MediaItemSummary",
@@ -11961,7 +11987,7 @@
             ]
           },
           "name": {
-            "$ref": "#/components/schemas/RequiredGroupName-Input"
+            "$ref": "#/components/schemas/RequiredGroupName"
           },
           "order_type": {
             "anyOf": [
@@ -12056,7 +12082,7 @@
             ]
           },
           "name": {
-            "$ref": "#/components/schemas/RequiredGroupName-Output"
+            "$ref": "#/components/schemas/RequiredGroupName"
           },
           "order_type": {
             "anyOf": [
@@ -12396,16 +12422,6 @@
             "title": "Count",
             "type": "integer"
           },
-          "issue": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ContributionIssue"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "refused": {
             "items": {
               "$ref": "#/components/schemas/PresetRefusal"
@@ -12436,8 +12452,7 @@
           "text",
           "count",
           "refused",
-          "warnings",
-          "issue"
+          "warnings"
         ],
         "title": "PresetExport",
         "type": "object"
@@ -13301,12 +13316,10 @@
         "title": "RenameStatus",
         "type": "string"
       },
-      "RequiredGroupName-Input": {
-        "$ref": "#/components/schemas/GroupName",
-        "minLength": 1
-      },
-      "RequiredGroupName-Output": {
-        "pattern": "\\S",
+      "RequiredGroupName": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "[^\\s.]|\\.{3}",
         "type": "string"
       },
       "SaveArtRequest": {
@@ -19474,6 +19487,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 1,
+              "pattern": "[^\\s.]|\\.{3}",
               "title": "Name",
               "type": "string"
             }
@@ -19627,6 +19641,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 1,
+              "pattern": "[^\\s.]|\\.{3}",
               "title": "Name",
               "type": "string"
             }
@@ -19745,6 +19760,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 1,
+              "pattern": "[^\\s.]|\\.{3}",
               "title": "Name",
               "type": "string"
             }
@@ -19898,6 +19914,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 1,
+              "pattern": "[^\\s.]|\\.{3}",
               "title": "Name",
               "type": "string"
             }
@@ -21501,6 +21518,149 @@
           "collections"
         ],
         "x-reads-only": true
+      }
+    },
+    "/api/collections/presets/issue": {
+      "get": {
+        "description": "Return the OvertureDB issue contributing a collection or group as a preset.",
+        "operationId": "get_preset_issue",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "collection_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Collection Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "group",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/GroupName"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContributionIssue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such collection or group"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Overture does not manage the collection"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request breaks the schema or a rule"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server is unavailable"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Get Preset Issue",
+        "tags": [
+          "collections"
+        ]
       }
     },
     "/api/collections/presets/uses": {

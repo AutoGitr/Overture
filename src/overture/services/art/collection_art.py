@@ -51,7 +51,6 @@ lazy from ...schemas.common import Status, StatusResponse
 lazy from ...schemas.removal import AssetRemoval
 lazy from ...utils.art_urls import PublicArtUrl
 lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.generated_art import render_art
 lazy from ...utils.image import inspect_saved_image
 lazy from ...utils.image_fetch import (
     RATE_LIMIT_RETRIES,
@@ -65,6 +64,7 @@ lazy from ...utils.time import utc_now
 lazy from ..collections import COLLECTIONS_LOCK
 lazy from ..collections.copies import held_copies
 lazy from ..collections.destinations import collection_destinations, place_collection
+lazy from ..image_workers import ImageWorkers
 lazy from ..removal import NO_COLLECTION_ART_FILE, AssetRemover
 lazy from ..server_copies import ServerCopies
 lazy from ..storage.image_cache import CachedOriginal, ImageCache
@@ -79,7 +79,6 @@ lazy from .candidates import (
 )
 lazy from .choice import ArtSelector, require_valid_aspect_ratio
 lazy from .matcher import ArtMatcher
-lazy from .phash import PhashService
 lazy from .uploads import ArtUploads
 
 logger = logging.getLogger(__name__)
@@ -106,16 +105,6 @@ def _headed(row: MediaCollection) -> bool:
     return row.kind is not CollectionKind.SEPARATOR and bool(row.group_name)
 
 
-def _render(
-    row: MediaCollection, art_type: ArtType, generation: ArtGeneration
-) -> bytes:
-    """Render a collection's art as :class:`ArtGeneration` describes it."""
-    if art_type is ArtType.BACKGROUND:
-        return render_art(art_type, generation.style)
-    heading = row.group_name if _headed(row) and not generation.title_only else None
-    return render_art(art_type, generation.style, row.title, heading)
-
-
 class CollectionArtService:
     """Offer, upload, adopt, clear and match the artwork of collections."""
 
@@ -126,7 +115,7 @@ class CollectionArtService:
         database: Database,
         asset_locks: KeyedLock[int | str],
         matcher: ArtMatcher,
-        phash: PhashService,
+        image_workers: ImageWorkers,
         publisher: protocols.EventPublisher,
         provider_registry: ProviderRegistry,
         candidates: ArtCandidates,
@@ -143,7 +132,7 @@ class CollectionArtService:
         self._database = database
         self._asset_locks = asset_locks
         self._matcher = matcher
-        self._phash = phash
+        self._image_workers = image_workers
         self._publisher = publisher
         self._provider_registry = provider_registry
         self._candidates = candidates
@@ -253,7 +242,7 @@ class CollectionArtService:
         """Return the PNG choosing *generation* would generate for the collection."""
         async with self._database.read_session() as db:
             row = await self._require(db, collection_id, art_type)
-        return await owned_thread(_render, row, art_type, generation)
+        return await self._render(row, art_type, generation)
 
     async def save(
         self,
@@ -331,12 +320,22 @@ class CollectionArtService:
             )
         return StatusResponse(status=Status.OK)
 
+    async def _render(
+        self, row: MediaCollection, art_type: ArtType, generation: ArtGeneration
+    ) -> bytes:
+        """Render a collection's art as :class:`ArtGeneration` describes it."""
+        workers = self._image_workers
+        if art_type is ArtType.BACKGROUND:
+            return await workers.render_art(art_type, generation.style)
+        heading = row.group_name if _headed(row) and not generation.title_only else None
+        return await workers.render_art(art_type, generation.style, row.title, heading)
+
     async def _generate(
         self, row: MediaCollection, art_type: ArtType, generation: ArtGeneration
     ) -> CachedOriginal:
         """Generate the collection's art as *generation* says, into the cache."""
         original = await self._image_cache.store_original(
-            await owned_thread(_render, row, art_type, generation)
+            await self._render(row, art_type, generation)
         )
         await self._image_cache.thumb(original)
         return original
@@ -514,7 +513,7 @@ class CollectionArtService:
         _, width, height = await owned_thread(inspect_saved_image, fetched.data)
         async with self._database.read_session() as db:
             await require_valid_aspect_ratio(db, art_type, width, height)
-        phash = await self._phash.compute_from_bytes(fetched.data)
+        phash = await self._image_workers.compute_from_bytes(fetched.data)
         original = await self._image_cache.store_original(fetched.data)
         await self._image_cache.thumb(original)
         return (

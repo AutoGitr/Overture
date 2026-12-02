@@ -158,7 +158,7 @@ async def test_catalog_only_state_matrix(
         app_config=app_config,
         database=database,
         asset_storage=storage,
-        phash=fast_fingerprints(monkeypatch, app_config=app_config),
+        image_workers=fast_fingerprints(monkeypatch, app_config=app_config),
     )
     monkeypatch.setattr(
         "overture.services.local_assets.theme.ffprobe_theme_metadata", no_tags

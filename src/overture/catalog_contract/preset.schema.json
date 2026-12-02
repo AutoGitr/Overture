@@ -915,8 +915,10 @@
       "type": "object"
     },
     "RequiredGroupName": {
-      "$ref": "#/$defs/GroupName",
-      "minLength": 1
+      "maxLength": 200,
+      "minLength": 1,
+      "pattern": "[^\\s.]|\\.{3}",
+      "type": "string"
     },
     "SeasonalDate": {
       "maxLength": 5,

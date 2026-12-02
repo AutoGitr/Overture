@@ -11,7 +11,8 @@
     label: string;
     icon: typeof Image;
     artType: ArtType;
-    status: (item: MediaItemLike) => AssetStatus;
+    /** Null where the item has no such art, as a movie has no seasons. */
+    status: (item: MediaItemLike) => AssetStatus | null;
   }[] = [
     {
       key: "poster",

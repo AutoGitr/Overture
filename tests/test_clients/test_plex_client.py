@@ -259,7 +259,8 @@ async def test_show_stream_metadata_reads_episode_filters_and_flags(
 ) -> None:
     client, _ = plex
     choices_by_field = {
-        "audioLanguage": [{"key": "eng", "title": "English"}],
+        # A server set to German names it in German; the code names it alike.
+        "audioLanguage": [{"key": "eng", "title": "Englisch"}],
         "subtitleLanguage": [{"key": "fre", "title": "French"}],
         "videoCodec": [{"key": "hevc", "title": "hevc"}],
         "audioCodec": [{"key": "eac3", "title": "eac3"}],

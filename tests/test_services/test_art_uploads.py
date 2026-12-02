@@ -32,9 +32,9 @@ lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.services import retention
 lazy from overture.services.art.candidates import ArtCandidates
 lazy from overture.services.art.matcher import ArtMatcher
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.art.service import ArtService
 lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.retention import prune_image_cache
 lazy from overture.services.storage.assets import AssetStorage
@@ -65,7 +65,7 @@ def _downloads(
         NullEventPublisher(),
         provider_registry=NoopProviderRegistry(),
         asset_storage=AssetStorage(app_config=app_config),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         image_clients=unused(ProxyClientManager),
         youtube_resolver=unused(YouTubeResolver),
         image_cache=cache,
@@ -87,7 +87,7 @@ def _service(
         database=database,
         asset_storage=AssetStorage(app_config=app_config),
         matcher=unused(ArtMatcher),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         downloads=downloads
         or _downloads(cache, app_config=app_config, database=database),
         publisher=NullEventPublisher(),
@@ -132,7 +132,7 @@ async def test_an_upload_must_be_a_jpeg_or_png(
     tmp_path: Path, *, app_config: Settings, database: Database
 ) -> None:
     service = _service(
-        ImageCache(tmp_path / "images", tmp_path / "uploads"),
+        ImageCache(tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)),
         app_config=app_config,
         database=database,
     )
@@ -143,7 +143,9 @@ async def test_an_upload_must_be_a_jpeg_or_png(
 
     assert refused.value.status_code == 415
     assert (kept.width, kept.height) == (200, 300)
-    cache = ImageCache(tmp_path / "images", tmp_path / "uploads")
+    cache = ImageCache(
+        tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
     assert cache.has_original(kept.upload_hash)
     assert cache.has_thumb(kept.upload_hash)
 
@@ -153,7 +155,9 @@ async def test_an_upload_is_selected_then_written_beside_the_media(
 ) -> None:
     folder = tmp_path / "Alien (1979)"
     folder.mkdir()
-    cache = ImageCache(tmp_path / "images", tmp_path / "uploads")
+    cache = ImageCache(
+        tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
     downloads = _downloads(cache, app_config=app_config, database=database)
     service = _service(
         cache, app_config=app_config, database=database, downloads=downloads
@@ -200,7 +204,7 @@ async def test_an_item_without_a_folder_keeps_its_upload_as_its_file(
     tmp_path: Path, *, app_config: Settings, database: Database
 ) -> None:
     service = _service(
-        ImageCache(tmp_path / "images", tmp_path / "uploads"),
+        ImageCache(tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)),
         app_config=app_config,
         database=database,
     )
@@ -224,7 +228,7 @@ async def test_an_upload_the_cache_no_longer_keeps_is_refused(
     tmp_path: Path, *, app_config: Settings, database: Database
 ) -> None:
     service = _service(
-        ImageCache(tmp_path / "images", tmp_path / "uploads"),
+        ImageCache(tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)),
         app_config=app_config,
         database=database,
     )
@@ -247,7 +251,9 @@ async def test_retention_never_deletes_an_upload(
 ) -> None:
     # Every cached file is old enough to go unless something names it.
     monkeypatch.setattr(retention, "UNUSED_IMAGE_RETENTION", timedelta(days=-1))
-    cache = ImageCache(tmp_path / "cache", tmp_path / "uploads")
+    cache = ImageCache(
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
     service = _service(cache, app_config=app_config, database=database)
     unselected = await service.uploads.store(_poster("red"))
     stray = await cache.store_original(_poster("green"))
@@ -266,7 +272,9 @@ async def test_uploads_in_the_cache_move_to_the_uploads_folder(
     tmp_path: Path, *, app_config: Settings, database: Database
 ) -> None:
     # Overture 0.3 kept the cache, uploads included, in cache/images.
-    legacy = ImageCache(tmp_path / "cache" / "images", tmp_path / "unused")
+    legacy = ImageCache(
+        tmp_path / "cache" / "images", tmp_path / "unused", workers=ImageWorkers(1)
+    )
     selected = await legacy.store_original(_poster("red"))
     queued = await legacy.store_original(_poster("blue"))
     generated = await legacy.store_original(_poster("green"))
@@ -292,7 +300,9 @@ async def test_uploads_in_the_cache_move_to_the_uploads_folder(
                 created_at=utc_now(),
             )
         )
-    cache = ImageCache(tmp_path / "cache", tmp_path / "uploads")
+    cache = ImageCache(
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
     service = _service(cache, app_config=app_config, database=database)
 
     await service.uploads.adopt_from_cache()
@@ -313,9 +323,13 @@ async def test_uploads_in_the_cache_move_to_the_uploads_folder(
 async def test_an_upload_a_crash_left_damaged_is_written_again_before_its_copy_goes(
     tmp_path: Path,
 ) -> None:
-    legacy = ImageCache(tmp_path / "cache" / "images", tmp_path / "unused")
+    legacy = ImageCache(
+        tmp_path / "cache" / "images", tmp_path / "unused", workers=ImageWorkers(1)
+    )
     kept = await legacy.store_original(_poster("red"))
-    cache = ImageCache(tmp_path / "cache", tmp_path / "uploads")
+    cache = ImageCache(
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
     upload = (
         tmp_path
         / "uploads"
@@ -334,7 +348,9 @@ async def test_an_upload_a_crash_left_damaged_is_written_again_before_its_copy_g
 async def test_a_cached_upload_that_lost_its_bytes_is_left_where_it_is(
     tmp_path: Path,
 ) -> None:
-    cache = ImageCache(tmp_path / "cache", tmp_path / "uploads")
+    cache = ImageCache(
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
     kept = await cache.store_original(_poster("red"))
     kept.path.write_bytes(b"damaged")
 
@@ -347,7 +363,9 @@ async def test_a_cached_upload_that_lost_its_bytes_is_left_where_it_is(
 
 
 async def test_storing_an_upload_again_repairs_a_damaged_copy(tmp_path: Path) -> None:
-    cache = ImageCache(tmp_path / "cache", tmp_path / "uploads")
+    cache = ImageCache(
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
     stored = await cache.store_upload(_poster("red"))
     stored.path.write_bytes(b"")
 

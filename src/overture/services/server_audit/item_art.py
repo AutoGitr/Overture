@@ -142,5 +142,5 @@ async def local_fingerprint(
     if not isinstance(facts, FileFacts):
         raise OSError("Local art file changed while it was read")
     if facts.fingerprint is None:
-        return await context.phash.compute_from_file(str(path))
+        return await context.image_workers.compute_from_file(str(path))
     return facts.fingerprint

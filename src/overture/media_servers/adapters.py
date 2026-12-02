@@ -276,17 +276,22 @@ _CHANNEL_LAYOUTS: frozendict[int, str] = frozendict(
 def stream_language_label(
     name: str | None = None, code: str | None = None
 ) -> str | None:
-    """Return a readable stream language name from *name* or an ISO-639 *code*."""
+    """Return a stream language's English name, from its ISO-639 *code* first.
+
+    Plex names a language in its server's own language while Jellyfin and
+    Emby give the code, so the code names it alike on every server; *name*
+    serves a code the table lacks.
+    """
+    raw = (code or "").strip()
+    primary = raw.split("-", 1)[0].casefold()
+    if primary in _LANGUAGE_NAMES:
+        return _LANGUAGE_NAMES[primary]
     cleaned = (name or "").strip()
     if cleaned and cleaned.casefold() not in _UNKNOWN_LANGUAGES:
         return _LANGUAGE_NAMES.get(cleaned.casefold(), cleaned)
-    raw = (code or "").strip()
-    if not raw:
+    if not raw or primary in _UNKNOWN_LANGUAGES:
         return None
-    primary = raw.split("-", 1)[0].casefold()
-    if primary in _UNKNOWN_LANGUAGES:
-        return None
-    return _LANGUAGE_NAMES.get(primary, raw)
+    return raw
 
 
 def stream_codec_label(codec: str | None) -> str | None:

@@ -51,8 +51,8 @@ lazy from overture.schemas.sync import (
     SyncScheduleConfig,
     SyncScheduleWrite,
 )
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.catalog.downloads import QueuedDownloads
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.scheduler import SchedulerService
 lazy from overture.services.server_copies import ServerCopies
@@ -1126,7 +1126,7 @@ async def test_full_engine_reconciles_normalized_items_only_after_successful_fet
             yield self.items
 
     publisher = RecordingPublisher()
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     engine = SyncEngine(
         tmdb_client=unused(TMDBClient),
         config_dir=tmp_path,
@@ -1136,7 +1136,7 @@ async def test_full_engine_reconciles_normalized_items_only_after_successful_fet
         publisher=publisher,
         library_gate=LibraryGate(),
         local_assets=make_local_assets(
-            app_config=app_config, database=database, phash=phash
+            app_config=app_config, database=database, image_workers=image_workers
         ),
         app_config=app_config,
         database=database,
@@ -1179,7 +1179,7 @@ async def test_full_engine_reconciles_normalized_items_only_after_successful_fet
                 not name.startswith("library.item.") for name, _ in publisher.events
             )
     finally:
-        phash.shutdown()
+        image_workers.shutdown()
 
 
 @pytest.mark.parametrize(

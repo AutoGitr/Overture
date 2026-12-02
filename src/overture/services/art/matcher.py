@@ -16,12 +16,12 @@ lazy from ...domain import MATCH_THRESHOLD_DEFAULT, ArtSource, ArtType
 lazy from ...integrations.proxy import ProxyClientManager
 lazy from ...media_servers.registry import ProviderRegistry
 lazy from ...schemas.art import ArtCandidate, ArtMatchResponse, MatchReference
+lazy from ..image_workers import ImageWorkers
 lazy from ..local_assets.service import LocalAssets
 lazy from ..server_identity import resolve_lead_owner
 lazy from .candidates import ArtCandidates, CandidatePolicy
 lazy from .matcher_cache import ArtMatcherCache
 lazy from .perfect_match import annotate_perfect_matches, remote_matches_file
-lazy from .phash import PhashService
 lazy from .selection import resolve_art_target
 
 logger = logging.getLogger(__name__)
@@ -67,7 +67,7 @@ class ArtMatcher:
     def __init__(
         self,
         *,
-        phash: PhashService,
+        image_workers: ImageWorkers,
         local_assets: LocalAssets,
         provider_registry: ProviderRegistry,
         candidates: ArtCandidates,
@@ -80,12 +80,12 @@ class ArtMatcher:
         #: Candidate images fetched and hashed at once while matching one slot.
         self._compare_concurrency = compare_concurrency
         self._database = database
-        self.phash = phash
+        self.image_workers = image_workers
         self._local_assets = local_assets
         self.provider_registry = provider_registry
         self._candidates = candidates
         self._cache = cache or ArtMatcherCache(
-            phash=phash,
+            image_workers=image_workers,
             provider_registry=provider_registry,
             image_clients=image_clients,
             app_config=app_config,
@@ -128,7 +128,9 @@ class ArtMatcher:
             if candidate_phash is None:
                 return
             try:
-                distance = self.phash.hamming_distance(reference_phash, candidate_phash)
+                distance = self.image_workers.hamming_distance(
+                    reference_phash, candidate_phash
+                )
             except ValueError as exc:
                 logger.debug("Could not compare a candidate: %s", exc)
                 return
@@ -275,7 +277,7 @@ class ArtMatcher:
         if remote is None:
             raise ValueError("could not compare with the art in place: unreadable")
         return ImageComparison(
-            distance=self.phash.hamming_distance(fingerprint, remote),
+            distance=self.image_workers.hamming_distance(fingerprint, remote),
             identical=identical,
         )
 

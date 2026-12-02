@@ -19,7 +19,7 @@ lazy from overture.schemas.themes import (
     SearchRequest,
     ThemeSearchResult,
 )
-lazy from overture.services.art.phash import PhashService
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.themes.youtube_resolver import YouTubeResolver
 lazy from overture.utils.errors import PublicServiceError
@@ -179,7 +179,7 @@ async def test_theme_download_creates_job_and_reuses_existing(
         ).events,
         provider_registry=NoopProviderRegistry(),
         asset_storage=AssetStorage(app_config=app_config),
-        phash=unused(PhashService),
+        image_workers=unused(ImageWorkers),
         image_clients=unused(ProxyClientManager),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,

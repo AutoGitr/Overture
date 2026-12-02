@@ -250,12 +250,12 @@ async def test_counts_folders_and_visible_lists_respect_removal(
     populated_repository: MediaItemRepository, tmp_path: Path
 ) -> None:
     repo = populated_repository
-    assert [item.id for item in await repo.list_visible_rows(MediaType.MOVIE)] == [
+    assert [item.id for item in await repo.list_visible(MediaType.MOVIE)] == [
         2,
         5,
         1,
     ]
-    assert [item.id for item in await repo.list_visible_rows()] == [2, 5, 1, 3, 6]
+    assert [item.id for item in await repo.list_visible()] == [2, 5, 1, 3, 6]
     assert sorted(await repo.folder_paths()) == sorted(
         str(tmp_path / area / title)
         for area, title in [
@@ -285,7 +285,7 @@ async def test_stamps_only_update_the_requested_rows(
     await repo.mark_synced([1, 3, 999], when)
     await db_session.commit()
     db_session.expire_all()
-    rows = {item.id: item for item in await repo.list_visible_rows()}
+    rows = {item.id: item for item in await repo.list_visible()}
     assert {key for key, item in rows.items() if item.last_matched_at == when} == {1, 2}
     assert {key for key, item in rows.items() if item.last_synced_at == when} == {1, 3}
 

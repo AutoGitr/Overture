@@ -50,12 +50,12 @@ lazy from overture.media_servers.registry import Provider
 lazy from overture.repositories.collection_items import CollectionItemRepository
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.repositories.terms import TermRepository
-lazy from overture.services.art.phash import PHASH_HEX_LENGTH, PhashService
 lazy from overture.services.art.uploads import ArtUploads
 lazy from overture.services.collections.theme_files import (
     collection_folder,
     inspect_theme_file,
 )
+lazy from overture.services.image_workers import PHASH_HEX_LENGTH, ImageWorkers
 lazy from overture.services.server_copies import ServerCopies
 lazy from overture.services.sync.collection_sync import (
     CollectionSync,
@@ -135,7 +135,7 @@ class ServedImages(ServerCopies):
 
     def __init__(self, images: dict[str, str], *, app_config: Settings) -> None:
         super().__init__(
-            phash=PhashService(app_config=app_config),
+            image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
             image_clients=unused(ProxyClientManager),
             uploads=unused(ArtUploads),
             config_dir=unused(Path),

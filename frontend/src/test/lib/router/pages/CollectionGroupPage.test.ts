@@ -235,10 +235,9 @@ describe("collection group page", () => {
     expect(route.pathname).toBe("/collections/groups/Weekend");
   });
 
-  it("exports the group, naming what it left out and offering it to OvertureDB", async () => {
+  it("exports the group, naming what it left out", async () => {
     const createObjectURL = vi.fn(() => "blob:file");
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
-    const open = vi.spyOn(window, "open").mockReturnValue(null);
     const { calls } = mockGroup(
       {},
       {
@@ -247,7 +246,6 @@ describe("collection group page", () => {
           count: 1,
           refused: [{ title: "Local", reason: "It tests folder, which only this install has" }],
           warnings: [],
-          issue: { url: "https://github.com/AutoGitr/OvertureDB/issues/new", notes: [] },
         },
       },
     );
@@ -259,14 +257,29 @@ describe("collection group page", () => {
     expect(createObjectURL).toHaveBeenCalledOnce();
     const exported = calls.find((call) => call.url === "/api/collections/presets/export");
     expect(JSON.parse(String(exported?.init.body))).toEqual({ groups: ["Weekend"] });
-    await fireEvent.click(screen.getByRole("button", { name: "Contribute to OvertureDB" }));
-    expect(open).toHaveBeenCalledWith(
-      "https://github.com/AutoGitr/OvertureDB/issues/new",
-      "_blank",
-      "noopener",
-    );
-    open.mockRestore();
     vi.unstubAllGlobals();
+  });
+
+  it("links the issue that contributes the group as a preset, filled in", async () => {
+    const issue = "https://github.com/AutoGitr/OvertureDB/issues/new?template=preset.yml";
+    const { calls } = mockGroup(
+      {},
+      {
+        "/api/collections/presets/issue": {
+          url: issue,
+          notes: ["Describe the preset and choose its category"],
+        },
+      },
+    );
+    await openGroup();
+    const link = await screen.findByRole("link", { name: "GitHub" });
+    expect(link).toHaveAttribute("href", issue);
+    expect(link).toHaveAttribute(
+      "title",
+      "Contribute to OvertureDB as a preset on GitHub\nDescribe the preset and choose its category",
+    );
+    const asked = calls.find((call) => call.url.startsWith("/api/collections/presets/issue"));
+    expect(new URL(asked?.url ?? "", "http://test").searchParams.get("group")).toBe("Weekend");
   });
 
   it("says why nothing could be exported, and when exporting fails", async () => {

@@ -11,10 +11,10 @@ lazy from overture.config import Settings
 lazy from overture.domain import ServerType
 lazy from overture.schemas.settings import ConnectivityStatusResponse
 lazy from overture.services import health
-lazy from overture.services.art import phash as phash_module
-lazy from overture.services.art.phash import (
+lazy from overture.services import image_workers as workers_module
+lazy from overture.services.image_workers import (
     PHASH_HEX_LENGTH,
-    PhashService,
+    ImageWorkers,
 )
 lazy from overture.utils import phash as phash_utils
 lazy from overture.utils.phash import (
@@ -25,11 +25,11 @@ lazy from tests.runtime_helpers import NoopProviderRegistry
 
 def test_hamming_distance_counts_hex_bit_differences() -> None:
     assert (
-        PhashService.hamming_distance("0" * PHASH_HEX_LENGTH, "0" * PHASH_HEX_LENGTH)
+        ImageWorkers.hamming_distance("0" * PHASH_HEX_LENGTH, "0" * PHASH_HEX_LENGTH)
         == 0
     )
     assert (
-        PhashService.hamming_distance(
+        ImageWorkers.hamming_distance(
             "0" * PHASH_HEX_LENGTH,
             f"{'0' * (PHASH_HEX_LENGTH - 1)}1",
         )
@@ -37,36 +37,36 @@ def test_hamming_distance_counts_hex_bit_differences() -> None:
     )
     # Each step is eight differing bits, any part of one counting as a step.
     assert (
-        PhashService.hamming_distance(
+        ImageWorkers.hamming_distance(
             "0" * PHASH_HEX_LENGTH,
             f"{'0' * (PHASH_HEX_LENGTH - 2)}ff",
         )
         == 1
     )
     assert (
-        PhashService.hamming_distance(
+        ImageWorkers.hamming_distance(
             "0" * PHASH_HEX_LENGTH,
             f"{'0' * (PHASH_HEX_LENGTH - 3)}1ff",
         )
         == 2
     )
     assert (
-        PhashService.hamming_distance("f" * PHASH_HEX_LENGTH, "0" * PHASH_HEX_LENGTH)
+        ImageWorkers.hamming_distance("f" * PHASH_HEX_LENGTH, "0" * PHASH_HEX_LENGTH)
         == 32
     )
 
 
 def test_hamming_distance_rejects_non_detailed_fingerprints() -> None:
     with pytest.raises(ValueError, match="Invalid pHash fingerprint"):
-        PhashService.hamming_distance(
+        ImageWorkers.hamming_distance(
             "0" * (PHASH_HEX_LENGTH - 1), "0" * PHASH_HEX_LENGTH
         )
     with pytest.raises(ValueError, match="Invalid pHash fingerprint"):
-        PhashService.hamming_distance("-00000000000001", "0" * PHASH_HEX_LENGTH)
+        ImageWorkers.hamming_distance("-00000000000001", "0" * PHASH_HEX_LENGTH)
     with pytest.raises(ValueError, match="Invalid pHash fingerprint"):
-        PhashService.hamming_distance("g" * PHASH_HEX_LENGTH, "0" * PHASH_HEX_LENGTH)
+        ImageWorkers.hamming_distance("g" * PHASH_HEX_LENGTH, "0" * PHASH_HEX_LENGTH)
     with pytest.raises(ValueError, match="Invalid pHash fingerprint"):
-        PhashService.hamming_distance(
+        ImageWorkers.hamming_distance(
             "0" * (PHASH_HEX_LENGTH - 1) + " ", "0" * PHASH_HEX_LENGTH
         )
 
@@ -84,7 +84,7 @@ def test_computed_fingerprint_contains_detailed_phash() -> None:
 
     assert len(black_hash) == PHASH_HEX_LENGTH
     # Solid black and solid white differ only in DC component vs background
-    assert PhashService.hamming_distance(white_hash, black_hash) == 1
+    assert ImageWorkers.hamming_distance(white_hash, black_hash) == 1
 
 
 def test_computed_fingerprint_stabilizes_zero_dct_coefficients() -> None:
@@ -121,7 +121,7 @@ async def test_phash_pool_hashes_bytes_and_files(
     image_bytes = _png_bytes()
     image_path = tmp_path / "image.png"
     image_path.write_bytes(image_bytes)
-    service = PhashService(app_config=app_config)
+    service = ImageWorkers(app_config.IMAGE_WORKERS)
     try:
         byte_hash = await service.compute_from_bytes(image_bytes)
         assert await service.compute_from_file(str(image_path)) == byte_hash
@@ -144,25 +144,22 @@ def _png_bytes() -> bytes:
 
 
 @pytest.mark.parametrize("error", [KeyboardInterrupt, SystemExit])
-async def test_phash_service_recovers_from_worker_control_flow(
+async def test_image_workers_recover_from_worker_control_flow(
     error: type[BaseException], monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
 ) -> None:
     executor = ThreadPoolExecutor(max_workers=1)
-    service = PhashService(
-        app_config=app_config,
-        executor=executor,
-    )
+    service = ImageWorkers(app_config.IMAGE_WORKERS, executor=executor)
 
     def crashing_func(_bytes: bytes) -> str:
         raise error("Worker interrupted")
 
-    monkeypatch.setattr(phash_module, "compute_phash_from_bytes", crashing_func)
+    monkeypatch.setattr(workers_module, "compute_phash_from_bytes", crashing_func)
 
-    with pytest.raises(OSError, match="pHash worker operation interrupted"):
+    with pytest.raises(OSError, match="Image worker operation interrupted"):
         await service.compute_from_bytes(b"dummy")
 
     monkeypatch.setattr(
-        phash_module, "compute_phash_from_bytes", compute_phash_from_bytes
+        workers_module, "compute_phash_from_bytes", compute_phash_from_bytes
     )
     assert await service.compute_from_bytes(_png_bytes())
     service.shutdown()

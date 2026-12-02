@@ -25,8 +25,8 @@ lazy from overture.services.art import choice
 lazy from overture.services.art import service as module
 lazy from overture.services.art.candidates import ArtCandidates, in_source_order
 lazy from overture.services.art.matcher import ArtMatcher, ArtMatchOutcome
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
@@ -78,7 +78,7 @@ def _art_matcher(
     database: Database,
 ) -> tuple[ArtMatcher, list[dict[str, Any]]]:
     matcher = ArtMatcher(
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         local_assets=make_local_assets(
             app_config=app_config,
             database=database,
@@ -106,7 +106,7 @@ def _download_service(*, app_config: Settings, database: Database) -> DownloadSe
         unused(protocols.EventPublisher),
         provider_registry=NoopProviderRegistry(),
         asset_storage=AssetStorage(app_config=app_config),
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         image_clients=unused(ProxyClientManager),
         image_cache=unused(ImageCache),
         youtube_resolver=unused(YouTubeResolver),
@@ -132,7 +132,7 @@ def _art_service(
         database=database,
         asset_storage=AssetStorage(app_config=app_config),
         matcher=matcher or unused(ArtMatcher),
-        phash=unused(PhashService),
+        image_workers=unused(ImageWorkers),
         downloads=downloads
         or _download_service(app_config=app_config, database=database),
         publisher=publisher or FakePublisher(),

@@ -6,19 +6,23 @@ lazy import sys
 lazy import threading
 lazy import time
 lazy from concurrent.futures import ThreadPoolExecutor
+lazy from io import BytesIO
 lazy from pathlib import Path
 lazy from typing import override
 
 lazy import pytest
+lazy from PIL import Image
 
 lazy from overture.config import Settings
+lazy from overture.domain import ArtStyle, ArtType
 lazy from overture.jobs.kinds import JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import JobContext
 lazy from overture.jobs.slot import ManagedBackgroundJob
-lazy from overture.services.art import phash as phash_module
-lazy from overture.services.art.phash import PhashService
+lazy from overture.services import image_workers as workers_module
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.utils.cache import AsyncMemoizer
+lazy from overture.utils.image import UnsupportedImageFormatError
 lazy from overture.utils.process import run_process
 lazy from overture.utils.threads import owned_thread
 lazy from overture.ws.connection_manager import ConnectionManager
@@ -66,7 +70,7 @@ async def test_cancelled_hash_retains_admission_until_executor_finishes(
     monkeypatch: pytest.MonkeyPatch,
     app_config: Settings,
 ) -> None:
-    app_config.PHASH_WORKERS = 1
+    app_config.IMAGE_WORKERS = 1
     release = threading.Event()
     started = threading.Event()
     calls: list[bytes] = []
@@ -77,8 +81,8 @@ async def test_cancelled_hash_retains_admission_until_executor_finishes(
         release.wait(5)
         return "0" * 16
 
-    monkeypatch.setattr(phash_module, "compute_phash_from_bytes", compute)
-    service = PhashService(app_config=app_config, executor=ThreadPoolExecutor(1))
+    monkeypatch.setattr(workers_module, "compute_phash_from_bytes", compute)
+    service = ImageWorkers(app_config.IMAGE_WORKERS, executor=ThreadPoolExecutor(1))
     first = asyncio.create_task(service.compute_from_bytes(b"image"))
     try:
         assert await asyncio.to_thread(started.wait, 2)
@@ -98,34 +102,56 @@ async def test_cancelled_hash_retains_admission_until_executor_finishes(
 
 
 @pytest.mark.real_process_pool
+async def test_thumbnails_and_generated_art_are_drawn_in_worker_processes(
+    tmp_path: Path,
+) -> None:
+    original = tmp_path / "poster.png"
+    Image.new("RGB", (600, 900), "red").save(original)
+    workers = ImageWorkers(1)
+    try:
+        thumb = await workers.render_thumb(original, (100, 150))
+        with Image.open(BytesIO(thumb)) as image:
+            assert (image.format, image.size) == ("AVIF", (100, 150))
+        art = await workers.render_art(ArtType.POSTER, ArtStyle.DARK, "Saga")
+        with Image.open(BytesIO(art)) as image:
+            assert image.format == "PNG"
+        # A file that is no image fails as one, leaving the workers running.
+        with pytest.raises(UnsupportedImageFormatError):
+            await workers.render_thumb(tmp_path / "missing.png", (100, 150))
+        assert workers.healthy
+    finally:
+        await workers.close()
+
+
+@pytest.mark.real_process_pool
 @pytest.mark.parametrize("failure", ["death", "timeout"])
-async def test_phash_pool_failure_retires_pool_and_allows_subsequent_work(
+async def test_image_worker_failure_retires_pool_and_allows_subsequent_work(
     failure: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     app_config: Settings,
 ) -> None:
-    original = phash_module.compute_phash_from_bytes
-    service = PhashService(app_config=app_config)
+    original = workers_module.compute_phash_from_bytes
+    service = ImageWorkers(app_config.IMAGE_WORKERS)
     try:
         # Warm the spawned worker before measuring execution timeout.
-        monkeypatch.setattr(phash_module, "compute_phash_from_bytes", _worker_pid)
+        monkeypatch.setattr(workers_module, "compute_phash_from_bytes", _worker_pid)
         assert int(await service.compute_from_bytes(b"image")) != os.getpid()
         monkeypatch.setattr(
-            phash_module,
+            workers_module,
             "compute_phash_from_bytes",
             _dead_worker if failure == "death" else _slow_worker,
         )
-        monkeypatch.setattr(phash_module, "PHASH_TIMEOUT_SECONDS", 1)
+        monkeypatch.setattr(workers_module, "WORK_TIMEOUT_SECONDS", 1)
         started = tmp_path / "started"
         start = time.monotonic()
-        with pytest.raises(OSError, match="pHash worker failed"):
+        with pytest.raises(OSError, match="Image worker failed"):
             await service.compute_from_bytes(os.fsencode(started))
         assert time.monotonic() - start < 10
         if failure == "timeout":
             assert started.exists()
-        monkeypatch.setattr(phash_module, "compute_phash_from_bytes", original)
-        monkeypatch.setattr(phash_module, "PHASH_TIMEOUT_SECONDS", 30)
+        monkeypatch.setattr(workers_module, "compute_phash_from_bytes", original)
+        monkeypatch.setattr(workers_module, "WORK_TIMEOUT_SECONDS", 30)
         # An invalid image is an operation failure, not another broken pool.
         with pytest.raises(OSError, match="cannot identify image"):
             await service.compute_from_bytes(b"not an image")
@@ -141,14 +167,14 @@ async def test_phash_pool_recycles_workers(
     app_config: Settings,
     tasks_per_worker: int | None,
 ) -> None:
-    app_config.PHASH_WORKERS = 1
+    app_config.IMAGE_WORKERS = 1
     if tasks_per_worker is not None:
-        monkeypatch.setattr(phash_module, "PHASH_TASKS_PER_WORKER", tasks_per_worker)
-    monkeypatch.setattr(phash_module, "compute_phash_from_bytes", _worker_pid)
-    service = PhashService(app_config=app_config)
+        monkeypatch.setattr(workers_module, "TASKS_PER_WORKER", tasks_per_worker)
+    monkeypatch.setattr(workers_module, "compute_phash_from_bytes", _worker_pid)
+    service = ImageWorkers(app_config.IMAGE_WORKERS)
     try:
         first = await service.compute_from_bytes(b"image")
-        for _ in range(phash_module.PHASH_TASKS_PER_WORKER - 1):
+        for _ in range(workers_module.TASKS_PER_WORKER - 1):
             assert await service.compute_from_bytes(b"image") == first
         assert await service.compute_from_bytes(b"image") != first
     finally:

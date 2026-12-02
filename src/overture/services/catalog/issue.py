@@ -19,13 +19,15 @@ lazy from ...db.models.season import Season
 lazy from ...db.session import Database
 lazy from ...repositories.catalog import CatalogRepository
 lazy from ...schemas.catalog import ContributionIssue
-lazy from ...schemas.collection_presets import PresetMetadata
+lazy from ...schemas.collection_presets import PresetExport
 lazy from ...utils.errors import PublicServiceError
 lazy from .entries import catalog_collection_entry, catalog_item_entry
 lazy from .export import collection_entry, collection_refusals, item_entry, refusals
 lazy from .lookup import find_public_item
 lazy from .remote import OVERTUREDB_REPO_URL
 
+#: The longest issue link GitHub opens; a longer one is refused outright.
+MAX_ISSUE_URL_LENGTH = 8000
 #: The kind each issue form's title starts with, as its template writes it.
 _TITLE_KINDS = {"movie": "Movie", "show": "Show", "collection": "Collection"}
 #: How the reason for a modification names each field the issue replaces.
@@ -186,21 +188,45 @@ async def collection_issue(
     )
 
 
-def preset_issue(metadata: PresetMetadata | None) -> ContributionIssue:
-    """Return the issue that contributes an exported file as a preset.
+def preset_issue(
+    exported: PresetExport, *, title: str, source: str | None
+) -> ContributionIssue:
+    """Return the issue that contributes *exported* as a preset, or why there is none.
 
-    The link fills the description; the file itself is attached by hand.
+    The link fills the title and, while it stays short enough for GitHub to
+    open, the file itself. *source* is the ID of the published preset the
+    collection or set was saved from, which a change to that preset names.
+    The description and category are the contributor's to write.
     """
-    query = {"template": PRESET_ISSUE_FORM, "title": "[Preset]: "}
-    if metadata is not None:
-        query |= {
-            "title": f"[Preset]: {metadata.title}",
-            PRESET_ISSUE_FORM_FIELDS["title"]: metadata.title,
-            PRESET_ISSUE_FORM_FIELDS["description"]: metadata.description,
-            PRESET_ISSUE_FORM_FIELDS["category"]: metadata.category.value,
-            PRESET_ISSUE_FORM_FIELDS["tags"]: ", ".join(metadata.tags),
-        }
-    return ContributionIssue(
-        url=f"{OVERTUREDB_REPO_URL}/issues/new?{urlencode(query)}",
-        notes=["Attach the exported file under Preset file"],
-    )
+    if exported.text is None:
+        return ContributionIssue(
+            reason="; ".join(
+                f"{refusal.title}: {refusal.reason}" for refusal in exported.refused
+            )
+            or "Nothing chosen can be exported"
+        )
+    query = {
+        "template": PRESET_ISSUE_FORM,
+        "title": f"[Preset]: {title}",
+        PRESET_ISSUE_FORM_FIELDS["title"]: title,
+        PRESET_ISSUE_FORM_FIELDS["file"]: exported.text,
+    }
+    notes = [
+        *(
+            f"Leaves out {refusal.title}: {refusal.reason}"
+            for refusal in exported.refused
+        ),
+        *exported.warnings,
+    ]
+    url = f"{OVERTUREDB_REPO_URL}/issues/new?{urlencode(query)}"
+    if len(url) > MAX_ISSUE_URL_LENGTH:
+        del query[PRESET_ISSUE_FORM_FIELDS["file"]]
+        url = f"{OVERTUREDB_REPO_URL}/issues/new?{urlencode(query)}"
+        notes.append("Attach the exported file under Preset file")
+    notes.append("Describe the preset and choose its category")
+    if source is not None:
+        notes.append(
+            f"To change OvertureDB's {source} preset it was saved from, give "
+            f"{source} as the Preset ID and explain why under Reason for modification"
+        )
+    return ContributionIssue(url=url, notes=notes)

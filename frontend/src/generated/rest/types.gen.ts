@@ -2065,7 +2065,7 @@ export type CatalogSyncStats = {
  * The group a collection joins when Overture adopts it.
  */
 export type CollectionAdoption = {
-    group: RequiredGroupNameInput;
+    group: RequiredGroupName;
 };
 
 /**
@@ -2733,7 +2733,7 @@ export type CollectionGroupDelete = {
      * Collections
      */
     collections?: 'move' | 'orphan' | 'both' | null;
-    group?: RequiredGroupNameInput | null;
+    group?: RequiredGroupName | null;
 };
 
 /**
@@ -2909,7 +2909,7 @@ export type CollectionGroupRead = {
  * A replacement group name, scoped by the request.
  */
 export type CollectionGroupRename = {
-    name: RequiredGroupNameInput;
+    name: RequiredGroupName;
 };
 
 /**
@@ -4783,6 +4783,10 @@ export type MediaItemRead = {
      */
     folder_path: string | null;
     /**
+     * Has Folder
+     */
+    has_folder: boolean;
+    /**
      * Has Incorrect Aspect Ratio
      */
     has_incorrect_aspect_ratio: boolean;
@@ -4806,6 +4810,10 @@ export type MediaItemRead = {
      * Library Collection Id
      */
     library_collection_id: number | null;
+    /**
+     * Library Ids
+     */
+    library_ids: Array<string>;
     media_type: MediaType;
     /**
      * Metadata Issues
@@ -4819,7 +4827,7 @@ export type MediaItemRead = {
      * Season Posters Sources
      */
     season_posters_sources: Array<ArtSource>;
-    season_posters_status: AssetStatus;
+    season_posters_status: AssetStatus | null;
     /**
      * Season Posters Width
      */
@@ -4935,7 +4943,7 @@ export type MediaItemSummary = {
      * Season Posters Sources
      */
     season_posters_sources: Array<ArtSource>;
-    season_posters_status: AssetStatus;
+    season_posters_status: AssetStatus | null;
     /**
      * Season Posters Width
      */
@@ -5275,7 +5283,7 @@ export type PortableGroupInput = {
     delete_when_inactive?: boolean | null;
     generator?: PortableSetInput | null;
     minimum_items?: MinimumItems | null;
-    name: RequiredGroupNameInput;
+    name: RequiredGroupName;
     order_type?: CollectionOrder | null;
     sort_title_format?: SortTitleFormat | null;
     summary_format?: SummaryFormat | null;
@@ -5295,7 +5303,7 @@ export type PortableGroupOutput = {
     delete_when_inactive: boolean | null;
     generator: PortableSetOutput | null;
     minimum_items: MinimumItems | null;
-    name: RequiredGroupNameOutput;
+    name: RequiredGroupName;
     order_type: CollectionOrder | null;
     sort_title_format: SortTitleFormat | null;
     summary_format: SummaryFormat | null;
@@ -5432,7 +5440,6 @@ export type PresetExport = {
      * Count
      */
     count: number;
-    issue: ContributionIssue | null;
     /**
      * Refused
      */
@@ -5889,9 +5896,7 @@ export type RenameRequest = {
  */
 export type RenameStatus = 'renamed' | 'conflict' | 'error';
 
-export type RequiredGroupNameInput = GroupName;
-
-export type RequiredGroupNameOutput = string;
+export type RequiredGroupName = string;
 
 /**
  * SaveArtRequest
@@ -7336,8 +7341,6 @@ export type JsonValueWritable = string | number | number | boolean | Array<JsonV
 } | null;
 
 export type RemovableAssetWritable = ItemArtAssetWritable | 'theme';
-
-export type RequiredGroupNameInputWritable = GroupName;
 
 export type SourceOrderArtSourceStepWritable = Array<ArtSourceStepWritable>;
 
@@ -9891,6 +9894,64 @@ export type ReadCollectionPresetFileResponses = {
 };
 
 export type ReadCollectionPresetFileResponse = ReadCollectionPresetFileResponses[keyof ReadCollectionPresetFileResponses];
+
+export type GetPresetIssueData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Collection Id
+         */
+        collection_id?: number | null;
+        /**
+         * Group
+         */
+        group?: GroupName | null;
+    };
+    url: '/api/collections/presets/issue';
+};
+
+export type GetPresetIssueErrors = {
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * No such collection or group
+     */
+    404: ErrorResponse;
+    /**
+     * Overture does not manage the collection
+     */
+    409: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+    /**
+     * A media server failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * A media server is unavailable
+     */
+    503: ErrorResponse;
+};
+
+export type GetPresetIssueError = GetPresetIssueErrors[keyof GetPresetIssueErrors];
+
+export type GetPresetIssueResponses = {
+    /**
+     * Successful Response
+     */
+    200: ContributionIssue;
+};
+
+export type GetPresetIssueResponse = GetPresetIssueResponses[keyof GetPresetIssueResponses];
 
 export type ListPresetUsesData = {
     body?: never;

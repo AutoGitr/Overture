@@ -48,6 +48,12 @@ If the run fails before that, fix the workflow on `main` and run **Release**
 from `main` with the tag as input; it rebuilds the tagged source. Never move
 or reuse a published version: publish a patch release to fix a bad one.
 
+The weekly **Trivy** run scans the published `latest` image. It fails when
+Debian has fixed a High or Critical package since that image was built: each
+release build applies Debian's security updates, and a published image is
+never rebuilt, so the fix ships with the next release. Publish one, a patch
+release if nothing else is waiting, rather than ignoring the finding.
+
 GHCR signatures go to the `ghcr.io/autogitr/overture-signatures` package. The
 workflow verifies the GHCR image and its signature without credentials, as a
 user would, so it stops when either package is private. A package created by

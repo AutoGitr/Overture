@@ -27,23 +27,37 @@ _URL_CHECK_CONCURRENCY = 16
 _SHA256_LINE = re.compile(r"^([0-9a-f]{64})  (.+)$")
 
 
+async def read_bounded(
+    client: httpx2.AsyncClient, url: str, limit: int, *, name: str
+) -> bytes:
+    """Return the body at *url*, which *name* describes in an error.
+
+    Raises:
+        ValueError: When the body is over *limit* bytes.
+        httpx2.HTTPError: When it cannot be downloaded.
+    """
+    data = bytearray()
+    async with client.stream("GET", url) as response:
+        response.raise_for_status()
+        async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+            data += chunk
+            if len(data) > limit:
+                raise ValueError(f"{name} exceeds its size limit")
+    return bytes(data)
+
+
 async def fetch_expected_sha256(client: httpx2.AsyncClient, artifact_url: str) -> str:
     """Return the SHA-256 digest ``SHA256SUMS`` publishes beside *artifact_url*.
 
     Raises:
-        ValueError: When ``SHA256SUMS`` cannot be read or omits the artifact.
+        ValueError: When ``SHA256SUMS`` is too large or omits the artifact.
+        httpx2.HTTPError: When it cannot be downloaded.
     """
-    base, slash, artifact = artifact_url.rpartition("/")
-    if not slash or not base or not artifact:
-        raise ValueError("Invalid catalog artifact URL")
-    raw = bytearray()
-    async with client.stream("GET", f"{base}/SHA256SUMS") as response:
-        response.raise_for_status()
-        async for chunk in response.aiter_bytes(chunk_size=16 * 1024):
-            raw += chunk
-            if len(raw) > MAX_CHECKSUMS_BYTES:
-                raise ValueError("SHA256SUMS exceeds size limit")
-    for line in raw.decode("utf-8").splitlines():
+    base, _, artifact = artifact_url.rpartition("/")
+    sums = await read_bounded(
+        client, f"{base}/SHA256SUMS", MAX_CHECKSUMS_BYTES, name="SHA256SUMS"
+    )
+    for line in sums.decode("utf-8").splitlines():
         match = _SHA256_LINE.fullmatch(line)
         if match and match.group(2) == artifact:
             return match.group(1)

@@ -37,7 +37,6 @@ lazy from .services.art.candidates import ArtCandidates
 lazy from .services.art.choice import ArtSelector
 lazy from .services.art.collection_art import CollectionArtService
 lazy from .services.art.matcher import ArtMatcher
-lazy from .services.art.phash import PhashService
 lazy from .services.art.service import ArtService
 lazy from .services.art.uploads import ArtUploads
 lazy from .services.asset_manager.service import AssetManagerService
@@ -53,6 +52,7 @@ lazy from .services.downloads.art import DownloadArtHandler
 lazy from .services.downloads.events import DownloadEventPublisher
 lazy from .services.downloads.theme import DownloadThemeHandler
 lazy from .services.health import get_service_status
+lazy from .services.image_workers import ImageWorkers
 lazy from .services.library.service import LibraryService
 lazy from .services.local_assets.service import LocalAssets
 lazy from .services.media_server_roster import MediaServerRoster
@@ -116,7 +116,7 @@ class RuntimeServices:
     websockets: ConnectionManager
     events: protocols.EventPublisher
     background_jobs: BackgroundJobRegistry
-    phash: PhashService
+    image_workers: ImageWorkers
     asset_storage: AssetStorage
     tmdb: TMDBClient
     youtube: YouTubeResolver
@@ -317,7 +317,7 @@ class RuntimeServices:
         await self._shutdown_step("provider registry", self.provider_registry.close)
         await self._shutdown_step("proxy clients", self.proxy_clients.close)
         await self._shutdown_step("tmdb client", self.tmdb.close)
-        await self._shutdown_step("phash service", self.phash.close)
+        await self._shutdown_step("image workers", self.image_workers.close)
         await self._shutdown_step("database engine", self.database.close)
         self._started.clear()
         if self._shutdown_errors:
@@ -366,7 +366,7 @@ class RuntimeServices:
             "database": False,
             "theme_runtime": theme_runtime_available(),
             "downloads": self.downloads.healthy,
-            "phash": self.phash.healthy,
+            "image_workers": self.image_workers.healthy,
             "asset_schedules": self.assets.healthy,
             "sync_schedules": self.sync.schedules.healthy,
             "scheduler": self.scheduler.running,
@@ -447,12 +447,14 @@ def build_runtime(
     events: protocols.EventPublisher = NotifyingPublisher(
         WebSocketEventEmitter(websockets), notifier
     )
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     asset_storage = AssetStorage(app_config=app_config)
-    image_cache = ImageCache(image_cache_path(config_dir), uploads_path(config_dir))
+    image_cache = ImageCache(
+        image_cache_path(config_dir), uploads_path(config_dir), workers=image_workers
+    )
     local_assets = LocalAssets(
         asset_storage=asset_storage,
-        phash=phash,
+        image_workers=image_workers,
         image_cache=image_cache,
         database=database,
         publisher=events,
@@ -472,14 +474,14 @@ def build_runtime(
     art_matcher = ArtMatcher(
         app_config=app_config,
         database=database,
-        phash=phash,
+        image_workers=image_workers,
         local_assets=local_assets,
         provider_registry=provider_registry,
         candidates=candidates,
         image_clients=proxy_clients,
-        # Twice the hash workers keeps the process pool fed while one batch is
+        # Twice the image workers keeps the process pool fed while one batch is
         # still downloading, without flooding the image hosts.
-        compare_concurrency=max(2, app_config.PHASH_WORKERS * 2),
+        compare_concurrency=max(2, app_config.IMAGE_WORKERS * 2),
     )
     background_jobs = BackgroundJobRegistry(events, database=database)
     remover = AssetRemover(
@@ -487,9 +489,11 @@ def build_runtime(
         provider_registry=provider_registry,
         database=database,
     )
-    art_uploads = ArtUploads(database=database, image_cache=image_cache, phash=phash)
+    art_uploads = ArtUploads(
+        database=database, image_cache=image_cache, image_workers=image_workers
+    )
     server_copies = ServerCopies(
-        phash=phash,
+        image_workers=image_workers,
         image_clients=proxy_clients,
         uploads=art_uploads,
         config_dir=config_dir,
@@ -506,7 +510,7 @@ def build_runtime(
         database=database,
         asset_locks=asset_storage.asset_locks,
         matcher=art_matcher,
-        phash=phash,
+        image_workers=image_workers,
         publisher=events,
         provider_registry=provider_registry,
         candidates=candidates,
@@ -522,7 +526,7 @@ def build_runtime(
             provider_registry=provider_registry,
             asset_storage=asset_storage,
             image_cache=image_cache,
-            phash=phash,
+            image_workers=image_workers,
             image_clients=proxy_clients,
             app_config=app_config,
             database=database,
@@ -591,7 +595,7 @@ def build_runtime(
         background_jobs=background_jobs,
         provider_registry=provider_registry,
         local_assets=local_assets,
-        phash=phash,
+        image_workers=image_workers,
         publisher=events,
         database=database,
         collection_art=art.collections,
@@ -649,6 +653,7 @@ def build_runtime(
         database=database,
         config_dir=config_dir,
         needs=needs,
+        app_version=APP_VERSION,
     )
 
     return RuntimeServices(
@@ -663,7 +668,7 @@ def build_runtime(
         websockets=websockets,
         events=events,
         background_jobs=background_jobs,
-        phash=phash,
+        image_workers=image_workers,
         asset_storage=asset_storage,
         tmdb=tmdb,
         youtube=youtube,

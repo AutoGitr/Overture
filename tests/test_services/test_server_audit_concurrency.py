@@ -21,8 +21,8 @@ lazy from overture.schemas.server_audit import (
     ServerAuditResult,
 )
 lazy from overture.services.art.collection_art import CollectionArtService
-lazy from overture.services.art.phash import PHASH_HEX_LENGTH, PhashService
 lazy from overture.services.downloads.theme import DownloadThemeHandler
+lazy from overture.services.image_workers import PHASH_HEX_LENGTH, ImageWorkers
 lazy from overture.services.server_audit import compare as server_audit
 lazy from overture.services.server_audit import item_art
 lazy from overture.services.server_audit.context import AuditContext
@@ -42,7 +42,11 @@ LIFECYCLE = ManagedJobLifecycle(JobKind.SERVER_AUDIT)
 
 
 def _audit_context(
-    tmp_path: Path, *, app_config: Settings, database: Database, phash: PhashService
+    tmp_path: Path,
+    *,
+    app_config: Settings,
+    database: Database,
+    image_workers: ImageWorkers,
 ) -> AuditContext:
     registry = NoopProviderRegistry(SimpleNamespace())
     return AuditContext(
@@ -50,15 +54,15 @@ def _audit_context(
         provider_registry=registry,
         asset_storage=AssetStorage(app_config=app_config),
         local_assets=make_local_assets(
-            app_config=app_config, database=database, phash=phash
+            app_config=app_config, database=database, image_workers=image_workers
         ),
-        phash=phash,
+        image_workers=image_workers,
         database=database,
         server_copies=make_server_copies(
             app_config=app_config,
             image_clients=StaticImageClients(),
             config_dir=tmp_path,
-            phash=phash,
+            image_workers=image_workers,
         ),
         theme_handler=unused(DownloadThemeHandler),
         publisher=NullEventPublisher(),
@@ -108,7 +112,7 @@ async def test_server_audit_reports_overlapping_targets_in_plan_order(
             tmp_path,
             app_config=app_config,
             database=database,
-            phash=PhashService(app_config=app_config),
+            image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         ),
         today=date(2026, 1, 1),
     )
@@ -142,16 +146,16 @@ async def test_local_fingerprint_reuses_the_record_until_the_file_changes(
         width=None,
         height=None,
     )
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     computed: list[str] = []
 
     async def fingerprint(path: str) -> str:
         computed.append(path)
         return "b" * PHASH_HEX_LENGTH
 
-    monkeypatch.setattr(phash, "compute_from_file", fingerprint)
+    monkeypatch.setattr(image_workers, "compute_from_file", fingerprint)
     context = _audit_context(
-        tmp_path, app_config=app_config, database=database, phash=phash
+        tmp_path, app_config=app_config, database=database, image_workers=image_workers
     )
 
     assert (
@@ -187,7 +191,7 @@ async def test_server_audit_fails_at_once_while_the_media_server_is_down(
         tmp_path,
         app_config=app_config,
         database=database,
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
     )
     registry = NoopProviderRegistry(DownProvider())
     registry.get(1).health.record(

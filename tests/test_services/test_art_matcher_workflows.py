@@ -14,7 +14,7 @@ lazy from overture.runtime import build_runtime
 lazy from overture.schemas.art import ArtCandidate
 lazy from overture.services.art.candidates import ArtCandidates, CandidatePolicy
 lazy from overture.services.art.matcher import ArtMatcher, ArtMatcherCache
-lazy from overture.services.art.phash import PhashService
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.image_fetch import FetchedImage
 lazy from tests.runtime_helpers import (
@@ -67,18 +67,18 @@ async def test_match_candidates_skips_images_narrower_than_the_reference(
     def fake_distance(reference: str, candidate: str) -> int:
         return {"near": 3, "same": 0}[candidate]
 
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     cache = ArtMatcherCache(
-        phash=phash,
+        image_workers=image_workers,
         provider_registry=NoopProviderRegistry(),
         image_clients=image_clients,
         app_config=app_config,
     )
     monkeypatch.setattr(cache, "cached_url_phash", fake_cached_url_phash)
-    monkeypatch.setattr(phash, "hamming_distance", fake_distance)
+    monkeypatch.setattr(image_workers, "hamming_distance", fake_distance)
 
     comparison = await ArtMatcher(
-        phash=phash,
+        image_workers=image_workers,
         local_assets=make_local_assets(
             app_config=app_config,
             database=database,
@@ -151,9 +151,9 @@ async def test_cached_url_phash_caches_success(
     image_clients: ProxyClientManager,
 ) -> None:
     calls = 0
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     cache = ArtMatcherCache(
-        phash=phash,
+        image_workers=image_workers,
         provider_registry=NoopProviderRegistry(),
         image_clients=image_clients,
         app_config=app_config,
@@ -168,7 +168,7 @@ async def test_cached_url_phash_caches_success(
         return "abc123"
 
     monkeypatch.setattr(cache, "fetch", fake_fetch_match_image)
-    monkeypatch.setattr(phash, "compute_from_bytes", fake_compute)
+    monkeypatch.setattr(image_workers, "compute_from_bytes", fake_compute)
 
     first = await cache.cached_url_phash("https://images.test/poster.jpg")
     second = await cache.cached_url_phash("https://images.test/poster.jpg")
@@ -190,7 +190,7 @@ async def test_cached_url_phash_returns_none_when_fetch_fails(
     image_clients: ProxyClientManager,
 ) -> None:
     cache = ArtMatcherCache(
-        phash=PhashService(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         provider_registry=NoopProviderRegistry(),
         image_clients=image_clients,
         app_config=app_config,
@@ -217,9 +217,9 @@ async def test_cached_url_phash_keeps_waiters_serialized_after_a_failure(
     calls = 0
     running = 0
     peak = 0
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     cache = ArtMatcherCache(
-        phash=phash,
+        image_workers=image_workers,
         provider_registry=NoopProviderRegistry(),
         image_clients=image_clients,
         app_config=app_config,
@@ -245,7 +245,7 @@ async def test_cached_url_phash_keeps_waiters_serialized_after_a_failure(
         return "abc123"
 
     monkeypatch.setattr(cache, "fetch", fake_fetch_match_image)
-    monkeypatch.setattr(phash, "compute_from_bytes", fake_compute)
+    monkeypatch.setattr(image_workers, "compute_from_bytes", fake_compute)
 
     first = asyncio.create_task(
         cache.cached_url_phash("https://images.test/poster.jpg")
@@ -280,7 +280,7 @@ async def test_one_hash_worker_compares_two_candidates_at_once(
     tmp_path: Path,
 ) -> None:
     runtime = build_runtime(
-        app_settings=app_config.model_copy(update={"PHASH_WORKERS": 1}),
+        app_settings=app_config.model_copy(update={"IMAGE_WORKERS": 1}),
         database=database,
         config_dir=tmp_path,
     )

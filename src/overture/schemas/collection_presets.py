@@ -20,7 +20,6 @@ lazy from ..domain import (
 )
 lazy from ..utils.collection_fields import FIELDS
 lazy from .base import PositiveId, PublicText, StrictBaseModel
-lazy from .catalog import ContributionIssue
 lazy from .collections import (
     CollectionContent,
     CollectionContentPolicy,
@@ -294,5 +293,3 @@ class PresetExport(StrictBaseModel):
     count: int = 0
     refused: list[PresetRefusal] = Field(default_factory=list[PresetRefusal])
     warnings: list[str] = Field(default_factory=list[str])
-    #: The OvertureDB issue that contributes the file as a preset.
-    issue: ContributionIssue | None = None

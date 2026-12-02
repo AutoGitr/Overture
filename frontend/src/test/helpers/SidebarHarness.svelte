@@ -1,9 +1,9 @@
 <script lang="ts">
+  import { toLibrarySummary } from "../../lib/rest/cache";
   import { QueryClientProvider, type QueryClient } from "@tanstack/svelte-query";
   import type { MediaItemRead, MediaItemSummary } from "../../generated/rest/types.gen";
   import Sidebar from "../../lib/components/Sidebar.svelte";
-  import { toMediaSummary } from "./fixtures";
-
+  
   let {
     client,
     loading = false,
@@ -21,7 +21,7 @@
   } = $props();
 
   const normalize = (items: (MediaItemSummary | MediaItemRead)[]): MediaItemSummary[] =>
-    items.map((item) => ("has_folder" in item ? item : toMediaSummary(item)));
+    items.map((item) => ("copies" in item ? toLibrarySummary(item) : item));
 </script>
 
 <QueryClientProvider {client}>

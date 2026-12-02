@@ -42,8 +42,8 @@ lazy from overture.services import assets as module
 lazy from overture.services.art.candidates import ArtCandidates
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.assets import AssetsService
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.scheduler import SchedulerService
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.themes.youtube_resolver import YouTubeResolver
@@ -102,13 +102,13 @@ def _bulk_schedule_service(
 ) -> AssetsService:
     publisher = NullEventPublisher()
     asset_storage = AssetStorage(app_config=app_config)
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     provider_registry = NoopProviderRegistry()
     downloads = make_download_service(
         publisher,
         provider_registry=provider_registry,
         asset_storage=asset_storage,
-        phash=phash,
+        image_workers=image_workers,
         image_clients=unused(ProxyClientManager),
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
@@ -118,7 +118,7 @@ def _bulk_schedule_service(
         background_jobs=background_jobs or BackgroundJobRegistry(publisher),
         downloads=downloads,
         art_matcher=ArtMatcher(
-            phash=phash,
+            image_workers=image_workers,
             local_assets=make_local_assets(
                 app_config=app_config, database=database, asset_storage=asset_storage
             ),

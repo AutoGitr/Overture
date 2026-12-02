@@ -10,7 +10,7 @@ lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.runtime import RuntimeServices
 lazy from overture.schemas.app import ReadinessResponse
-lazy from overture.services.art.phash import PhashService
+lazy from overture.services.image_workers import ImageWorkers
 lazy from tests.runtime_helpers import NoopAssets, make_runtime
 
 
@@ -92,14 +92,14 @@ async def test_readiness_reports_exactly_the_runtime_capabilities(
         assets=NoopAssets(app_config=app_config),
     )
 
-    runtime.phash = PhashService(app_config=app_config)
+    runtime.image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     checks = await runtime.readiness_checks()
 
     assert set(checks) == {
         "config",
         "database",
         "theme_runtime",
-        "phash",
+        "image_workers",
         "asset_schedules",
         "sync_schedules",
         "downloads",

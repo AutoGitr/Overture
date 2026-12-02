@@ -46,9 +46,9 @@ lazy from overture.repositories.libraries import LibraryRepository
 lazy from overture.schemas.common import Status, StatusResponse
 lazy from overture.schemas.library import BulkItemOperation
 lazy from overture.schemas.records import DatabaseRecord
-lazy from overture.services.art.phash import PHASH_HEX_LENGTH
 lazy from overture.services.art.service import ArtService
 lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.image_workers import PHASH_HEX_LENGTH, ImageWorkers
 lazy from overture.services.library import service as library_module
 lazy from overture.services.library.service import LibraryService
 lazy from overture.services.removal import AssetRemover
@@ -758,7 +758,9 @@ async def test_deleting_a_media_item_takes_its_seasons_and_artwork_with_it(
 async def test_image_cache_rejects_paths_outside_root_and_invalid_hashes(
     tmp_path: Path,
 ) -> None:
-    cache = ImageCache(tmp_path / "cache", tmp_path / "uploads")
+    cache = ImageCache(
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
     root = tmp_path / "library"
     sibling = tmp_path / "library-other"
     root.mkdir()
@@ -1054,7 +1056,9 @@ async def test_refresh_imports_unchanged_recorded_file_when_cache_is_cold(
         )
         session.add(item)
 
-    image_cache = ImageCache(tmp_path / "cache", tmp_path / "uploads")
+    image_cache = ImageCache(
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
     local_assets = make_local_assets(
         app_config=app_config, database=database, image_cache=image_cache
     )

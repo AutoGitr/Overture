@@ -36,8 +36,8 @@ lazy from overture.schemas.server_audit import (
 )
 lazy from overture.services import server_copies
 lazy from overture.services.art.collection_art import CollectionArtService
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.downloads.theme import DownloadThemeHandler
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.server_audit import collection_assets, themes
 lazy from overture.services.server_audit.compare import audit_target, differences
 lazy from overture.services.server_audit.context import AuditContext
@@ -159,21 +159,21 @@ async def _audit(
             else httpx2.Response(200, content=served)
         )
     )
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     context = AuditContext(
         provider_registry=NoopProviderRegistry(ThemeProvider(themes)),
         asset_storage=AssetStorage(app_config=app_config),
         local_assets=make_local_assets(
-            app_config=app_config, database=database, phash=phash
+            app_config=app_config, database=database, image_workers=image_workers
         ),
-        phash=phash,
+        image_workers=image_workers,
         database=database,
         collection_art=unused(CollectionArtService),
         server_copies=make_server_copies(
             app_config=app_config,
             image_clients=StaticImageClients(factory()),
             config_dir=tmp_path / "config",
-            phash=phash,
+            image_workers=image_workers,
         ),
         theme_handler=unused(DownloadThemeHandler),
         publisher=NullEventPublisher(),
@@ -522,7 +522,7 @@ async def test_plex_collection_theme_audit_checks_served_audio_and_updates_deliv
 
     publisher = _RecordingPublisher()
     factory, _ = mock_client_factory(lambda _req: httpx2.Response(200, content=served))
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     context = AuditContext(
         provider_registry=NoopProviderRegistry(
             PlexCollectionProvider(
@@ -533,14 +533,14 @@ async def test_plex_collection_theme_audit_checks_served_audio_and_updates_deliv
         ),
         asset_storage=AssetStorage(app_config=app_config),
         local_assets=make_local_assets(
-            app_config=app_config, database=database, phash=phash
+            app_config=app_config, database=database, image_workers=image_workers
         ),
-        phash=phash,
+        image_workers=image_workers,
         server_copies=make_server_copies(
             app_config=app_config,
             image_clients=StaticImageClients(factory()),
             config_dir=tmp_path / "config",
-            phash=phash,
+            image_workers=image_workers,
         ),
         database=database,
         collection_art=unused(CollectionArtService),
@@ -620,7 +620,7 @@ async def test_jellyfin_collection_theme_audit_inspects_folder_and_updates_deliv
 
     publisher = _RecordingPublisher()
     factory, _ = mock_client_factory(lambda _req: httpx2.Response(404))
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     context = AuditContext(
         provider_registry=NoopProviderRegistry(
             JellyfinProvider(
@@ -631,14 +631,14 @@ async def test_jellyfin_collection_theme_audit_inspects_folder_and_updates_deliv
         ),
         asset_storage=AssetStorage(app_config=app_config),
         local_assets=make_local_assets(
-            app_config=app_config, database=database, phash=phash
+            app_config=app_config, database=database, image_workers=image_workers
         ),
-        phash=phash,
+        image_workers=image_workers,
         server_copies=make_server_copies(
             app_config=app_config,
             image_clients=StaticImageClients(factory()),
             config_dir=tmp_path / "config",
-            phash=phash,
+            image_workers=image_workers,
         ),
         database=database,
         collection_art=unused(CollectionArtService),
@@ -701,21 +701,21 @@ async def test_local_theme_reuses_recorded_fingerprint_until_file_changes(
     factory, _ = mock_client_factory(
         lambda _request: httpx2.Response(200, content=RETAGGED_AUDIO)
     )
-    phash = PhashService(app_config=app_config)
+    image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     context = AuditContext(
         provider_registry=NoopProviderRegistry(ThemeProvider([PLEX_THEME])),
         asset_storage=AssetStorage(app_config=app_config),
         local_assets=make_local_assets(
-            app_config=app_config, database=database, phash=phash
+            app_config=app_config, database=database, image_workers=image_workers
         ),
-        phash=phash,
+        image_workers=image_workers,
         database=database,
         collection_art=unused(CollectionArtService),
         server_copies=make_server_copies(
             app_config=app_config,
             image_clients=StaticImageClients(factory()),
             config_dir=tmp_path / "config",
-            phash=phash,
+            image_workers=image_workers,
         ),
         theme_handler=unused(DownloadThemeHandler),
         publisher=NullEventPublisher(),

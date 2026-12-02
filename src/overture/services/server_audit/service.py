@@ -16,8 +16,8 @@ lazy from ...schemas.server_audit import (
 )
 lazy from ...utils.time import local_now
 lazy from ..art.collection_art import CollectionArtService
-lazy from ..art.phash import PhashService
 lazy from ..downloads.theme import DownloadThemeHandler
+lazy from ..image_workers import ImageWorkers
 lazy from ..job_snapshots import patch_snapshot, require_snapshot_keys
 lazy from ..local_assets.service import LocalAssets
 lazy from ..server_copies import ServerCopies
@@ -42,7 +42,7 @@ class ServerAuditService:
         background_jobs: BackgroundJobRegistry,
         provider_registry: ProviderRegistry,
         local_assets: LocalAssets,
-        phash: PhashService,
+        image_workers: ImageWorkers,
         publisher: protocols.EventPublisher,
         database: Database,
         collection_art: CollectionArtService,
@@ -53,7 +53,7 @@ class ServerAuditService:
         self._jobs = background_jobs
         self._provider_registry = provider_registry
         self._local_assets = local_assets
-        self._phash = phash
+        self._image_workers = image_workers
         self._publisher = publisher
         self._database = database
         self._collection_art = collection_art
@@ -66,7 +66,7 @@ class ServerAuditService:
             provider_registry=self._provider_registry,
             asset_storage=self._local_assets.asset_storage,
             local_assets=self._local_assets,
-            phash=self._phash,
+            image_workers=self._image_workers,
             server_copies=self._server_copies,
             database=self._database,
             collection_art=self._collection_art,

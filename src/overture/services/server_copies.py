@@ -27,8 +27,8 @@ lazy from ..media_servers.registry import Provider
 lazy from ..utils.audio import audio_hash, downloaded_audio, ffprobe_duration
 lazy from ..utils.errors import PublicServiceError
 lazy from ..utils.image_fetch import fetch_image
-lazy from .art.phash import PhashService
 lazy from .art.uploads import ArtUploads
+lazy from .image_workers import ImageWorkers
 
 logger = logging.getLogger(__name__)
 
@@ -52,19 +52,19 @@ class ServerCopies:
     def __init__(
         self,
         *,
-        phash: PhashService,
+        image_workers: ImageWorkers,
         image_clients: ProxyClientManager,
         uploads: ArtUploads,
         config_dir: Path,
     ) -> None:
-        self._phash = phash
+        self._image_workers = image_workers
         self._image_clients = image_clients
         self._uploads = uploads
         self._config_dir = config_dir
 
     def distance(self, first: str, second: str) -> int:
         """How far apart two image fingerprints are."""
-        return self._phash.hamming_distance(first, second)
+        return self._image_workers.hamming_distance(first, second)
 
     def same_image(self, first: str, second: str) -> bool:
         """Whether two fingerprints are the same image.
@@ -88,7 +88,7 @@ class ServerCopies:
             headers=headers,
             params=params,
         )
-        return await self._phash.compute_from_bytes(fetched.data)
+        return await self._image_workers.compute_from_bytes(fetched.data)
 
     async def item_image(self, provider: Provider, server_url: str) -> str:
         """Fingerprint the image a server shows for a title at *server_url*.

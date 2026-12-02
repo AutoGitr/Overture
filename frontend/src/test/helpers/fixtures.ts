@@ -1,5 +1,6 @@
 import packageJson from "../../../package.json" with { type: "json" };
 import { DEFAULT_APP_SETTINGS } from "../../generated/settings";
+import { toLibrarySummary } from "../../lib/rest/cache";
 import type { JobLogFeed } from "../../lib/stores/jobLogFeed.svelte";
 import type {
   AppSettingsRead,
@@ -212,75 +213,17 @@ export function mediaItem(
     tvdb_id: null,
     year: null,
     ...rest,
+    // Derived as the API derives them, from what the test gives.
+    has_folder: Boolean(rest.folder_path),
+    library_ids: [...new Set(copies.map((copy) => copy.library_id))],
     assets: titleAssets(assets),
     copies,
   };
 }
 
-/** Slim library list summary projected from a full item fixture. */
-export function toMediaSummary(item: MediaItemRead): MediaItemSummary {
-  const { poster, background, theme } = item.assets;
-  return {
-    id: item.id,
-    media_type: item.media_type,
-    title: item.title,
-    sort_title: item.sort_title,
-    year: item.year,
-    tmdb_id: item.tmdb_id,
-    tvdb_id: item.tvdb_id,
-    imdb_id: item.imdb_id,
-    has_folder: Boolean(item.folder_path),
-    library_ids: [...new Set(item.copies.map((copy) => copy.library_id))],
-    monitored: item.monitored,
-    directors: item.directors,
-    studio: item.studio,
-    assets: {
-      poster: {
-        status: poster.status,
-        source: poster.source,
-        width: poster.width,
-        height: poster.height,
-        file_hash: poster.file?.hash ?? null,
-        url: poster.url,
-        preview_url: poster.preview_url,
-      },
-      background: {
-        status: background.status,
-        source: background.source,
-        width: background.width,
-        height: background.height,
-        file_hash: background.file?.hash ?? null,
-        url: background.url,
-        preview_url: background.preview_url,
-      },
-      theme: {
-        status: theme.status,
-        youtube_id: theme.youtube_id,
-        youtube_id_source: theme.youtube_id_source,
-        youtube_title: theme.youtube_title,
-        duration: theme.duration,
-      },
-    },
-    art_status: item.art_status,
-    season_posters_status: item.season_posters_status,
-    server_poster_version: item.server_poster_version,
-    server_background_version: item.server_background_version,
-    season_posters_sources: item.season_posters_sources,
-    season_posters_width: item.season_posters_width,
-    has_incorrect_aspect_ratio: item.has_incorrect_aspect_ratio,
-    catalog_complete: item.catalog_complete,
-    catalog_themerrdb: item.catalog_themerrdb,
-    metadata_issues: item.metadata_issues,
-    catalog_selections: item.catalog_selections,
-    last_synced_at: item.last_synced_at,
-    last_matched_at: item.last_matched_at,
-    server_added_at: item.server_added_at,
-  };
-}
-
 /** Library list item fixture matching `mediaItem` overrides. */
 export function mediaSummary(overrides: Parameters<typeof mediaItem>[0] = {}): MediaItemSummary {
-  return toMediaSummary(mediaItem(overrides));
+  return toLibrarySummary(mediaItem(overrides));
 }
 
 export function season(

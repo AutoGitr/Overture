@@ -25,7 +25,7 @@ lazy from ...utils.image import UnsupportedImageFormatError
 lazy from ...utils.path import same_revision
 lazy from ...utils.threads import owned_thread
 lazy from ...utils.time import utc_now
-lazy from ..art.phash import PhashService
+lazy from ..image_workers import ImageWorkers
 lazy from ..library.completion import auto_unmonitor_completed
 lazy from ..storage.assets import (
     AssetStorage,
@@ -70,11 +70,11 @@ class LocalArtInspector:
     def __init__(
         self,
         asset_storage: AssetStorage,
-        phash: PhashService,
+        image_workers: ImageWorkers,
         image_cache: ImageCache,
     ) -> None:
         self._asset_storage = asset_storage
-        self._phash = phash
+        self._image_workers = image_workers
         self._image_cache = image_cache
 
     async def inspect(
@@ -118,7 +118,7 @@ class LocalArtInspector:
         )
         if fingerprint is None:
             try:
-                fingerprint = await self._phash.compute_from_file(str(source))
+                fingerprint = await self._image_workers.compute_from_file(str(source))
             except (OSError, ValueError, RuntimeError) as exc:
                 # The file exists and its bytes are known; only the image could
                 # not be decoded. Record that rather than pretending it is gone.

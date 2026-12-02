@@ -64,7 +64,6 @@ lazy from overture.services.art.candidates import ArtCandidates
 lazy from overture.services.art.choice import ArtSelector
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
-lazy from overture.services.art.phash import PhashService
 lazy from overture.services.art.service import ArtService
 lazy from overture.services.art.uploads import ArtUploads
 lazy from overture.services.asset_manager.service import AssetManagerService
@@ -82,6 +81,7 @@ lazy from overture.services.downloads.service import DownloadService
 lazy from overture.services.downloads.theme import DownloadThemeHandler
 lazy from overture.services.downloads.watch import DownloadWatch
 lazy from overture.services.health import get_service_status
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.library.service import LibraryService
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.named_schedules import NamedSchedules
@@ -194,11 +194,11 @@ def make_server_copies(
     image_clients: ProxyClientManager | None = None,
     config_dir: Path | None = None,
     uploads: ArtUploads | None = None,
-    phash: PhashService | None = None,
+    image_workers: ImageWorkers | None = None,
 ) -> ServerCopies:
     """Read server copies with whatever a test hands in; the rest is unused."""
     return ServerCopies(
-        phash=phash or PhashService(app_config=app_config),
+        image_workers=image_workers or ImageWorkers(app_config.IMAGE_WORKERS),
         image_clients=image_clients or unused(ProxyClientManager),
         uploads=uploads or unused(ArtUploads),
         config_dir=config_dir or app_config.OVERTURE_CONFIG_DIR,
@@ -211,7 +211,7 @@ def art_service(
     database: Database,
     asset_storage: AssetStorage,
     matcher: ArtMatcher,
-    phash: PhashService,
+    image_workers: ImageWorkers,
     downloads: DownloadService,
     publisher: protocols.EventPublisher,
     provider_registry: ProviderRegistry,
@@ -221,7 +221,9 @@ def art_service(
     remover: AssetRemover,
 ) -> ArtService:
     """Build the artwork services from their collaborators, as the runtime does."""
-    uploads = ArtUploads(database=database, image_cache=image_cache, phash=phash)
+    uploads = ArtUploads(
+        database=database, image_cache=image_cache, image_workers=image_workers
+    )
     selector = ArtSelector(
         app_config=app_config,
         database=database,
@@ -243,7 +245,7 @@ def art_service(
             database=database,
             asset_locks=asset_storage.asset_locks,
             matcher=matcher,
-            phash=phash,
+            image_workers=image_workers,
             publisher=publisher,
             provider_registry=provider_registry,
             candidates=candidates,
@@ -256,7 +258,7 @@ def art_service(
                 app_config=app_config,
                 image_clients=image_clients,
                 uploads=uploads,
-                phash=phash,
+                image_workers=image_workers,
             ),
         ),
         remover=remover,
@@ -590,7 +592,7 @@ def make_runtime(
     backups: BackupService | None = None,
     assets: AssetsService | None = None,
     catalog: CatalogService | None = None,
-    phash: PhashService | None = None,
+    image_workers: ImageWorkers | None = None,
     asset_storage: AssetStorage | None = None,
     art_matcher: ArtMatcher | None = None,
     proxy_clients: ProxyClientManager | None = None,
@@ -620,7 +622,9 @@ def make_runtime(
         provider_registry = attached_registry(app_config)
     downloads = NoopDownloads() if downloads is None else downloads
     sync = NoopSync(app_config=app_config) if sync is None else sync
-    image_cache = ImageCache(image_cache_path(config_dir), uploads_path(config_dir))
+    image_cache = ImageCache(
+        image_cache_path(config_dir), uploads_path(config_dir), workers=ImageWorkers(1)
+    )
     backups = (
         BackupService(
             scheduler=scheduler,
@@ -639,14 +643,14 @@ def make_runtime(
     )
     assets = unused(AssetsService) if assets is None else assets
     catalog = NoopCatalog(app_config=app_config) if catalog is None else catalog
-    phash = unused(PhashService) if phash is None else phash
+    image_workers = unused(ImageWorkers) if image_workers is None else image_workers
     asset_storage = (
         AssetStorage(app_config=app_config) if asset_storage is None else asset_storage
     )
     local_assets = LocalAssets(
         asset_storage=asset_storage,
         image_cache=image_cache,
-        phash=phash,
+        image_workers=image_workers,
         database=database,
         publisher=events,
     )
@@ -686,7 +690,7 @@ def make_runtime(
             database=database,
             asset_storage=asset_storage,
             matcher=art_matcher,
-            phash=phash,
+            image_workers=image_workers,
             downloads=downloads,
             publisher=events,
             provider_registry=provider_registry,
@@ -719,7 +723,7 @@ def make_runtime(
             background_jobs=background_jobs,
             provider_registry=provider_registry,
             local_assets=local_assets,
-            phash=phash,
+            image_workers=image_workers,
             publisher=events,
             database=database,
             collection_art=art.collections,
@@ -727,7 +731,7 @@ def make_runtime(
                 app_config=app_config,
                 image_clients=proxy_clients,
                 config_dir=config_dir,
-                phash=phash,
+                image_workers=image_workers,
             ),
             theme_handler=downloads.theme_handler,
             app_config=app_config,
@@ -795,7 +799,7 @@ def make_runtime(
         backups=backups,
         assets=assets,
         catalog=catalog,
-        phash=phash,
+        image_workers=image_workers,
         asset_storage=asset_storage,
         art_matcher=art_matcher,
         proxy_clients=proxy_clients,
@@ -941,7 +945,7 @@ def make_image_cache(app_config: Settings | None = None) -> ImageCache:
     del app_config
     root = Path(mkdtemp(prefix="overture-image-cache-"))
     TEMP_IMAGE_CACHES.append(root)
-    return ImageCache(root / "cache", root / "uploads")
+    return ImageCache(root / "cache", root / "uploads", workers=ImageWorkers(1))
 
 
 def make_download_service(
@@ -949,7 +953,7 @@ def make_download_service(
     *,
     provider_registry: ProviderRegistry,
     asset_storage: AssetStorage,
-    phash: PhashService,
+    image_workers: ImageWorkers,
     image_clients: ProxyClientManager,
     youtube_resolver: YouTubeResolver,
     app_config: Settings,
@@ -964,7 +968,7 @@ def make_download_service(
             provider_registry=provider_registry,
             asset_storage=asset_storage,
             image_cache=image_cache or make_image_cache(app_config),
-            phash=phash,
+            image_workers=image_workers,
             image_clients=image_clients,
             app_config=app_config,
             database=database,
@@ -987,7 +991,7 @@ def make_local_assets(
     *,
     app_config: Settings,
     database: Database,
-    phash: PhashService | None = None,
+    image_workers: ImageWorkers | None = None,
     asset_storage: AssetStorage | None = None,
     image_cache: ImageCache | None = None,
     publisher: protocols.EventPublisher | None = None,
@@ -996,7 +1000,7 @@ def make_local_assets(
     return LocalAssets(
         asset_storage=asset_storage or AssetStorage(app_config=app_config),
         image_cache=image_cache or make_image_cache(app_config),
-        phash=phash or PhashService(app_config=app_config),
+        image_workers=image_workers or ImageWorkers(app_config.IMAGE_WORKERS),
         database=database,
         publisher=publisher or NullEventPublisher(),
     )

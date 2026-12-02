@@ -21,22 +21,18 @@ lazy from .entries import (
 type Pair = tuple[str | None, str | None]
 
 
-def _art_selection(upload_hash: str | None, url: str | None) -> str | None:
+def _art(asset: Asset) -> str | None:
     """An asset's selection as OvertureDB would hold it.
 
     An upload, which OvertureDB cannot hold, stands as its hash, so it
     differs from any link.
     """
-    if upload_hash or not url:
-        return upload_hash
+    if asset.upload_hash or not asset.url:
+        return asset.upload_hash
     try:
-        return catalog_art_url(url)
+        return catalog_art_url(asset.url)
     except ValueError:
-        return url
-
-
-def _art(asset: Asset) -> str | None:
-    return _art_selection(asset.upload_hash, asset.url)
+        return asset.url
 
 
 def _theme(entry: CatalogItem | CatalogCollection) -> str | None:
@@ -79,46 +75,6 @@ def item_agreement(
         theme=agreement(
             (read_asset(item, ServerAsset.THEME).youtube_id, _theme(entry))
         ),
-    )
-
-
-def summary_agreement(
-    *,
-    media_type: MediaType,
-    poster_upload_hash: str | None,
-    poster_url: str | None,
-    background_upload_hash: str | None,
-    background_url: str | None,
-    theme_youtube_id: str | None,
-    entry: CatalogItem | None,
-    seasons: Iterable[Season],
-    season_posters: dict[int, str],
-) -> CatalogSelections | None:
-    """Compare projected item selections against *entry*."""
-    if entry is None:
-        return None
-    return CatalogSelections(
-        poster=agreement(
-            (_art_selection(poster_upload_hash, poster_url), entry.poster_url)
-        ),
-        background=agreement(
-            (
-                _art_selection(background_upload_hash, background_url),
-                entry.background_url,
-            )
-        ),
-        season_posters=agreement(
-            *(
-                (
-                    _art(read_asset(season, ServerAsset.SEASON_POSTER)),
-                    season_posters.get(season.season_num),
-                )
-                for season in seasons
-            )
-        )
-        if media_type is MediaType.SHOW
-        else None,
-        theme=agreement((theme_youtube_id, _theme(entry))),
     )
 
 

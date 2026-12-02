@@ -3,6 +3,8 @@
   import Folder from "@lucide/svelte/icons/folder";
   import Settings from "@lucide/svelte/icons/settings";
   import Trash from "@lucide/svelte/icons/trash";
+  import { createQuery } from "@tanstack/svelte-query";
+  import { getPresetIssueOptions } from "../../generated/rest/@tanstack/svelte-query.gen";
   import type { LibrarySectionRead } from "../../generated/rest/types.gen";
   import { goToGroup } from "../router/routes";
   import { configureSections, setSectionView } from "../stores/sectionState.svelte";
@@ -10,6 +12,7 @@
   import { countOf } from "../utils/plural";
   import CollectionConfigure from "./CollectionConfigure.svelte";
   import ConfigureNavigation, { type ConfigureSection } from "./ConfigureNavigation.svelte";
+  import ContributeIssueLink from "./ContributeIssueLink.svelte";
   import DataStatus from "./DataStatus.svelte";
   import DetailPanelBase from "./DetailPanelBase.svelte";
   import StatusTab from "./StatusTab.svelte";
@@ -27,6 +30,7 @@
     () => group,
     () => libraries,
   );
+  const presetIssue = createQuery(() => getPresetIssueOptions({ query: { group } }));
   const panelId = $props.id();
   const formId = `${panelId}-configure`;
   let set = $derived(editor.form.generator);
@@ -58,7 +62,12 @@
     <span>{countOf(editor.members.length, "collection")}</span>
     {#if dimension}<span class="badge badge-accent">Set: {dimension}</span>{/if}
   {/snippet}
-  {#snippet badges()}{/snippet}
+  {#snippet badges()}
+    <ContributeIssueLink
+      issue={presetIssue.data}
+      label="Contribute to OvertureDB as a preset on GitHub"
+    />
+  {/snippet}
   {#snippet recordActions()}
     <button
       type="button"

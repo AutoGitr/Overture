@@ -570,7 +570,7 @@ class Settings(RuntimeSettings):
     LOG_COLOUR: bool = True
     # Standard IANA timezone used for logs and cron schedules.
     TZ: Annotated[str, AfterValidator(_timezone_name)] = "UTC"
-    PHASH_WORKERS: Annotated[int, Field(ge=1, le=32)] = 1
+    IMAGE_WORKERS: Annotated[int, Field(ge=1, le=32)] = 1
     # Above these, image hosts and YouTube rate-limit or block the address.
     ART_DOWNLOAD_WORKERS: Annotated[int, Field(ge=1, le=10)] = 1
     THEME_DOWNLOAD_WORKERS: Annotated[int, Field(ge=1, le=4)] = 1

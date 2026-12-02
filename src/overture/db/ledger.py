@@ -612,10 +612,11 @@ def combined_status(parts: Iterable[AssetStatus]) -> AssetStatus:
 
 @dataclass(frozen=True, slots=True)
 class ItemArtStatus:
-    """An item's artwork taken together, and its season posters on their own."""
+    """An item's artwork taken together, and a show's season posters on their own."""
 
     art: AssetStatus
-    season_posters: AssetStatus
+    #: ``None`` for a movie, which has no seasons.
+    season_posters: AssetStatus | None
 
 
 def item_art_status(item: MediaItem, seasons: Iterable[Season]) -> ItemArtStatus:
@@ -624,16 +625,16 @@ def item_art_status(item: MediaItem, seasons: Iterable[Season]) -> ItemArtStatus
     A show's artwork is complete only with a complete poster for every
     tracked season, so a show without one never is.
     """
-    season_posters = combined_status(
-        read_asset(season, ServerAsset.SEASON_POSTER).status for season in seasons
-    )
     parts = [
         read_asset(item, ServerAsset.POSTER).status,
         read_asset(item, ServerAsset.BACKGROUND).status,
     ]
-    if item.media_type is MediaType.SHOW:
-        parts.append(season_posters)
-    return ItemArtStatus(combined_status(parts), season_posters)
+    if item.media_type is not MediaType.SHOW:
+        return ItemArtStatus(combined_status(parts), None)
+    season_posters = combined_status(
+        read_asset(season, ServerAsset.SEASON_POSTER).status for season in seasons
+    )
+    return ItemArtStatus(combined_status([*parts, season_posters]), season_posters)
 
 
 class LedgerRefusalError(RuntimeError):

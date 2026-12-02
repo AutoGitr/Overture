@@ -415,7 +415,7 @@ async def test_art_source_matrix(
             app_config=app_config,
             database=database,
             asset_storage=storage,
-            phash=fast_fingerprints(monkeypatch, app_config=app_config),
+            image_workers=fast_fingerprints(monkeypatch, app_config=app_config),
         ),
         app_config=app_config,
         database=database,

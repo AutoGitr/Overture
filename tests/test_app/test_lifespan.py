@@ -37,7 +37,9 @@ def _record_shutdown(
 
         monkeypatch.setattr(getattr(runtime, name), "close", close)
     monkeypatch.setattr(
-        runtime.phash, "shutdown", lambda: events.append("phash.shutdown")
+        runtime.image_workers,
+        "shutdown",
+        lambda: events.append("image_workers.shutdown"),
     )
 
     engine_type = type(runtime.database.engine)
@@ -137,7 +139,7 @@ async def test_runtime_starts_and_stops_managers_in_order(
         "provider_registry.close",
         "proxy_clients.close",
         "tmdb.close",
-        "phash.shutdown",
+        "image_workers.shutdown",
         "engine.dispose",
     ]
 
@@ -188,7 +190,7 @@ async def test_runtime_disposes_engine_when_database_initialization_fails(
         "provider_registry.close",
         "proxy_clients.close",
         "tmdb.close",
-        "phash.shutdown",
+        "image_workers.shutdown",
         "engine.dispose",
     ]
 
@@ -219,13 +221,13 @@ def test_build_runtime_shares_one_instance_of_each_dependency(
     theme_handler = downloads.theme_handler
     assert art_handler.provider_registry is registry
     assert art_handler.asset_storage is runtime.asset_storage
-    assert art_handler.phash is runtime.phash
+    assert art_handler.image_workers is runtime.image_workers
     assert downloads.provider_registry is registry
     assert theme_handler.asset_storage is runtime.asset_storage
     assert theme_handler.youtube_resolver is runtime.youtube
 
     assert art_matcher.provider_registry is runtime.provider_registry
-    assert art_matcher.phash is runtime.phash
+    assert art_matcher.image_workers is runtime.image_workers
     assert sync.provider_registry is runtime.provider_registry
     assert sync.downloads is runtime.downloads
     assert backups.scheduler is runtime.scheduler

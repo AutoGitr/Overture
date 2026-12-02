@@ -4,11 +4,12 @@
 
 ### 🚨 Breaking Changes
 
-- **API:** `GET /api/library/items` returns compact `MediaItemSummary` items (with `has_folder` and `library_ids` in place of `folder_path`, `copies`, `deliveries` and candidate detail) so large libraries load quickly; fetch `GET /api/items/{id}` for full item detail.
+- **API:** `GET /api/library/items` returns compact `MediaItemSummary` items (with `has_folder` and `library_ids` in place of `folder_path`, `copies`, `deliveries` and candidate detail) so large libraries load quickly; fetch `GET /api/items/{id}` for full item detail, which carries `has_folder` and `library_ids` too. A movie's `season_posters_status` is `null`, and `/api/ready` reports `image_workers` in place of `phash`.
 - **API:** collection groups are one resource: `GET /api/collection-groups` lists each group with its set, and `GET`, `PUT`, `PATCH` and `DELETE /api/collection-groups/{name}` read, save, rename and delete one. `/api/collections/group-policy` and `GET /api/collections/sets` are gone, and the group's name moves from the query to the path.
 - **API:** the OpenAPI schema declares the session cookie and the API key as the `Session` and `ApiKey` security schemes, which every operation that needs signing in names, instead of listing them as a cookie and a header parameter on each; a client generated from the schema sends the key through its authentication option.
 - **Backups:** a backup taken before a database upgrade is named after the version the copy is at, as `overture_<time>_at_<version>.db`. Backups named `overture_<time>_before_<version>.db` hold the same thing but are no longer listed, kept by retention or removed; rename `_before_` to `_at_` to keep managing one, or delete it.
 - **Collections:** Every collection Overture manages names a group, chosen or typed when you create, adopt or assign it; there is no reserved **Ungrouped** group. An existing Ungrouped group stays as an ordinary group of that name, which you can rename, delete or make a set. The API refuses a collection, adoption or Assign group without a group, and deleting a group that holds collections needs `move`, `orphan` or `both`; `keep` is gone.
+- **Configuration:** `PHASH_WORKERS` is renamed `IMAGE_WORKERS`, as its processes now also render thumbnails and generated art; rename it in your `.env` or compose file, or the default of `1` applies.
 - **Interface:** A group's page is `/collections/groups/<name>` alone, and the group the sidebar lists elsewhere is `?group=<name>`, replacing `?collection_group=group:<name>`; links saved with the old parameter open the sidebar at the top.
 
 ### 🚀 Features
@@ -20,7 +21,8 @@
 - **Collections:** Saving a set makes its collections in Overture at once, as saving a collection does; a sync puts them on the server.
 - **Collections:** **Set: <group>** beside a set's collection opens its group's page.
 - **Collections:** **Choose several** beside **Presets** adds every preset collection and set you tick at once, each as choosing it alone and saving would.
-- **Collections:** **Export**, on a group's or a collection's page and among the collection operations for everything the filters match, saves them as a file another install loads beside **Presets**, or that you can contribute to OvertureDB as a preset. It holds only what you set, without the settings each collection inherits.
+- **Collections:** **Export**, on a group's or a collection's page and among the collection operations for everything the filters match, saves them as a file another install loads beside **Presets**. It holds only what you set, without the settings each collection inherits.
+- **Collections:** The GitHub badge on a group's page and a collection's **Configure** tab opens OvertureDB's preset form filled in with its title and exported file, and names the preset it was saved from.
 - **Interface:** Choosing a saved **Custom filter** shows its conditions at once, ready to change and save.
 - **Packaging:** native Linux releases add `arm64` archives (`overture-<version>-linux-arm64.tar.gz`) tested on Ubuntu and Debian alongside `x86_64`.
 
@@ -30,11 +32,13 @@
 - **Interface:** The top-right menu opens and closes on click rather than hovering, and popups load separately from the initial page so Overture opens with less JavaScript upfront.
 - **Library:** library listing chunks large libraries into bounded database batches and compresses API responses with gzip.
 - **OvertureDB:** catalog downloads target `/v<schema_version>/` on GitHub Pages so schema updates never break older Overture releases.
-- **OvertureDB:** Catalog and preset downloads verify OvertureDB's `SHA256SUMS`, and scheduled catalog syncs skip re-importing when the published catalog is unchanged.
+- **OvertureDB:** Catalog and preset downloads verify OvertureDB's `SHA256SUMS`, and scheduled catalog syncs skip re-importing a catalog this version of Overture already imported.
+- **Performance:** Thumbnails and generated art are drawn in the image worker processes, which are replaced as they age.
 
 ### 🐛 Bug fixes
 
 - **Authentication:** Signing in with OIDC from a `/collections` or `/overturedb` link returns to that page instead of failing validation.
+- **Collections:** A group cannot be named `.` or `..`, which a link to its page would lose.
 - **Collections:** Plex separators sync without a 404 error: Plex's library edits reach only collections that hold items, so an empty separator is edited directly and has no Home row to set.
 - **Collections:** The Franchises set makes a collection for every franchise a universe holds, such as Star Wars Universe beside each Star Wars franchise; a collection gathering several TMDB franchises is none of them, and no longer takes the lowest-numbered one's art, theme and server collection.
 - **Collections:** A sync writes a managed collection's sort title and summary on every server alike: a value is locked, and none hands the field back to the server unlocked, instead of leaving a sort title Overture no longer sets locked at its old value. Jellyfin and Emby no longer lock an empty summary.

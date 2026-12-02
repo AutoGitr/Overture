@@ -32,12 +32,14 @@ lazy from ..schemas.art import (
     SaveCollectionArtRequest,
 )
 lazy from ..schemas.assets import AssetRead
+lazy from ..schemas.catalog import ContributionIssue
 lazy from ..schemas.collection_presets import (
     CollectionPresetFile,
     PresetExport,
     PresetExportRequest,
     PresetGallery,
     PresetListing,
+    PresetSubject,
     PresetUseCreate,
     PresetUseRead,
     PresetUseReview,
@@ -90,6 +92,7 @@ lazy from ..schemas.common import (
 )
 lazy from ..schemas.records import DatabaseRecord
 lazy from ..schemas.removal import AssetRemoval
+lazy from ..schemas.validators import GROUP_NAME_LENGTH, GROUP_NAME_PATTERN
 lazy from .auth import READS_ONLY, media_server_router
 lazy from .parameters import (
     ArtTypePath,
@@ -113,7 +116,10 @@ _PRESET_USE = errors(
     }
 )
 #: A group's name in a path; a name may hold slashes.
-type GroupPath = Annotated[str, Path(min_length=1, max_length=200)]
+type GroupPath = Annotated[
+    str,
+    Path(min_length=1, max_length=GROUP_NAME_LENGTH, pattern=GROUP_NAME_PATTERN),
+]
 
 
 @router.get("")
@@ -278,6 +284,22 @@ async def export_collection_preset(
 ) -> PresetExport:
     """Return collections and groups as a file any install can add."""
     return await presets.export(body)
+
+
+@router.get(
+    "/presets/issue",
+    responses=errors(
+        {
+            404: "No such collection or group",
+            409: "Overture does not manage the collection",
+        }
+    ),
+)
+async def get_preset_issue(
+    uses: PresetUsesDep, subject: Annotated[PresetSubject, Query()]
+) -> ContributionIssue:
+    """Return the OvertureDB issue contributing a collection or group as a preset."""
+    return await uses.issue(subject)
 
 
 @router.get("/presets/uses")

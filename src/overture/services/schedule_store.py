@@ -37,13 +37,21 @@ class BackupPayload(SchedulePayload):
     retention: BackupRetention = Field(default_factory=BackupRetention)
 
 
+class CatalogImport(BaseModel):
+    """The published catalog an import read, and the Overture that read it."""
+
+    sha256: str
+    #: Each release reads a catalog its own way, so another one imports it again.
+    version: str
+
+
 class CatalogPayload(SchedulePayload):
     """Settings and last-run bookkeeping for the OvertureDB catalog sync."""
 
     last_synced_at: datetime | None = None
     last_status: CatalogSyncOutcome = "never_synced"
     last_stats: CatalogSyncStats | None = None
-    last_sha256: str | None = None
+    last_import: CatalogImport | None = None
 
 
 @dataclass(slots=True, frozen=True)

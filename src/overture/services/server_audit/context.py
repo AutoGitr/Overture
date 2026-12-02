@@ -10,8 +10,8 @@ lazy from ...schemas.server_audit import (
     ServerAuditResult,
 )
 lazy from ..art.collection_art import CollectionArtService
-lazy from ..art.phash import PhashService
 lazy from ..downloads.theme import DownloadThemeHandler
+lazy from ..image_workers import ImageWorkers
 lazy from ..local_assets.service import LocalAssets
 lazy from ..server_copies import ServerCopies
 lazy from ..storage.assets import AssetStorage
@@ -24,7 +24,7 @@ class AuditContext:
     provider_registry: ProviderRegistry
     asset_storage: AssetStorage
     local_assets: LocalAssets
-    phash: PhashService
+    image_workers: ImageWorkers
     server_copies: ServerCopies
     database: Database
     collection_art: CollectionArtService
