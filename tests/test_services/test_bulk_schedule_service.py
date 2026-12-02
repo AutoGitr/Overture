@@ -16,6 +16,7 @@ lazy from overture.domain import (
     CURRENT_SELECTION,
     ArtBulkSource,
     ArtType,
+    JobKind,
     JobStatus,
     JobType,
     MediaType,
@@ -23,7 +24,6 @@ lazy from overture.domain import (
     ThemeBulkSource,
 )
 lazy from overture.integrations.proxy import ProxyClientManager
-lazy from overture.jobs.kinds import JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.registry import BackgroundJobRegistry
 lazy from overture.jobs.runner import JobContext

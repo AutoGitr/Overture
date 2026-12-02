@@ -9,9 +9,9 @@ lazy import pytest
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
+lazy from overture.domain import JobKind
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.jobs.gate import GateSide, LibraryGate
-lazy from overture.jobs.kinds import JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import JobContext
 lazy from overture.jobs.slot import ManagedBackgroundJob

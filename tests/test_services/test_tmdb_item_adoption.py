@@ -13,8 +13,13 @@ lazy from overture.config import Settings
 lazy from overture.db.ledger import read_asset, select_art
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
-lazy from overture.domain import ArtType, MediaType, ServerAsset, ThemeIdSource
-lazy from overture.jobs.progress_log import JobOutcome
+lazy from overture.domain import (
+    ArtType,
+    JobOutcome,
+    MediaType,
+    ServerAsset,
+    ThemeIdSource,
+)
 lazy from overture.media_servers.adapters import ServerItem
 lazy from overture.services.downloads.queue import JobTarget, QueuedJob
 lazy from overture.services.downloads.service import DownloadService

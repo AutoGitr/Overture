@@ -2574,6 +2574,61 @@ def test_local_stream_metadata_upgrades_and_downgrades_cleanly() -> None:
         assert conn.exec_driver_sql("SELECT COUNT(*) FROM terms").scalar() == 0
 
 
+def test_runs_log_lines_and_rules_admit_only_known_kinds_and_outcomes() -> None:
+    with _at_revision("d4e8b2c7a913") as (conn, config):
+        conn.exec_driver_sql(
+            "INSERT INTO job_runs (id, kind, started_at, event, summary, total, "
+            "log_total, cleared) VALUES ('run-1', 'sync', '2026-01-01 00:00:00', "
+            "'sync.completed', '{}', 0, 1, 0)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO job_log_lines (run_id, ordinal, outcome, entry) "
+            "VALUES ('run-1', 0, 'No match', '{}')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO job_runs (id, kind, started_at, event, summary, total, "
+            "log_total, cleared) VALUES ('old', 'public_dataset_sync', "
+            "'2026-01-01 00:00:00', 'public-dataset.completed', '{}', 0, 1, 0)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO job_log_lines (run_id, ordinal, outcome, entry) "
+            "VALUES ('old', 0, 'Added', '{}'), ('run-1', 1, 'Done', '{}')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO notification_rules (kind, failed, stopped, completed, "
+            "scheduled_only) VALUES ('backup', 1, 0, 'never', 0), "
+            "('everything', 1, 0, 'never', 0)"
+        )
+
+        command.upgrade(config, "f9c2a7d4b318")
+        # Rows naming what Overture does not know go; the rest stay.
+        assert conn.exec_driver_sql("SELECT id FROM job_runs").scalars().all() == [
+            "run-1"
+        ]
+        assert conn.exec_driver_sql(
+            "SELECT run_id, ordinal FROM job_log_lines"
+        ).all() == [("run-1", 0)]
+        assert conn.exec_driver_sql(
+            "SELECT kind FROM notification_rules"
+        ).scalars().all() == ["backup"]
+        assert conn.exec_driver_sql("SELECT kind FROM job_runs").scalar() == "sync"
+        assert (
+            conn.exec_driver_sql("SELECT outcome FROM job_log_lines").scalar()
+            == "No match"
+        )
+        for statement in (
+            "UPDATE job_runs SET kind = 'public_dataset_sync'",
+            "UPDATE job_log_lines SET outcome = 'Done'",
+            "UPDATE notification_rules SET kind = 'everything'",
+        ):
+            with pytest.raises(IntegrityError):
+                conn.exec_driver_sql(statement)
+
+        command.downgrade(config, "d4e8b2c7a913")
+        conn.exec_driver_sql("UPDATE job_log_lines SET outcome = 'Done'")
+        assert conn.exec_driver_sql("SELECT COUNT(*) FROM job_runs").scalar() == 1
+
+
 def test_every_revision_has_a_test_here() -> None:
     """Each migration is exercised on rows as the app stores them, in this file."""
     tests = Path(__file__).read_text(encoding="utf-8")

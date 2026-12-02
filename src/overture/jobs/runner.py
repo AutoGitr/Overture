@@ -13,9 +13,10 @@ lazy from sqlalchemy.exc import SQLAlchemyError
 
 lazy from .. import protocols
 lazy from ..db.session import CHUNK_SIZE, Database
+lazy from ..domain import JobOutcome
 lazy from ..schemas.base import StrictBaseModel
+lazy from ..schemas.common import JobEnvelope
 lazy from ..utils.time import utc_now_iso
-lazy from ..ws.events import validate_event_payload
 lazy from . import results as job_results
 lazy from .kinds import INTERRUPTED_MESSAGE, JOB_STREAMED_KEYS, LifecycleStatus
 lazy from .lifecycle import (
@@ -24,13 +25,7 @@ lazy from .lifecycle import (
     log_job_event,
     publish_job_lifecycle,
 )
-lazy from .progress_log import (
-    JobLogEntry,
-    JobOutcome,
-    LogServer,
-    OutcomeCounts,
-    log_entry,
-)
+lazy from .progress_log import JobLogEntry, LogServer, OutcomeCounts, log_entry
 lazy from .tally import JobTally
 
 #: Seconds between persisted summaries of progress that brings no new results.
@@ -73,7 +68,7 @@ class JobPersistence:
     async def record(
         self,
         event: str,
-        canonical: dict[str, Any],
+        published: JobEnvelope,
         results: list[StrictBaseModel],
         *,
         is_progress: bool,
@@ -87,8 +82,6 @@ class JobPersistence:
             and now - self._summarised_at < _PROGRESS_SUMMARY_INTERVAL
         ):
             return
-        # Stored as its event schema serialises it, as the browser receives it.
-        published = validate_event_payload(event, canonical) or {}
         batch = list(self._log.lines)
         await job_results.persist(
             self.database,
@@ -96,11 +89,8 @@ class JobPersistence:
             kind=self.lifecycle.kind,
             started_at=self.started_at,
             event=event,
-            summary={
-                key: value
-                for key, value in published.items()
-                if key not in JOB_STREAMED_KEYS
-            },
+            # Stored as its event schema serialises it, as the browser receives it.
+            summary=published.model_dump(mode="json", exclude=set(JOB_STREAMED_KEYS)),
             results=results,
             log=batch,
         )
@@ -114,8 +104,8 @@ class JobContext:
 
     lifecycle: ManagedJobLifecycle
     started_at: str
-    save_snapshot: Callable[[str, dict[str, Any]], None]
-    save_resume_snapshot: Callable[[str, dict[str, Any]], None]
+    save_snapshot: Callable[[str, JobEnvelope], None]
+    save_resume_snapshot: Callable[[str, JobEnvelope], None]
     publisher: protocols.EventPublisher
     #: Set once the run is asked to stop.
     stop_event: asyncio.Event = field(default_factory=asyncio.Event)
@@ -174,6 +164,7 @@ class JobContext:
             event = await publish_job_lifecycle(
                 self.lifecycle.kind,
                 status,
+                JobEnvelope,
                 event_job_id=self.lifecycle.event_job_id,
                 target=self.lifecycle.target,
                 save_snapshot=self.save_snapshot if snapshot else None,

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { JobLogFeed } from "../../../lib/stores/jobLogFeed.svelte";
 import { JobLifecycleState } from "../../../lib/stores/jobLifecycleState.svelte";
-import { logEntry, mediaServers } from "../../helpers/fixtures";
+import { jobEvent, logEntry, mediaServers } from "../../helpers/fixtures";
 import { type FetchCall, mockFetchRoutes } from "../../helpers/fetch";
 import type { MediaServerRead } from "../../../generated/rest/types.gen";
 import type { JobOutcome } from "../../../generated/ws";
@@ -78,9 +78,9 @@ describe("JobLogFeed", () => {
   it("places each live line where the run numbered it", () => {
     const feed = new JobLogFeed();
 
-    feed.apply({ run_id: "run", log_total: 0 });
-    feed.apply({ run_id: "run", log_total: 1, log: logEntry("Added", "Alien", "new") });
-    feed.apply({ run_id: "run", log_total: 5, log: logEntry("Added", "Aliens", "new") });
+    feed.apply(jobEvent({ run_id: "run", log_total: 0 }));
+    feed.apply(jobEvent({ run_id: "run", log_total: 1, log: logEntry("Added", "Alien", "new") }));
+    feed.apply(jobEvent({ run_id: "run", log_total: 5, log: logEntry("Added", "Aliens", "new") }));
 
     expect(feed.total).toBe(5);
     expect(feed.lines.get(0)?.target).toBe("Alien");
@@ -90,9 +90,9 @@ describe("JobLogFeed", () => {
 
   it("starts over when a new run begins", () => {
     const feed = new JobLogFeed();
-    feed.apply({ run_id: "old", log_total: 1, log: logEntry("Added", "Alien", "new") });
+    feed.apply(jobEvent({ run_id: "old", log_total: 1, log: logEntry("Added", "Alien", "new") }));
 
-    feed.apply({ run_id: "new", log_total: 0 });
+    feed.apply(jobEvent({ run_id: "new", log_total: 0 }));
 
     expect(feed.total).toBe(0);
     expect(feed.lines.size).toBe(0);
@@ -101,8 +101,8 @@ describe("JobLogFeed", () => {
   it("numbers the lines of a run that is not stored itself", () => {
     const feed = new JobLogFeed();
 
-    feed.apply({ log: logEntry("Started", "Backup", "running") });
-    feed.apply({ log: logEntry("Added", "Backup", "done") });
+    feed.apply(jobEvent({ log: logEntry("Started", "Backup", "running") }));
+    feed.apply(jobEvent({ log: logEntry("Added", "Backup", "done") }));
 
     expect(feed.total).toBe(2);
     expect(feed.lines.get(1)?.reason).toBe("done");
@@ -111,7 +111,7 @@ describe("JobLogFeed", () => {
   it("fetches the stored lines that scroll into view", async () => {
     const { calls } = storedLog(500);
     const feed = new JobLogFeed();
-    feed.apply({ run_id: "run", log_total: 500 });
+    feed.apply(jobEvent({ run_id: "run", log_total: 500 }));
 
     feed.show(190, 210);
 
@@ -128,7 +128,7 @@ describe("JobLogFeed", () => {
   it("drops lines far from the view and fetches them again when needed", async () => {
     storedLog(5000);
     const feed = new JobLogFeed();
-    feed.apply({ run_id: "run", log_total: 5000 });
+    feed.apply(jobEvent({ run_id: "run", log_total: 5000 }));
     feed.show(0, 20);
     await vi.waitFor(() => expect(feed.lines.has(0)).toBe(true));
 
@@ -142,12 +142,14 @@ describe("JobLogFeed", () => {
     storedOutcomes(["Added", "Error", "Added", "Unchanged"]);
     const feed = new JobLogFeed();
     // One "Added" line sums up 94 titles: a filter counts its targets, the list its lines.
-    feed.apply({
-      run_id: "run",
-      log_total: 4,
-      log_outcomes: { Added: 2, Error: 1, Unchanged: 1 },
-      log_targets: { Added: 95, Error: 1, Unchanged: 1 },
-    });
+    feed.apply(
+      jobEvent({
+        run_id: "run",
+        log_total: 4,
+        log_outcomes: { Added: 2, Error: 1, Unchanged: 1 },
+        log_targets: { Added: 95, Error: 1, Unchanged: 1 },
+      }),
+    );
     feed.show(0, 4);
     await vi.waitFor(() => expect(feed.lines.size).toBe(4));
     expect(feed.groups.map(({ key, count, shown }) => [key, count, shown])).toEqual([
@@ -164,25 +166,29 @@ describe("JobLogFeed", () => {
     expect(feed.lines.get(0)?.target).toBe("Line 1");
 
     // A live line joins the filtered list only when its outcome is shown.
-    feed.apply({
-      run_id: "run",
-      log_total: 5,
-      log_outcomes: { Added: 3, Error: 1, Unchanged: 1 },
-      log: logEntry("Added", "Line 4", "live"),
-    });
-    feed.apply({
-      run_id: "run",
-      log_total: 6,
-      log_outcomes: { Added: 3, Error: 2, Unchanged: 1 },
-      log: logEntry("Error", "Line 5", "live"),
-    });
+    feed.apply(
+      jobEvent({
+        run_id: "run",
+        log_total: 5,
+        log_outcomes: { Added: 3, Error: 1, Unchanged: 1 },
+        log: logEntry("Added", "Line 4", "live"),
+      }),
+    );
+    feed.apply(
+      jobEvent({
+        run_id: "run",
+        log_total: 6,
+        log_outcomes: { Added: 3, Error: 2, Unchanged: 1 },
+        log: logEntry("Error", "Line 5", "live"),
+      }),
+    );
     expect([feed.total, feed.lines.get(2)?.target]).toEqual([3, "Line 5"]);
   });
 
   it("offers a retry when a page fails to load", async () => {
     mockFetchRoutes({});
     const feed = new JobLogFeed();
-    feed.apply({ run_id: "run", log_total: 10 });
+    feed.apply(jobEvent({ run_id: "run", log_total: 10 }));
 
     feed.show(0, 10);
     await vi.waitFor(() => expect(feed.error).not.toBe(""));
@@ -196,11 +202,11 @@ describe("JobLogFeed", () => {
   it("fills an incomplete visible page when the operation stops without scrolling", async () => {
     const job = new JobLifecycleState({ failureMessage: "Failed" });
     const { calls } = storedLog(0);
-    job.handleStarted({ run_id: "run", log_total: 3 });
+    job.handleStarted(jobEvent({ run_id: "run", log_total: 3 }));
     job.log.show(0, 3);
     await vi.waitFor(() => expect(calls).toHaveLength(1));
     storedLog(3);
-    job.handleStopped({ run_id: "run", log_total: 3 });
+    job.handleStopped(jobEvent({ run_id: "run", log_total: 3 }));
     await vi.waitFor(() => expect(job.log.lines.size).toBe(3));
     expect(job.log.lines.get(2)?.target).toBe("Line 2");
   });
@@ -208,27 +214,29 @@ describe("JobLogFeed", () => {
   it("reconciles log total to the persisted count on completion or stop", async () => {
     const feed = new JobLogFeed();
     // Optimistically had 10 total
-    feed.apply({ run_id: "run", log_total: 10 });
+    feed.apply(jobEvent({ run_id: "run", log_total: 10 }));
     feed.show(0, 10);
     expect(feed.total).toBe(10);
 
     // Database actually has 4 entries on stop
     storedLog(4);
-    feed.finish({ run_id: "run", log_total: 4 });
+    feed.finish(jobEvent({ run_id: "run", log_total: 4 }));
     await vi.waitFor(() => expect(feed.lines.size).toBe(4));
     expect(feed.total).toBe(4);
     expect(feed.lines.has(4)).toBe(false);
   });
   it("offers a filter for the server of a run's first line", () => {
     const job = new JobLifecycleState({ failureMessage: "Failed" });
-    job.handleStarted({ run_id: "run", log_total: 0 });
-    job.handleProgress({
-      run_id: "run",
-      log_total: 1,
-      log_outcomes: { Started: 1 },
-      log_servers: { [plex!.id]: { Started: 1 } },
-      log: logEntry("Started", "Sync", "reading libraries from Plex", undefined, plex!),
-    });
+    job.handleStarted(jobEvent({ run_id: "run", log_total: 0 }));
+    job.handleProgress(
+      jobEvent({
+        run_id: "run",
+        log_total: 1,
+        log_outcomes: { Started: 1 },
+        log_servers: { [plex!.id]: { Started: 1 } },
+        log: logEntry("Started", "Sync", "reading libraries from Plex", undefined, plex!),
+      }),
+    );
 
     expect(job.log.groups.map(({ key }) => key)).toEqual(["Started"]);
     expect(job.log.serverGroups.map(({ key, count }) => [key, count])).toEqual([
@@ -244,12 +252,14 @@ describe("JobLogFeed", () => {
       ["Started", null],
     ]);
     const feed = new JobLogFeed();
-    feed.apply({
-      run_id: "run",
-      log_total: 4,
-      log_outcomes: { Added: 2, Error: 1, Started: 1 },
-      log_servers: { [plex!.id]: { Added: 1 }, [emby!.id]: { Added: 1, Error: 1 } },
-    });
+    feed.apply(
+      jobEvent({
+        run_id: "run",
+        log_total: 4,
+        log_outcomes: { Added: 2, Error: 1, Started: 1 },
+        log_servers: { [plex!.id]: { Added: 1 }, [emby!.id]: { Added: 1, Error: 1 } },
+      }),
+    );
     feed.show(0, 4);
     expect(feed.serverGroups.map(({ key, count }) => [key, count])).toEqual([
       [String(plex!.id), 1],

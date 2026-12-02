@@ -15,10 +15,10 @@ lazy from sqlalchemy.exc import SQLAlchemyError
 lazy from ... import protocols
 lazy from ...config import Settings
 lazy from ...db.session import Database
-lazy from ...domain import CatalogMediaType
-lazy from ...jobs.kinds import JobKind, LifecycleStatus
+lazy from ...domain import CatalogMediaType, JobKind, JobOutcome
+lazy from ...jobs.kinds import LifecycleStatus
 lazy from ...jobs.lifecycle import ManagedJobLifecycle
-lazy from ...jobs.progress_log import JobLogEntry, JobOutcome, log_entry
+lazy from ...jobs.progress_log import JobLogEntry, log_entry
 lazy from ...jobs.runner import JobContext
 lazy from ...jobs.slot import ManagedBackgroundJob
 lazy from ...schemas.catalog import (

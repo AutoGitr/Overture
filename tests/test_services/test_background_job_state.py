@@ -1,52 +1,39 @@
 """Managed job lifecycle and snapshot ownership."""
 
 lazy import asyncio
-lazy from collections.abc import Callable
-lazy from typing import Any, override
 
-lazy from overture.jobs.kinds import JobKind, LifecycleStatus
+lazy from overture.domain import JobKind
+lazy from overture.jobs.kinds import LifecycleStatus
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.registry import BackgroundJobRegistry
 lazy from overture.jobs.runner import JobContext
 lazy from overture.jobs.slot import JobSnapshot, ManagedBackgroundJob
 lazy from tests.publishers import NullEventPublisher
+lazy from tests.runtime_helpers import RecordingPublisher, job_event, scan_issue
 
 SCAN_LIFECYCLE = ManagedJobLifecycle(JobKind.ASSET_SCAN)
-
-
-class RecordingPublisher(NullEventPublisher):
-    def __init__(self) -> None:
-        self.events: list[tuple[str, Any]] = []
-
-    @override
-    async def broadcast(
-        self,
-        event: str,
-        payload: Any = None,
-        *,
-        before_publish: Callable[[str, Any], None] | None = None,
-    ) -> None:
-        if before_publish is not None:
-            before_publish(event, payload)
-        self.events.append((event, payload))
 
 
 class TestBackgroundJobState:
     def test_terminal_snapshots_clear_and_patch_only_when_tokens_match(self) -> None:
         slot = ManagedBackgroundJob(SCAN_LIFECYCLE, NullEventPublisher())
+        issue = scan_issue("/media/Alien/folder.jpg", "/media/Alien/poster.jpg")
         slot.save_snapshot(
             "assets.scan.completed",
-            {"finished_at": "finish-1", "issues": [{"renamed": False}]},
+            job_event(
+                "assets.scan.completed", {"finished_at": "finish-1", "issues": [issue]}
+            ),
         )
 
         assert slot.clear_final_snapshot("stale") == "stale"
-        assert slot.patch_final_snapshot(
+        patched = slot.patch_final_snapshot(
             "finish-1",
-            lambda payload: {**payload, "issues": [{"renamed": True}]},
-        ) == (
-            "assets.scan.completed",
-            {"finished_at": "finish-1", "issues": [{"renamed": True}]},
+            lambda payload: {**payload, "issues": [{**issue, "renamed": True}]},
         )
+        assert patched is not None
+        event, payload = patched
+        assert event == "assets.scan.completed"
+        assert payload.model_dump(mode="json")["issues"] == [{**issue, "renamed": True}]
         assert slot.clear_final_snapshot("finish-1") == "cleared"
         assert slot.clear_final_snapshot("finish-1") == "empty"
 
@@ -62,9 +49,10 @@ class TestBackgroundJobState:
         assert slot.running is True
 
         slot.request_stop()
-        slot.save_snapshot("job.completed", {"ok": True})
+        completed = job_event("assets.scan.completed", {"finished_at": "finish-1"})
+        slot.save_snapshot("assets.scan.completed", completed)
         assert slot.stop_requested is True
-        assert slot.final_snapshot == JobSnapshot("job.completed", {"ok": True})
+        assert slot.final_snapshot == JobSnapshot("assets.scan.completed", completed)
 
         event.set()
         await slot.wait_idle()
@@ -114,43 +102,34 @@ class TestBackgroundJobState:
         )
 
         async def job(context: JobContext) -> None:
-            await context.publish_lifecycle(
-                LifecycleStatus.PROGRESS,
-                done=1,
-                checked=1,
-                pulled=1,
-            )
+            await context.publish_lifecycle(LifecycleStatus.PROGRESS, done=1, total=2)
 
         assert slot.start_with_context(job) is True
         await slot.wait_idle()
-        assert publisher.events[-1][0] == "sync.completed"
-        assert publisher.events[:-1] == [
-            (
-                "sync.progress",
-                {
-                    "done": 1,
-                    "checked": 1,
-                    "pulled": 1,
-                    "started_at": slot.started_at,
-                    "log_total": 0,
-                    "log_outcomes": {},
-                    "log_targets": {},
-                    "log_servers": {},
-                    "job": {
-                        "kind": "sync",
-                        "status": "progress",
-                        "id": "sync:manual",
-                        "target": {"library_ids": ["1:1"]},
-                    },
-                },
-            )
+        assert [event for event, _ in publisher.events] == [
+            "sync.progress",
+            "sync.completed",
         ]
+        progress = publisher.events[0][1]
+        assert progress["job"] == {
+            "kind": "sync",
+            "status": "progress",
+            "id": "sync:manual",
+            "target": {"library_ids": ["1:1"]},
+            "error": None,
+        }
+        assert (progress["done"], progress["total"], progress["started_at"]) == (
+            1,
+            2,
+            slot.started_at,
+        )
 
     def test_registry_keeps_terminal_snapshots_independent(self) -> None:
         registry = BackgroundJobRegistry(NullEventPublisher())
-        registry.asset_scan.save_snapshot("assets.scan.completed", {"issues": []})
+        completed = job_event("assets.scan.completed", {"issues": []})
+        registry.asset_scan.save_snapshot("assets.scan.completed", completed)
         assert registry.asset_scan.final_snapshot == JobSnapshot(
-            "assets.scan.completed", {"issues": []}
+            "assets.scan.completed", completed
         )
         assert all(
             slot.final_snapshot is None

@@ -14,11 +14,11 @@ lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     ArtType,
+    JobKind,
     MediaType,
     ServerAsset,
 )
 lazy from overture.integrations.proxy import ProxyClientManager
-lazy from overture.jobs.kinds import JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.progress_log import JobLogEntry
 lazy from overture.jobs.runner import JobContext
@@ -70,7 +70,7 @@ def progress_logs(context: Context) -> list[str]:
     return [
         JobLogEntry.model_validate(payload["log"]).format()
         for *_rest, payload in context.events
-        if "log" in payload
+        if payload.get("log") is not None
     ]
 
 

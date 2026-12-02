@@ -38,6 +38,7 @@ import type {
   CatalogSyncEvent,
   DownloadJobEvent,
   DownloadStatus,
+  JobEnvelope,
   JobKind,
   JobLogEntry,
   JobMetadata,
@@ -802,7 +803,11 @@ const JOB_ENVELOPE = {
   log_outcomes: null,
   log_targets: null,
   log_servers: null,
-} satisfies SyncJobEvent;
+} satisfies JobEnvelope;
+
+export function jobEvent(overrides: Partial<JobEnvelope> = {}): JobEnvelope {
+  return { ...JOB_ENVELOPE, ...overrides };
+}
 
 export function jobMetadata(
   kind: JobKind,

@@ -8,8 +8,8 @@ lazy from functools import partial
 lazy from pathlib import Path
 lazy from typing import Protocol
 
-lazy from ...domain import MediaType, library_parts
-lazy from ...jobs.progress_log import JobOutcome, Report
+lazy from ...domain import JobOutcome, MediaType, library_parts
+lazy from ...jobs.progress_log import Report
 lazy from ...jobs.runner import JobContext, ManagedJob, run_managed_job
 lazy from ...jobs.tally import JobTally
 lazy from ...media_servers.errors import MediaServerError

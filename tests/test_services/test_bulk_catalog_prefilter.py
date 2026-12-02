@@ -14,6 +14,7 @@ lazy from overture.domain import (
     CURRENT_SELECTION,
     ArtBulkSource,
     ArtType,
+    JobOutcome,
     JobStatus,
     JobType,
     MediaType,
@@ -21,7 +22,6 @@ lazy from overture.domain import (
     ServerAsset,
     ThemeBulkSource,
 )
-lazy from overture.jobs.progress_log import JobOutcome
 lazy from overture.schemas.bulk import BulkMatchArtRequest, BulkThemeRequest
 lazy from overture.services.asset_runs.plan import (
     KEPT_IN_PLACE,

@@ -2,7 +2,7 @@
 
 lazy from ... import protocols
 lazy from ...db.session import Database
-lazy from ...jobs.kinds import JobKind
+lazy from ...domain import JobKind
 lazy from ...jobs.lifecycle import ManagedJobLifecycle
 lazy from ...jobs.runner import JobContext, JobPersistence
 lazy from ...jobs.slot import ManagedBackgroundJob

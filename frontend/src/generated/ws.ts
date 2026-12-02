@@ -30,16 +30,10 @@ export interface SyncJobEvent {
   run_id: string | null;
   schedule: string | null;
   log_total: number | null;
-  log_outcomes: {
-    [key: string]: number;
-  } | null;
-  log_targets: {
-    [key: string]: number;
-  } | null;
+  log_outcomes: Partial<Record<JobOutcome, number>> | null;
+  log_targets: Partial<Record<JobOutcome, number>> | null;
   log_servers: {
-    [key: string]: {
-      [key: string]: number;
-    };
+    [key: string]: Partial<Record<JobOutcome, number>>;
   } | null;
 }
 
@@ -54,16 +48,10 @@ export interface BulkArtJobEvent {
   run_id: string | null;
   schedule: string | null;
   log_total: number | null;
-  log_outcomes: {
-    [key: string]: number;
-  } | null;
-  log_targets: {
-    [key: string]: number;
-  } | null;
+  log_outcomes: Partial<Record<JobOutcome, number>> | null;
+  log_targets: Partial<Record<JobOutcome, number>> | null;
   log_servers: {
-    [key: string]: {
-      [key: string]: number;
-    };
+    [key: string]: Partial<Record<JobOutcome, number>>;
   } | null;
   settled: number | null;
 }
@@ -79,16 +67,10 @@ export interface BulkThemeJobEvent {
   run_id: string | null;
   schedule: string | null;
   log_total: number | null;
-  log_outcomes: {
-    [key: string]: number;
-  } | null;
-  log_targets: {
-    [key: string]: number;
-  } | null;
+  log_outcomes: Partial<Record<JobOutcome, number>> | null;
+  log_targets: Partial<Record<JobOutcome, number>> | null;
   log_servers: {
-    [key: string]: {
-      [key: string]: number;
-    };
+    [key: string]: Partial<Record<JobOutcome, number>>;
   } | null;
   settled: number | null;
 }
@@ -121,16 +103,10 @@ export interface AssetScanProgressEvent {
   run_id: string | null;
   schedule: string | null;
   log_total: number | null;
-  log_outcomes: {
-    [key: string]: number;
-  } | null;
-  log_targets: {
-    [key: string]: number;
-  } | null;
+  log_outcomes: Partial<Record<JobOutcome, number>> | null;
+  log_targets: Partial<Record<JobOutcome, number>> | null;
   log_servers: {
-    [key: string]: {
-      [key: string]: number;
-    };
+    [key: string]: Partial<Record<JobOutcome, number>>;
   } | null;
   results_total: number | null;
   total_folders: number | null;
@@ -175,16 +151,10 @@ export interface ServerAuditProgressEvent {
   run_id: string | null;
   schedule: string | null;
   log_total: number | null;
-  log_outcomes: {
-    [key: string]: number;
-  } | null;
-  log_targets: {
-    [key: string]: number;
-  } | null;
+  log_outcomes: Partial<Record<JobOutcome, number>> | null;
+  log_targets: Partial<Record<JobOutcome, number>> | null;
   log_servers: {
-    [key: string]: {
-      [key: string]: number;
-    };
+    [key: string]: Partial<Record<JobOutcome, number>>;
   } | null;
   results_total: number | null;
   results_found: number | null;
@@ -202,16 +172,10 @@ export interface ServerAuditFixEvent {
   run_id: string | null;
   schedule: string | null;
   log_total: number | null;
-  log_outcomes: {
-    [key: string]: number;
-  } | null;
-  log_targets: {
-    [key: string]: number;
-  } | null;
+  log_outcomes: Partial<Record<JobOutcome, number>> | null;
+  log_targets: Partial<Record<JobOutcome, number>> | null;
   log_servers: {
-    [key: string]: {
-      [key: string]: number;
-    };
+    [key: string]: Partial<Record<JobOutcome, number>>;
   } | null;
 }
 
@@ -236,16 +200,10 @@ export interface CatalogSyncEvent {
   run_id: string | null;
   schedule: string | null;
   log_total: number | null;
-  log_outcomes: {
-    [key: string]: number;
-  } | null;
-  log_targets: {
-    [key: string]: number;
-  } | null;
+  log_outcomes: Partial<Record<JobOutcome, number>> | null;
+  log_targets: Partial<Record<JobOutcome, number>> | null;
   log_servers: {
-    [key: string]: {
-      [key: string]: number;
-    };
+    [key: string]: Partial<Record<JobOutcome, number>>;
   } | null;
   stats: CatalogSyncStats;
 }
@@ -261,16 +219,10 @@ export interface BackupJobEvent {
   run_id: string | null;
   schedule: string | null;
   log_total: number | null;
-  log_outcomes: {
-    [key: string]: number;
-  } | null;
-  log_targets: {
-    [key: string]: number;
-  } | null;
+  log_outcomes: Partial<Record<JobOutcome, number>> | null;
+  log_targets: Partial<Record<JobOutcome, number>> | null;
   log_servers: {
-    [key: string]: {
-      [key: string]: number;
-    };
+    [key: string]: Partial<Record<JobOutcome, number>>;
   } | null;
   filename: string | null;
   scheduled: boolean | null;
@@ -302,6 +254,24 @@ export type NamedScheduleKind = "assets" | "sync";
 
 export interface SchedulesChangedEvent {
   kind: NamedScheduleKind;
+}
+
+export interface JobEnvelope {
+  job: JobMetadata | null;
+  done: number | null;
+  total: number | null;
+  read: number | null;
+  started_at: string | null;
+  finished_at: string | null;
+  log: JobLogEntry | null;
+  run_id: string | null;
+  schedule: string | null;
+  log_total: number | null;
+  log_outcomes: Partial<Record<JobOutcome, number>> | null;
+  log_targets: Partial<Record<JobOutcome, number>> | null;
+  log_servers: {
+    [key: string]: Partial<Record<JobOutcome, number>>;
+  } | null;
 }
 
 /** A tag the REST query keys carry. */

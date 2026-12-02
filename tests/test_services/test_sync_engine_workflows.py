@@ -22,6 +22,8 @@ lazy from overture.db.session import Database
 lazy from overture.domain import (
     AssetStatus,
     AutoUnmonitor,
+    JobKind,
+    JobOutcome,
     MediaServerState,
     MediaType,
     ServerAsset,
@@ -30,9 +32,8 @@ lazy from overture.domain import (
 lazy from overture.integrations.tmdb import TMDBClient, TmdbFacts
 lazy from overture.jobs import results as job_results
 lazy from overture.jobs.gate import LibraryGate
-lazy from overture.jobs.kinds import JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
-lazy from overture.jobs.progress_log import JobLogEntry, JobOutcome, Report
+lazy from overture.jobs.progress_log import JobLogEntry, Report
 lazy from overture.jobs.runner import JobContext, run_managed_job
 lazy from overture.jobs.tally import JobTally
 lazy from overture.media_servers.adapters import (
@@ -625,7 +626,7 @@ async def test_run_sync_broadcasts_progress_and_saves_completed_snapshot(
         "sync.progress",
         "sync.completed",
     ]
-    assert "total" not in probe.events[0][1]
+    assert probe.events[0][1]["total"] is None
     # Staging counts what it reads; the staged listing then fixes the total
     # before the first item is reconciled.
     listed = len(normalized_items())
@@ -644,7 +645,7 @@ async def test_run_sync_broadcasts_progress_and_saves_completed_snapshot(
 
     terminal = probe.terminal()
     last_event = terminal.event
-    last_payload = terminal.payload
+    last_payload = terminal.payload.model_dump(mode="json")
     assert last_event == "sync.completed"
     assert last_payload["done"] == 2
     assert last_payload["log_targets"] == {
@@ -699,7 +700,7 @@ async def test_run_sync_reports_stopped_when_cancellation_is_requested(
     )
 
     assert probe.names()[-1] == "sync.stopped"
-    payload = probe.terminal().payload
+    payload = probe.terminal().payload.model_dump(mode="json")
     assert payload["job"]["status"] == "stopped"
 
 
@@ -733,7 +734,7 @@ async def test_run_sync_provider_error_fails_the_job(tmp_path: Path) -> None:
     )
 
     assert probe.names()[-1] == "sync.failed"
-    payload = probe.terminal().payload
+    payload = probe.terminal().payload.model_dump(mode="json")
     assert payload["log_targets"].get("Error", 0) == 1
 
 
@@ -761,7 +762,7 @@ async def test_run_sync_reports_failed_when_the_run_itself_raises(
     )
 
     assert probe.names()[-1] == "sync.failed"
-    payload = probe.terminal().payload
+    payload = probe.terminal().payload.model_dump(mode="json")
     assert payload["log_targets"].get("Error", 0) == 1
     assert payload["job"]["error"]["message"]
 
@@ -1096,7 +1097,7 @@ async def test_full_sync_oserror_has_one_terminal_event(
     )
     terminal = probe.terminal()
     event = terminal.event
-    payload = terminal.payload
+    payload = terminal.payload.model_dump(mode="json")
     assert event == "sync.failed"
     assert payload["log_targets"].get("Error", 0) == 1
     assert (
@@ -1283,7 +1284,7 @@ async def test_only_a_full_sync_its_cron_starts_names_its_schedule(
     ]
     assert by_cron["schedule"] == "Nightly"
     # Run now runs the schedule's settings, but a person started it.
-    assert "schedule" not in by_hand
+    assert by_hand["schedule"] is None
     await engine.schedules.stop()
 
 
@@ -1419,7 +1420,7 @@ async def test_full_sync_can_sync_chosen_groups_and_collections_instead(
     # Chosen collections sync whole, whatever libraries the run covers.
     assert (groups.synced, groups.collections) == ([("Sagas", ["1:1"])], [[7, 9]])
     assert probe.names()[-1] == "sync.completed"
-    payload = probe.terminal().payload
+    payload = probe.terminal().payload.model_dump(mode="json")
     assert payload["log_targets"].get("Error", 0) == 2
 
 
@@ -1506,5 +1507,5 @@ async def test_run_sync_fails_at_once_while_the_media_server_is_down(
     )
 
     assert probe.names()[-1] == "sync.failed"
-    payload = probe.terminal().payload
+    payload = probe.terminal().payload.model_dump(mode="json")
     assert payload["job"]["error"]["message"] == "Plex is not answering"

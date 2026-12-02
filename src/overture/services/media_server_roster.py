@@ -10,7 +10,7 @@ lazy from ..db.models.job_result import JobRun
 lazy from ..db.models.library import Library
 lazy from ..db.models.media_server import MediaServer
 lazy from ..db.session import Database
-lazy from ..jobs.kinds import JobKind
+lazy from ..domain import JobKind
 lazy from ..media_servers.registry import ProviderRegistry
 lazy from ..repositories.collections import CollectionRepository
 lazy from ..repositories.copies import CopyRepository

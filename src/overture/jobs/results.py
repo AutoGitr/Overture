@@ -11,12 +11,13 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from ..db.models.job_result import JobLogLine, JobResult, JobRun
 lazy from ..db.session import Database
+lazy from ..domain import JobKind, JobOutcome
 lazy from ..schemas.base import StrictBaseModel
 lazy from ..schemas.job_snapshots import JobLogPage, JobResults
 lazy from ..utils.errors import PublicServiceError
 lazy from ..utils.time import utc_now
-lazy from .kinds import INTERRUPTED_MESSAGE, JobKind
-lazy from .progress_log import JobLogEntry, JobOutcome, log_entry
+lazy from .kinds import INTERRUPTED_MESSAGE
+lazy from .progress_log import JobLogEntry, log_entry
 
 
 class UnwrittenLog:
@@ -225,7 +226,7 @@ async def interrupt_unfinished(database: Database) -> None:
                 "error": {"message": INTERRUPTED_MESSAGE},
             }
             entry = log_entry(
-                JobOutcome.SKIPPED, JobKind(run.kind).label, INTERRUPTED_MESSAGE
+                JobOutcome.SKIPPED, run.kind.label, INTERRUPTED_MESSAGE
             ).model_dump(mode="json")
             session.add(
                 JobLogLine(

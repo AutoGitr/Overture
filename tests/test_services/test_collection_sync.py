@@ -32,6 +32,8 @@ lazy from overture.domain import (
     CollectionKind,
     DeliveryChannel,
     IncrementalThemeOrder,
+    JobKind,
+    JobOutcome,
     MediaType,
     ServerAsset,
     ServerType,
@@ -39,9 +41,7 @@ lazy from overture.domain import (
 )
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient, TmdbFacts
-lazy from overture.jobs.kinds import JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
-lazy from overture.jobs.progress_log import JobOutcome
 lazy from overture.jobs.runner import run_managed_job
 lazy from overture.jobs.tally import JobTally
 lazy from overture.media_servers.adapters import ServerCollection

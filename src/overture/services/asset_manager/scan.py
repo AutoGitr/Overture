@@ -15,11 +15,11 @@ lazy from ...db.session import Database
 lazy from ...domain import (
     ITEM_ART_TYPES,
     ArtType,
+    JobOutcome,
     MediaType,
     ServerAsset,
     text_sort_key,
 )
-lazy from ...jobs.progress_log import JobOutcome
 lazy from ...jobs.runner import JobContext, ManagedJob, run_managed_job
 lazy from ...jobs.tally import AssetScanTally
 lazy from ...repositories.media_items import MediaItemRepository

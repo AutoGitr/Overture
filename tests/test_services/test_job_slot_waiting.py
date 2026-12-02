@@ -4,7 +4,7 @@ lazy import asyncio
 
 lazy import pytest
 
-lazy from overture.jobs.kinds import JobKind
+lazy from overture.domain import JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import JobContext
 lazy from overture.jobs.slot import ManagedBackgroundJob

@@ -4,11 +4,8 @@ import { getJobResults } from "../../generated/rest/sdk.gen";
 import { sdkData } from "../rest/sdk";
 import { errorMessage } from "../utils/errors";
 import { orderGroups, type ResultGroup } from "../utils/resultGroups";
-import {
-  JobLifecycleState,
-  type JobLifecycleConfig,
-  type JobLifecycleEvent,
-} from "./jobLifecycleState.svelte";
+import type { JobEnvelope } from "../../generated/ws";
+import { JobLifecycleState, type JobLifecycleConfig } from "./jobLifecycleState.svelte";
 
 /** An item collected by a job, marked selected for follow-up actions. */
 export type Selectable<TItem> = TItem & { selected: boolean };
@@ -41,8 +38,8 @@ export interface CollectingJobConfig<TEvent, TItem> extends JobLifecycleConfig {
 }
 
 /** A collecting job's events also say how many findings its run has stored. */
-export interface CollectingJobEvent extends JobLifecycleEvent {
-  results_total?: number | null;
+export interface CollectingJobEvent extends JobEnvelope {
+  results_total: number | null;
 }
 
 /**

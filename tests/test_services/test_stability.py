@@ -14,8 +14,7 @@ lazy import pytest
 lazy from PIL import Image
 
 lazy from overture.config import Settings
-lazy from overture.domain import ArtStyle, ArtType
-lazy from overture.jobs.kinds import JobKind
+lazy from overture.domain import ArtStyle, ArtType, JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import JobContext
 lazy from overture.jobs.slot import ManagedBackgroundJob

@@ -7,8 +7,8 @@ lazy from dataclasses import dataclass
 lazy from ...db.models.collection_group import CollectionGroup
 lazy from ...db.models.collection_rule import CollectionRule
 lazy from ...db.models.media_collection import MediaCollection
-lazy from ...domain import FilterOperator, MediaType, SetDimension
-lazy from ...jobs.progress_log import JobOutcome, Report
+lazy from ...domain import FilterOperator, JobOutcome, MediaType, SetDimension
+lazy from ...jobs.progress_log import Report
 lazy from ...repositories.collections import CollectionRepository
 lazy from ...schemas.collections import (
     CollectionCreate,

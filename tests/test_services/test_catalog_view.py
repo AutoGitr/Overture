@@ -25,10 +25,10 @@ lazy from overture.domain import (
     CatalogMediaType,
     CollectionPosterStyle,
     DeliveryChannel,
+    JobOutcome,
     MediaType,
     ServerAsset,
 )
-lazy from overture.jobs.progress_log import JobOutcome
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.bulk import BulkThemeRequest
 lazy from overture.schemas.catalog import (

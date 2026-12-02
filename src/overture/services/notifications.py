@@ -18,12 +18,12 @@ lazy from .. import protocols
 lazy from ..config import Settings
 lazy from ..db.models.notification import NotificationRule
 lazy from ..db.session import Database
-lazy from ..domain import NotifyCompleted
+lazy from ..domain import JobKind, JobOutcome, NotifyCompleted
 lazy from ..integrations.http import create_client
 lazy from ..integrations.notify import NotifyLevel, NotifyMessage, NotifyService
-lazy from ..jobs.kinds import NOTIFIABLE_KINDS, JobKind, LifecycleStatus
+lazy from ..jobs.kinds import NOTIFIABLE_KINDS, LifecycleStatus
 lazy from ..jobs.lifecycle import label
-lazy from ..jobs.progress_log import CHANGE_OUTCOMES, JobOutcome
+lazy from ..jobs.progress_log import CHANGE_OUTCOMES
 lazy from ..schemas.common import JobEnvelope, Status, StatusResponse
 lazy from ..schemas.notifications import (
     NotificationRuleRead,

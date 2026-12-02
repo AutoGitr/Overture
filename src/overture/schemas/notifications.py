@@ -4,9 +4,8 @@ lazy from typing import Annotated, Self
 
 lazy from pydantic import Field, model_validator
 
-lazy from ..domain import NotifyCompleted
+lazy from ..domain import JobKind, NotifyCompleted
 lazy from ..integrations.notify import NotifyService
-lazy from ..jobs.kinds import JobKind
 lazy from .base import StrictBaseModel
 
 

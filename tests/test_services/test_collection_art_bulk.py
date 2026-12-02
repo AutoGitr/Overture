@@ -16,12 +16,12 @@ lazy from overture.domain import (
     ArtBulkSource,
     ArtType,
     CollectionPosterStyle,
+    JobKind,
+    JobOutcome,
     MediaType,
     ServerAsset,
 )
-lazy from overture.jobs.kinds import JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
-lazy from overture.jobs.progress_log import JobOutcome
 lazy from overture.schemas.art import (
     ArtCandidate,
     ArtMatchResponse,

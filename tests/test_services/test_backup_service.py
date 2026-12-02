@@ -15,8 +15,9 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
+lazy from overture.domain import JobKind
 lazy from overture.jobs import results as job_results
-lazy from overture.jobs.kinds import INTERRUPTED_MESSAGE, JobKind
+lazy from overture.jobs.kinds import INTERRUPTED_MESSAGE
 lazy from overture.runtime import RuntimeServices
 lazy from overture.schemas.backup import (
     BackupCreatedResponse,

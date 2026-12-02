@@ -29,13 +29,14 @@ lazy from ...domain import (
     ArtBulkSource,
     BulkSource,
     CollectionPosterStyle,
+    JobOutcome,
     MediaSortKey,
     MediaType,
     ServerAsset,
     ThemeBulkSource,
     media_sort_key,
 )
-lazy from ...jobs.progress_log import JobOutcome, asset_target
+lazy from ...jobs.progress_log import asset_target
 lazy from ...repositories.collections import CollectionRepository
 lazy from ...repositories.media_items import MediaItemRepository
 lazy from ...repositories.seasons import SeasonRepository

@@ -12,8 +12,7 @@ lazy import pytest
 lazy from overture.config import Settings
 lazy from overture.db.ledger import FileFacts
 lazy from overture.db.session import Database
-lazy from overture.domain import ArtType, MediaServerState, ServerAsset
-lazy from overture.jobs.kinds import JobKind
+lazy from overture.domain import ArtType, JobKind, MediaServerState, ServerAsset
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.schemas.server_audit import (
     AuditStatus,
@@ -207,5 +206,5 @@ async def test_server_audit_fails_at_once_while_the_media_server_is_down(
     )
 
     assert probe.names()[-1].endswith(".failed")
-    payload = probe.terminal().payload
+    payload = probe.terminal().payload.model_dump(mode="json")
     assert payload["job"]["error"]["message"] == "check MEDIA_SERVER_PLEX_API_KEY"

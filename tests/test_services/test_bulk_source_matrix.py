@@ -26,13 +26,13 @@ lazy from overture.domain import (
     ArtBulkSource,
     ArtType,
     CurrentSelection,
+    JobOutcome,
     JobStatus,
     JobType,
     MediaType,
     ServerAsset,
     ThemeBulkSource,
 )
-lazy from overture.jobs.progress_log import JobOutcome
 lazy from overture.schemas.art import ArtCandidate, ArtMatchResponse
 lazy from overture.schemas.bulk import BulkMatchArtRequest, BulkThemeRequest
 lazy from overture.schemas.themes import ThemeSearchResult

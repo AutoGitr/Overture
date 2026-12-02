@@ -17,8 +17,7 @@ lazy from overture import protocols
 lazy from overture.db import metadata
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import as_writer, configure_sqlite
-lazy from overture.domain import MediaType
-lazy from overture.jobs.kinds import JobKind
+lazy from overture.domain import JobKind, MediaType
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import JobContext, run_managed_job
 lazy from overture.jobs.slot import ManagedBackgroundJob

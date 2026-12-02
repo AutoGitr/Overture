@@ -10,8 +10,7 @@ lazy import pytest
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import ArtType, ServerAsset
-lazy from overture.jobs.kinds import JobKind
+lazy from overture.domain import ArtType, JobKind, ServerAsset
 lazy from overture.schemas.asset_manager import AssetIssue, ScanRequest
 lazy from overture.schemas.server_audit import (
     AuditStatus,

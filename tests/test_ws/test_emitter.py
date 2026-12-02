@@ -4,7 +4,8 @@ lazy from typing import Any
 
 lazy import pytest
 
-lazy from overture.jobs.progress_log import JobOutcome, log_entry
+lazy from overture.domain import JobOutcome
+lazy from overture.jobs.progress_log import log_entry
 lazy from overture.utils.types import JsonValue
 lazy from overture.ws.connection_manager import (
     ConnectionManager,

@@ -4,7 +4,8 @@ lazy from collections.abc import Callable, Iterable
 lazy from dataclasses import dataclass, field
 lazy from typing import Self
 
-lazy from ...jobs.progress_log import JobOutcome, LogServer, Report
+lazy from ...domain import JobOutcome
+lazy from ...jobs.progress_log import LogServer, Report
 lazy from ...media_servers.errors import MediaServerError
 lazy from .copies import CollectionCopy
 

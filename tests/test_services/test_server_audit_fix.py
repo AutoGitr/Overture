@@ -12,8 +12,7 @@ lazy from overture.config import Settings
 lazy from overture.db.ledger import read_asset
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
-lazy from overture.domain import ArtType, MediaType, ServerAsset, ServerType
-lazy from overture.jobs.kinds import JobKind
+lazy from overture.domain import ArtType, JobKind, MediaType, ServerAsset, ServerType
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.jellyfin import JellyfinProvider
@@ -54,6 +53,7 @@ lazy from tests.runtime_helpers import (
     JobProbe,
     NoopProviderRegistry,
     StaticImageClients,
+    job_event,
     make_local_assets,
     make_runtime,
     make_server_copies,
@@ -235,7 +235,7 @@ async def test_art_rows_turn_verified_only_once_the_server_shows_the_local_file(
     ]
     terminal = probe.terminal()
     event = terminal.event
-    payload = terminal.payload
+    payload = terminal.payload.model_dump(mode="json")
     assert event == "server.audit.fix.completed"
     assert (
         payload["done"],
@@ -269,7 +269,7 @@ async def test_rows_the_server_never_takes_end_unchanged_with_the_latest_differe
     assert marks[-1] == {
         ("art", 1, None, "poster", 1): RowFix(error="Still differs after refresh: d=12")
     }
-    payload = probe.terminal().payload
+    payload = probe.terminal().payload.model_dump(mode="json")
     assert (
         payload["done"],
         payload["log_targets"].get("Mismatch", 0),
@@ -339,7 +339,7 @@ async def test_themes_are_deleted_before_one_refresh_that_unlocks_the_theme(
     ]
     assert marks[-1] == {first: VERIFIED, second: VERIFIED}
     # Both server themes belong to one local file, so the run fixes one target.
-    assert probe.terminal().payload["total"] == 1
+    assert probe.terminal().payload.model_dump(mode="json")["total"] == 1
 
 
 async def test_a_failed_theme_delete_skips_the_refresh_and_marks_its_rows(
@@ -375,7 +375,10 @@ async def test_a_failed_theme_delete_skips_the_refresh_and_marks_its_rows(
         )
     }
     assert server.checks == []
-    assert probe.terminal().payload["log_targets"].get("Error", 0) == 1
+    assert (
+        probe.terminal().payload.model_dump(mode="json")["log_targets"].get("Error", 0)
+        == 1
+    )
 
 
 async def test_fix_failures_settle_as_errors_without_a_check(
@@ -410,7 +413,7 @@ async def test_fix_failures_settle_as_errors_without_a_check(
     assert errors["art", 2, None, "poster", 1]
     assert errors["art", 3, None, "poster", 1] == "Item not found"
     assert server.checks == []
-    payload = probe.terminal().payload
+    payload = probe.terminal().payload.model_dump(mode="json")
     assert (payload["done"], payload["log_targets"].get("Error", 0)) == (3, 3)
 
 
@@ -436,28 +439,31 @@ async def test_the_service_fixes_art_and_themes_in_one_run_and_marks_the_rows(
         provider_registry=NoopProviderRegistry(provider),
     )
     audit = runtime.background_jobs.server_audit
+    art = {
+        "kind": "art",
+        "item_id": 1,
+        "art_type": "poster",
+        "status": "phash_mismatch",
+        "title": "Movie",
+        "server_id": 1,
+        "refresh_error": "Still differs after refresh: d=12",
+    }
+    theme = {
+        "kind": "theme",
+        "item_id": 1,
+        "art_type": "theme",
+        "status": "theme_mismatch",
+        "title": "Movie",
+        "server_id": 1,
+        "server_item_id": "plex-1",
+        "theme_id": "plex-1",
+    }
     audit.save_snapshot(
         "server.audit.completed",
-        {
-            "finished_at": "finish",
-            "results": [
-                {
-                    "kind": "art",
-                    "item_id": 1,
-                    "art_type": "poster",
-                    "server_id": 1,
-                    "refresh_error": "Still differs after refresh: d=12",
-                },
-                {
-                    "kind": "theme",
-                    "item_id": 1,
-                    "art_type": "theme",
-                    "server_id": 1,
-                    "server_item_id": "plex-1",
-                    "theme_id": "plex-1",
-                },
-            ],
-        },
+        job_event(
+            "server.audit.completed",
+            {"finished_at": "finish", "results": [art, theme]},
+        ),
     )
 
     response = await runtime.server_audit.fix(
@@ -484,26 +490,16 @@ async def test_the_service_fixes_art_and_themes_in_one_run_and_marks_the_rows(
         ("refresh", "plex-1", ["poster", "theme"]),
     ]
     assert audit.final_snapshot is not None
-    assert audit.final_snapshot.payload == {
-        "finished_at": "finish",
+    assert audit.final_snapshot.payload.model_dump(
+        mode="json", include={"results"}, exclude_none=True
+    ) == {
         "results": [
             {
-                "kind": "art",
-                "item_id": 1,
-                "art_type": "poster",
-                "server_id": 1,
+                **{k: v for k, v in art.items() if k != "refresh_error"},
                 "refreshed": True,
             },
-            {
-                "kind": "theme",
-                "item_id": 1,
-                "art_type": "theme",
-                "server_id": 1,
-                "server_item_id": "plex-1",
-                "theme_id": "plex-1",
-                "refreshed": True,
-            },
-        ],
+            {**theme, "refreshed": True},
+        ]
     }
 
 

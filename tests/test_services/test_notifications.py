@@ -8,9 +8,9 @@ lazy from pydantic import SecretStr
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import NotifyCompleted
+lazy from overture.domain import JobKind, NotifyCompleted
 lazy from overture.integrations.notify import NotifyLevel, NotifyMessage, NotifyService
-lazy from overture.jobs.kinds import NOTIFIABLE_KINDS, JobKind
+lazy from overture.jobs.kinds import NOTIFIABLE_KINDS
 lazy from overture.schemas.notifications import (
     NotificationRuleWrite,
     NotificationSettingsUpdate,
@@ -74,7 +74,9 @@ async def test_by_default_only_a_failed_run_is_sent_with_its_redacted_error(
     publisher = NotifyingPublisher(NullEventPublisher(), notifier)
 
     await publisher.broadcast("sync.completed", _completed({"Added": 2}))
-    await publisher.broadcast("sync.stopped", {"job": {"kind": "sync"}})
+    await publisher.broadcast(
+        "sync.stopped", {"job": {"kind": "sync", "status": "stopped"}}
+    )
     await publisher.broadcast("sync.failed", _FAILED_SYNC)
     await notifier.close()
 

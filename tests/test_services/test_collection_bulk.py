@@ -17,12 +17,12 @@ lazy from overture.domain import (
     CURRENT_SELECTION,
     DeliveryChannel,
     IncrementalThemeOrder,
+    JobKind,
     MediaType,
     ServerAsset,
     ServerType,
     ThemeBulkSource,
 )
-lazy from overture.jobs.kinds import JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.media_servers.jellyfin import JellyfinProvider
 lazy from overture.media_servers.plex import PlexProvider

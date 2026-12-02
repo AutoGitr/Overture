@@ -24,14 +24,15 @@ lazy from overture.db.session import Database
 lazy from overture.domain import (
     ArtType,
     CatalogMediaType,
+    JobKind,
     MediaType,
+    ServerAsset,
     ServerType,
     TmdbLanguageFilter,
 )
 lazy from overture.integrations.mdblist import MDBListClient
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient
-lazy from overture.jobs.kinds import JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.registry import BackgroundJobRegistry
 lazy from overture.jobs.runner import JobContext
@@ -49,12 +50,13 @@ lazy from overture.runtime_paths import (
     uploads_path,
 )
 lazy from overture.schemas.art import ArtCandidate
+lazy from overture.schemas.asset_manager import AssetIssue
 lazy from overture.schemas.catalog import (
     CatalogRecord,
     CatalogSources,
     CatalogStatus,
 )
-lazy from overture.schemas.common import Status, StatusResponse
+lazy from overture.schemas.common import JobEnvelope, Status, StatusResponse
 lazy from overture.schemas.downloads import DownloadJobEvent
 lazy from overture.schemas.schedules import ScheduleWrite
 lazy from overture.schemas.settings import ConnectivityStatusResponse
@@ -103,6 +105,7 @@ lazy from overture.services.tmdb_items import TmdbItemsService
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.security import Redactor
 lazy from overture.ws.connection_manager import ConnectionManager
+lazy from overture.ws.events import event_model, validate_event_payload
 lazy from tests.media_servers import TEST_SERVER, TEST_SERVER_ID, attached_registry
 lazy from tests.publishers import NullEventPublisher
 
@@ -845,10 +848,10 @@ class RecordingPublisher(NullEventPublisher):
         *,
         before_publish: Callable[[str, Any], None] | None = None,
     ) -> None:
-        """Record one broadcast, applying projection updates first."""
+        """Record one broadcast as the hub sends it, after its projection updates."""
         await super().broadcast(event, payload, before_publish=before_publish)
         async with self._published:
-            self.events.append((event, payload))
+            self.events.append((event, validate_event_payload(event, payload)))
             self._published.notify_all()
 
     @override
@@ -885,6 +888,27 @@ class RecordingPublisher(NullEventPublisher):
         return [payload for name, payload in self.events if name == event]
 
 
+def scan_issue(current: str, suggested: str) -> dict[str, Any]:
+    """Return a scan finding that suggests renaming *current* to *suggested*."""
+    return AssetIssue(
+        folder=str(Path(current).parent),
+        current_path=current,
+        current_filename=Path(current).name,
+        suggested_path=suggested,
+        suggested_filename=Path(suggested).name,
+        type=ServerAsset.POSTER,
+        width=1000,
+        height=1500,
+        conflict=False,
+        potential_false_positive=False,
+    ).model_dump(mode="json")
+
+
+def job_event(event: str, payload: dict[str, Any]) -> JobEnvelope:
+    """Return *payload* as the model of the job event *event*."""
+    return event_model(event, payload, JobEnvelope)
+
+
 class JobProbe:
     """A real JobContext plus the events and snapshots it produced.
 
@@ -915,11 +939,11 @@ class JobProbe:
         """Ask the job to stop, as the slot does when a client stops it."""
         self.context.stop_event.set()
 
-    def _save_snapshot(self, event: str, payload: dict[str, Any]) -> None:
+    def _save_snapshot(self, event: str, payload: JobEnvelope) -> None:
         """Record a terminal snapshot."""
         self.snapshots.append(JobSnapshot(event, payload))
 
-    def _save_resume_snapshot(self, event: str, payload: dict[str, Any]) -> None:
+    def _save_resume_snapshot(self, event: str, payload: JobEnvelope) -> None:
         """Record a running-state snapshot."""
         self.resume_snapshots.append(JobSnapshot(event, payload))
 

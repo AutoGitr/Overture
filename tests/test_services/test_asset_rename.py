@@ -19,7 +19,12 @@ lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.errors import PublicServiceError
 lazy from tests.media_servers import served_item
 lazy from tests.publishers import NullEventPublisher
-lazy from tests.runtime_helpers import NoopProviderRegistry, make_local_assets
+lazy from tests.runtime_helpers import (
+    NoopProviderRegistry,
+    job_event,
+    make_local_assets,
+    scan_issue,
+)
 
 
 def _asset_service(
@@ -60,7 +65,15 @@ async def _rename(
     ]
     jobs.asset_scan.save_snapshot(
         "assets.scan.completed",
-        {"finished_at": "scan-1", "issues": [item.model_dump() for item in items]},
+        job_event(
+            "assets.scan.completed",
+            {
+                "finished_at": "scan-1",
+                "issues": [
+                    scan_issue(item.current_path, item.suggested_path) for item in items
+                ],
+            },
+        ),
     )
     response = await asset_service.rename_assets(
         RenameRequest(snapshot_finished_at="scan-1", renames=items)
@@ -106,16 +119,16 @@ async def test_rename_batch_preserves_conflicts_and_records_success(
     jobs = BackgroundJobRegistry(publisher)
     jobs.asset_scan.save_snapshot(
         "assets.scan.completed",
-        {
-            "finished_at": "scan-1",
-            "issues": [
-                {"current_path": str(source), "suggested_path": str(target)},
-                {
-                    "current_path": str(conflict),
-                    "suggested_path": str(background),
-                },
-            ],
-        },
+        job_event(
+            "assets.scan.completed",
+            {
+                "finished_at": "scan-1",
+                "issues": [
+                    scan_issue(str(source), str(target)),
+                    scan_issue(str(conflict), str(background)),
+                ],
+            },
+        ),
     )
 
     asset_service = _asset_service(
@@ -141,7 +154,12 @@ async def test_rename_batch_preserves_conflicts_and_records_success(
     assert conflict.read_bytes() == b"replacement"
     assert background.read_bytes() == b"existing"
     assert jobs.asset_scan.final_snapshot is not None
-    assert jobs.asset_scan.final_snapshot.payload["issues"][0]["renamed"] is True
+    assert (
+        jobs.asset_scan.final_snapshot.payload.model_dump(mode="json")["issues"][0][
+            "renamed"
+        ]
+        is True
+    )
 
 
 @pytest.mark.parametrize(
@@ -184,7 +202,13 @@ async def test_invalid_renames_leave_files_untouched(
     )
     jobs.asset_scan.save_snapshot(
         "assets.scan.completed",
-        {"finished_at": "scan-1", "issues": [rename.model_dump()]},
+        job_event(
+            "assets.scan.completed",
+            {
+                "finished_at": "scan-1",
+                "issues": [scan_issue(rename.current_path, rename.suggested_path)],
+            },
+        ),
     )
     asset_service = _asset_service(
         jobs,
@@ -232,7 +256,13 @@ async def test_rename_reports_filesystem_failure_without_changing_source(
     )
     jobs.asset_scan.save_snapshot(
         "assets.scan.completed",
-        {"finished_at": "scan-1", "issues": [rename.model_dump()]},
+        job_event(
+            "assets.scan.completed",
+            {
+                "finished_at": "scan-1",
+                "issues": [scan_issue(rename.current_path, rename.suggested_path)],
+            },
+        ),
     )
     asset_service = _asset_service(
         jobs,
@@ -283,7 +313,13 @@ async def test_rename_does_not_follow_source_or_destination_symlinks(
     rename = RenameItem(current_path=str(source), suggested_path=str(target))
     jobs.asset_scan.save_snapshot(
         "assets.scan.completed",
-        {"finished_at": "scan-1", "issues": [rename.model_dump()]},
+        job_event(
+            "assets.scan.completed",
+            {
+                "finished_at": "scan-1",
+                "issues": [scan_issue(rename.current_path, rename.suggested_path)],
+            },
+        ),
     )
     asset_service = _asset_service(
         jobs,
@@ -321,15 +357,13 @@ async def test_rename_rejects_paths_not_returned_by_the_scan(
     jobs = BackgroundJobRegistry(publisher)
     jobs.asset_scan.save_snapshot(
         "assets.scan.completed",
-        {
-            "finished_at": "scan-1",
-            "issues": [
-                {
-                    "current_path": str(authorised),
-                    "suggested_path": str(target),
-                }
-            ],
-        },
+        job_event(
+            "assets.scan.completed",
+            {
+                "finished_at": "scan-1",
+                "issues": [scan_issue(str(authorised), str(target))],
+            },
+        ),
     )
 
     asset_service = _asset_service(

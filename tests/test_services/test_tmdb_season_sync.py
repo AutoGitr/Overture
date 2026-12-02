@@ -14,9 +14,8 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
-lazy from overture.domain import ArtType, MediaType, ServerAsset, ServerType
+lazy from overture.domain import ArtType, JobKind, MediaType, ServerAsset, ServerType
 lazy from overture.integrations.tmdb import TMDBClient, TmdbDetails, TmdbSeason
-lazy from overture.jobs.kinds import JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.progress_log import JobLogEntry
 lazy from overture.jobs.runner import run_managed_job
@@ -160,7 +159,7 @@ async def test_full_sync_without_server_refreshes_only_unconnected_shows(
             collections=NoCollections(),
             groups=NoGroups(),
         )
-        result = probe.terminal().payload
+        result = probe.terminal().payload.model_dump(mode="json")
         assert result["total"] == result["done"] == 2
         assert result["log_targets"].get("Error", 0) == int(fail_first)
         assert result["log_targets"].get("Updated", 0) == (
@@ -215,7 +214,7 @@ async def test_unconfigured_tmdb_and_show_linked_after_planning_are_skipped(
         await job.started()
         await job.planned(1)
         await service.run([expected], job)
-    assert probe.terminal().payload["done"] == 1
+    assert probe.terminal().payload.model_dump(mode="json")["done"] == 1
     assert (
         JobLogEntry.model_validate(probe.events[-2][1]["log"])
         .format()

@@ -7,7 +7,7 @@ lazy from contextlib import AsyncExitStack
 lazy from datetime import UTC, datetime
 lazy from io import BytesIO
 lazy from pathlib import Path
-lazy from typing import Any, cast, override
+lazy from typing import Any, cast
 lazy from unittest.mock import AsyncMock
 
 lazy import httpx2
@@ -38,6 +38,7 @@ lazy from overture.domain import (
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.plex import PlexProvider
 lazy from overture.repositories.downloads import DownloadJobRepository
+lazy from overture.schemas.downloads import DownloadJobEvent
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.downloads import art as art_module
 lazy from overture.services.downloads.art import DownloadArtHandler
@@ -61,13 +62,12 @@ lazy from overture.utils.image_fetch import (
     RateLimitedError,
 )
 lazy from overture.utils.progress import ProgressCallback, ProgressUpdate
-lazy from overture.ws.events import validate_event_payload
 lazy from tests.collection_helpers import stored_collection
 lazy from tests.factories import file_hash_of, file_of, theme_file_hash, theme_of
 lazy from tests.media_servers import TEST_SERVER_ID, configure, served_item, server_of
-lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import (
     NoopProviderRegistry,
+    RecordingPublisher,
     StaticImageClients,
     make_image_cache,
     unused,
@@ -260,24 +260,6 @@ class RefreshingProvider:
     def get_download_headers(self, url: str) -> dict[str, str]:
         self.download_header_urls.append(url)
         return self.headers
-
-
-class RecordingPublisher(NullEventPublisher):
-    def __init__(self) -> None:
-        self.events: list[tuple[str, object]] = []
-
-    @override
-    async def broadcast(
-        self,
-        event: str,
-        payload=None,
-        *,
-        before_publish=None,
-    ) -> None:
-        validate_event_payload(event, payload)
-        if before_publish is not None:
-            before_publish(event, payload)
-        self.events.append((event, payload))
 
 
 def _download_manager(
@@ -1083,21 +1065,22 @@ async def test_snapshot_events_restore_every_persisted_active_download(
         database=database,
     )
     event_publisher.remember_job_event(
-        "download.progress",
-        {
-            "job": {
-                "kind": "download",
-                "status": "progress",
-                "id": "active",
-                "target": {
-                    "target_type": "item",
-                    "media_item_id": 2,
-                    "job_type": "theme",
+        DownloadJobEvent.model_validate(
+            {
+                "job": {
+                    "kind": "download",
+                    "status": "progress",
+                    "id": "active",
+                    "target": {
+                        "target_type": "item",
+                        "media_item_id": 2,
+                        "job_type": "theme",
+                    },
                 },
-            },
-            "percent": 50,
-            "stage": "downloading",
-        },
+                "percent": 50,
+                "stage": "downloading",
+            }
+        )
     )
 
     snapshots = {event.job.id: event for event in await manager.snapshot_events()}

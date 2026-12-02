@@ -37,10 +37,10 @@ lazy from overture.domain import (
     CollectionOrder,
     FilterField,
     FilterOperator,
+    JobOutcome,
     MediaType,
     TermKind,
 )
-lazy from overture.jobs.progress_log import JobOutcome
 lazy from overture.media_servers.adapters import ServerItem
 lazy from overture.repositories.collection_items import (
     CollectionItem,

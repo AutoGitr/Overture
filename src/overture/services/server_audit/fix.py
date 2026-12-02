@@ -19,8 +19,8 @@ lazy from ...db.models.media_collection import MediaCollection
 lazy from ...db.models.media_item import MediaItem
 lazy from ...db.models.season import Season
 lazy from ...db.session import Database
-lazy from ...domain import ServerAsset
-lazy from ...jobs.progress_log import JobOutcome, LogServer
+lazy from ...domain import JobOutcome, ServerAsset
+lazy from ...jobs.progress_log import LogServer
 lazy from ...jobs.runner import JobContext, ManagedJob, run_managed_job
 lazy from ...jobs.tally import JobTally
 lazy from ...media_servers.errors import MediaServerError

@@ -8,9 +8,8 @@ lazy from typing import Any
 lazy from .. import protocols
 lazy from ..config import Settings
 lazy from ..db.session import Database
-lazy from ..domain import ScheduleKind
+lazy from ..domain import JobOutcome, ScheduleKind
 lazy from ..jobs.gate import WaitReporter
-lazy from ..jobs.progress_log import JobOutcome
 lazy from ..jobs.registry import BackgroundJobRegistry
 lazy from ..jobs.runner import JobContext
 lazy from ..jobs.slot import JobSnapshot, ManagedBackgroundJob

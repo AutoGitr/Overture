@@ -10,9 +10,10 @@ lazy from ...domain import (
     SMART_CUSTOM_ORDER,
     CollectionKind,
     CollectionOrder,
+    JobOutcome,
     MediaType,
 )
-lazy from ...jobs.progress_log import JobOutcome, LogServer, Report
+lazy from ...jobs.progress_log import LogServer, Report
 lazy from ...repositories.collections import CollectionRepository
 lazy from ...repositories.saved_schedules import SavedScheduleRepository
 lazy from ...schemas.collections import (

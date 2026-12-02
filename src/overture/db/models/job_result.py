@@ -5,7 +5,8 @@ lazy from typing import Any, ClassVar
 
 lazy from sqlmodel import JSON, Field, Index, Relationship, SQLModel
 
-lazy from ..columns import typed_columns
+lazy from ...domain import JobKind, JobOutcome
+lazy from ..columns import enum_type, typed_columns
 
 
 class JobRun(SQLModel, table=True):
@@ -14,7 +15,7 @@ class JobRun(SQLModel, table=True):
     __tablename__: ClassVar[Any] = "job_runs"
 
     id: str = Field(primary_key=True)
-    kind: str = Field(index=True)
+    kind: JobKind = Field(index=True, sa_type=enum_type(JobKind))
     started_at: datetime
     finished_at: datetime | None = Field(default=None, index=True)
     event: str
@@ -62,7 +63,7 @@ class JobLogLine(SQLModel, table=True):
 
     run_id: str = Field(primary_key=True, foreign_key="job_runs.id", ondelete="CASCADE")
     ordinal: int = Field(primary_key=True)
-    outcome: str
+    outcome: JobOutcome = Field(sa_type=enum_type(JobOutcome))
     #: The database's number of the media server the line is about.
     server_id: int | None = None
     entry: dict[str, Any] = Field(sa_type=JSON)

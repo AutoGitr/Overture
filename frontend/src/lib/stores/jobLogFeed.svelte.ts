@@ -1,6 +1,6 @@
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { getJobLog } from "../../generated/rest/sdk.gen";
-import type { JobLogEntry, JobOutcome } from "../../generated/ws";
+import type { JobEnvelope, JobLogEntry, JobOutcome } from "../../generated/ws";
 import { sdkData } from "../rest/sdk";
 import { settingsState } from "./settingsState.svelte";
 import { errorMessage } from "../utils/errors";
@@ -12,15 +12,11 @@ const PAGE_SIZE = 200;
 /** Lines kept on each side of the visible ones; farther ones are fetched again when needed. */
 const KEEP = 1000;
 
-/** The log fields every job event may carry. */
-export interface JobLogEvent {
-  run_id?: string | null;
-  log_total?: number | null;
-  log_outcomes?: Partial<Record<JobOutcome, number>> | null;
-  log_targets?: Partial<Record<JobOutcome, number>> | null;
-  log_servers?: Record<string, Partial<Record<JobOutcome, number>>> | null;
-  log?: JobLogEntry | null;
-}
+/** The log fields every job event carries. */
+type JobLogEvent = Pick<
+  JobEnvelope,
+  "run_id" | "log_total" | "log_outcomes" | "log_targets" | "log_servers" | "log"
+>;
 
 /**
  * One run's progress log.

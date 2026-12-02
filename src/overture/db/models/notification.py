@@ -4,7 +4,7 @@ lazy from typing import Any, ClassVar
 
 lazy from sqlmodel import Field, SQLModel
 
-lazy from ...domain import NotifyCompleted
+lazy from ...domain import JobKind, NotifyCompleted
 lazy from ..columns import enum_type, typed_columns
 
 
@@ -13,8 +13,7 @@ class NotificationRule(SQLModel, table=True):
 
     __tablename__: ClassVar[Any] = "notification_rules"
 
-    #: The kind of run, as ``JobKind`` names it.
-    kind: str = Field(primary_key=True)
+    kind: JobKind = Field(primary_key=True, sa_type=enum_type(JobKind))
     failed: bool = True
     stopped: bool = False
     completed: NotifyCompleted = Field(

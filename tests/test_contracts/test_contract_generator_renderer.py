@@ -67,6 +67,20 @@ def test_renderer_indents_nested_object_property_types() -> None:
     assert ("  target?: {\n    [key: string]: string;\n  };") in rendered
 
 
+def test_renderer_types_an_enum_keyed_map_by_its_keys() -> None:
+    renderer = TypeScriptRenderer()
+
+    rendered = renderer.schema_to_ts(
+        {
+            "type": "object",
+            "propertyNames": {"$ref": "#/$defs/JobOutcome"},
+            "additionalProperties": {"type": "integer"},
+        }
+    )
+
+    assert rendered == "Partial<Record<JobOutcome, number>>"
+
+
 def test_renderer_resolves_named_component_references_before_render_order() -> None:
     renderer = TypeScriptRenderer()
 

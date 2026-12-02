@@ -897,6 +897,119 @@ class JobStatus(StrEnum):
 ACTIVE_JOB_STATUSES: tuple[JobStatus, ...] = (JobStatus.PENDING, JobStatus.RUNNING)
 
 
+class JobKind(StrEnum):
+    """One kind of job; its value names it in events and persisted results."""
+
+    SYNC = "sync"
+    BULK_ART = "bulk_art"
+    BULK_THEME = "bulk_theme"
+    ASSET_SCAN = "asset_scan"
+    SERVER_AUDIT = "server_audit"
+    SERVER_AUDIT_FIX = "server_audit_fix"
+    CATALOG_SYNC = "catalog_sync"
+    BACKUP = "backup"
+    DOWNLOAD = "download"
+
+    @property
+    def event_prefix(self) -> str:
+        """Return the prefix of this kind's WebSocket lifecycle events."""
+        return _EVENT_PREFIXES[self]
+
+    @property
+    def label(self) -> str:
+        """Return how a run of this kind is named to users and in logs.
+
+        It names the Operations tab that starts it, as the interface does.
+        """
+        return _LABELS[self]
+
+    @property
+    def clearable(self) -> bool:
+        """Whether a client may clear this kind's last result from its view."""
+        return self in _CLEARABLE
+
+    @property
+    def notifiable(self) -> bool:
+        """Whether a run of this kind can be announced at ``NOTIFY_URL``.
+
+        A single download is reported in the queue, not sent out.
+        """
+        return self is not JobKind.DOWNLOAD
+
+
+_EVENT_PREFIXES = frozendict(
+    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        JobKind.SYNC: "sync",
+        JobKind.BULK_ART: "match",
+        JobKind.BULK_THEME: "theme",
+        JobKind.ASSET_SCAN: "assets.scan",
+        JobKind.SERVER_AUDIT: "server.audit",
+        JobKind.SERVER_AUDIT_FIX: "server.audit.fix",
+        JobKind.CATALOG_SYNC: "catalog.sync",
+        JobKind.BACKUP: "backup",
+        JobKind.DOWNLOAD: "download",
+    }
+)
+_LABELS = frozendict(
+    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        JobKind.SYNC: "library sync",
+        JobKind.BULK_ART: "Assets art run",
+        JobKind.BULK_THEME: "Assets theme run",
+        JobKind.ASSET_SCAN: "Renamer scan",
+        JobKind.SERVER_AUDIT: "server audit",
+        JobKind.SERVER_AUDIT_FIX: "server audit fix",
+        JobKind.CATALOG_SYNC: "OvertureDB sync",
+        JobKind.BACKUP: "backup",
+        JobKind.DOWNLOAD: "download",
+    }
+)
+_CLEARABLE = frozenset(
+    {
+        JobKind.SYNC,
+        JobKind.BULK_ART,
+        JobKind.BULK_THEME,
+        JobKind.ASSET_SCAN,
+        JobKind.SERVER_AUDIT,
+    }
+)
+
+
+class JobOutcome(StrEnum):
+    """What a job did with one target.
+
+    Every count a run reports is taken from its entries by
+    :class:`OutcomeCounts`, so a run's totals always equal the targets its log
+    names.
+    """
+
+    #: A job began a stage of work; informational, never counted.
+    STARTED = "Started"
+    #: Sync: a server item became a new library item.
+    ADDED = "Added"
+    #: Sync: an existing item's record changed.
+    UPDATED = "Updated"
+    #: Sync: an item already matched the server and the disk.
+    UNCHANGED = "Unchanged"
+    #: Sync: an item is no longer on the media server.
+    REMOVED = "Removed"
+    #: Assets: a download job was created.
+    QUEUED = "Queued"
+    #: Assets: a file was written to disk.
+    DOWNLOADED = "Downloaded"
+    #: Assets: a selection was saved for a local file with identical bytes;
+    #: nothing was downloaded.
+    ADOPTED = "Adopted"
+    #: Audit: local and server assets agree.
+    MATCHED = "Matched"
+    #: Audit: local and server assets differ.
+    MISMATCH = "Mismatch"
+    #: Audit or scan: a target was inspected.
+    CHECKED = "Checked"
+    NO_MATCH = "No match"
+    SKIPPED = "Skipped"
+    ERROR = "Error"
+
+
 class MediaServerState(StrEnum):
     """Whether the media server answered Overture's last request."""
 

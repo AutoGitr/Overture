@@ -16,8 +16,13 @@ lazy from overture.config import Settings
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.session import Database
-lazy from overture.domain import MediaType, ServerAsset, ServerType, TermKind
-lazy from overture.jobs.progress_log import JobOutcome
+lazy from overture.domain import (
+    JobOutcome,
+    MediaType,
+    ServerAsset,
+    ServerType,
+    TermKind,
+)
 lazy from overture.media_servers.adapters import ServerItem, SyncItemResult
 lazy from overture.media_servers.jellyfin import JellyfinProvider
 lazy from overture.repositories.terms import TermRepository

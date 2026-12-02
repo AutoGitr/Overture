@@ -5,8 +5,9 @@ lazy from typing import Literal, Self
 
 lazy from pydantic import Field, model_validator
 
-lazy from ..jobs.kinds import JobKind, LifecycleStatus
-lazy from ..jobs.progress_log import JobLogEntry, JobOutcome
+lazy from ..domain import JobKind, JobOutcome
+lazy from ..jobs.kinds import LifecycleStatus
+lazy from ..jobs.progress_log import JobLogEntry
 lazy from ..utils.types import JsonValue
 lazy from .base import PositiveId, PublicText, StrictBaseModel
 lazy from .validators import UniqueList

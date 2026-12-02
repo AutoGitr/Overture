@@ -34,8 +34,12 @@ lazy from ...db.models.media_collection import MediaCollection
 lazy from ...db.models.season import Season
 lazy from ...db.models.settings import get_app_settings
 lazy from ...db.session import Database
-lazy from ...domain import CURRENT_SELECTION_LABEL, CollectionPosterStyle, ServerAsset
-lazy from ...jobs.progress_log import JobOutcome
+lazy from ...domain import (
+    CURRENT_SELECTION_LABEL,
+    CollectionPosterStyle,
+    JobOutcome,
+    ServerAsset,
+)
 lazy from ...jobs.runner import JobContext, ManagedJob, run_managed_job
 lazy from ...jobs.tally import BulkAssetTally
 lazy from ...repositories.collections import CollectionRepository

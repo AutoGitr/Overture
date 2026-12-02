@@ -25,11 +25,11 @@ lazy from ...domain import (
     CollectionOrder,
     DeliveryChannel,
     IncrementalThemeOrder,
+    JobOutcome,
     MediaType,
     ScheduleKind,
     ServerAsset,
 )
-lazy from ...jobs.progress_log import JobOutcome
 lazy from ...jobs.runner import ManagedJob
 lazy from ...jobs.tally import JobTally
 lazy from ...media_servers.adapters import ServerCollection

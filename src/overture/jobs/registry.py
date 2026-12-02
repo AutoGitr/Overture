@@ -4,8 +4,8 @@ lazy import asyncio
 
 lazy from .. import protocols
 lazy from ..db.session import Database
+lazy from ..domain import JobKind
 lazy from .gate import LibraryGate
-lazy from .kinds import JobKind
 lazy from .lifecycle import ManagedJobLifecycle
 lazy from .slot import ManagedBackgroundJob
 

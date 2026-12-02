@@ -36,8 +36,8 @@ ALLOWED: dict[str, frozenset[str]] = {
             "utils",
         ),
         "protocols": ("schemas",),
-        "ws": ("jobs", "protocols", "schemas", "utils"),
-        "jobs": ("db", "protocols", "schemas", "utils", "ws"),
+        "ws": ("domain", "jobs", "protocols", "schemas", "utils"),
+        "jobs": ("db", "domain", "protocols", "schemas", "utils", "ws"),
         "media_servers": (
             "config",
             "catalog_contract",

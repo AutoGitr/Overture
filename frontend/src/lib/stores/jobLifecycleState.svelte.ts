@@ -1,19 +1,9 @@
-import type { JobOutcome } from "../../generated/ws";
+import type { JobEnvelope, JobOutcome } from "../../generated/ws";
 import { serverClock } from "../realtime/serverClock";
 import { jobEventErrorMessage } from "../utils/errors";
-import { JobLogFeed, type JobLogEvent } from "./jobLogFeed.svelte";
+import { JobLogFeed } from "./jobLogFeed.svelte";
 
 export type JobStatus = "idle" | "running" | "completed" | "stopped" | "failed";
-
-export interface JobLifecycleEvent extends JobLogEvent {
-  job?: { id?: string | null; error?: { message?: string | null } | null } | null;
-  done?: number | null;
-  total?: number | null;
-  read?: number | null;
-  started_at?: string | null;
-  finished_at?: string | null;
-  schedule?: string | null;
-}
 
 /** How one job's events are read. */
 export interface JobLifecycleConfig {
@@ -29,7 +19,7 @@ export interface JobLifecycleConfig {
  * findings extends this class. What the run did is counted from its log
  * alone (`count`), so the figures always match the log's filters.
  */
-export class JobLifecycleState<T extends JobLifecycleEvent> {
+export class JobLifecycleState<T extends JobEnvelope> {
   status = $state<JobStatus>("idle");
   done = $state(0);
   /** Every target the run will report on; `null` until the run has planned them. */

@@ -10,9 +10,8 @@ lazy from ...config import Settings
 lazy from ...db.models.media_item import MediaItem
 lazy from ...db.models.season import Season
 lazy from ...db.session import Database
-lazy from ...domain import MediaType
+lazy from ...domain import JobOutcome, MediaType
 lazy from ...integrations.tmdb import TMDBClient
-lazy from ...jobs.progress_log import JobOutcome
 lazy from ...jobs.runner import ManagedJob
 lazy from ...jobs.tally import JobTally
 lazy from ...repositories.copies import CopyRepository

@@ -1,6 +1,5 @@
 """Server-owned popup result snapshot."""
 
-lazy from collections.abc import Callable
 lazy from pathlib import Path
 lazy from typing import Any, override
 
@@ -9,8 +8,8 @@ lazy from starlette.testclient import TestClient
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
+lazy from overture.domain import JobKind
 lazy from overture.jobs import results as job_results
-lazy from overture.jobs.kinds import JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import run_managed_job
 lazy from overture.jobs.slot import ManagedBackgroundJob
@@ -31,29 +30,19 @@ lazy from overture.services.server_audit.fix import (
 )
 lazy from overture.utils.errors import PublicServiceError
 lazy from tests.publishers import NullEventPublisher
-lazy from tests.runtime_helpers import JobProbe, NoopBackgroundJobs, make_runtime
+lazy from tests.runtime_helpers import (
+    JobProbe,
+    NoopBackgroundJobs,
+    RecordingPublisher,
+    job_event,
+    make_runtime,
+)
 
 SCAN_LIFECYCLE = ManagedJobLifecycle(JobKind.ASSET_SCAN)
 
 
 class _Found(StrictBaseModel):
     current_path: str
-
-
-class RecordingEvents(NullEventPublisher):
-    def __init__(self) -> None:
-        self.events: list[tuple[str, Any]] = []
-
-    @override
-    async def broadcast_built(
-        self,
-        builder: Callable[[], tuple[str, Any] | None],
-    ) -> bool:
-        built = builder()
-        if built is None:
-            return False
-        self.events.append(built)
-        return True
 
 
 class SnapshotBackgroundJobs(NoopBackgroundJobs):
@@ -69,9 +58,12 @@ class SnapshotBackgroundJobs(NoopBackgroundJobs):
 async def test_clear_snapshot_broadcasts_only_for_matching_terminal_result(
     tmp_path: Path, *, app_config: Settings, database: Database
 ) -> None:
-    events = RecordingEvents()
+    events = RecordingPublisher()
     slot = ManagedBackgroundJob(SCAN_LIFECYCLE, events, database=database)
-    slot.save_snapshot("assets.scan.completed", {"finished_at": "finish"})
+    slot.save_snapshot(
+        "assets.scan.completed",
+        job_event("assets.scan.completed", {"finished_at": "finish"}),
+    )
     runtime = make_runtime(
         config_dir=tmp_path,
         background_jobs=SnapshotBackgroundJobs(slot),
@@ -181,17 +173,23 @@ async def test_server_audit_rejects_destructive_targets_not_in_the_snapshot(
     )
     runtime.background_jobs.server_audit.save_snapshot(
         "server.audit.completed",
-        {
-            "finished_at": "finish",
-            "results": [
-                {
-                    "kind": "theme",
-                    "item_id": 1,
-                    "server_item_id": "server-1",
-                    "theme_id": "theme-1",
-                }
-            ],
-        },
+        job_event(
+            "server.audit.completed",
+            {
+                "finished_at": "finish",
+                "results": [
+                    {
+                        "kind": "theme",
+                        "item_id": 1,
+                        "art_type": "theme",
+                        "status": "theme_mismatch",
+                        "title": "Movie",
+                        "server_item_id": "server-1",
+                        "theme_id": "theme-1",
+                    }
+                ],
+            },
+        ),
     )
 
     with pytest.raises(PublicServiceError) as exc_info:
@@ -227,7 +225,10 @@ async def _persisted_run(database: Database, count: int) -> ManagedBackgroundJob
     slot = ManagedBackgroundJob(SCAN_LIFECYCLE, NullEventPublisher(), database=database)
     slot.save_snapshot(
         "assets.scan.completed",
-        {"finished_at": "finish", "run_id": "run-1", "results_total": count},
+        job_event(
+            "assets.scan.completed",
+            {"finished_at": "finish", "run_id": "run-1", "results_total": count},
+        ),
     )
     return slot
 
@@ -274,7 +275,7 @@ async def test_snapshot_patch_rewrites_changed_rows_of_every_page(
 ) -> None:
     monkeypatch.setattr(job_snapshots, "PAGE_SIZE", 2)
     slot = await _persisted_run(database, 5)
-    events = RecordingEvents()
+    events = RecordingPublisher()
 
     def mark_odd(payload: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -311,12 +312,13 @@ async def test_snapshot_patch_rewrites_changed_rows_of_every_page(
         True,
         False,
     ]
-    assert events.events == [
-        (
-            "assets.scan.completed",
-            {"finished_at": "finish", "run_id": "run-1", "results_total": 5},
-        )
-    ]
+    [(event, payload)] = events.events
+    assert event == "assets.scan.completed"
+    assert {key: value for key, value in payload.items() if value is not None} == {
+        "finished_at": "finish",
+        "run_id": "run-1",
+        "results_total": 5,
+    }
 
 
 async def test_clearing_a_stored_snapshot_retires_its_findings(
@@ -326,7 +328,7 @@ async def test_clearing_a_stored_snapshot_retires_its_findings(
     runtime = make_runtime(
         config_dir=tmp_path,
         background_jobs=SnapshotBackgroundJobs(slot),
-        events=RecordingEvents(),
+        events=RecordingPublisher(),
         app_config=app_config,
         database=database,
     )
@@ -366,18 +368,18 @@ async def test_clearing_theme_results_survives_a_restart(
         await job.planned(1)
     terminal = probe.terminal()
     event = terminal.event
-    payload = terminal.payload
+    payload = terminal.payload.model_dump(mode="json")
     if restarted:
         run = (await job_results.latest_runs(database))[JobKind.BULK_THEME]
         event, payload = run.event, run.summary
     slot = ManagedBackgroundJob(
         probe.context.lifecycle, NullEventPublisher(), database=database
     )
-    slot.save_snapshot(event, payload)
+    slot.save_snapshot(event, job_event(event, payload))
     runtime = make_runtime(
         config_dir=tmp_path,
         background_jobs=SnapshotBackgroundJobs(slot),
-        events=RecordingEvents(),
+        events=RecordingPublisher(),
         app_config=app_config,
         database=database,
     )

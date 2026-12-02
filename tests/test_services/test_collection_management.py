@@ -34,6 +34,7 @@ lazy from overture.domain import (
     CollectionPosterStyle,
     FilterField,
     FilterOperator,
+    JobOutcome,
     MediaType,
     ScheduleKind,
     ServerAsset,
@@ -62,7 +63,6 @@ lazy from overture.integrations.tmdb import (
     TmdbPerson,
     TmdbTitle,
 )
-lazy from overture.jobs.progress_log import JobOutcome
 lazy from overture.media_servers.adapters import (
     CollectionDetails,
     MemberWrite,

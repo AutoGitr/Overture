@@ -15,11 +15,10 @@ lazy from sqlmodel import text
 lazy from . import protocols
 lazy from .config import MediaServerConfig, Settings, load_configuration
 lazy from .db.session import Database
-lazy from .domain import MediaServerState
+lazy from .domain import JobKind, MediaServerState
 lazy from .integrations.mdblist import MDBListClient
 lazy from .integrations.proxy import ProxyClientManager
 lazy from .integrations.tmdb import TMDBClient
-lazy from .jobs.kinds import JobKind
 lazy from .jobs.registry import BackgroundJobRegistry
 lazy from .jobs.results import interrupt_unfinished, latest_runs
 lazy from .jobs.slot import ManagedBackgroundJob
@@ -31,6 +30,7 @@ lazy from .runtime_paths import (
     image_cache_path,
     uploads_path,
 )
+lazy from .schemas.common import JobEnvelope
 lazy from .schemas.media_server import media_server_status
 lazy from .schemas.settings import ConnectivityStatusResponse
 lazy from .services.art.candidates import ArtCandidates
@@ -84,6 +84,7 @@ lazy from .utils.threads import owned_thread
 lazy from .version import APP_VERSION
 lazy from .ws.connection_manager import ConnectionManager
 lazy from .ws.emitter import WebSocketEventEmitter
+lazy from .ws.events import event_model
 
 logger = logging.getLogger(__name__)
 
@@ -244,7 +245,10 @@ class RuntimeServices:
         runs = await latest_runs(self.database)
         for kind, job in self.job_slots.items():
             if latest := runs.get(kind):
-                job.save_snapshot(latest.event, latest.summary)
+                job.save_snapshot(
+                    latest.event,
+                    event_model(latest.event, latest.summary, JobEnvelope),
+                )
 
         for service in self._lifecycle():
             self._started.add(service.name)

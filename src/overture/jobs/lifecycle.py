@@ -5,13 +5,16 @@ lazy from collections.abc import Awaitable, Callable, Mapping
 lazy from dataclasses import dataclass
 lazy from typing import Any, cast
 
+lazy from pydantic import BaseModel
 lazy from pydantic_core import to_jsonable_python
 
 lazy from .. import protocols
+lazy from ..domain import JobKind, JobOutcome
+lazy from ..schemas.common import JobEnvelope
 lazy from ..utils.time import format_duration, parse_utc_datetime
 lazy from ..utils.types import JsonValue
-lazy from .kinds import DownloadStatus, JobKind, LifecycleStatus
-lazy from .progress_log import JobLogEntry, JobOutcome
+lazy from ..ws.events import event_model
+lazy from .kinds import DownloadStatus, LifecycleStatus
 
 logger = logging.getLogger(__name__)
 
@@ -61,24 +64,23 @@ def label(name: str) -> str:
     return f"{name[:1].upper()}{name[1:]}"
 
 
-def _run_ending(status: LifecycleStatus, payload: Mapping[str, Any]) -> str:
+def _run_ending(status: LifecycleStatus, event: JobEnvelope) -> str:
     """Say how a run ended, how long it took, why it failed and what it counted."""
     text = status
-    started = parse_utc_datetime(payload.get("started_at"))
-    finished = parse_utc_datetime(payload.get("finished_at"))
+    started = parse_utc_datetime(event.started_at)
+    finished = parse_utc_datetime(event.finished_at)
     if started is not None and finished is not None:
         duration = format_duration((finished - started).total_seconds())
         text += (
             f" {'in' if status is LifecycleStatus.COMPLETED else 'after'} {duration}"
         )
-    job: Mapping[str, Any] = payload.get("job") or {}
-    if error := job.get("error"):
-        text += f": {error['message']}"
+    if event.job is not None and event.job.error is not None:
+        text += f": {event.job.error.message}"
     counts: list[str] = []
-    if type(done := payload.get("done")) is int:
-        total = payload.get("total")
-        counts.append(f"{done}/{total} done" if type(total) is int else f"{done} done")
-    targets: Mapping[str, int] = payload.get("log_targets") or {}
+    if (done := event.done) is not None:
+        total = event.total
+        counts.append(f"{done}/{total} done" if total is not None else f"{done} done")
+    targets = event.log_targets or {}
     counts += [
         f"{outcome.lower()} {count}"
         for outcome, count in targets.items()
@@ -86,7 +88,7 @@ def _run_ending(status: LifecycleStatus, payload: Mapping[str, Any]) -> str:
     ]
     counts += [
         f"{key.replace('_', ' ')} {value}"
-        for key, value in payload.items()
+        for key, value in event.model_dump().items()
         if type(value) is int and value and key not in _NOT_SUMMARISED
     ]
     return f"{text} - {', '.join(counts)}" if counts else text
@@ -95,7 +97,7 @@ def _run_ending(status: LifecycleStatus, payload: Mapping[str, Any]) -> str:
 def log_job_event(
     name: str,
     status: LifecycleStatus,
-    payload: Mapping[str, Any],
+    event: JobEnvelope,
     *,
     exc: BaseException | None = None,
 ) -> None:
@@ -109,80 +111,82 @@ def log_job_event(
     run = label(name)
     if status is LifecycleStatus.STARTED:
         logger.info("%s started", run)
-    if (raw := payload.get("log")) is not None and status is not LifecycleStatus.FAILED:
-        entry = JobLogEntry.model_validate(raw)
-        logger.log(entry.outcome.log_level, "%s: %s", run, entry.format())
+    if event.log is not None and status is not LifecycleStatus.FAILED:
+        logger.log(event.log.log_level, "%s: %s", run, event.log.format())
     if status.terminal:
         logger.log(
             logging.ERROR if status is LifecycleStatus.FAILED else logging.INFO,
             "%s %s",
             run,
-            _run_ending(status, payload),
+            _run_ending(status, event),
             exc_info=exc,
         )
 
 
-async def publish_job_lifecycle(
+async def publish_job_lifecycle[EventT: BaseModel](
     kind: JobKind,
     status: LifecycleStatus | DownloadStatus,
+    event_type: type[EventT],
     *,
     publisher: protocols.EventPublisher,
     event_job_id: str | None = None,
     target: Mapping[str, Any] | None = None,
-    save_snapshot: Callable[[str, dict[str, Any]], None] | None = None,
-    save_resume_snapshot: Callable[[str, dict[str, Any]], None] | None = None,
-    before_publish: Callable[[str, Any], None] | None = None,
-    persist: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None,
+    save_snapshot: Callable[[str, EventT], None] | None = None,
+    save_resume_snapshot: Callable[[str, EventT], None] | None = None,
+    before_publish: Callable[[EventT], None] | None = None,
+    persist: Callable[[str, EventT], Awaitable[None]] | None = None,
     **payload: Any,
-) -> dict[str, Any]:
-    """Publish a standard job lifecycle event with a stable job envelope."""
-    event_payload = build_job_payload(
-        kind,
-        status,
-        event_job_id=event_job_id,
-        target=target,
-        **payload,
-    )
-    resume_payload = (
+) -> EventT:
+    """Publish a standard job lifecycle event with a stable job envelope.
+
+    The event is validated once, as the schema its name registers, and that
+    one model is stored, projected and sent.
+    """
+    name = f"{kind.event_prefix}.{status}"
+    event = event_model(
+        name,
         build_job_payload(
-            kind,
-            LifecycleStatus.PROGRESS,
-            event_job_id=event_job_id,
-            target=target,
-            **payload,
+            kind, status, event_job_id=event_job_id, target=target, **payload
+        ),
+        event_type,
+    )
+    resume_name = f"{kind.event_prefix}.{LifecycleStatus.PROGRESS}"
+    resume = (
+        event_model(
+            resume_name,
+            build_job_payload(
+                kind,
+                LifecycleStatus.PROGRESS,
+                event_job_id=event_job_id,
+                target=target,
+                **payload,
+            ),
+            event_type,
         )
         if save_resume_snapshot is not None and status.running
         else None
     )
 
     if persist is not None:
-        await persist(f"{kind.event_prefix}.{status}", event_payload)
+        await persist(name, event)
 
     projected = False
 
-    def update_projection(
-        published_event: str, published_payload: dict[str, Any]
-    ) -> None:
+    def update_projection(_event: str, _data: object) -> None:
         nonlocal projected
         if projected:
             return
         projected = True
         if save_snapshot is not None:
-            save_snapshot(published_event, published_payload)
-        if save_resume_snapshot is not None and resume_payload is not None:
-            save_resume_snapshot(
-                f"{kind.event_prefix}.{LifecycleStatus.PROGRESS}", resume_payload
-            )
+            save_snapshot(name, event)
+        if save_resume_snapshot is not None and resume is not None:
+            save_resume_snapshot(resume_name, resume)
         if before_publish is not None:
-            before_publish(published_event, published_payload)
+            before_publish(event)
 
     try:
-        await publisher.broadcast(
-            f"{kind.event_prefix}.{status}",
-            event_payload,
-            before_publish=update_projection,
-        )
+        await publisher.broadcast(name, event, before_publish=update_projection)
     except Exception:
         logger.exception("Could not deliver the %s %s event", kind, status)
-        update_projection(f"{kind.event_prefix}.{status}", event_payload)
-    return event_payload
+        update_projection(name, event)
+    return event

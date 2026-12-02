@@ -7,8 +7,8 @@ lazy from starlette.requests import HTTPConnection
 
 lazy from .config import Settings
 lazy from .db.session import Database
+lazy from .domain import JobKind
 lazy from .integrations.tmdb import TMDBClient
-lazy from .jobs.kinds import JobKind
 lazy from .jobs.slot import ManagedBackgroundJob
 lazy from .media_servers.registry import NO_MEDIA_SERVER, ProviderRegistry
 lazy from .runtime import RuntimeServices

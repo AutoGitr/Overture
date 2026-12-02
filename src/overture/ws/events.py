@@ -5,7 +5,8 @@ lazy from typing import Any, cast
 
 lazy from pydantic import BaseModel
 
-lazy from ..jobs.kinds import JobKind, LifecycleStatus
+lazy from ..domain import JobKind
+lazy from ..jobs.kinds import LifecycleStatus
 lazy from ..schemas.asset_manager import AssetScanProgressEvent
 lazy from ..schemas.backup import BackupJobEvent
 lazy from ..schemas.bulk import BulkArtJobEvent, BulkThemeJobEvent
@@ -117,6 +118,22 @@ EVENT_REGISTRY: frozendict[str, WebSocketEventDefinition] = frozendict(
         ),
     }
 )
+
+
+def event_model[ModelT: BaseModel](
+    event: str, payload: Any, expected: type[ModelT]
+) -> ModelT:
+    """Return *payload* as the registered schema of *event*, which is an *expected*.
+
+    Raises:
+        ValueError: When the event is unregistered or its schema is not an
+            *expected*.
+    """
+    definition = EVENT_REGISTRY.get(event)
+    model = None if definition is None else definition.payload_model
+    if model is None or not issubclass(model, expected):
+        raise ValueError(f"{event} does not carry a {expected.__name__}")
+    return model.model_validate(payload)
 
 
 def validate_event_payload(event: str, payload: Any) -> dict[str, JsonValue] | None:

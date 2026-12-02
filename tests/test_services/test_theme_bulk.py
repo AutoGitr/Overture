@@ -12,11 +12,11 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     CURRENT_SELECTION,
+    JobKind,
     MediaType,
     RecentUnit,
     ThemeBulkSource,
 )
-lazy from overture.jobs.kinds import JobKind
 lazy from overture.jobs.results import latest_runs
 lazy from overture.schemas.bulk import (
     BulkThemeRequest,

@@ -7,11 +7,12 @@ lazy from sqlmodel import col, select
 
 lazy from overture.db.models.job_result import JobLogLine, JobRun
 lazy from overture.db.session import CHUNK_SIZE, Database
+lazy from overture.domain import JobKind, JobOutcome
 lazy from overture.jobs import results as job_results
 lazy from overture.jobs import runner
-lazy from overture.jobs.kinds import INTERRUPTED_MESSAGE, JobKind
+lazy from overture.jobs.kinds import INTERRUPTED_MESSAGE
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
-lazy from overture.jobs.progress_log import JobOutcome, log_entry
+lazy from overture.jobs.progress_log import log_entry
 lazy from overture.jobs.runner import run_managed_job
 lazy from overture.jobs.tally import BulkAssetTally, JobTally
 lazy from overture.schemas.base import StrictBaseModel
@@ -44,7 +45,7 @@ async def test_each_event_numbers_the_line_it_adds_and_the_log_is_paged(
 
     events = probe.publisher.payloads("match.progress")
     run_id = events[0]["run_id"]
-    assert [(e["run_id"], e["log_total"], "log" in e) for e in events] == [
+    assert [(e["run_id"], e["log_total"], e["log"] is not None) for e in events] == [
         (run_id, 0, False),
         (run_id, 1, True),
         (run_id, 2, True),
@@ -56,7 +57,7 @@ async def test_each_event_numbers_the_line_it_adds_and_the_log_is_paged(
         {"Queued": 2},
         {"Queued": 3},
     ]
-    terminal = probe.terminal().payload
+    terminal = probe.terminal().payload.model_dump(mode="json")
     assert (terminal["run_id"], terminal["log_total"]) == (run_id, 3)
 
     page = await job_results.log_page(database, run_id, 1, 10)
@@ -78,7 +79,7 @@ async def test_a_line_summing_up_targets_counts_once_as_a_line_and_each_target(
         await job.report(JobOutcome.NO_MATCH, "94 collections", "no entry", count=94)
         await job.report(JobOutcome.NO_MATCH, "Alien (poster)", "no entry")
 
-    terminal = probe.terminal().payload
+    terminal = probe.terminal().payload.model_dump(mode="json")
     assert terminal["log_outcomes"] == {"No match": 2}
     assert terminal["log_targets"] == {"No match": 95}
     assert terminal["log_targets"].get("No match", 0) == 95
@@ -94,7 +95,7 @@ async def test_a_failed_run_ends_its_persisted_log_on_the_error(
     async with run_managed_job(probe.context, JobTally(), database=database):
         raise OSError("disk gone")
 
-    terminal = probe.terminal().payload
+    terminal = probe.terminal().payload.model_dump(mode="json")
     page = await job_results.log_page(database, terminal["run_id"], 0, 10)
     assert [entry.format() for entry in page.items] == [
         "Error Library sync - disk gone"
@@ -121,7 +122,7 @@ async def test_log_lines_are_written_in_batches(
 
     # Started, then one write per full batch, then the rest with the terminal event.
     assert written == [0, CHUNK_SIZE, 10]
-    terminal = probe.terminal().payload
+    terminal = probe.terminal().payload.model_dump(mode="json")
     page = await job_results.log_page(database, terminal["run_id"], CHUNK_SIZE, 50)
     assert page.total == CHUNK_SIZE + 10
     assert len(page.items) == 10

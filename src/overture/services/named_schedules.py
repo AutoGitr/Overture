@@ -25,9 +25,8 @@ lazy from .. import protocols
 lazy from ..config import Settings
 lazy from ..db.models.saved_schedule import SavedSchedule
 lazy from ..db.session import Database
-lazy from ..domain import ScheduleKind
+lazy from ..domain import JobOutcome, ScheduleKind
 lazy from ..jobs.gate import WaitReporter
-lazy from ..jobs.progress_log import JobOutcome
 lazy from ..jobs.runner import JobBody, scheduled
 lazy from ..jobs.slot import JobSnapshot
 lazy from ..repositories.saved_schedules import SavedScheduleRepository
@@ -96,8 +95,8 @@ def job_run_summary(
     """
     ran = [snapshot for snapshot in snapshots if snapshot is not None]
     failed = any(snapshot.failed for snapshot in ran)
-    starts = [start for snapshot in ran if (start := snapshot.started_at)]
-    ends = [end for snapshot in ran if (end := snapshot.finished_at)]
+    starts = [start for snapshot in ran if (start := snapshot.payload.started_at)]
+    ends = [end for snapshot in ran if (end := snapshot.payload.finished_at)]
     duration = (
         (
             datetime.fromisoformat(max(ends)) - datetime.fromisoformat(min(starts))
@@ -105,7 +104,7 @@ def job_run_summary(
         if starts and ends
         else None
     )
-    targets = [snapshot.log_targets for snapshot in ran]
+    targets = [snapshot.payload.log_targets or {} for snapshot in ran]
     counts = {
         name: total
         for outcome, name in counters.items()

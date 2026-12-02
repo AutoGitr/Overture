@@ -23,7 +23,7 @@ def _job_snapshot(job: ManagedBackgroundJob) -> RealtimeJobSnapshot | None:
         return None
     return RealtimeJobSnapshot(
         event=snapshot.event,
-        data=cast("dict[str, JsonValue]", snapshot.payload),
+        data=snapshot.payload.model_dump(mode="json"),
     )
 
 

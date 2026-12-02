@@ -14,9 +14,10 @@ lazy from sqlmodel import select
 
 lazy from overture.db.models.job_result import JobRun
 lazy from overture.db.session import Database
+lazy from overture.domain import JobKind
 lazy from overture.jobs import results as job_results
 lazy from overture.jobs import slot as slot_module
-lazy from overture.jobs.kinds import INTERRUPTED_MESSAGE, JobKind, LifecycleStatus
+lazy from overture.jobs.kinds import INTERRUPTED_MESSAGE, LifecycleStatus
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import JobContext, run_managed_job
 lazy from overture.jobs.slot import ManagedBackgroundJob

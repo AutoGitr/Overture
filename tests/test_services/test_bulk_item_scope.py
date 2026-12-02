@@ -10,11 +10,11 @@ lazy from overture.domain import (
     CURRENT_SELECTION,
     ArtBulkSource,
     ArtType,
+    JobOutcome,
     MediaType,
     ServerAsset,
     ThemeBulkSource,
 )
-lazy from overture.jobs.progress_log import JobOutcome
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.schemas.bulk import (
     BulkAssetsArtConfig,

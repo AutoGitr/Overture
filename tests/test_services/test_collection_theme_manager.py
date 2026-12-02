@@ -43,25 +43,7 @@ lazy from overture.utils.time import utc_now
 lazy from tests.collection_helpers import stored_collection
 lazy from tests.factories import server_ref, theme_of
 lazy from tests.media_servers import TEST_SERVER_ID, configure, server_of
-lazy from tests.publishers import NullEventPublisher
-lazy from tests.runtime_helpers import NoopProviderRegistry, unused
-
-
-class RecordingPublisher(NullEventPublisher):
-    def __init__(self) -> None:
-        self.events: list[tuple[str, object]] = []
-
-    @override
-    async def broadcast(
-        self,
-        event: str,
-        payload=None,
-        *,
-        before_publish=None,
-    ) -> None:
-        if before_publish is not None:
-            before_publish(event, payload)
-        self.events.append((event, payload))
+lazy from tests.runtime_helpers import NoopProviderRegistry, RecordingPublisher, unused
 
 
 def _download_service(

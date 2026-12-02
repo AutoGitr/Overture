@@ -14,55 +14,13 @@ entry as one line at the outcome's level.
 lazy import logging
 lazy from collections import Counter, defaultdict
 lazy from dataclasses import dataclass, field
-lazy from enum import StrEnum
 lazy from typing import Any, Protocol
 
 lazy from pydantic import Field
 
+lazy from ..domain import JobOutcome
 lazy from ..schemas.base import PublicText, StrictBaseModel
 lazy from ..utils.time import utc_now_iso
-
-
-class JobOutcome(StrEnum):
-    """What a job did with one target.
-
-    Every count a run reports is taken from its entries by
-    :class:`OutcomeCounts`, so a run's totals always equal the targets its log
-    names.
-    """
-
-    #: A job began a stage of work; informational, never counted.
-    STARTED = "Started"
-    #: Sync: a server item became a new library item.
-    ADDED = "Added"
-    #: Sync: an existing item's record changed.
-    UPDATED = "Updated"
-    #: Sync: an item already matched the server and the disk.
-    UNCHANGED = "Unchanged"
-    #: Sync: an item is no longer on the media server.
-    REMOVED = "Removed"
-    #: Assets: a download job was created.
-    QUEUED = "Queued"
-    #: Assets: a file was written to disk.
-    DOWNLOADED = "Downloaded"
-    #: Assets: a selection was saved for a local file with identical bytes;
-    #: nothing was downloaded.
-    ADOPTED = "Adopted"
-    #: Audit: local and server assets agree.
-    MATCHED = "Matched"
-    #: Audit: local and server assets differ.
-    MISMATCH = "Mismatch"
-    #: Audit or scan: a target was inspected.
-    CHECKED = "Checked"
-    NO_MATCH = "No match"
-    SKIPPED = "Skipped"
-    ERROR = "Error"
-
-    @property
-    def log_level(self) -> int:
-        """Return the container log level of an entry with this outcome."""
-        return _LOG_LEVELS[self]
-
 
 #: Outcomes that changed something or found something to fix; a completed run
 #: with any of them has changes to announce.
@@ -124,6 +82,11 @@ class JobLogEntry(StrictBaseModel):
         description="How many targets the entry is about; one entry can sum up "
         "several that share an outcome and reason.",
     )
+
+    @property
+    def log_level(self) -> int:
+        """Return the container log level the entry's outcome is written at."""
+        return _LOG_LEVELS[self.outcome]
 
     def format(self) -> str:
         """Return the entry as the line the container log writes for it."""

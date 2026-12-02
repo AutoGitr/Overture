@@ -2,7 +2,8 @@
 
 lazy from pydantic import Field
 
-lazy from ..jobs.kinds import JobKind, SnapshotClearStatus
+lazy from ..domain import JobKind
+lazy from ..jobs.kinds import SnapshotClearStatus
 lazy from ..jobs.progress_log import JobLogEntry
 lazy from ..utils.types import JsonValue
 lazy from .base import StrictBaseModel

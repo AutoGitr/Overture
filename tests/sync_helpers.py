@@ -4,12 +4,8 @@ lazy import tempfile
 lazy from dataclasses import dataclass, field
 lazy from pathlib import Path
 
-lazy from overture.jobs.progress_log import (
-    JobOutcome,
-    LogServer,
-    OutcomeCounts,
-    log_entry,
-)
+lazy from overture.domain import JobOutcome
+lazy from overture.jobs.progress_log import LogServer, OutcomeCounts, log_entry
 lazy from overture.media_servers.adapters import ServerItem, SyncStopCheck
 lazy from overture.services.sync.reconciler import (
     LibraryReconciler,

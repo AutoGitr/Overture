@@ -5,7 +5,8 @@ lazy import re
 lazy from pathlib import Path
 lazy from typing import Any
 
-lazy from overture.jobs.kinds import JobKind
+lazy from overture.domain import JobKind
+lazy from overture.schemas.common import JobEnvelope
 lazy from overture.ws.events import EVENT_REGISTRY
 lazy from scripts.json_values import is_array, is_object
 
@@ -161,6 +162,13 @@ class TypeScriptRenderer:
         }.get(str(schema_type), "unknown")
 
     def _object_to_ts(self, schema: dict[str, Any]) -> str:
+        keys = schema.get("propertyNames")
+        additional = schema.get("additionalProperties")
+        if is_object(keys) and is_object(additional) and "properties" not in schema:
+            # A map keyed by an enum holds only some of the enum's members.
+            key_type = self.schema_to_ts(keys)
+            value_type = self.schema_to_ts(additional)
+            return f"Partial<Record<{key_type}, {value_type}>>"
         props = schema.get("properties", {})
         required = set(schema.get("required", []))
         lines = ["{"]
@@ -170,7 +178,6 @@ class TypeScriptRenderer:
                 prop_type = _indent_continuation(self.schema_to_ts(prop_schema), 2)
                 lines.append(f"  {_property_name(prop_name)}{optional}: {prop_type};")
 
-        additional = schema.get("additionalProperties")
         if is_object(additional):
             additional_type = _indent_continuation(self.schema_to_ts(additional), 2)
             lines.append(f"  [key: string]: {additional_type};")
@@ -267,6 +274,13 @@ def render_ws_types() -> str:
         )
         renderer.render_named_schema(model.__name__, schema)
         payload_type_by_event[event] = model.__name__
+    # What every job's events share, so the frontend reads them through one type.
+    renderer.render_named_schema(
+        JobEnvelope.__name__,
+        JobEnvelope.model_json_schema(
+            ref_template="#/$defs/{model}", mode="serialization"
+        ),
+    )
 
     renderer.output.append(api_tags(document))
     renderer.output.append(_job_tables(renderer))

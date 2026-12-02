@@ -22,8 +22,14 @@ lazy from ...db.ledger import read_asset
 lazy from ...db.models.media_item import MediaItem
 lazy from ...db.models.settings import get_app_settings
 lazy from ...db.session import PAGE_SIZE, Database
-lazy from ...domain import AutoUnmonitor, MediaType, ServerAsset, media_sort_key
-lazy from ...jobs.progress_log import JobOutcome, Report
+lazy from ...domain import (
+    AutoUnmonitor,
+    JobOutcome,
+    MediaType,
+    ServerAsset,
+    media_sort_key,
+)
+lazy from ...jobs.progress_log import Report
 lazy from ...media_servers.adapters import (
     ServerItem,
     ServerSection,

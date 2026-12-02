@@ -11,9 +11,8 @@ lazy from ...config import Settings
 lazy from ...db.models.media_item import MediaItem
 lazy from ...db.models.settings import get_app_settings
 lazy from ...db.session import Database
-lazy from ...domain import MediaType, TermKind
+lazy from ...domain import JobOutcome, MediaType, TermKind
 lazy from ...integrations.tmdb import TMDBClient, TmdbFacts
-lazy from ...jobs.progress_log import JobOutcome
 lazy from ...jobs.runner import ManagedJob
 lazy from ...jobs.tally import JobTally
 lazy from ...repositories.media_items import MediaItemRepository, TmdbTarget

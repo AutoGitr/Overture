@@ -6,10 +6,9 @@ lazy from fastapi import Path, Query
 lazy from pydantic import AfterValidator
 
 lazy from ..dependencies import DatabaseDep, JobSlotsDep
+lazy from ..domain import JobKind, JobOutcome
 lazy from ..jobs import results as job_results
-lazy from ..jobs.kinds import JobKind
 lazy from ..jobs.lifecycle import label
-lazy from ..jobs.progress_log import JobOutcome
 lazy from ..schemas.job_snapshots import (
     JobLogPage,
     JobResults,

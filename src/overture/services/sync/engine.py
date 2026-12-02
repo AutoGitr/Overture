@@ -14,12 +14,12 @@ lazy from sqlalchemy.exc import SQLAlchemyError
 lazy from ... import protocols
 lazy from ...config import Settings
 lazy from ...db.session import Database
-lazy from ...domain import ScheduleKind
+lazy from ...domain import JobKind, JobOutcome, ScheduleKind
 lazy from ...integrations.tmdb import TMDBClient
 lazy from ...jobs.gate import LibraryGate, WaitReporter
-lazy from ...jobs.kinds import JobKind, LifecycleStatus
+lazy from ...jobs.kinds import LifecycleStatus
 lazy from ...jobs.lifecycle import ManagedJobLifecycle
-lazy from ...jobs.progress_log import JobOutcome, OutcomeCounts
+lazy from ...jobs.progress_log import OutcomeCounts
 lazy from ...jobs.runner import JobContext
 lazy from ...jobs.slot import ManagedBackgroundJob
 lazy from ...media_servers.errors import MediaServerError

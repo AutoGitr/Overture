@@ -9,8 +9,8 @@ lazy from sqlmodel import col, select
 lazy from .. import protocols
 lazy from ..db.models.job_result import JobResult
 lazy from ..db.session import PAGE_SIZE, Database
+lazy from ..domain import JobKind
 lazy from ..jobs import results as job_results
-lazy from ..jobs.kinds import JobKind
 lazy from ..jobs.slot import ManagedBackgroundJob
 lazy from ..schemas.job_snapshots import JobSnapshotClearResponse
 lazy from ..utils.errors import PublicServiceError
@@ -31,11 +31,11 @@ async def require_snapshot_keys(
     if final is None:
         raise PublicServiceError(409, stale_message)
     missing = set(requested)
-    if final.run_id is not None:
-        stored = await job_results.results(database, final.run_id)
+    if final.payload.run_id is not None:
+        stored = await job_results.results(database, final.payload.run_id)
         missing.difference_update(row_key(row) for row in stored.items)
     else:
-        rows = final.payload.get(collection)
+        rows = final.payload.model_dump(mode="json").get(collection)
         if isinstance(rows, list):
             missing.difference_update(
                 row_key(cast("dict[str, Any]", row))
@@ -59,7 +59,7 @@ async def patch_snapshot(
     final = job.final_for(finished_at)
     if final is None:
         return
-    if (run_id := final.run_id) is not None:
+    if (run_id := final.payload.run_id) is not None:
         offset = 0
         while True:
             async with database.write_session() as session:

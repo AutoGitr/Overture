@@ -24,9 +24,9 @@ lazy from ...db.models.media_collection import MediaCollection
 lazy from ...db.models.media_item import MediaItem
 lazy from ...db.session import CHUNK_SIZE, Database
 lazy from ...domain import (
+    JobOutcome,
     ServerAsset,
 )
-lazy from ...jobs.progress_log import JobOutcome
 lazy from ...jobs.runner import ManagedJob
 lazy from ...jobs.tally import BulkAssetTally
 lazy from ...media_servers.collections import FolderThemes, theme_support

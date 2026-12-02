@@ -5,8 +5,8 @@ lazy from typing import Literal, Self
 
 lazy from pydantic import Field, model_validator
 
-lazy from ..domain import ArtType, ServerAsset
-lazy from ..jobs.progress_log import JobOutcome, LogServer
+lazy from ..domain import ArtType, JobOutcome, ServerAsset
+lazy from ..jobs.progress_log import LogServer
 lazy from .base import PositiveId, PublicText, StrictBaseModel
 lazy from .common import JobEnvelope, MediaFolderScope
 lazy from .validators import UniqueList

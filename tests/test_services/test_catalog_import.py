@@ -159,7 +159,7 @@ async def test_catalog_replacement_is_atomic(
     await service.run_sync(probe.context)
     terminal = probe.terminal()
     event = terminal.event
-    payload = terminal.payload
+    payload = terminal.payload.model_dump(mode="json")
     assert event == ("catalog.sync.failed" if failure else "catalog.sync.completed")
     async with isolated_session_factory() as session:
         rows = (await session.exec(select(CatalogItem))).all()
@@ -221,7 +221,7 @@ async def test_scheduled_sync_skips_a_catalog_this_release_imported(
     await service.run_sync(second.context, scheduled=True)
     terminal = second.terminal()
     event = terminal.event
-    payload = terminal.payload
+    payload = terminal.payload.model_dump(mode="json")
     assert event == "catalog.sync.completed"
     assert downloads == [None, digest]
     assert payload["stats"]["items"] == 2
@@ -236,5 +236,8 @@ async def test_scheduled_sync_skips_a_catalog_this_release_imported(
     upgraded = release("1.1.0")
     after_upgrade = JobProbe(lifecycle=upgraded.job.lifecycle)
     await upgraded.run_sync(after_upgrade.context, scheduled=True)
-    assert after_upgrade.terminal().payload["log"]["outcome"] != "Unchanged"
+    assert (
+        after_upgrade.terminal().payload.model_dump(mode="json")["log"]["outcome"]
+        != "Unchanged"
+    )
     assert downloads == [None, digest, None, None]

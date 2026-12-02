@@ -4,7 +4,7 @@ lazy import asyncio
 lazy from datetime import UTC, datetime
 lazy from io import BytesIO
 lazy from pathlib import Path
-lazy from typing import Any, cast, override
+lazy from typing import Any, cast
 
 lazy import pytest
 lazy from PIL import Image
@@ -48,9 +48,9 @@ lazy from overture.utils.image import (
 )
 lazy from tests.collection_helpers import stored_collection
 lazy from tests.factories import file_hash_of, theme_file_hash
-lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import (
     NoopProviderRegistry,
+    RecordingPublisher,
     make_download_service,
     make_runtime,
     unused,
@@ -61,23 +61,6 @@ def _image_bytes(fmt: str, color: str = "red") -> bytes:
     buffer = BytesIO()
     Image.new("RGB", (2, 2), color=color).save(buffer, format=fmt)
     return buffer.getvalue()
-
-
-class RecordingPublisher(NullEventPublisher):
-    def __init__(self) -> None:
-        self.events: list[tuple[str, object]] = []
-
-    @override
-    async def broadcast(
-        self,
-        event: str,
-        payload=None,
-        *,
-        before_publish=None,
-    ) -> None:
-        if before_publish is not None:
-            before_publish(event, payload)
-        self.events.append((event, payload))
 
 
 def _download_service(

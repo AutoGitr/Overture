@@ -1,6 +1,7 @@
 """Public job metadata and error redaction."""
 
-lazy from overture.jobs.kinds import JobKind, LifecycleStatus
+lazy from overture.domain import JobKind
+lazy from overture.jobs.kinds import LifecycleStatus
 lazy from overture.jobs.lifecycle import build_job_payload
 
 
