@@ -11,7 +11,7 @@ hop it takes.
 lazy import asyncio
 lazy import json
 lazy import logging
-lazy from collections.abc import Callable, Mapping
+lazy from collections.abc import Callable
 lazy from dataclasses import dataclass, field
 lazy from typing import Any, Protocol
 lazy from uuid import uuid4
@@ -44,7 +44,7 @@ type ProjectionUpdater = Callable[[str, Any], None]
 type EventBuilder = Callable[[], tuple[str, JsonValue] | None]
 
 
-class SnapshotBuilder(Protocol):
+class SnapshotBuilder[CapturedT, GatheredT](Protocol):
     """Builds one realtime snapshot in three phases.
 
     Process-local state and its watermark are captured under the event lock,
@@ -54,18 +54,18 @@ class SnapshotBuilder(Protocol):
     already included.
     """
 
-    def capture(self) -> Mapping[str, Any]:
+    def capture(self) -> CapturedT:
         """Read process-local state while the event stream is paused."""
         ...
 
-    async def gather(self) -> Mapping[str, Any]:
+    async def gather(self) -> GatheredT:
         """Read the parts of the snapshot that need I/O."""
         ...
 
     def finish(
         self,
-        captured: Mapping[str, Any],
-        gathered: Mapping[str, Any],
+        captured: CapturedT,
+        gathered: GatheredT,
         epoch: str,
         sequence: int,
     ) -> dict[str, JsonValue]:
@@ -143,7 +143,9 @@ class ConnectionManager:
             self._broadcast_unlocked(event, data)
             return True
 
-    async def build_snapshot(self, builder: SnapshotBuilder) -> dict[str, JsonValue]:
+    async def build_snapshot[CapturedT, GatheredT](
+        self, builder: SnapshotBuilder[CapturedT, GatheredT]
+    ) -> dict[str, JsonValue]:
         """Build a snapshot without covering events published during its I/O."""
         async with self._event_lock:
             captured = builder.capture()
@@ -152,10 +154,10 @@ class ConnectionManager:
         gathered = await builder.gather()
         return builder.finish(captured, gathered, epoch, sequence)
 
-    async def send_realtime_snapshot(
+    async def send_realtime_snapshot[CapturedT, GatheredT](
         self,
         websocket: ClientConnection,
-        builder: SnapshotBuilder,
+        builder: SnapshotBuilder[CapturedT, GatheredT],
     ) -> None:
         """Send one coherent realtime snapshot to a reconnecting browser."""
         async with self._event_lock:

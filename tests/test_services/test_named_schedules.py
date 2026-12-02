@@ -1,6 +1,7 @@
 """How a scheduled run's jobs are summarised for its schedule."""
 
 lazy from overture.jobs.progress_log import JobOutcome
+lazy from overture.jobs.slot import JobSnapshot
 lazy from overture.schemas.schedules import ScheduleRunSummary
 lazy from overture.services.named_schedules import job_run_summary
 
@@ -18,13 +19,16 @@ def test_job_run_summary_adds_up_jobs_and_spans_their_run() -> None:
     }
 
     summary = job_run_summary(
-        [art, None, themes],
+        [
+            JobSnapshot("assets.art.failed", art),
+            None,
+            JobSnapshot("assets.themes.completed", themes),
+        ],
         {
             JobOutcome.QUEUED: "queued",
             JobOutcome.SKIPPED: "skipped",
             JobOutcome.ERROR: "errors",
         },
-        failed=True,
     )
 
     assert summary == ScheduleRunSummary(

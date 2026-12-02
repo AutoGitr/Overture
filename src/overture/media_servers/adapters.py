@@ -530,7 +530,7 @@ class SyncItemResult:
     """Result of syncing one server item."""
 
     item_id: int | None
-    media_type: str
+    media_type: MediaType
     visible_changed: bool = False
     created: bool = False
     #: What changed on an existing item, in words for the sync log.

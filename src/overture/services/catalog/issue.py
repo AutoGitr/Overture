@@ -29,22 +29,30 @@ lazy from .remote import OVERTUREDB_REPO_URL
 #: The longest issue link GitHub opens; a longer one is refused outright.
 MAX_ISSUE_URL_LENGTH = 8000
 #: The kind each issue form's title starts with, as its template writes it.
-_TITLE_KINDS = {"movie": "Movie", "show": "Show", "collection": "Collection"}
+_TITLE_KINDS = frozendict(
+    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        "movie": "Movie",
+        "show": "Show",
+        "collection": "Collection",
+    }
+)
 #: How the reason for a modification names each field the issue replaces.
-_REPLACED = {
-    "title": "title",
-    "year": "year",
-    "tmdb_id": "TMDB ID",
-    "tvdb_id": "TVDB ID",
-    "imdb_id": "IMDb ID",
-    "poster_url": "poster",
-    "poster_url_individual": "individual poster",
-    "poster_url_matte": "matte poster",
-    "poster_url_overlay": "overlay poster",
-    "background_url": "background",
-    "seasons": "seasons",
-    "youtube_id_overturedb": "theme",
-}
+_REPLACED = frozendict(
+    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        "title": "title",
+        "year": "year",
+        "tmdb_id": "TMDB ID",
+        "tvdb_id": "TVDB ID",
+        "imdb_id": "IMDb ID",
+        "poster_url": "poster",
+        "poster_url_individual": "individual poster",
+        "poster_url_matte": "matte poster",
+        "poster_url_overlay": "overlay poster",
+        "background_url": "background",
+        "seasons": "seasons",
+        "youtube_id_overturedb": "theme",
+    }
+)
 
 
 def _value(field: str, value: Any) -> str | None:

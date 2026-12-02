@@ -182,7 +182,7 @@ async def plan_audit(
         show_ids = [
             item.id
             for item in selected
-            if item.media_type == "show" and item.id is not None
+            if item.media_type is MediaType.SHOW and item.id is not None
         ]
         async with database.read_session() as session:
             seasons = (

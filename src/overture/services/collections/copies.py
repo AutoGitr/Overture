@@ -2,12 +2,13 @@
 
 lazy from collections.abc import Callable, Iterable, Sequence
 lazy from dataclasses import dataclass
+lazy from typing import NamedTuple
 
 lazy from ...db.models.media_collection import CollectionLibrary, MediaCollection
 
 
 @dataclass(slots=True, frozen=True)
-class ServerCopy:
+class CollectionCopy:
     """One collection on a server, and the libraries whose members it holds."""
 
     server_id: int
@@ -86,14 +87,17 @@ def lead_part(
     return next(iter(held_copies(row, server_order)), None)
 
 
-#: A server collection, by the database's number of its server and its own ID.
-type CopyKey = tuple[int, str]
+class CopyKey(NamedTuple):
+    """A server collection, by the database's number of its server and its own ID."""
+
+    server_id: int
+    server_item_id: str
 
 
 def copy_keys(parts: Iterable[CollectionLibrary]) -> list[CopyKey]:
     """The server collections these parts are placed in."""
     return [
-        (part.server_id, part.server_item_id)
+        CopyKey(part.server_id, part.server_item_id)
         for part in parts
         if part.server_item_id is not None
     ]
@@ -106,14 +110,14 @@ def copy_libraries(
     found: dict[CopyKey, tuple[str, ...]] = {}
     for part in parts:
         if part.server_item_id is not None:
-            key = (part.server_id, part.server_item_id)
+            key = CopyKey(part.server_id, part.server_item_id)
             found[key] = (*found.get(key, ()), part.library_id)
     return found
 
 
 def server_copies(
     row: MediaCollection, *, spans_libraries: Callable[[int], bool]
-) -> list[ServerCopy]:
+) -> list[CollectionCopy]:
     """The server collections a collection needs, on every server it spans.
 
     A server that keeps collections outside its libraries needs one for all of
@@ -127,8 +131,8 @@ def server_copies(
         copy
         for server_id, parts in by_server.items()
         for copy in (
-            [ServerCopy(server_id, tuple(parts))]
+            [CollectionCopy(server_id, tuple(parts))]
             if spans_libraries(server_id)
-            else [ServerCopy(server_id, (part,)) for part in parts]
+            else [CollectionCopy(server_id, (part,)) for part in parts]
         )
     ]

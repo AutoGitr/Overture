@@ -41,7 +41,7 @@ lazy from pydantic_settings import (
 )
 
 lazy from .catalog_contract.contract import has_unsafe_url_characters
-lazy from .domain import ServerType
+lazy from .domain import AuthMode, ServerType
 lazy from .passwords import validate_hash
 lazy from .utils.file import staged_file
 lazy from .utils.hashing import compute_bytes_hash
@@ -70,7 +70,6 @@ PLEX_DIRECT_DOMAIN = "plex.direct"
 
 type LogLevel = Literal["debug", "info", "warning", "error", "critical"]
 type ProxyNetworks = tuple[IPv4Network | IPv6Network, ...]
-type AuthMode = Literal["password", "oidc", "both", "none"]
 
 
 def media_server_identity(server: str, url: str) -> str:

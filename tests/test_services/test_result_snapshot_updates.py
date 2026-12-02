@@ -364,7 +364,9 @@ async def test_clearing_theme_results_survives_a_restart(
     ) as job:
         await job.started()
         await job.planned(1)
-    event, payload = probe.terminal()
+    terminal = probe.terminal()
+    event = terminal.event
+    payload = terminal.payload
     if restarted:
         run = (await job_results.latest_runs(database))[JobKind.BULK_THEME]
         event, payload = run.event, run.summary

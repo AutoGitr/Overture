@@ -5,6 +5,7 @@ lazy import logging
 lazy import sys
 lazy from collections.abc import AsyncGenerator, Callable, Mapping
 lazy from contextlib import asynccontextmanager
+lazy from dataclasses import dataclass
 lazy from functools import partial
 lazy from pathlib import Path
 lazy from typing import Any, cast
@@ -316,16 +317,20 @@ async def ready(response: Response, runtime: RuntimeDep) -> ReadinessResponse:
     )
 
 
+@dataclass(slots=True, frozen=True)
+class _WebSocketSession:
+    """The sign-in a WebSocket connects with."""
+
+    token: SecretStr
+    session_hash: str
+    #: Seconds until the sign-in expires, which ends the connection.
+    timeout_seconds: float
+
+
 async def _authenticate_websocket(
     websocket: WebSocket, runtime: RuntimeServices
-) -> tuple[SecretStr | None, str | None, float | None] | None:
-    """Validate WebSocket session cookies.
-
-    Returns (token, session_hash, timeout_seconds), or None if rejected.
-    """
-    if runtime.app_settings.AUTH_MODE == "none":
-        return None, None, None
-
+) -> _WebSocketSession | None:
+    """Validate a WebSocket's session cookie, closing it when it is rejected."""
     cookie = websocket.cookies.get(SESSION_COOKIE)
     token = SecretStr(cookie) if cookie else None
     if token is None:
@@ -339,9 +344,11 @@ async def _authenticate_websocket(
         await websocket.close(code=4001, reason="Invalid token")
         return None
 
-    session_hash = runtime.auth.token_hash(token)
-    timeout_seconds = max(0, (expires - utc_now()).total_seconds())
-    return token, session_hash, timeout_seconds
+    return _WebSocketSession(
+        token,
+        runtime.auth.token_hash(token),
+        max(0, (expires - utc_now()).total_seconds()),
+    )
 
 
 @websocket_router.websocket("/ws")
@@ -357,18 +364,22 @@ async def websocket_endpoint(websocket: WebSocket, runtime: RuntimeDep) -> None:
         await websocket.close(code=4003, reason="Invalid origin")
         return
 
-    auth_info = await _authenticate_websocket(websocket, runtime)
-    if auth_info is None:
-        return
+    session: _WebSocketSession | None = None
+    if runtime.app_settings.AUTH_MODE != "none":
+        session = await _authenticate_websocket(websocket, runtime)
+        if session is None:
+            return
 
-    token, session_hash, timeout_seconds = auth_info
-    await runtime.websockets.connect(websocket, session_hash=session_hash)
-    if token and await runtime.auth.token_expiry(token) is None:
+    await runtime.websockets.connect(
+        websocket, session_hash=session.session_hash if session else None
+    )
+    # The session can be revoked while the connection is registered.
+    if session and await runtime.auth.token_expiry(session.token) is None:
         runtime.websockets.disconnect(websocket)
         return
 
     try:
-        async with asyncio.timeout(timeout_seconds):
+        async with asyncio.timeout(session.timeout_seconds if session else None):
             while True:
                 data = await websocket.receive_json()
                 if data == {"event": "client.resync"}:

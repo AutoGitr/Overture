@@ -8,10 +8,10 @@ lazy from .connection_manager import ConnectionManager, SnapshotBuilder
 logger = logging.getLogger(__name__)
 
 
-async def send_client_resync(
+async def send_client_resync[CapturedT, GatheredT](
     websocket: ClientConnection,
     websockets: ConnectionManager,
-    snapshot: SnapshotBuilder,
+    snapshot: SnapshotBuilder[CapturedT, GatheredT],
 ) -> None:
     """Send one coherent realtime snapshot to a reconnecting client.
 

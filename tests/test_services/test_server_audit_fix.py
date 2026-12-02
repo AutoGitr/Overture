@@ -233,7 +233,9 @@ async def test_art_rows_turn_verified_only_once_the_server_shows_the_local_file(
         {background: VERIFIED},
         {poster: VERIFIED},
     ]
-    event, payload = probe.terminal()
+    terminal = probe.terminal()
+    event = terminal.event
+    payload = terminal.payload
     assert event == "server.audit.fix.completed"
     assert (
         payload["done"],
@@ -267,7 +269,7 @@ async def test_rows_the_server_never_takes_end_unchanged_with_the_latest_differe
     assert marks[-1] == {
         ("art", 1, None, "poster", 1): RowFix(error="Still differs after refresh: d=12")
     }
-    _, payload = probe.terminal()
+    payload = probe.terminal().payload
     assert (
         payload["done"],
         payload["log_targets"].get("Mismatch", 0),
@@ -297,7 +299,7 @@ async def test_a_stopped_fix_leaves_unsettled_rows_without_an_outcome(
 
     assert marks == [{("art", 1, None, "poster", 1): PENDING}]
     assert server.checks == []
-    assert probe.terminal()[0] == "server.audit.fix.stopped"
+    assert probe.terminal().event == "server.audit.fix.stopped"
 
 
 async def test_themes_are_deleted_before_one_refresh_that_unlocks_the_theme(
@@ -337,7 +339,7 @@ async def test_themes_are_deleted_before_one_refresh_that_unlocks_the_theme(
     ]
     assert marks[-1] == {first: VERIFIED, second: VERIFIED}
     # Both server themes belong to one local file, so the run fixes one target.
-    assert probe.terminal()[1]["total"] == 1
+    assert probe.terminal().payload["total"] == 1
 
 
 async def test_a_failed_theme_delete_skips_the_refresh_and_marks_its_rows(
@@ -373,7 +375,7 @@ async def test_a_failed_theme_delete_skips_the_refresh_and_marks_its_rows(
         )
     }
     assert server.checks == []
-    assert probe.terminal()[1]["log_targets"].get("Error", 0) == 1
+    assert probe.terminal().payload["log_targets"].get("Error", 0) == 1
 
 
 async def test_fix_failures_settle_as_errors_without_a_check(
@@ -408,7 +410,7 @@ async def test_fix_failures_settle_as_errors_without_a_check(
     assert errors["art", 2, None, "poster", 1]
     assert errors["art", 3, None, "poster", 1] == "Item not found"
     assert server.checks == []
-    _, payload = probe.terminal()
+    payload = probe.terminal().payload
     assert (payload["done"], payload["log_targets"].get("Error", 0)) == (3, 3)
 
 
@@ -481,7 +483,8 @@ async def test_the_service_fixes_art_and_themes_in_one_run_and_marks_the_rows(
         ("delete", "plex-1", "plex-1"),
         ("refresh", "plex-1", ["poster", "theme"]),
     ]
-    assert audit.final_snapshot()[1] == {
+    assert audit.final_snapshot is not None
+    assert audit.final_snapshot.payload == {
         "finished_at": "finish",
         "results": [
             {

@@ -1,9 +1,9 @@
-"""What a download job targets, and queuing one inside the caller's transaction."""
+"""What a download job targets, what queuing one gives, and completing one."""
 
 lazy from collections.abc import Awaitable, Callable
-lazy from dataclasses import asdict, dataclass, field
+lazy from dataclasses import dataclass
 lazy from datetime import datetime
-lazy from typing import Self
+lazy from typing import NamedTuple, Self
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -17,7 +17,6 @@ lazy from ...domain import (
     JobType,
 )
 lazy from ...repositories.downloads import DownloadJobRepository
-lazy from ...repositories.seasons import SeasonRepository
 lazy from ...utils.time import utc_now
 
 
@@ -129,55 +128,12 @@ class JobTarget:
         )
 
 
-@dataclass(slots=True, frozen=True, kw_only=True)
-class StagedJob:
-    """The job a target was staged as."""
+class QueuedJob(NamedTuple):
+    """The download job a target was queued as."""
 
     job_id: str
     #: The job is new, rather than an active one reused.
     created: bool
-    #: The jobs it cancelled, each with its title.
-    cancelled: list[tuple[DownloadJob, str]] = field(
-        default_factory=list[tuple[DownloadJob, str]]
-    )
-
-
-async def add_job(
-    session: AsyncSession, target: JobTarget, *, supersede: bool = True
-) -> StagedJob:
-    """Stage a job for *target* unless its slot already has one for it.
-
-    An active job for the same source is reused. A job for another source is
-    cancelled in favour of this one, or reused without *supersede*.
-
-    Raises:
-        ValueError: When a season slot names a season of another item.
-    """
-    if (
-        target.season_id is not None
-        and target.media_item_id is not None
-        and not await SeasonRepository(session).get_for_item(
-            target.season_id, target.media_item_id
-        )
-    ):
-        raise ValueError("Season does not belong to the media item")
-
-    repository = DownloadJobRepository(session)
-    active = await repository.list_active_with_titles(scope=target.slot)
-    for existing, _ in active:
-        same = (existing.target_url, existing.upload_hash, existing.poster_style) == (
-            target.target_url,
-            target.upload_hash,
-            target.poster_style,
-        )
-        if same or not supersede:
-            return StagedJob(job_id=existing.id, created=False)
-
-    now = utc_now()
-    repository.cancel((job for job, _ in active), now=now)
-    job = repository.create(created_at=now, **asdict(target))
-    await session.flush()
-    return StagedJob(job_id=job.id, created=True, cancelled=active)
 
 
 def _apply_done(target: DownloadJob, *, now: datetime) -> None:

@@ -2,7 +2,6 @@
 
 lazy from collections.abc import Collection, Iterator, Sequence
 lazy from itertools import batched
-lazy from typing import Literal
 
 lazy from sqlmodel import and_, col, delete, or_, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
@@ -16,7 +15,7 @@ lazy from ..db.models.catalog import (
 )
 lazy from ..db.models.media_item import MediaItem
 lazy from ..db.session import CHUNK_SIZE
-lazy from ..domain import AssetStatus, MediaType
+lazy from ..domain import AssetStatus, IdAgreement, MediaType
 
 #: One external identifier: media type, ID field name, and its value.
 type _ExternalId = tuple[str, str, int | str]
@@ -64,7 +63,7 @@ class CatalogRepository:
     @classmethod
     def ids_agreement(
         cls, item: MediaItem, public_item: CatalogItem | None
-    ) -> Literal["matching", "mismatching"] | None:
+    ) -> IdAgreement | None:
         """Say whether the IDs both carry agree; ``None`` when there is no entry."""
         if public_item is None:
             return None

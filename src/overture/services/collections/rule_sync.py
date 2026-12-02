@@ -15,7 +15,7 @@ lazy from ...repositories.collections import CollectionRepository
 lazy from ...utils.errors import PublicServiceError
 lazy from ...utils.time import utc_now
 lazy from .access import CollectionAccess, LibraryScope
-lazy from .copies import CopyKey, ServerCopy, copy_keys
+lazy from .copies import CollectionCopy, CopyKey, copy_keys
 lazy from .destinations import place_collection
 lazy from .display import saved_options
 lazy from .editor import CollectionEditor, Held, save_placement, store_placement
@@ -236,7 +236,7 @@ class RuleSync:
     async def _place_smart(
         self,
         row: MediaCollection,
-        copy: ServerCopy,
+        copy: CollectionCopy,
         query: str,
         outcome: SyncOutcome,
     ) -> list[Held]:
@@ -375,12 +375,11 @@ class RuleSync:
         """
         gone: set[CopyKey] = set()
         for key in copy_keys(row.copies):
-            server_id, server_item_id = key
-            if not self._access.servers.configured(server_id):
+            if not self._access.servers.configured(key.server_id):
                 continue
             try:
-                held = await self._access.servers.collections(server_id).exists(
-                    server_item_id
+                held = await self._access.servers.collections(key.server_id).exists(
+                    key.server_item_id
                 )
             except MediaServerError:
                 continue
@@ -396,7 +395,7 @@ class RuleSync:
                 place_collection(saved, self._access.provider_registry)
                 session.add(saved)
         for part in row.libraries:
-            if (part.server_id, part.server_item_id or "") in gone:
+            if CopyKey(part.server_id, part.server_item_id or "") in gone:
                 part.server_item_id = None
                 part.server_path = None
         return True

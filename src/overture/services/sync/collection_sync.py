@@ -49,7 +49,7 @@ lazy from ...utils.threads import owned_thread
 lazy from ...utils.time import utc_now
 lazy from ..catalog.downloads import queue_catalog_themes_for_collections
 lazy from ..collections import COLLECTIONS_LOCK
-lazy from ..collections.copies import held_copies, lead_part
+lazy from ..collections.copies import CopyKey, held_copies, lead_part
 lazy from ..collections.destinations import place_collection
 lazy from ..collections.theme_files import collection_folder, inspect_theme_file
 lazy from ..downloads.service import DownloadService
@@ -57,10 +57,6 @@ lazy from ..needs import apply_needs
 lazy from ..server_copies import ServerCopies
 
 logger = logging.getLogger(__name__)
-
-
-#: A server collection, by the database's number of its server and its own ID.
-type CopyKey = tuple[int, str]
 
 
 @dataclass(slots=True, frozen=True)
@@ -72,7 +68,7 @@ class ListedCopy:
 
     @property
     def key(self) -> CopyKey:
-        return self.server_id, self.collection.id
+        return CopyKey(self.server_id, self.collection.id)
 
 
 @dataclass(slots=True, frozen=True)
@@ -138,7 +134,7 @@ def by_row(
 
 def _placement(
     copies: Sequence[ListedCopy],
-    items: Mapping[CopyKey, ServerItemFacts],
+    items: Mapping[tuple[int, str], ServerItemFacts],
     previous: MediaCollection | None,
 ) -> list[_Placed]:
     """The libraries these server collections hold members of.
@@ -217,12 +213,12 @@ class _Known:
     #: Whether a collection no rule manages is read in from its server.
     import_unmanaged: bool
     #: Every stored title of the synced servers, by server and server item ID.
-    items: dict[CopyKey, ServerItemFacts]
+    items: dict[tuple[int, str], ServerItemFacts]
     rows: list[MediaCollection]
     managed_ids: set[int]
     #: Titles of managed collections still without a copy on a server, which
     #: take over that server's collection of their title when they sync.
-    awaited: set[CopyKey]
+    awaited: set[tuple[int, str]]
 
 
 class CollectionSync:

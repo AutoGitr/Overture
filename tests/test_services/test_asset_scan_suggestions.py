@@ -20,7 +20,7 @@ def _scan(
     sizes: dict[str, tuple[int, int]],
     *,
     app_config: Settings,
-    media_type: str = "show",
+    media_type: MediaType = MediaType.SHOW,
 ) -> dict[str, AssetIssue]:
     """Create *sizes* (paths under *folder*; ``(0, 0)`` is no image) and scan."""
     for name in sizes:

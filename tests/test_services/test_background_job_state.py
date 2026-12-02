@@ -4,11 +4,11 @@ lazy import asyncio
 lazy from collections.abc import Callable
 lazy from typing import Any, override
 
-lazy from overture.jobs.kinds import JobKind
+lazy from overture.jobs.kinds import JobKind, LifecycleStatus
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.registry import BackgroundJobRegistry
 lazy from overture.jobs.runner import JobContext
-lazy from overture.jobs.slot import ManagedBackgroundJob
+lazy from overture.jobs.slot import JobSnapshot, ManagedBackgroundJob
 lazy from tests.publishers import NullEventPublisher
 
 SCAN_LIFECYCLE = ManagedJobLifecycle(JobKind.ASSET_SCAN)
@@ -64,8 +64,7 @@ class TestBackgroundJobState:
         slot.request_stop()
         slot.save_snapshot("job.completed", {"ok": True})
         assert slot.stop_requested is True
-        assert slot.last_event == "job.completed"
-        assert slot.last_payload == {"ok": True}
+        assert slot.final_snapshot == JobSnapshot("job.completed", {"ok": True})
 
         event.set()
         await slot.wait_idle()
@@ -116,7 +115,7 @@ class TestBackgroundJobState:
 
         async def job(context: JobContext) -> None:
             await context.publish_lifecycle(
-                "progress",
+                LifecycleStatus.PROGRESS,
                 done=1,
                 checked=1,
                 pulled=1,
@@ -150,9 +149,11 @@ class TestBackgroundJobState:
     def test_registry_keeps_terminal_snapshots_independent(self) -> None:
         registry = BackgroundJobRegistry(NullEventPublisher())
         registry.asset_scan.save_snapshot("assets.scan.completed", {"issues": []})
-        assert registry.asset_scan.last_payload == {"issues": []}
+        assert registry.asset_scan.final_snapshot == JobSnapshot(
+            "assets.scan.completed", {"issues": []}
+        )
         assert all(
-            slot.last_payload is None
+            slot.final_snapshot is None
             for slot in registry.values()
             if slot is not registry.asset_scan
         )

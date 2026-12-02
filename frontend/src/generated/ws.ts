@@ -3,9 +3,9 @@
 // Models that also appear in openapi.json are imported from the REST bundle
 // rather than redeclared, so both generators describe one type universe.
 
-import type { Agreement, ArtSource, ArtStyle, ArtType, AssetDeliveryRead, AssetFileRead, AssetRead, AssetStatus, BulkItemOperationKind, BulkItemOperationResult, CatalogSelections, CatalogStatus, CatalogSyncOutcome, CatalogSyncStats, CollectionDownloadTarget, CollectionPosterStyle, DeliveryChannel, DownloadJobEvent, DownloadJobMetadata, DownloadStatus, ItemCopyRead, ItemDownloadTarget, ItemRecordOperation, JobKind, JobLogEntry, JobOutcome, JsonValue, MediaItemRead, MediaServerState, MediaServerStatus, MediaType, MetadataIssue, PublicError, PublicText, RealtimeJobSnapshot, RealtimeSnapshot, ServerAsset, ThemeIdSource, TitleAssets } from "./rest/types.gen";
+import type { Agreement, ArtSource, ArtStyle, ArtType, AssetDeliveryRead, AssetFileRead, AssetRead, AssetStatus, BulkItemOperationKind, BulkItemOperationResult, CatalogSelections, CatalogStatus, CatalogSyncOutcome, CatalogSyncStats, CollectionDownloadTarget, CollectionPosterStyle, DeliveryChannel, DownloadJobEvent, DownloadJobMetadata, DownloadStatus, IdAgreement, ItemCopyRead, ItemDownloadTarget, ItemRecordOperation, JobKind, JobLogEntry, JobOutcome, JsonValue, MediaItemRead, MediaServerState, MediaServerStatus, MediaType, MetadataIssue, PublicError, PublicText, RealtimeJobSnapshot, RealtimeSnapshot, ServerAsset, ThemeIdSource, TitleAssets } from "./rest/types.gen";
 
-export type { Agreement, ArtSource, ArtStyle, ArtType, AssetDeliveryRead, AssetFileRead, AssetRead, AssetStatus, BulkItemOperationKind, BulkItemOperationResult, CatalogSelections, CatalogStatus, CatalogSyncOutcome, CatalogSyncStats, CollectionDownloadTarget, CollectionPosterStyle, DeliveryChannel, DownloadJobEvent, DownloadJobMetadata, DownloadStatus, ItemCopyRead, ItemDownloadTarget, ItemRecordOperation, JobKind, JobLogEntry, JobOutcome, JsonValue, MediaItemRead, MediaServerState, MediaServerStatus, MediaType, MetadataIssue, PublicError, PublicText, RealtimeJobSnapshot, RealtimeSnapshot, ServerAsset, ThemeIdSource, TitleAssets } from "./rest/types.gen";
+export type { Agreement, ArtSource, ArtStyle, ArtType, AssetDeliveryRead, AssetFileRead, AssetRead, AssetStatus, BulkItemOperationKind, BulkItemOperationResult, CatalogSelections, CatalogStatus, CatalogSyncOutcome, CatalogSyncStats, CollectionDownloadTarget, CollectionPosterStyle, DeliveryChannel, DownloadJobEvent, DownloadJobMetadata, DownloadStatus, IdAgreement, ItemCopyRead, ItemDownloadTarget, ItemRecordOperation, JobKind, JobLogEntry, JobOutcome, JsonValue, MediaItemRead, MediaServerState, MediaServerStatus, MediaType, MetadataIssue, PublicError, PublicText, RealtimeJobSnapshot, RealtimeSnapshot, ServerAsset, ThemeIdSource, TitleAssets } from "./rest/types.gen";
 
 export type LifecycleStatus = "started" | "progress" | "completed" | "stopped" | "failed";
 
@@ -276,15 +276,17 @@ export interface BackupJobEvent {
   scheduled: boolean | null;
 }
 
+export type LibraryChangeSource = "sync" | "incremental_sync" | "download" | "art.save" | "art.remove" | "art.match" | "themes.select" | "themes.remove" | "library.monitored" | "library.deleted" | "assets.art" | "assets.themes" | "assets.rename" | "assets.scan" | "server.audit" | "tmdb.art" | "tmdb.theme";
+
 export interface LibraryItemUpsertedEvent {
   item: MediaItemRead;
-  source: string | null;
+  source: LibraryChangeSource;
 }
 
 export interface LibraryItemRemovedEvent {
   media_item_id: number;
-  media_type: MediaType | null;
-  source: string | null;
+  media_type: MediaType;
+  source: LibraryChangeSource;
 }
 
 export interface ItemUpdatedEvent {

@@ -171,7 +171,7 @@ describe("buildBulkAssetsStopRequest", () => {
 
 describe("workflowStatusLabel", () => {
   it("prioritises downloading, running, then finished", () => {
-    const job = { downloading: false, running: false, finished_at: null };
+    const job = { status: "idle" as const, downloading: false, running: false, finished_at: null };
     expect(workflowStatusLabel({ ...job, downloading: true, running: true })).toBe("Downloading");
     expect(workflowStatusLabel({ ...job, status: "stopped" })).toBe("Stopped");
     expect(workflowStatusLabel({ ...job, status: "failed" })).toBe("Failed");

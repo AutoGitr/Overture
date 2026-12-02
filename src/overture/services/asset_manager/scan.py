@@ -287,7 +287,7 @@ def _scan_one_season_folder(
 
 def scan_media_folder(
     folder: Path,
-    media_type: str,
+    media_type: MediaType,
     art_types: Collection[ServerAsset],
     *,
     app_config: Settings,
@@ -304,7 +304,7 @@ def scan_media_folder(
 
     if ServerAsset.POSTER in art_types or ServerAsset.BACKGROUND in art_types:
         yield from _scan_item_art(folder, entries, art_types)
-    if ServerAsset.SEASON_POSTER in art_types and media_type == MediaType.SHOW:
+    if ServerAsset.SEASON_POSTER in art_types and media_type is MediaType.SHOW:
         yield from _scan_season_posters(entries, app_config=app_config)
     if ServerAsset.THEME in art_types:
         yield from _scan_theme_files(folder, entries)
@@ -319,7 +319,7 @@ _ISSUE_BATCH = 100
 
 
 async def _scan_folder(
-    work: tuple[Path, str], params: ScanRequest, *, app_config: Settings
+    work: tuple[Path, MediaType], params: ScanRequest, *, app_config: Settings
 ) -> tuple[Path, list[AssetIssue] | Exception]:
     """Return a folder with its issues, or with the error that stopped its scan."""
     folder, media_type = work
@@ -461,14 +461,21 @@ def _order_scan_work(connection: sqlite3.Connection) -> None:
     connection.commit()
 
 
-def stage_item_folders(item_folders: list[tuple[str, str]], database: Path) -> int:
+def stage_item_folders(
+    item_folders: list[tuple[str, MediaType]], database: Path
+) -> int:
     """Stage item folders on disk, movies first, then by folder name."""
     with scratch_database(database) as connection:
         _create_scan_work(connection)
         connection.executemany(
             "INSERT INTO staged VALUES (?, ?, ?, ?)",
             (
-                (path, kind, 0 if kind == "movie" else 1, Path(path).name.casefold())
+                (
+                    path,
+                    kind,
+                    0 if kind is MediaType.MOVIE else 1,
+                    Path(path).name.casefold(),
+                )
                 for path, kind in item_folders
             ),
         )
@@ -483,8 +490,12 @@ def build_scan_work(
     with scratch_database(database) as connection:
         _create_scan_work(connection)
         count = 0
-        roots = [(root, "movie") for root in sorted(movie_folders, key=text_sort_key)]
-        roots.extend((root, "show") for root in sorted(show_folders, key=text_sort_key))
+        roots = [
+            (root, MediaType.MOVIE) for root in sorted(movie_folders, key=text_sort_key)
+        ]
+        roots.extend(
+            (root, MediaType.SHOW) for root in sorted(show_folders, key=text_sort_key)
+        )
         for order, (root, kind) in enumerate(roots):
             try:
                 children = os.scandir(root)
@@ -502,11 +513,11 @@ def build_scan_work(
         return count
 
 
-def scan_work_batch(database: Path, done: int) -> list[tuple[Path, str]]:
+def scan_work_batch(database: Path, done: int) -> list[tuple[Path, MediaType]]:
     """Read at most one hundred staged folders, after the *done* scanned already."""
     with scratch_database(database) as connection:
         return [
-            (Path(path), kind)
+            (Path(path), MediaType(kind))
             for path, kind in connection.execute(
                 "SELECT path, kind FROM folders WHERE position > ? "
                 "ORDER BY position LIMIT 100",

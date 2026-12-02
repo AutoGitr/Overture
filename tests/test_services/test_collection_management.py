@@ -92,7 +92,7 @@ lazy from overture.schemas.art import (
 lazy from overture.schemas.collections import (
     GROUP_CONDITIONS_MAX,
     BulkCollectionOperation,
-    CollectionAdoption,
+    CollectionAdoptionRequest,
     CollectionCreate,
     CollectionDetail,
     CollectionGenerator,
@@ -3491,7 +3491,7 @@ async def test_adoption_puts_an_unmanaged_collection_in_its_group(
     assert await manager.service.groups.names() == ["Films"]
 
     detail = await manager.service.adoption.adopt(
-        identity, CollectionAdoption(group="Sagas")
+        identity, CollectionAdoptionRequest(group="Sagas")
     )
 
     assert await manager.service.groups.names() == ["Films", "Sagas"]
@@ -3507,7 +3507,7 @@ async def test_adoption_puts_an_unmanaged_collection_in_its_group(
     with pytest.raises(PublicServiceError, match="already manages"):
         await manager.service.adoption.adopt(
             identity,
-            CollectionAdoption(
+            CollectionAdoptionRequest(
                 group="Films",
             ),
         )
@@ -3525,7 +3525,7 @@ async def test_adoption_names_members_that_share_no_franchise(
 
     detail = await manager.service.adoption.adopt(
         identity,
-        CollectionAdoption(
+        CollectionAdoptionRequest(
             group="Films",
         ),
     )
@@ -3627,7 +3627,7 @@ async def test_orphan_reverses_adoption_keeping_the_server_copy(
     assert refused.errors == {identity: "Adopt the collection before changing it"}
 
     adopted = await manager.service.adoption.adopt(
-        identity, CollectionAdoption(group="Sagas")
+        identity, CollectionAdoptionRequest(group="Sagas")
     )
     assert adopted.managed
     orphaned = await manager.service.bulk.run(
@@ -3679,7 +3679,7 @@ async def test_the_unmanaged_name_is_reserved(manager: Manager) -> None:
     for invalid in (
         lambda: CollectionOptions(title="Saga", collection_group="Unmanaged"),
         lambda: CollectionGroupRename(name="unmanaged"),
-        lambda: CollectionAdoption(group="Unmanaged"),
+        lambda: CollectionAdoptionRequest(group="Unmanaged"),
     ):
         with pytest.raises(ValidationError, match="reserved"):
             invalid()
@@ -3723,7 +3723,7 @@ def test_assigning_or_adopting_into_a_group_names_one() -> None:
         with pytest.raises(ValidationError, match="Choose a group"):
             BulkCollectionOperation(collection_ids=[1], operation=operation)
     with pytest.raises(ValidationError, match="at least 1"):
-        CollectionAdoption(group="  ")  # blank, once stripped
+        CollectionAdoptionRequest(group="  ")  # blank, once stripped
 
 
 @pytest.mark.parametrize(
@@ -3927,7 +3927,7 @@ async def test_unmanaged_collections_accept_only_adoption(
 
     await manager.service.adoption.adopt(
         identity,
-        CollectionAdoption(
+        CollectionAdoptionRequest(
             group="Films",
         ),
     )

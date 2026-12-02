@@ -17,8 +17,13 @@ lazy from ..schemas.base import StrictBaseModel
 lazy from ..utils.time import utc_now_iso
 lazy from ..ws.events import validate_event_payload
 lazy from . import results as job_results
-lazy from .kinds import INTERRUPTED_MESSAGE, JOB_STREAMED_KEYS
-lazy from .lifecycle import ManagedJobLifecycle, label, publish_job_lifecycle
+lazy from .kinds import INTERRUPTED_MESSAGE, JOB_STREAMED_KEYS, LifecycleStatus
+lazy from .lifecycle import (
+    ManagedJobLifecycle,
+    label,
+    log_job_event,
+    publish_job_lifecycle,
+)
 lazy from .progress_log import (
     JobLogEntry,
     JobOutcome,
@@ -63,7 +68,7 @@ class JobPersistence:
 
     def add_log(self, entry: JobLogEntry) -> None:
         """Keep one log line for the next write; the log can be read meanwhile."""
-        self._log.lines.append(entry.model_dump(mode="json"))
+        self._log.lines.append(entry)
 
     async def record(
         self,
@@ -128,7 +133,7 @@ class JobContext:
 
     async def publish_lifecycle(
         self,
-        status: str,
+        status: LifecycleStatus,
         *,
         snapshot: bool = False,
         exc: BaseException | None = None,
@@ -143,13 +148,17 @@ class JobContext:
             if self.schedule is not None:
                 payload.setdefault("schedule", self.schedule)
             name = self.lifecycle.kind.label
-            if status == "stopped" and self.shutdown_event.is_set():
+            if status is LifecycleStatus.STOPPED and self.shutdown_event.is_set():
                 if payload.get("error") is None:
                     payload["error"] = INTERRUPTED_MESSAGE
                 payload.setdefault(
                     "log", log_entry(JobOutcome.SKIPPED, name, INTERRUPTED_MESSAGE)
                 )
-            if status == "failed" and not quiet and (error := payload.get("error")):
+            if (
+                status is LifecycleStatus.FAILED
+                and not quiet
+                and (error := payload.get("error"))
+            ):
                 # The error ends the run's log as well as its terminal event.
                 payload.setdefault(
                     "log", log_entry(JobOutcome.ERROR, label(name), error)
@@ -162,25 +171,25 @@ class JobContext:
             if self.persistence is not None:
                 payload["run_id"] = self.persistence.run_id
             payload.update(self.counts.payload())
-            await publish_job_lifecycle(
+            event = await publish_job_lifecycle(
                 self.lifecycle.kind,
                 status,
                 event_job_id=self.lifecycle.event_job_id,
                 target=self.lifecycle.target,
-                name=None if quiet else name,
-                exc=exc,
                 save_snapshot=self.save_snapshot if snapshot else None,
                 save_resume_snapshot=self.save_resume_snapshot,
                 publisher=self.publisher,
                 persist=partial(
                     self.persistence.record,
                     results=result_batch or [],
-                    is_progress=status == "progress",
+                    is_progress=status is LifecycleStatus.PROGRESS,
                 )
                 if self.persistence is not None
                 else None,
                 **payload,
             )
+            if not quiet:
+                log_job_event(name, status, event, exc=exc)
 
 
 class ManagedJob[TallyT: JobTally]:
@@ -205,7 +214,7 @@ class ManagedJob[TallyT: JobTally]:
 
     async def _publish(
         self,
-        status: str,
+        status: LifecycleStatus,
         payload: dict[str, Any],
         *,
         snapshot: bool = False,
@@ -229,7 +238,7 @@ class ManagedJob[TallyT: JobTally]:
 
     async def started(self, **payload: Any) -> None:
         """Publish the ``started`` lifecycle event."""
-        await self._publish("started", payload)
+        await self._publish(LifecycleStatus.STARTED, payload)
 
     async def read(self, count: int) -> None:
         """Count *count* more targets read while planning, and publish the count."""
@@ -276,11 +285,11 @@ class ManagedJob[TallyT: JobTally]:
     async def progress(self, **payload: Any) -> None:
         """Publish a ``progress`` event carrying the current counters."""
         payload = self.tally.as_payload(**payload)
-        await self._publish("progress", payload)
+        await self._publish(LifecycleStatus.PROGRESS, payload)
 
     async def publish_terminal(
         self,
-        status: str,
+        status: LifecycleStatus,
         *,
         exc: BaseException | None = None,
         **payload: Any,
@@ -337,14 +346,16 @@ async def run_managed_job[TallyT: JobTally](
     try:
         yield job
     except asyncio.CancelledError:
-        await job.publish_terminal("stopped")
+        await job.publish_terminal(LifecycleStatus.STOPPED)
         raise
     except Exception as exc:  # noqa: BLE001 -- a job's failure ends it, whatever raised
         safe_message = (
             str(exc) if isinstance(exc, catch) else "Background operation failed"
         )
-        await job.publish_terminal("failed", exc=exc, error=safe_message)
+        await job.publish_terminal(LifecycleStatus.FAILED, exc=exc, error=safe_message)
     else:
         await job.publish_terminal(
-            "stopped" if job.stop_requested() else "completed",
+            LifecycleStatus.STOPPED
+            if job.stop_requested()
+            else LifecycleStatus.COMPLETED,
         )

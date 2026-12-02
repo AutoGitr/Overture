@@ -835,7 +835,7 @@ class CollectionDefaults(CollectionPolicyBase):
     """The values a collection or group inherits, resolved for form placeholders."""
 
 
-class CollectionAdoption(StrictBaseModel):
+class CollectionAdoptionRequest(StrictBaseModel):
     """The group a collection joins when Overture adopts it."""
 
     group: RequiredGroupName

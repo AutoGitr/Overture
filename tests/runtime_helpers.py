@@ -35,7 +35,7 @@ lazy from overture.jobs.kinds import JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.registry import BackgroundJobRegistry
 lazy from overture.jobs.runner import JobContext
-lazy from overture.jobs.slot import ManagedBackgroundJob
+lazy from overture.jobs.slot import JobSnapshot, ManagedBackgroundJob
 lazy from overture.media_servers.adapters import ServerItem, ServerSection
 lazy from overture.media_servers.health import (
     MediaServerHealth,
@@ -77,6 +77,7 @@ lazy from overture.services.catalog.service import CatalogService
 lazy from overture.services.collections.service import CollectionsService
 lazy from overture.services.downloads.art import DownloadArtHandler
 lazy from overture.services.downloads.events import DownloadEventPublisher
+lazy from overture.services.downloads.queue import QueuedJob
 lazy from overture.services.downloads.service import DownloadService
 lazy from overture.services.downloads.theme import DownloadThemeHandler
 lazy from overture.services.downloads.watch import DownloadWatch
@@ -389,8 +390,8 @@ class NoopDownloads(DownloadService):
         return []
 
     @override
-    async def queue_job(self, *_args: object, **_kwargs: object) -> tuple[str, bool]:
-        return "noop-job", True
+    async def queue_job(self, *_args: object, **_kwargs: object) -> QueuedJob:
+        return QueuedJob("noop-job", created=True)
 
     @contextmanager
     def watch(self) -> Generator[DownloadWatch]:
@@ -898,8 +899,8 @@ class JobProbe:
         stop_requested: bool = False,
     ) -> None:
         self.publisher = RecordingPublisher()
-        self.snapshots: list[tuple[str, dict[str, Any]]] = []
-        self.resume_snapshots: list[tuple[str, dict[str, Any]]] = []
+        self.snapshots: list[JobSnapshot] = []
+        self.resume_snapshots: list[JobSnapshot] = []
         self.context = JobContext(
             lifecycle=lifecycle,
             started_at="2026-01-01T00:00:00+00:00",
@@ -916,11 +917,11 @@ class JobProbe:
 
     def _save_snapshot(self, event: str, payload: dict[str, Any]) -> None:
         """Record a terminal snapshot."""
-        self.snapshots.append((event, payload))
+        self.snapshots.append(JobSnapshot(event, payload))
 
     def _save_resume_snapshot(self, event: str, payload: dict[str, Any]) -> None:
         """Record a running-state snapshot."""
-        self.resume_snapshots.append((event, payload))
+        self.resume_snapshots.append(JobSnapshot(event, payload))
 
     @property
     def events(self) -> list[tuple[str, Any]]:
@@ -931,7 +932,7 @@ class JobProbe:
         """Return just the broadcast event names, in order."""
         return self.publisher.names()
 
-    def terminal(self) -> tuple[str, dict[str, Any]]:
+    def terminal(self) -> JobSnapshot:
         """Return the single terminal snapshot, failing if there is not exactly one."""
         assert len(self.snapshots) == 1, self.snapshots
         return self.snapshots[0]

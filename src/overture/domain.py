@@ -11,7 +11,7 @@ generated frontend client turns into a named type.
 lazy from collections.abc import Mapping
 lazy from dataclasses import dataclass
 lazy from enum import StrEnum
-lazy from typing import Literal
+lazy from typing import Literal, NamedTuple
 
 lazy from .catalog_contract.contract import (
     ART_SOURCE_LABELS,
@@ -505,7 +505,9 @@ def text_sort_key(value: str, identity: object = "") -> tuple[str, str, str]:
 type MediaSortKey = tuple[int, str, str, str]
 
 
-def media_sort_key(media_type: str, title: str, identity: object = "") -> MediaSortKey:
+def media_sort_key(
+    media_type: MediaType, title: str, identity: object = ""
+) -> MediaSortKey:
     """Order movies before shows, then alphabetically by title."""
     return (
         _MEDIA_TYPE_ORDER.get(media_type, len(_MEDIA_TYPE_ORDER)),
@@ -724,15 +726,17 @@ class MetadataIssue(StrEnum):
         return self is MetadataIssue.ID_MISMATCH
 
 
-_METADATA_ISSUE_LABELS = {
-    MetadataIssue.NO_TMDB_ID: "No TMDB ID",
-    MetadataIssue.NO_TVDB_ID: "No TVDB ID",
-    MetadataIssue.NO_IMDB_ID: "No IMDb ID",
-    MetadataIssue.NO_LOCAL_PATH: "No local path",
-    MetadataIssue.NO_YEAR: "No year",
-    MetadataIssue.NO_SERVER_ID: "No media server ID",
-    MetadataIssue.ID_MISMATCH: "ID mismatch",
-}
+_METADATA_ISSUE_LABELS = frozendict(
+    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        MetadataIssue.NO_TMDB_ID: "No TMDB ID",
+        MetadataIssue.NO_TVDB_ID: "No TVDB ID",
+        MetadataIssue.NO_IMDB_ID: "No IMDb ID",
+        MetadataIssue.NO_LOCAL_PATH: "No local path",
+        MetadataIssue.NO_YEAR: "No year",
+        MetadataIssue.NO_SERVER_ID: "No media server ID",
+        MetadataIssue.ID_MISMATCH: "ID mismatch",
+    }
+)
 
 
 class NotifyCompleted(StrEnum):
@@ -810,12 +814,19 @@ def library_id(server_id: int, key: str) -> str:
     return f"{server_id}{_LIBRARY_ID_SEPARATOR}{key}"
 
 
-def library_parts(value: str) -> tuple[int, str] | None:
+class LibraryParts(NamedTuple):
+    """The server a library ID names, and that server's key of the library."""
+
+    server_id: int
+    key: str
+
+
+def library_parts(value: str) -> LibraryParts | None:
     """Return the server and the server's key a library ID names, if it is one."""
     server, separator, key = value.partition(_LIBRARY_ID_SEPARATOR)
     if not separator or not key or not server.isdecimal():
         return None
-    return int(server), key
+    return LibraryParts(int(server), key)
 
 
 def library_server(value: str) -> int:
@@ -827,7 +838,7 @@ def library_server(value: str) -> int:
     parts = library_parts(value)
     if parts is None:
         raise ValueError(f"Library {value} names no server")
-    return parts[0]
+    return parts.server_id
 
 
 class JobType(StrEnum):
@@ -1036,6 +1047,15 @@ def guid_text(guids: Mapping[str, str], provider: str) -> str | None:
     """Return a textual provider GUID, or None when absent."""
     return guids.get(provider) or None
 
+
+#: How people sign in: a password, an OpenID Connect provider, either, or not at all.
+type AuthMode = Literal["password", "oidc", "both", "none"]
+
+#: Whether the IDs an item and its OvertureDB entry both carry agree.
+type IdAgreement = Literal["matching", "mismatching"]
+
+#: Whether a selection matches what OvertureDB holds for the title.
+type Agreement = Literal["matching", "different"]
 
 #: The step of an Assets run's source order that stands for what a slot
 #: already holds: its saved selection, or a theme in place. Sources ranked

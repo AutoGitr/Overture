@@ -4,14 +4,15 @@ import type {
   CollectionGroupRead,
   CollectionRead,
   MediaItemSummary,
+  MediaType,
 } from "../../generated/rest/types.gen";
 import { SELECTED_ART_SOURCE_LABELS, UNMANAGED_GROUP } from "../../generated/settings";
 import type { NumberRange } from "../stores/filterState.svelte";
 
-export type SidebarTab = "movie" | "show";
+export type SidebarTab = MediaType;
 export type SidebarMode = "items" | "collections";
 /** How the library's collections are listed: inside their groups, or all at once. */
-export type CollectionView = "groups" | "collections";
+export type CollectionListing = "groups" | "collections";
 export type SidebarSource = "library" | "overturedb";
 export type CatalogPresence = "all" | "present" | "missing";
 export type SidebarSortDir = "asc" | "desc";

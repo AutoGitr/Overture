@@ -39,11 +39,13 @@ logger = logging.getLogger(__name__)
 
 _TERMINAL = (LifecycleStatus.COMPLETED, LifecycleStatus.STOPPED, LifecycleStatus.FAILED)
 #: The events that end a run, and the kind and ending of each.
-_ENDINGS: Mapping[str, tuple[JobKind, LifecycleStatus]] = {
-    f"{kind.event_prefix}.{status}": (kind, status)
-    for kind in NOTIFIABLE_KINDS
-    for status in _TERMINAL
-}
+_ENDINGS: Mapping[str, tuple[JobKind, LifecycleStatus]] = frozendict(
+    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        f"{kind.event_prefix}.{status}": (kind, status)
+        for kind in NOTIFIABLE_KINDS
+        for status in _TERMINAL
+    }
+)
 
 
 async def notification_rules(

@@ -51,7 +51,7 @@ lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.collections import reader
 lazy from overture.services.collections import service as module
-lazy from overture.services.downloads.queue import JobTarget
+lazy from overture.services.downloads.queue import JobTarget, QueuedJob
 lazy from overture.services.downloads.service import DownloadService
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.utils.art_urls import PublicArtUrl
@@ -133,9 +133,9 @@ class FakeDownloads(DownloadService):
     @override
     async def queue_job(
         self, session: AsyncSession, target: JobTarget, *, supersede: bool = True
-    ) -> tuple[str, bool]:
+    ) -> QueuedJob:
         self.targets.append(target)
-        return "job-1", True
+        return QueuedJob("job-1", created=True)
 
     @override
     async def cancel_assets(self, session: AsyncSession, scope: AssetScope) -> None:

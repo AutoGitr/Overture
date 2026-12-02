@@ -207,5 +207,5 @@ async def test_server_audit_fails_at_once_while_the_media_server_is_down(
     )
 
     assert probe.names()[-1].endswith(".failed")
-    _, payload = probe.terminal()
+    payload = probe.terminal().payload
     assert payload["job"]["error"]["message"] == "check MEDIA_SERVER_PLEX_API_KEY"

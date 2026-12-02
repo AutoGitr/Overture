@@ -14,6 +14,7 @@ lazy from ..domain import (
     ArtSource,
     AssetStatus,
     BulkItemOperationKind,
+    IdAgreement,
     MediaType,
     MetadataIssue,
     ServerAsset,
@@ -112,7 +113,7 @@ class MediaItemRead(_MediaItemBase):
     assets: TitleAssets
     #: The item's OvertureDB entry, which the catalog view opens.
     catalog_entry_key: str | None = None
-    catalog_ids: Literal["matching", "mismatching"] | None = Field(
+    catalog_ids: IdAgreement | None = Field(
         default=None,
         description=(
             "Whether the IDs the item and its OvertureDB entry both carry agree; "
@@ -182,7 +183,7 @@ class FolderRootsResponse(StrictBaseModel):
 
 def item_metadata_issues(
     item: MediaItem,
-    catalog_ids: Literal["matching", "mismatching"] | None,
+    catalog_ids: IdAgreement | None,
     copies: Sequence[MediaItemCopy],
 ) -> list[MetadataIssue]:
     """The gaps and conflicts in a title's metadata, in the enum's order."""
@@ -208,7 +209,7 @@ def media_item_read_from_model(
     directors: Sequence[str] = (),
     has_incorrect_aspect_ratio: bool = False,
     catalog_entry_key: str | None = None,
-    catalog_ids: Literal["matching", "mismatching"] | None = None,
+    catalog_ids: IdAgreement | None = None,
     catalog_selections: CatalogSelections | None = None,
     library_collection_id: int | None = None,
     copies: Sequence[MediaItemCopy] = (),
@@ -302,19 +303,41 @@ class BulkItemOperationResult(StrictBaseModel):
     errors: dict[int, PublicText] = Field(default_factory=dict[int, PublicText])
 
 
+#: What changed a library item: a sync, or the action of an area of Overture.
+type LibraryChangeSource = Literal[
+    "sync",
+    "incremental_sync",
+    "download",
+    "art.save",
+    "art.remove",
+    "art.match",
+    "themes.select",
+    "themes.remove",
+    "library.monitored",
+    "library.deleted",
+    "assets.art",
+    "assets.themes",
+    "assets.rename",
+    "assets.scan",
+    "server.audit",
+    "tmdb.art",
+    "tmdb.theme",
+]
+
+
 class LibraryItemUpsertedEvent(StrictBaseModel):
     """WebSocket payload for visible item upserts."""
 
     item: MediaItemRead
-    source: str | None = None
+    source: LibraryChangeSource
 
 
 class LibraryItemRemovedEvent(StrictBaseModel):
     """WebSocket payload for visible item removals."""
 
     media_item_id: int
-    media_type: MediaType | None = None
-    source: str | None = None
+    media_type: MediaType
+    source: LibraryChangeSource
 
 
 class ItemUpdatedEvent(StrictBaseModel):

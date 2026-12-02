@@ -17,6 +17,7 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.domain import (
+    ArtSource,
     ArtType,
     AssetStatus,
     CatalogMediaType,
@@ -32,6 +33,7 @@ lazy from overture.integrations.tmdb import (
     TmdbCollection,
     TmdbDetails,
     TmdbNamed,
+    TmdbNamedKind,
     TmdbPerson,
     TmdbSeason,
     TmdbTitle,
@@ -44,7 +46,7 @@ lazy from overture.services.art import service as art_module
 lazy from overture.services.art.candidates import ArtCandidates
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.catalog.browse import CatalogBrowser
-lazy from overture.services.downloads.queue import JobTarget
+lazy from overture.services.downloads.queue import JobTarget, QueuedJob
 lazy from overture.services.downloads.service import DownloadService
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.removal import AssetRemover
@@ -349,7 +351,7 @@ async def test_catalog_members_use_only_catalog_or_draft_artwork(
     service = _service(app_config=tmdb_config, database=database, tmdb=Tmdb())
 
     async def members() -> dict[int, TmdbItemResult]:
-        response = await service.collection(2344, artwork_source="overturedb")
+        response = await service.collection(2344, artwork_source=ArtSource.OVERTUREDB)
         return {member.tmdb_id: member for member in response.items}
 
     original = await members()
@@ -391,7 +393,7 @@ async def test_catalog_member_artwork_requires_an_enabled_catalog(
     await disable_catalog(db_session)
     with pytest.raises(PublicServiceError, match="disabled") as exc:
         await _service(app_config=tmdb_config, database=database).collection(
-            2344, artwork_source="overturedb"
+            2344, artwork_source=ArtSource.OVERTUREDB
         )
     assert exc.value.status_code == 409
 
@@ -525,7 +527,9 @@ async def test_unsaved_items_see_overturedb_artwork(
     sources = await service.art_sources(MediaType.MOVIE, 603, ArtType.POSTER, None)
     catalog = await service.catalog_sources(MediaType.MOVIE, 603)
 
-    assert [c.url for c in sources.sources["overturedb"]] == [f"{IMAGE}/curated.jpg"]
+    assert [c.url for c in sources.sources[ArtSource.OVERTUREDB]] == [
+        f"{IMAGE}/curated.jpg"
+    ]
     assert catalog.item is not None
     assert catalog.item.youtube_id_overturedb == "abcDEF123_4"
     assert await _items(db_session) == []
@@ -612,9 +616,9 @@ class RecordingDownloads(DownloadService):
     @override
     async def queue_job(
         self, session: AsyncSession, target: JobTarget, *, supersede: bool = True
-    ) -> tuple[str, bool]:
+    ) -> QueuedJob:
         self.jobs.append(target)
-        return f"job-{len(self.jobs)}", True
+        return QueuedJob(f"job-{len(self.jobs)}", created=True)
 
 
 async def test_tmdb_item_with_folder_enqueues_download_and_wakes_worker(
@@ -727,15 +731,13 @@ class FakeTmdbFinder(FakeTmdb):
         return (MATRIX.summary,)
 
     @override
-    async def get_named(
-        self, kind: Literal["company", "keyword"], tmdb_id: int
-    ) -> TmdbNamed | None:
+    async def get_named(self, kind: TmdbNamedKind, tmdb_id: int) -> TmdbNamed | None:
         self._check(f"get_{kind}", tmdb_id)
         return TmdbNamed(tmdb_id=tmdb_id, name="Village Roadshow")
 
     @override
     async def discover(
-        self, media_type: MediaType, by: Literal["company", "keyword"], tmdb_id: int
+        self, media_type: MediaType, by: TmdbNamedKind, tmdb_id: int
     ) -> tuple[TmdbTitle, ...]:
         self._check(f"discover_{by}", tmdb_id)
         return (MATRIX.summary,)

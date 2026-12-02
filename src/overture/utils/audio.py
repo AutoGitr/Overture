@@ -114,12 +114,15 @@ async def ffprobe_theme_metadata(path: Path) -> ThemeAudioMetadata | None:
             tags = {
                 str(k).lower(): str(v) for k, v in typed_tags.items() if v is not None
             }
-        youtube_source = extract_youtube_source_from_tags(tags)
+        youtube_id, youtube_id_source = extract_youtube_source_from_tags(tags) or (
+            None,
+            None,
+        )
         title = tags.get("title")
         return ThemeAudioMetadata(
             duration=duration,
-            youtube_id=youtube_source[0] if youtube_source else None,
-            youtube_id_source=youtube_source[1] if youtube_source else None,
+            youtube_id=youtube_id,
+            youtube_id_source=youtube_id_source,
             title=title,
         )
     except (

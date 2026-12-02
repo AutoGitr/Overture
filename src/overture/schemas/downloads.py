@@ -17,7 +17,7 @@ class ItemDownloadTarget(StrictBaseModel):
     media_item_id: int
     title: str | None = None
     season_id: int | None = None
-    job_type: Literal[JobType.ART, JobType.THEME] | None = None
+    job_type: Literal[JobType.ART, JobType.THEME]
     art_type: ArtType | None = None
     #: Where the download comes from: the art's host, or YouTube.
     source: str | None = None

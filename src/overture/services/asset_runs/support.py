@@ -78,14 +78,14 @@ async def refresh_folder_themes(
         theme = read_asset(current, ServerAsset.THEME)
         found = [
             (
-                destination,
+                folder.destination,
                 await owned_thread(
                     inspect_theme_file,
-                    folder,
-                    file_facts(delivery(theme, destination)),
+                    folder.path,
+                    file_facts(delivery(theme, folder.destination)),
                 ),
             )
-            for destination, _, _, folder in folders
+            for folder in folders
         ]
         if all(
             file_facts(delivery(theme, destination)) == facts

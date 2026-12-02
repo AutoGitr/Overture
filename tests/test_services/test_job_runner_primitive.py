@@ -17,8 +17,12 @@ lazy from sqlalchemy.exc import SQLAlchemyError
 lazy from overture.db.session import Database
 lazy from overture.domain import ServerAsset
 lazy from overture.jobs import runner
-lazy from overture.jobs.kinds import JobKind
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle, publish_job_lifecycle
+lazy from overture.jobs.kinds import DownloadStatus, JobKind, LifecycleStatus
+lazy from overture.jobs.lifecycle import (
+    ManagedJobLifecycle,
+    log_job_event,
+    publish_job_lifecycle,
+)
 lazy from overture.jobs.progress_log import JobLogEntry, JobOutcome, log_entry
 lazy from overture.jobs.runner import run_managed_job
 lazy from overture.jobs.tally import AssetScanTally, BulkAssetTally, ServerAuditTally
@@ -85,7 +89,7 @@ async def test_concurrent_progress_keeps_every_line_and_persists_before_completi
     assert terminal_lines == ["A", "B"]
     progress = probe.publisher.payloads("match.progress")
     assert [payload["log_total"] for payload in progress] == [1, 2]
-    terminal = probe.terminal()[1]
+    terminal = probe.terminal().payload
     assert (
         terminal["log_targets"].get("Adopted", 0),
         terminal["log_targets"].get("Downloaded", 0),
@@ -102,34 +106,32 @@ async def test_a_named_run_logs_its_start_its_entries_and_one_summary(
     caplog.set_level(logging.DEBUG, logger="overture.jobs")
     started_at = "2026-01-01T00:00:00+00:00"
 
-    async def publish(status: str, **payload: Any) -> dict[str, Any]:
-        return await publish_job_lifecycle(
-            JobKind.BULK_ART,
-            status,
-            name="Assets art run",
-            publisher=NullEventPublisher(),
-            **payload,
+    async def publish(status: LifecycleStatus, **payload: Any) -> dict[str, Any]:
+        event = await publish_job_lifecycle(
+            JobKind.BULK_ART, status, publisher=NullEventPublisher(), **payload
         )
+        log_job_event("Assets art run", status, event)
+        return event
 
     await publish(
-        "started",
+        LifecycleStatus.STARTED,
         started_at=started_at,
         log=log_entry(JobOutcome.STARTED, "Matching", "planning 3 slots"),
     )
     await publish(
-        "progress",
+        LifecycleStatus.PROGRESS,
         done=1,
         total=3,
         log=log_entry(JobOutcome.QUEUED, "Movie (poster)", "OvertureDB artwork"),
     )
     await publish(
-        "progress",
+        LifecycleStatus.PROGRESS,
         done=2,
         total=3,
         log=log_entry(JobOutcome.ERROR, "Show (poster)", "lookup failed"),
     )
     await publish(
-        "completed",
+        LifecycleStatus.COMPLETED,
         started_at=started_at,
         finished_at="2026-01-01T00:01:12+00:00",
         done=3,
@@ -157,12 +159,10 @@ async def test_a_failed_run_is_one_error_line(caplog: LogCaptureFixture) -> None
     caplog.set_level(logging.DEBUG, logger="overture.jobs")
     failure = OSError("disk gone")
 
-    await publish_job_lifecycle(
+    event = await publish_job_lifecycle(
         JobKind.SYNC,
-        "failed",
+        LifecycleStatus.FAILED,
         publisher=NullEventPublisher(),
-        name="library sync",
-        exc=failure,
         started_at="2026-01-01T00:00:00+00:00",
         finished_at="2026-01-01T00:00:03+00:00",
         done=4,
@@ -170,6 +170,7 @@ async def test_a_failed_run_is_one_error_line(caplog: LogCaptureFixture) -> None
         errors=1,
         error="Disk gone",
     )
+    log_job_event("library sync", LifecycleStatus.FAILED, event, exc=failure)
 
     [record] = caplog.records
     assert record.levelno == logging.ERROR
@@ -180,11 +181,17 @@ async def test_a_failed_run_is_one_error_line(caplog: LogCaptureFixture) -> None
     assert record.exc_info[1] is failure
 
 
-async def test_an_unnamed_lifecycle_logs_nothing(caplog: LogCaptureFixture) -> None:
+async def test_publishing_a_lifecycle_event_logs_nothing(
+    caplog: LogCaptureFixture,
+) -> None:
     """Per-item lifecycles, such as downloads, log their own outcome."""
     caplog.set_level(logging.DEBUG, logger="overture.jobs")
 
-    for status in ("started", "completed", "failed"):
+    for status in (
+        DownloadStatus.STARTED,
+        DownloadStatus.COMPLETED,
+        DownloadStatus.FAILED,
+    ):
         await publish_job_lifecycle(
             JobKind.DOWNLOAD, status, publisher=NullEventPublisher(), error="x"
         )
@@ -293,7 +300,9 @@ async def test_completed_is_published_once_with_counters_and_timestamp() -> None
     ]
     assert "total" not in probe.publisher.payloads("match.started")[0]
     assert probe.publisher.payloads("match.progress")[0]["total"] == 2
-    event, payload = probe.terminal()
+    terminal = probe.terminal()
+    event = terminal.event
+    payload = terminal.payload
     assert event == "match.completed"
     assert payload["done"] == 2
     assert payload["log_targets"] == {JobOutcome.QUEUED: 2}
@@ -329,7 +338,7 @@ async def test_report_counts_exactly_the_lines_it_logs(
         "Downloaded A (poster) - written to disk",
         "Error B (poster) - lookup failed",
     ]
-    assert probe.terminal()[1]["log_targets"] == {
+    assert probe.terminal().payload["log_targets"] == {
         JobOutcome.QUEUED: 1,
         JobOutcome.SKIPPED: 3,
         JobOutcome.DOWNLOADED: 1,
@@ -355,7 +364,7 @@ async def test_stopped_is_published_when_cancellation_was_requested() -> None:
     async with run_managed_job(probe.context, tally) as job:
         assert job.stop_requested() is True
 
-    _, payload = probe.terminal()
+    payload = probe.terminal().payload
     assert payload["job"]["status"] == "stopped"
 
 
@@ -367,7 +376,7 @@ async def test_failure_publishes_failed_counts_the_error_and_is_swallowed() -> N
     async with run_managed_job(probe.context, tally):
         raise ValueError("work blew up")
 
-    _, payload = probe.terminal()
+    payload = probe.terminal().payload
     assert payload["job"]["status"] == "failed"
     assert payload["log_targets"] == {JobOutcome.ERROR: 1}
     assert payload["job"]["error"]["message"] == "work blew up"
@@ -381,7 +390,7 @@ async def test_unexpected_exception_fails_the_owned_job() -> None:
     probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
     async with run_managed_job(probe.context, _tally()):
         raise KeyError("bug")
-    assert probe.terminal()[1]["job"]["status"] == "failed"
+    assert probe.terminal().payload["job"]["status"] == "failed"
 
 
 async def test_the_catch_list_can_be_widened_per_runner() -> None:
@@ -394,7 +403,7 @@ async def test_the_catch_list_can_be_widened_per_runner() -> None:
     ):
         raise KeyError("handled here")
 
-    _, payload = probe.terminal()
+    payload = probe.terminal().payload
     assert payload["job"]["status"] == "failed"
 
 
@@ -404,7 +413,7 @@ async def test_default_catch_covers_the_database_error_runners_expect() -> None:
     async with run_managed_job(probe.context, _tally()):
         raise SQLAlchemyError("rollback")
 
-    assert probe.terminal()[1]["job"]["status"] == "failed"
+    assert probe.terminal().payload["job"]["status"] == "failed"
 
 
 async def test_a_run_plans_its_total_once() -> None:
@@ -422,7 +431,7 @@ async def test_a_run_plans_its_total_once() -> None:
         probe.publisher.payloads("match.progress")[0],
     )
     assert "total" not in started
-    assert planned["total"] == probe.terminal()[1]["total"] == 3
+    assert planned["total"] == probe.terminal().payload["total"] == 3
 
 
 async def test_a_run_publishes_what_it_has_read_until_it_plans() -> None:
@@ -458,7 +467,7 @@ async def test_terminal_extras_are_added_to_the_final_event_only() -> None:
     progress = probe.publisher.payloads("assets.scan.progress")[0]
     assert "total_folders" not in progress
 
-    _, terminal = probe.terminal()
+    terminal = probe.terminal().payload
     assert terminal["total_folders"] == 5
 
 
@@ -477,7 +486,7 @@ async def test_collected_results_reach_the_terminal_event_in_full() -> None:
     assert first["results"] == [{"id": 1}]
     assert second["results"] == [{"id": 2}]
 
-    _, terminal = probe.terminal()
+    terminal = probe.terminal().payload
     assert terminal["results"] == [{"id": 1}, {"id": 2}]
     assert terminal["results_found"] == 2
 
@@ -489,7 +498,7 @@ async def test_a_stopped_run_ends_on_the_stopped_status() -> None:
     async with run_managed_job(probe.context, _tally()) as job:
         assert job.stop_requested() is True
 
-    assert probe.terminal()[1]["job"]["status"] == "stopped"
+    assert probe.terminal().payload["job"]["status"] == "stopped"
 
 
 async def test_running_events_are_saved_as_resume_snapshots() -> None:
@@ -501,12 +510,12 @@ async def test_running_events_are_saved_as_resume_snapshots() -> None:
         await job.started(total=1)
         await job.report(JobOutcome.QUEUED, "A", "working", finished=False)
 
-    assert [event for event, _ in probe.resume_snapshots] == [
+    assert [snapshot.event for snapshot in probe.resume_snapshots] == [
         "match.progress",
         "match.progress",
     ]
     # Terminal events are saved as the final snapshot instead.
-    assert probe.terminal()[0] == "match.completed"
+    assert probe.terminal().event == "match.completed"
 
 
 async def test_started_publishes_only_what_the_runner_passes() -> None:

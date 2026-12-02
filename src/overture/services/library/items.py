@@ -28,6 +28,7 @@ lazy from ...repositories.media_items import MediaItemRepository
 lazy from ...repositories.seasons import SeasonRepository
 lazy from ...repositories.terms import TermRepository
 lazy from ...schemas.library import (
+    LibraryChangeSource,
     MediaItemRead,
     MediaItemSummary,
     media_item_read_from_model,
@@ -202,7 +203,7 @@ async def require_item(db: AsyncSession, item_id: int) -> MediaItem:
 
 async def emit_library_item_upserted(
     item_id: int,
-    source: str,
+    source: LibraryChangeSource,
     publisher: protocols.EventPublisher,
     *,
     database: Database,
@@ -220,7 +221,7 @@ async def emit_library_item_upserted(
 
 async def emit_library_items_upserted(
     item_ids: Collection[int],
-    source: str,
+    source: LibraryChangeSource,
     publisher: protocols.EventPublisher,
     *,
     database: Database,
@@ -274,8 +275,8 @@ async def library_item_read(item_id: int, *, database: Database) -> MediaItemRea
 
 async def emit_library_item_removed(
     media_item_id: int,
-    media_type: str,
-    source: str,
+    media_type: MediaType,
+    source: LibraryChangeSource,
     publisher: protocols.EventPublisher,
 ) -> None:
     """Broadcast removal from the visible library/sidebar."""

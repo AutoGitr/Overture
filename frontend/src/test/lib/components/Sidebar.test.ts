@@ -47,7 +47,7 @@ describe("Sidebar", () => {
     ]);
     uiState.closePopup();
     uiState.mobileShowDetail = false;
-    uiState.setCollectionView("groups");
+    uiState.setCollectionListing("groups");
     await navigate("/movies", { replace: true });
     uiState.searchQuery = "";
     filterState.clear();
@@ -119,7 +119,7 @@ describe("Sidebar", () => {
         collection({ id: 1, title: "Saga" }),
       ]);
       // The flat list shows each collection's row without opening its group.
-      uiState.setCollectionView("collections");
+      uiState.setCollectionListing("collections");
       await navigate("/collections");
       render(SidebarHarness, { props: { client } });
       expect(await screen.findByRole("button", { name: "Open art for Saga" })).toBeVisible();
@@ -248,7 +248,7 @@ describe("Sidebar", () => {
         collections_supported: true,
       }),
     );
-    uiState.setCollectionView("collections");
+    uiState.setCollectionListing("collections");
     render(SidebarHarness, {
       props: { client, movies: [movie], totalMovies: 1, totalShows: 1, shows: [show] },
     });

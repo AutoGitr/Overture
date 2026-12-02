@@ -5,7 +5,7 @@ lazy from typing import Annotated, Literal
 
 lazy from pydantic import Field
 
-lazy from ..domain import ArtType, MediaType
+lazy from ..domain import ArtSource, ArtType, MediaType
 lazy from ..integrations.tmdb import TmdbCollection, TmdbDetails, TmdbPerson, TmdbTitle
 lazy from ..utils.art_urls import art_preview_url
 lazy from .base import StrictBaseModel
@@ -36,6 +36,9 @@ class TmdbCollectionResult(StrictBaseModel):
     poster_url: str | None = None
     poster_preview_url: str | None = None
 
+
+#: Where a TMDB collection's member artwork comes from.
+type CollectionArtworkSource = Literal[ArtSource.OVERTUREDB, ArtSource.TMDB]
 
 type TmdbSearchResult = Annotated[
     TmdbItemResult | TmdbCollectionResult, Field(discriminator="kind")

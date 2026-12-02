@@ -6,7 +6,7 @@ lazy from typing import Self
 
 lazy from ...jobs.progress_log import JobOutcome, LogServer, Report
 lazy from ...media_servers.errors import MediaServerError
-lazy from .copies import ServerCopy
+lazy from .copies import CollectionCopy
 
 
 def _titles(count: int) -> str:
@@ -36,7 +36,7 @@ class CopyChange:
     error: str | None = None
 
     @classmethod
-    def failed(cls, copy: ServerCopy, exc: MediaServerError) -> Self:
+    def failed(cls, copy: CollectionCopy, exc: MediaServerError) -> Self:
         """The change a server that refused *copy*'s sync made: none."""
         return cls(copy.server_id, copy.library_order, error=exc.message)
 

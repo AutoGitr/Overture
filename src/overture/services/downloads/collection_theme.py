@@ -75,15 +75,25 @@ def copy_part(row: MediaCollection, destination: Destination) -> CollectionLibra
     )
 
 
+@dataclass(slots=True, frozen=True)
+class ThemeFolder:
+    """The folder a Jellyfin server keeps one copy of a collection in."""
+
+    destination: Destination
+    provider: CollectionProvider
+    part: CollectionLibrary
+    path: Path
+
+
 async def theme_folders(
     row: MediaCollection, provider_registry: ProviderRegistry
-) -> list[tuple[Destination, CollectionProvider, CollectionLibrary, Path]]:
+) -> list[ThemeFolder]:
     """Resolve the trusted folder each Jellyfin server keeps the collection in.
 
     Raises:
         DownloadError: When a server's folder cannot be used.
     """
-    folders: list[tuple[Destination, CollectionProvider, CollectionLibrary, Path]] = []
+    folders: list[ThemeFolder] = []
     for destination in collection_destinations(
         row, ServerAsset.THEME, provider_registry
     ):
@@ -97,7 +107,7 @@ async def theme_folders(
             )
         except ValueError as exc:
             raise DownloadError(str(exc)) from exc
-        folders.append((destination, provider, part, folder))
+        folders.append(ThemeFolder(destination, provider, part, folder))
     return folders
 
 
@@ -150,15 +160,13 @@ async def _deliver_collection_theme(
                 destination.server_item_id or "", audio_bytes
             )
             delivered.append(Delivered(destination, ref=theme_id))
-    for destination, provider, part, folder in await theme_folders(
-        row, provider_registry
-    ):
+    for folder in await theme_folders(row, provider_registry):
         stored = await asset_storage.write_file_async(
-            str(folder / THEME_FILENAME), audio_bytes, str(folder)
+            str(folder.path / THEME_FILENAME), audio_bytes, str(folder.path)
         )
         delivered.append(
             Delivered(
-                destination,
+                folder.destination,
                 file=FileFacts(
                     stored.file_hash,
                     stored.mtime_ns,
@@ -168,7 +176,7 @@ async def _deliver_collection_theme(
                 ),
             )
         )
-        await provider.refresh_item(part.server_item_id or "", unlock=())
+        await folder.provider.refresh_item(folder.part.server_item_id or "", unlock=())
     return delivered
 
 
@@ -247,13 +255,11 @@ async def reupload_collection_theme(
         audio_bytes: bytes | None = None
         content: ContentFacts | None = None
         if asset.content_hash is not None:
-            for _dest, _prov, _part, folder in await theme_folders(
-                row, provider_registry
-            ):
-                facts = await owned_thread(inspect_theme_file, folder)
+            for folder in await theme_folders(row, provider_registry):
+                facts = await owned_thread(inspect_theme_file, folder.path)
                 if facts is not None and facts.file_hash == asset.content_hash:
                     audio_bytes = await owned_thread(
-                        (folder / THEME_FILENAME).read_bytes
+                        (folder.path / THEME_FILENAME).read_bytes
                     )
                     content = ContentFacts(
                         asset.content_hash,

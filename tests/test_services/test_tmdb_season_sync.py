@@ -160,7 +160,7 @@ async def test_full_sync_without_server_refreshes_only_unconnected_shows(
             collections=NoCollections(),
             groups=NoGroups(),
         )
-        _, result = probe.terminal()
+        result = probe.terminal().payload
         assert result["total"] == result["done"] == 2
         assert result["log_targets"].get("Error", 0) == int(fail_first)
         assert result["log_targets"].get("Updated", 0) == (
@@ -215,7 +215,7 @@ async def test_unconfigured_tmdb_and_show_linked_after_planning_are_skipped(
         await job.started()
         await job.planned(1)
         await service.run([expected], job)
-    assert probe.terminal()[1]["done"] == 1
+    assert probe.terminal().payload["done"] == 1
     assert (
         JobLogEntry.model_validate(probe.events[-2][1]["log"])
         .format()

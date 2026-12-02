@@ -300,8 +300,10 @@ async def test_client_resync_delegates_to_snapshot_builder(
 
     class WebSockets(ConnectionManager):
         @override
-        async def send_realtime_snapshot(
-            self, websocket: ClientConnection, builder: SnapshotBuilder
+        async def send_realtime_snapshot[CapturedT, GatheredT](
+            self,
+            websocket: ClientConnection,
+            builder: SnapshotBuilder[CapturedT, GatheredT],
         ) -> None:
             captured = builder.capture()
             gathered = await builder.gather()

@@ -21,7 +21,7 @@ lazy from ..media_servers.collections import (
     FolderThemes,
     UploadThemes,
 )
-lazy from ..media_servers.registry import Provider, ProviderRegistry
+lazy from ..media_servers.registry import ProviderRegistry
 lazy from ..repositories.copies import CopyRepository
 lazy from ..repositories.removal import RemovalCounts, RemovalRepository
 lazy from ..schemas.removal import (
@@ -32,6 +32,7 @@ lazy from ..schemas.removal import (
 )
 lazy from ..utils.assets import THEME_FILENAME
 lazy from ..utils.errors import PublicServiceError
+lazy from .server_identity import ServerCopy, resolve_owners
 lazy from .storage.assets import AssetStorage
 
 #: The item art slots each removable asset names.
@@ -158,20 +159,22 @@ class AssetRemover:
         if (reason := self.art_deletion_unavailable) is not None:
             raise PublicServiceError(409, reason)
 
-    async def _item_copies(self, item_id: int) -> list[tuple[Provider, str]]:
-        """Each configured server holding a title, and its ID of it."""
-        async with self._database.read_session() as session:
-            copies = await CopyRepository(session).leads_first(item_id)
-        return [
-            (self._providers.get(copy.server_id), copy.server_item_id)
-            for copy in copies
-        ]
+    async def _item_copies(self, item_id: int) -> list[ServerCopy]:
+        """Each configured server's ID of a title its sync found there."""
+        return await resolve_owners(
+            item_id,
+            None,
+            database=self._database,
+            provider_registry=self._providers,
+            discover=False,
+        )
 
-    async def _season_copies(self, season_id: int) -> list[tuple[Provider, str]]:
+    async def _season_copies(self, season_id: int) -> list[ServerCopy]:
+        """Each configured server's ID of a season, as far as it is known."""
         async with self._database.read_session() as session:
             known = await CopyRepository(session).season_copies(season_id)
         return [
-            (self._providers.get(server_id), server_item_id)
+            ServerCopy(self._providers.get(server_id), server_item_id)
             for server_id, server_item_id in known.items()
             if self._providers.configured_server_id(server_id)
         ]
@@ -220,30 +223,30 @@ class AssetRemover:
                 if isinstance(owner, Season)
                 else await self._item_copies(owner.id or 0)
             )
-            for provider, server_item_id in copies:
-                if provider.art_deletion_unavailable is None:
-                    await provider.delete_art(server_item_id, art_type)
+            for copy in copies:
+                if copy.provider.art_deletion_unavailable is None:
+                    await copy.provider.delete_art(copy.server_item_id, art_type)
 
     async def delete_item_theme_on_server(self, item: MediaItem) -> None:
         """Delete the theme songs every server plays for the item."""
-        for provider, server_item_id in await self._item_copies(item.id or 0):
-            for theme in await provider.get_theme_songs(server_item_id):
+        for copy in await self._item_copies(item.id or 0):
+            for theme in await copy.provider.get_theme_songs(copy.server_item_id):
                 # Deleting a Jellyfin or Emby theme song deletes its file.
                 if theme.path is not None and not theme.path.lower().endswith(".mp3"):
                     continue
-                await provider.delete_theme(server_item_id, theme.id)
+                await copy.provider.delete_theme(copy.server_item_id, theme.id)
 
     async def refresh_item(self, item: MediaItem, assets: set[ServerAsset]) -> None:
         """Have every server read the item again after local files of *assets* went."""
         if not assets:
             return
-        for provider, server_item_id in await self._item_copies(item.id or 0):
-            await provider.refresh_item(server_item_id, unlock=assets)
+        for copy in await self._item_copies(item.id or 0):
+            await copy.provider.refresh_item(copy.server_item_id, unlock=assets)
 
-    def _collection_copies(self, row: MediaCollection) -> list[tuple[Provider, str]]:
+    def _collection_copies(self, row: MediaCollection) -> list[ServerCopy]:
         """Each configured server's copies of a collection."""
         return [
-            (self._providers.get(part.server_id), part.server_item_id or "")
+            ServerCopy(self._providers.get(part.server_id), part.server_item_id or "")
             for part in row.copies
             if self._providers.configured_server_id(part.server_id)
         ]
@@ -257,9 +260,9 @@ class AssetRemover:
             PublicServiceError: 409 when no server can delete artwork.
         """
         self.require_art_deletion()
-        for provider, server_item_id in self._collection_copies(row):
-            if provider.art_deletion_unavailable is None:
-                await provider.delete_art(server_item_id, art_type)
+        for copy in self._collection_copies(row):
+            if copy.provider.art_deletion_unavailable is None:
+                await copy.provider.delete_art(copy.server_item_id, art_type)
 
     async def delete_collection_theme(self, row: MediaCollection) -> None:
         """Delete the theme Plex keeps for each of the collection's Plex copies.
@@ -269,11 +272,11 @@ class AssetRemover:
         """
         if reason := self._collection_theme_server_unavailable():
             raise PublicServiceError(409, reason)
-        for provider, server_item_id in self._collection_copies(row):
-            if provider.collections is not None and isinstance(
-                themes := provider.collections.themes, UploadThemes
+        for copy in self._collection_copies(row):
+            if copy.provider.collections is not None and isinstance(
+                themes := copy.provider.collections.themes, UploadThemes
             ):
-                await themes.delete(server_item_id)
+                await themes.delete(copy.server_item_id)
 
     async def delete_collection_theme_file(self, folder: Path, root: Path) -> bool:
         """Delete the theme file Jellyfin plays from the collection's folder.

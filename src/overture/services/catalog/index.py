@@ -15,7 +15,7 @@ lazy from ...domain import ArtType, CollectionPosterStyle, ThemeBulkSource
 lazy from ...repositories.catalog import CatalogRepository
 lazy from ..collections.policy import resolve_policy
 lazy from ..schedule_store import catalog_enabled
-lazy from .entries import catalog_collection_poster
+lazy from .entries import CatalogArt, catalog_collection_poster
 
 
 def catalog_art_url(
@@ -38,16 +38,16 @@ def catalog_collection_art(
     entry: CatalogCollection,
     art_type: ArtType,
     posters: Sequence[CollectionPosterStyle],
-) -> tuple[str | None, CollectionPosterStyle | None]:
-    """Return a collection entry's URL for an art slot and, for a poster, its style.
+) -> CatalogArt | None:
+    """Return a collection entry's artwork for an art slot, if it holds one.
 
     The poster is the first of the styles *posters* orders that the entry holds.
     """
     if art_type is ArtType.POSTER:
-        return catalog_collection_poster(entry, posters) or (None, None)
-    if art_type is ArtType.BACKGROUND:
-        return entry.background_url, None
-    return None, None
+        return catalog_collection_poster(entry, posters)
+    if art_type is ArtType.BACKGROUND and entry.background_url:
+        return CatalogArt(entry.background_url, None)
+    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,9 +197,8 @@ class CatalogIndex:
 
     def collection_art(self, row: MediaCollection, art_type: ArtType) -> CatalogPick:
         """Return OvertureDB's artwork for one collection slot, or why it has none."""
-        url, _ = self._collection_art(row, art_type)
-        if url:
-            return CatalogPick(url, "OvertureDB artwork")
+        if art := self._collection_art(row, art_type):
+            return CatalogPick(art.url, "OvertureDB artwork")
         return CatalogPick(
             None,
             notes=(self._missing(row, f"no {art_type.label} for it"),),
@@ -210,14 +209,15 @@ class CatalogIndex:
         self, row: MediaCollection, art_type: ArtType
     ) -> CollectionPosterStyle | None:
         """The style of the poster :meth:`collection_art` offers for a slot."""
-        return self._collection_art(row, art_type)[1]
+        art = self._collection_art(row, art_type)
+        return art.style if art else None
 
     def _collection_art(
         self, row: MediaCollection, art_type: ArtType
-    ) -> tuple[str | None, CollectionPosterStyle | None]:
+    ) -> CatalogArt | None:
         entry = self.collections.get(row.tmdb_collection_id or 0)
         if entry is None:
-            return None, None
+            return None
         return catalog_collection_art(
             entry, art_type, self.collection_posters[row.id or 0]
         )

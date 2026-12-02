@@ -81,10 +81,10 @@ def test_item_folder_work_lists_movies_then_shows_by_name(tmp_path: Path) -> Non
 
     count = scan.stage_item_folders(
         [
-            ("/media/tv/Twin Peaks", "show"),
-            ("/media/movies/Zodiac", "movie"),
-            ("/media/tv/Atlanta", "show"),
-            ("/media/movies/Alien", "movie"),
+            ("/media/tv/Twin Peaks", MediaType.SHOW),
+            ("/media/movies/Zodiac", MediaType.MOVIE),
+            ("/media/tv/Atlanta", MediaType.SHOW),
+            ("/media/movies/Alien", MediaType.MOVIE),
         ],
         work_path,
     )
@@ -131,10 +131,12 @@ async def test_audit_work_covers_only_the_selected_items(
 
 def test_scan_work_pages_every_folder_once_in_order(tmp_path: Path) -> None:
     work_path = tmp_path / "scan.sqlite"
-    folders = [(f"/media/movies/Film {index:03}", "movie") for index in range(250)]
+    folders = [
+        (f"/media/movies/Film {index:03}", MediaType.MOVIE) for index in range(250)
+    ]
     scan.stage_item_folders(list(reversed(folders)), work_path)
 
-    pages: list[list[tuple[Path, str]]] = []
+    pages: list[list[tuple[Path, MediaType]]] = []
     done = 0
     while page := scan.scan_work_batch(work_path, done):
         pages.append(page)

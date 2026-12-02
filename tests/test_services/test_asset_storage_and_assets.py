@@ -326,7 +326,7 @@ class TestAssetManagerHelper:
             issues = list(
                 scan.scan_media_folder(
                     show,
-                    "show",
+                    MediaType.SHOW,
                     list(ServerAsset),
                     app_config=app_config,
                 )

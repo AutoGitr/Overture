@@ -203,7 +203,8 @@ async def test_finalization_holds_slot_until_terminal_projection_is_saved() -> N
     assert not slot.start_with_context(run)
     release.set()
     await slot.wait_idle()
-    assert slot.last_event == "match.failed"
+    assert slot.final_snapshot is not None
+    assert slot.final_snapshot.event == "match.failed"
     await slot.shutdown()
 
 

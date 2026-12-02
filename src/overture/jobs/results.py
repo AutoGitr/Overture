@@ -32,7 +32,7 @@ class UnwrittenLog:
         self.run_id = run_id
         #: Lines already written, which number the first one waiting.
         self.written = 0
-        self.lines: list[dict[str, Any]] = []
+        self.lines: list[JobLogEntry] = []
         _LIVE_LOGS[run_id] = self
 
     def wrote(self, count: int) -> None:
@@ -49,12 +49,12 @@ async def persist(
     database: Database,
     *,
     run_id: str,
-    kind: str,
+    kind: JobKind,
     started_at: str,
     event: str,
     summary: dict[str, Any],
     results: list[StrictBaseModel],
-    log: list[dict[str, Any]],
+    log: list[JobLogEntry],
 ) -> None:
     """Append one bounded batch and update its run summary atomically.
 
@@ -80,9 +80,9 @@ async def persist(
                 JobLogLine(
                     run_id=run_id,
                     ordinal=run.log_total,
-                    outcome=entry["outcome"],
-                    server_id=entry.get("server_id"),
-                    entry=entry,
+                    outcome=entry.outcome,
+                    server_id=entry.server_id,
+                    entry=entry.model_dump(mode="json"),
                 )
             )
             run.log_total += 1
@@ -171,7 +171,7 @@ async def log_page(
         unwritten = waiting[max(0, run.log_total - first_waiting) :]
     tail = [
         entry
-        for entry in map(JobLogEntry.model_validate, unwritten)
+        for entry in unwritten
         if (not outcomes or entry.outcome in outcomes)
         and (entry.server_id is None or entry.server_id not in hidden_servers)
     ]

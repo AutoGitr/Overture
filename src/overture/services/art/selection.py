@@ -5,6 +5,8 @@ file. It is only done for bytes verified identical, and only while the file is
 still the one that was verified.
 """
 
+lazy from dataclasses import dataclass
+
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from ...db.ledger import (
@@ -25,25 +27,33 @@ lazy from ..library.completion import auto_unmonitor_completed
 lazy from ..storage.assets import AssetStorage
 
 
+@dataclass(slots=True, frozen=True)
+class ArtTarget:
+    """An item and the owner of one of its art slots: itself or a season."""
+
+    item: MediaItem
+    owner: MediaItem | Season
+
+    @property
+    def season(self) -> Season | None:
+        """The season owning the slot, if a season does."""
+        return self.owner if isinstance(self.owner, Season) else None
+
+
 async def resolve_art_target(
     session: AsyncSession,
     item_id: int,
     art_type: ArtType,
     season_id: int | None,
-) -> tuple[MediaItem, Season | None, MediaItem | Season] | None:
-    """Load the item, its season when relevant, and the slot's owner.
-
-    Returns:
-        ``(item, season, owner)``, or ``None`` when the requested target does
-        not exist or does not apply to this item.
-    """
+) -> ArtTarget | None:
+    """Load the item and the slot's owner, if the slot exists for the item."""
     item = await session.get(MediaItem, item_id)
     if not item:
         return None
     owner = await SeasonRepository(session).art_owner(item, art_type, season_id)
     if owner is None:
         return None
-    return item, owner if isinstance(owner, Season) else None, owner
+    return ArtTarget(item, owner)
 
 
 async def adopt_art(
@@ -67,9 +77,11 @@ async def adopt_art(
             target = await resolve_art_target(session, item_id, art_type, season_id)
         if target is None:
             return False
-        item, season, _ = target
         path = await owned_thread(
-            asset_storage.find_local_art_path, art_type, item=item, season=season
+            asset_storage.find_local_art_path,
+            art_type,
+            item=target.item,
+            season=target.season,
         )
         stored = (
             None
@@ -86,7 +98,7 @@ async def adopt_art(
             target = await resolve_art_target(session, item_id, art_type, season_id)
             if target is None:
                 return False
-            item, _, owner = target
+            item, owner = target.item, target.owner
             kind = art_type.server_asset
             if local_file(read_asset(owner, kind)) != verified:
                 return False

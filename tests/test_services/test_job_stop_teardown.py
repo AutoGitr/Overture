@@ -16,7 +16,7 @@ lazy from overture.db.models.job_result import JobRun
 lazy from overture.db.session import Database
 lazy from overture.jobs import results as job_results
 lazy from overture.jobs import slot as slot_module
-lazy from overture.jobs.kinds import INTERRUPTED_MESSAGE, JobKind
+lazy from overture.jobs.kinds import INTERRUPTED_MESSAGE, JobKind, LifecycleStatus
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import JobContext, run_managed_job
 lazy from overture.jobs.slot import ManagedBackgroundJob
@@ -47,8 +47,8 @@ async def test_all_operation_kinds_recover_one_durable_terminal_summary(
     )
 
     async def body(context: JobContext) -> None:
-        await context.publish_lifecycle("started", **details)
-        await context.publish_lifecycle("progress", **details)
+        await context.publish_lifecycle(LifecycleStatus.STARTED, **details)
+        await context.publish_lifecycle(LifecycleStatus.PROGRESS, **details)
         running.set()
         await asyncio.Event().wait()
 

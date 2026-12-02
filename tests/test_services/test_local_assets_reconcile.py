@@ -65,7 +65,7 @@ async def test_reconcile_records_item_and_season_art_only_inside_the_roots(
             MediaType.MOVIE: [str(tmp_path / "movies")],
             MediaType.SHOW: [str(tmp_path / "tv")],
         },
-        source="test",
+        source="assets.scan",
     )
 
     async with database.read_session() as session:

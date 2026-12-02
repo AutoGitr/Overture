@@ -17,7 +17,7 @@ lazy from ..domain import ArtStyle, ArtType
 
 #: The size each art type is generated at: that of the largest TMDB posters,
 #: and a 4K background.
-_SIZES = {ArtType.POSTER: (2000, 3000), ArtType.BACKGROUND: (3840, 2160)}
+_SIZES = frozendict({ArtType.POSTER: (2000, 3000), ArtType.BACKGROUND: (3840, 2160)})  # pyright: ignore[reportCallIssue] -- stale frozendict stub
 #: An 8x8 Bayer matrix: the order in which a cell of pixels steps up to the
 #: next level as a gradient passes between two of its 256.
 _BAYER = (
@@ -60,29 +60,31 @@ class _Palette:
     rule: _Rgb
 
 
-_PALETTES = {
-    ArtStyle.DARK: _Palette(
-        top=(28, 30, 38),
-        bottom=(11, 12, 16),
-        text=(242, 238, 230),
-        muted=(158, 154, 146),
-        rule=(199, 165, 96),
-    ),
-    ArtStyle.LIGHT: _Palette(
-        top=(248, 245, 238),
-        bottom=(226, 219, 205),
-        text=(30, 28, 26),
-        muted=(108, 102, 94),
-        rule=(158, 122, 56),
-    ),
-    ArtStyle.ACCENT: _Palette(
-        top=(186, 150, 86),
-        bottom=(112, 82, 38),
-        text=(255, 252, 244),
-        muted=(244, 232, 210),
-        rule=(255, 252, 244),
-    ),
-}
+_PALETTES = frozendict(
+    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        ArtStyle.DARK: _Palette(
+            top=(28, 30, 38),
+            bottom=(11, 12, 16),
+            text=(242, 238, 230),
+            muted=(158, 154, 146),
+            rule=(199, 165, 96),
+        ),
+        ArtStyle.LIGHT: _Palette(
+            top=(248, 245, 238),
+            bottom=(226, 219, 205),
+            text=(30, 28, 26),
+            muted=(108, 102, 94),
+            rule=(158, 122, 56),
+        ),
+        ArtStyle.ACCENT: _Palette(
+            top=(186, 150, 86),
+            bottom=(112, 82, 38),
+            text=(255, 252, 244),
+            muted=(244, 232, 210),
+            rule=(255, 252, 244),
+        ),
+    }
+)
 
 
 def _thresholds(size: tuple[int, int]) -> Image.Image:

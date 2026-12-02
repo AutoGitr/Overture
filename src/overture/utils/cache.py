@@ -5,10 +5,17 @@ lazy import logging
 lazy import time
 lazy from collections import OrderedDict
 lazy from collections.abc import Awaitable, Callable, Hashable
-lazy from typing import Any
+lazy from typing import Any, NamedTuple
 
 #: Returned for an absent key, so a legitimately cached ``None`` stays a hit.
 MISSING = sentinel("MISSING")
+
+
+class _Entry(NamedTuple):
+    """A memoised value and when it goes stale, on the monotonic clock."""
+
+    expires_at: float
+    value: Any
 
 
 class LRUCache[KeyT: Hashable, ValueT]:
@@ -53,7 +60,7 @@ class AsyncMemoizer[KeyT: Hashable]:
 
     def __init__(self, maxsize: int = 2000, *, ttl_seconds: float = 300) -> None:
         """Initialize instance state."""
-        self._cache: LRUCache[KeyT, Any] = LRUCache(maxsize)
+        self._cache: LRUCache[KeyT, _Entry] = LRUCache(maxsize)
         self._inflight: dict[KeyT, asyncio.Task[Any]] = {}
         self._admission = asyncio.Semaphore(32)
         self._ttl = ttl_seconds
@@ -71,8 +78,8 @@ class AsyncMemoizer[KeyT: Hashable]:
         if self._closed:
             raise RuntimeError("Cache is closed")
         cached = self._cache.get(key)
-        if cached is not MISSING and time.monotonic() < cached[0]:
-            return cached[1]
+        if cached is not MISSING and time.monotonic() < cached.expires_at:
+            return cached.value
         task = self._inflight.get(key)
         if task is not None:
             return await asyncio.shield(task)
@@ -85,16 +92,16 @@ class AsyncMemoizer[KeyT: Hashable]:
         if task is not None:
             self._admission.release()
             return await asyncio.shield(task)
-        if cached is not MISSING and time.monotonic() < cached[0]:
+        if cached is not MISSING and time.monotonic() < cached.expires_at:
             self._admission.release()
-            return cached[1]
+            return cached.value
         generation = self._generation
 
         async def fetch() -> ValueT:
             try:
                 data = await coro_func(*args, **kwargs)
                 if generation == self._generation:
-                    self._cache.set(key, (time.monotonic() + self._ttl, data))
+                    self._cache.set(key, _Entry(time.monotonic() + self._ttl, data))
                 return data
             finally:
                 self._inflight.pop(key, None)

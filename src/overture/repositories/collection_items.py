@@ -83,28 +83,30 @@ class CollectionItem(NamedTuple):
 _ROWS_PER_TURN = 10_000
 
 #: The fields of a :class:`CollectionItem` each server keeps for its own copy.
-_COPY_COLUMNS = {
-    "library_id": "library_id",
-    "server_item_id": "server_item_id",
-    "user_rating": "user_rating",
-    "plays": "plays",
-    "last_played_at": "last_played_at",
-    "unplayed": "unplayed",
-    "in_progress": "in_progress",
-    "server_added_at": "added_at",
-}
+_COPY_COLUMNS = frozendict(
+    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        "library_id": "library_id",
+        "server_item_id": "server_item_id",
+        "user_rating": "user_rating",
+        "plays": "plays",
+        "last_played_at": "last_played_at",
+        "unplayed": "unplayed",
+        "in_progress": "in_progress",
+        "server_added_at": "added_at",
+    }
+)
 
 #: The copy's fields a title outside every library of a collection lacks.
 _COPY_KEYS = frozenset({"library_id", "server_item_id"})
 
 #: The stored columns of a :class:`CollectionItem`, in its field order.
-_ITEM_COLUMNS = [
+_ITEM_COLUMNS = tuple(
     col(getattr(MediaItemCopy, _COPY_COLUMNS[name]))
     if name in _COPY_COLUMNS
     else col(getattr(MediaItem, name))
     for name in CollectionItem._fields
     if name != "terms"
-]
+)
 
 
 @dataclass(slots=True, frozen=True)

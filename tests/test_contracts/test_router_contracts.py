@@ -473,19 +473,19 @@ class TestCollectionResponseMappers:
 
 class TestThemeResponseMappers:
     @pytest.mark.parametrize(
-        ("job_id", "created", "status"),
+        ("job", "status"),
         [
-            ("job-1", True, "enqueued"),
-            ("job-1", False, "existing"),
-            (None, False, "selected"),
+            (("job-1", True), "enqueued"),
+            (("job-1", False), "existing"),
+            (None, "selected"),
         ],
     )
     def test_save_selection_mapper_reports_the_job_or_a_bare_selection(
-        self, job_id: str | None, *, created: bool, status: str
+        self, job: tuple[str, bool] | None, status: str
     ) -> None:
-        assert SaveSelectionResponse.of(
-            job_id, created=created
-        ) == SaveSelectionResponse.model_validate({"job_id": job_id, "status": status})
+        assert SaveSelectionResponse.of(job) == SaveSelectionResponse.model_validate(
+            {"job_id": job[0] if job else None, "status": status}
+        )
 
 
 def _route_by_path(routes: Sequence[BaseRoute], path: str) -> APIRoute:

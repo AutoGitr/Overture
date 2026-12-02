@@ -11,7 +11,7 @@ lazy from overture.jobs import results as job_results
 lazy from overture.jobs import runner
 lazy from overture.jobs.kinds import INTERRUPTED_MESSAGE, JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
-lazy from overture.jobs.progress_log import JobOutcome
+lazy from overture.jobs.progress_log import JobOutcome, log_entry
 lazy from overture.jobs.runner import run_managed_job
 lazy from overture.jobs.tally import BulkAssetTally, JobTally
 lazy from overture.schemas.base import StrictBaseModel
@@ -56,7 +56,7 @@ async def test_each_event_numbers_the_line_it_adds_and_the_log_is_paged(
         {"Queued": 2},
         {"Queued": 3},
     ]
-    _, terminal = probe.terminal()
+    terminal = probe.terminal().payload
     assert (terminal["run_id"], terminal["log_total"]) == (run_id, 3)
 
     page = await job_results.log_page(database, run_id, 1, 10)
@@ -78,7 +78,7 @@ async def test_a_line_summing_up_targets_counts_once_as_a_line_and_each_target(
         await job.report(JobOutcome.NO_MATCH, "94 collections", "no entry", count=94)
         await job.report(JobOutcome.NO_MATCH, "Alien (poster)", "no entry")
 
-    _, terminal = probe.terminal()
+    terminal = probe.terminal().payload
     assert terminal["log_outcomes"] == {"No match": 2}
     assert terminal["log_targets"] == {"No match": 95}
     assert terminal["log_targets"].get("No match", 0) == 95
@@ -94,7 +94,7 @@ async def test_a_failed_run_ends_its_persisted_log_on_the_error(
     async with run_managed_job(probe.context, JobTally(), database=database):
         raise OSError("disk gone")
 
-    _, terminal = probe.terminal()
+    terminal = probe.terminal().payload
     page = await job_results.log_page(database, terminal["run_id"], 0, 10)
     assert [entry.format() for entry in page.items] == [
         "Error Library sync - disk gone"
@@ -121,7 +121,7 @@ async def test_log_lines_are_written_in_batches(
 
     # Started, then one write per full batch, then the rest with the terminal event.
     assert written == [0, CHUNK_SIZE, 10]
-    _, terminal = probe.terminal()
+    terminal = probe.terminal().payload
     page = await job_results.log_page(database, terminal["run_id"], CHUNK_SIZE, 50)
     assert page.total == CHUNK_SIZE + 10
     assert len(page.items) == 10
@@ -179,7 +179,7 @@ async def test_a_new_run_replaces_the_earlier_runs_of_its_kind(
             event=f"{kind.event_prefix}.started",
             summary={},
             results=[_Row(row=1)],
-            log=[{"outcome": "Started", "target": "Run", "reason": "x", "at": "now"}],
+            log=[log_entry(JobOutcome.STARTED, "Run", "x")],
         )
 
     await persist("old", JobKind.SYNC)
@@ -204,7 +204,7 @@ async def test_an_interrupted_run_ends_its_log_on_the_interruption(
         event="sync.progress",
         summary={"log_total": 1, "log_outcomes": {"Added": 1}},
         results=[],
-        log=[{"outcome": "Added", "target": "Alien", "reason": "new", "at": "now"}],
+        log=[log_entry(JobOutcome.ADDED, "Alien", "new")],
     )
 
     await job_results.interrupt_unfinished(database)
@@ -251,7 +251,7 @@ async def test_a_log_pages_by_outcome(
         summary={},
         results=[],
         log=[
-            {"outcome": outcome, "target": f"Movie {index}", "reason": "", "at": "now"}
+            log_entry(JobOutcome(outcome), f"Movie {index}", "")
             for index, outcome in enumerate(outcomes)
         ],
     )

@@ -18,6 +18,7 @@ lazy from ...db.session import PAGE_SIZE, Database
 lazy from ...domain import MediaType
 lazy from ...repositories.media_items import MediaItemRepository
 lazy from ...repositories.seasons import SeasonRepository
+lazy from ...schemas.library import LibraryChangeSource
 lazy from ...utils.concurrency import in_order
 lazy from ...utils.path import is_within_roots, real_path
 lazy from ...utils.threads import owned_thread
@@ -145,7 +146,7 @@ class LocalAssets:
         self,
         item_id: int,
         *,
-        source: str,
+        source: LibraryChangeSource,
         art: bool = True,
         themes: bool = True,
     ) -> bool:
@@ -161,7 +162,7 @@ class LocalAssets:
     async def reconcile(
         self,
         *,
-        source: str,
+        source: LibraryChangeSource,
         art: bool = True,
         themes: bool = True,
         media_type: MediaType | None = None,

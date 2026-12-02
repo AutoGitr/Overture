@@ -90,7 +90,8 @@ async def test_scheduled_backup_is_independent_of_retention(
     terminal = "backup.completed"
     assert operations == ["backup"]
     assert publisher.names() == ["backup.started", terminal]
-    assert service.events.job.last_event == terminal
+    assert service.events.job.final_snapshot is not None
+    assert service.events.job.final_snapshot.event == terminal
     payload = publisher.payloads(terminal)[0]
     assert payload["scheduled"] is True
     assert payload["job"]["id"] == "backup:scheduled"
@@ -125,7 +126,8 @@ async def test_manual_backup_rejects_busy_storage_with_409(
         await service.backup_now()
     assert raised.value.status_code == 409
     assert publisher.names() == ["backup.started", "backup.failed"]
-    assert service.events.job.last_event == "backup.failed"
+    assert service.events.job.final_snapshot is not None
+    assert service.events.job.final_snapshot.event == "backup.failed"
 
 
 @pytest.fixture
@@ -205,7 +207,7 @@ async def test_inflight_backup_snapshot_and_durable_terminal_state(
     stopping: asyncio.Task[None] | None = None
     try:
         await asyncio.wait_for(entered.wait(), timeout=2)
-        [snapshot] = builder.capture()["jobs"]
+        [snapshot] = builder.capture().jobs
         assert snapshot.event == "backup.progress"
         with pytest.raises(PublicServiceError) as raised:
             await backup_service.backup_now()
@@ -222,7 +224,7 @@ async def test_inflight_backup_snapshot_and_durable_terminal_state(
         latest = (await job_results.latest_runs(database))[JobKind.BACKUP]
         assert latest.event == ("backup.stopped" if cancel else "backup.completed")
         assert latest.finished_at is not None
-        [snapshot] = builder.capture()["jobs"]
+        [snapshot] = builder.capture().jobs
         assert snapshot.event == latest.event
         if cancel:
             assert latest.summary["job"]["error"] == {"message": INTERRUPTED_MESSAGE}
@@ -258,7 +260,8 @@ async def test_backup_failure_is_announced_and_manual_calls_raise(
     event = publisher.payloads("backup.failed")[0]
     assert event["scheduled"] is scheduled
     assert event["job"]["error"]["message"] == str(failure)
-    assert backup_service.events.job.last_event == "backup.failed"
+    assert backup_service.events.job.final_snapshot is not None
+    assert backup_service.events.job.final_snapshot.event == "backup.failed"
 
 
 async def test_pre_upgrade_backup_never_applies_retention(
@@ -268,7 +271,7 @@ async def test_pre_upgrade_backup_never_applies_retention(
     monkeypatch.setattr(backup_service.store, "create", create)
     await backup_service.backup_before_upgrade("abc123")
     create.assert_awaited_once_with(retention=None, revision="abc123")
-    assert backup_service.events.job.last_event is None
+    assert backup_service.events.job.final_snapshot is None
 
 
 async def test_start_restores_schedule_and_registers_independent_retention(

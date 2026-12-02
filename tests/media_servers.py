@@ -67,7 +67,7 @@ def served_item(**fields: Any) -> MediaItem:
     parts = library_parts(copy["library_id"])
     item.copies = [
         MediaItemCopy(
-            server_id=parts[0] if parts else TEST_SERVER_ID,
+            server_id=parts.server_id if parts else TEST_SERVER_ID,
             media_type=MediaType(item.media_type),
             added_at=item.server_added_at,
             removed_at=item.server_removed_at,

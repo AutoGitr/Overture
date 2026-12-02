@@ -36,6 +36,7 @@ lazy from ...repositories.copies import CopyRepository
 lazy from ...repositories.libraries import LibraryRepository
 lazy from ...repositories.media_items import MediaItemRepository
 lazy from ...repositories.saved_schedules import SavedScheduleRepository
+lazy from ...schemas.library import LibraryChangeSource
 lazy from ...services.library.items import (
     emit_library_item_removed,
     emit_library_items_upserted,
@@ -250,7 +251,7 @@ class LibraryReconciler:
         claimed: Callable[[int], Awaitable[bool]],
         on_reconciled: Callable[[ServerItem, int], Awaitable[None]],
         stats: SyncResult,
-        event_source: str,
+        event_source: LibraryChangeSource,
         report: Report,
         stop_check: SyncStopCheck | None,
     ) -> bool:
@@ -362,18 +363,16 @@ class LibraryReconciler:
                 )
             if not current:
                 return
-            after_id = current[-1][0]
+            after_id = current[-1].copy_id
             listed = await listing.mappings(
-                [
-                    (media_type, server_item_id)
-                    for _, _, media_type, server_item_id in current
-                ]
+                [(copy.media_type, copy.server_item_id) for copy in current]
             )
             missing = [
-                copy_id
-                for copy_id, item_id, media_type, server_item_id in current
-                if (media_type, server_item_id) not in listed
-                or listed[media_type, server_item_id] not in {None, item_id}
+                copy.copy_id
+                for copy in current
+                if (copy.media_type, copy.server_item_id) not in listed
+                or listed[copy.media_type, copy.server_item_id]
+                not in {None, copy.item_id}
             ]
             async with self._database.write_session() as session:
                 gone = await CopyRepository(session).mark_removed(missing, utc_now())

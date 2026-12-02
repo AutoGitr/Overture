@@ -10,7 +10,7 @@ import { renderWithQueryClient } from "../../helpers/render";
 describe("sidebar tabs", () => {
   beforeEach(async () => {
     settingsState.load(appSettings());
-    uiState.setCollectionView("groups");
+    uiState.setCollectionListing("groups");
     localStorage.clear();
     await navigate("/movies");
   });
@@ -30,7 +30,7 @@ describe("sidebar tabs", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Groups (3)" }));
     await vi.waitFor(() => expect(route.pathname).toBe("/collections"));
-    expect(uiState.collectionView).toBe("groups");
+    expect(uiState.collectionListing).toBe("groups");
     const toggle = screen.getByRole("button", { name: "Groups (3): show collections" });
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: /^Movies/ })).toHaveAttribute(
@@ -43,16 +43,16 @@ describe("sidebar tabs", () => {
     await fireEvent.click(toggle);
 
     expect(route.pathname).toBe("/collections/12-star-wars");
-    expect(uiState.collectionView).toBe("collections");
+    expect(uiState.collectionListing).toBe("collections");
     expect(localStorage.getItem("overture_collection_view")).toBe('"collections"');
     await fireEvent.click(screen.getByRole("button", { name: "Collections (3): show groups" }));
-    expect(uiState.collectionView).toBe("groups");
+    expect(uiState.collectionListing).toBe("groups");
 
     await fireEvent.click(screen.getByRole("button", { name: /^Movies/ }));
     await vi.waitFor(() => expect(route.pathname).toBe("/movies"));
     await fireEvent.click(screen.getByRole("button", { name: "Groups (3)" }));
     await vi.waitFor(() => expect(route.pathname).toBe("/collections"));
-    expect(uiState.collectionView).toBe("groups");
+    expect(uiState.collectionListing).toBe("groups");
   });
 
   it("opens the catalog's collections from either tab, keeping the mobile sidebar visible", async () => {

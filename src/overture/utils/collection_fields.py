@@ -6,10 +6,11 @@ Plex smart collections are evaluated by Plex, which tests its own fields.
 """
 
 lazy from dataclasses import dataclass
-lazy from typing import Literal
+lazy from typing import Literal, get_args
 
 lazy from ..domain import (
     DEFAULT_COLLECTION_ORDER,
+    Agreement,
     ArtSource,
     AssetStatus,
     CollectionOrder,
@@ -87,7 +88,9 @@ type Choice = tuple[str, str]
 _STATUSES: tuple[Choice, ...] = tuple(
     (status.value, status.value.capitalize()) for status in AssetStatus
 )
-_AGREEMENTS: tuple[Choice, ...] = (("matching", "Matching"), ("different", "Different"))
+_AGREEMENTS: tuple[Choice, ...] = tuple(
+    (agreement, agreement.capitalize()) for agreement in get_args(Agreement.__value__)
+)
 _ART_SOURCES: tuple[Choice, ...] = tuple(
     (source.value, source.label)
     for source in ArtSource

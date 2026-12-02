@@ -97,7 +97,7 @@ describe("realtime REST cache policy", () => {
     applyRestCachePolicy(message("library.item.upserted", { item, source: "sync" }));
     expect(rest.upsertLibraryItem).not.toHaveBeenCalled();
 
-    applyRestCachePolicy(message("library.item.upserted", { item, source: "match" }));
+    applyRestCachePolicy(message("library.item.upserted", { item, source: "art.match" }));
     expect(rest.upsertLibraryItem).toHaveBeenCalledWith(item);
     expect(rest.invalidateSeasons).toHaveBeenCalledWith(4);
   });
@@ -107,7 +107,11 @@ describe("realtime REST cache policy", () => {
       message("library.items.changed", { item_ids: [1, 2], operation: "monitor", errors: {} }),
     );
     applyRestCachePolicy(
-      message("library.item.removed", { media_item_id: 3, media_type: null, source: null }),
+      message("library.item.removed", {
+        media_item_id: 3,
+        media_type: "movie",
+        source: "library.deleted",
+      }),
     );
 
     expect(rest.applyBulkItemOperation).toHaveBeenCalledWith({

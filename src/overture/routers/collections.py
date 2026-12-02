@@ -51,8 +51,8 @@ lazy from ..schemas.collections import (
     BulkCollectionMonitorUpdate,
     BulkCollectionOperation,
     BulkCollectionOperationResult,
-    CollectionAdoption,
     CollectionAdoptionPlan,
+    CollectionAdoptionRequest,
     CollectionArrOptions,
     CollectionCapabilities,
     CollectionCreate,
@@ -508,7 +508,7 @@ async def plan_collection_adoption(
 @router.post("/{collection_id}/adopt")
 async def adopt_collection(
     collection_id: CollectionIdPath,
-    body: CollectionAdoption,
+    body: CollectionAdoptionRequest,
     adoption: CollectionAdoptionDep,
 ) -> CollectionDetail:
     """Let Overture manage a collection made outside it, keeping what it holds."""

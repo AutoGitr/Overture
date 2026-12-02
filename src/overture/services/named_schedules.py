@@ -17,7 +17,7 @@ lazy from collections.abc import Awaitable, Callable, Iterable, Mapping
 lazy from dataclasses import dataclass
 lazy from datetime import datetime
 lazy from functools import partial
-lazy from typing import Any, cast
+lazy from typing import Any
 
 lazy from pydantic import BaseModel
 
@@ -29,6 +29,7 @@ lazy from ..domain import ScheduleKind
 lazy from ..jobs.gate import WaitReporter
 lazy from ..jobs.progress_log import JobOutcome
 lazy from ..jobs.runner import JobBody, scheduled
+lazy from ..jobs.slot import JobSnapshot
 lazy from ..repositories.saved_schedules import SavedScheduleRepository
 lazy from ..schemas.common import Status, StatusResponse
 lazy from ..schemas.schedules import (
@@ -84,20 +85,19 @@ type ScheduleRunner[ConfigT: BaseModel] = Callable[
 
 
 def job_run_summary(
-    payloads: Iterable[dict[str, Any] | None],
+    snapshots: Iterable[JobSnapshot | None],
     counters: Mapping[JobOutcome, str],
-    *,
-    failed: bool = False,
 ) -> ScheduleRunSummary:
-    """Summarise the terminal payloads of the jobs one scheduled run ran.
+    """Summarise the terminal snapshots of the jobs one scheduled run ran.
 
     *counters* maps an outcome to the name its targets are shown under; the
-    jobs' targets are added up and the run lasts from the first start to the
-    last end.
+    jobs' targets are added up, the run lasts from the first start to the last
+    end, and it failed when any job did.
     """
-    finished = [payload for payload in payloads if payload]
-    starts = [p["started_at"] for p in finished if p.get("started_at")]
-    ends = [p["finished_at"] for p in finished if p.get("finished_at")]
+    ran = [snapshot for snapshot in snapshots if snapshot is not None]
+    failed = any(snapshot.failed for snapshot in ran)
+    starts = [start for snapshot in ran if (start := snapshot.started_at)]
+    ends = [end for snapshot in ran if (end := snapshot.finished_at)]
     duration = (
         (
             datetime.fromisoformat(max(ends)) - datetime.fromisoformat(min(starts))
@@ -105,7 +105,7 @@ def job_run_summary(
         if starts and ends
         else None
     )
-    targets = [cast("dict[str, int]", p.get("log_targets") or {}) for p in finished]
+    targets = [snapshot.log_targets for snapshot in ran]
     counts = {
         name: total
         for outcome, name in counters.items()

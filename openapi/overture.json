@@ -1900,14 +1900,7 @@
         "description": "Public sign-in presentation with no provider credentials.",
         "properties": {
           "auth_mode": {
-            "enum": [
-              "password",
-              "oidc",
-              "both",
-              "none"
-            ],
-            "title": "Auth Mode",
-            "type": "string"
+            "$ref": "#/components/schemas/AuthMode"
           },
           "auto_login": {
             "title": "Auto Login",
@@ -1930,6 +1923,15 @@
         ],
         "title": "AuthConfig",
         "type": "object"
+      },
+      "AuthMode": {
+        "enum": [
+          "password",
+          "oidc",
+          "both",
+          "none"
+        ],
+        "type": "string"
       },
       "AutoAdvance": {
         "description": "What the editor moves on to once a selection is saved.",
@@ -4368,20 +4370,6 @@
         "title": "CatalogSyncStats",
         "type": "object"
       },
-      "CollectionAdoption": {
-        "additionalProperties": false,
-        "description": "The group a collection joins when Overture adopts it.",
-        "properties": {
-          "group": {
-            "$ref": "#/components/schemas/RequiredGroupName"
-          }
-        },
-        "required": [
-          "group"
-        ],
-        "title": "CollectionAdoption",
-        "type": "object"
-      },
       "CollectionAdoptionPlan": {
         "additionalProperties": false,
         "description": "The rule and TMDB collection adopting a collection would save.",
@@ -4406,6 +4394,20 @@
           "tmdb_collection_id"
         ],
         "title": "CollectionAdoptionPlan",
+        "type": "object"
+      },
+      "CollectionAdoptionRequest": {
+        "additionalProperties": false,
+        "description": "The group a collection joins when Overture adopts it.",
+        "properties": {
+          "group": {
+            "$ref": "#/components/schemas/RequiredGroupName"
+          }
+        },
+        "required": [
+          "group"
+        ],
+        "title": "CollectionAdoptionRequest",
         "type": "object"
       },
       "CollectionArrOptions": {
@@ -4433,6 +4435,13 @@
         ],
         "title": "CollectionArrOptions",
         "type": "object"
+      },
+      "CollectionArtworkSource": {
+        "enum": [
+          "overturedb",
+          "tmdb"
+        ],
+        "type": "string"
       },
       "CollectionCapabilities": {
         "additionalProperties": false,
@@ -9780,6 +9789,13 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "IdAgreement": {
+        "enum": [
+          "matching",
+          "mismatching"
+        ],
+        "type": "string"
+      },
       "ImageCacheStats": {
         "additionalProperties": false,
         "description": "The cache of shown images: originals and thumbnails.",
@@ -9912,19 +9928,12 @@
             ]
           },
           "job_type": {
-            "anyOf": [
-              {
-                "enum": [
-                  "art",
-                  "theme"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "art",
+              "theme"
             ],
-            "title": "Job Type"
+            "title": "Job Type",
+            "type": "string"
           },
           "media_item_id": {
             "title": "Media Item Id",
@@ -10179,13 +10188,7 @@
             "$ref": "#/components/schemas/JobKind"
           },
           "status": {
-            "enum": [
-              "cleared",
-              "stale",
-              "empty"
-            ],
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/SnapshotClearStatus"
           }
         },
         "required": [
@@ -10676,18 +10679,13 @@
           "catalog_ids": {
             "anyOf": [
               {
-                "enum": [
-                  "matching",
-                  "mismatching"
-                ],
-                "type": "string"
+                "$ref": "#/components/schemas/IdAgreement"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Whether the IDs the item and its OvertureDB entry both carry agree; null without an entry.",
-            "title": "Catalog Ids"
+            "description": "Whether the IDs the item and its OvertureDB entry both carry agree; null without an entry."
           },
           "catalog_selections": {
             "anyOf": [
@@ -14119,6 +14117,14 @@
         ],
         "title": "SetValueAlias",
         "type": "object"
+      },
+      "SnapshotClearStatus": {
+        "enum": [
+          "cleared",
+          "stale",
+          "empty"
+        ],
+        "type": "string"
       },
       "SonarrTagSource-Input": {
         "additionalProperties": false,
@@ -23166,7 +23172,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CollectionAdoption"
+                "$ref": "#/components/schemas/CollectionAdoptionRequest"
               }
             }
           },
@@ -31527,14 +31533,9 @@
             "name": "artwork_source",
             "required": false,
             "schema": {
+              "$ref": "#/components/schemas/CollectionArtworkSource",
               "default": "tmdb",
-              "description": "Collection member artwork",
-              "enum": [
-                "overturedb",
-                "tmdb"
-              ],
-              "title": "Artwork Source",
-              "type": "string"
+              "description": "Collection member artwork"
             }
           }
         ],

@@ -1,10 +1,8 @@
 """Result snapshot REST and WebSocket schemas."""
 
-lazy from typing import Literal
-
 lazy from pydantic import Field
 
-lazy from ..jobs.kinds import JobKind
+lazy from ..jobs.kinds import JobKind, SnapshotClearStatus
 lazy from ..jobs.progress_log import JobLogEntry
 lazy from ..utils.types import JsonValue
 lazy from .base import StrictBaseModel
@@ -29,7 +27,7 @@ class JobLogPage(StrictBaseModel):
 class JobSnapshotClearResponse(StrictBaseModel):
     """Describe the outcome of a guarded snapshot clear request."""
 
-    status: Literal["cleared", "stale", "empty"]
+    status: SnapshotClearStatus
     kind: JobKind
     finished_at: str
 

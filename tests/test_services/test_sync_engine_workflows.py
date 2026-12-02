@@ -642,7 +642,9 @@ async def test_run_sync_broadcasts_progress_and_saves_completed_snapshot(
     )
     assert {payload["total"] for _, payload in probe.events[3:]} == {listed}
 
-    last_event, last_payload = probe.terminal()
+    terminal = probe.terminal()
+    last_event = terminal.event
+    last_payload = terminal.payload
     assert last_event == "sync.completed"
     assert last_payload["done"] == 2
     assert last_payload["log_targets"] == {
@@ -697,7 +699,7 @@ async def test_run_sync_reports_stopped_when_cancellation_is_requested(
     )
 
     assert probe.names()[-1] == "sync.stopped"
-    _, payload = probe.terminal()
+    payload = probe.terminal().payload
     assert payload["job"]["status"] == "stopped"
 
 
@@ -731,7 +733,7 @@ async def test_run_sync_provider_error_fails_the_job(tmp_path: Path) -> None:
     )
 
     assert probe.names()[-1] == "sync.failed"
-    _, payload = probe.terminal()
+    payload = probe.terminal().payload
     assert payload["log_targets"].get("Error", 0) == 1
 
 
@@ -759,7 +761,7 @@ async def test_run_sync_reports_failed_when_the_run_itself_raises(
     )
 
     assert probe.names()[-1] == "sync.failed"
-    _, payload = probe.terminal()
+    payload = probe.terminal().payload
     assert payload["log_targets"].get("Error", 0) == 1
     assert payload["job"]["error"]["message"]
 
@@ -1005,7 +1007,7 @@ async def test_first_incremental_poll_only_sets_the_checkpoint(
     assert saved.last_run_at is not None
     # The poll reports to its schedule and leaves no result behind.
     assert JobKind.SYNC not in await job_results.latest_runs(database)
-    assert engine.job.final_snapshot() == (None, None)
+    assert engine.job.final_snapshot is None
     await engine.schedules.stop()
 
 
@@ -1026,7 +1028,7 @@ async def test_a_poll_replaces_a_manual_result_and_retires_its_own(
     assert engine.start_background_sync(SyncRunRequest(library_ids=["1:1"]))
     await engine.job.wait_idle()
     # A run started by hand keeps its result.
-    assert engine.job.final_snapshot()[1] is not None
+    assert engine.job.final_snapshot is not None
     assert JobKind.SYNC in await job_results.latest_runs(database)
 
     schedule = await engine.schedules.create(
@@ -1039,7 +1041,7 @@ async def test_a_poll_replaces_a_manual_result_and_retires_its_own(
     await engine.schedules.run_now(schedule.id)
     await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=2)
 
-    assert engine.job.final_snapshot() == (None, None)
+    assert engine.job.final_snapshot is None
     assert JobKind.SYNC not in await job_results.latest_runs(database)
     await engine.schedules.stop()
 
@@ -1092,7 +1094,9 @@ async def test_full_sync_oserror_has_one_terminal_event(
         collections=NoCollections(),
         groups=NoGroups(),
     )
-    event, payload = probe.terminal()
+    terminal = probe.terminal()
+    event = terminal.event
+    payload = terminal.payload
     assert event == "sync.failed"
     assert payload["log_targets"].get("Error", 0) == 1
     assert (
@@ -1310,7 +1314,7 @@ async def test_a_scheduled_full_sync_names_its_schedule_and_retires_even_errors(
     ]
     assert payload["log_targets"].get("Error", 0)
     # Its schedule records the errors, so even this result leaves the Sync tab.
-    assert engine.job.final_snapshot() == (None, None)
+    assert engine.job.final_snapshot is None
     assert JobKind.SYNC not in await job_results.latest_runs(database)
     [saved] = await engine.schedules.all()
     assert saved.last_run is not None
@@ -1349,7 +1353,7 @@ async def test_a_clean_scheduled_full_sync_clears_its_own_result(
     await engine.schedules.run_now(schedule.id)
     await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=5)
 
-    assert engine.job.final_snapshot() == (None, None)
+    assert engine.job.final_snapshot is None
     [cleared] = [
         payload
         for event, payload in publisher.events
@@ -1415,7 +1419,7 @@ async def test_full_sync_can_sync_chosen_groups_and_collections_instead(
     # Chosen collections sync whole, whatever libraries the run covers.
     assert (groups.synced, groups.collections) == ([("Sagas", ["1:1"])], [[7, 9]])
     assert probe.names()[-1] == "sync.completed"
-    _, payload = probe.terminal()
+    payload = probe.terminal().payload
     assert payload["log_targets"].get("Error", 0) == 2
 
 
@@ -1502,5 +1506,5 @@ async def test_run_sync_fails_at_once_while_the_media_server_is_down(
     )
 
     assert probe.names()[-1] == "sync.failed"
-    _, payload = probe.terminal()
+    payload = probe.terminal().payload
     assert payload["job"]["error"]["message"] == "Plex is not answering"

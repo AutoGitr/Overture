@@ -11,7 +11,9 @@ const FAILURE_DISPLAY_MS = 5000;
 /** The worker pool a download runs in: artwork, or themes, of items and collections. */
 export type DownloadLane = "art" | "theme";
 
-function downloadLane(jobType: string): DownloadLane {
+type DownloadJobType = DownloadJobEvent["job"]["target"]["job_type"];
+
+function downloadLane(jobType: DownloadJobType): DownloadLane {
   return jobType === "art" || jobType === "collection_art" ? "art" : "theme";
 }
 
@@ -20,7 +22,7 @@ export interface DownloadJob {
   media_item_id: number | null;
   collection_id: number | null;
   title: string | null;
-  job_type: string;
+  job_type: DownloadJobType;
   art_type: ServerAsset | null;
   season_id: number | null;
   /** Where the download comes from: the art's host, or YouTube. */
@@ -48,7 +50,7 @@ function targetFields(
       media_item_id: target.media_item_id,
       collection_id: null,
       title: target.title ?? null,
-      job_type: target.job_type ?? target.target_type,
+      job_type: target.job_type,
       season_id: target.season_id ?? null,
     };
   }
@@ -199,7 +201,7 @@ class DownloadState {
   trackQueuedItemJob(options: {
     jobId: string;
     mediaItemId: number;
-    jobType: string;
+    jobType: DownloadJobType;
     artType?: ServerAsset | null;
     seasonId?: number | null;
   }) {
@@ -257,7 +259,7 @@ class DownloadState {
   }
 
   /** Whether a download of the kind runs for the item; `artType` narrows art to one slot. */
-  isDownloadingType(mediaItemId: number, jobType: string, artType?: string): boolean {
+  isDownloadingType(mediaItemId: number, jobType: DownloadJobType, artType?: ServerAsset): boolean {
     return this.getJobsForItem(mediaItemId).some(
       (job) =>
         (job.status === "running" || job.status === "pending") &&

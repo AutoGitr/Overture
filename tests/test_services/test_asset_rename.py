@@ -140,8 +140,8 @@ async def test_rename_batch_preserves_conflicts_and_records_success(
     assert not source.exists()
     assert conflict.read_bytes() == b"replacement"
     assert background.read_bytes() == b"existing"
-    assert jobs.asset_scan.last_payload is not None
-    assert jobs.asset_scan.last_payload["issues"][0]["renamed"] is True
+    assert jobs.asset_scan.final_snapshot is not None
+    assert jobs.asset_scan.final_snapshot.payload["issues"][0]["renamed"] is True
 
 
 @pytest.mark.parametrize(

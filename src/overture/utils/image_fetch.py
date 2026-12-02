@@ -30,11 +30,13 @@ lazy from .progress import BytesProgress
 lazy from .rate_limit import RateLimitPause, retry_after_seconds
 lazy from .ssrf import is_private_url
 
-SUPPORTED_IMAGE_CONTENT_TYPES = {
-    "image/jpeg",
-    "image/jpg",
-    "image/png",
-}
+SUPPORTED_IMAGE_CONTENT_TYPES = frozenset(
+    {
+        "image/jpeg",
+        "image/jpg",
+        "image/png",
+    }
+)
 
 
 #: Content types that say nothing about what the bytes are.
@@ -68,7 +70,7 @@ MAX_SNIFF_BYTES = 256 * 1024
 MAX_IMAGE_REDIRECTS = 5
 
 
-IMAGE_REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+IMAGE_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 
 
 class RemoteImageError(ValueError):

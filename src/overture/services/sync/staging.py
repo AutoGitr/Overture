@@ -140,7 +140,9 @@ class StagedListing:
             (media_type, server_id): mapped for media_type, server_id, mapped in rows
         }
 
-    async def mark_mapped(self, media_type: str, server_id: str, item_id: int) -> None:
+    async def mark_mapped(
+        self, media_type: MediaType, server_id: str, item_id: int
+    ) -> None:
         await owned_thread(self._mark_mapped, media_type, server_id, item_id)
 
     async def is_mapped(self, item_id: int) -> bool:
@@ -154,7 +156,7 @@ class StagedListing:
             is not None
         )
 
-    def _mark_mapped(self, media_type: str, server_id: str, item_id: int) -> None:
+    def _mark_mapped(self, media_type: MediaType, server_id: str, item_id: int) -> None:
         self.connection.execute(
             "UPDATE items SET mapped_id = ? WHERE media_type = ? AND server_id = ?",
             (item_id, media_type, server_id),

@@ -131,35 +131,39 @@ async def test_lookup_preference_exclusions_and_provider_priority(
     populated_repository: MediaItemRepository, tmp_path: Path
 ) -> None:
     repo = populated_repository
-    found = await repo.find_by_copy(TEST_SERVER_ID, "one", "movie")
+    found = await repo.find_by_copy(TEST_SERVER_ID, "one", MediaType.MOVIE)
     assert found is not None
     assert found.id == 1
     assert (
-        await repo.find_by_copy(TEST_SERVER_ID, "one", "movie", exclude_item_ids={1})
+        await repo.find_by_copy(
+            TEST_SERVER_ID, "one", MediaType.MOVIE, exclude_item_ids={1}
+        )
         is None
     )
-    assert await repo.find_by_copy(TEST_SERVER_ID, "one", "show") is None
-    assert await repo.find_by_copy(2, "one", "movie") is None
+    assert await repo.find_by_copy(TEST_SERVER_ID, "one", MediaType.SHOW) is None
+    assert await repo.find_by_copy(2, "one", MediaType.MOVIE) is None
     found = await repo.find_by_folder_path(
-        str(tmp_path / "movies" / "Zulu"), "movie", exclude_item_ids={1}
+        str(tmp_path / "movies" / "Zulu"), MediaType.MOVIE, exclude_item_ids={1}
     )
     assert found is not None
     assert found.id == 4
-    assert await repo.find_by_external_guids({"tmdb": "invalid"}, "movie") is None
+    assert (
+        await repo.find_by_external_guids({"tmdb": "invalid"}, MediaType.MOVIE) is None
+    )
     found = await repo.find_by_external_guids(
-        {"tmdb": "10"}, "movie", exclude_item_ids={1}
+        {"tmdb": "10"}, MediaType.MOVIE, exclude_item_ids={1}
     )
     assert found is not None
     assert found.id == 4
     found = await repo.find_by_external_guids(
-        {"tmdb": "10", "imdb": "tt30"}, "movie", server_id=TEST_SERVER_ID
+        {"tmdb": "10", "imdb": "tt30"}, MediaType.MOVIE, server_id=TEST_SERVER_ID
     )
     assert found is not None
     assert found.id == 1
     # Another server's copy in another folder is another title.
     assert (
         await repo.find_by_external_guids(
-            {"tmdb": "10"}, "movie", server_id=2, folder_path="/elsewhere/Zulu"
+            {"tmdb": "10"}, MediaType.MOVIE, server_id=2, folder_path="/elsewhere/Zulu"
         )
         is None
     )
@@ -232,14 +236,14 @@ async def test_visible_folder_queries_intersect_filters_and_include_unmonitored(
     assert await repo.list_visible_with_folder_paths(library_ids=[]) == []
     assert await repo.list_visible_with_folder_paths(item_ids=[]) == []
     assert [
-        identity[1]
-        for identity in await CopyRepository(repo.session).identities(
+        copy.item_id
+        for copy in await CopyRepository(repo.session).identities(
             TEST_SERVER_ID, ["1:movies"], after_id=1, limit=1
         )
     ] == [2]
     assert [
-        identity[1]
-        for identity in await CopyRepository(repo.session).identities(
+        copy.item_id
+        for copy in await CopyRepository(repo.session).identities(
             TEST_SERVER_ID, None, after_id=0, limit=10
         )
     ] == [1, 2, 3, 5]

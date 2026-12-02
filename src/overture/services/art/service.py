@@ -36,7 +36,7 @@ lazy from ...schemas.removal import AssetRemoval, ItemArtAsset
 lazy from ...utils.errors import PublicServiceError
 lazy from ...utils.image_fetch import RateLimitedError, raise_if_rate_limited
 lazy from ...utils.time import utc_now
-lazy from ..downloads.queue import JobTarget
+lazy from ..downloads.queue import JobTarget, QueuedJob
 lazy from ..downloads.service import DownloadService
 lazy from ..library.completion import auto_unmonitor_completed
 lazy from ..library.items import emit_library_item_upserted, require_item
@@ -186,8 +186,8 @@ class ArtService:
         target: MediaItem | Season,
         art_type: ArtType,
         selection: ArtSelection,
-    ) -> tuple[str | None, bool]:
-        """Record the choice; return its download job and whether it is new.
+    ) -> QueuedJob | None:
+        """Record the choice; return its download job, if it needs one.
 
         The choice is saved before any download, so it survives a failed one
         and the next Assets run can restore it. An item without a local
@@ -215,7 +215,7 @@ class ArtService:
             if upload is not None:
                 record_content(target, kind, upload)
             await auto_unmonitor_completed(db, item)
-            return None, False
+            return None
         if item.id is None:
             raise RuntimeError("A stored item needs its ID to queue downloads")
         return await self._downloads.queue_job(
@@ -244,9 +244,7 @@ class ArtService:
         ):
             item = await require_item(db, item_id)
             target = await _require_art_target(db, item, art_type, season_id)
-            job_id, created = await self.record_selection(
-                db, item, target, art_type, selection
-            )
+            queued = await self.record_selection(db, item, target, art_type, selection)
 
         await self._downloads.committed(db)
         read = await emit_library_item_upserted(
@@ -255,7 +253,7 @@ class ArtService:
         if read is None:
             raise PublicServiceError(404, "Item not found")
         return ItemSelectionResponse(
-            selection=SaveSelectionResponse.of(job_id, created=created), item=read
+            selection=SaveSelectionResponse.of(queued), item=read
         )
 
     async def remove(

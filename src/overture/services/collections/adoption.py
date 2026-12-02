@@ -15,10 +15,8 @@ lazy from ...media_servers.plex.query import (
 lazy from ...repositories.collection_items import CollectionItemRepository
 lazy from ...repositories.collections import CollectionRepository
 lazy from ...schemas.collections import (
-    CollectionAdoption as CollectionAdoptionRequest,
-)
-lazy from ...schemas.collections import (
     CollectionAdoptionPlan,
+    CollectionAdoptionRequest,
     CollectionDetail,
     CollectionLibraryCriteria,
     CollectionRuleRead,

@@ -8,11 +8,11 @@ lazy from ...catalog_contract.contract import ART_SOURCE_LABELS
 lazy from ...db.models.download_job import DownloadJob
 lazy from ...domain import ArtSource, JobStatus
 lazy from ...jobs.kinds import DownloadStatus, JobKind
-lazy from ...jobs.lifecycle import publish_job_lifecycle
+lazy from ...jobs.lifecycle import build_job_payload, publish_job_lifecycle
 lazy from ...jobs.progress_log import JobOutcome, asset_target, log_entry
+lazy from ...repositories.downloads import TitledJob
 lazy from ...schemas.downloads import DownloadJobEvent
 lazy from ...utils.art_urls import art_source_label
-lazy from ...utils.job_events import build_job_payload
 lazy from .watch import UPLOADED, WRITTEN
 
 logger = logging.getLogger(__name__)
@@ -111,7 +111,7 @@ class DownloadEventPublisher:
 
     def snapshot_from_jobs(
         self,
-        jobs: list[tuple[DownloadJob, str]],
+        jobs: list[TitledJob],
     ) -> list[DownloadJobEvent]:
         """Return named persisted job views merged with live progress events."""
         snapshots = {

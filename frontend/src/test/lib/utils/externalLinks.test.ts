@@ -16,7 +16,7 @@ describe("buildTmdbUrl", () => {
   it.each([
     ["poster", "posters"],
     ["background", "backdrops"],
-  ])("opens collection %s artwork directly", (artType, section) => {
+  ] as const)("opens collection %s artwork directly", (artType, section) => {
     const collection: DetailSubject = {
       title: "Saga",
       year: null,
@@ -34,7 +34,9 @@ describe("buildTmdbUrl", () => {
   });
 
   it("keeps the season grid on the item page until drill-down", () => {
-    expect(buildTmdbUrl(item, "art", "seasons", null)).toBe("https://www.themoviedb.org/tv/117648");
+    expect(buildTmdbUrl(item, "art", "season_poster", null)).toBe(
+      "https://www.themoviedb.org/tv/117648",
+    );
   });
 
   it("uses season-specific links after drill-down", () => {

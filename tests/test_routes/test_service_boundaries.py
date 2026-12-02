@@ -36,7 +36,7 @@ lazy from overture.services.server_copies import ServerCopies
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.services.sync.engine import SyncEngine
-lazy from overture.services.sync.runner import CollectionGroups
+lazy from overture.services.sync.runner import CollectionGroupRunner
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.http_security import CSRF_COOKIE, CSRF_HEADER
 lazy from overture.utils.image_fetch import MAX_IMAGE_BYTES
@@ -291,7 +291,7 @@ async def test_sync_http_timezone_matches_scheduler_in_winter_and_summer(
         local_assets=unused(LocalAssets),
         app_config=app_config,
         database=database,
-        groups=unused(CollectionGroups),
+        groups=unused(CollectionGroupRunner),
         server_copies=unused(ServerCopies),
     )
     runtime = make_runtime(

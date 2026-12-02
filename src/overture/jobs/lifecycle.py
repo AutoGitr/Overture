@@ -3,22 +3,48 @@
 lazy import logging
 lazy from collections.abc import Awaitable, Callable, Mapping
 lazy from dataclasses import dataclass
-lazy from typing import Any
+lazy from typing import Any, cast
+
+lazy from pydantic_core import to_jsonable_python
 
 lazy from .. import protocols
-lazy from ..utils.job_events import build_job_payload
 lazy from ..utils.time import format_duration, parse_utc_datetime
-lazy from .kinds import JobKind, LifecycleStatus
+lazy from ..utils.types import JsonValue
+lazy from .kinds import DownloadStatus, JobKind, LifecycleStatus
 lazy from .progress_log import JobLogEntry, JobOutcome
 
 logger = logging.getLogger(__name__)
 
-#: Statuses that end a run.
-_TERMINAL_STATUSES = frozenset(status for status in LifecycleStatus if status.terminal)
-
 #: Integer payload fields a run's end line does not list: the progress it
 #: reports first, and the sizes of its persisted log and results.
 _NOT_SUMMARISED = frozenset({"done", "total", "log_total", "results_total"})
+
+
+def build_job_payload(
+    kind: JobKind,
+    status: LifecycleStatus | DownloadStatus,
+    *,
+    event_job_id: str | None = None,
+    target: Mapping[str, JsonValue] | None = None,
+    **payload: object,
+) -> dict[str, JsonValue]:
+    """Return a websocket payload with a stable top-level ``job`` envelope.
+
+    Values may be schema models (a log entry, collected results); they become
+    plain JSON here, so the payload can be published and stored alike.
+    """
+    job: dict[str, JsonValue] = {"kind": kind, "status": status}
+    if event_job_id:
+        job["id"] = event_job_id
+    if target:
+        job["target"] = dict(target)
+
+    data = cast("dict[str, JsonValue]", to_jsonable_python(payload))
+    error = data.pop("error", None)
+    if isinstance(error, str) and error:
+        job["error"] = {"message": error}
+    data["job"] = job
+    return data
 
 
 @dataclass(slots=True, frozen=True)
@@ -35,14 +61,16 @@ def label(name: str) -> str:
     return f"{name[:1].upper()}{name[1:]}"
 
 
-def _run_ending(status: str, payload: Mapping[str, Any]) -> str:
+def _run_ending(status: LifecycleStatus, payload: Mapping[str, Any]) -> str:
     """Say how a run ended, how long it took, why it failed and what it counted."""
     text = status
     started = parse_utc_datetime(payload.get("started_at"))
     finished = parse_utc_datetime(payload.get("finished_at"))
     if started is not None and finished is not None:
         duration = format_duration((finished - started).total_seconds())
-        text += f" {'in' if status == 'completed' else 'after'} {duration}"
+        text += (
+            f" {'in' if status is LifecycleStatus.COMPLETED else 'after'} {duration}"
+        )
     job: Mapping[str, Any] = payload.get("job") or {}
     if error := job.get("error"):
         text += f": {error['message']}"
@@ -66,7 +94,7 @@ def _run_ending(status: str, payload: Mapping[str, Any]) -> str:
 
 def log_job_event(
     name: str,
-    status: str,
+    status: LifecycleStatus,
     payload: Mapping[str, Any],
     *,
     exc: BaseException | None = None,
@@ -79,14 +107,14 @@ def log_job_event(
     error its end line carries, so it is not written twice.
     """
     run = label(name)
-    if status == "started":
+    if status is LifecycleStatus.STARTED:
         logger.info("%s started", run)
-    if (raw := payload.get("log")) is not None and status != "failed":
+    if (raw := payload.get("log")) is not None and status is not LifecycleStatus.FAILED:
         entry = JobLogEntry.model_validate(raw)
         logger.log(entry.outcome.log_level, "%s: %s", run, entry.format())
-    if status in _TERMINAL_STATUSES:
+    if status.terminal:
         logger.log(
-            logging.ERROR if status == "failed" else logging.INFO,
+            logging.ERROR if status is LifecycleStatus.FAILED else logging.INFO,
             "%s %s",
             run,
             _run_ending(status, payload),
@@ -96,25 +124,18 @@ def log_job_event(
 
 async def publish_job_lifecycle(
     kind: JobKind,
-    status: str,
+    status: LifecycleStatus | DownloadStatus,
     *,
     publisher: protocols.EventPublisher,
     event_job_id: str | None = None,
     target: Mapping[str, Any] | None = None,
-    name: str | None = None,
-    exc: BaseException | None = None,
     save_snapshot: Callable[[str, dict[str, Any]], None] | None = None,
     save_resume_snapshot: Callable[[str, dict[str, Any]], None] | None = None,
     before_publish: Callable[[str, Any], None] | None = None,
     persist: Callable[[str, dict[str, Any]], Awaitable[None]] | None = None,
     **payload: Any,
 ) -> dict[str, Any]:
-    """Publish a standard job lifecycle event with a stable job envelope.
-
-    *name* names a run (``library sync``): the event is written to the
-    container log, with *exc* as the failure's traceback. Per-item lifecycles
-    (downloads) pass no name and log their own outcome.
-    """
+    """Publish a standard job lifecycle event with a stable job envelope."""
     event_payload = build_job_payload(
         kind,
         status,
@@ -125,12 +146,12 @@ async def publish_job_lifecycle(
     resume_payload = (
         build_job_payload(
             kind,
-            "progress",
+            LifecycleStatus.PROGRESS,
             event_job_id=event_job_id,
             target=target,
             **payload,
         )
-        if save_resume_snapshot is not None and LifecycleStatus(status).running
+        if save_resume_snapshot is not None and status.running
         else None
     )
 
@@ -164,6 +185,4 @@ async def publish_job_lifecycle(
     except Exception:
         logger.exception("Could not deliver the %s %s event", kind, status)
         update_projection(f"{kind.event_prefix}.{status}", event_payload)
-    if name is not None:
-        log_job_event(name, status, event_payload, exc=exc)
     return event_payload

@@ -23,7 +23,7 @@ lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.scheduler import SchedulerService
 lazy from overture.services.server_copies import ServerCopies
 lazy from overture.services.sync.engine import SyncEngine
-lazy from overture.services.sync.runner import CollectionGroups
+lazy from overture.services.sync.runner import CollectionGroupRunner
 lazy from overture.utils.errors import PublicServiceError
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import NoopProviderRegistry, unused
@@ -68,7 +68,7 @@ class FakeSyncEngine(SyncEngine):
             local_assets=unused(LocalAssets),
             app_config=app_config,
             database=database,
-            groups=unused(CollectionGroups),
+            groups=unused(CollectionGroupRunner),
             server_copies=unused(ServerCopies),
         )
         self.can_start = can_start

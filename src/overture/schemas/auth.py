@@ -1,10 +1,11 @@
 """Authentication REST schemas."""
 
 lazy from datetime import datetime
-lazy from typing import Annotated, Literal
+lazy from typing import Annotated
 
 lazy from pydantic import Field, SecretStr, StringConstraints
 
+lazy from ..domain import AuthMode
 lazy from .base import StrictBaseModel
 
 
@@ -30,7 +31,7 @@ class LogoutResponse(StrictBaseModel):
 class AuthConfig(StrictBaseModel):
     """Public sign-in presentation with no provider credentials."""
 
-    auth_mode: Literal["password", "oidc", "both", "none"]
+    auth_mode: AuthMode
     oidc_enabled: bool
     display_name: str
     auto_login: bool

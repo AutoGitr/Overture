@@ -1,7 +1,8 @@
 import { SvelteMap } from "svelte/reactivity";
+import { ITEM_ART_TYPES } from "../../generated/settings";
 import { itemArtDisplayUrl, type MediaItemLike } from "../utils/artDisplay";
 
-type DetailArtType = "poster" | "background";
+type DetailArtType = (typeof ITEM_ART_TYPES)[number];
 
 type ArtPreview = {
   /** The chosen candidate as the art grid showed it, so already loaded. */
@@ -10,8 +11,6 @@ type ArtPreview = {
   replacing: string | null;
   jobId: string | null;
 };
-
-const ART_TYPES: readonly DetailArtType[] = ["poster", "background"];
 
 function previewKey(itemId: number, artType: DetailArtType) {
   return `${itemId}:${artType}`;
@@ -46,7 +45,7 @@ class ArtPreviewState {
 
   /** Fresh item data: a preview whose art has been replaced has done its job. */
   itemUpdated(item: MediaItemLike) {
-    for (const artType of ART_TYPES) {
+    for (const artType of ITEM_ART_TYPES) {
       const key = previewKey(item.id, artType);
       const preview = this.previews.get(key);
       if (preview && preview.replacing !== itemArtDisplayUrl(item, artType)) {

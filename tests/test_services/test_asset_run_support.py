@@ -16,7 +16,7 @@ lazy from overture.services.asset_runs.support import (
     SelectionChangedError,
     queue_download,
 )
-lazy from overture.services.downloads.queue import JobTarget
+lazy from overture.services.downloads.queue import JobTarget, QueuedJob
 lazy from overture.services.downloads.service import DownloadService
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.assets import AssetStorage
@@ -52,9 +52,9 @@ def _download_service(
 
     async def fake_queue_job(
         _session: Any, target: JobTarget, **_kwargs: Any
-    ) -> tuple[str, bool]:
+    ) -> QueuedJob:
         calls.append(target)
-        return "job-id", created
+        return QueuedJob("job-id", created=created)
 
     monkeypatch.setattr(downloads, "queue_job", fake_queue_job)
     return downloads, calls

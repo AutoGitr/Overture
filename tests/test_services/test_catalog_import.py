@@ -157,7 +157,9 @@ async def test_catalog_replacement_is_atomic(
 
     probe = JobProbe(lifecycle=service.job.lifecycle)
     await service.run_sync(probe.context)
-    event, payload = probe.terminal()
+    terminal = probe.terminal()
+    event = terminal.event
+    payload = terminal.payload
     assert event == ("catalog.sync.failed" if failure else "catalog.sync.completed")
     async with isolated_session_factory() as session:
         rows = (await session.exec(select(CatalogItem))).all()
@@ -212,12 +214,14 @@ async def test_scheduled_sync_skips_a_catalog_this_release_imported(
 
     first = JobProbe(lifecycle=service.job.lifecycle)
     await service.run_sync(first.context, scheduled=True)
-    assert first.terminal()[0] == "catalog.sync.completed"
+    assert first.terminal().event == "catalog.sync.completed"
     assert downloads == [None]
 
     second = JobProbe(lifecycle=service.job.lifecycle)
     await service.run_sync(second.context, scheduled=True)
-    event, payload = second.terminal()
+    terminal = second.terminal()
+    event = terminal.event
+    payload = terminal.payload
     assert event == "catalog.sync.completed"
     assert downloads == [None, digest]
     assert payload["stats"]["items"] == 2
@@ -225,12 +229,12 @@ async def test_scheduled_sync_skips_a_catalog_this_release_imported(
 
     manual = JobProbe(lifecycle=service.job.lifecycle)
     await service.run_sync(manual.context)
-    assert manual.terminal()[0] == "catalog.sync.completed"
+    assert manual.terminal().event == "catalog.sync.completed"
     assert downloads == [None, digest, None]
 
     # Another release reads the same catalog its own way, so imports it again.
     upgraded = release("1.1.0")
     after_upgrade = JobProbe(lifecycle=upgraded.job.lifecycle)
     await upgraded.run_sync(after_upgrade.context, scheduled=True)
-    assert after_upgrade.terminal()[1]["log"]["outcome"] != "Unchanged"
+    assert after_upgrade.terminal().payload["log"]["outcome"] != "Unchanged"
     assert downloads == [None, digest, None, None]

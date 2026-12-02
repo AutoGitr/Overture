@@ -1,8 +1,12 @@
 """Every kind of job Overture runs, and the lifecycle each one publishes."""
 
 lazy from enum import StrEnum
+lazy from typing import Literal
 
 INTERRUPTED_MESSAGE = "Interrupted by application restart or shutdown"
+
+#: What clearing a run's result found: the result it named, a newer one, or none.
+type SnapshotClearStatus = Literal["cleared", "stale", "empty"]
 
 JOB_STREAMED_KEYS = frozenset({"issues", "results"})
 JOB_INTERNAL_KEYS = JOB_STREAMED_KEYS | {

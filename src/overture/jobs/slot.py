@@ -3,8 +3,9 @@
 lazy import asyncio
 lazy import copy
 lazy import logging
-lazy from collections.abc import Callable, Coroutine, Mapping
-lazy from typing import Any, Literal
+lazy from collections.abc import Callable, Coroutine
+lazy from dataclasses import dataclass
+lazy from typing import Any, cast
 
 lazy from sqlmodel import col, select
 
@@ -12,11 +13,49 @@ lazy from .. import protocols
 lazy from ..db.models.job_result import JobRun
 lazy from ..db.session import Database
 lazy from ..utils.time import utc_now_iso
-lazy from .kinds import JOB_INTERNAL_KEYS
+lazy from .kinds import JOB_INTERNAL_KEYS, LifecycleStatus, SnapshotClearStatus
 lazy from .lifecycle import ManagedJobLifecycle, label
 lazy from .runner import JobContext, JobPersistence
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(slots=True, frozen=True)
+class JobSnapshot:
+    """An event a job published, kept for clients that connect later."""
+
+    event: str
+    payload: dict[str, Any]
+
+    @property
+    def failed(self) -> bool:
+        """Whether the event reports a failed run."""
+        return self.event.endswith(".failed")
+
+    def _text(self, key: str) -> str | None:
+        value = self.payload.get(key)
+        return value if isinstance(value, str) and value else None
+
+    @property
+    def started_at(self) -> str | None:
+        """When the run started, as ISO 8601."""
+        return self._text("started_at")
+
+    @property
+    def finished_at(self) -> str | None:
+        """When the run ended, as ISO 8601; it also names the result to clients."""
+        return self._text("finished_at")
+
+    @property
+    def run_id(self) -> str | None:
+        """The persisted run holding the log and findings, if the run kept one."""
+        return self._text("run_id")
+
+    @property
+    def log_targets(self) -> dict[str, int]:
+        """How many targets the run's log counts under each outcome."""
+        return cast("dict[str, int]", self.payload.get("log_targets") or {})
+
 
 #: How long a stopped job may keep its slot before the task is cancelled.
 #: Long enough that any runner reaches its next stop check first, so a
@@ -25,11 +64,13 @@ logger = logging.getLogger(__name__)
 STOP_GRACE_SECONDS = 60.0
 
 
-def _summary_payload(payload: Mapping[str, Any] | None) -> dict[str, Any]:
+def _summary_payload(snapshot: JobSnapshot | None) -> dict[str, Any]:
     """Keep counters and result references without replaying a streamed batch."""
+    if snapshot is None:
+        return {}
     return {
         key: value
-        for key, value in (payload or {}).items()
+        for key, value in snapshot.payload.items()
         if key not in JOB_INTERNAL_KEYS
     }
 
@@ -60,10 +101,10 @@ class ManagedBackgroundJob:
         self._database = database
         self._context: JobContext | None = None
         self.task: asyncio.Task[None] | None = None
-        self.last_event: str | None = None
-        self.last_payload: dict[str, Any] | None = None
-        self.resume_event: str | None = None
-        self.resume_payload: dict[str, Any] | None = None
+        #: The latest run's terminal event, until it is cleared or a run starts.
+        self.final_snapshot: JobSnapshot | None = None
+        #: The running run's latest progress event.
+        self.resume_snapshot: JobSnapshot | None = None
         self.started_at: str | None = None
         self._stop_event = asyncio.Event()
         self._teardown: set[asyncio.Task[None]] = set()
@@ -152,9 +193,8 @@ class ManagedBackgroundJob:
             return False
 
         self._stop_event = asyncio.Event()
-        self.last_event = None
-        self.last_payload = None
-        self.clear_resume_snapshot()
+        self.final_snapshot = None
+        self.resume_snapshot = None
         self._idle.clear()
         self.started_at = utc_now_iso()
         context = JobContext(
@@ -204,59 +244,43 @@ class ManagedBackgroundJob:
 
     def save_snapshot(self, event: str, payload: dict[str, Any]) -> None:
         """Remember the latest final payload so clients can restore after reload."""
-        self.last_event = event
-        self.last_payload = payload
-        self.clear_resume_snapshot()
+        self.final_snapshot = JobSnapshot(event, payload)
+        self.resume_snapshot = None
 
     def save_resume_snapshot(self, event: str, payload: dict[str, Any]) -> None:
         """Remember the latest running payload so clients can resume after reload."""
-        self.resume_event = event
-        self.resume_payload = payload
+        self.resume_snapshot = JobSnapshot(event, payload)
 
-    def clear_resume_snapshot(self) -> None:
-        """Clear the running snapshot after the job reaches a terminal state."""
-        self.resume_event = None
-        self.resume_payload = None
-
-    def final_snapshot(self) -> tuple[str | None, dict[str, Any] | None]:
-        """Return the latest terminal event snapshot."""
-        return self.last_event, self.last_payload
+    def final_for(self, expected_finished_at: str) -> JobSnapshot | None:
+        """Return the terminal snapshot a client token names, if it is current."""
+        final = self.final_snapshot
+        if final is None or final.finished_at != expected_finished_at:
+            return None
+        return final
 
     def has_final_snapshot(self, expected_finished_at: str) -> bool:
         """Return whether the current terminal snapshot matches a client token."""
-        return bool(
-            self.last_payload
-            and self.last_payload.get("finished_at") == expected_finished_at
-        )
-
-    def final_payload_for(self, expected_finished_at: str) -> dict[str, Any] | None:
-        """Return an isolated copy of the terminal payload named by a client token."""
-        if not self.has_final_snapshot(expected_finished_at):
-            return None
-        return copy.deepcopy(self.last_payload)
+        return self.final_for(expected_finished_at) is not None
 
     def clear_final_snapshot(
         self,
         expected_finished_at: str,
-    ) -> Literal["cleared", "stale", "empty"]:
+    ) -> SnapshotClearStatus:
         """Clear a matching terminal snapshot without discarding a newer result."""
-        if not self.last_payload:
+        if self.final_snapshot is None:
             return "empty"
         if not self.has_final_snapshot(expected_finished_at):
             return "stale"
-        self.last_event = None
-        self.last_payload = None
+        self.final_snapshot = None
         return "cleared"
 
-    async def clear_result(
-        self, expected_finished_at: str
-    ) -> Literal["cleared", "stale", "empty"]:
+    async def clear_result(self, expected_finished_at: str) -> SnapshotClearStatus:
         """Retire the named result, stored and in memory, and tell the clients."""
-        payload = self.final_payload_for(expected_finished_at)
-        if payload is not None and self._database is not None:
+        final = self.final_for(expected_finished_at)
+        if final is not None and self._database is not None:
             async with self._database.write_session() as session:
-                if run_id := payload.get("run_id"):
-                    run = await session.get(JobRun, str(run_id))
+                if final.run_id is not None:
+                    run = await session.get(JobRun, final.run_id)
                 else:
                     run = (
                         await session.exec(
@@ -270,7 +294,7 @@ class ManagedBackgroundJob:
                 if run is not None:
                     run.cleared = True
                     session.add(run)
-        status: Literal["cleared", "stale", "empty"] = "empty"
+        status: SnapshotClearStatus = "empty"
 
         def clear_and_build_event() -> tuple[str, Any] | None:
             nonlocal status
@@ -285,15 +309,15 @@ class ManagedBackgroundJob:
         await self.publisher.broadcast_built(clear_and_build_event)
         return status
 
-    async def retire_result(self, payload: Mapping[str, Any] | None) -> None:
-        """Retire the finished run *payload* describes, if it is still the result.
+    async def retire_result(self, snapshot: JobSnapshot | None) -> None:
+        """Retire the finished run *snapshot* describes, if it is still the result.
 
         A scheduled run's result goes once its schedule has summarised it,
         whatever its outcome; only runs started by hand keep their results
         until cleared or replaced by the next run.
         """
-        if payload is not None and (finished_at := payload.get("finished_at")):
-            await self.clear_result(str(finished_at))
+        if snapshot is not None and snapshot.finished_at is not None:
+            await self.clear_result(snapshot.finished_at)
 
     def patch_final_snapshot(
         self,
@@ -301,21 +325,12 @@ class ManagedBackgroundJob:
         patcher: Callable[[dict[str, Any]], dict[str, Any]],
     ) -> tuple[str, dict[str, Any]] | None:
         """Patch a matching terminal snapshot and return its event and payload."""
-        event = self.last_event
-        current_payload = self.last_payload
-        if (
-            not event
-            or not current_payload
-            or current_payload.get("finished_at") != expected_finished_at
-        ):
+        final = self.final_for(expected_finished_at)
+        if final is None:
             return None
-        payload = patcher(copy.deepcopy(current_payload))
-        self.save_snapshot(event, payload)
-        return event, payload
-
-    def running_snapshot(self) -> tuple[str | None, dict[str, Any] | None]:
-        """Return the latest running progress snapshot."""
-        return self.resume_event, self.resume_payload
+        payload = patcher(copy.deepcopy(final.payload))
+        self.save_snapshot(final.event, payload)
+        return final.event, payload
 
     def _on_done(self, task: asyncio.Task[None]) -> None:
         """Observe completion while retaining the slot through finalization."""
@@ -332,13 +347,13 @@ class ManagedBackgroundJob:
         try:
             if self.task is not task or self.started_at != started_at:
                 return
-            if self.last_payload is None:
+            if self.final_snapshot is None:
                 status = (
-                    "stopped"
+                    LifecycleStatus.STOPPED
                     if task.cancelled()
-                    else "failed"
+                    else LifecycleStatus.FAILED
                     if failure
-                    else "completed"
+                    else LifecycleStatus.COMPLETED
                 )
                 await self._publish_unfinished(
                     status,
@@ -361,7 +376,7 @@ class ManagedBackgroundJob:
 
     async def _publish_unfinished(
         self,
-        status: str,
+        status: LifecycleStatus,
         *,
         error: str | None = None,
         exc: BaseException | None = None,
@@ -377,12 +392,12 @@ class ManagedBackgroundJob:
                 return
             await self._context.publish_lifecycle(
                 status,
-                quiet=status == "completed",
+                quiet=status is LifecycleStatus.COMPLETED,
                 exc=exc,
                 error=error,
                 finished_at=utc_now_iso(),
                 snapshot=True,
-                **_summary_payload(self.resume_payload),
+                **_summary_payload(self.resume_snapshot),
             )
         except Exception:
             logger.exception("Could not publish the %s %s event", self.name, status)

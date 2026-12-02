@@ -85,11 +85,11 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
             MediaServerError: When *library* is not one of this server's.
         """
         parts = library_parts(library)
-        if parts is None or parts[0] != self.server_id:
+        if parts is None or parts.server_id != self.server_id:
             raise MediaServerError(
                 f"Library {library} is not one of {self.server.title}'s"
             )
-        return parts[1]
+        return parts.key
 
     async def get_sections(self) -> list[ServerSection]:
         """Return the movie and show libraries, movies first, then by title."""

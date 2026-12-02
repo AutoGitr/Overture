@@ -27,15 +27,15 @@ async def require_snapshot_keys(
     stale_message: str,
 ) -> None:
     """Require every requested action to belong to the named result snapshot."""
-    payload = job.final_payload_for(finished_at)
-    if payload is None:
+    final = job.final_for(finished_at)
+    if final is None:
         raise PublicServiceError(409, stale_message)
     missing = set(requested)
-    if run_id := payload.get("run_id"):
-        stored = await job_results.results(database, str(run_id))
+    if final.run_id is not None:
+        stored = await job_results.results(database, final.run_id)
         missing.difference_update(row_key(row) for row in stored.items)
     else:
-        rows = payload.get(collection)
+        rows = final.payload.get(collection)
         if isinstance(rows, list):
             missing.difference_update(
                 row_key(cast("dict[str, Any]", row))
@@ -56,10 +56,10 @@ async def patch_snapshot(
     publisher: protocols.EventPublisher,
 ) -> None:
     """Patch findings in bounded transactions, then notify the current view."""
-    payload = job.final_payload_for(finished_at)
-    if payload is None:
+    final = job.final_for(finished_at)
+    if final is None:
         return
-    if run_id := payload.get("run_id"):
+    if (run_id := final.run_id) is not None:
         offset = 0
         while True:
             async with database.write_session() as session:

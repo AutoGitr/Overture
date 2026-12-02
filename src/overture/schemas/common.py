@@ -82,10 +82,11 @@ class SaveSelectionResponse(StrictBaseModel):
     status: Literal["enqueued", "existing", "selected"]
 
     @classmethod
-    def of(cls, job_id: str | None, *, created: bool) -> Self:
-        """Describe a recorded selection by its download job, if any."""
-        if job_id is None:
+    def of(cls, job: tuple[str, bool] | None) -> Self:
+        """Describe a selection by its download job's ID and whether it is new."""
+        if job is None:
             return cls(job_id=None, status="selected")
+        job_id, created = job
         return cls(job_id=job_id, status="enqueued" if created else "existing")
 
 

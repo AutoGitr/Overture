@@ -100,8 +100,8 @@
   /** Each tab and mode keeps its own place in the list for the session. */
   let scrollKey = $derived.by(() => {
     if (uiState.sidebarMode !== "collections") return `overture_sidebar_scroll:${section}`;
-    const group = uiState.collectionView === "groups" ? sidebarGroup() : null;
-    return `overture_sidebar_scroll:${section}:${uiState.collectionView}${group ? `:${group}` : ""}`;
+    const group = uiState.collectionListing === "groups" ? sidebarGroup() : null;
+    return `overture_sidebar_scroll:${section}:${uiState.collectionListing}${group ? `:${group}` : ""}`;
   });
   let savedScroll = $derived(readJson(scrollKey, 0, "session"));
   /** The pending write of the offset; scrolling writes at most every 200 ms. */

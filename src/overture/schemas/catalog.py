@@ -5,12 +5,10 @@ lazy from typing import Annotated, Literal
 
 lazy from pydantic import Field
 
-lazy from ..domain import CatalogMediaType, MediaType
+lazy from ..domain import Agreement, CatalogMediaType, MediaType
 lazy from .art import ArtCandidate
 lazy from .base import PublicText, StrictBaseModel
 lazy from .common import JobEnvelope
-
-type Agreement = Literal["matching", "different"]
 
 
 class CatalogSelections(StrictBaseModel):

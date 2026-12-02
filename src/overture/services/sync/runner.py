@@ -22,7 +22,7 @@ lazy from .tmdb_enrichment import TmdbEnrichment
 lazy from .tmdb_seasons import TmdbSeasonSync
 
 
-class CollectionGroups(Protocol):
+class CollectionGroupRunner(Protocol):
     """The collection groups, and single collections, a full sync can run."""
 
     async def names(self) -> list[str]: ...
@@ -50,7 +50,7 @@ async def run_sync(
     tmdb_seasons: TmdbSeasonSync,
     enrichment: TmdbEnrichment,
     collections: CollectionSync,
-    groups: CollectionGroups,
+    groups: CollectionGroupRunner,
 ) -> None:
     """Run a full sync: reconcile the servers, then TMDB seasons, facts and collections.
 
@@ -121,7 +121,7 @@ async def run_sync(
 
 async def _sync_groups(
     job: ManagedJob[JobTally],
-    groups: CollectionGroups,
+    groups: CollectionGroupRunner,
     names: list[str] | None,
     library_ids: list[str] | None,
 ) -> None:
@@ -158,7 +158,7 @@ async def _reachable(
         None
         if library_ids is None
         else {
-            parts[0]
+            parts.server_id
             for library_id in library_ids
             if (parts := library_parts(library_id))
         }

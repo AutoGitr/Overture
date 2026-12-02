@@ -44,7 +44,12 @@ def test_item_download_targets_reject_unknown_or_collection_asset_kinds(
                     "id": "download",
                     "kind": "download",
                     "status": "started",
-                    "target": {"target_type": "item", "media_item_id": 1, **invalid},
+                    "target": {
+                        "target_type": "item",
+                        "media_item_id": 1,
+                        "job_type": "art",
+                        **invalid,
+                    },
                 }
             },
         )
@@ -174,9 +179,14 @@ _EXACT_SAMPLE_PAYLOADS: frozendict[str, dict[str, Any]] = frozendict(
         "library.item.upserted": {
             "item": media_item_read_from_model(
                 MediaItem(id=1, media_type=MediaType.MOVIE, title="Movie"), seasons=[]
-            ).model_dump(mode="json")
+            ).model_dump(mode="json"),
+            "source": "sync",
         },
-        "library.item.removed": {"media_item_id": 1},
+        "library.item.removed": {
+            "media_item_id": 1,
+            "media_type": "movie",
+            "source": "library.deleted",
+        },
         "library.items.changed": {"item_ids": [1, 2], "operation": "artwork"},
         "catalog.updated": {
             "enabled": True,
@@ -212,7 +222,11 @@ _PREFIX_SAMPLE_PAYLOADS: tuple[tuple[str, dict[str, Any]], ...] = (
                 "kind": "download",
                 "status": "progress",
                 "id": "download-1",
-                "target": {"target_type": "item", "media_item_id": 1},
+                "target": {
+                    "target_type": "item",
+                    "media_item_id": 1,
+                    "job_type": "art",
+                },
             },
         },
     ),
@@ -281,7 +295,7 @@ def test_library_item_event_carries_every_field_including_nulls() -> None:
     )
     payload = validate_event_payload(
         "library.item.upserted",
-        LibraryItemUpsertedEvent(item=read),
+        LibraryItemUpsertedEvent(item=read, source="sync"),
     )
 
     assert payload is not None

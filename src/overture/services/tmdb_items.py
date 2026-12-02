@@ -10,7 +10,6 @@ lazy import asyncio
 lazy import logging
 lazy from collections.abc import AsyncGenerator, Awaitable
 lazy from contextlib import asynccontextmanager, nullcontext
-lazy from typing import Literal
 
 lazy import httpx2
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
@@ -21,16 +20,17 @@ lazy from ..db.models.media_item import MediaItem
 lazy from ..db.models.season import Season
 lazy from ..db.models.settings import get_app_settings
 lazy from ..db.session import Database
-lazy from ..domain import ArtType, CatalogMediaType, MediaType, TmdbSearchBy
+lazy from ..domain import ArtSource, ArtType, CatalogMediaType, MediaType, TmdbSearchBy
 lazy from ..integrations.tmdb import TMDBClient, TmdbDetails, TmdbTitle
 lazy from ..repositories.media_items import MediaItemRepository
 lazy from ..repositories.seasons import SeasonRepository
 lazy from ..schemas.art import ArtSourcesResponse, SaveArtRequest
 lazy from ..schemas.catalog import CatalogSources
 lazy from ..schemas.common import SaveSelectionResponse
-lazy from ..schemas.library import ItemSelectionResponse
+lazy from ..schemas.library import ItemSelectionResponse, LibraryChangeSource
 lazy from ..schemas.themes import SelectThemeRequest
 lazy from ..schemas.tmdb import (
+    CollectionArtworkSource,
     TmdbCollectionResponse,
     TmdbItemPreview,
     TmdbPersonSearchResponse,
@@ -49,6 +49,7 @@ lazy from .art.candidates import CandidatePolicy
 lazy from .art.service import ArtService
 lazy from .catalog.browse import CatalogBrowser
 lazy from .catalog.lookup import sources_for
+lazy from .downloads.queue import QueuedJob
 lazy from .downloads.service import DownloadService
 lazy from .library.items import (
     emit_library_item_upserted,
@@ -174,16 +175,15 @@ class TmdbItemsService:
                     person.tmdb_id, media_type
                 )
             case TmdbSearchBy.COMPANY | TmdbSearchBy.KEYWORD:
-                kind = by.value
                 named = (
-                    await self._tmdb.get_named(kind, tmdb_id)
+                    await self._tmdb.get_named(by, tmdb_id)
                     if tmdb_id
-                    else next(iter(await self._tmdb.search_named(kind, query)), None)
+                    else next(iter(await self._tmdb.search_named(by, query)), None)
                 )
                 if named is None:
                     return None, ()
                 return named.name, await self._tmdb.discover(
-                    media_type, kind, named.tmdb_id
+                    media_type, by, named.tmdb_id
                 )
             case TmdbSearchBy.LIST:
                 if tmdb_id is None:
@@ -310,7 +310,7 @@ class TmdbItemsService:
         self,
         collection_id: int,
         *,
-        artwork_source: Literal["overturedb", "tmdb"] = "tmdb",
+        artwork_source: CollectionArtworkSource = ArtSource.TMDB,
     ) -> TmdbCollectionResponse:
         """Return a TMDB collection's movies.
 
@@ -327,7 +327,7 @@ class TmdbItemsService:
                 MediaType.MOVIE, {part.tmdb_id for part in collection.parts}
             )
         response = tmdb_collection_response(collection, existing)
-        if artwork_source == "overturedb":
+        if artwork_source == ArtSource.OVERTUREDB:
             catalog = await self._catalog.movie_artwork(
                 {part.tmdb_id for part in collection.parts}
             )
@@ -446,7 +446,7 @@ class TmdbItemsService:
         await self._downloads.committed(db)
 
     async def _selection_response(
-        self, item: MediaItem, source: str, job_id: str | None, *, created: bool
+        self, item: MediaItem, source: LibraryChangeSource, queued: QueuedJob | None
     ) -> ItemSelectionResponse:
         """Announce the item and return it with the selection's outcome."""
         read = (
@@ -459,7 +459,7 @@ class TmdbItemsService:
         if read is None:
             raise PublicServiceError(404, "Item not found")
         return ItemSelectionResponse(
-            selection=SaveSelectionResponse.of(job_id, created=created), item=read
+            selection=SaveSelectionResponse.of(queued), item=read
         )
 
     async def save_art(
@@ -486,10 +486,10 @@ class TmdbItemsService:
                 raise PublicServiceError(
                     400, f"The stored show has no season {slot_season}."
                 )
-            job_id, created = await self._art.record_selection(
+            queued = await self._art.record_selection(
                 db, item, target, art_type, selection
             )
-        return await self._selection_response(item, "tmdb.art", job_id, created=created)
+        return await self._selection_response(item, "tmdb.art", queued)
 
     async def select_theme(
         self, media_type: MediaType, tmdb_id: int, body: SelectThemeRequest
@@ -498,9 +498,7 @@ class TmdbItemsService:
         details = await self._details(media_type, tmdb_id)
         metadata = await self._themes.video_metadata(body.youtube_id)
         async with self._storing(details) as (db, item):
-            job_id, created = await self._themes.record_selection(
+            queued = await self._themes.record_selection(
                 db, item, body.youtube_id, metadata
             )
-        return await self._selection_response(
-            item, "tmdb.theme", job_id, created=created
-        )
+        return await self._selection_response(item, "tmdb.theme", queued)

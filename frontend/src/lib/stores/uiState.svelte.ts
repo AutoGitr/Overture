@@ -1,7 +1,7 @@
 import { goToCatalog, goToCollectionsList, goToLibrary, routeScope } from "../router/routes";
 import { tmdbSearchBy, type SidebarSearchField } from "../utils/sidebarSearches";
 import type {
-  CollectionView,
+  CollectionListing,
   SidebarMode,
   SidebarSource,
   SidebarTab,
@@ -30,7 +30,7 @@ class UiState {
   searchField = $state<SidebarSearchField>("title");
   /** The sidebar section the search belongs to. */
   #searchSection = "";
-  collectionView = $state<CollectionView>(
+  collectionListing = $state<CollectionListing>(
     readJson<unknown>("overture_collection_view", "groups") === "collections"
       ? "collections"
       : "groups",
@@ -109,9 +109,9 @@ class UiState {
     return `${source}:${tab}:${mode}`;
   }
 
-  setCollectionView(view: CollectionView) {
-    this.collectionView = view;
-    writeJson("overture_collection_view", view);
+  setCollectionListing(listing: CollectionListing) {
+    this.collectionListing = listing;
+    writeJson("overture_collection_view", listing);
   }
 
   #startSearch(section: string) {

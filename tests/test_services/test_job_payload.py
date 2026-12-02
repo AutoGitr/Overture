@@ -1,13 +1,14 @@
 """Public job metadata and error redaction."""
 
-lazy from overture.utils.job_events import build_job_payload
+lazy from overture.jobs.kinds import JobKind, LifecycleStatus
+lazy from overture.jobs.lifecycle import build_job_payload
 
 
 class TestJobPayload:
     def test_build_job_payload_places_metadata_in_stable_job_envelope(self) -> None:
         payload = build_job_payload(
-            "bulk_art",
-            "progress",
+            JobKind.BULK_ART,
+            LifecycleStatus.PROGRESS,
             event_job_id="job-1",
             target={"item_id": 7},
             done=1,
@@ -25,8 +26,8 @@ class TestJobPayload:
 
     def test_build_job_payload_adds_typed_error_metadata(self) -> None:
         payload = build_job_payload(
-            "bulk_art",
-            "failed",
+            JobKind.BULK_ART,
+            LifecycleStatus.FAILED,
             error="failed with token=secret",
         )
 

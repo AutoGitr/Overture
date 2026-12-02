@@ -4,7 +4,7 @@ lazy from collections.abc import Collection
 lazy from datetime import datetime
 lazy from itertools import batched
 lazy from pathlib import Path
-lazy from typing import Any, cast
+lazy from typing import Any, NamedTuple, cast
 
 lazy from sqlalchemy.orm import QueryableAttribute, raiseload
 lazy from sqlalchemy.sql.elements import ColumnElement
@@ -67,6 +67,14 @@ def _folder_variants(path: str) -> set[str]:
     }
 
 
+class TmdbTarget(NamedTuple):
+    """A title whose TMDB facts are read."""
+
+    item_id: int
+    media_type: MediaType
+    tmdb_id: int
+
+
 class MediaItemRepository:
     """Centralize recurring media-item persistence operations."""
 
@@ -77,7 +85,7 @@ class MediaItemRepository:
         self,
         server_id: int,
         server_item_id: str,
-        media_type: str,
+        media_type: MediaType,
         *,
         exclude_item_ids: set[int] | None = None,
         for_update: bool = True,
@@ -99,7 +107,7 @@ class MediaItemRepository:
     async def find_by_external_guids(
         self,
         guids: dict[str, str],
-        media_type: str,
+        media_type: MediaType,
         *,
         server_id: int | None = None,
         folder_path: str | None = None,
@@ -189,7 +197,7 @@ class MediaItemRepository:
     async def find_by_folder_path(
         self,
         folder_path: str,
-        media_type: str,
+        media_type: MediaType,
         *,
         exclude_item_ids: set[int] | None = None,
         for_update: bool = True,
@@ -403,8 +411,8 @@ class MediaItemRepository:
         *,
         library_ids: list[str] | None = None,
         item_ids: list[int] | None = None,
-    ) -> list[tuple[int, MediaType, int]]:
-        """``(id, media_type, tmdb_id)`` of visible titles never or long ago read."""
+    ) -> list[TmdbTarget]:
+        """Visible titles whose TMDB facts were never or long ago read."""
         stmt = select(MediaItem.id, MediaItem.media_type, MediaItem.tmdb_id).where(
             col(MediaItem.server_removed_at).is_(None),
             col(MediaItem.tmdb_id).is_not(None),
@@ -419,7 +427,7 @@ class MediaItemRepository:
         if item_ids is not None:
             stmt = stmt.where(col(MediaItem.id).in_(item_ids))
         return [
-            (item_id, MediaType(media_type), tmdb_id)
+            TmdbTarget(item_id, MediaType(media_type), tmdb_id)
             for item_id, media_type, tmdb_id in await self.session.exec(stmt)
             if item_id is not None and tmdb_id is not None
         ]
@@ -446,15 +454,17 @@ class MediaItemRepository:
         result = await self.session.exec(stmt)
         return [path for path in result.all() if path]
 
-    async def item_folders(self, item_ids: list[int]) -> list[tuple[str, str]]:
-        """Return ``(folder_path, media_type)`` for present items with folders."""
+    async def item_folders(self, item_ids: list[int]) -> list[tuple[str, MediaType]]:
+        """Return the folder and media type of each present item with a folder."""
         stmt = select(MediaItem.folder_path, MediaItem.media_type).where(
             col(MediaItem.id).in_(item_ids),
             col(MediaItem.folder_path).is_not(None),
             col(MediaItem.server_removed_at).is_(None),
         )
         result = await self.session.exec(stmt)
-        return [(path, str(media_type)) for path, media_type in result.all() if path]
+        return [
+            (path, MediaType(media_type)) for path, media_type in result.all() if path
+        ]
 
     async def folder_roots(self) -> dict[str, list[str]]:
         """Return unique parent roots from visible media item folder paths."""

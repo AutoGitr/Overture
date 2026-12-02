@@ -47,7 +47,7 @@ lazy from ...utils.time import local_now
 lazy from ..needs import AssetNeeds
 lazy from ..schedule_store import catalog_enabled
 lazy from . import COLLECTIONS_LOCK
-lazy from .copies import ServerCopy, held_copies, lead_part, server_copies
+lazy from .copies import CollectionCopy, held_copies, lead_part, server_copies
 lazy from .criteria import criteria_terms
 lazy from .policy import CollectionPolicy, RuleOrPolicy, resolve_policy
 
@@ -180,7 +180,7 @@ class CollectionServers:
         """A part for each copy on the configured servers, the lead first."""
         return held_copies(row, self.server_order())
 
-    def copies(self, row: MediaCollection) -> list[ServerCopy]:
+    def copies(self, row: MediaCollection) -> list[CollectionCopy]:
         """The server collections this collection needs on the configured servers.
 
         A part on a server no longer configured waits for its return, or for

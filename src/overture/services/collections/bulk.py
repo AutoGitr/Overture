@@ -9,10 +9,8 @@ lazy from ...repositories.collections import CollectionRepository
 lazy from ...schemas.collections import (
     BulkCollectionOperation,
     BulkCollectionOperationResult,
+    CollectionAdoptionRequest,
     CollectionOptions,
-)
-lazy from ...schemas.collections import (
-    CollectionAdoption as CollectionAdoptionRequest,
 )
 lazy from ..art.collection_art import CollectionArtService
 lazy from .access import CollectionAccess
@@ -53,12 +51,14 @@ def _apply_sort_title_format(
 
 
 #: Bulk operations that change one display option of each collection.
-OPTION_EDITS: Mapping[str, OptionEdit] = {
-    "set_group": _set_group,
-    "set_order": _set_order,
-    "set_visibility": _set_visibility,
-    "apply_sort_title_format": _apply_sort_title_format,
-}
+OPTION_EDITS: Mapping[str, OptionEdit] = frozendict(
+    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        "set_group": _set_group,
+        "set_order": _set_order,
+        "set_visibility": _set_visibility,
+        "apply_sort_title_format": _apply_sort_title_format,
+    }
+)
 
 
 def bulk_options(

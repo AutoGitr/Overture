@@ -12,7 +12,7 @@ lazy from collections.abc import (
     Sequence,
 )
 lazy from contextlib import contextmanager
-lazy from dataclasses import dataclass, field
+lazy from dataclasses import asdict, dataclass, field
 lazy from enum import Enum, auto
 lazy from functools import partial
 lazy from itertools import batched
@@ -36,9 +36,9 @@ lazy from ...domain import (
 )
 lazy from ...jobs.kinds import INTERRUPTED_MESSAGE, DownloadStatus
 lazy from ...media_servers.errors import MediaServerError
-lazy from ...media_servers.registry import Provider, ProviderRegistry
-lazy from ...repositories.copies import CopyRepository
-lazy from ...repositories.downloads import DownloadJobRepository
+lazy from ...media_servers.registry import ProviderRegistry
+lazy from ...repositories.downloads import DownloadJobRepository, TitledJob
+lazy from ...repositories.seasons import SeasonRepository
 lazy from ...schemas.art import SaveCollectionArtRequest
 lazy from ...schemas.downloads import DownloadJobEvent
 lazy from ...utils.errors import PublicServiceError
@@ -51,6 +51,7 @@ lazy from ...utils.time import utc_now
 lazy from ..art.collection_art import CollectionArtService
 lazy from ..library.completion import auto_unmonitor_completed
 lazy from ..library.items import emit_library_item_upserted
+lazy from ..server_identity import ServerCopy, resolve_owners
 lazy from ..storage.assets import (
     AssetStorage,
     MissingLocalPathError,
@@ -66,7 +67,7 @@ lazy from ..themes.youtube_resolver import (
 lazy from .art import DownloadArtHandler
 lazy from .collection_theme import store_collection_theme
 lazy from .events import DownloadEventPublisher
-lazy from .queue import JobTarget, add_job, complete_running_job
+lazy from .queue import JobTarget, QueuedJob, complete_running_job
 lazy from .results import (
     DownloadedTheme,
     DownloadResult,
@@ -143,9 +144,7 @@ class _Staged:
     """What one transaction did to the queue, acted on once it commits."""
 
     lanes: set[JobType] = field(default_factory=set[JobType])
-    cancelled: list[tuple[DownloadJob, str]] = field(
-        default_factory=list[tuple[DownloadJob, str]]
-    )
+    cancelled: list[TitledJob] = field(default_factory=list[TitledJob])
 
 
 def _lock_key(job: DownloadJob) -> int | str:
@@ -211,24 +210,47 @@ class DownloadService:
 
     async def queue_job(
         self, session: AsyncSession, target: JobTarget, *, supersede: bool = True
-    ) -> tuple[str, bool]:
+    ) -> QueuedJob:
         """Add a job for *target* to the caller's transaction.
 
         An active job for the same source is reused; one for another source is
         cancelled, unless *supersede* is off and it is reused instead. Call
         :meth:`committed` once the transaction commits.
 
-        Returns:
-            The job's ID, and whether it is new.
+        Raises:
+            ValueError: When a season slot names a season of another item.
         """
         if self._stopping:
             raise RuntimeError("Downloads are stopping")
-        job = await add_job(session, target, supersede=supersede)
-        staged = self._staged(session)
-        staged.cancelled.extend(job.cancelled)
-        if job.created:
-            staged.lanes.add(_LANE_OF[target.job_type])
-        return job.job_id, job.created
+        if (
+            target.season_id is not None
+            and target.media_item_id is not None
+            and not await SeasonRepository(session).get_for_item(
+                target.season_id, target.media_item_id
+            )
+        ):
+            raise ValueError("Season does not belong to the media item")
+
+        repository = DownloadJobRepository(session)
+        active = await repository.list_active_with_titles(scope=target.slot)
+        for existing, _ in active:
+            same = (
+                existing.target_url,
+                existing.upload_hash,
+                existing.poster_style,
+            ) == (
+                target.target_url,
+                target.upload_hash,
+                target.poster_style,
+            )
+            if same or not supersede:
+                return QueuedJob(existing.id, created=False)
+
+        self._cancel(session, active)
+        job = repository.create(created_at=utc_now(), **asdict(target))
+        await session.flush()
+        self._staged(session).lanes.add(_LANE_OF[target.job_type])
+        return QueuedJob(job.id, created=True)
 
     async def cancel_assets(self, session: AsyncSession, scope: AssetScope) -> None:
         """Cancel the active jobs writing *scope* in the caller's transaction.
@@ -255,15 +277,13 @@ class DownloadService:
         self._cancel(
             session,
             [
-                (job, title)
-                for job, title in rows
-                if job.media_item_id in ids and job.job_type in job_types
+                row
+                for row in rows
+                if row.job.media_item_id in ids and row.job.job_type in job_types
             ],
         )
 
-    def _cancel(
-        self, session: AsyncSession, rows: list[tuple[DownloadJob, str]]
-    ) -> None:
+    def _cancel(self, session: AsyncSession, rows: list[TitledJob]) -> None:
         DownloadJobRepository(session).cancel((job for job, _ in rows), now=utc_now())
         self._staged(session).cancelled.extend(rows)
 
@@ -277,9 +297,7 @@ class DownloadService:
             for lane in staged.lanes:
                 self._wake[lane].set()
 
-    async def _finish_cancelling(
-        self, cancelled: Sequence[tuple[DownloadJob, str]]
-    ) -> None:
+    async def _finish_cancelling(self, cancelled: Sequence[TitledJob]) -> None:
         """Stop committed cancellations' tasks, then report how they ended."""
         if not cancelled:
             return
@@ -361,7 +379,7 @@ class DownloadService:
         if not ids:
             return
 
-        active: list[tuple[DownloadJob, str]] = []
+        active: list[TitledJob] = []
         async with self._database.write_session() as session:
             repository = DownloadJobRepository(session)
             for batch in batched(ids, CHUNK_SIZE, strict=False):
@@ -374,9 +392,7 @@ class DownloadService:
                 if (commit := self._committing_jobs.get(job.id)) is not None
             ]
             cancelled = [
-                (job, title)
-                for job, title in active
-                if job.id not in self._committing_jobs
+                row for row in active if row.job.id not in self._committing_jobs
             ]
             repository.cancel((job for job, _ in cancelled), now=utc_now())
         if saving:
@@ -518,7 +534,7 @@ class DownloadService:
         async def progress(update: ProgressUpdate) -> None:
             await self._emit_progress(job, update, title=title)
 
-        copies: list[tuple[Provider, str]] = []
+        copies: list[ServerCopy] = []
         try:
             if job.job_type is JobType.COLLECTION_ART:
                 # The upload takes the collection's locks itself.
@@ -549,13 +565,19 @@ class DownloadService:
                 if current is None:
                     raise DownloadError("Media item not found")
                 item = current
-                copies = await self._copies(item)
+                copies = await resolve_owners(
+                    item.id or 0,
+                    None,
+                    database=self._database,
+                    provider_registry=self.provider_registry,
+                    discover=False,
+                )
                 target = (
                     await self.art_handler.target(
                         job,
                         item,
                         downloaded,
-                        {provider.server_type for provider, _ in copies},
+                        {copy.provider.server_type for copy in copies},
                     )
                     if job.job_type is JobType.ART
                     else self.theme_handler.target(item)
@@ -574,27 +596,18 @@ class DownloadService:
 
         if job.status is not JobStatus.DONE or not written:
             return
-        for provider, server_item_id in copies:
+        for copy in copies:
             try:
-                await provider.refresh_item(
-                    server_item_id, unlock=_replaced_assets(job)
+                await copy.provider.refresh_item(
+                    copy.server_item_id, unlock=_replaced_assets(job)
                 )
             except MediaServerError as exc:
                 logger.warning(
                     "Could not refresh %s on %s: %s",
                     item.title,
-                    provider.server.title,
+                    copy.provider.server.title,
                     exc,
                 )
-
-    async def _copies(self, item: MediaItem) -> list[tuple[Provider, str]]:
-        """Each configured server holding the item, and its ID of it."""
-        async with self._database.read_session() as session:
-            copies = await CopyRepository(session).leads_first(item.id or 0)
-        return [
-            (self.provider_registry.get(copy.server_id), copy.server_item_id)
-            for copy in copies
-        ]
 
     async def _start_job(
         self, job_id: str

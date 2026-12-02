@@ -1,4 +1,5 @@
-import type { CatalogMediaType, MediaItemRead } from "../../generated/rest/types.gen";
+import type { ArtType, CatalogMediaType, MediaItemRead } from "../../generated/rest/types.gen";
+import type { ItemView } from "../router/routes";
 
 function buildTmdbCollectionUrl(id: number): string {
   return `https://www.themoviedb.org/collection/${id}`;
@@ -10,12 +11,10 @@ export type DetailSubject = Pick<
   "title" | "year" | "tmdb_id" | "tvdb_id" | "imdb_id"
 > & { media_type: CatalogMediaType };
 
-type DetailMode = "art" | "themes" | string;
-
 export function buildTmdbUrl(
   item: DetailSubject | null,
-  mode: DetailMode,
-  artType: string,
+  mode: ItemView["mode"],
+  artType: ArtType,
   season: { season_num: number } | null,
 ) {
   if (!item?.tmdb_id) return null;

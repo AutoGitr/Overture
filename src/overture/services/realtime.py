@@ -1,12 +1,14 @@
 """Build coherent process-local realtime snapshots."""
 
-lazy from collections.abc import Collection, Mapping
+lazy from collections.abc import Collection
 lazy from dataclasses import dataclass
-lazy from typing import Any, cast
+lazy from typing import cast
 
 lazy from ..jobs.slot import ManagedBackgroundJob
 lazy from ..media_servers.registry import ProviderRegistry
-lazy from ..schemas.media_server import media_server_status
+lazy from ..schemas.catalog import CatalogStatus
+lazy from ..schemas.downloads import DownloadJobEvent
+lazy from ..schemas.media_server import MediaServerStatus, media_server_status
 lazy from ..schemas.realtime import RealtimeJobSnapshot, RealtimeSnapshot
 lazy from ..utils.time import utc_now_iso
 lazy from ..utils.types import JsonValue
@@ -16,15 +18,30 @@ lazy from .downloads import DownloadService
 
 def _job_snapshot(job: ManagedBackgroundJob) -> RealtimeJobSnapshot | None:
     """Return the current running view or latest terminal view for one job slot."""
-    event, payload = job.running_snapshot()
-    if event is None:
-        event, payload = job.final_snapshot()
-    if not event or not payload:
+    snapshot = job.resume_snapshot or job.final_snapshot
+    if snapshot is None:
         return None
     return RealtimeJobSnapshot(
-        event=event,
-        data=cast("dict[str, JsonValue]", payload),
+        event=snapshot.event,
+        data=cast("dict[str, JsonValue]", snapshot.payload),
     )
+
+
+@dataclass(slots=True, frozen=True)
+class _Captured:
+    """The process-local part of a snapshot, read at its watermark."""
+
+    app_version: str
+    jobs: list[RealtimeJobSnapshot]
+    media_servers: list[MediaServerStatus]
+
+
+@dataclass(slots=True, frozen=True)
+class _Gathered:
+    """The part of a snapshot that is read from the database."""
+
+    downloads: list[DownloadJobEvent]
+    catalog_status: CatalogStatus
 
 
 @dataclass(slots=True, frozen=True)
@@ -43,44 +60,44 @@ class RealtimeSnapshotBuilder:
     downloads: DownloadService
     catalog: CatalogService
 
-    def capture(self) -> Mapping[str, Any]:
+    def capture(self) -> _Captured:
         """Read process-local projections at the snapshot watermark."""
-        return {
-            "app_version": self.app_version,
-            "jobs": [
+        return _Captured(
+            app_version=self.app_version,
+            jobs=[
                 snapshot
                 for job in self.jobs
                 if (snapshot := _job_snapshot(job)) is not None
             ],
-            "media_servers": [
+            media_servers=[
                 media_server_status(
                     provider.server_id, provider.server.title, provider.health.current
                 )
                 for provider in self.provider_registry.providers()
             ],
-        }
+        )
 
-    async def gather(self) -> Mapping[str, Any]:
+    async def gather(self) -> _Gathered:
         """Read the parts of the snapshot that need I/O."""
-        return {
-            "downloads": await self.downloads.snapshot_events(),
-            "catalog_status": await self.catalog.get_status(),
-        }
+        return _Gathered(
+            downloads=await self.downloads.snapshot_events(),
+            catalog_status=await self.catalog.get_status(),
+        )
 
     @staticmethod
     def finish(
-        captured: Mapping[str, Any],
-        gathered: Mapping[str, Any],
-        epoch: str,
-        sequence: int,
+        captured: _Captured, gathered: _Gathered, epoch: str, sequence: int
     ) -> dict[str, JsonValue]:
         """Return one validated snapshot at the connection manager watermark."""
         snapshot = RealtimeSnapshot(
             epoch=epoch,
             sequence=sequence,
             server_time=utc_now_iso(),
-            **captured,
-            **gathered,
+            app_version=captured.app_version,
+            jobs=captured.jobs,
+            media_servers=captured.media_servers,
+            downloads=gathered.downloads,
+            catalog_status=gathered.catalog_status,
         )
         return cast(
             "dict[str, JsonValue]",

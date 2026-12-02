@@ -19,13 +19,13 @@
   let collections = $derived(uiState.sidebarMode === "collections");
   let library = $derived(uiState.sidebarSource === "library");
   let collectionsButton = $derived(!library || settingsState.current.collections_supported);
-  let groups = $derived(library && uiState.collectionView === "groups");
+  let groups = $derived(library && uiState.collectionListing === "groups");
   /** The open collections tab of the library toggles between its two views. */
   let toggles = $derived(library && collections);
 
   function openCollections() {
     if (!collections) uiState.goToSection(uiState.sidebarSource, uiState.sidebarTab, "collections");
-    else if (library) uiState.setCollectionView(groups ? "collections" : "groups");
+    else if (library) uiState.setCollectionListing(groups ? "collections" : "groups");
   }
 </script>
 

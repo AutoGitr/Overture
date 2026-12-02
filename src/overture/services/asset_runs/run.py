@@ -65,7 +65,7 @@ lazy from .plan import (
     kept_reason,
     plan_run,
 )
-lazy from .sources import SOURCE_ERRORS, BatchFacts, Decision, Notes, Sources
+lazy from .sources import SOURCE_ERRORS, Answer, BatchFacts, Decision, Notes, Sources
 lazy from .support import (
     DECIDE_CONCURRENCY,
     LEFT_LIBRARY,
@@ -106,7 +106,7 @@ class _Restore:
 
 #: What deciding a target found: settled as it is, its saved selection to
 #: restore, the sources' decision and notes, or the error that stopped it.
-type _Outcome = _Keep | _Restore | tuple[Decision | None, Notes] | Exception
+type _Outcome = _Keep | _Restore | Answer | Exception
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,10 +237,10 @@ async def _decide(
             not sources or checked_recently(target.last_checked, run.params)
         ):
             return target, _kept(target, None)
-        decision, notes = await run.sources.ask(target, facts, sources)
-        if decision is not None or not holding:
-            return target, (decision, notes)
-        return target, _kept(target, notes)
+        answer = await run.sources.ask(target, facts, sources)
+        if answer.decision is not None or not holding:
+            return target, answer
+        return target, _kept(target, answer.notes)
     except SOURCE_ERRORS as exc:
         return target, exc
 
@@ -431,10 +431,10 @@ async def _visit(run: _Run, target: Target, outcome: _Outcome) -> None:
                     poster_style=target.asset.poster_style,
                 ),
             )
-        elif (decision := outcome[0]) is None:
-            await _undecided(run, target, outcome[1])
+        elif outcome.decision is None:
+            await _undecided(run, target, outcome.notes)
         else:
-            await _act(run, target, decision, outcome[1])
+            await _act(run, target, outcome.decision, outcome.notes)
     except SOURCE_ERRORS as exc:
         # The entry logs the error; its traceback is detail.
         logger.debug("Assets decision for %s failed", target.label, exc_info=exc)

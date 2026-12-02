@@ -8,6 +8,7 @@ lazy from sqlalchemy.exc import SQLAlchemyError
 
 lazy from ...config import Settings
 lazy from ...db.session import Database
+lazy from ...jobs.kinds import LifecycleStatus
 lazy from ...schemas.backup import (
     BackupCreatedResponse,
     BackupListResponse,
@@ -95,19 +96,24 @@ class BackupService:
                 schedule = await load_schedule(
                     session, BACKUP_SCHEDULE, timezone=self._app_config.TZ
                 )
-            await context.publish_lifecycle("started", scheduled=scheduled)
+            await context.publish_lifecycle(
+                LifecycleStatus.STARTED, scheduled=scheduled
+            )
             created = await self.store.create(
                 retention=schedule.payload.retention, reject_if_busy=not scheduled
             )
         except asyncio.CancelledError:
             context.shutdown_event.set()
             await context.publish_lifecycle(
-                "stopped", scheduled=scheduled, finished_at=utc_now_iso(), snapshot=True
+                LifecycleStatus.STOPPED,
+                scheduled=scheduled,
+                finished_at=utc_now_iso(),
+                snapshot=True,
             )
             raise
         except _BACKUP_ERRORS as exc:
             await context.publish_lifecycle(
-                "failed",
+                LifecycleStatus.FAILED,
                 scheduled=scheduled,
                 finished_at=utc_now_iso(),
                 error=str(exc),
@@ -115,7 +121,7 @@ class BackupService:
             )
             raise
         await context.publish_lifecycle(
-            "completed",
+            LifecycleStatus.COMPLETED,
             scheduled=scheduled,
             finished_at=utc_now_iso(),
             filename=created.filename,

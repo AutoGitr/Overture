@@ -21,7 +21,7 @@ lazy from ...schemas.themes import (
 )
 lazy from ...utils.errors import PublicServiceError
 lazy from ...utils.time import utc_now
-lazy from ..downloads.queue import JobTarget
+lazy from ..downloads.queue import JobTarget, QueuedJob
 lazy from ..downloads.service import DownloadService
 lazy from ..library.completion import auto_unmonitor_completed
 lazy from ..library.items import (
@@ -109,8 +109,8 @@ class ThemesService:
         item: MediaItem,
         youtube_id: str,
         metadata: ThemeSearchResult | None,
-    ) -> tuple[str | None, bool]:
-        """Record the choice; return its download job and whether it is new.
+    ) -> QueuedJob | None:
+        """Record the choice; return its download job, if it needs one.
 
         An item with a local folder records the theme once its download lands.
         One without a folder downloads nothing, so the choice is recorded now
@@ -126,7 +126,7 @@ class ThemesService:
             )
             db.add(item)
             await auto_unmonitor_completed(db, item)
-            return None, False
+            return None
         if item.id is None:
             raise RuntimeError("A stored item needs its ID to queue downloads")
         return await self._downloads.queue_job(db, JobTarget.theme(item.id, youtube_id))
@@ -142,16 +142,14 @@ class ThemesService:
             self._database.write_session() as db,
         ):
             item = await require_item(db, item_id)
-            job_id, created = await self.record_selection(
-                db, item, youtube_id, metadata
-            )
+            queued = await self.record_selection(db, item, youtube_id, metadata)
 
         await self._downloads.committed(db)
         # A queued download records the theme once it finishes; until then the
         # item is unchanged and nothing is announced.
         read = (
             await library_item_read(item_id, database=self._database)
-            if job_id is not None
+            if queued is not None
             else await emit_library_item_upserted(
                 item_id, "themes.select", self._publisher, database=self._database
             )
@@ -159,7 +157,7 @@ class ThemesService:
         if read is None:
             raise PublicServiceError(404, "Item not found")
         return ItemSelectionResponse(
-            selection=SaveSelectionResponse.of(job_id, created=created), item=read
+            selection=SaveSelectionResponse.of(queued), item=read
         )
 
     async def remove(self, item_id: int, removal: AssetRemoval) -> StatusResponse:

@@ -844,10 +844,7 @@ export type AssetStatus = 'complete' | 'partial' | 'missing';
  * Public sign-in presentation with no provider credentials.
  */
 export type AuthConfig = {
-    /**
-     * Auth Mode
-     */
-    auth_mode: 'password' | 'oidc' | 'both' | 'none';
+    auth_mode: AuthMode;
     /**
      * Auto Login
      */
@@ -861,6 +858,8 @@ export type AuthConfig = {
      */
     oidc_enabled: boolean;
 };
+
+export type AuthMode = 'password' | 'oidc' | 'both' | 'none';
 
 /**
  * AutoAdvance
@@ -2060,15 +2059,6 @@ export type CatalogSyncStats = {
 };
 
 /**
- * CollectionAdoption
- *
- * The group a collection joins when Overture adopts it.
- */
-export type CollectionAdoption = {
-    group: RequiredGroupName;
-};
-
-/**
  * CollectionAdoptionPlan
  *
  * The rule and TMDB collection adopting a collection would save.
@@ -2079,6 +2069,15 @@ export type CollectionAdoptionPlan = {
      * Tmdb Collection Id
      */
     tmdb_collection_id: number | null;
+};
+
+/**
+ * CollectionAdoptionRequest
+ *
+ * The group a collection joins when Overture adopts it.
+ */
+export type CollectionAdoptionRequest = {
+    group: RequiredGroupName;
 };
 
 /**
@@ -2096,6 +2095,8 @@ export type CollectionArrOptions = {
      */
     root_folders: Array<string>;
 };
+
+export type CollectionArtworkSource = 'overturedb' | 'tmdb';
 
 /**
  * CollectionCapabilities
@@ -4231,6 +4232,8 @@ export type HealthResponse = {
     version: string;
 };
 
+export type IdAgreement = 'matching' | 'mismatching';
+
 /**
  * ImageCacheStats
  *
@@ -4321,7 +4324,7 @@ export type ItemDownloadTarget = {
     /**
      * Job Type
      */
-    job_type: 'art' | 'theme' | null;
+    job_type: 'art' | 'theme';
     /**
      * Media Item Id
      */
@@ -4467,10 +4470,7 @@ export type JobSnapshotClearResponse = {
      */
     finished_at: string;
     kind: JobKind;
-    /**
-     * Status
-     */
-    status: 'cleared' | 'stale' | 'empty';
+    status: SnapshotClearStatus;
 };
 
 export type JsonValue = string | number | number | boolean | Array<JsonValue> | {
@@ -4753,11 +4753,9 @@ export type MediaItemRead = {
      */
     catalog_entry_key: string | null;
     /**
-     * Catalog Ids
-     *
      * Whether the IDs the item and its OvertureDB entry both carry agree; null without an entry.
      */
-    catalog_ids: 'matching' | 'mismatching' | null;
+    catalog_ids: IdAgreement | null;
     /**
      * How each selection compares with the item's OvertureDB entry; null without an entry.
      */
@@ -6313,6 +6311,8 @@ export type SetValueAlias = {
      */
     values: Array<string>;
 };
+
+export type SnapshotClearStatus = 'cleared' | 'stale' | 'empty';
 
 /**
  * SonarrTagSource
@@ -10597,7 +10597,7 @@ export type PlanCollectionAdoptionResponses = {
 export type PlanCollectionAdoptionResponse = PlanCollectionAdoptionResponses[keyof PlanCollectionAdoptionResponses];
 
 export type AdoptCollectionData = {
-    body: CollectionAdoption;
+    body: CollectionAdoptionRequest;
     path: {
         /**
          * Collection Id
@@ -14363,11 +14363,9 @@ export type GetTmdbCollectionData = {
     };
     query?: {
         /**
-         * Artwork Source
-         *
          * Collection member artwork
          */
-        artwork_source?: 'overturedb' | 'tmdb';
+        artwork_source?: CollectionArtworkSource;
     };
     url: '/api/tmdb/collections/{collection_id}';
 };

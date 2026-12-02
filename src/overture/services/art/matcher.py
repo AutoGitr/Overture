@@ -319,8 +319,8 @@ class ArtMatcher:
                 return ArtMatchOutcome(
                     ArtMatchResponse(errors=["artwork target does not exist"])
                 )
-            item, season, target_obj = target
-            slot = read_asset(target_obj, art_type.server_asset)
+            item, season = target.item, target.season
+            slot = read_asset(target.owner, art_type.server_asset)
         facts = local_file(slot)
 
         reference: MatchReference

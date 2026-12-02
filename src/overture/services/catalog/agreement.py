@@ -9,8 +9,8 @@ lazy from ...db.models.catalog import CatalogCollection, CatalogItem
 lazy from ...db.models.media_collection import MediaCollection
 lazy from ...db.models.media_item import MediaItem
 lazy from ...db.models.season import Season
-lazy from ...domain import CollectionPosterStyle, MediaType, ServerAsset
-lazy from ...schemas.catalog import Agreement, CatalogSelections
+lazy from ...domain import Agreement, CollectionPosterStyle, MediaType, ServerAsset
+lazy from ...schemas.catalog import CatalogSelections
 lazy from .entries import (
     catalog_collection_entry,
     catalog_collection_poster,
@@ -98,7 +98,7 @@ def collection_agreement(
         ]
     else:
         taken = catalog_collection_poster(entry, posters)
-        held = taken[0] if taken else None
+        held = taken.url if taken else None
     return CatalogSelections(
         poster=agreement((_art(poster), held)),
         background=agreement(

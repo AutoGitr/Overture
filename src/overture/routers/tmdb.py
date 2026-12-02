@@ -4,17 +4,18 @@ An unsaved item is named by its media type and TMDB ID. Its first art or theme
 selection stores it; from then on the item routes serve it.
 """
 
-lazy from typing import Annotated, Literal
+lazy from typing import Annotated
 
 lazy from fastapi import Path, Query
 
 lazy from ..dependencies import TmdbItemsDep
-lazy from ..domain import CatalogMediaType, TmdbSearchBy
+lazy from ..domain import ArtSource, CatalogMediaType, TmdbSearchBy
 lazy from ..schemas.art import ArtSourcesResponse, SaveArtRequest
 lazy from ..schemas.catalog import CatalogSources
 lazy from ..schemas.library import ItemSelectionResponse
 lazy from ..schemas.themes import SelectThemeRequest
 lazy from ..schemas.tmdb import (
+    CollectionArtworkSource,
     TmdbCollectionResponse,
     TmdbItemPreview,
     TmdbPersonSearchResponse,
@@ -63,8 +64,8 @@ async def get_tmdb_collection(
     collection_id: TmdbCollectionIdPath,
     tmdb_items: TmdbItemsDep,
     artwork_source: Annotated[
-        Literal["overturedb", "tmdb"], Query(description="Collection member artwork")
-    ] = "tmdb",
+        CollectionArtworkSource, Query(description="Collection member artwork")
+    ] = ArtSource.TMDB,
 ) -> TmdbCollectionResponse:
     """List the movies of a TMDB collection."""
     return await tmdb_items.collection(collection_id, artwork_source=artwork_source)

@@ -67,27 +67,29 @@ def _one(value: str | None) -> list[str]:
 type _Getter = Callable[[CollectionItem], FieldValue]
 
 #: The kind of value each tag field reads from an item's terms.
-TERM_FIELDS: Mapping[FilterField, TermKind] = {
-    FilterField.GENRE: TermKind.GENRE,
-    FilterField.ACTOR: TermKind.ACTOR,
-    FilterField.DIRECTOR: TermKind.DIRECTOR,
-    FilterField.WRITER: TermKind.WRITER,
-    FilterField.PRODUCER: TermKind.PRODUCER,
-    FilterField.COUNTRY: TermKind.COUNTRY,
-    FilterField.LABEL: TermKind.LABEL,
-    FilterField.NETWORK: TermKind.NETWORK,
-    FilterField.ORIGIN_COUNTRY: TermKind.ORIGIN_COUNTRY,
-    FilterField.TMDB_KEYWORD: TermKind.TMDB_KEYWORD,
-    FilterField.COMPANY: TermKind.COMPANY,
-    FilterField.STREAMING: TermKind.STREAMING,
-    FilterField.RESOLUTION: TermKind.RESOLUTION,
-    FilterField.AUDIO_LANGUAGE: TermKind.AUDIO_LANGUAGE,
-    FilterField.SUBTITLE_LANGUAGE: TermKind.SUBTITLE_LANGUAGE,
-    FilterField.VIDEO_CODEC: TermKind.VIDEO_CODEC,
-    FilterField.AUDIO_CODEC: TermKind.AUDIO_CODEC,
-    FilterField.SUBTITLE_CODEC: TermKind.SUBTITLE_CODEC,
-    FilterField.AUDIO_LAYOUT: TermKind.AUDIO_LAYOUT,
-}
+TERM_FIELDS: Mapping[FilterField, TermKind] = frozendict(
+    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        FilterField.GENRE: TermKind.GENRE,
+        FilterField.ACTOR: TermKind.ACTOR,
+        FilterField.DIRECTOR: TermKind.DIRECTOR,
+        FilterField.WRITER: TermKind.WRITER,
+        FilterField.PRODUCER: TermKind.PRODUCER,
+        FilterField.COUNTRY: TermKind.COUNTRY,
+        FilterField.LABEL: TermKind.LABEL,
+        FilterField.NETWORK: TermKind.NETWORK,
+        FilterField.ORIGIN_COUNTRY: TermKind.ORIGIN_COUNTRY,
+        FilterField.TMDB_KEYWORD: TermKind.TMDB_KEYWORD,
+        FilterField.COMPANY: TermKind.COMPANY,
+        FilterField.STREAMING: TermKind.STREAMING,
+        FilterField.RESOLUTION: TermKind.RESOLUTION,
+        FilterField.AUDIO_LANGUAGE: TermKind.AUDIO_LANGUAGE,
+        FilterField.SUBTITLE_LANGUAGE: TermKind.SUBTITLE_LANGUAGE,
+        FilterField.VIDEO_CODEC: TermKind.VIDEO_CODEC,
+        FilterField.AUDIO_CODEC: TermKind.AUDIO_CODEC,
+        FilterField.SUBTITLE_CODEC: TermKind.SUBTITLE_CODEC,
+        FilterField.AUDIO_LAYOUT: TermKind.AUDIO_LAYOUT,
+    }
+)
 
 
 def _terms_of(kind: TermKind) -> _Getter:

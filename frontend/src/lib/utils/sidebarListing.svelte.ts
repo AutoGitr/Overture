@@ -116,7 +116,7 @@ export class SidebarListing {
   );
   /** A disabled query keeps its cached entries, which turning browsing off must not show. */
   readonly catalogEntries = $derived(this.catalog.browsable ? (this.catalogQuery.data ?? []) : []);
-  readonly groupView = $derived(uiState.collectionView === "groups");
+  readonly groupView = $derived(uiState.collectionListing === "groups");
   readonly currentGroup = $derived(this.groupView ? sidebarGroup() : null);
   /** The groups list sorts its groups; an open group its collections. */
   readonly sortScope = $derived<SortScope>(

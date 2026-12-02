@@ -16,6 +16,7 @@ import {
   PERFECT_MATCH_ONLY,
 } from "../../generated/settings";
 
+import type { JobStatus } from "../stores/jobLifecycleState.svelte";
 import { filterAvailableValues, selectedValuesForAll } from "./popupSelection";
 
 export type BulkAssetsRequest = BulkAssetsRequestInput;
@@ -222,7 +223,7 @@ export function buildBulkAssetsStopRequest(
 
 /** The parts of an art or theme job that decide its status label. */
 export interface WorkflowStatus {
-  status?: string;
+  status: JobStatus;
   downloading: boolean;
   running: boolean;
   finished_at: string | null;

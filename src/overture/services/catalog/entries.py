@@ -1,7 +1,7 @@
 """Stored catalog rows spelled as the contract spells their entries."""
 
 lazy from collections.abc import Sequence
-lazy from typing import Any
+lazy from typing import Any, NamedTuple
 
 lazy from ...catalog_contract.contract import entry_fields
 lazy from ...db.models.catalog import CatalogCollection, CatalogItem
@@ -15,14 +15,22 @@ def collection_poster_field(posters: CollectionPosterStyle) -> str:
     return f"poster_url_{posters.value}"
 
 
+class CatalogArt(NamedTuple):
+    """Artwork an OvertureDB entry holds for one slot."""
+
+    url: str
+    #: Which of the entry's posters it is; ``None`` for a background.
+    style: CollectionPosterStyle | None
+
+
 def catalog_collection_poster(
     entry: CatalogCollection, posters: Sequence[CollectionPosterStyle]
-) -> tuple[str, CollectionPosterStyle] | None:
+) -> CatalogArt | None:
     """The first poster of the styles *posters* orders that the entry holds."""
     held = catalog_collection_entry(entry)
     return next(
         (
-            (url, style)
+            CatalogArt(url, style)
             for style in posters
             if (url := held[collection_poster_field(style)])
         ),

@@ -16,7 +16,7 @@ lazy from overture.db.session import Database
 lazy from overture.domain import ArtType, MediaType, ServerAsset, ThemeIdSource
 lazy from overture.jobs.progress_log import JobOutcome
 lazy from overture.media_servers.adapters import ServerItem
-lazy from overture.services.downloads.queue import JobTarget
+lazy from overture.services.downloads.queue import JobTarget, QueuedJob
 lazy from overture.services.downloads.service import DownloadService
 lazy from overture.services.sync.reconciler import LibraryReconciler
 lazy from overture.utils.art_urls import PublicArtUrl
@@ -48,9 +48,9 @@ class RecordingDownloads(DownloadService):
     @override
     async def queue_job(
         self, session: AsyncSession, target: JobTarget, *, supersede: bool = True
-    ) -> tuple[str, bool]:
+    ) -> QueuedJob:
         self.jobs.append(target)
-        return f"job-{len(self.jobs)}", True
+        return QueuedJob(f"job-{len(self.jobs)}", created=True)
 
 
 def _server_item(folder: Path) -> ServerItem:

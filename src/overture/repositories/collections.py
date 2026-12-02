@@ -329,9 +329,9 @@ class CollectionRepository:
                 await self.session.delete(part)
                 continue
             part.library_id = replacement
-            if server is not None and server[0] != part.server_id:
+            if server is not None and server.server_id != part.server_id:
                 # Another server makes its own copy at its next sync.
-                part.server_id = server[0]
+                part.server_id = server.server_id
                 part.server_item_id = None
                 part.server_path = None
             self.session.add(part)

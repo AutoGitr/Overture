@@ -13,7 +13,7 @@ lazy from ..jobs.gate import WaitReporter
 lazy from ..jobs.progress_log import JobOutcome
 lazy from ..jobs.registry import BackgroundJobRegistry
 lazy from ..jobs.runner import JobContext
-lazy from ..jobs.slot import ManagedBackgroundJob
+lazy from ..jobs.slot import JobSnapshot, ManagedBackgroundJob
 lazy from ..schemas.bulk import (
     BulkAssetsRequest,
     BulkAssetsRunResponse,
@@ -164,25 +164,19 @@ class AssetsService:
 
             return note
 
-        async def run_one(
-            run: _AssetsJobRun,
-        ) -> tuple[str | None, dict[str, Any] | None]:
+        async def run_one(run: _AssetsJobRun) -> JobSnapshot | None:
             await self.background_jobs.library_gate.run(
                 "assets",
                 run.job,
                 attribution(run.factory),
                 report=reporter(run.job.name),
             )
-            return run.job.final_snapshot()
+            return run.job.final_snapshot
 
         snapshots = await asyncio.gather(*(run_one(run) for run in runs))
-        summary = job_run_summary(
-            (payload for _event, payload in snapshots),
-            _ASSETS_COUNTERS,
-            failed=any((event or "").endswith(".failed") for event, _ in snapshots),
-        )
-        for run, (_event, payload) in zip(runs, snapshots, strict=True):
-            await run.job.retire_result(payload)
+        summary = job_run_summary(snapshots, _ASSETS_COUNTERS)
+        for run, snapshot in zip(runs, snapshots, strict=True):
+            await run.job.retire_result(snapshot)
         return ScheduleRunResult(summary)
 
     def _selected_runs(self, config: BulkAssetsRequest) -> list[_AssetsJobRun]:

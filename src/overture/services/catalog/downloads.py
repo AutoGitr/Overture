@@ -99,15 +99,15 @@ async def _queue_item(
         return queued
     if include_art:
         for target in _art_targets(index, item, seasons):
-            _, created = await downloads.queue_job(session, target, supersede=False)
-            queued.art += created
+            job = await downloads.queue_job(session, target, supersede=False)
+            queued.art += job.created
     if local_file(read_asset(item, ServerAsset.THEME)) is None and (
         youtube_id := index.theme(item, theme_order.sources).value
     ):
-        _, created = await downloads.queue_job(
+        job = await downloads.queue_job(
             session, JobTarget.theme(item.id, youtube_id), supersede=False
         )
-        queued.themes += created
+        queued.themes += job.created
     return queued
 
 
@@ -209,7 +209,7 @@ async def queue_catalog_themes_for_collections(
                         is not AssetStatus.MISSING
                     ):
                         continue
-                    _, created = await downloads.queue_job(
+                    job = await downloads.queue_job(
                         session,
                         JobTarget.collection_theme(
                             current.id or 0, current.title, pick.value
@@ -217,7 +217,7 @@ async def queue_catalog_themes_for_collections(
                         supersede=False,
                     )
                 await downloads.committed(session)
-                queued.themes += created
+                queued.themes += job.created
             except SQLAlchemyError, ValueError:
                 queued.errors += 1
     return queued

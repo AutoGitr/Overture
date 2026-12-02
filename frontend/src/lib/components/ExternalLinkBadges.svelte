@@ -5,6 +5,7 @@
   import tvdbIcon from "../../assets/icons/tvdb.svg";
   import youtubeIcon from "../../assets/icons/youtube.svg";
   import type { ArtType } from "../../generated/rest/types.gen";
+  import type { ItemView } from "../router/routes";
   import { settingsState } from "../stores/settingsState.svelte";
   import {
     type DetailSubject,
@@ -31,7 +32,7 @@
     season,
   }: {
     subject: DetailSubject | null;
-    mode: string;
+    mode: ItemView["mode"];
     artType: ArtType;
     /** The season drilled into, whose page the TMDB link opens. */
     season: { season_num: number } | null;

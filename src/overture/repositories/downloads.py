@@ -2,6 +2,7 @@
 
 lazy from collections.abc import Collection, Iterable
 lazy from datetime import datetime
+lazy from typing import NamedTuple
 
 lazy from sqlmodel import col, delete, func, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
@@ -19,6 +20,13 @@ lazy from ..domain import (
 
 #: Statuses a finished job can be in, and therefore safe to age out.
 _FINISHED_STATUSES = (JobStatus.DONE, JobStatus.FAILED, JobStatus.CANCELLED)
+
+
+class TitledJob(NamedTuple):
+    """A download job and the title of what it writes."""
+
+    job: DownloadJob
+    title: str
 
 
 class DownloadJobRepository:
@@ -76,7 +84,7 @@ class DownloadJobRepository:
         *,
         job_ids: Collection[str] | None = None,
         scope: AssetScope | None = None,
-    ) -> list[tuple[DownloadJob, str]]:
+    ) -> list[TitledJob]:
         """Return active jobs in queue order, each with its target's title."""
         stmt = (
             select(
@@ -103,7 +111,7 @@ class DownloadJobRepository:
             if scope.season_id is not None:
                 stmt = stmt.where(col(DownloadJob.season_id) == scope.season_id)
         result = await self.session.exec(stmt)
-        return [(job, title) for job, title in result.all()]
+        return [TitledJob(job, title) for job, title in result.all()]
 
     async def claim_pending(self, types: tuple[JobType, ...]) -> str | None:
         """Claim one durable job while the caller holds the writer lock."""

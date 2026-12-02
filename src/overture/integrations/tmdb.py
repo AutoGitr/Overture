@@ -15,6 +15,7 @@ lazy from ..domain import (
     TmdbChart,
     TmdbLanguageFilter,
     TmdbPersonRole,
+    TmdbSearchBy,
 )
 lazy from ..schemas.art import ArtCandidate
 lazy from ..utils.art_urls import art_preview_url
@@ -29,6 +30,9 @@ lazy from .http import (
 
 _TMDB_BASE = "https://api.themoviedb.org/3"
 _TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/original"
+
+#: The kinds of TMDB record a search by company or keyword names.
+type TmdbNamedKind = Literal[TmdbSearchBy.COMPANY, TmdbSearchBy.KEYWORD]
 
 #: The TMDB path segment for each media type.
 _TMDB_KIND = frozendict({MediaType.MOVIE: "movie", MediaType.SHOW: "tv"})  # pyright: ignore[reportCallIssue] -- stale frozendict stub
@@ -624,7 +628,7 @@ class TMDBClient:
         return tuple(_person(result) for result in _records(data, "results"))
 
     async def search_named(
-        self, kind: Literal["company", "keyword"], query: str
+        self, kind: TmdbNamedKind, query: str
     ) -> tuple[TmdbNamed, ...]:
         """Return the first page of TMDB's company or keyword search."""
         data = await self._cache.get_or_compute(
@@ -638,9 +642,7 @@ class TMDBClient:
             for result in _records(data, "results")
         )
 
-    async def get_named(
-        self, kind: Literal["company", "keyword"], tmdb_id: int
-    ) -> TmdbNamed | None:
+    async def get_named(self, kind: TmdbNamedKind, tmdb_id: int) -> TmdbNamed | None:
         """Return a company or keyword by its TMDB ID, or ``None``."""
         data = await self._cache.get_or_compute(
             (kind, tmdb_id), self._get_found, f"/{kind}/{tmdb_id}"
@@ -652,7 +654,7 @@ class TMDBClient:
     async def discover(
         self,
         media_type: MediaType,
-        by: Literal["company", "keyword"],
+        by: TmdbNamedKind,
         tmdb_id: int,
     ) -> tuple[TmdbTitle, ...]:
         """Return the most popular titles of a company, or with a keyword."""
@@ -664,7 +666,9 @@ class TMDBClient:
             params={
                 "sort_by": "popularity.desc",
                 "include_adult": "false",
-                "with_companies" if by == "company" else "with_keywords": str(tmdb_id),
+                "with_companies"
+                if by is TmdbSearchBy.COMPANY
+                else "with_keywords": str(tmdb_id),
             },
         )
         return tuple(_title(result) for result in _records(data, "results"))

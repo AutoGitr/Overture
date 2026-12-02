@@ -17,7 +17,7 @@ lazy from ...db.session import Database
 lazy from ...domain import ScheduleKind
 lazy from ...integrations.tmdb import TMDBClient
 lazy from ...jobs.gate import LibraryGate, WaitReporter
-lazy from ...jobs.kinds import JobKind
+lazy from ...jobs.kinds import JobKind, LifecycleStatus
 lazy from ...jobs.lifecycle import ManagedJobLifecycle
 lazy from ...jobs.progress_log import JobOutcome, OutcomeCounts
 lazy from ...jobs.runner import JobContext
@@ -50,7 +50,7 @@ lazy from ..scheduler import SchedulerService
 lazy from ..server_copies import ServerCopies
 lazy from .collection_sync import CollectionSync
 lazy from .reconciler import LibraryReconciler, ServerTurn
-lazy from .runner import CollectionGroups
+lazy from .runner import CollectionGroupRunner
 lazy from .runner import run_sync as _run_sync
 lazy from .tmdb_enrichment import TmdbEnrichment
 lazy from .tmdb_seasons import TmdbSeasonSync
@@ -131,7 +131,7 @@ class SyncEngine:
         database: Database,
         config_dir: Path,
         tmdb_client: TMDBClient,
-        groups: CollectionGroups,
+        groups: CollectionGroupRunner,
         server_copies: ServerCopies,
     ) -> None:
         """Initialize instance state."""
@@ -206,23 +206,19 @@ class SyncEngine:
                 attribution(self._full_sync(config)),
                 report=report,
             )
-            event, payload = self.job.final_snapshot()
-            summary = job_run_summary(
-                [payload],
-                _FULL_SYNC_COUNTERS,
-                failed=(event or "").endswith(".failed"),
-            )
-            await self.job.retire_result(payload)
+            final = self.job.final_snapshot
+            summary = job_run_summary([final], _FULL_SYNC_COUNTERS)
+            await self.job.retire_result(final)
             return ScheduleRunResult(summary)
 
         state = IncrementalSyncState.model_validate(schedule.state)
         polled: list[tuple[IncrementalSyncState | None, ScheduleRunSummary]] = []
 
         async def poll(context: JobContext) -> None:
-            await context.publish_lifecycle("started", quiet=True)
+            await context.publish_lifecycle(LifecycleStatus.STARTED, quiet=True)
             polled.append(await self._poll_new_media(config, state))
             await context.publish_lifecycle(
-                "completed",
+                LifecycleStatus.COMPLETED,
                 snapshot=True,
                 quiet=True,
                 finished_at=utc_now().isoformat(),
@@ -233,7 +229,7 @@ class SyncEngine:
         await self.job.run_when_idle(poll, on_start=lambda _task: report(None))
         # Like any run it replaces the previous result, and as a scheduled one
         # it leaves none: its schedule reports what it did.
-        await self.job.retire_result(self.job.final_snapshot()[1])
+        await self.job.retire_result(self.job.final_snapshot)
         [(advanced, summary)] = polled
         return ScheduleRunResult(
             summary, None if advanced is None else advanced.model_dump(mode="json")

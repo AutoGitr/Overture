@@ -16,7 +16,7 @@ lazy from ... import protocols
 lazy from ...config import Settings
 lazy from ...db.session import Database
 lazy from ...domain import CatalogMediaType
-lazy from ...jobs.kinds import JobKind
+lazy from ...jobs.kinds import JobKind, LifecycleStatus
 lazy from ...jobs.lifecycle import ManagedJobLifecycle
 lazy from ...jobs.progress_log import JobLogEntry, JobOutcome, log_entry
 lazy from ...jobs.runner import JobContext
@@ -174,7 +174,7 @@ class CatalogService:
 
     @staticmethod
     async def _publish_sync_event(
-        status: str,
+        status: LifecycleStatus,
         *,
         context: JobContext,
         stats: CatalogSyncStats,
@@ -184,7 +184,9 @@ class CatalogService:
     ) -> None:
         await context.publish_lifecycle(
             status,
-            finished_at=utc_now_iso() if status in {"completed", "failed"} else None,
+            finished_at=utc_now_iso()
+            if status in {LifecycleStatus.COMPLETED, LifecycleStatus.FAILED}
+            else None,
             stats=stats.model_dump(),
             log=log,
             error=error,
@@ -223,7 +225,7 @@ class CatalogService:
                 last_synced_at=synced_at,
             )
         await self._publish_sync_event(
-            "completed",
+            LifecycleStatus.COMPLETED,
             context=context,
             stats=stats,
             log=log_entry(
@@ -241,7 +243,7 @@ class CatalogService:
 
         try:
             await self._publish_sync_event(
-                "started",
+                LifecycleStatus.STARTED,
                 context=context,
                 stats=stats,
                 log=log_entry(
@@ -261,7 +263,7 @@ class CatalogService:
                         source, snapshot, app_config=self._app_config
                     )
                     await self._publish_sync_event(
-                        "progress",
+                        LifecycleStatus.PROGRESS,
                         context=context,
                         stats=stats,
                         log=log_entry(
@@ -307,7 +309,7 @@ class CatalogService:
                     last_stats=stats,
                 )
             await self._publish_sync_event(
-                "failed",
+                LifecycleStatus.FAILED,
                 context=context,
                 stats=stats,
                 error=str(exc),
@@ -320,7 +322,7 @@ class CatalogService:
                 # OvertureDB's No theme flags decide which themes are wanted.
                 await self._needs.apply_all()
                 await self._publish_sync_event(
-                    "completed",
+                    LifecycleStatus.COMPLETED,
                     context=context,
                     stats=stats,
                     log=log_entry(

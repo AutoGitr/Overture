@@ -1,9 +1,6 @@
 """A collection's theme: its status, queuing a new one and removing it."""
 
-lazy from pathlib import Path
-
 lazy from ...db.ledger import (
-    Destination,
     Evidence,
     clear_selection,
     observe,
@@ -11,9 +8,8 @@ lazy from ...db.ledger import (
     record_file,
     select_theme,
 )
-lazy from ...db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from ...db.models.media_collection import MediaCollection
 lazy from ...domain import AssetScope, DeliveryChannel, ServerAsset, ThemeIdSource
-lazy from ...media_servers.registry import CollectionProvider
 lazy from ...schemas.assets import AssetRead, asset_read
 lazy from ...schemas.collections import (
     DeleteCollectionThemeResponse,
@@ -25,6 +21,7 @@ lazy from ...schemas.removal import AssetRemoval
 lazy from ...utils.errors import PublicServiceError
 lazy from ...utils.time import utc_now
 lazy from ..downloads.collection_theme import (
+    ThemeFolder,
     collection_theme_unavailable,
     collection_themes_unavailable,
     theme_folders,
@@ -89,7 +86,7 @@ class CollectionThemes:
                 raise PublicServiceError(400, reason)
             async with self._access.database.write_session() as session:
                 await self._access.require(session, collection_id)
-                job_id, _ = await self._downloads.queue_job(session, target)
+                job_id = (await self._downloads.queue_job(session, target)).job_id
         await self._downloads.committed(session)
         return SetCollectionThemeResponse(job_id=job_id, theme=theme)
 
@@ -158,22 +155,26 @@ class CollectionThemes:
                                 ref=None,
                                 at=now,
                             )
-                for destination, _, _, _ in deleted:
+                for folder in deleted:
                     record_file(
-                        row, ServerAsset.THEME, None, destination=destination, at=now
+                        row,
+                        ServerAsset.THEME,
+                        None,
+                        destination=folder.destination,
+                        at=now,
                     )
                 row.updated_at = now
                 db.add(row)
                 theme = asset_read(read_asset(row, ServerAsset.THEME))
             await self._downloads.committed(db)
-            for _, provider, part, _ in deleted:
-                await provider.refresh_item(part.server_item_id or "", unlock=())
+            for folder in deleted:
+                await folder.provider.refresh_item(
+                    folder.part.server_item_id or "", unlock=()
+                )
         await self._access.updated(collection_id, titles=False)
         return DeleteCollectionThemeResponse(status=Status.OK, theme=theme)
 
-    async def _delete_files(
-        self, row: MediaCollection
-    ) -> list[tuple[Destination, CollectionProvider, CollectionLibrary, Path]]:
+    async def _delete_files(self, row: MediaCollection) -> list[ThemeFolder]:
         """Delete the theme file in each Jellyfin server's folder for the collection.
 
         Returns the folders that had one.
@@ -186,10 +187,10 @@ class CollectionThemes:
         except DownloadError as exc:
             raise PublicServiceError(400, str(exc)) from exc
         return [
-            (destination, provider, part, folder)
-            for destination, provider, part, folder in folders
-            if provider.server.collections_path is not None
+            folder
+            for folder in folders
+            if folder.provider.server.collections_path is not None
             and await self._remover.delete_collection_theme_file(
-                folder, provider.server.collections_path
+                folder.path, folder.provider.server.collections_path
             )
         ]

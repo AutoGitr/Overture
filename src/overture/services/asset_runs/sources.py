@@ -131,6 +131,15 @@ def _replaces(target: Target) -> str:
 
 
 @dataclass(frozen=True, slots=True)
+class Answer:
+    """What the sources asked about one target said."""
+
+    #: The first source's decision, or ``None`` when none decided.
+    decision: Decision | None
+    notes: Notes
+
+
+@dataclass(frozen=True, slots=True)
 class Sources:
     """The collaborators every source of one run asks."""
 
@@ -141,7 +150,7 @@ class Sources:
 
     async def ask(
         self, target: Target, facts: BatchFacts, sources: Sequence[BulkSource]
-    ) -> tuple[Decision | None, Notes]:
+    ) -> Answer:
         """Ask those of *sources* that serve *target*, in order, until one decides."""
         notes = Notes()
         for source in triage(target, sources):
@@ -154,8 +163,8 @@ class Sources:
                 notes.errors.append(f"{source.label}: {exc}")
                 continue
             if decision is not None:
-                return decision, notes
-        return None, notes
+                return Answer(decision, notes)
+        return Answer(None, notes)
 
     async def _offer(
         self, source: BulkSource, target: Target, facts: BatchFacts, notes: Notes

@@ -18,7 +18,7 @@ lazy from overture.domain import (
 )
 lazy from overture.services.catalog import downloads as module
 lazy from overture.services.catalog.index import CatalogPick
-lazy from overture.services.downloads.queue import JobTarget
+lazy from overture.services.downloads.queue import JobTarget, QueuedJob
 lazy from overture.services.downloads.service import DownloadService
 lazy from overture.utils.locks import KeyedLock
 lazy from tests.factories import (
@@ -47,7 +47,7 @@ class FakeDownloads(DownloadService):
     @override
     async def queue_job(
         self, session: AsyncSession, target: JobTarget, *, supersede: bool = True
-    ) -> tuple[str, bool]:
+    ) -> QueuedJob:
         assert not supersede
         self.calls.append(
             {
@@ -58,7 +58,7 @@ class FakeDownloads(DownloadService):
                 "season_id": target.season_id,
             }
         )
-        return "job-id", self._created
+        return QueuedJob("job-id", created=self._created)
 
 
 class FakeIndex:

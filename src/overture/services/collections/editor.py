@@ -42,7 +42,7 @@ lazy from ..downloads.service import DownloadService
 lazy from ..needs import apply_needs
 lazy from . import COLLECTIONS_LOCK
 lazy from .access import CollectionAccess
-lazy from .copies import CopyKey, ServerCopy, copy_keys, copy_libraries
+lazy from .copies import CollectionCopy, CopyKey, copy_keys, copy_libraries
 lazy from .criteria import order_items
 lazy from .destinations import place_collection
 lazy from .display import DISPLAY_OVERRIDES, CollectionDisplay, resolved_order
@@ -327,15 +327,17 @@ class CollectionEditor:
         configured is left for its return.
         """
         deleted: list[CopyKey] = []
-        for server_id, server_item_id in dict.fromkeys(copies):
-            if not self._access.servers.configured(server_id):
+        for key in dict.fromkeys(copies):
+            if not self._access.servers.configured(key.server_id):
                 continue
             try:
-                await self._access.servers.collections(server_id).delete(server_item_id)
+                await self._access.servers.collections(key.server_id).delete(
+                    key.server_item_id
+                )
             except MediaServerError as exc:
                 if exc.upstream_status_code != 404:
                     raise
-            deleted.append((server_id, server_item_id))
+            deleted.append(key)
         return deleted
 
     async def delete_locked(
@@ -358,7 +360,7 @@ class CollectionEditor:
             for part in row.libraries:
                 await self._membership.prune_labels(part.library_id, part.media_type)
         await self._access.changed()
-        return [(key[0], held[key]) for key in deleted]
+        return [(key.server_id, held[key]) for key in deleted]
 
     async def withhold_locked(
         self, row: MediaCollection
@@ -380,7 +382,7 @@ class CollectionEditor:
         for part in row.libraries:
             part.server_item_id = None
         await self._access.changed()
-        return [(key[0], held[key]) for key in deleted]
+        return [(key.server_id, held[key]) for key in deleted]
 
     async def retire_libraries(
         self, row: MediaCollection
@@ -402,7 +404,7 @@ class CollectionEditor:
             place_collection(saved, self._access.provider_registry)
             session.add(saved)
         row.libraries = [p for p in row.libraries if p.library_id not in ids]
-        return [(key[0], held[key]) for key in deleted]
+        return [(key.server_id, held[key]) for key in deleted]
 
     async def delete(
         self, collection_id: int, *, target: CollectionDeleteTarget = "both"
@@ -449,7 +451,7 @@ class CollectionEditor:
     async def place_members(
         self,
         row: MediaCollection,
-        copies: Sequence[ServerCopy],
+        copies: Sequence[CollectionCopy],
         wanted: Mapping[str, list[CollectionItem]],
         order: CollectionOrder,
         *,
@@ -479,7 +481,7 @@ class CollectionEditor:
         return list(members), changes
 
     async def existing(
-        self, row: MediaCollection, copy: ServerCopy, *, smart: bool
+        self, row: MediaCollection, copy: CollectionCopy, *, smart: bool
     ) -> str | None:
         """Place *copy* in the server's collection of the title, if it holds one.
 
@@ -503,7 +505,7 @@ class CollectionEditor:
         return found.id
 
     async def stored_members(
-        self, row: MediaCollection, copy: ServerCopy
+        self, row: MediaCollection, copy: CollectionCopy
     ) -> list[Held]:
         """The members Overture holds for *copy*'s libraries since its last sync.
 
@@ -516,7 +518,7 @@ class CollectionEditor:
     async def _place_copy(
         self,
         row: MediaCollection,
-        copy: ServerCopy,
+        copy: CollectionCopy,
         wanted: Mapping[str, list[CollectionItem]],
         order: CollectionOrder,
         changes: list[CopyChange],
@@ -532,7 +534,7 @@ class CollectionEditor:
         libraries = copy.library_order
         ids = _server_ids(wanted, copy.library_ids)
         if await self.delete_copies(
-            (copy.server_id, identity) for identity in copy.surplus_ids
+            CopyKey(copy.server_id, identity) for identity in copy.surplus_ids
         ):
             changes.append(
                 CopyChange(
@@ -555,7 +557,7 @@ class CollectionEditor:
             target = server.id
             copy.place(target, server.path)
         elif not ids and not append:
-            await self.delete_copies([(copy.server_id, target)])
+            await self.delete_copies([CopyKey(copy.server_id, target)])
             copy.place(None)
             changes.append(
                 CopyChange(

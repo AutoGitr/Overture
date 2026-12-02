@@ -50,6 +50,15 @@ def on_server(server_id: int) -> ColumnElement[bool]:
     )
 
 
+class StoredCopy(NamedTuple):
+    """A stored copy of a title on a server, as a listing is checked against."""
+
+    copy_id: int
+    item_id: int
+    media_type: MediaType
+    server_item_id: str
+
+
 class CopyRepository:
     """Read and record the copies media servers hold of titles and seasons."""
 
@@ -131,8 +140,8 @@ class CopyRepository:
         *,
         after_id: int,
         limit: int,
-    ) -> list[tuple[int, int, MediaType, str]]:
-        """A page of a server's listed copies: ``(copy, title, type, server ID)``."""
+    ) -> list[StoredCopy]:
+        """A page of a server's listed copies, in ID order."""
         stmt = (
             select(
                 col(MediaItemCopy.id),
@@ -151,7 +160,7 @@ class CopyRepository:
         if library_ids:
             stmt = stmt.where(col(MediaItemCopy.library_id).in_(library_ids))
         return [
-            (copy_id, item_id, media_type, server_item_id)
+            StoredCopy(copy_id, item_id, media_type, server_item_id)
             for copy_id, item_id, media_type, server_item_id in await self.session.exec(
                 stmt
             )

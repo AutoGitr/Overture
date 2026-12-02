@@ -16,7 +16,7 @@ lazy from ...integrations.tmdb import TMDBClient, TmdbFacts
 lazy from ...jobs.progress_log import JobOutcome
 lazy from ...jobs.runner import ManagedJob
 lazy from ...jobs.tally import JobTally
-lazy from ...repositories.media_items import MediaItemRepository
+lazy from ...repositories.media_items import MediaItemRepository, TmdbTarget
 lazy from ...repositories.terms import TermRepository
 lazy from ...utils.security import sanitise_error
 lazy from ...utils.time import utc_now
@@ -98,7 +98,7 @@ class TmdbEnrichment:
 
     async def _read(
         self,
-        targets: list[tuple[int, MediaType, int]],
+        targets: list[TmdbTarget],
         job: ManagedJob[JobTally] | None,
     ) -> int:
         async with self._database.read_session() as session:
@@ -118,23 +118,23 @@ class TmdbEnrichment:
                 )
             results = await asyncio.gather(
                 *(
-                    self._tmdb.get_facts(media_type, tmdb_id, region)
-                    for _, media_type, tmdb_id in chunk
+                    self._tmdb.get_facts(target.media_type, target.tmdb_id, region)
+                    for target in chunk
                 ),
                 return_exceptions=True,
             )
             now = utc_now()
             async with self._database.write_session() as session:
-                for (item_id, _, tmdb_id), result in zip(chunk, results, strict=True):
+                for target, result in zip(chunk, results, strict=True):
                     if isinstance(result, BaseException):
                         failures.append(sanitise_error(str(result)))
                         continue
-                    item = await session.get(MediaItem, item_id)
+                    item = await session.get(MediaItem, target.item_id)
                     # The title may have been rematched while TMDB answered.
-                    if item is None or item.tmdb_id != tmdb_id:
+                    if item is None or item.tmdb_id != target.tmdb_id:
                         continue
                     await record_tmdb_facts(session, item, result)
-                    item.tmdb_checked_id = tmdb_id
+                    item.tmdb_checked_id = target.tmdb_id
                     item.tmdb_checked_at = now
                     session.add(item)
                     checked += 1
