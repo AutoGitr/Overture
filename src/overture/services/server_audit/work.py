@@ -67,9 +67,10 @@ def item_in_selected_roots(item: MediaItem, real_roots: Collection[Path]) -> boo
 def item_audit_work(
     item: MediaItem,
     art_types: Collection[ArtType],
-    check_themes: bool,
     seasons: list[Season],
     asset_storage: AssetStorage,
+    *,
+    check_themes: bool,
 ) -> list[AuditTarget]:
     """Return one item's targets whose local files exist, reading each folder once.
 
@@ -130,9 +131,9 @@ def _inspect(
             item_audit_work(
                 item,
                 params.art_types,
-                params.check_themes,
                 seasons_by_item[item.id or 0],
                 asset_storage,
+                check_themes=params.check_themes,
             ),
         )
         for item in items

@@ -1,5 +1,6 @@
 """Decoding and inspecting images Overture keeps: formats, sizes, thumbnails."""
 
+lazy from dataclasses import dataclass
 lazy from io import BytesIO
 lazy from pathlib import Path
 
@@ -124,7 +125,16 @@ def saved_image_extension(image_format: str) -> str:
     return extension
 
 
-def inspect_saved_image(source: Path | bytes) -> tuple[str, int, int]:
+@dataclass(slots=True, frozen=True)
+class SavedImage:
+    """A readable JPEG or PNG: the extension it is saved under, and its size."""
+
+    extension: str
+    width: int
+    height: int
+
+
+def inspect_saved_image(source: Path | bytes) -> SavedImage:
     """Return the saved extension and dimensions of a readable JPEG or PNG.
 
     Raises:
@@ -137,7 +147,7 @@ def inspect_saved_image(source: Path | bytes) -> tuple[str, int, int]:
         )
     else:
         image_format, width, height = _inspect_image(source, "Unreadable image file")
-    return saved_image_extension(image_format), width, height
+    return SavedImage(saved_image_extension(image_format), width, height)
 
 
 def is_valid_aspect_ratio(

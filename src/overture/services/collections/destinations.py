@@ -3,7 +3,7 @@
 lazy from ...db.ledger import Destination, place
 lazy from ...db.models.media_collection import MediaCollection
 lazy from ...domain import ITEM_ASSETS, DeliveryChannel, ServerAsset
-lazy from ...media_servers.adapters import FolderThemes, UploadThemes
+lazy from ...media_servers.collections import FolderThemes, UploadThemes, theme_support
 lazy from ...media_servers.registry import ProviderRegistry
 
 
@@ -27,7 +27,7 @@ def collection_destinations(
             destinations.append(Destination(*copy, channel=DeliveryChannel.UPLOAD))
             continue
         provider = provider_registry.get(part.server_id)
-        match provider.collections:
+        match theme_support(provider.collections):
             case UploadThemes():
                 destinations.append(Destination(*copy, channel=DeliveryChannel.UPLOAD))
             case FolderThemes() if (

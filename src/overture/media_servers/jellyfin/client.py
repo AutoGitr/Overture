@@ -139,15 +139,14 @@ def _record_mediabrowser_video_flags(
         or "hdr10plus" in ext
         or "hdr10+" in text
     )
-    if (
-        dv
-        or hdr10p
-        or (bool(vrange) and vrange != "sdr")
-        or (bool(vrtype) and vrtype != "sdr")
-        or trc in {"smpte2084", "arib-std-b67"}
-        or ext in {"hdr10", "hdr10plus", "hyperloggamma", "dolbyvision"}
-        or "hdr" in text
-    ):
+    labelled = any(label and label != "sdr" for label in (vrange, vrtype))
+    hdr_transfer = trc in {"smpte2084", "arib-std-b67"} or ext in {
+        "hdr10",
+        "hdr10plus",
+        "hyperloggamma",
+        "dolbyvision",
+    }
+    if dv or hdr10p or labelled or hdr_transfer or "hdr" in text:
         meta.hdr = True
     if dv:
         meta.dolby_vision = True
@@ -237,7 +236,8 @@ class JellyfinClient(MediaServerHttpClient):
         token = self.server.api_key.get_secret_value()
         return {"Authorization": f'MediaBrowser Token="{token}"'}
 
-    def query_params(self, **params: str) -> dict[str, str]:
+    @staticmethod
+    def query_params(**params: str) -> dict[str, str]:
         """Spell query parameters the way this server expects them."""
         return params
 

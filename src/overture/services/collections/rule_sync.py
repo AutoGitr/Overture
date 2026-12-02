@@ -62,7 +62,7 @@ class RuleSync:
                     raise PublicServiceError(409, UNMANAGED_REFUSAL)
                 current = await items.members(collection_id)
                 scopes = [
-                    await self._access.scope(
+                    await self._access.libraries.scope(
                         items,
                         part.library_id,
                         part.media_type,
@@ -81,7 +81,7 @@ class RuleSync:
                     )
             await self._take_over_copies(row)
             # Read before the sync retires the libraries it leaves.
-            library_names = await self._access.library_names(row.library_ids)
+            library_names = await self._access.libraries.library_names(row.library_ids)
             error = None
             try:
                 result = await self._apply(row, rule, policy, current, scopes)
@@ -157,18 +157,16 @@ class RuleSync:
         self, row: MediaCollection, rule: CollectionRule, outcome: SyncOutcome
     ) -> SyncOutcome:
         """Keep an empty copy in each library, whatever the minimum."""
-        for copy in self._access.copies(row):
+        for copy in self._access.servers.copies(row):
             created = copy.server_item_id is None
             if created:
                 lead = copy.lead
                 try:
                     created = not await self._editor.existing(row, copy, smart=False)
                     if created:
-                        server = await self._access.provider(
+                        server = await self._access.servers.collections(
                             copy.server_id
-                        ).create_collection(
-                            lead.library_id, row.title, lead.media_type, []
-                        )
+                        ).create(lead.library_id, row.title, lead.media_type, [])
                         copy.place(server.id, server.path)
                 except MediaServerError as exc:
                     outcome.changes.append(CopyChange.failed(copy, exc))
@@ -197,8 +195,10 @@ class RuleSync:
         """
         await self._editor.replace_kind(row, smart=True)
         by_library = {scope.library_id: scope for scope in scopes}
-        copies = self._access.copies(row)
-        smart = [copy for copy in copies if self._access.plex(copy.lead.library_id)]
+        copies = self._access.servers.copies(row)
+        smart = [
+            copy for copy in copies if self._access.servers.plex(copy.lead.library_id)
+        ]
         regular = [copy for copy in copies if copy not in smart]
         members: list[Held] = []
         for copy in smart:
@@ -241,25 +241,24 @@ class RuleSync:
         outcome: SyncOutcome,
     ) -> list[Held]:
         """Make Plex's smart *copy* select by *query*; return what it holds."""
-        provider = self._access.provider(copy.server_id)
+        collections = self._access.servers.collections(copy.server_id)
         lead = copy.lead
+        smart = self._access.servers.smart(lead.library_id)
         before: set[str] = set()
         target = copy.server_item_id or await self._editor.existing(
             row, copy, smart=True
         )
         created = target is None
         if target is None:
-            server = await provider.create_smart_collection(
+            server = await smart.create(
                 lead.library_id, row.title, lead.media_type, query
             )
             target = server.id
             copy.place(target, server.path)
         else:
-            before = set(await provider.get_collection_member_ids(target))
-            await provider.update_smart_collection_filter(
-                target, lead.library_id, lead.media_type, query
-            )
-        held = await provider.get_collection_member_ids(target)
+            before = set(await collections.member_ids(target))
+            await smart.update_filter(target, lead.library_id, lead.media_type, query)
+        held = await collections.member_ids(target)
         after = set(held)
         outcome.changes.append(
             CopyChange(
@@ -332,9 +331,9 @@ class RuleSync:
             return len(chosen)
         kept: set[Held] = set()
         for server_id, server_item_id in copy_keys(row.copies):
-            if not self._access.configured(server_id):
+            if not self._access.servers.configured(server_id):
                 continue
-            held = await self._access.provider(server_id).get_collection_member_ids(
+            held = await self._access.servers.collections(server_id).member_ids(
                 server_item_id
             )
             kept.update(await self._editor.held(server_id, held))
@@ -377,10 +376,10 @@ class RuleSync:
         gone: set[CopyKey] = set()
         for key in copy_keys(row.copies):
             server_id, server_item_id = key
-            if not self._access.configured(server_id):
+            if not self._access.servers.configured(server_id):
                 continue
             try:
-                held = await self._access.provider(server_id).has_collection(
+                held = await self._access.servers.collections(server_id).exists(
                     server_item_id
                 )
             except MediaServerError:

@@ -70,7 +70,11 @@ lazy from overture.media_servers.adapters import (
     ServerSection,
 )
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.media_servers.plex.provider import PlexProvider
+lazy from overture.media_servers.plex.provider import (
+    PlexCollections,
+    PlexProvider,
+    PlexSmartCollections,
+)
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.repositories.collection_items import (
     CollectionItem,
@@ -190,6 +194,7 @@ class Provider(PlexProvider):
         self.rejected_updates: set[str] = set()
         self.queries: list[str] = []
         self.hub_orders: list[list[str]] = []
+        self.collections = FakeCollections(self)
 
     @override
     async def _list_sections(self) -> list[ServerSection]:
@@ -201,39 +206,24 @@ class Provider(PlexProvider):
             ServerSection("shows", "Shows", MediaType.SHOW, library_id="1:shows"),
         ]
 
-    @override
-    async def create_collection(
-        self, library_id: str, title: str, media_type: MediaType, member_ids: list[str]
-    ) -> ServerCollection:
-        if self.fail or library_id in self.refused_libraries:
-            raise MediaServerError("Create failed")
-        self.created.append(title)
-        identity = str(len(self.created))
-        self.members[identity] = member_ids
-        return ServerCollection(
-            identity,
-            title,
-            tuple(member_ids),
-            media_type=media_type,
-            library_id=library_id,
-        )
+
+class FakeSmart(PlexSmartCollections):
+    """The fake server's own filters, recorded on it."""
+
+    def __init__(self, server: Provider) -> None:
+        super().__init__(server)
+        self._server = server
 
     @override
-    async def find_collection(
-        self, library_id: str, title: str, media_type: MediaType
-    ) -> ServerCollection | None:
-        return self.titled.get(title.casefold())
-
-    @override
-    async def create_smart_collection(
+    async def create(
         self, library_id: str, title: str, media_type: MediaType, filter_query: str
     ) -> ServerCollection:
-        if self.fail:
+        if self._server.fail:
             raise MediaServerError("Smart create failed")
-        self.created.append(title)
-        identity = str(len(self.created))
-        self.members[identity] = []
-        self.smart_filters[identity] = filter_query
+        self._server.created.append(title)
+        identity = str(len(self._server.created))
+        self._server.members[identity] = []
+        self._server.smart_filters[identity] = filter_query
         return ServerCollection(
             identity,
             title,
@@ -244,46 +234,42 @@ class Provider(PlexProvider):
         )
 
     @override
-    async def update_smart_collection_filter(
+    async def update_filter(
         self,
         server_collection_id: str,
         library_id: str,
         media_type: MediaType,
         filter_query: str,
     ) -> None:
-        self.smart_filters[server_collection_id] = filter_query
+        self._server.smart_filters[server_collection_id] = filter_query
 
     @override
     async def filter_choices(
         self, library_id: str, media_type: MediaType, field: str
     ) -> list[tuple[str, str]]:
-        return self.choices.get(field, [])
-
-    @override
-    async def has_collection(self, server_collection_id: str) -> bool:
-        return server_collection_id not in self.gone
+        return self._server.choices.get(field, [])
 
     @override
     async def item_filter_choices(
         self, server_item_id: str, field: str
     ) -> list[tuple[str, str]]:
-        return self.item_choices.get((server_item_id, field), [])
+        return self._server.item_choices.get((server_item_id, field), [])
 
     @override
     async def find_matching(
         self, library_id: str, media_type: MediaType, filter_query: str, size: int
     ) -> tuple[int, list[str]]:
-        self.queries.append(filter_query)
+        self._server.queries.append(filter_query)
         return (3 if "eng" in filter_query else 1), ["m0", "m1"][:size]
 
     @override
-    async def order_collection_hubs(
+    async def order_hubs(
         self, library_id: str, server_collection_ids: Sequence[str]
     ) -> None:
-        self.hub_orders.append(list(server_collection_ids))
+        self._server.hub_orders.append(list(server_collection_ids))
 
     @override
-    async def sync_item_labels(
+    async def sync_labels(
         self,
         library_id: str,
         media_type: MediaType,
@@ -292,33 +278,72 @@ class Provider(PlexProvider):
         add: Mapping[str, Sequence[str]],
         remove_ids: list[str],
     ) -> None:
-        self.synced_labels.append((label, sorted(add), remove_ids))
+        self._server.synced_labels.append((label, sorted(add), remove_ids))
+
+
+class FakeCollections(PlexCollections):
+    """The fake server's collections, recorded on it."""
+
+    def __init__(self, server: Provider) -> None:
+        super().__init__(server)
+        self._server = server
+        # MediaBrowser servers evaluate no filters of their own.
+        self.smart = (
+            None if server.server_type is ServerType.JELLYFIN else FakeSmart(server)
+        )
 
     @override
-    async def update_collection_details(
+    async def create(
+        self, library_id: str, title: str, media_type: MediaType, member_ids: list[str]
+    ) -> ServerCollection:
+        if self._server.fail or library_id in self._server.refused_libraries:
+            raise MediaServerError("Create failed")
+        self._server.created.append(title)
+        identity = str(len(self._server.created))
+        self._server.members[identity] = member_ids
+        return ServerCollection(
+            identity,
+            title,
+            tuple(member_ids),
+            media_type=media_type,
+            library_id=library_id,
+        )
+
+    @override
+    async def find(
+        self, library_id: str, title: str, media_type: MediaType
+    ) -> ServerCollection | None:
+        return self._server.titled.get(title.casefold())
+
+    @override
+    async def exists(self, server_collection_id: str) -> bool:
+        return server_collection_id not in self._server.gone
+
+    @override
+    async def update_details(
         self,
         server_collection_id: str,
         library_id: str,
         details: CollectionDetails,
     ) -> None:
-        if server_collection_id in self.rejected_updates:
+        if server_collection_id in self._server.rejected_updates:
             raise ValueError("Server refused this update")
-        self.options[server_collection_id] = (
+        self._server.options[server_collection_id] = (
             details.title,
             details.mode,
             details.order,
             details.visible_home,
         )
-        self.sort_titles[server_collection_id] = details.sort_title
-        self.summaries[server_collection_id] = details.summary
-        self.empty[server_collection_id] = details.empty
+        self._server.sort_titles[server_collection_id] = details.sort_title
+        self._server.summaries[server_collection_id] = details.summary
+        self._server.empty[server_collection_id] = details.empty
 
     @override
-    async def get_collection_member_ids(self, server_collection_id: str) -> list[str]:
-        return self.members[server_collection_id].copy()
+    async def member_ids(self, server_collection_id: str) -> list[str]:
+        return self._server.members[server_collection_id].copy()
 
     @override
-    async def set_collection_members(
+    async def set_members(
         self,
         server_collection_id: str,
         server_item_ids: list[str],
@@ -326,7 +351,7 @@ class Provider(PlexProvider):
         order: CollectionOrder,
         append: bool = False,
     ) -> MemberWrite:
-        if self.fail:
+        if self._server.fail:
             raise MediaServerError("Write failed")
         if append:
             wanted = set(server_item_ids)
@@ -334,18 +359,18 @@ class Provider(PlexProvider):
                 *server_item_ids,
                 *(
                     identity
-                    for identity in self.members[server_collection_id]
+                    for identity in self._server.members[server_collection_id]
                     if identity not in wanted
                 ),
             ]
-        before = set(self.members.get(server_collection_id, []))
-        self.members[server_collection_id] = server_item_ids
+        before = set(self._server.members.get(server_collection_id, []))
+        self._server.members[server_collection_id] = server_item_ids
         after = set(server_item_ids)
         return MemberWrite(server_item_ids, len(after - before), len(before - after))
 
     @override
-    async def delete_collection(self, server_collection_id: str) -> None:
-        self.deleted.append(server_collection_id)
+    async def delete(self, server_collection_id: str) -> None:
+        self._server.deleted.append(server_collection_id)
 
 
 class JellyfinProvider(Provider):
@@ -778,7 +803,7 @@ async def test_delete_handles_only_an_already_absent_server_collection(
     request = AsyncMock(
         side_effect=MediaServerError("Unavailable", upstream_status_code=status)
     )
-    monkeypatch.setattr(manager.provider, "delete_collection", request)
+    monkeypatch.setattr(manager.provider.collections, "delete", request)
     if status == 404:
         await manager.service.editor.delete(identity)
     else:
@@ -899,8 +924,8 @@ async def test_group_delete_failure_preserves_group_for_retry(
         CollectionOptions(title="Saga", collection_group="Weekend"),
     )
     monkeypatch.setattr(
-        manager.provider,
-        "delete_collection",
+        manager.provider.collections,
+        "delete",
         AsyncMock(side_effect=MediaServerError("Offline")),
     )
     result = await manager.service.groups.delete(
@@ -2474,7 +2499,7 @@ async def test_seasonal_smart_collection_sync_creates_server_copy(
     )
     assert detail.withheld
 
-    # Make it active and sync, which invokes create_smart_collection
+    # Make it active and sync, which creates the smart collection on Plex
     await manager.service.editor.update(
         detail.id,
         CollectionOptions(
@@ -3883,7 +3908,7 @@ async def test_unmanaged_collections_accept_only_adoption(
         ),
         manager.service.rules.sync(identity),
         manager.service.editor.delete(identity),
-        manager.service.editor.set_monitored(identity, False),
+        manager.service.editor.set_monitored(identity, monitored=False),
         manager.service.editor.save_rule(
             identity,
             library_rule(criteria=sources(TmdbItemSource(tmdb_ids=[11]))),
@@ -3906,7 +3931,7 @@ async def test_unmanaged_collections_accept_only_adoption(
             group="Films",
         ),
     )
-    await manager.service.editor.set_monitored(identity, False)
+    await manager.service.editor.set_monitored(identity, monitored=False)
     again = await manager.service.bulk.run(
         BulkCollectionOperation(
             collection_ids=[identity], operation="adopt", collection_group="Films"
@@ -4369,7 +4394,7 @@ async def test_monitoring_tells_clients_only_the_new_flag(manager: Manager) -> N
     identity = await create(manager)
     manager.publisher.broadcasts.clear()
 
-    await manager.service.editor.set_monitored(identity, False)
+    await manager.service.editor.set_monitored(identity, monitored=False)
 
     assert manager.publisher.broadcasts == [
         ("collection.monitored", {"collection_id": identity, "monitored": False})

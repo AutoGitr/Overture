@@ -345,7 +345,7 @@ def place_local(
             _settle(asset)
 
 
-def set_needed(owner: Owner, kind: ServerAsset, needed: bool) -> Asset:
+def set_needed(owner: Owner, kind: ServerAsset, *, needed: bool) -> Asset:
     """Record whether anything is wanted for the owner's *kind*.
 
     An asset nothing is wanted for (``needed`` false) is complete as it is.

@@ -18,6 +18,10 @@ lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.jellyfin import JellyfinProvider
 lazy from overture.media_servers.plex import PlexProvider
+lazy from overture.media_servers.plex.provider import (
+    PlexCollections,
+    PlexCollectionThemes,
+)
 lazy from overture.schemas.server_audit import (
     AuditStatus,
     FixAuditRequest,
@@ -663,13 +667,17 @@ async def test_a_plex_collection_theme_is_uploaded_again_then_verified(
 ) -> None:
     uploaded: list[tuple[str, bytes]] = []
 
-    class PlexThemeProvider(PlexProvider):
+    class Themes(PlexCollectionThemes):
         @override
-        async def upload_collection_theme(
-            self, server_item_id: str, mp3_bytes: bytes
-        ) -> str:
+        async def upload(self, server_item_id: str, mp3_bytes: bytes) -> str:
             uploaded.append((server_item_id, mp3_bytes))
             return "/library/metadata/box/theme/2"
+
+    class PlexThemeProvider(PlexProvider):
+        def __init__(self, **options: Any) -> None:
+            super().__init__(**options)
+            self.collections = PlexCollections(self)
+            self.collections.themes = Themes(self.client)
 
     async with database.write_session() as session:
         session.add(

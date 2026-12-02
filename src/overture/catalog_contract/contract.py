@@ -169,6 +169,14 @@ def _art_source_of(url: str) -> _ArtSource | None:
     return _ART_SOURCE_BY_HOST.get((hostname or "").rstrip("."))
 
 
+def has_unsafe_url_characters(url: str) -> bool:
+    """Whether *url* holds a space, a control character or a backslash.
+
+    None belongs in a URL, and each is read differently by different parsers.
+    """
+    return any(ord(char) <= 32 or ord(char) == 127 or char == "\\" for char in url)
+
+
 def art_source(url: str) -> str | None:
     """Return the name of the known art source a link points at, if any."""
     source = _art_source_of(url)
@@ -188,7 +196,7 @@ def canonical_art_url(url: str) -> str:
             a known art source without naming one of its images.
     """
     url = url.strip()
-    if any(ord(char) < 33 or char == "\\" for char in url):
+    if has_unsafe_url_characters(url):
         raise ValueError("Artwork link must not contain spaces or backslashes")
     try:
         parts = urlsplit(url)

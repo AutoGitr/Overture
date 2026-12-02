@@ -237,7 +237,7 @@ class PresetUseTracker:
         if saved is None:
             return
         if "criteria" in changed:
-            types = await self._access.library_types(
+            types = await self._access.libraries.library_types(
                 library.library_id for library in saved.libraries
             )
             rule["libraries"] = [

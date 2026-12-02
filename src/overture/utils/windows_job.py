@@ -5,6 +5,8 @@ lazy from ctypes import wintypes
 
 _KILL_ON_CLOSE = 0x2000
 _EXTENDED_LIMIT_INFORMATION = 9
+#: OpenProcess's bInheritHandle: child processes do not get the handle.
+_HANDLE_NOT_INHERITED = False
 _PROCESS_SET_QUOTA = 0x100
 _PROCESS_TERMINATE = 0x1
 _PROCESS_SUSPEND_RESUME = 0x800
@@ -88,7 +90,7 @@ class WindowsJob:
                 raise ctypes.WinError(ctypes.get_last_error())
             process = kernel.OpenProcess(
                 _PROCESS_SET_QUOTA | _PROCESS_TERMINATE | _PROCESS_SUSPEND_RESUME,
-                False,
+                _HANDLE_NOT_INHERITED,
                 pid,
             )
             if not process:

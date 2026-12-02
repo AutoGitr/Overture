@@ -1,7 +1,7 @@
 """Jellyfin media-server adapter and the MediaBrowser behaviour Emby shares."""
 
 lazy from collections.abc import AsyncIterator, Collection
-lazy from datetime import datetime
+lazy from datetime import datetime, tzinfo
 lazy from typing import ClassVar, override
 
 lazy from ...config import MediaServerConfig, Settings
@@ -17,7 +17,6 @@ lazy from ...utils.time import parse_utc_datetime
 lazy from ..adapters import (
     MAX_SEASONS_PER_SHOW,
     CollectionDetails,
-    FolderThemes,
     MemberWrite,
     ProviderImageRequest,
     ServerCollection,
@@ -30,6 +29,7 @@ lazy from ..adapters import (
     video_resolution,
 )
 lazy from ..base import BaseMediaServerProvider
+lazy from ..collections import FolderThemes, NoCollectionThemes, ServerCollections
 lazy from ..errors import MediaServerError
 lazy from ..health import MediaServerHealthTracker
 lazy from ..wire import MediaBrowserItem, MediaBrowserPerson
@@ -97,6 +97,7 @@ def _media_browser_item_folder(
 class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
     """Adapt MediaBrowser (Jellyfin and Emby) responses to the shared contract."""
 
+    keeps_collections: ClassVar[bool] = True
     collections_span_libraries: ClassVar[bool] = True
 
     def _server_season(
@@ -371,15 +372,35 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
             await self.client.delete_item(theme_id)
 
     @override
-    async def list_collections(self) -> list[ServerCollection]:
+    async def delete_art(self, server_id: str, art_type: ArtType) -> None:
+        await self.client.delete_image(server_id, art_type)
+
+
+class MediaBrowserCollections(ServerCollections):
+    """MediaBrowser's BoxSets, which it keeps outside its libraries."""
+
+    def __init__(
+        self,
+        client: JellyfinClient,
+        *,
+        themes: FolderThemes | NoCollectionThemes,
+        timezone: tzinfo,
+    ) -> None:
+        super().__init__(themes=themes)
+        self._client = client
+        #: The zone the server's naive timestamps are in.
+        self._timezone = timezone
+
+    @override
+    async def list_all(self) -> list[ServerCollection]:
         """Return every BoxSet; Jellyfin keeps them outside the libraries."""
         return [
             await self._server_collection(boxset)
-            for boxset in await self.client.get_boxsets()
+            for boxset in await self._client.get_boxsets()
         ]
 
     @override
-    async def find_collection(
+    async def find(
         self, library_id: str, title: str, media_type: MediaType
     ) -> ServerCollection | None:
         """BoxSets are outside the libraries, so any of the title is the one."""
@@ -387,7 +408,7 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
         boxset = next(
             (
                 boxset
-                for boxset in await self.client.get_boxsets()
+                for boxset in await self._client.get_boxsets()
                 if (boxset.get("Name") or "").casefold() == wanted
             ),
             None,
@@ -400,16 +421,16 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
         return ServerCollection(
             id=boxset_id,
             title=boxset.get("Name") or "",
-            member_ids=tuple(await self.client.get_boxset_member_ids(boxset_id)),
+            member_ids=tuple(await self._client.get_boxset_member_ids(boxset_id)),
             summary=boxset.get("Overview") or None,
             thumb_url=_media_browser_image_url(
-                self.client,
+                self._client,
                 boxset_id,
                 "Primary",
                 (boxset.get("ImageTags") or {}).get("Primary"),
             ),
             art_url=_media_browser_image_url(
-                self.client,
+                self._client,
                 boxset_id,
                 "Backdrop",
                 next(iter(boxset.get("BackdropImageTags") or []), None),
@@ -417,16 +438,16 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
             tmdb_id=int(tmdb_id) if tmdb_id.isdigit() else None,
             path=boxset.get("Path"),
             added_at=parse_utc_datetime(
-                boxset.get("DateCreated"), naive_tz=self._app_config.tzinfo
+                boxset.get("DateCreated"), naive_tz=self._timezone
             ),
         )
 
     @override
-    async def create_collection(
+    async def create(
         self, library_id: str, title: str, media_type: MediaType, member_ids: list[str]
     ) -> ServerCollection:
-        collection_id, held = await self.client.create_collection(title, member_ids)
-        metadata = await self.client.get_item(collection_id)
+        collection_id, held = await self._client.create_collection(title, member_ids)
+        metadata = await self._client.get_item(collection_id)
         return ServerCollection(
             id=collection_id,
             title=title,
@@ -437,28 +458,28 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
         )
 
     @override
-    async def delete_collection(self, server_collection_id: str) -> None:
-        await self.client.delete_item(server_collection_id)
+    async def delete(self, server_collection_id: str) -> None:
+        await self._client.delete_item(server_collection_id)
 
     @override
-    async def has_collection(self, server_collection_id: str) -> bool:
-        return await self.client.has_item(server_collection_id)
+    async def exists(self, server_collection_id: str) -> bool:
+        return await self._client.has_item(server_collection_id)
 
     @override
-    async def update_collection_details(
+    async def update_details(
         self,
         server_collection_id: str,
         library_id: str,
         details: CollectionDetails,
     ) -> None:
-        await self.client.update_collection_details(server_collection_id, details)
+        await self._client.update_collection_details(server_collection_id, details)
 
     @override
-    async def get_collection_member_ids(self, server_collection_id: str) -> list[str]:
-        return await self.client.get_boxset_member_ids(server_collection_id)
+    async def member_ids(self, server_collection_id: str) -> list[str]:
+        return await self._client.get_boxset_member_ids(server_collection_id)
 
     @override
-    async def set_collection_members(
+    async def set_members(
         self,
         server_collection_id: str,
         server_item_ids: list[str],
@@ -466,32 +487,27 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
         order: CollectionOrder,
         append: bool = False,
     ) -> MemberWrite:
-        return await self.client.set_collection_members(
+        return await self._client.set_collection_members(
             server_collection_id, server_item_ids, append=append
         )
 
     @override
-    async def upload_collection_art(
+    async def upload_art(
         self,
         server_collection_id: str,
         art_type: ArtType,
         image_bytes: bytes,
         mime_type: str,
     ) -> None:
-        await self.client.upload_collection_art(
+        await self._client.upload_collection_art(
             server_collection_id, art_type, image_bytes, mime_type
         )
-
-    @override
-    async def delete_art(self, server_id: str, art_type: ArtType) -> None:
-        await self.client.delete_image(server_id, art_type)
 
 
 class JellyfinProvider(MediaBrowserProvider[JellyfinClient]):
     """Adapt Jellyfin responses to the shared media-server contract."""
 
     server_type: ClassVar[ServerType] = ServerType.JELLYFIN
-    collections = FolderThemes()
 
     def __init__(
         self,
@@ -506,4 +522,7 @@ class JellyfinProvider(MediaBrowserProvider[JellyfinClient]):
             client=client or JellyfinClient(server=server, health=health),
             server_id=server_id,
             app_config=app_config,
+        )
+        self.collections = MediaBrowserCollections(
+            self.client, themes=FolderThemes(), timezone=app_config.tzinfo
         )

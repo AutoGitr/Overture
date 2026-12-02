@@ -28,13 +28,13 @@ lazy from ..adapters import (
     ServerSection,
     ServerWebLinks,
     StreamMetadata,
-    UploadThemes,
     audio_layout_label,
     server_path,
     stream_codec_label,
     stream_language_label,
 )
 lazy from ..base import BaseMediaServerProvider
+lazy from ..collections import ServerCollections, SmartCollections, UploadThemes
 lazy from ..errors import MediaServerError
 lazy from ..health import MediaServerHealthTracker
 lazy from ..wire import PlexDirector, PlexMedia, PlexMetadata, PlexStream
@@ -245,10 +245,10 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
     """Adapt Plex responses to the shared media-server contract."""
 
     server_type: ClassVar[ServerType] = ServerType.PLEX
+    keeps_collections: ClassVar[bool] = True
     # Plex's API selects, uploads and locks artwork but has no delete; an
     # item shows its agent's art again once its local file is deleted.
     art_deletion_unavailable: ClassVar[str | None] = "Plex's API cannot delete artwork"
-    collections = UploadThemes()
 
     def __init__(
         self,
@@ -265,6 +265,7 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
             server_id=server_id,
             app_config=app_config,
         )
+        self.collections = PlexCollections(self)
 
     @override
     async def _list_sections(self) -> list[ServerSection]:
@@ -302,86 +303,6 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
             key=lambda season: season.num,
         )
 
-    def _to_server_item(
-        self,
-        metadata: PlexMetadata,
-        *,
-        media_type: MediaType,
-        library_id: str,
-        plex_base: str,
-        in_progress: Collection[str],
-    ) -> ServerItem:
-        """Normalize one Plex row, without a show's folder or seasons.
-
-        *in_progress* holds the shows with a partly played episode.
-        """
-        rating_key = str(metadata.get("ratingKey", ""))
-        movie = media_type is MediaType.MOVIE
-        media = metadata.get("Media") or []
-        duration_ms = metadata.get("duration")
-        # Plex leaves out zero counts and offsets.
-        plays = metadata.get("viewCount") or 0
-        leaves = metadata.get("leafCount") or 0
-        server_item = ServerItem(
-            id=rating_key,
-            title=metadata.get("title", ""),
-            sort_title=metadata.get("titleSort") or None,
-            year=metadata.get("year"),
-            media_type=media_type,
-            guids=_plex_guids(metadata),
-            poster_url=_plex_absolute_url(metadata.get("thumb"), plex_base),
-            background_url=_plex_absolute_url(metadata.get("art"), plex_base),
-            library_id=library_id,
-            folder_path=(
-                _plex_location_path(metadata) or _plex_movie_file_parent(metadata)
-                if movie
-                else None
-            ),
-            directors=_plex_tags(metadata.get("Director")) if movie else (),
-            studio=metadata.get("studio") or None,
-            genres=_plex_tags(metadata.get("Genre")),
-            actors=_plex_tags(metadata.get("Role")),
-            writers=_plex_tags(metadata.get("Writer")),
-            producers=_plex_tags(metadata.get("Producer")),
-            countries=_plex_tags(metadata.get("Country")),
-            labels=_plex_tags(metadata.get("Label")),
-            content_rating=metadata.get("contentRating") or None,
-            edition=(metadata.get("editionTitle") or None) if movie else None,
-            # A movie comes in each of its versions' resolutions; a show's
-            # episodes are read for the whole section.
-            resolutions=tuple(
-                dict.fromkeys(
-                    resolution
-                    for version in media
-                    if (resolution := version.get("videoResolution"))
-                )
-            )
-            if movie
-            else (),
-            critic_rating=_rating(metadata.get("rating")),
-            audience_rating=_rating(metadata.get("audienceRating")),
-            user_rating=_rating(metadata.get("userRating")),
-            duration_seconds=int(duration_ms // 1000)
-            if isinstance(duration_ms, int) and duration_ms > 0
-            else None,
-            plays=plays,
-            last_played_at=parse_utc_datetime(metadata.get("lastViewedAt")),
-            # Plex's unwatched filter matches shows with any unwatched episode.
-            unplayed=plays == 0
-            if movie
-            else (metadata.get("viewedLeafCount") or 0) < leaves,
-            in_progress=(metadata.get("viewOffset") or 0) > 0
-            if movie
-            else rating_key in in_progress,
-            release_date=metadata.get("originallyAvailableAt") or None,
-            versions=(len(media) or None) if movie else None,
-            server_added_at=parse_utc_datetime(metadata.get("addedAt")),
-            server_updated_at=parse_utc_datetime(metadata.get("updatedAt")),
-        )
-        if movie:
-            _plex_stream_metadata(media).apply_to(server_item, movie=True)
-        return server_item
-
     @override
     async def _iter_items(
         self, library_ids: list[str] | None, since: datetime | None
@@ -407,7 +328,7 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
             )
 
             item = partial(
-                self._to_server_item,
+                _to_server_item,
                 media_type=section.media_type,
                 library_id=section.library_id,
                 plex_base=plex_base,
@@ -532,78 +453,55 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
         await self.client.delete_theme(server_item_id)
 
     @override
-    async def list_collections(self) -> list[ServerCollection]:
+    async def get_directors(
+        self,
+        server_item_ids: list[str],
+    ) -> dict[str, tuple[str, ...]]:
+        """Return nothing: Plex lists a movie's director with the movie."""
+        return {}
+
+
+class PlexCollections(ServerCollections):
+    """Plex's collections, in its movie and show libraries."""
+
+    def __init__(self, provider: PlexProvider) -> None:
+        super().__init__(
+            themes=PlexCollectionThemes(provider.client),
+            smart=PlexSmartCollections(provider),
+        )
+        self._provider = provider
+        self._client = provider.client
+
+    @override
+    async def list_all(self) -> list[ServerCollection]:
         """Return the collections of every movie and show library."""
         return [
-            await self._server_collection(item, section)
-            for section in await self.get_sections()
-            for item in await self.client.get_collections(section.key)
+            await _server_collection(self._client, item, section)
+            for section in await self._provider.get_sections()
+            for item in await self._client.get_collections(section.key)
         ]
 
-    async def _server_collection(
-        self, item: PlexMetadata, section: ServerSection
-    ) -> ServerCollection:
-        rating_key = str(item["ratingKey"])
-        thumb, art, theme = item.get("thumb"), item.get("art"), item.get("theme")
-        raw_smart = item.get("smart")
-        is_smart = str(raw_smart) in {"1", "true", "True"}
-        return ServerCollection(
-            id=rating_key,
-            title=item.get("title") or "",
-            member_ids=tuple(await self.client.get_collection_member_ids(rating_key)),
-            media_type=section.media_type,
-            library_id=section.library_id,
-            summary=item.get("summary") or None,
-            sort_title=item.get("titleSort") or None,
-            smart=is_smart,
-            collection_mode=_PLEX_COLLECTION_MODES.get(
-                str(item.get("collectionMode", "-1"))
-            ),
-            order_type=_PLEX_COLLECTION_ORDERS.get(
-                str(item.get("collectionSort", "0"))
-            ),
-            collection_filtering=_PLEX_COLLECTION_FILTERING.get(
-                str(item.get("collectionFilterBasedOnUser", "0"))
-            ),
-            thumb_url=await self.client.asset_url(thumb) if thumb else None,
-            art_url=await self.client.asset_url(art) if art else None,
-            theme_id=str(theme) if theme else None,
-            added_at=parse_utc_datetime(item.get("addedAt")),
-        )
-
     @override
-    async def upload_collection_theme(
-        self, server_item_id: str, mp3_bytes: bytes
-    ) -> str:
-        """Upload an MP3 as a Plex collection theme."""
-        return await self.client.upload_collection_theme(server_item_id, mp3_bytes)
-
-    @override
-    async def delete_collection_theme(self, server_item_id: str) -> None:
-        """Delete a Plex collection theme."""
-        await self.client.delete_collection_theme(server_item_id)
-
-    @override
-    async def create_collection(
+    async def create(
         self, library_id: str, title: str, media_type: MediaType, member_ids: list[str]
     ) -> ServerCollection:
-        item = await self.client.create_collection(
-            self.section_key(library_id), title, media_type, member_ids
+        item = await self._client.create_collection(
+            self._provider.section_key(library_id), title, media_type, member_ids
         )
-        return await self._server_collection(
-            item, self._section(library_id, media_type)
+        return await _server_collection(
+            self._client, item, _section(self._provider, library_id, media_type)
         )
 
     @override
-    async def find_collection(
+    async def find(
         self, library_id: str, title: str, media_type: MediaType
     ) -> ServerCollection | None:
         wanted = title.casefold()
         item = next(
             (
                 item
-                for item in await self.client.get_collections(
-                    self.section_key(library_id)
+                for item in await self._client.get_collections(
+                    self._provider.section_key(library_id)
                 )
                 if (item.get("title") or "").casefold() == wanted
             ),
@@ -611,49 +509,99 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
         )
         if item is None:
             return None
-        return await self._server_collection(
-            item, self._section(library_id, media_type)
+        return await _server_collection(
+            self._client, item, _section(self._provider, library_id, media_type)
         )
 
     @override
-    async def create_smart_collection(
+    async def delete(self, server_collection_id: str) -> None:
+        await self._client.delete_collection(server_collection_id)
+
+    @override
+    async def exists(self, server_collection_id: str) -> bool:
+        return await self._client.has_metadata(server_collection_id)
+
+    @override
+    async def update_details(
+        self,
+        server_collection_id: str,
+        library_id: str,
+        details: CollectionDetails,
+    ) -> None:
+        await self._client.update_collection_details(
+            server_collection_id, self._provider.section_key(library_id), details
+        )
+
+    @override
+    async def member_ids(self, server_collection_id: str) -> list[str]:
+        return await self._client.get_collection_member_ids(server_collection_id)
+
+    @override
+    async def set_members(
+        self,
+        server_collection_id: str,
+        server_item_ids: list[str],
+        *,
+        order: CollectionOrder,
+        append: bool = False,
+    ) -> MemberWrite:
+        return await self._client.set_collection_members(
+            server_collection_id, server_item_ids, order, append=append
+        )
+
+    @override
+    async def upload_art(
+        self,
+        server_collection_id: str,
+        art_type: ArtType,
+        image_bytes: bytes,
+        mime_type: str,
+    ) -> None:
+        await self._client.upload_collection_art(
+            server_collection_id, art_type, image_bytes, mime_type
+        )
+
+
+class PlexSmartCollections(SmartCollections):
+    """Plex's filters: smart collections, their values, labels and Home rows."""
+
+    def __init__(self, provider: PlexProvider) -> None:
+        self._provider = provider
+        self._client = provider.client
+
+    @override
+    async def create(
         self,
         library_id: str,
         title: str,
         media_type: MediaType,
         filter_query: str,
     ) -> ServerCollection:
-        item = await self.client.create_smart_collection(
-            self.section_key(library_id), title, media_type, filter_query
+        item = await self._client.create_smart_collection(
+            self._provider.section_key(library_id), title, media_type, filter_query
         )
-        return await self._server_collection(
-            item, self._section(library_id, media_type)
-        )
-
-    def _section(self, library_id: str, media_type: MediaType) -> ServerSection:
-        """The library a collection was just made in, as far as it is needed."""
-        return ServerSection(
-            key=self.section_key(library_id),
-            title="",
-            media_type=media_type,
-            library_id=library_id,
+        return await _server_collection(
+            self._client, item, _section(self._provider, library_id, media_type)
         )
 
     @override
-    async def update_smart_collection_filter(
+    async def update_filter(
         self,
         server_collection_id: str,
         library_id: str,
         media_type: MediaType,
         filter_query: str,
     ) -> None:
-        await self.client.update_smart_collection_filter(
-            server_collection_id, self.section_key(library_id), media_type, filter_query
+        await self._client.update_smart_collection_filter(
+            server_collection_id,
+            self._provider.section_key(library_id),
+            media_type,
+            filter_query,
         )
 
     @override
-    async def smart_collection_filter(self, server_collection_id: str) -> str:
-        item = await self.client.get_metadata(server_collection_id)
+    async def filter_of(self, server_collection_id: str) -> str:
+        item = await self._client.get_metadata(server_collection_id)
         content = str((item or {}).get("content") or "")
         if not content:
             raise MediaServerError("Plex returned no filter for the smart collection")
@@ -672,34 +620,34 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
     async def filter_choices(
         self, library_id: str, media_type: MediaType, field: str
     ) -> list[tuple[str, str]]:
-        return await self.client.get_filter_choices(
-            self.section_key(library_id), media_type, field
+        return await self._client.get_filter_choices(
+            self._provider.section_key(library_id), media_type, field
         )
 
     @override
     async def item_filter_choices(
         self, server_item_id: str, field: str
     ) -> list[tuple[str, str]]:
-        return await self.client.get_item_filter_choices(server_item_id, field)
+        return await self._client.get_item_filter_choices(server_item_id, field)
 
     @override
     async def find_matching(
         self, library_id: str, media_type: MediaType, filter_query: str, size: int
     ) -> tuple[int, list[str]]:
-        return await self.client.find_matching(
-            self.section_key(library_id), media_type, filter_query, size
+        return await self._client.find_matching(
+            self._provider.section_key(library_id), media_type, filter_query, size
         )
 
     @override
-    async def order_collection_hubs(
+    async def order_hubs(
         self, library_id: str, server_collection_ids: Sequence[str]
     ) -> None:
-        await self.client.order_collection_hubs(
-            self.section_key(library_id), server_collection_ids
+        await self._client.order_collection_hubs(
+            self._provider.section_key(library_id), server_collection_ids
         )
 
     @override
-    async def sync_item_labels(
+    async def sync_labels(
         self,
         library_id: str,
         media_type: MediaType,
@@ -708,58 +656,149 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
         add: Mapping[str, Sequence[str]],
         remove_ids: list[str],
     ) -> None:
-        await self.client.sync_item_labels(
-            self.section_key(library_id),
+        await self._client.sync_item_labels(
+            self._provider.section_key(library_id),
             media_type,
             label,
             add=add,
             remove_ids=remove_ids,
         )
 
-    @override
-    async def delete_collection(self, server_collection_id: str) -> None:
-        await self.client.delete_collection(server_collection_id)
+
+class PlexCollectionThemes(UploadThemes):
+    """Plex keeps a collection's theme as an uploaded MP3."""
+
+    def __init__(self, client: PlexClient) -> None:
+        self._client = client
 
     @override
-    async def has_collection(self, server_collection_id: str) -> bool:
-        return await self.client.has_metadata(server_collection_id)
+    async def upload(self, server_item_id: str, mp3_bytes: bytes) -> str:
+        """Upload an MP3 as a Plex collection theme."""
+        return await self._client.upload_collection_theme(server_item_id, mp3_bytes)
 
     @override
-    async def update_collection_details(
-        self,
-        server_collection_id: str,
-        library_id: str,
-        details: CollectionDetails,
-    ) -> None:
-        await self.client.update_collection_details(
-            server_collection_id, self.section_key(library_id), details
+    async def delete(self, server_item_id: str) -> None:
+        """Delete a Plex collection theme."""
+        await self._client.delete_collection_theme(server_item_id)
+
+
+async def _server_collection(
+    client: PlexClient, item: PlexMetadata, section: ServerSection
+) -> ServerCollection:
+    rating_key = str(item["ratingKey"])
+    thumb, art, theme = item.get("thumb"), item.get("art"), item.get("theme")
+    raw_smart = item.get("smart")
+    is_smart = str(raw_smart) in {"1", "true", "True"}
+    return ServerCollection(
+        id=rating_key,
+        title=item.get("title") or "",
+        member_ids=tuple(await client.get_collection_member_ids(rating_key)),
+        media_type=section.media_type,
+        library_id=section.library_id,
+        summary=item.get("summary") or None,
+        sort_title=item.get("titleSort") or None,
+        smart=is_smart,
+        collection_mode=_PLEX_COLLECTION_MODES.get(
+            str(item.get("collectionMode", "-1"))
+        ),
+        order_type=_PLEX_COLLECTION_ORDERS.get(str(item.get("collectionSort", "0"))),
+        collection_filtering=_PLEX_COLLECTION_FILTERING.get(
+            str(item.get("collectionFilterBasedOnUser", "0"))
+        ),
+        thumb_url=await client.asset_url(thumb) if thumb else None,
+        art_url=await client.asset_url(art) if art else None,
+        theme_id=str(theme) if theme else None,
+        added_at=parse_utc_datetime(item.get("addedAt")),
+    )
+
+
+def _section(
+    provider: PlexProvider, library_id: str, media_type: MediaType
+) -> ServerSection:
+    """The library a collection was just made in, as far as it is needed."""
+    return ServerSection(
+        key=provider.section_key(library_id),
+        title="",
+        media_type=media_type,
+        library_id=library_id,
+    )
+
+
+def _to_server_item(
+    metadata: PlexMetadata,
+    *,
+    media_type: MediaType,
+    library_id: str,
+    plex_base: str,
+    in_progress: Collection[str],
+) -> ServerItem:
+    """Normalize one Plex row, without a show's folder or seasons.
+
+    *in_progress* holds the shows with a partly played episode.
+    """
+    rating_key = str(metadata.get("ratingKey", ""))
+    movie = media_type is MediaType.MOVIE
+    media = metadata.get("Media") or []
+    duration_ms = metadata.get("duration")
+    # Plex leaves out zero counts and offsets.
+    plays = metadata.get("viewCount") or 0
+    leaves = metadata.get("leafCount") or 0
+    server_item = ServerItem(
+        id=rating_key,
+        title=metadata.get("title", ""),
+        sort_title=metadata.get("titleSort") or None,
+        year=metadata.get("year"),
+        media_type=media_type,
+        guids=_plex_guids(metadata),
+        poster_url=_plex_absolute_url(metadata.get("thumb"), plex_base),
+        background_url=_plex_absolute_url(metadata.get("art"), plex_base),
+        library_id=library_id,
+        folder_path=(
+            _plex_location_path(metadata) or _plex_movie_file_parent(metadata)
+            if movie
+            else None
+        ),
+        directors=_plex_tags(metadata.get("Director")) if movie else (),
+        studio=metadata.get("studio") or None,
+        genres=_plex_tags(metadata.get("Genre")),
+        actors=_plex_tags(metadata.get("Role")),
+        writers=_plex_tags(metadata.get("Writer")),
+        producers=_plex_tags(metadata.get("Producer")),
+        countries=_plex_tags(metadata.get("Country")),
+        labels=_plex_tags(metadata.get("Label")),
+        content_rating=metadata.get("contentRating") or None,
+        edition=(metadata.get("editionTitle") or None) if movie else None,
+        # A movie comes in each of its versions' resolutions; a show's
+        # episodes are read for the whole section.
+        resolutions=tuple(
+            dict.fromkeys(
+                resolution
+                for version in media
+                if (resolution := version.get("videoResolution"))
+            )
         )
-
-    @override
-    async def get_collection_member_ids(self, server_collection_id: str) -> list[str]:
-        return await self.client.get_collection_member_ids(server_collection_id)
-
-    @override
-    async def set_collection_members(
-        self,
-        server_collection_id: str,
-        server_item_ids: list[str],
-        *,
-        order: CollectionOrder,
-        append: bool = False,
-    ) -> MemberWrite:
-        return await self.client.set_collection_members(
-            server_collection_id, server_item_ids, order, append=append
-        )
-
-    @override
-    async def upload_collection_art(
-        self,
-        server_collection_id: str,
-        art_type: ArtType,
-        image_bytes: bytes,
-        mime_type: str,
-    ) -> None:
-        await self.client.upload_collection_art(
-            server_collection_id, art_type, image_bytes, mime_type
-        )
+        if movie
+        else (),
+        critic_rating=_rating(metadata.get("rating")),
+        audience_rating=_rating(metadata.get("audienceRating")),
+        user_rating=_rating(metadata.get("userRating")),
+        duration_seconds=int(duration_ms // 1000)
+        if isinstance(duration_ms, int) and duration_ms > 0
+        else None,
+        plays=plays,
+        last_played_at=parse_utc_datetime(metadata.get("lastViewedAt")),
+        # Plex's unwatched filter matches shows with any unwatched episode.
+        unplayed=plays == 0
+        if movie
+        else (metadata.get("viewedLeafCount") or 0) < leaves,
+        in_progress=(metadata.get("viewOffset") or 0) > 0
+        if movie
+        else rating_key in in_progress,
+        release_date=metadata.get("originallyAvailableAt") or None,
+        versions=(len(media) or None) if movie else None,
+        server_added_at=parse_utc_datetime(metadata.get("addedAt")),
+        server_updated_at=parse_utc_datetime(metadata.get("updatedAt")),
+    )
+    if movie:
+        _plex_stream_metadata(media).apply_to(server_item, movie=True)
+    return server_item

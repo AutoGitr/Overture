@@ -49,7 +49,7 @@ class LibraryFilters:
         """
         return LibraryFilterCapabilities(
             fields=self._discovery.filter_fields(
-                media_type, sorted(self._access.configured_types())
+                media_type, sorted(self._access.servers.configured_types())
             ),
             sources=self._discovery.capabilities(media_type).sources,
         )
@@ -72,11 +72,11 @@ class LibraryFilters:
             )
         combined = FilterGroup(mode="any", conditions=body.conditions)
         self._validator.library_criteria(
-            media_type, combined, self._access.configured_types()
+            media_type, combined, self._access.servers.configured_types()
         )
-        library_ids = await self._access.libraries_of(media_type)
+        library_ids = await self._access.libraries.libraries_of(media_type)
         # One scope per library loads the values every condition tests at once.
-        scopes = await self._access.scopes(
+        scopes = await self._access.libraries.scopes(
             [
                 CollectionLibraryCriteria(library_id=library_id, criteria=combined)
                 for library_id in library_ids

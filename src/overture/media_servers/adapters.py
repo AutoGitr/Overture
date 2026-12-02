@@ -36,24 +36,6 @@ class ItemIdentity(Protocol):
     def imdb_id(self) -> str | None: ...
 
 
-@dataclass(slots=True, frozen=True)
-class UploadThemes:
-    """The server stores uploaded collection themes."""
-
-
-@dataclass(slots=True, frozen=True)
-class FolderThemes:
-    """The server reads collection themes from its metadata folders."""
-
-
-@dataclass(slots=True, frozen=True)
-class NoCollectionThemes:
-    """The server supports collections but cannot store their themes."""
-
-
-type CollectionSupport = UploadThemes | FolderThemes | NoCollectionThemes
-
-
 def server_path(path: str) -> PurePath:
     """Interpret a server path by its syntax, independent of Overture's OS."""
     return PureWindowsPath(path) if "\\" in path else PurePosixPath(path)

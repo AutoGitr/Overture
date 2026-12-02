@@ -41,6 +41,17 @@ lazy from .sources import SourceResolver
 _PLEX_ONLY_SMART = "Smart collections need a library on a Plex server"
 
 
+def _sets_plex_display(options: CollectionOptions | CollectionPolicyBase) -> bool:
+    """Whether *options* choose a display only Plex keeps: a mode, a shelf, a filter."""
+    return (
+        options.collection_mode not in {None, CollectionMode.DEFAULT}
+        or bool(
+            options.visible_home or options.visible_shared or options.visible_library
+        )
+        or options.collection_filtering is not None
+    )
+
+
 class CollectionValidator:
     """Refuse what the media servers or the configured sources cannot do.
 
@@ -54,8 +65,8 @@ class CollectionValidator:
         self._access = access
         self._sources = sources
 
+    @staticmethod
     def display(
-        self,
         options: CollectionOptions | CollectionPolicyBase | CollectionMembersUpdate,
         media_types: Collection[MediaType],
         *,
@@ -67,13 +78,7 @@ class CollectionValidator:
         if (
             not isinstance(options, CollectionMembersUpdate)
             and not plex
-            and (
-                options.collection_mode not in {None, CollectionMode.DEFAULT}
-                or options.visible_home
-                or options.visible_shared
-                or options.visible_library
-                or options.collection_filtering is not None
-            )
+            and _sets_plex_display(options)
         ):
             raise PublicServiceError(422, "Visibility and home promotion require Plex")
         if smart and options.order_type is CollectionOrder.CUSTOM and plex:
@@ -105,7 +110,7 @@ class CollectionValidator:
         A smart collection is smart only on Plex; on another server Overture
         evaluates the same criteria.
         """
-        server = self._access.server_type(library_id)
+        server = self._access.servers.server_type(library_id)
         smart = smart and server is ServerType.PLEX
         for condition in criteria.field_conditions():
             if not field_available(condition.field, server, media_type, smart=smart):
@@ -172,12 +177,14 @@ class CollectionValidator:
 
     def _library_scope(self, library_id: str, media_type: MediaType) -> str:
         """Name a library's titles as a message does: "movies on Plex"."""
-        title = self._access.library_provider(library_id).server.title
+        title = self._access.servers.library_provider(library_id).server.title
         return f"{media_type.plural} on {title}"
 
     def smart_set(self, library_ids: Iterable[str], *, smart: bool) -> None:
         """Require a smart set to span a Plex library, which alone keeps it smart."""
-        if smart and ServerType.PLEX not in self._access.server_types(library_ids):
+        if smart and ServerType.PLEX not in self._access.servers.server_types(
+            library_ids
+        ):
             raise PublicServiceError(422, _PLEX_ONLY_SMART)
 
     def rule(
@@ -187,7 +194,7 @@ class CollectionValidator:
         policy: CollectionPolicy,
     ) -> None:
         """Check each library's criteria against what that library holds."""
-        servers = self._access.server_types(types)
+        servers = self._access.servers.server_types(types)
         if rule.smart and ServerType.PLEX not in servers:
             raise PublicServiceError(422, _PLEX_ONLY_SMART)
         for library in rule.libraries:
@@ -211,7 +218,7 @@ class CollectionValidator:
 
         A smart set is smart on Plex libraries; see :meth:`smart_set`.
         """
-        server = self._access.server_type(library_id)
+        server = self._access.servers.server_type(library_id)
         smart = generator.smart and server is ServerType.PLEX
         dimension = DIMENSIONS[generator.dimension]
         if not dimension_available(

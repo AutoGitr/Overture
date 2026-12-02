@@ -97,7 +97,7 @@ class FieldCondition(StrictBaseModel):
             raise ValueError(
                 f"{FIELDS[self.field].label} cannot use the {self.operator} operator"
             )
-        self.value = _condition_value(kind, self.operator, self.value)
+        self.value = _condition_value(kind, self.operator, value=self.value)
         if FIELDS[self.field].by_id and not (
             isinstance(self.value, str)
             and self.value.isascii()
@@ -113,7 +113,7 @@ class FieldCondition(StrictBaseModel):
 
 
 def _condition_value(
-    kind: FieldKind, operator: FilterOperator, value: str | float | bool
+    kind: FieldKind, operator: FilterOperator, *, value: str | float | bool
 ) -> str | int | float | bool:
     if kind is FieldKind.BOOLEAN:
         if isinstance(value, bool):

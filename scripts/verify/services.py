@@ -68,7 +68,9 @@ def shape(value: Any) -> str:
     return ", ".join(sorted(value)) if is_object(value) else type(value).__name__
 
 
-async def check_tmdb(key: str, overture: Overture | None, verify: bool) -> list[Case]:
+async def check_tmdb(
+    key: str, overture: Overture | None, *, verify: bool
+) -> list[Case]:
     """What TMDB serves: every chart, collection search and a title's details."""
     tmdb = Server("https://api.themoviedb.org/3", {}, verify=verify)
     tmdb.client.headers["Authorization"] = f"Bearer {key}"
@@ -128,7 +130,7 @@ async def check_tmdb(key: str, overture: Overture | None, verify: bool) -> list[
     return cases
 
 
-async def check_mdblist(key: str, tmdb_id: int, verify: bool) -> list[Case]:
+async def check_mdblist(key: str, tmdb_id: int, *, verify: bool) -> list[Case]:
     """What MDBList serves: the account's limits, lists, list items and a title."""
     mdblist = Server("https://api.mdblist.com", {}, verify=verify)
     mdblist.client.params = mdblist.client.params.set("apikey", key)
@@ -192,7 +194,7 @@ async def check_mdblist(key: str, tmdb_id: int, verify: bool) -> list[Case]:
 
 
 async def check_arr(
-    kind: str, url: str, key: str, overture: Overture | None, verify: bool
+    kind: str, url: str, key: str, overture: Overture | None, *, verify: bool
 ) -> list[Case]:
     """What Radarr or Sonarr holds, against what Overture offers from it."""
     arr = Server(url, {"X-Api-Key": key}, verify=verify)
@@ -253,17 +255,17 @@ async def check_arr(
     return cases
 
 
-async def check_services(args: argparse.Namespace, verify: bool) -> list[Case]:
+async def check_services(args: argparse.Namespace, *, verify: bool) -> list[Case]:
     """Probe each service whose credential is set, beside Overture."""
     overture = Overture(args.url, api_key(), verify=verify)
     cases: list[Case] = []
     try:
         if key := os.environ.get("TMDB_READ_ACCESS_TOKEN"):
             print("Checking TMDB...", flush=True)
-            cases.extend(await check_tmdb(key, overture, verify))
+            cases.extend(await check_tmdb(key, overture, verify=verify))
         if key := os.environ.get("MDBLIST_API_KEY"):
             print("Checking MDBList...", flush=True)
-            cases.extend(await check_mdblist(key, SAMPLE_TMDB_MOVIE, verify))
+            cases.extend(await check_mdblist(key, SAMPLE_TMDB_MOVIE, verify=verify))
         for kind in ("radarr", "sonarr"):
             url = getattr(args, kind)
             key = os.environ.get(f"{kind.upper()}_API_KEY", "")
@@ -273,7 +275,7 @@ async def check_services(args: argparse.Namespace, verify: bool) -> list[Case]:
                 )
             if url:
                 print(f"Checking {kind}...", flush=True)
-                cases.extend(await check_arr(kind, url, key, overture, verify))
+                cases.extend(await check_arr(kind, url, key, overture, verify=verify))
     finally:
         await overture.client.aclose()
     return cases

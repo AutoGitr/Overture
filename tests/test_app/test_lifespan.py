@@ -11,6 +11,7 @@ lazy from sqlalchemy.ext.asyncio import AsyncEngine
 lazy from overture import runtime as runtime_module
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
+lazy from overture.domain import MediaServerState
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.runtime import build_runtime
@@ -52,16 +53,13 @@ def _record_shutdown(
     monkeypatch.setattr(engine_type, "dispose", dispose)
 
 
-async def test_runtime_starts_and_stops_managers_in_order(
-    tmp_path: Path,
+def _stub_startup(
+    runtime: runtime_module.RuntimeServices,
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    *,
-    app_config: Settings,
-    database: Database,
+    events: list[str],
+    connectivity_done: asyncio.Event,
 ) -> None:
-    events: list[str] = []
-    connectivity_done = asyncio.Event()
+    """Record startup and shutdown in *events*, with no database or loops run."""
 
     async def fake_init_db(_before_upgrade: object) -> None:
         events.append("db.init")
@@ -78,11 +76,7 @@ async def test_runtime_starts_and_stops_managers_in_order(
         return True
 
     monkeypatch.setattr(runtime_module.os, "access", always_accessible)
-
-    runtime = build_runtime(
-        app_settings=app_config, database=database, config_dir=tmp_path / "config"
-    )
-    monkeypatch.setattr(database, "initialize", fake_init_db)
+    monkeypatch.setattr(runtime.database, "initialize", fake_init_db)
     runtime.connectivity_probe = fake_status
     _record_shutdown(runtime, monkeypatch, events)
     for field, label in (
@@ -107,6 +101,22 @@ async def test_runtime_starts_and_stops_managers_in_order(
         await asyncio.Event().wait()
 
     monkeypatch.setattr(runtime.websockets, "start_ping_loop", ping)
+
+
+async def test_runtime_starts_and_stops_managers_in_order(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    events: list[str] = []
+    connectivity_done = asyncio.Event()
+    runtime = build_runtime(
+        app_settings=app_config, database=database, config_dir=tmp_path / "config"
+    )
+    _stub_startup(runtime, monkeypatch, events, connectivity_done)
 
     with caplog.at_level(logging.INFO, logger="overture.runtime"):
         await runtime.start()
@@ -142,6 +152,67 @@ async def test_runtime_starts_and_stops_managers_in_order(
         "image_workers.shutdown",
         "engine.dispose",
     ]
+
+
+async def test_no_media_server_is_announced_once_shutdown_begins(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    runtime = build_runtime(
+        app_settings=app_config, database=database, config_dir=tmp_path / "config"
+    )
+    _stub_startup(runtime, monkeypatch, [], asyncio.Event())
+    sent: list[str] = []
+
+    async def broadcast(event: str, _payload: object) -> None:
+        sent.append(event)
+
+    monkeypatch.setattr(runtime.events, "broadcast", broadcast)
+    await runtime.start()
+    health = runtime.provider_registry.providers()[0].health
+    health.record(MediaServerState.UNREACHABLE, "unreachable")
+    await asyncio.sleep(0)
+    assert sent == ["media-server.status"]
+
+    stopping = asyncio.create_task(runtime.stop())
+    await asyncio.sleep(0)
+    health.record(MediaServerState.REACHABLE)
+    await stopping
+
+    assert sent == ["media-server.status"]
+
+
+async def test_an_overrunning_shutdown_names_the_step_still_running(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    runtime = build_runtime(
+        app_settings=app_config, database=database, config_dir=tmp_path / "config"
+    )
+    released = asyncio.Event()
+
+    async def hang() -> None:
+        await released.wait()
+
+    monkeypatch.setattr(runtime.tmdb, "close", hang)
+    monkeypatch.setattr(runtime_module, "SHUTDOWN_TIMEOUT", 0.05)
+
+    with (
+        caplog.at_level(logging.ERROR, logger="overture.runtime"),
+        pytest.raises(TimeoutError),
+    ):
+        await runtime.stop()
+
+    assert "still stopping: tmdb client" in caplog.text
+    released.set()
+    await runtime.stop()
 
 
 async def test_runtime_rejects_a_config_path_that_is_not_a_directory(

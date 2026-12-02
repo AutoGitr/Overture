@@ -1,7 +1,7 @@
 """Mirroring media-server collections, their members and their TMDB match."""
 
 lazy from dataclasses import replace
-lazy from datetime import timedelta
+lazy from datetime import UTC, timedelta
 lazy from pathlib import Path
 lazy from typing import Any, override
 
@@ -44,8 +44,11 @@ lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.progress_log import JobOutcome
 lazy from overture.jobs.runner import run_managed_job
 lazy from overture.jobs.tally import JobTally
-lazy from overture.media_servers.adapters import ServerCollection, UploadThemes
+lazy from overture.media_servers.adapters import ServerCollection
+lazy from overture.media_servers.collections import FolderThemes, UploadThemes
 lazy from overture.media_servers.jellyfin import JellyfinProvider
+lazy from overture.media_servers.jellyfin.client import JellyfinClient
+lazy from overture.media_servers.jellyfin.provider import MediaBrowserCollections
 lazy from overture.media_servers.registry import Provider
 lazy from overture.repositories.collection_items import CollectionItemRepository
 lazy from overture.repositories.collections import CollectionRepository
@@ -115,19 +118,63 @@ def test_collection_folders_resolve_by_name_inside_the_root(tmp_path: Path) -> N
             collection_folder(_jellyfin(tmp_path), path)
 
 
+class Themes(UploadThemes):
+    """Uploaded collection themes, which a sync only reads."""
+
+    @override
+    async def upload(self, server_item_id: str, mp3_bytes: bytes) -> str:
+        raise AssertionError("A sync uploads no theme")
+
+    @override
+    async def delete(self, server_item_id: str) -> None:
+        raise AssertionError("A sync deletes no theme")
+
+
+class Listed:
+    """A Plex-like server's fixed collections."""
+
+    themes = Themes()
+
+    def __init__(self, server: Server) -> None:
+        self._server = server
+
+    async def list_all(self) -> list[ServerCollection]:
+        return self._server.listed
+
+
 class Server:
     """A Plex-like server listing fixed collections."""
 
     server_type = ServerType.PLEX
-    collections = UploadThemes()
 
     def __init__(self, *collections: ServerCollection) -> None:
         self.listed = list(collections)
         #: The fingerprint of the image at each URL; one missing is unreadable.
         self.images: dict[str, str] = {}
+        self.collections = Listed(self)
 
-    async def list_collections(self) -> list[ServerCollection]:
-        return self.listed
+
+class BoxSets(MediaBrowserCollections):
+    """Jellyfin's BoxSets, listed as given rather than asked for."""
+
+    def __init__(self, client: JellyfinClient, listed: list[ServerCollection]) -> None:
+        super().__init__(client, themes=FolderThemes(), timezone=UTC)
+        self._listed = listed
+
+    @override
+    async def list_all(self) -> list[ServerCollection]:
+        return self._listed
+
+
+def jellyfin(app_config: Settings, *listed: ServerCollection) -> JellyfinProvider:
+    """A Jellyfin server listing *listed* as its collections."""
+    provider = JellyfinProvider(
+        server=server_of(app_config, ServerType.JELLYFIN),
+        server_id=TEST_SERVER_ID,
+        app_config=app_config,
+    )
+    provider.collections = BoxSets(provider.client, list(listed))
+    return provider
 
 
 class ServedImages(ServerCopies):
@@ -342,27 +389,19 @@ async def test_jellyfin_collections_take_type_library_and_theme_from_disk(
     (folder / "theme.mp3").write_bytes(b"mp3")
     configure(app_config, collections_path=tmp_path)
 
-    class Jellyfin(JellyfinProvider):
-        @override
-        async def list_collections(self) -> list[ServerCollection]:
-            return [
-                _collection(
-                    "box",
-                    "m0",
-                    "m3",
-                    "m2",
-                    media_type=None,
-                    library_id=None,
-                    tmdb_id=77,
-                    path="/config/data/collections/Saga [boxset]",
-                )
-            ]
-
     await _run(
-        Jellyfin(
-            server=server_of(app_config, ServerType.JELLYFIN),
-            server_id=TEST_SERVER_ID,
-            app_config=app_config,
+        jellyfin(
+            app_config,
+            _collection(
+                "box",
+                "m0",
+                "m3",
+                "m2",
+                media_type=None,
+                library_id=None,
+                tmdb_id=77,
+                path="/config/data/collections/Saga [boxset]",
+            ),
         ),
         database,
         app_config,
@@ -594,20 +633,14 @@ async def test_an_unavailable_jellyfin_mount_preserves_theme_facts_and_provenanc
             )
         )
 
-    class Jellyfin(JellyfinProvider):
-        @override
-        async def list_collections(self) -> list[ServerCollection]:
-            return [_collection("box", "m0", path="/config/collections/Saga [boxset]")]
-
     configure(
         app_config,
         collections_path=tmp_path / "missing",
     )
     await _run(
-        Jellyfin(
-            server=server_of(app_config, ServerType.JELLYFIN),
-            server_id=TEST_SERVER_ID,
-            app_config=app_config,
+        jellyfin(
+            app_config,
+            _collection("box", "m0", path="/config/collections/Saga [boxset]"),
         ),
         database,
         app_config,
@@ -638,20 +671,10 @@ async def test_a_listed_boxset_without_local_members_preserves_manual_matching(
             )
         )
 
-    class Jellyfin(JellyfinProvider):
-        @override
-        async def list_collections(self) -> list[ServerCollection]:
-            return [
-                _collection(
-                    "box", "unknown", media_type=None, library_id=None, tmdb_id=10
-                )
-            ]
-
     await _run(
-        Jellyfin(
-            server=server_of(app_config, ServerType.JELLYFIN),
-            server_id=TEST_SERVER_ID,
-            app_config=app_config,
+        jellyfin(
+            app_config,
+            _collection("box", "unknown", media_type=None, library_id=None, tmdb_id=10),
         ),
         database,
         app_config,

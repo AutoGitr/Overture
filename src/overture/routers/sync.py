@@ -31,7 +31,7 @@ async def run_sync(body: SyncRunRequest, sync: SyncDep) -> StatusResponse:
 @router.post("/stop")
 async def stop_sync(sync: SyncDep) -> StatusResponse:
     """Request the running sync to stop gracefully."""
-    return StatusResponse.stop(sync.job.request_stop())
+    return StatusResponse.stop(stopping=sync.job.request_stop())
 
 
 @router.get("/schedules")

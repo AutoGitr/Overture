@@ -108,7 +108,7 @@ class TestCatalogHelper:
 
         monkeypatch.setattr(needs, "apply_all", noop_apply)
 
-        status = await service.set_enabled(True)
+        status = await service.set_enabled(enabled=True)
 
         assert status.next_run == "2026-06-01T03:00:00+00:00"
 
@@ -160,7 +160,7 @@ class TestCatalogHelper:
             ),
         )
         try:
-            disabled = await service.set_enabled(False)
+            disabled = await service.set_enabled(enabled=False)
             assert disabled.enabled is False
             async with database.read_session() as session:
                 item = await session.get(MediaItem, 1)
@@ -168,7 +168,7 @@ class TestCatalogHelper:
                 theme = read_asset(item, ServerAsset.THEME)
                 assert (theme.needed, theme.status) == (True, AssetStatus.MISSING)
 
-            enabled = await service.set_enabled(True)
+            enabled = await service.set_enabled(enabled=True)
             assert enabled.enabled is True
             async with database.read_session() as session:
                 item = await session.get(MediaItem, 1)

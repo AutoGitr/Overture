@@ -141,30 +141,10 @@ class CollectionArtService:
         self._selector = selector
         self._uploads = uploads
 
-    async def _require(
-        self,
-        db: AsyncSession,
-        collection_id: int,
-        art_type: ArtType,
-        *,
-        managed: bool = False,
-    ) -> MediaCollection:
-        """Return a listed collection; with *managed*, one Overture may change."""
-        if art_type.owned_by_season:
-            raise PublicServiceError(
-                422, "Collections have posters and backgrounds only"
-            )
-        row = await CollectionRepository(db).get_listed(collection_id)
-        if row is None:
-            raise PublicServiceError(404, "Collection not found")
-        if managed and await CollectionRepository(db).rule(collection_id) is None:
-            raise PublicServiceError(409, UNMANAGED_REFUSAL)
-        return row
-
     async def found(self, collection_id: int, art_type: ArtType) -> ArtSourcesResponse:
         """Offer the collection art its sources have, best first."""
         async with self._database.read_session() as db:
-            row = await self._require(db, collection_id, art_type)
+            row = await _require(db, collection_id, art_type)
             policy = CandidatePolicy.of(await get_app_settings(db))
         return await self._found(row, art_type, policy)
 
@@ -186,7 +166,7 @@ class CollectionArtService:
         and alone; backgrounds without text.
         """
         async with self._database.read_session() as db:
-            row = await self._require(db, collection_id, art_type)
+            row = await _require(db, collection_id, art_type)
             policy = CandidatePolicy.of(await get_app_settings(db))
             members = (
                 await CollectionItemRepository(db).member_tmdb_titles(
@@ -241,7 +221,7 @@ class CollectionArtService:
     ) -> bytes:
         """Return the PNG choosing *generation* would generate for the collection."""
         async with self._database.read_session() as db:
-            row = await self._require(db, collection_id, art_type)
+            row = await _require(db, collection_id, art_type)
         return await self._render(row, art_type, generation)
 
     async def save(
@@ -305,7 +285,7 @@ class CollectionArtService:
         ):
             raise PublicServiceError(422, "Only posters are generated with a title")
         async with self._database.read_session() as db:
-            row = await self._require(db, collection_id, art_type, managed=True)
+            row = await _require(db, collection_id, art_type, managed=True)
         if generation is not None:
             generated = await self._generate(row, art_type, generation)
             await self._choose(
@@ -379,7 +359,7 @@ class CollectionArtService:
     ) -> None:
         """Generate art again if what it shows changed, or *resend* it."""
         async with self._database.read_session() as db:
-            row = await self._require(db, collection_id, art_type, managed=True)
+            row = await _require(db, collection_id, art_type, managed=True)
         await self._redraw(collection_id, row, art_type, resend=resend)
 
     async def _redraw(
@@ -420,7 +400,7 @@ class CollectionArtService:
                 no longer holds what it selects.
         """
         async with self._database.read_session() as db:
-            row = await self._require(db, collection_id, art_type)
+            row = await _require(db, collection_id, art_type)
         if await self._redraw(collection_id, row, art_type, resend=True):
             return
         asset = read_asset(row, art_type.server_asset)
@@ -465,16 +445,16 @@ class CollectionArtService:
             self._asset_locks.acquire(f"collection:{collection_id}"),
         ):
             async with self._database.read_session() as db:
-                row = await self._require(db, collection_id, art_type)
+                row = await _require(db, collection_id, art_type)
             delivered: list[tuple[Destination, str | None]] = []
             for destination in collection_destinations(
                 row, kind, self._provider_registry
             ):
                 provider = self._provider_registry.get(destination.server_id or 0)
                 copy_id = destination.server_item_id or ""
-                await provider.upload_collection_art(
-                    copy_id, art_type, data, media_type
-                )
+                await self._provider_registry.collections(
+                    provider.server_id
+                ).upload_art(copy_id, art_type, data, media_type)
                 delivered.append(
                     (
                         destination,
@@ -482,7 +462,7 @@ class CollectionArtService:
                     )
                 )
             async with self._database.write_session() as db:
-                row = await self._require(db, collection_id, art_type)
+                row = await _require(db, collection_id, art_type)
                 record(row)
                 now = utc_now()
                 place_collection(row, self._provider_registry)
@@ -510,16 +490,16 @@ class CollectionArtService:
             headers=self._provider_registry.download_headers(url),
             rate_limit_retries=rate_limit_retries,
         )
-        _, width, height = await owned_thread(inspect_saved_image, fetched.data)
+        image = await owned_thread(inspect_saved_image, fetched.data)
         async with self._database.read_session() as db:
-            await require_valid_aspect_ratio(db, art_type, width, height)
+            await require_valid_aspect_ratio(db, art_type, image.width, image.height)
         phash = await self._image_workers.compute_from_bytes(fetched.data)
         original = await self._image_cache.store_original(fetched.data)
         await self._image_cache.thumb(original)
         return (
             fetched.data,
             fetched.media_type,
-            ContentFacts(original.file_hash, phash, width, height),
+            ContentFacts(original.file_hash, phash, image.width, image.height),
         )
 
     async def local_image(
@@ -538,7 +518,7 @@ class CollectionArtService:
             PublicServiceError: 404 when the collection records no such image.
         """
         async with self._database.read_session() as db:
-            row = await self._require(db, collection_id, art_type)
+            row = await _require(db, collection_id, art_type)
         file_hash = read_asset(row, art_type.server_asset).content_hash
         if file_hash is None:
             raise PublicServiceError(404, "Collection image not found")
@@ -617,7 +597,7 @@ class CollectionArtService:
         kind = art_type.server_asset
         async with self._asset_locks.acquire(f"collection:{collection_id}"):
             async with self._database.read_session() as db:
-                row = await self._require(db, collection_id, art_type)
+                row = await _require(db, collection_id, art_type)
             held = content(read_asset(row, kind))
             shown = None
             if held is None:
@@ -630,7 +610,7 @@ class CollectionArtService:
                     url, art_type, rate_limit_retries=RATE_LIMIT_RETRIES
                 )
             async with self._database.write_session() as db:
-                row = await self._require(db, collection_id, art_type)
+                row = await _require(db, collection_id, art_type)
                 select_art(row, kind, url, poster_style=poster_style)
                 record_content(row, kind, held)
                 if shown is not None:
@@ -661,12 +641,12 @@ class CollectionArtService:
             self._asset_locks.acquire(f"collection:{collection_id}"),
         ):
             async with self._database.read_session() as db:
-                row = await self._require(db, collection_id, art_types[0], managed=True)
+                row = await _require(db, collection_id, art_types[0], managed=True)
             if removal.delete_from_server:
                 for slot_type in art_types:
                     await self._remover.delete_collection_art(row, slot_type)
             async with self._database.write_session() as db:
-                row = await self._require(db, collection_id, art_types[0])
+                row = await _require(db, collection_id, art_types[0])
                 now = utc_now()
                 for slot_type in art_types:
                     kind = slot_type.server_asset
@@ -701,7 +681,7 @@ class CollectionArtService:
         an item's; without one the media server's image is.
         """
         async with self._database.read_session() as db:
-            row = await self._require(db, collection_id, art_type)
+            row = await _require(db, collection_id, art_type)
         if row.tmdb_collection_id is None:
             raise PublicServiceError(
                 422, "Set a TMDB collection ID before matching artwork"
@@ -770,3 +750,21 @@ class CollectionArtService:
             ref,
         )
         return fingerprint, None
+
+
+async def _require(
+    db: AsyncSession,
+    collection_id: int,
+    art_type: ArtType,
+    *,
+    managed: bool = False,
+) -> MediaCollection:
+    """Return a listed collection; with *managed*, one Overture may change."""
+    if art_type.owned_by_season:
+        raise PublicServiceError(422, "Collections have posters and backgrounds only")
+    row = await CollectionRepository(db).get_listed(collection_id)
+    if row is None:
+        raise PublicServiceError(404, "Collection not found")
+    if managed and await CollectionRepository(db).rule(collection_id) is None:
+        raise PublicServiceError(409, UNMANAGED_REFUSAL)
+    return row

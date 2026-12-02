@@ -106,7 +106,7 @@ class CatalogBrowser:
     async def counts(self) -> CatalogCounts:
         """Count catalog entries and every draft in one database round trip."""
         async with self._database.read_session() as session:
-            await self._require_enabled(session)
+            await _require_enabled(session)
 
             def items(kind: MediaType):
                 return (
@@ -134,10 +134,6 @@ class CatalogBrowser:
             movies=movies, shows=shows, collections=collections, drafts=drafts
         )
 
-    async def _require_enabled(self, session: AsyncSession) -> None:
-        if not await catalog_enabled(session):
-            raise PublicServiceError(409, "OvertureDB is disabled")
-
     async def list_entries(
         self,
         media_type: CatalogMediaType,
@@ -149,7 +145,7 @@ class CatalogBrowser:
         A collection's row shows its poster of the *posters* style.
         """
         async with self._database.read_session() as session:
-            await self._require_enabled(session)
+            await _require_enabled(session)
             catalog = CatalogRepository(session)
             if media_type is CatalogMediaType.COLLECTION:
                 entries = [
@@ -180,7 +176,7 @@ class CatalogBrowser:
     async def movie_artwork(self, tmdb_ids: set[int]) -> dict[int, CatalogEntryRow]:
         """Return catalog movie rows with draft overrides for collection members."""
         async with self._database.read_session() as session:
-            await self._require_enabled(session)
+            await _require_enabled(session)
             items = await CatalogRepository(session).list_items(
                 MediaType.MOVIE, tmdb_ids
             )
@@ -259,36 +255,6 @@ class CatalogBrowser:
             if row.tmdb_collection_id is not None and row.id is not None
         }
 
-    async def _entry(
-        self, session: AsyncSession, media_type: CatalogMediaType, entry_key: str
-    ) -> Entry:
-        """Return the catalog entry an entry name identifies.
-
-        Raises:
-            PublicServiceError: When the name is malformed or nothing matches.
-        """
-        await self._require_enabled(session)
-        try:
-            field, value = parse_entry_file_stem(entry_key)
-        except ValueError as exc:
-            raise PublicServiceError(404, "Catalog entry not found") from exc
-        catalog = CatalogRepository(session)
-        if media_type is CatalogMediaType.COLLECTION:
-            found = (
-                await catalog.collections_by_tmdb_id({value})
-                if field == "tmdb_id" and isinstance(value, int)
-                else {}
-            )
-            if found:
-                return catalog_collection_entry(next(iter(found.values())))
-        elif item := await catalog.find_item(MediaType(media_type), field, value):
-            seasons = await catalog.list_seasons(item.id or 0)
-            return catalog_item_entry(
-                item,
-                {s.season_num: s.poster_url for s in seasons if s.poster_url},
-            )
-        raise PublicServiceError(404, "Catalog entry not found")
-
     async def _detail(
         self, session: AsyncSession, media_type: CatalogMediaType, entry: Entry
     ) -> CatalogEntryDetail:
@@ -318,7 +284,7 @@ class CatalogBrowser:
     ) -> CatalogEntryDetail:
         """Return one catalog entry with its draft and library links."""
         async with self._database.read_session() as session:
-            entry = await self._entry(session, media_type, entry_key)
+            entry = await _entry(session, media_type, entry_key)
             return await self._detail(session, media_type, entry)
 
     async def save_draft(
@@ -338,7 +304,7 @@ class CatalogBrowser:
                 422, f"A {media_type} entry has no {', '.join(unknown)}"
             )
         async with self._database.write_session() as session:
-            entry = await self._entry(session, media_type, entry_key)
+            entry = await _entry(session, media_type, entry_key)
             repository = CatalogDraftRepository(session)
             draft = await repository.find(media_type, _identities(entry))
             proposed = _with_theme_flag(
@@ -382,7 +348,7 @@ class CatalogBrowser:
     ) -> CatalogEntryDetail:
         """Remove an entry's draft."""
         async with self._database.write_session() as session:
-            entry = await self._entry(session, media_type, entry_key)
+            entry = await _entry(session, media_type, entry_key)
             draft = await CatalogDraftRepository(session).find(
                 media_type, _identities(entry)
             )
@@ -400,7 +366,7 @@ class CatalogBrowser:
             drafts = CatalogDraftRepository(session)
             for entry_key in dict.fromkeys(body.entry_keys):
                 try:
-                    entry = await self._entry(session, media_type, entry_key)
+                    entry = await _entry(session, media_type, entry_key)
                 except PublicServiceError as exc:
                     if exc.status_code != 404:
                         raise
@@ -409,3 +375,39 @@ class CatalogBrowser:
                     await session.delete(draft)
                     discarded += 1
         return CatalogDraftsDiscarded(discarded=discarded)
+
+
+async def _entry(
+    session: AsyncSession, media_type: CatalogMediaType, entry_key: str
+) -> Entry:
+    """Return the catalog entry an entry name identifies.
+
+    Raises:
+        PublicServiceError: When the name is malformed or nothing matches.
+    """
+    await _require_enabled(session)
+    try:
+        field, value = parse_entry_file_stem(entry_key)
+    except ValueError as exc:
+        raise PublicServiceError(404, "Catalog entry not found") from exc
+    catalog = CatalogRepository(session)
+    if media_type is CatalogMediaType.COLLECTION:
+        found = (
+            await catalog.collections_by_tmdb_id({value})
+            if field == "tmdb_id" and isinstance(value, int)
+            else {}
+        )
+        if found:
+            return catalog_collection_entry(next(iter(found.values())))
+    elif item := await catalog.find_item(MediaType(media_type), field, value):
+        seasons = await catalog.list_seasons(item.id or 0)
+        return catalog_item_entry(
+            item,
+            {s.season_num: s.poster_url for s in seasons if s.poster_url},
+        )
+    raise PublicServiceError(404, "Catalog entry not found")
+
+
+async def _require_enabled(session: AsyncSession) -> None:
+    if not await catalog_enabled(session):
+        raise PublicServiceError(409, "OvertureDB is disabled")

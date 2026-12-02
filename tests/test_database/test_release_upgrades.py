@@ -49,7 +49,7 @@ def test_every_release_has_each_database_and_the_current_one_too() -> None:
 
 def _restore(release: Path, path: Path) -> None:
     with closing(sqlite3.connect(path)) as connection:
-        connection.executescript(release.read_text())
+        connection.executescript(release.read_text(encoding="utf-8"))
 
 
 def _broken_checks(path: Path) -> list[str]:

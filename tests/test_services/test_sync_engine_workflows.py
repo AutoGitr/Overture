@@ -44,6 +44,7 @@ lazy from overture.media_servers.adapters import (
     SyncStopCheck,
     image_version,
 )
+lazy from overture.media_servers.collections import NoCollectionThemes
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.repositories.copies import CopyRepository
 lazy from overture.schemas.sync import (
@@ -102,16 +103,30 @@ def normalized_items() -> list[ServerItem]:
     ]
 
 
+class Listing:
+    """A fake server's collections: what it lists, and no themes."""
+
+    themes = NoCollectionThemes()
+    smart = None
+
+    def __init__(self, server: FakeProvider) -> None:
+        self._server = server
+
+    async def list_all(self) -> list[ServerCollection]:
+        return await self._server.list_collections()
+
+
 class FakeProvider:
     server_type = ServerType.PLEX
 
     def __init__(self) -> None:
         self.items = normalized_items()
-        self.collections: list[ServerCollection] = []
         self.calls: list[dict[str, Any]] = []
+        #: A fake server keeps no collections unless a test lists some.
+        self.collections: Listing | None = None
 
     async def list_collections(self) -> list[ServerCollection]:
-        return self.collections
+        raise AssertionError("This server keeps no collections")
 
     async def get_sections(self) -> list[ServerSection]:
         return server_sections(self.items)
@@ -798,6 +813,10 @@ async def test_full_sync_stop_interrupts_collection_requests_and_frees_the_slot(
             cancelled.set()
 
     class Provider(FakeProvider):
+        def __init__(self) -> None:
+            super().__init__()
+            self.collections = Listing(self)
+
         @override
         async def list_collections(self) -> list[ServerCollection]:
             if phase == "collection listing":

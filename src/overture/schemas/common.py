@@ -55,12 +55,12 @@ class StatusResponse(StrictBaseModel):
     status: Status
 
     @classmethod
-    def start(cls, started: bool) -> Self:
+    def start(cls, *, started: bool) -> Self:
         """Say whether a job started, or was already running."""
         return cls(status=Status.STARTED if started else Status.ALREADY_RUNNING)
 
     @classmethod
-    def stop(cls, stopping: bool) -> Self:
+    def stop(cls, *, stopping: bool) -> Self:
         """Say whether a running job was asked to stop, or none was running."""
         return cls(status=Status.STOPPING if stopping else Status.NOT_RUNNING)
 

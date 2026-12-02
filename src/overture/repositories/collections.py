@@ -388,8 +388,8 @@ class CollectionRepository:
     async def bulk_set_monitored(
         self,
         collection_ids: list[int],
-        monitored: bool,
         *,
+        monitored: bool,
         timestamp: datetime,
     ) -> int:
         """Set the monitored flag of listed, managed collections; count the matches."""

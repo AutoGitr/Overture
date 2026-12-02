@@ -97,7 +97,7 @@ class CollectionBulk:
             ),
             "orphan": lambda i, _: adoption.orphan(i),
             "set_monitored": lambda i, body: editor.set_monitored(
-                i, bool(body.monitored)
+                i, monitored=bool(body.monitored)
             ),
             **dict.fromkeys(OPTION_EDITS, self._edit_options),
         }

@@ -1,6 +1,7 @@
 """Collection groups: their names, shared policy, set and members."""
 
 lazy import logging
+lazy from typing import Literal
 
 lazy from ...db.models.collection_group import CollectionGroup
 lazy from ...db.models.media_collection import MediaCollection
@@ -130,42 +131,52 @@ class CollectionGroups:
                 raise PublicServiceError(
                     422, "Choose what happens to the group's collections"
                 )
-            if body.collections in {"orphan", "both"}:
-                for row in rows:
-                    identity = row.id or 0
-                    try:
-                        async with self._access.asset_locks.acquire(
-                            f"collection:{identity}"
-                        ):
-                            if body.collections == "orphan":
-                                await self._adoption.orphan_locked(
-                                    identity, set_removed=True
-                                )
-                            else:
-                                await self._editor.delete_locked(row)
-                        result.collection_ids.append(identity)
-                    except Exception as exc:  # noqa: BLE001 -- one collection's failure is reported; the rest go on
-                        result.errors[identity] = str(exc)
+            if body.collections in ("orphan", "both"):
+                await self._release(rows, body.collections, result)
             else:
                 result.collection_ids.extend(row.id or 0 for row in rows)
             if not result.errors:
-                async with self._access.database.write_session() as session:
-                    repo = CollectionRepository(session)
-                    group = await repo.group(name)
-                    if group is not None:
-                        members = await repo.group_members(group)
-                        if body.group is not None:
-                            moved_to = await repo.ensure_group(body.group)
-                            for row in members:
-                                row.group = moved_to
-                                row.generated_value = None
-                                row.updated_at = utc_now()
-                                session.add(row)
-                            await session.flush()
-                            await apply_needs(session, collections=members)
-                        await session.delete(group)
+                await self._drop(name, body.group)
         await self._access.changed()
         return result
+
+    async def _release(
+        self,
+        rows: list[MediaCollection],
+        how: Literal["orphan", "both"],
+        result: BulkCollectionOperationResult,
+    ) -> None:
+        """Orphan or delete each collection, recording which succeeded."""
+        for row in rows:
+            identity = row.id or 0
+            try:
+                async with self._access.asset_locks.acquire(f"collection:{identity}"):
+                    if how == "orphan":
+                        await self._adoption.orphan_locked(identity, set_removed=True)
+                    else:
+                        await self._editor.delete_locked(row)
+                result.collection_ids.append(identity)
+            except Exception as exc:  # noqa: BLE001 -- one collection's failure is reported; the rest go on
+                result.errors[identity] = str(exc)
+
+    async def _drop(self, name: str, move_to: str | None) -> None:
+        """Delete the group, first moving what it still holds into *move_to*."""
+        async with self._access.database.write_session() as session:
+            repo = CollectionRepository(session)
+            group = await repo.group(name)
+            if group is None:
+                return
+            members = await repo.group_members(group)
+            if move_to is not None:
+                moved_to = await repo.ensure_group(move_to)
+                for row in members:
+                    row.group = moved_to
+                    row.generated_value = None
+                    row.updated_at = utc_now()
+                    session.add(row)
+                await session.flush()
+                await apply_needs(session, collections=members)
+            await session.delete(group)
 
     async def list(self) -> list[CollectionGroupRead]:
         """Return the groups by name, each with its set."""
@@ -221,7 +232,11 @@ class CollectionGroups:
             libraries = {library for row in members for library in row.library_ids}
         if body.generator is not None:
             held |= set(
-                (await self._access.library_types(body.generator.library_ids)).values()
+                (
+                    await self._access.libraries.library_types(
+                        body.generator.library_ids
+                    )
+                ).values()
             )
             libraries |= set(body.generator.library_ids)
         # An empty group may come to hold either, on any server, so it offers
@@ -230,11 +245,13 @@ class CollectionGroups:
             body,
             held or tuple(MediaType),
             smart=False,
-            servers=self._access.server_types(libraries)
-            or self._access.configured_types(),
+            servers=self._access.servers.server_types(libraries)
+            or self._access.servers.configured_types(),
         )
         if body.generator is not None:
-            types = await self._access.library_types(body.generator.library_ids)
+            types = await self._access.libraries.library_types(
+                body.generator.library_ids
+            )
             self._validator.smart_set(types, smart=body.generator.smart)
             for library_id, media_type in types.items():
                 self._validator.generator(library_id, media_type, body.generator)
@@ -329,7 +346,7 @@ class CollectionGroups:
             return
         if outcome is not None:
             await outcome.report(
-                report, f"{name} separator", servers=self._access.log_server
+                report, f"{name} separator", servers=self._access.servers.log_server
             )
 
     async def sync_collections(self, collection_ids: list[int], report: Report) -> None:
@@ -356,4 +373,6 @@ class CollectionGroups:
             except Exception as exc:  # noqa: BLE001 -- one collection's failure is reported; the rest go on
                 await report(JobOutcome.ERROR, row.title, str(exc), finished=False)
                 continue
-            await outcome.report(report, row.title, servers=self._access.log_server)
+            await outcome.report(
+                report, row.title, servers=self._access.servers.log_server
+            )

@@ -1,6 +1,6 @@
 import packageJson from "../../../package.json" with { type: "json" };
 import { DEFAULT_APP_SETTINGS } from "../../generated/settings";
-import { toLibrarySummary } from "../../lib/rest/cache";
+import { toLibrarySummary } from "../../lib/rest/mediaItemSummary";
 import type { JobLogFeed } from "../../lib/stores/jobLogFeed.svelte";
 import type {
   AppSettingsRead,

@@ -96,7 +96,7 @@ class TypeScriptRenderer:
                 self.render_named_schema(ref_name, ref_schema)
 
         body = self.schema_to_ts(schema)
-        if self._is_plain_object(schema):
+        if _is_plain_object(schema):
             self.output.append(f"export interface {name} {body}\n\n")
         else:
             self.output.append(f"export type {name} = {body};\n\n")
@@ -123,11 +123,14 @@ class TypeScriptRenderer:
             if ref_name in self.shared_types:
                 self._import_shared(ref_name)
 
-    def schema_to_ts(self, schema: dict[str, Any] | bool | None) -> str:
+    def schema_to_ts(
+        self,
+        schema: dict[str, Any] | bool | None,  # noqa: FBT001 -- true and false are JSON schemas, not flags
+    ) -> str:
         if schema is None or isinstance(schema, bool):
             return "unknown"
         if "$ref" in schema:
-            return self._ref_name(str(schema["$ref"]))
+            return _ref_name(str(schema["$ref"]))
         if "const" in schema:
             return _ts_literal(schema["const"])
         if "enum" in schema and is_array(schema["enum"]):
@@ -164,32 +167,18 @@ class TypeScriptRenderer:
         if is_object(props):
             for prop_name, prop_schema in props.items():
                 optional = "" if prop_name in required else "?"
-                prop_type = self._indent_continuation(self.schema_to_ts(prop_schema), 2)
-                lines.append(
-                    f"  {self._property_name(prop_name)}{optional}: {prop_type};"
-                )
+                prop_type = _indent_continuation(self.schema_to_ts(prop_schema), 2)
+                lines.append(f"  {_property_name(prop_name)}{optional}: {prop_type};")
 
         additional = schema.get("additionalProperties")
         if is_object(additional):
-            additional_type = self._indent_continuation(
-                self.schema_to_ts(additional), 2
-            )
+            additional_type = _indent_continuation(self.schema_to_ts(additional), 2)
             lines.append(f"  [key: string]: {additional_type};")
         elif additional is True:
             lines.append("  [key: string]: unknown;")
 
         lines.append("}")
         return "\n".join(lines)
-
-    def _indent_continuation(self, value: str, spaces: int) -> str:
-        lines = value.splitlines()
-        if len(lines) <= 1:
-            return value
-        indent = " " * spaces
-        return "\n".join([lines[0], *(f"{indent}{line}" for line in lines[1:])])
-
-    def _is_plain_object(self, schema: dict[str, Any]) -> bool:
-        return "properties" in schema or schema.get("type") == "object"
 
     def _union(self, schemas: list[dict[str, Any]]) -> str:
         parts = [self.schema_to_ts(schema) for schema in schemas]
@@ -201,19 +190,13 @@ class TypeScriptRenderer:
         if is_object(value):
             ref = value.get("$ref")
             if isinstance(ref, str):
-                names.add(self._ref_name(ref))
+                names.add(_ref_name(ref))
             for child in value.values():
                 names.update(self._referenced_names(child))
         elif is_array(value):
             for child in value:
                 names.update(self._referenced_names(child))
         return names
-
-    def _ref_name(self, ref: str) -> str:
-        return ref.rsplit("/", 1)[-1]
-
-    def _property_name(self, name: str) -> str:
-        return name if IDENTIFIER_RE.fullmatch(name) else _ts_literal(name)
 
     def text(self) -> str:
         """Return the module with its import block resolved."""
@@ -223,6 +206,26 @@ class TypeScriptRenderer:
             header.append(f'import type {{ {names} }} from "{REST_TYPES_MODULE}";\n\n')
             header.append(f'export type {{ {names} }} from "{REST_TYPES_MODULE}";\n\n')
         return "".join([*header, *self.output])
+
+
+def _indent_continuation(value: str, spaces: int) -> str:
+    lines = value.splitlines()
+    if len(lines) <= 1:
+        return value
+    indent = " " * spaces
+    return "\n".join([lines[0], *(f"{indent}{line}" for line in lines[1:])])
+
+
+def _is_plain_object(schema: dict[str, Any]) -> bool:
+    return "properties" in schema or schema.get("type") == "object"
+
+
+def _ref_name(ref: str) -> str:
+    return ref.rsplit("/", 1)[-1]
+
+
+def _property_name(name: str) -> str:
+    return name if IDENTIFIER_RE.fullmatch(name) else _ts_literal(name)
 
 
 def _job_tables(renderer: TypeScriptRenderer) -> str:

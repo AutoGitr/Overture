@@ -131,7 +131,7 @@ async def test_stats_with_seeded_data(
         monitored=False,
     )
     # OvertureDB says it has no theme: complete, but nothing was matched.
-    set_needed(movie2, ServerAsset.THEME, False)
+    set_needed(movie2, ServerAsset.THEME, needed=False)
     # Seed show with 2 seasons
     show1 = MediaItem(
         media_type=MediaType.SHOW,

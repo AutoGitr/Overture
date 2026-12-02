@@ -42,7 +42,8 @@ class TermRepository:
         if stale:
             await self._replace(stale)
         changed: dict[int, set[TermKind]] = {}
-        for item_id, kind in stale:
+        for key in stale:
+            item_id, kind = key
             changed.setdefault(item_id, set()).add(kind)
         return {item_id: frozenset(kinds) for item_id, kinds in changed.items()}
 

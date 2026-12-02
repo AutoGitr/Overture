@@ -66,14 +66,16 @@ class CollectionArr:
             return CollectionMissing(titles=[], requestable=requestable)
         found: dict[tuple[MediaType, int], CollectionMissingTitle] = {}
         truncated = False
-        region = await self._access.region()
+        region = await self._access.libraries.region()
         for part in row.libraries:
             if part.criteria is None:
                 continue
             missing = await self._effects.missing(
                 criteria_of(part),
                 part.media_type,
-                await self._access.library_items(part.library_id, part.media_type),
+                await self._access.libraries.library_items(
+                    part.library_id, part.media_type
+                ),
                 region=region,
             )
             truncated = truncated or missing.truncated
@@ -111,7 +113,7 @@ class CollectionArr:
             done = await self.request(
                 media_type,
                 criteria_of(part),
-                await self._access.library_items(part.library_id, media_type),
+                await self._access.libraries.library_items(part.library_id, media_type),
                 settings,
                 [t.tmdb_id for t in titles if t.media_type is media_type]
                 if titles is not None

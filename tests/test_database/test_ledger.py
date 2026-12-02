@@ -203,10 +203,10 @@ def test_only_evidence_of_another_image_takes_a_copys_content(
 def test_an_asset_nothing_is_wanted_for_is_complete_as_it_is() -> None:
     collection = MediaCollection(id=2, title="Saga")
 
-    set_needed(collection, ServerAsset.THEME, False)
+    set_needed(collection, ServerAsset.THEME, needed=False)
     assert _status(collection, ServerAsset.THEME) is AssetStatus.COMPLETE
 
-    set_needed(collection, ServerAsset.THEME, True)
+    set_needed(collection, ServerAsset.THEME, needed=True)
     assert _status(collection, ServerAsset.THEME) is AssetStatus.MISSING
 
 

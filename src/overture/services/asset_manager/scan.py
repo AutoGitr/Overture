@@ -20,7 +20,7 @@ lazy from ...domain import (
     text_sort_key,
 )
 lazy from ...jobs.progress_log import JobOutcome
-lazy from ...jobs.runner import JobContext, run_managed_job
+lazy from ...jobs.runner import JobContext, ManagedJob, run_managed_job
 lazy from ...jobs.tally import AssetScanTally
 lazy from ...repositories.media_items import MediaItemRepository
 lazy from ...schemas.asset_manager import AssetIssue, ScanRequest
@@ -386,46 +386,56 @@ async def run_scan(
                     )
                 total = await owned_thread(stage_item_folders, item_folders, work_path)
             await job.planned(total)
-            done = 0
-            while not job.stop_requested():
-                work = await owned_thread(scan_work_batch, work_path, done)
-                if not work:
-                    break
-                async with aclosing(
-                    in_order(
-                        work,
-                        lambda folder: _scan_folder(
-                            folder, params, app_config=app_config
-                        ),
-                        limit=_SCAN_CONCURRENCY,
-                    )
-                ) as scanned:
-                    async for folder, found in scanned:
-                        if job.stop_requested():
-                            break
-                        if isinstance(found, Exception):
-                            await job.report(
-                                JobOutcome.ERROR,
-                                folder.name,
-                                str(found),
-                                issues=[],
-                            )
-                            continue
-                        first, *rest = list(
-                            batched(found, _ISSUE_BATCH, strict=False)
-                        ) or [()]
-                        await job.report(
-                            JobOutcome.CHECKED,
-                            folder.name,
-                            f"{count_label(len(found), 'issue')} found"
-                            if found
-                            else "no issues found",
-                            issues=tally.collect(*first),
-                        )
-                        for issues in rest:
-                            await job.progress(issues=tally.collect(*issues))
+            await _scan_staged(job, tally, work_path, params, app_config=app_config)
 
-                done += len(work)
+
+async def _scan_staged(
+    job: ManagedJob[AssetScanTally],
+    tally: AssetScanTally,
+    work_path: Path,
+    params: ScanRequest,
+    *,
+    app_config: Settings,
+) -> None:
+    """Scan the staged folders a batch at a time, until done or stopped."""
+    done = 0
+    while not job.stop_requested():
+        work = await owned_thread(scan_work_batch, work_path, done)
+        if not work:
+            return
+        async with aclosing(
+            in_order(
+                work,
+                lambda folder: _scan_folder(folder, params, app_config=app_config),
+                limit=_SCAN_CONCURRENCY,
+            )
+        ) as scanned:
+            async for folder, found in scanned:
+                if job.stop_requested():
+                    break
+                await _report_folder(job, tally, folder, found)
+        done += len(work)
+
+
+async def _report_folder(
+    job: ManagedJob[AssetScanTally],
+    tally: AssetScanTally,
+    folder: Path,
+    found: list[AssetIssue] | Exception,
+) -> None:
+    """Report one scanned folder: its error, or its issues a batch at a time."""
+    if isinstance(found, Exception):
+        await job.report(JobOutcome.ERROR, folder.name, str(found), issues=[])
+        return
+    first, *rest = list(batched(found, _ISSUE_BATCH, strict=False)) or [()]
+    await job.report(
+        JobOutcome.CHECKED,
+        folder.name,
+        f"{count_label(len(found), 'issue')} found" if found else "no issues found",
+        issues=tally.collect(*first),
+    )
+    for issues in rest:
+        await job.progress(issues=tally.collect(*issues))
 
 
 def _create_scan_work(connection: sqlite3.Connection) -> None:

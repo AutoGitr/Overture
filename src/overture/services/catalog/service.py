@@ -115,7 +115,7 @@ class CatalogService:
         await self.job.shutdown()
         logger.debug("OvertureDB scheduler stopped")
 
-    async def set_enabled(self, enabled: bool) -> CatalogStatus:
+    async def set_enabled(self, *, enabled: bool) -> CatalogStatus:
         """Persist enabled state, recompute asset needs, and reschedule."""
         async with self._database.write_session() as session:
             schedule = await save_schedule(
@@ -170,7 +170,7 @@ class CatalogService:
         """Start a catalog sync, unless the catalog is off or one is running."""
         if not (await self.get_status()).enabled:
             return StatusResponse(status=Status.DISABLED)
-        return StatusResponse.start(self.start_background_sync())
+        return StatusResponse.start(started=self.start_background_sync())
 
     @staticmethod
     async def _publish_sync_event(

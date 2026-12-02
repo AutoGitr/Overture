@@ -152,10 +152,11 @@ async def test_a_provider_lists_what_replies_hold_or_says_the_server_failed(
 
     configure(app_config, type=kind)
     provider = _provider(kind, app_config, reply)
+    assert provider.collections is not None
     try:
         for listing in (
             provider.get_sections,
-            provider.list_collections,
+            provider.collections.list_all,
             lambda: _pages(provider),
         ):
             sent = 0

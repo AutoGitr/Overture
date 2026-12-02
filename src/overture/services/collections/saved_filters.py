@@ -95,7 +95,7 @@ class SavedFilters:
         self, criteria: FilterGroup, named: MediaType | None
     ) -> dict[MediaType, str]:
         """Why each media type's titles cannot be tested by the criteria."""
-        servers = self._access.configured_types()
+        servers = self._access.servers.configured_types()
         unavailable: dict[MediaType, str] = {}
         for media_type in MediaType:
             if named is not None and named is not media_type:

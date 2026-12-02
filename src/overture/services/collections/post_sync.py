@@ -110,7 +110,8 @@ class AutoAssets:
         self._art = art
         self._themes = themes
 
-    def applies(self, synced: SyncedCollection) -> bool:
+    @staticmethod
+    def applies(synced: SyncedCollection) -> bool:
         return synced.on_server
 
     async def run(self, synced: SyncedCollection) -> None:
@@ -221,7 +222,8 @@ class MemberLabel:
         self._access = access
         self._membership = membership
 
-    def applies(self, synced: SyncedCollection) -> bool:
+    @staticmethod
+    def applies(synced: SyncedCollection) -> bool:
         return bool(synced.policy.member_label) and synced.plex and synced.on_server
 
     async def run(self, synced: SyncedCollection) -> None:
@@ -242,7 +244,7 @@ class MemberLabel:
                     for member in synced.members
                     if member.library_id == part.library_id
                 },
-                await self._access.part_items(
+                await self._access.libraries.part_items(
                     part, TermSelection(frozenset({TermKind.LABEL}))
                 ),
             )
@@ -342,7 +344,7 @@ class RequestMissing:
                 await self._arr.request(
                     part.media_type,
                     criteria_of(part),
-                    await self._access.part_items(part),
+                    await self._access.libraries.part_items(part),
                     synced.settings,
                 )
 
@@ -355,7 +357,8 @@ class HomeOrder:
     def __init__(self, *, access: CollectionAccess) -> None:
         self._access = access
 
-    def applies(self, synced: SyncedCollection) -> bool:
+    @staticmethod
+    def applies(synced: SyncedCollection) -> bool:
         return synced.plex and synced.policy.home_order is not None and synced.on_server
 
     async def run(self, synced: SyncedCollection) -> None:
@@ -382,7 +385,7 @@ class HomeOrder:
                     row.visible_home or row.visible_shared or row.visible_library
                 ):
                     ordered.append((policy.home_order, row.title.casefold(), held))
-        await self._access.library_provider(library_id).order_collection_hubs(
+        await self._access.servers.smart(library_id).order_hubs(
             library_id, [server_id for _, _, server_id in sorted(ordered)]
         )
 
@@ -421,8 +424,8 @@ class PostSync:
                 plex_libraries=frozenset(
                     part.library_id
                     for part in row.libraries
-                    if self._access.configured(part.server_id)
-                    and self._access.plex(part.library_id)
+                    if self._access.servers.configured(part.server_id)
+                    and self._access.servers.plex(part.library_id)
                 ),
             )
         failures: list[str] = []

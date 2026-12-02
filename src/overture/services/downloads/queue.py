@@ -1,7 +1,7 @@
 """What a download job targets, and queuing one inside the caller's transaction."""
 
 lazy from collections.abc import Awaitable, Callable
-lazy from dataclasses import asdict, dataclass
+lazy from dataclasses import asdict, dataclass, field
 lazy from datetime import datetime
 lazy from typing import Self
 
@@ -129,17 +129,26 @@ class JobTarget:
         )
 
 
+@dataclass(slots=True, frozen=True, kw_only=True)
+class StagedJob:
+    """The job a target was staged as."""
+
+    job_id: str
+    #: The job is new, rather than an active one reused.
+    created: bool
+    #: The jobs it cancelled, each with its title.
+    cancelled: list[tuple[DownloadJob, str]] = field(
+        default_factory=list[tuple[DownloadJob, str]]
+    )
+
+
 async def add_job(
     session: AsyncSession, target: JobTarget, *, supersede: bool = True
-) -> tuple[str, bool, list[tuple[DownloadJob, str]]]:
+) -> StagedJob:
     """Stage a job for *target* unless its slot already has one for it.
 
     An active job for the same source is reused. A job for another source is
     cancelled in favour of this one, or reused without *supersede*.
-
-    Returns:
-        The job's ID, whether it is new, and the jobs it cancelled with their
-        titles.
 
     Raises:
         ValueError: When a season slot names a season of another item.
@@ -162,13 +171,13 @@ async def add_job(
             target.poster_style,
         )
         if same or not supersede:
-            return existing.id, False, []
+            return StagedJob(job_id=existing.id, created=False)
 
     now = utc_now()
     repository.cancel((job for job, _ in active), now=now)
     job = repository.create(created_at=now, **asdict(target))
     await session.flush()
-    return job.id, True, active
+    return StagedJob(job_id=job.id, created=True, cancelled=active)
 
 
 def _apply_done(target: DownloadJob, *, now: datetime) -> None:

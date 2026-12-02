@@ -37,6 +37,10 @@ lazy from overture.media_servers.adapters import ProviderImageRequest
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.jellyfin import JellyfinProvider
 lazy from overture.media_servers.plex import PlexProvider
+lazy from overture.media_servers.plex.provider import (
+    PlexCollections,
+    PlexCollectionThemes,
+)
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.collections import (
     BulkCollectionOperation,
@@ -70,6 +74,20 @@ lazy from tests.media_servers import TEST_SERVER_ID, configure, server_of
 lazy from tests.runtime_helpers import NoopProviderRegistry, make_remover, unused
 
 
+class RecordedThemes(PlexCollectionThemes):
+    """Plex's collection themes, whose deletions are recorded instead of sent."""
+
+    def __init__(self, server: FakePlex) -> None:
+        super().__init__(server.client)
+        self._server = server
+
+    @override
+    async def delete(self, server_item_id: str) -> None:
+        if self._server.delete_error:
+            raise self._server.delete_error
+        self._server.deleted_theme_for.append(server_item_id)
+
+
 class FakePlex(PlexProvider):
     """A Plex provider that records what it was asked instead of calling Plex."""
 
@@ -81,15 +99,11 @@ class FakePlex(PlexProvider):
             server_id=TEST_SERVER_ID,
             app_config=app_config,
         )
-        self._delete_error = delete_error
+        self.delete_error = delete_error
         self.deleted_theme_for: list[str] = []
         self.image_requests: list[tuple[str, ArtType, ImageSize | None, str]] = []
-
-    @override
-    async def delete_collection_theme(self, server_item_id: str) -> None:
-        if self._delete_error:
-            raise self._delete_error
-        self.deleted_theme_for.append(server_item_id)
+        self.collections = PlexCollections(self)
+        self.collections.themes = RecordedThemes(self)
 
     @override
     async def build_collection_image_request(
@@ -447,13 +461,13 @@ async def test_monitored_flags_change_only_listed_collections(
     await _collection(db_session, "c2")
     service = _service(app_config=app_config, database=database)
 
-    single = await service.editor.set_monitored(1, False)
-    bulk = await service.editor.bulk_set_monitored([1, 2, 999], False)
+    single = await service.editor.set_monitored(1, monitored=False)
+    bulk = await service.editor.bulk_set_monitored([1, 2, 999], monitored=False)
 
     assert single.monitored is False
     assert bulk.updated == 2
     with pytest.raises(PublicServiceError) as exc_info:
-        await service.editor.set_monitored(999, False)
+        await service.editor.set_monitored(999, monitored=False)
     assert exc_info.value.status_code == 404
 
 

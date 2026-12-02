@@ -22,7 +22,13 @@ lazy from ...db.models.download_job import DownloadJob
 lazy from ...db.models.media_collection import CollectionLibrary, MediaCollection
 lazy from ...db.session import Database
 lazy from ...domain import DeliveryChannel, ServerAsset, ThemeBulkSource, ThemeIdSource
-lazy from ...media_servers.adapters import FolderThemes, NoCollectionThemes
+lazy from ...media_servers.collections import (
+    FolderThemes,
+    NoCollectionThemes,
+    UploadThemes,
+    theme_support,
+)
+lazy from ...media_servers.errors import MediaServerError
 lazy from ...media_servers.registry import CollectionProvider, ProviderRegistry
 lazy from ...repositories.catalog import CatalogRepository
 lazy from ...repositories.collections import CollectionRepository
@@ -41,12 +47,10 @@ lazy from .theme import DownloadThemeHandler
 
 def _storage_unavailable(provider: CollectionProvider) -> str | None:
     """Why one server cannot store a collection theme, or ``None`` when it can."""
-    if isinstance(provider.collections, NoCollectionThemes):
+    themes = theme_support(provider.collections)
+    if isinstance(themes, NoCollectionThemes):
         return f"{provider.server.title} does not support collection themes"
-    if (
-        isinstance(provider.collections, FolderThemes)
-        and provider.server.collections_path is None
-    ):
+    if isinstance(themes, FolderThemes) and provider.server.collections_path is None:
         setting = provider.server.variable("collections_path")
         return f"Set {setting} to store collection themes"
     return None
@@ -135,9 +139,16 @@ async def _deliver_collection_theme(
         row, ServerAsset.THEME, provider_registry
     ):
         if destination.channel is DeliveryChannel.UPLOAD:
-            theme_id = await provider_registry.get(
-                destination.server_id or 0
-            ).upload_collection_theme(destination.server_item_id or "", audio_bytes)
+            provider = provider_registry.get(destination.server_id or 0)
+            themes = theme_support(provider.collections)
+            # Only a server that stores uploaded themes is an upload destination.
+            if not isinstance(themes, UploadThemes):
+                raise MediaServerError(
+                    f"{provider.server.title} does not store uploaded collection themes"
+                )
+            theme_id = await themes.upload(
+                destination.server_item_id or "", audio_bytes
+            )
             delivered.append(Delivered(destination, ref=theme_id))
     for destination, provider, part, folder in await theme_folders(
         row, provider_registry

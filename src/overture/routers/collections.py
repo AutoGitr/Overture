@@ -244,6 +244,7 @@ async def save_collection_group_policy(
     groups: CollectionGroupsDep,
     name: GroupPath,
     body: CollectionGroupPolicy,
+    *,
     new_set: Annotated[
         bool, Query(description="Create a set; refuse a group that already is one")
     ] = False,
@@ -410,7 +411,7 @@ async def set_collection_monitored(
     editor: CollectionEditorDep,
 ) -> MonitoredResponse:
     """Set whether a collection is monitored."""
-    return await editor.set_monitored(collection_id, body.monitored)
+    return await editor.set_monitored(collection_id, monitored=body.monitored)
 
 
 @router.patch("/bulk-monitored")
@@ -418,7 +419,9 @@ async def bulk_set_collection_monitored(
     body: BulkCollectionMonitorUpdate, editor: CollectionEditorDep
 ) -> BulkMonitorResponse:
     """Set the monitored flag for multiple collections at once."""
-    return await editor.bulk_set_monitored(body.collection_ids, body.monitored)
+    return await editor.bulk_set_monitored(
+        body.collection_ids, monitored=body.monitored
+    )
 
 
 @router.get("/{collection_id}/local-image/{art_type}", response_class=Response)
@@ -562,6 +565,7 @@ async def get_generated_collection_art(
     art_type: ArtTypePath,
     style: ArtStyle,
     art: CollectionArtDep,
+    *,
     title_only: bool = False,
 ) -> Response:
     """Return the art Overture would generate for the collection in *style*."""

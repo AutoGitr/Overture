@@ -4,9 +4,10 @@ lazy from typing import ClassVar, override
 
 lazy from ...config import MediaServerConfig, Settings
 lazy from ...domain import ServerType
-lazy from ..adapters import NoCollectionThemes, ServerWebLinks
+lazy from ..adapters import ServerWebLinks
+lazy from ..collections import NoCollectionThemes
 lazy from ..health import MediaServerHealthTracker
-lazy from ..jellyfin.provider import MediaBrowserProvider
+lazy from ..jellyfin.provider import MediaBrowserCollections, MediaBrowserProvider
 lazy from .client import EmbyClient
 
 
@@ -14,7 +15,6 @@ class EmbyProvider(MediaBrowserProvider[EmbyClient]):
     """Adapt Emby responses to the shared media-server contract."""
 
     server_type: ClassVar[ServerType] = ServerType.EMBY
-    collections = NoCollectionThemes()
 
     def __init__(
         self,
@@ -29,6 +29,9 @@ class EmbyProvider(MediaBrowserProvider[EmbyClient]):
             client=client or EmbyClient(server=server, health=health),
             server_id=server_id,
             app_config=app_config,
+        )
+        self.collections = MediaBrowserCollections(
+            self.client, themes=NoCollectionThemes(), timezone=app_config.tzinfo
         )
 
     @override

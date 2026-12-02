@@ -130,6 +130,7 @@ if [ "$FRONTEND_CHANGED" = true ]; then
     bun run lint:openapi
     bun run lint:unused
     bun run typecheck
+    bunx playwright test --list > /dev/null
     cd "$ROOT_DIR"
 fi
 

@@ -13,21 +13,21 @@ offline. ``FUZZ_EXAMPLES`` asks for more examples, as the weekly run does.
 # pyright: reportUnknownVariableType=false, reportUnknownMemberType=false
 # pyright: reportUntypedFunctionDecorator=false
 
+lazy import json
 lazy from collections.abc import Iterator
-lazy from typing import Any
+lazy from typing import Annotated, Any, cast
+lazy from urllib.parse import quote
 
 lazy import pytest
 lazy import schemathesis
-lazy from fastapi import FastAPI
+lazy from fastapi import FastAPI, params
+lazy from fastapi.dependencies.utils import get_flat_params
+lazy from fastapi.routing import APIRoute, iter_route_contexts
 lazy from hypothesis import HealthCheck, settings
+lazy from pydantic import TypeAdapter, ValidationError
+lazy from pydantic.fields import FieldInfo
 lazy from schemathesis.checks import not_a_server_error
-lazy from schemathesis.core.mutations import OperatorKind
 lazy from schemathesis.generation import GenerationMode
-lazy from schemathesis.generation.meta import (
-    CoveragePhaseData,
-    CoverageScenario,
-    FuzzingPhaseData,
-)
 lazy from schemathesis.specs.openapi.checks import (
     allow_header_conformance,
     ignored_auth,
@@ -102,30 +102,86 @@ def running_client(
         yield client
 
 
-def _changes_types(case: Any) -> bool:
-    """Whether a negative case gave a value another JSON type.
+def _accepted_only_by_conversion(case: Any, app: FastAPI) -> bool:
+    """Whether the server reads part of the case only by converting it.
 
-    Pydantic reads a value of another type where it can, such as ``0`` for
+    Pydantic reads a value of another type where it can, such as ``0.0`` for
     ``false`` or ``"5"`` for ``5``, so such a request may be accepted; the
-    schema names the types Overture writes and asks for. A case's other
-    mutations may leave valid data, as ``null`` where null is allowed, so one
-    type change is enough to make its acceptance proper.
+    schema names the types Overture writes and asks for. A body is read so
+    when strict JSON validation, which is lax validation without those
+    conversions, refuses it. A path or query value is always text, read so
+    when what it reads as is written otherwise, as `` 4`` for ``4``. Every
+    other constraint is still checked.
     """
-    data = case.meta.phase.data
-    if isinstance(data, CoveragePhaseData) and (
-        data.scenario is CoverageScenario.INCORRECT_TYPE
+    # Included routers stay nested; the contexts give each route's full path,
+    # written as the schema writes it. A method the path does not declare
+    # reaches no route, so none of its values is read.
+    route = next(
+        (
+            context.original_route
+            for context in iter_route_contexts(app.routes)
+            if isinstance(context.original_route, APIRoute)
+            and context.path_format == case.operation.path
+            and case.method.upper() in (context.methods or ())
+        ),
+        None,
+    )
+    if route is None:
+        return False
+    given = {**(case.path_parameters or {}), **(case.query or {})}
+    if any(
+        isinstance(field.field_info, params.Path | params.Query)
+        and isinstance(raw := given.get(field.alias), str)
+        and _read_otherwise(_adapter(field.field_info), raw)
+        for field in get_flat_params(route.dependant)
     ):
         return True
-    mutations = data.mutations if isinstance(data, FuzzingPhaseData) else ()
-    return any(mutation.operator is OperatorKind.CHANGE_TYPE for mutation in mutations)
+    if route.body_field is None or not isinstance(case.body, dict | list):
+        return False
+    try:
+        _adapter(route.body_field.field_info).validate_json(
+            json.dumps(case.body), strict=True
+        )
+    except ValidationError:
+        return True
+    return False
+
+
+def _adapter(field: FieldInfo) -> TypeAdapter[Any]:
+    """Validate as FastAPI validates *field*: its type with its constraints."""
+    return TypeAdapter[Any](cast("Any", Annotated)[field.annotation, field])
+
+
+def _read_otherwise(adapter: TypeAdapter[Any], raw: str) -> bool:
+    """Whether *raw* is read as a value that is written otherwise."""
+    try:
+        value = adapter.validate_strings(raw)
+    except ValidationError:
+        return False
+    if isinstance(value, str):
+        return value != raw
+    return json.dumps(adapter.dump_python(value, mode="json")) != raw
 
 
 def _answers_as_its_schema_says(
-    case: Any, running_client: TestClient, auth_headers: dict[str, str]
+    case: Any,
+    test_app: FastAPI,
+    running_client: TestClient,
+    auth_headers: dict[str, str],
 ) -> None:
     # Signed in as the web app is, with its CSRF header, so a refusal is the
     # route's own and not the CSRF check's.
     request = case.as_transport_kwargs(base_url="", headers=auth_headers)
+    # Each path value is sent percent-encoded, as a client sends it: written
+    # raw, a "?" or "#" would end the path, and a "%" or a dot segment would
+    # be read as something else.
+    if case.path_parameters:
+        request["url"] = case.operation.path.format_map(
+            {
+                name: quote(str(value), safe="")
+                for name, value in case.path_parameters.items()
+            }
+        )
     # A cookie the schema names is the client's to send, as a browser does,
     # except a generated session or CSRF token, which would sign it out.
     running_client.cookies.update(
@@ -144,7 +200,11 @@ def _answers_as_its_schema_says(
         response,
         excluded_checks=[
             *NOT_CHECKED,
-            *([negative_data_rejection] if _changes_types(case) else []),
+            *(
+                [negative_data_rejection]
+                if _accepted_only_by_conversion(case, test_app)
+                else []
+            ),
         ],
     )
     assert response.status_code != 500, response.text
@@ -164,9 +224,12 @@ def _fuzz(operations: Any) -> Any:
     """A test fuzzing *operations*."""
 
     def test(
-        case: Any, running_client: TestClient, auth_headers: dict[str, str]
+        case: Any,
+        test_app: FastAPI,
+        running_client: TestClient,
+        auth_headers: dict[str, str],
     ) -> None:
-        _answers_as_its_schema_says(case, running_client, auth_headers)
+        _answers_as_its_schema_says(case, test_app, running_client, auth_headers)
 
     return operations.parametrize()(
         settings(

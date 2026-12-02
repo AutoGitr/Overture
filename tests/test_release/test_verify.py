@@ -690,14 +690,17 @@ class _Collections:
         #: refreshes its membership writes queue do.
         self.saving: dict[str, int] = {}
         self.refreshes = 0
+        #: The fake is its own provider and its own collections.
+        self.collections = self
+        self.smart = None
 
-    async def list_collections(self) -> list[ServerCollection]:
+    async def list_all(self) -> list[ServerCollection]:
         return list(self.held.values())
 
     async def get_sections(self) -> list[Any]:
         return [ServerSection("1", "Movies", MediaType.MOVIE, library_id="1:1")]
 
-    async def create_collection(
+    async def create(
         self, _library: str, title: str, _media: Any, members: list[str]
     ) -> ServerCollection:
         made = ServerCollection(id=title, title=title, member_ids=tuple(members))
@@ -706,10 +709,10 @@ class _Collections:
         self.saving[made.id] = self.refreshes
         return made
 
-    async def get_collection_member_ids(self, collection_id: str) -> list[str]:
+    async def member_ids(self, collection_id: str) -> list[str]:
         return list(self.held[collection_id].member_ids)
 
-    async def set_collection_members(
+    async def set_members(
         self, collection_id: str, members: list[str], **_kwargs: Any
     ) -> MemberWrite:
         if self.fail_at == "members":
@@ -731,7 +734,7 @@ class _Collections:
             members, len(set(members) - before), len(before - set(members))
         )
 
-    async def update_collection_details(
+    async def update_details(
         self, collection_id: str, _library: str, details: CollectionDetails
     ) -> None:
         if self.fail_at == "details":
@@ -751,13 +754,11 @@ class _Collections:
             else "PremiereDate",
         }
 
-    async def upload_collection_art(
-        self, collection_id: str, art_type: Any, *_args: Any
-    ) -> None:
+    async def upload_art(self, collection_id: str, art_type: Any, *_args: Any) -> None:
         if art_type is ArtType.POSTER:
             self.items[collection_id]["ImageTags"] = {"Primary": "new"}
 
-    async def delete_collection(self, collection_id: str) -> None:
+    async def delete(self, collection_id: str) -> None:
         if self.saving.get(collection_id):
             # The refresh still saving it puts it back, as Jellyfin's does.
             self.held[f"{collection_id} again"] = replace(
@@ -978,6 +979,7 @@ async def test_the_years_are_narrowed_until_the_title_that_differs_is_named() ->
         [],
         None,
         common.Listing(frozenset(), import_unmanaged=True),
+        plex=None,
         lead=True,
     )
     first = common.Members(199, sorted(previews.titles)[:20])
@@ -1097,6 +1099,7 @@ async def test_a_server_that_does_not_lead_differs_in_details_but_not_in_labels(
         [],
         None,
         common.Listing(frozenset(), import_unmanaged=True),
+        plex=None,
         lead=False,
     )
     server = media_browser.MediaBrowserServer("emby", "http://emby.test", "key")
@@ -1351,6 +1354,7 @@ async def test_collection_assets_and_plex_themes_are_read_from_asset_deliveries(
         collections,
         plex_server,
         common.Listing(frozenset(), import_unmanaged=True),
+        plex=plex_server,
         lead=True,
     )
     try:

@@ -311,7 +311,8 @@ async def test_collections_are_listed_with_their_library_members_and_theme(
 ) -> None:
     provider = _provider(app_config, FakePlexClient())
 
-    movies, shows = await provider.list_collections()
+    assert provider.collections is not None
+    movies, shows = await provider.collections.list_all()
 
     assert (movies.id, movies.media_type, movies.library_id) == (
         "collection-1",

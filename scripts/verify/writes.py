@@ -16,6 +16,7 @@ lazy from overture.domain import (
 )
 lazy from overture.media_servers.adapters import CollectionDetails
 lazy from overture.media_servers.base import BaseMediaServerProvider
+lazy from overture.media_servers.collections import SmartCollections
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.plex.client import PLEX_CUSTOM_SORT
 lazy from overture.media_servers.plex.query import (
@@ -88,6 +89,11 @@ class WriteCheck:
         self.registry, self.provider = write_provider(
             direct.server, url, secret, verify=verify
         )
+        collections = self.provider.collections
+        if collections is None:
+            raise RuntimeError(f"{direct.server} keeps no collections")
+        #: The server's collections, which every write goes through.
+        self.collections = collections
         self.cases: list[Case] = []
         self.made: list[str] = []
         #: Each regular Plex collection made, by its section and its key in filters.
@@ -95,6 +101,16 @@ class WriteCheck:
         #: What the server holds of the edited collection, to set beside the
         #: other servers' after the same edit.
         self.edited: HeldFields | None = None
+
+    def filters(self) -> SmartCollections:
+        """The server's own filters, which only the Plex checks write through.
+
+        Raises:
+            RuntimeError: When the server evaluates no filters of its own.
+        """
+        if self.collections.smart is None:
+            raise RuntimeError(f"{self.direct.server} has no smart filters")
+        return self.collections.smart
 
     def case(self, label: str) -> Case:
         found = Case(self.direct.server, "", "writes", label)
@@ -241,14 +257,14 @@ class WriteCheck:
     async def create(self, check: Case, library: str, items: list[str]) -> str:
         """Create a regular collection of the first two movies."""
         first, second, *_ = items
-        created = await self.provider.create_collection(
+        created = await self.collections.create(
             library, f"{WRITE_PREFIX} regular", MediaType.MOVIE, [first, second]
         )
         self.made.append(created.id)
         if isinstance(self.direct, PlexServer):
             row = await self.held(created.id)
             self.filed[created.id] = (library.partition(":")[2], str(row.get("index")))
-        held = await self.provider.get_collection_member_ids(created.id)
+        held = await self.collections.member_ids(created.id)
         check.count, check.held = 2, len(set(held) & {first, second})
         if not held and isinstance(self.direct, MediaBrowserServer):
             check.note = await self.direct.members_to_a_user(created.id)
@@ -257,10 +273,10 @@ class WriteCheck:
     async def members(self, check: Case, collection_id: str, items: list[str]) -> None:
         """Replace a member; Plex keeps the order given, the others their own."""
         first, _, third, *_ = items
-        await self.provider.set_collection_members(
+        await self.collections.set_members(
             collection_id, [third, first], order=CollectionOrder.CUSTOM
         )
-        held = await self.provider.get_collection_member_ids(collection_id)
+        held = await self.collections.member_ids(collection_id)
         if isinstance(self.direct, PlexServer):
             if held != [third, first]:
                 check.error = f"the server holds {held}, not [{third}, {first}]"
@@ -275,14 +291,14 @@ class WriteCheck:
         As a sync does, the membership write that follows the creation adds
         the members its request could not hold.
         """
-        created = await self.provider.create_collection(
+        created = await self.collections.create(
             library, f"{WRITE_PREFIX} large", MediaType.MOVIE, items
         )
         self.made.append(created.id)
-        await self.provider.set_collection_members(
+        await self.collections.set_members(
             created.id, items, order=CollectionOrder.CUSTOM
         )
-        held = await self.provider.get_collection_member_ids(created.id)
+        held = await self.collections.member_ids(created.id)
         check.count, check.held = len(items), len(set(held) & set(items))
 
     async def details(self, check: Case, library: str, collection_id: str) -> None:
@@ -301,7 +317,7 @@ class WriteCheck:
             "sort title": f"{WRITE_PREFIX} sort",
             "summary": "Made by Overture's verify script",
         }
-        await self.provider.update_collection_details(
+        await self.collections.update_details(
             collection_id,
             library,
             CollectionDetails(
@@ -374,7 +390,7 @@ class WriteCheck:
     async def cleared(self, check: Case, library: str, collection_id: str) -> None:
         """Send no sort title or summary: the server takes both back, unlocked."""
         title = f"{WRITE_PREFIX} edited"
-        await self.provider.update_collection_details(
+        await self.collections.update_details(
             collection_id,
             library,
             CollectionDetails(
@@ -393,11 +409,9 @@ class WriteCheck:
     async def empty(self, check: Case, library: str) -> None:
         """Make a collection with no members and edit it, as a separator is."""
         title = f"{WRITE_PREFIX} separator"
-        created = await self.provider.create_collection(
-            library, title, MediaType.MOVIE, []
-        )
+        created = await self.collections.create(library, title, MediaType.MOVIE, [])
         self.made.append(created.id)
-        await self.provider.update_collection_details(
+        await self.collections.update_details(
             created.id,
             library,
             CollectionDetails(
@@ -421,7 +435,7 @@ class WriteCheck:
 
     async def member_tags(self, collection_id: str) -> set[str]:
         """The verify collection tags the collection's first member carries."""
-        first, *_ = await self.provider.get_collection_member_ids(collection_id)
+        first, *_ = await self.collections.member_ids(collection_id)
         tags: list[dict[str, Any]] = (await self.held(first)).get("Collection", [])
         return {
             str(tag["tag"]) for tag in tags if str(tag["tag"]).startswith(WRITE_PREFIX)
@@ -433,7 +447,7 @@ class WriteCheck:
             return {}
         ids = [
             collection_id,
-            *await self.provider.get_collection_member_ids(collection_id),
+            *await self.collections.member_ids(collection_id),
         ]
         return {
             item_id: (await self.direct.editor_item(item_id)).get("LockData")
@@ -458,7 +472,7 @@ class WriteCheck:
     async def artwork(self, check: Case, collection_id: str) -> None:
         before = await self.art(collection_id)
         for art_type in (ArtType.POSTER, ArtType.BACKGROUND):
-            await self.provider.upload_collection_art(
+            await self.collections.upload_art(
                 collection_id,
                 art_type,
                 render_art(art_type, ArtStyle.DARK, WRITE_PREFIX),
@@ -483,7 +497,7 @@ class WriteCheck:
         """
         plex = isinstance(self.direct, PlexServer)
         before = await self.art(collection_id)
-        await self.provider.update_collection_details(
+        await self.collections.update_details(
             collection_id,
             library,
             CollectionDetails(
@@ -496,8 +510,8 @@ class WriteCheck:
                 visible_home=True,
             ),
         )
-        members = await self.provider.get_collection_member_ids(collection_id)
-        await self.provider.set_collection_members(
+        members = await self.collections.member_ids(collection_id)
+        await self.collections.set_members(
             collection_id, members[::-1], order=CollectionOrder.CUSTOM
         )
         after = await self.art(collection_id)
@@ -507,7 +521,8 @@ class WriteCheck:
                 f"{before}, after an edit"
             )
 
-    def everything_since(self, year: int) -> str:
+    @staticmethod
+    def everything_since(year: int) -> str:
         """Overture's Plex query for the movies released after *year*."""
         return compile_plex_query(
             FilterGroup.model_validate(
@@ -533,19 +548,19 @@ class WriteCheck:
         self, check: Case, library: str, collection_id: str, query: str
     ) -> None:
         """Plex holds what its own query selects, and keeps the query."""
-        matching, _ = await self.provider.find_matching(
+        matching, _ = await self.filters().find_matching(
             library, MediaType.MOVIE, query, 0
         )
-        held = await self.provider.get_collection_member_ids(collection_id)
+        held = await self.collections.member_ids(collection_id)
         check.count, check.held = matching, len(held)
-        kept = await self.provider.smart_collection_filter(collection_id)
+        kept = await self.filters().filter_of(collection_id)
         if kept != query:
             check.note = f"Plex keeps the filter as {kept}"
 
     async def smart(self, check: Case, library: str) -> str:
         """Create a smart collection from Overture's query; Plex fills it."""
         query = self.everything_since(0)
-        created = await self.provider.create_smart_collection(
+        created = await self.filters().create(
             library, f"{WRITE_PREFIX} smart", MediaType.MOVIE, query
         )
         self.made.append(created.id)
@@ -555,7 +570,7 @@ class WriteCheck:
     async def refilter(self, check: Case, library: str, collection_id: str) -> None:
         """Change a smart collection's query, as a sync of an edited rule does."""
         query = self.everything_since(2000)
-        await self.provider.update_smart_collection_filter(
+        await self.filters().update_filter(
             collection_id, library, MediaType.MOVIE, query
         )
         await self.filled(check, library, collection_id, query)
@@ -591,7 +606,7 @@ class WriteCheck:
     async def discard(self, collection_id: str) -> None:
         """Delete a collection a step made, once its server is done with it."""
         await self.settled(collection_id)
-        await self.provider.delete_collection(collection_id)
+        await self.collections.delete(collection_id)
         if collection_id in self.made:
             self.made.remove(collection_id)
 
@@ -602,7 +617,7 @@ class WriteCheck:
         it made is found by its title.
         """
         swept: list[str] = []
-        for row in await self.provider.list_collections():
+        for row in await self.collections.list_all():
             if row.title.startswith(WRITE_PREFIX):
                 swept.append(f"{row.title!r} ({row.id}, {len(row.member_ids)} members)")
                 await self.discard(row.id)
@@ -642,7 +657,7 @@ class WriteCheck:
                     )
         left = [
             row.title
-            for row in await self.provider.list_collections()
+            for row in await self.collections.list_all()
             if row.title.startswith(WRITE_PREFIX)
         ]
         if left:

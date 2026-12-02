@@ -10,6 +10,7 @@ lazy from ..jobs.progress_log import LogServer
 lazy from ..utils.errors import PublicServiceError
 lazy from .adapters import ServerSection, ServerWebLinks
 lazy from .base import BaseMediaServerProvider
+lazy from .collections import ServerCollections
 lazy from .emby import EmbyProvider
 lazy from .errors import MediaServerError
 lazy from .health import MediaServerHealth, MediaServerHealthTracker
@@ -123,6 +124,20 @@ class ProviderRegistry:
         """Whether a kind of server keeps one collection for several libraries."""
         return _PROVIDERS[server_type].collections_span_libraries
 
+    def collections(self, server_id: int) -> ServerCollections:
+        """Return the collections of a configured server that keeps them.
+
+        Raises:
+            PublicServiceError: 409 when that server is not configured, 400 when
+                it keeps no collections.
+        """
+        provider = self.get(server_id)
+        if provider.collections is None:
+            raise PublicServiceError(
+                400, f"{provider.server.title} does not support collections."
+            )
+        return provider.collections
+
     def collection_providers(self) -> list[CollectionProvider]:
         """The providers of servers with collections Overture can manage."""
         return [
@@ -134,9 +149,7 @@ class ProviderRegistry:
     @property
     def collections_supported(self) -> bool:
         """Whether any configured server has collections Overture can manage."""
-        return any(
-            _PROVIDERS[server.type].collections is not None for server in self.servers
-        )
+        return any(_PROVIDERS[server.type].keeps_collections for server in self.servers)
 
     def health(self, server_key: str) -> MediaServerHealth:
         """Return what a configured server's last request found."""

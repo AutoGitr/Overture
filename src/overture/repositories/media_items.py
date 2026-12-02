@@ -30,7 +30,7 @@ lazy from ..domain import (
 lazy from .copies import in_libraries, on_server
 
 
-def _matching(for_update: bool) -> SelectOfScalar[MediaItem]:
+def _matching(*, for_update: bool) -> SelectOfScalar[MediaItem]:
     """Select media items, with their assets for an update.
 
     A lookup that only identifies the row skips loading them; reading them
@@ -83,7 +83,7 @@ class MediaItemRepository:
         for_update: bool = True,
     ) -> MediaItem | None:
         """Return the title a server keeps as *server_item_id*."""
-        stmt = _matching(for_update).where(
+        stmt = _matching(for_update=for_update).where(
             col(MediaItem.media_type) == media_type,
             col(MediaItem.id).in_(
                 select(MediaItemCopy.media_item_id).where(
@@ -135,7 +135,7 @@ class MediaItemRepository:
             return None
 
         priority = case(*((clause, rank) for rank, clause in matches), else_=None)
-        stmt = _matching(for_update).where(
+        stmt = _matching(for_update=for_update).where(
             col(MediaItem.media_type) == media_type,
             or_(*(clause for _rank, clause in matches)),
         )
@@ -195,7 +195,7 @@ class MediaItemRepository:
         for_update: bool = True,
     ) -> MediaItem | None:
         """Return a media item by filesystem folder path and type."""
-        stmt = _matching(for_update).where(
+        stmt = _matching(for_update=for_update).where(
             col(MediaItem.folder_path).in_(_folder_variants(folder_path)),
             col(MediaItem.media_type) == media_type,
         )

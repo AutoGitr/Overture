@@ -16,7 +16,11 @@ lazy from ..db.models.media_item import MediaItem
 lazy from ..db.models.season import Season
 lazy from ..db.session import Database
 lazy from ..domain import ArtType, ServerAsset
-lazy from ..media_servers.adapters import CollectionSupport, FolderThemes, UploadThemes
+lazy from ..media_servers.collections import (
+    CollectionSupport,
+    FolderThemes,
+    UploadThemes,
+)
 lazy from ..media_servers.registry import Provider, ProviderRegistry
 lazy from ..repositories.copies import CopyRepository
 lazy from ..repositories.removal import RemovalCounts, RemovalRepository
@@ -122,9 +126,9 @@ class AssetRemover:
 
     def _collection_supports(self) -> list[CollectionSupport]:
         return [
-            support
+            collections.themes
             for provider in self._providers.collection_providers()
-            if (support := provider.collections) is not None
+            if (collections := provider.collections) is not None
         ]
 
     def _collection_theme_file_unavailable(self) -> str | None:
@@ -266,8 +270,10 @@ class AssetRemover:
         if reason := self._collection_theme_server_unavailable():
             raise PublicServiceError(409, reason)
         for provider, server_item_id in self._collection_copies(row):
-            if isinstance(provider.collections, UploadThemes):
-                await provider.delete_collection_theme(server_item_id)
+            if provider.collections is not None and isinstance(
+                themes := provider.collections.themes, UploadThemes
+            ):
+                await themes.delete(server_item_id)
 
     async def delete_collection_theme_file(self, folder: Path, root: Path) -> bool:
         """Delete the theme file Jellyfin plays from the collection's folder.

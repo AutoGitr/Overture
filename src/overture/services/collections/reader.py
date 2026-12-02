@@ -43,7 +43,7 @@ class CollectionReader:
 
         Separators are left out: each is part of its group, which keeps it.
         """
-        self._access.require_collections()
+        self._access.servers.require_collections()
         async with self._access.database.read_session() as session:
             repo = CollectionRepository(session)
             rows = [
@@ -61,7 +61,7 @@ class CollectionReader:
                 row,
                 catalog.get(row.tmdb_collection_id or 0),
                 row.rule,
-                copies=self._access.held_copies(row),
+                copies=self._access.servers.held_copies(row),
                 trust_no_theme=defaults.overturedb_no_theme,
             ).model_copy(
                 update={
@@ -134,7 +134,7 @@ class CollectionReader:
                 row,
                 entry,
                 saved,
-                copies=self._access.held_copies(row),
+                copies=self._access.servers.held_copies(row),
                 trust_no_theme=settings.overturedb_no_theme,
             )
             .model_copy(
@@ -179,12 +179,12 @@ class CollectionReader:
         self, collection_id: int, art_type: ArtType, size: ImageSize | None
     ) -> Response:
         """Proxy the lead copy's poster or background with bounded response size."""
-        self._access.require_collections()
+        self._access.servers.require_collections()
         if art_type.owned_by_season:
             raise PublicServiceError(404, "Collection image not found")
         async with self._access.database.read_session() as session:
             row = await CollectionRepository(session).get(collection_id)
-        lead = self._access.lead(row) if row is not None else None
+        lead = self._access.servers.lead(row) if row is not None else None
         if row is None or row.last_synced_at is None or lead is None:
             raise PublicServiceError(404, "Collection not found")
         seen = delivery(
@@ -193,7 +193,7 @@ class CollectionReader:
         )
         if seen is None or (current_url := seen.observed_ref) is None:
             raise PublicServiceError(404, "Collection image not found")
-        request = await self._access.provider(
+        request = await self._access.servers.provider(
             lead.server_id
         ).build_collection_image_request(
             lead.server_item_id or "", art_type, size, current_url=current_url

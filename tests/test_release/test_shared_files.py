@@ -62,6 +62,8 @@ def test_shared_tool_settings_match(overturedb: Path) -> None:
     theirs = tomllib.loads((overturedb / "pyproject.toml").read_text())["tool"]
     for key in ("target-version", "line-length", "indent-width", "format"):
         assert theirs["ruff"][key] == ours["ruff"][key], key
+    for key in ("preview", "explicit-preview-rules"):
+        assert theirs["ruff"]["lint"][key] == ours["ruff"]["lint"][key], key
     assert set(theirs["ruff"]["lint"]["select"]) == (
         set(ours["ruff"]["lint"]["select"]) - OVERTURE_ONLY_RULES
     )
@@ -73,6 +75,7 @@ def test_shared_tool_settings_match(overturedb: Path) -> None:
         "reportImplicitOverride",
         "reportPropertyTypeMismatch",
         "reportUninitializedInstanceVariable",
+        "reportImportCycles",
     ):
         assert theirs["pyright"][key] == ours["pyright"][key], key
     for key in ("minversion", "strict", "filterwarnings", "verbosity_subtests"):

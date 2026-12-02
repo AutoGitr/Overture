@@ -91,7 +91,7 @@ class LocalArtInspector:
             before = await owned_thread(path.stat)
         except OSError:
             return UNREADABLE
-        if known is not None and self._unchanged(known, before):
+        if known is not None and _unchanged(known, before):
             return known
 
         try:
@@ -136,14 +136,6 @@ class LocalArtInspector:
             fingerprint=fingerprint,
             width=(original.width or None) if original is not None else None,
             height=(original.height or None) if original is not None else None,
-        )
-
-    def _unchanged(self, known: FileFacts, stat: os.stat_result) -> bool:
-        """Return whether *known* still describes a file with this stat."""
-        return (
-            known.file_mtime_ns == stat.st_mtime_ns
-            and known.file_size == stat.st_size
-            and known.fingerprint is not None
         )
 
     def _cached(self, known: FileFacts) -> bool:
@@ -207,7 +199,7 @@ class LocalArtInspector:
         elif (
             probe.stat is not None
             and known is not None
-            and self._unchanged(known, probe.stat)
+            and _unchanged(known, probe.stat)
         ):
             if not await owned_thread(self._cached, known):
                 with suppress(UnsupportedImageFormatError, PathTraversalError, OSError):
@@ -270,6 +262,15 @@ class LocalArtInspector:
             item.folder_path, season.season_num, listing=listing
         )
         return probed if probed != season.folder_path else None
+
+
+def _unchanged(known: FileFacts, stat: os.stat_result) -> bool:
+    """Return whether *known* still describes a file with this stat."""
+    return (
+        known.file_mtime_ns == stat.st_mtime_ns
+        and known.file_size == stat.st_size
+        and known.fingerprint is not None
+    )
 
 
 async def _apply(

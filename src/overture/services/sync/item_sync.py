@@ -95,7 +95,7 @@ class ItemReconciler:
 
         before_snapshot = self.visible_item_snapshot(item)
         before_fields = self.visible_item_fields(item)
-        art_pulled, metadata_changed, left = await self.update_item(
+        update = await self.update_item(
             session, place, item, server_item, resolved, auto_unmonitor=auto_unmonitor
         )
         changes = tuple(
@@ -103,9 +103,10 @@ class ItemReconciler:
             for change, happened in (
                 (
                     "metadata",
-                    metadata_changed or before_fields != self.visible_item_fields(item),
+                    update.metadata_changed
+                    or before_fields != self.visible_item_fields(item),
                 ),
-                ("artwork selection from the server", art_pulled),
+                ("artwork selection from the server", update.art_pulled),
             )
             if happened
         )
@@ -115,11 +116,11 @@ class ItemReconciler:
             visible_changed=bool(changes)
             or before_snapshot != self.visible_item_snapshot(item),
             changes=changes,
-            left_libraries=left,
+            left_libraries=update.left,
         )
 
+    @staticmethod
     async def find_existing_item(
-        self,
         session: AsyncSession,
         server_id: int,
         server_item: ServerItem,
@@ -226,7 +227,7 @@ class ItemReconciler:
         resolved: ResolvedArtUrls,
         *,
         auto_unmonitor: AutoUnmonitor,
-    ) -> tuple[bool, bool, tuple[str, ...]]:
+    ) -> ItemUpdate:
         """Record a server's copy of a title, and let the lead copy describe it.
 
         Only values that differ are written, so an unchanged item commits an
@@ -237,9 +238,6 @@ class ItemReconciler:
         the sync that first gives it a folder the server fills none, so every
         selection it holds then is one to download.
 
-        Returns:
-            Whether the server's artwork selection was saved, whether the
-            title's metadata changed, and the libraries it was held in before.
         """
         copy = await record_copy(session, item, place.server_id, server_item)
         item.server_removed_at = None
@@ -257,7 +255,7 @@ class ItemReconciler:
                     only_missing_art=True,
                 )
             session.add(item)
-            return False, False, copy.left
+            return ItemUpdate(left=copy.left)
         moved = item.folder_path != server_item.folder_path
         item.folder_path = server_item.folder_path
         place_local(item, ITEM_ASSETS, folder=item.folder_path is not None, moved=moved)
@@ -292,7 +290,23 @@ class ItemReconciler:
         await apply_needs(session, items=[item])
         await auto_unmonitor_completed(session, item, policy=auto_unmonitor)
         session.add(item)
-        return art_pulled, TermKind.DIRECTOR in changed, copy.left
+        return ItemUpdate(
+            art_pulled=art_pulled,
+            metadata_changed=TermKind.DIRECTOR in changed,
+            left=copy.left,
+        )
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class ItemUpdate:
+    """What recording a server's copy changed about a title."""
+
+    #: The server's artwork selection was saved.
+    art_pulled: bool = False
+    #: The title's metadata changed.
+    metadata_changed: bool = False
+    #: The libraries the title was held in before.
+    left: tuple[str, ...]
 
 
 @dataclass(slots=True, frozen=True)

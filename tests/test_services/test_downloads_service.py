@@ -401,7 +401,8 @@ async def test_shutdown_owns_remote_upload_until_it_settles(
             raise MediaServerError("Upload outcome unknown")
         return "remote-theme"
 
-    monkeypatch.setattr(provider, "upload_collection_theme", upload)
+    assert provider.collections is not None
+    monkeypatch.setattr(provider.collections.themes, "upload", upload)
     publisher = RecordingPublisher()
     manager = _download_manager(
         publisher,

@@ -105,37 +105,37 @@ class MediaServerRoster:
                 kept.append(row)
             await session.flush()
             left = [row for row in rows if row not in kept and row.removed_at is None]
-            await self._let_go(session, left)
-            await self._restore(session, [row.id or 0 for row in kept])
+            await _let_go(session, left)
+            await _restore(session, [row.id or 0 for row in kept])
         self._registry.attach({row.key or "": row.id or 0 for row in kept})
 
-    async def _let_go(self, session: AsyncSession, left: list[MediaServer]) -> None:
-        """Hide what servers that left MEDIA_SERVERS held."""
-        if not left:
-            return
-        now = utc_now()
-        ids = [row.id or 0 for row in left]
-        for row in left:
-            row.removed_at = now
-            row.position = None
-            session.add(row)
-            logger.info(
-                "Media server %s is no longer in MEDIA_SERVERS; what it held is "
-                "hidden until it returns",
-                row.title,
-            )
-        await session.exec(
-            update(Library)
-            .where(col(Library.server_id).in_(ids), col(Library.removed_at).is_(None))
-            .values(removed_at=now)
-        )
-        await CollectionRepository(session).forget_unmanaged_on(ids)
-        await session.exec(
-            update(JobRun)
-            .where(col(JobRun.kind).in_(_SERVER_RUNS))
-            .values(cleared=True)
-        )
 
-    async def _restore(self, session: AsyncSession, server_ids: list[int]) -> None:
-        """Show again every title a configured server lists, hide the rest."""
-        await CopyRepository(session).refresh_presence(server_ids, utc_now())
+async def _let_go(session: AsyncSession, left: list[MediaServer]) -> None:
+    """Hide what servers that left MEDIA_SERVERS held."""
+    if not left:
+        return
+    now = utc_now()
+    ids = [row.id or 0 for row in left]
+    for row in left:
+        row.removed_at = now
+        row.position = None
+        session.add(row)
+        logger.info(
+            "Media server %s is no longer in MEDIA_SERVERS; what it held is "
+            "hidden until it returns",
+            row.title,
+        )
+    await session.exec(
+        update(Library)
+        .where(col(Library.server_id).in_(ids), col(Library.removed_at).is_(None))
+        .values(removed_at=now)
+    )
+    await CollectionRepository(session).forget_unmanaged_on(ids)
+    await session.exec(
+        update(JobRun).where(col(JobRun.kind).in_(_SERVER_RUNS)).values(cleared=True)
+    )
+
+
+async def _restore(session: AsyncSession, server_ids: list[int]) -> None:
+    """Show again every title a configured server lists, hide the rest."""
+    await CopyRepository(session).refresh_presence(server_ids, utc_now())

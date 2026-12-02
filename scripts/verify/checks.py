@@ -208,6 +208,7 @@ async def verify_server(
                 [row for row in collections if library["id"] in row["library_ids"]],
                 direct,
                 listing,
+                plex=direct if isinstance(direct, PlexServer) else None,
                 lead=server is lead,
             )
             for library in found
@@ -254,7 +255,7 @@ async def check_collection(
 
 
 def servers(
-    args: argparse.Namespace, verify: bool
+    args: argparse.Namespace, *, verify: bool
 ) -> list[tuple[PlexServer | MediaBrowserServer, str, str]]:
     """The media servers given, with the address and credential of each."""
     found: list[tuple[PlexServer | MediaBrowserServer, str, str]] = []

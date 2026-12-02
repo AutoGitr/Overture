@@ -42,7 +42,8 @@ async def test_boxsets_carry_their_folder_tmdb_collection_and_members(
         app_config=app_config,
     )
 
-    saga, custom = await provider.list_collections()
+    assert provider.collections is not None
+    saga, custom = await provider.collections.list_all()
 
     assert (saga.id, saga.title, saga.summary) == ("box", "Saga", "Every part")
     assert saga.member_ids == ("m1", "m2")
@@ -77,7 +78,10 @@ async def test_created_boxset_immediately_has_its_theme_folder(
         server_id=TEST_SERVER_ID,
         app_config=app_config,
     )
-    created = await provider.create_collection("movies", "New", MediaType.MOVIE, ["m1"])
+    assert provider.collections is not None
+    created = await provider.collections.create(
+        "movies", "New", MediaType.MOVIE, ["m1"]
+    )
     assert created.path == "/config/data/collections/New [boxset]"
     assert created.member_ids == ("m1",)
 

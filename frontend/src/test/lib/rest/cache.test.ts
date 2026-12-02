@@ -28,10 +28,10 @@ import {
   patchCollectionTheme,
   storeCatalogDetail,
   refreshItem,
-  toLibrarySummary,
   removeLibraryItem,
   upsertLibraryItem,
 } from "../../../lib/rest/cache";
+import { toLibrarySummary } from "../../../lib/rest/mediaItemSummary";
 import { queryClient } from "../../../lib/rest/queryClient";
 import { goToItem, navigate, route } from "../../../lib/router/routes";
 import { mockFetch } from "../../helpers/fetch";

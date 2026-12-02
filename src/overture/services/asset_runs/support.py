@@ -29,7 +29,7 @@ lazy from ...domain import (
 lazy from ...jobs.progress_log import JobOutcome
 lazy from ...jobs.runner import ManagedJob
 lazy from ...jobs.tally import BulkAssetTally
-lazy from ...media_servers.adapters import FolderThemes
+lazy from ...media_servers.collections import FolderThemes, theme_support
 lazy from ...repositories.collections import CollectionRepository
 lazy from ...repositories.media_items import MediaItemRepository
 lazy from ...repositories.seasons import SeasonRepository
@@ -126,7 +126,7 @@ async def _refresh_collection_theme_folders(
     """Refresh recorded Jellyfin theme files for collections in scope."""
     registry = downloads.provider_registry
     if not any(
-        isinstance(provider.collections, FolderThemes)
+        isinstance(theme_support(provider.collections), FolderThemes)
         and provider.server.collections_path is not None
         for provider in registry.collection_providers()
     ):

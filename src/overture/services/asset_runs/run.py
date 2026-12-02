@@ -56,6 +56,7 @@ lazy from ..library.items import emit_library_item_upserted
 lazy from ..local_assets.service import LocalAssets
 lazy from ..themes.youtube_resolver import YouTubeResolver
 lazy from .plan import (
+    AssetPlan,
     Batch,
     RunParams,
     Target,
@@ -385,6 +386,28 @@ async def _undecided(run: _Run, target: Target, notes: Notes) -> None:
     await _stamp(run, target)
 
 
+async def _run_batch(run: _Run, batch: Batch) -> None:
+    """Load one batch, then decide and visit its targets in plan order."""
+    targets, facts = await _load(run, batch)
+    planned = sum(len(slots) for slots in batch.visits.values())
+    if missing := planned - len(targets):
+        await run.job.report(
+            JobOutcome.SKIPPED,
+            _count(missing, collections=batch.collections),
+            LEFT_LIBRARY,
+            count=missing,
+        )
+    # Sources are asked for a few targets at once; each is still reported and
+    # acted on in plan order.
+    async with aclosing(
+        in_order(targets, partial(_decide, run, facts=facts), limit=DECIDE_CONCURRENCY)
+    ) as decided:
+        async for target, outcome in decided:
+            if run.job.stop_requested():
+                return
+            await _visit(run, target, outcome)
+
+
 async def _visit(run: _Run, target: Target, outcome: _Outcome) -> None:
     """Report and act on one decided target, never failing the batch."""
     job = run.job
@@ -416,6 +439,18 @@ async def _visit(run: _Run, target: Target, outcome: _Outcome) -> None:
         # The entry logs the error; its traceback is detail.
         logger.debug("Assets decision for %s failed", target.label, exc_info=exc)
         await job.report(JobOutcome.ERROR, target.label, str(exc))
+
+
+async def _visit_plan(run: _Run, plan: AssetPlan) -> None:
+    """Visit the plan's batches in order, reporting downloads as they finish."""
+    async with report_downloads(run.job, run.watch, downloads=run.downloads):
+        try:
+            for batch in plan.batches():
+                if run.job.stop_requested():
+                    return
+                await _run_batch(run, batch)
+        finally:
+            await run.stamper.flush()
 
 
 async def _run(
@@ -465,35 +500,7 @@ async def _run(
                 await job.report(
                     outcome, _count(count, collections=collections), reason, count=count
                 )
-            async with report_downloads(job, watch, downloads=downloads):
-                try:
-                    for batch in plan.batches():
-                        if job.stop_requested():
-                            break
-                        targets, facts = await _load(run, batch)
-                        planned = sum(len(slots) for slots in batch.visits.values())
-                        if missing := planned - len(targets):
-                            await job.report(
-                                JobOutcome.SKIPPED,
-                                _count(missing, collections=batch.collections),
-                                LEFT_LIBRARY,
-                                count=missing,
-                            )
-                        # Sources are asked for a few targets at once; each is
-                        # still reported and acted on in plan order.
-                        async with aclosing(
-                            in_order(
-                                targets,
-                                partial(_decide, run, facts=facts),
-                                limit=DECIDE_CONCURRENCY,
-                            )
-                        ) as decided:
-                            async for target, outcome in decided:
-                                if job.stop_requested():
-                                    break
-                                await _visit(run, target, outcome)
-                finally:
-                    await run.stamper.flush()
+            await _visit_plan(run, plan)
 
 
 async def run_art(

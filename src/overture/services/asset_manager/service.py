@@ -196,7 +196,7 @@ class AssetManagerService:
         )
 
         return StatusResponse.start(
-            self._jobs.library_gate.start(
+            started=self._jobs.library_gate.start(
                 "renamer",
                 self._jobs.asset_scan,
                 lambda context: run_scan(
@@ -212,7 +212,7 @@ class AssetManagerService:
 
     def stop_scan(self) -> StatusResponse:
         """Stop a running asset scan."""
-        return StatusResponse.stop(self._jobs.asset_scan.request_stop())
+        return StatusResponse.stop(stopping=self._jobs.asset_scan.request_stop())
 
     async def _owners(self, paths: Iterable[str]) -> dict[str, _Owner]:
         """Return the item whose folder, or a season folder of it, holds each file."""

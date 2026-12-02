@@ -70,7 +70,8 @@ class EmbyClient(JellyfinClient):
         return {"X-Emby-Token": self.server.api_key.get_secret_value()}
 
     @override
-    def query_params(self, **params: str) -> dict[str, str]:
+    @staticmethod
+    def query_params(**params: str) -> dict[str, str]:
         return {key[0].upper() + key[1:]: value for key, value in params.items()}
 
     @override

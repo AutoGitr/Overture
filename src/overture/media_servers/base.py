@@ -1,7 +1,7 @@
 """Shared media-server provider base implementation."""
 
 lazy from abc import ABC, abstractmethod
-lazy from collections.abc import AsyncIterator, Collection, Mapping, Sequence
+lazy from collections.abc import AsyncIterator, Collection
 lazy from dataclasses import replace
 lazy from datetime import datetime
 lazy from typing import ClassVar
@@ -9,9 +9,7 @@ lazy from typing import ClassVar
 lazy from ..config import MediaServerConfig, Settings
 lazy from ..domain import (
     ArtType,
-    CollectionOrder,
     ImageSize,
-    MediaType,
     ServerAsset,
     ServerType,
     library_id,
@@ -20,17 +18,14 @@ lazy from ..domain import (
 )
 lazy from ..schemas.art import ArtCandidate
 lazy from .adapters import (
-    CollectionDetails,
-    CollectionSupport,
     ItemIdentity,
-    MemberWrite,
     ProviderImageRequest,
-    ServerCollection,
     ServerItem,
     ServerSection,
     ServerTheme,
     ServerWebLinks,
 )
+lazy from .collections import ServerCollections
 lazy from .errors import MediaServerError
 lazy from .health import MediaServerHealthTracker
 lazy from .http_client import MediaServerHttpClient
@@ -47,7 +42,9 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
     """
 
     server_type: ClassVar[ServerType]
-    collections: ClassVar[CollectionSupport | None] = None
+    #: The server keeps collections, so its provider offers ``collections``;
+    #: known before any provider is built.
+    keeps_collections: ClassVar[bool] = False
     #: The server keeps collections outside its libraries, so one can hold
     #: movies and shows from several; otherwise a library holds its own.
     collections_span_libraries: ClassVar[bool] = False
@@ -55,147 +52,17 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
     #: or ``None`` when it can.
     art_deletion_unavailable: ClassVar[str | None] = None
 
-    async def list_collections(self) -> list[ServerCollection]:
-        """Return collections when the provider declares support."""
-        return []
-
-    async def create_collection(
-        self, library_id: str, title: str, media_type: MediaType, member_ids: list[str]
-    ) -> ServerCollection:
-        """Create a collection holding *member_ids*, or the first of them.
-
-        A server whose request holds only some makes it with those; the
-        membership write that follows a creation adds the rest.
-        """
-        raise NotImplementedError
-
-    async def find_collection(
-        self, library_id: str, title: str, media_type: MediaType
-    ) -> ServerCollection | None:
-        """The server's first collection titled *title* in the library, any case."""
-        raise NotImplementedError
-
-    async def create_smart_collection(
-        self,
-        library_id: str,
-        title: str,
-        media_type: MediaType,
-        filter_query: str,
-    ) -> ServerCollection:
-        """Create a smart collection backed by a server filter query."""
-        raise NotImplementedError
-
-    async def update_smart_collection_filter(
-        self,
-        server_collection_id: str,
-        library_id: str,
-        media_type: MediaType,
-        filter_query: str,
-    ) -> None:
-        """Update the server filter query of an existing smart collection."""
-        raise NotImplementedError
-
-    async def filter_choices(
-        self, library_id: str, media_type: MediaType, field: str
-    ) -> list[tuple[str, str]]:
-        """List the keys and names a smart filter field accepts in a section."""
-        raise NotImplementedError
-
-    async def item_filter_choices(
-        self, server_item_id: str, field: str
-    ) -> list[tuple[str, str]]:
-        """List the keys and names of the values one item holds in a filter field."""
-        raise NotImplementedError
-
-    async def smart_collection_filter(self, server_collection_id: str) -> str:
-        """Return the filter query a smart collection made on the server keeps."""
-        raise NotImplementedError
-
-    async def find_matching(
-        self, library_id: str, media_type: MediaType, filter_query: str, size: int
-    ) -> tuple[int, list[str]]:
-        """How many items a smart filter matches, and the first *size* IDs."""
-        raise NotImplementedError
-
-    async def order_collection_hubs(
-        self, library_id: str, server_collection_ids: Sequence[str]
-    ) -> None:
-        """Order promoted collections' Home rows, first to last."""
-        raise NotImplementedError
-
-    async def sync_item_labels(
-        self,
-        library_id: str,
-        media_type: MediaType,
-        label: str,
-        *,
-        add: Mapping[str, Sequence[str]],
-        remove_ids: list[str],
-    ) -> None:
-        """Add and remove a managed label on library items."""
-        raise NotImplementedError
-
-    async def delete_collection(self, server_collection_id: str) -> None:
-        """Delete a collection without deleting its media."""
-        raise NotImplementedError
-
-    async def has_collection(self, server_collection_id: str) -> bool:
-        """Whether the server still holds the collection."""
-        raise NotImplementedError
-
-    async def update_collection_details(
-        self,
-        server_collection_id: str,
-        library_id: str,
-        details: CollectionDetails,
-    ) -> None:
-        """Update collection metadata and supported display options."""
-        raise NotImplementedError
-
-    async def get_collection_member_ids(self, server_collection_id: str) -> list[str]:
-        """Read current membership before applying append thresholds."""
-        raise NotImplementedError
-
-    async def set_collection_members(
-        self,
-        server_collection_id: str,
-        server_item_ids: list[str],
-        *,
-        order: CollectionOrder,
-        append: bool = False,
-    ) -> MemberWrite:
-        """Apply a membership diff, then the supported member order."""
-        raise NotImplementedError
-
-    async def upload_collection_art(
-        self,
-        server_collection_id: str,
-        art_type: ArtType,
-        image_bytes: bytes,
-        mime_type: str,
-    ) -> None:
-        """Upload already validated artwork bytes."""
-        raise NotImplementedError
-
     async def delete_art(self, server_id: str, art_type: ArtType) -> None:
         """Delete the image of an item, season or collection, where the API can."""
         raise NotImplementedError(self.art_deletion_unavailable)
-
-    async def upload_collection_theme(
-        self, server_item_id: str, mp3_bytes: bytes
-    ) -> str:
-        """Upload a theme on a provider declaring UploadThemes."""
-        raise NotImplementedError("Collection theme uploads are unsupported")
-
-    async def delete_collection_theme(self, server_item_id: str) -> None:
-        """Delete a theme on a provider declaring UploadThemes."""
-        raise NotImplementedError("Collection theme uploads are unsupported")
 
     def __init__(self, *, client: C, server_id: int, app_config: Settings) -> None:
         self.client = client
         #: The database's ID of the server, which its library IDs carry.
         self.server_id = server_id
         self._app_config = app_config
+        #: The server's collections, or ``None`` when it keeps none.
+        self.collections: ServerCollections | None = None
 
     @property
     def server(self) -> MediaServerConfig:
@@ -290,16 +157,11 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
         times = [t for t in (item.server_updated_at, item.server_added_at) if t]
         return bool(times) and max(times) > since
 
+    @abstractmethod
     async def get_directors(
-        self,
-        server_item_ids: list[str],  # noqa: ARG002 -- the interface's; this server lists none
+        self, server_item_ids: list[str]
     ) -> dict[str, tuple[str, ...]]:
-        """Return directors of movies listed with a ``director_etag``.
-
-        Servers that list a movie's director with the movie never set the
-        etag, so there is nothing to fetch.
-        """
-        return {}
+        """Return directors of movies listed with a ``director_etag``."""
 
     async def find_item_id(self, item: ItemIdentity) -> str | None:
         """Find a media-server item ID for a local DB item."""
@@ -368,7 +230,7 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
     async def get_collection_image_url(
         self, server_collection_id: str, art_type: ArtType
     ) -> str | None:
-        """Return a collection's image URL as ``list_collections`` reports it."""
+        """Return a collection's image URL as ``collections.list_all`` reports it."""
 
     async def get_art_candidates(
         self, server_id: str, art_type: ArtType

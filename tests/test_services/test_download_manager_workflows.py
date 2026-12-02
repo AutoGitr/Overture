@@ -211,8 +211,8 @@ async def test_queue_download_job_rejects_a_season_from_another_item(
 
 
 def test_saved_image_extension_detects_jpeg_png_and_rejects_other_formats() -> None:
-    assert inspect_saved_image(_image_bytes("JPEG"))[0] == ".jpg"
-    assert inspect_saved_image(_image_bytes("PNG"))[0] == ".png"
+    assert inspect_saved_image(_image_bytes("JPEG")).extension == ".jpg"
+    assert inspect_saved_image(_image_bytes("PNG")).extension == ".png"
 
     with pytest.raises(UnsupportedImageFormatError, match="Unsupported image format"):
         inspect_saved_image(_image_bytes("GIF"))

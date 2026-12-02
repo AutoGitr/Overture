@@ -48,7 +48,9 @@ async def apply_needs(
         ) and await _trusts_no_theme(session, await get_app_settings(session))
         for item, entry in zip(items, matched, strict=True):
             set_needed(
-                item, ServerAsset.THEME, not (trusted and entry and entry.no_theme)
+                item,
+                ServerAsset.THEME,
+                needed=not (trusted and entry and entry.no_theme),
             )
             session.add(item)
     if collections:
@@ -65,9 +67,11 @@ async def apply_needs(
                 await session.refresh(row, list(unloaded))
             policy = resolve_policy(settings, row.group, row.rule)
             entry = entries.get(row.tmdb_collection_id or 0)
-            set_needed(row, ServerAsset.BACKGROUND, policy.backgrounds)
+            set_needed(row, ServerAsset.BACKGROUND, needed=policy.backgrounds)
             set_needed(
-                row, ServerAsset.THEME, policy.themes and not (entry and entry.no_theme)
+                row,
+                ServerAsset.THEME,
+                needed=policy.themes and not (entry and entry.no_theme),
             )
             session.add(row)
 

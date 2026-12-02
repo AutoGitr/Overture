@@ -85,7 +85,7 @@ class ServerAuditService:
 
         audit_context = self._audit_context()
         return StatusResponse.start(
-            self._jobs.library_gate.start(
+            started=self._jobs.library_gate.start(
                 "audit",
                 self._jobs.server_audit,
                 lambda context: run_server_audit(
@@ -99,7 +99,7 @@ class ServerAuditService:
 
     def stop(self) -> StatusResponse:
         """Stop a running server audit."""
-        return StatusResponse.stop(self._jobs.server_audit.request_stop())
+        return StatusResponse.stop(stopping=self._jobs.server_audit.request_stop())
 
     async def fix(self, body: FixAuditRequest) -> StatusResponse:
         """Start fixing selected findings in one run, then verify each.
@@ -117,7 +117,7 @@ class ServerAuditService:
 
     def stop_fix(self) -> StatusResponse:
         """Stop fixing audit findings; rows not yet settled keep no outcome."""
-        return StatusResponse.stop(self._jobs.server_audit_fix.request_stop())
+        return StatusResponse.stop(stopping=self._jobs.server_audit_fix.request_stop())
 
     async def _require_current_snapshot(
         self,
@@ -157,7 +157,7 @@ class ServerAuditService:
 
         audit_context = self._audit_context()
         return StatusResponse.start(
-            self._jobs.library_gate.start(
+            started=self._jobs.library_gate.start(
                 "audit",
                 self._jobs.server_audit_fix,
                 lambda context: run_audit_fix(

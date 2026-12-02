@@ -27,7 +27,7 @@ COMMENT = ("#", "//", "/*", "*", "<!--")
 
 
 def _unexplained(path: Path) -> list[str]:
-    lines = path.read_text().splitlines()
+    lines = path.read_text(encoding="utf-8").splitlines()
     found: list[str] = []
     for number, line in enumerate(lines):
         match = SUPPRESSION.search(line)

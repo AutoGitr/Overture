@@ -70,7 +70,7 @@ class CollectionSeparators:
                 ):
                     deleted = await self._editor.delete_locked(separator)
                 outcome = SyncOutcome(
-                    library_names=await self._access.library_names(
+                    library_names=await self._access.libraries.library_names(
                         separator.library_ids
                     )
                 )
@@ -106,8 +106,8 @@ class CollectionSeparators:
             if row.kind is not CollectionKind.SEPARATOR
             for part in row.libraries
             if part.criteria is not None
-            and self._access.configured(part.server_id)
-            and self._access.plex(part.library_id)
+            and self._access.servers.configured(part.server_id)
+            and self._access.servers.plex(part.library_id)
         }
 
     async def refuse_taken(self, session: AsyncSession, group: CollectionGroup) -> None:

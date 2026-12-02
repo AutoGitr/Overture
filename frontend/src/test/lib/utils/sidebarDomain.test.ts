@@ -1,4 +1,4 @@
-import { toLibrarySummary } from "../../../lib/rest/cache";
+import { toLibrarySummary } from "../../../lib/rest/mediaItemSummary";
 import { describe, expect, it } from "vitest";
 import type {
   CollectionRead,

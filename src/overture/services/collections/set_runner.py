@@ -87,7 +87,7 @@ class CollectionSets:
             if row.generated_value is None or row.group_name != body.group
             for library_id in row.library_ids
         }
-        types = await self._access.library_types(body.generator.library_ids)
+        types = await self._access.libraries.library_types(body.generator.library_ids)
         return [
             CollectionSetEntry(
                 library_id=library_id,
@@ -146,7 +146,7 @@ class CollectionSets:
             if row.generated_value is None or row.group_id != group.id
             for library_id in row.library_ids
         }
-        types = await self._access.library_types(generator.library_ids)
+        types = await self._access.libraries.library_types(generator.library_ids)
         selected: dict[str, _SetCollection] = {}
         for library_id, media_type in types.items():
             for value, _ in await self._values(
@@ -226,7 +226,7 @@ class CollectionSets:
         decide. Values only Plex knows are counted by Plex.
         """
         self._validator.generator(library_id, media_type, generator)
-        server = self._access.server_type(library_id)
+        server = self._access.servers.server_type(library_id)
         if smart_only_dimension(generator.dimension, server, media_type):
             counts = await self._plex_counts(media_type, generator, library_id)
         else:
@@ -235,7 +235,7 @@ class CollectionSets:
                 generator.criteria,
                 *(value.criteria for value in generator.custom_values),
             ]
-            items = await self._access.library_items(
+            items = await self._access.libraries.library_items(
                 library_id,
                 media_type,
                 criteria_terms(
@@ -280,17 +280,17 @@ class CollectionSets:
         plex = FIELDS[field].plex if field is not None else None
         if field is None or plex is None:
             raise PublicServiceError(422, "Plex cannot count this dimension")
-        provider = self._access.library_provider(library_id)
+        smart = self._access.servers.smart(library_id)
         titles = sorted(
             {
                 plex.value_of(key, title)
-                for key, title in await self._access.filter_choices(
+                for key, title in await self._access.libraries.filter_choices(
                     library_id, media_type, plex.key_for(media_type)
                 )
             },
             key=str.casefold,
         )
-        items = await self._access.library_items(
+        items = await self._access.libraries.library_items(
             library_id, media_type, criteria_terms([generator.criteria], [])
         )
         counts: Counter[str] = Counter()
@@ -301,7 +301,7 @@ class CollectionSets:
                 ],
                 groups=[] if generator.criteria.is_empty() else [generator.criteria],
             )
-            total, _ = await provider.find_matching(
+            total, _ = await smart.find_matching(
                 library_id,
                 media_type,
                 await self._membership.plex_filter(

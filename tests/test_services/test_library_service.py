@@ -549,12 +549,12 @@ async def test_set_monitored_sets_the_flag_and_rejects_unknown_items(
         config_dir=tmp_path, app_config=app_config, database=database
     )
 
-    assert (await runtime.library.set_monitored(1, False)).monitored is False
-    assert (await runtime.library.set_monitored(1, False)).monitored is False
-    assert (await runtime.library.set_monitored(1, True)).monitored is True
+    assert (await runtime.library.set_monitored(1, monitored=False)).monitored is False
+    assert (await runtime.library.set_monitored(1, monitored=False)).monitored is False
+    assert (await runtime.library.set_monitored(1, monitored=True)).monitored is True
 
     with pytest.raises(PublicServiceError) as exc:
-        await runtime.library.set_monitored(404, True)
+        await runtime.library.set_monitored(404, monitored=True)
     assert exc.value.status_code == 404
 
 

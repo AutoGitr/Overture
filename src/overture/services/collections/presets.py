@@ -261,7 +261,7 @@ class CollectionPresets:
                     *(value.criteria for value in generator.custom_values),
                 ]
             )
-            types = await self._access.library_types(generator.library_ids)
+            types = await self._access.libraries.library_types(generator.library_ids)
             portable_set = PortableSet(
                 **generator.model_dump(exclude={"library_ids"}),
                 media_types=sorted(set(types.values())),
@@ -278,7 +278,7 @@ class CollectionPresets:
         rule = detail.rule
         if rule is None:
             raise _RefusedError("Overture does not manage it")
-        types = await self._access.library_types(
+        types = await self._access.libraries.library_types(
             library.library_id for library in rule.libraries
         )
         criteria: dict[MediaType, FilterGroup] = {}

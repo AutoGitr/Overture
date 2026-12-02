@@ -492,7 +492,7 @@ class NoopCatalog(CatalogService):
         return self._noop_status(enabled=False)
 
     @override
-    async def set_enabled(self, enabled: bool) -> CatalogStatus:
+    async def set_enabled(self, *, enabled: bool) -> CatalogStatus:
         return self._noop_status(enabled=enabled)
 
     @staticmethod

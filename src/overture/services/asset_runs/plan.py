@@ -7,12 +7,10 @@ its sources. Titles are visited before collections, each by title.
 """
 
 lazy from collections import Counter, defaultdict
-lazy from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Sequence
+lazy from collections.abc import Awaitable, Callable, Iterator, Sequence
 lazy from dataclasses import dataclass, field
 lazy from datetime import datetime, timedelta
 lazy from itertools import batched
-
-lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from ...db.ledger import (
     Selection,
@@ -462,26 +460,6 @@ class AssetPlan:
                 yield Batch(collections, {owner: slots for _, owner, slots in page})
 
 
-async def _title_chunks(
-    params: RunParams, *, database: Database, chunk: int
-) -> AsyncGenerator[tuple[AsyncSession, list[MediaItem]]]:
-    """Yield the run's titles a chunk at a time, by ID, with their read session."""
-    after_id = 0
-    while True:
-        async with database.read_session() as session:
-            items = await MediaItemRepository(session).list_bulk_targets(
-                params.library_ids,
-                item_ids=params.item_ids,
-                include_unmonitored=params.include_unmonitored,
-                after_id=after_id,
-                limit=chunk,
-            )
-            yield session, items
-        if len(items) < chunk:
-            return
-        after_id = max(item.id or 0 for item in items)
-
-
 def title_targets(
     items: Sequence[MediaItem],
     seasons: Sequence[Season],
@@ -586,26 +564,35 @@ async def plan_run(
     # Catalog picks decide a target only when every usable source is a catalog.
     catalog = params.precedence.catalogs_only
     if not params.collection_scope or params.library_ids:
-        async for session, items in _title_chunks(
-            params, database=database, chunk=chunk
-        ):
-            show_ids = [
-                item.id
-                for item in items
-                if item.media_type == MediaType.SHOW and item.id is not None
-            ]
-            seasons = (
-                await SeasonRepository(session).list_tracked_for_items(
-                    show_ids, ordered=True
+        after_id = 0
+        while True:
+            # Read a chunk by ID in one session, and plan it after the session
+            # closes, so the read lock is never held while a report awaits.
+            async with database.read_session() as session:
+                items = await MediaItemRepository(session).list_bulk_targets(
+                    params.library_ids,
+                    item_ids=params.item_ids,
+                    include_unmonitored=params.include_unmonitored,
+                    after_id=after_id,
+                    limit=chunk,
                 )
-                if ServerAsset.SEASON_POSTER in wanted and show_ids
-                else []
-            )
-            index = (
-                await CatalogIndex.build(session, items)
-                if catalog
-                else CatalogIndex.empty()
-            )
+                show_ids = [
+                    item.id
+                    for item in items
+                    if item.media_type == MediaType.SHOW and item.id is not None
+                ]
+                seasons = (
+                    await SeasonRepository(session).list_tracked_for_items(
+                        show_ids, ordered=True
+                    )
+                    if ServerAsset.SEASON_POSTER in wanted and show_ids
+                    else []
+                )
+                index = (
+                    await CatalogIndex.build(session, items)
+                    if catalog
+                    else CatalogIndex.empty()
+                )
             _plan_targets(
                 plan,
                 title_targets(items, seasons, wanted),
@@ -614,6 +601,9 @@ async def plan_run(
                 catalog=catalog,
             )
             await report()
+            if len(items) < chunk:
+                break
+            after_id = max(item.id or 0 for item in items)
     if params.collection_scope:
         after = 0
         while True:

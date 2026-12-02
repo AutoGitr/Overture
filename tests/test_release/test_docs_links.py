@@ -26,7 +26,7 @@ _README_ANCHOR = re.compile(rf"{REPOSITORY}#([\w-]+)")
 
 def _anchors(path: Path) -> set[str]:
     """GitHub's heading ids for a Markdown file."""
-    headings = re.findall(r"(?m)^#{1,6} (.+)$", path.read_text())
+    headings = re.findall(r"(?m)^#{1,6} (.+)$", path.read_text(encoding="utf-8"))
     return {
         re.sub(
             r"[^\w\- ]", "", re.sub(r"<[^>]+>|`", "", heading).strip().lower()
@@ -43,7 +43,7 @@ def _assert_target(path: Path, anchor: str | None) -> None:
 
 @pytest.mark.parametrize("document", DOCUMENTS, ids=lambda path: path.name)
 def test_document_links_resolve(document: Path) -> None:
-    text = document.read_text()
+    text = document.read_text(encoding="utf-8")
     if document.suffix == ".md":
         for target in _MARKDOWN_LINK.findall(text):
             if re.match(r"[a-z]+:", target):

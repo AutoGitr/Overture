@@ -211,7 +211,9 @@ class LibraryService:
             stored, read, values, libraries=libraries, servers=servers
         )
 
-    async def set_monitored(self, item_id: int, monitored: bool) -> MonitoredResponse:
+    async def set_monitored(
+        self, item_id: int, *, monitored: bool
+    ) -> MonitoredResponse:
         """Set whether an item is monitored."""
         async with self._database.write_session() as db:
             item = await require_item(db, item_id)

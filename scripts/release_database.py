@@ -252,7 +252,7 @@ def _write(destination: Path, *, filled: bool) -> None:
         session.commit()
     engine.dispose()
     with sqlite3.connect(path) as database:
-        destination.write_text("\n".join(database.iterdump()) + "\n")
+        destination.write_text("\n".join(database.iterdump()) + "\n", encoding="utf-8")
 
 
 def fixture(version: str) -> Path:

@@ -3,6 +3,8 @@
 lazy import logging
 lazy import time
 lazy from collections.abc import Callable, Coroutine
+lazy from dataclasses import dataclass, field
+lazy from datetime import datetime
 lazy from pathlib import Path
 lazy from typing import Any
 
@@ -21,7 +23,7 @@ lazy from ...jobs.progress_log import JobOutcome, OutcomeCounts
 lazy from ...jobs.runner import JobContext
 lazy from ...jobs.slot import ManagedBackgroundJob
 lazy from ...media_servers.errors import MediaServerError
-lazy from ...media_servers.registry import ProviderRegistry
+lazy from ...media_servers.registry import Provider, ProviderRegistry
 lazy from ...schemas.common import StatusResponse
 lazy from ...schemas.schedules import ScheduleRunSummary
 lazy from ...schemas.sync import (
@@ -64,6 +66,53 @@ _FULL_SYNC_COUNTERS = frozendict(
         JobOutcome.ERROR: "failed",
     }
 )
+
+
+@dataclass(slots=True)
+class _PollTally:
+    """What an incremental poll did across every server."""
+
+    counts: OutcomeCounts = field(default_factory=OutcomeCounts)
+    created: list[int] = field(default_factory=list[int])
+    queued: QueuedDownloads = field(default_factory=QueuedDownloads)
+    unreachable: int = 0
+
+    def errors(self) -> int:
+        """Items that failed and downloads that failed to queue."""
+        return self.counts.targets[JobOutcome.ERROR] + self.queued.errors
+
+    def summary(self, duration: float) -> ScheduleRunSummary:
+        """Log the poll, then sum it up for its schedule."""
+        targets = self.counts.targets
+        added, updated = targets[JobOutcome.ADDED], targets[JobOutcome.UPDATED]
+        errors = self.errors() + self.unreachable
+        # A poll that found nothing new is routine; one that changed the
+        # library, queued downloads or hit errors is worth reading.
+        logger.log(
+            logging.INFO
+            if added or updated or self.queued.total or errors
+            else logging.DEBUG,
+            "Incremental sync finished in %s - added %d, updated %d, unchanged %d, "
+            "errors %d; queued %d artwork and %d theme downloads (%d failed to queue)",
+            format_duration(duration),
+            added,
+            updated,
+            targets[JobOutcome.UNCHANGED],
+            targets[JobOutcome.ERROR],
+            self.queued.art,
+            self.queued.themes,
+            self.queued.errors,
+        )
+        counts = {
+            "added": len(self.created),
+            "queued": self.queued.total,
+            "failed": errors,
+        }
+        return ScheduleRunSummary(
+            duration_seconds=round(duration, 2),
+            counts={name: count for name, count in counts.items() if count},
+            failed=bool(errors),
+        )
 
 
 class SyncEngine:
@@ -200,13 +249,9 @@ class SyncEngine:
         a failed window again. Returns the advanced state, or ``None`` when
         no checkpoint moved, and what the poll did.
         """
-        library_ids = config.library_ids or None
         server_order = self.provider_registry.server_ids()
         start_time = time.monotonic()
-        counts = OutcomeCounts()
-        created: list[int] = []
-        queued = QueuedDownloads()
-        unreachable = 0
+        tally = _PollTally()
         checkpoints = dict(state.checkpoints)
         for position, provider in enumerate(self.provider_registry.providers()):
             now = utc_now()
@@ -219,86 +264,61 @@ class SyncEngine:
                 )
                 checkpoints[provider.server_id] = now
                 continue
-            logger.debug(
-                "Incremental sync: checking %s for media added since %s",
-                provider.server.title,
-                since.isoformat(timespec="seconds"),
-            )
-            errors_before = counts.targets[JobOutcome.ERROR] + queued.errors
             turn = ServerTurn(provider.server_id, frozenset(server_order[:position]))
-            try:
-                await self.reconciler.record_libraries(
-                    provider.server_id, await provider.get_sections()
-                )
-                async for recent_items in provider.iter_items_since(
-                    since=since, library_ids=library_ids
-                ):
-                    await self.reconciler.fill_deferred_directors(
-                        provider, recent_items
-                    )
-                    stats = await self.reconciler.sync_recent(
-                        recent_items, turn, report=counts.report
-                    )
-                    created.extend(stats.created_item_ids)
-                    queued += await queue_overturedb_downloads_for_items(
-                        stats.created_item_ids,
-                        include_art=config.download_overturedb_art,
-                        theme_order=config.download_themes,
-                        downloads=self.downloads,
-                        database=self._database,
-                    )
-            except MediaServerError as exc:
-                logger.warning(
-                    "Incremental sync skipped %s: %s", provider.server.title, exc
-                )
-                unreachable += 1
-                continue
-            except (httpx2.HTTPError, SQLAlchemyError, OSError, ValueError) as exc:
-                raise RuntimeError(
-                    f"Incremental sync of {provider.server.title} failed"
-                ) from exc
-            if counts.targets[JobOutcome.ERROR] + queued.errors == errors_before:
+            if await self._poll_server(provider, since, turn, config, tally):
                 checkpoints[provider.server_id] = now
         # New titles get their TMDB facts immediately, so criteria match them before
         # the next full sync.
-        await self._enrichment.read_new(created)
-        duration = max(0.0, time.monotonic() - start_time)
-        added, updated, unchanged, failed = (
-            counts.targets[outcome]
-            for outcome in (
-                JobOutcome.ADDED,
-                JobOutcome.UPDATED,
-                JobOutcome.UNCHANGED,
-                JobOutcome.ERROR,
-            )
-        )
-        errors = failed + queued.errors + unreachable
-        downloads_count = queued.total
-        # A poll that found nothing new is routine; one that changed the
-        # library, queued downloads or hit errors is worth reading.
-        logger.log(
-            logging.INFO
-            if added or updated or downloads_count or errors
-            else logging.DEBUG,
-            "Incremental sync finished in %s - added %d, updated %d, unchanged %d, "
-            "errors %d; queued %d artwork and %d theme downloads (%d failed to queue)",
-            format_duration(duration),
-            added,
-            updated,
-            unchanged,
-            failed,
-            queued.art,
-            queued.themes,
-            queued.errors,
-        )
-        counts = {"added": len(created), "queued": downloads_count, "failed": errors}
-        summary = ScheduleRunSummary(
-            duration_seconds=round(duration, 2),
-            counts={name: count for name, count in counts.items() if count},
-            failed=bool(errors),
-        )
+        await self._enrichment.read_new(tally.created)
+        summary = tally.summary(max(0.0, time.monotonic() - start_time))
         advanced = IncrementalSyncState(checkpoints=checkpoints)
         return (None if advanced == state else advanced), summary
+
+    async def _poll_server(
+        self,
+        provider: Provider,
+        since: datetime,
+        turn: ServerTurn,
+        config: SyncScheduleConfig,
+        tally: _PollTally,
+    ) -> bool:
+        """Poll one server since *since*; whether it went through without errors."""
+        logger.debug(
+            "Incremental sync: checking %s for media added since %s",
+            provider.server.title,
+            since.isoformat(timespec="seconds"),
+        )
+        errors_before = tally.errors()
+        try:
+            await self.reconciler.record_libraries(
+                provider.server_id, await provider.get_sections()
+            )
+            async for recent_items in provider.iter_items_since(
+                since=since, library_ids=config.library_ids or None
+            ):
+                await self.reconciler.fill_deferred_directors(provider, recent_items)
+                stats = await self.reconciler.sync_recent(
+                    recent_items, turn, report=tally.counts.report
+                )
+                tally.created.extend(stats.created_item_ids)
+                tally.queued += await queue_overturedb_downloads_for_items(
+                    stats.created_item_ids,
+                    include_art=config.download_overturedb_art,
+                    theme_order=config.download_themes,
+                    downloads=self.downloads,
+                    database=self._database,
+                )
+        except MediaServerError as exc:
+            logger.warning(
+                "Incremental sync skipped %s: %s", provider.server.title, exc
+            )
+            tally.unreachable += 1
+            return False
+        except (httpx2.HTTPError, SQLAlchemyError, OSError, ValueError) as exc:
+            raise RuntimeError(
+                f"Incremental sync of {provider.server.title} failed"
+            ) from exc
+        return tally.errors() == errors_before
 
     def start_background_sync(self, body: SyncRunRequest | None = None) -> bool:
         """Start a full sync now, of every library unless *body* says otherwise.
@@ -334,4 +354,4 @@ class SyncEngine:
 
     def run_sync(self, body: SyncRunRequest) -> StatusResponse:
         """Trigger a sync run."""
-        return StatusResponse.start(self.start_background_sync(body))
+        return StatusResponse.start(started=self.start_background_sync(body))

@@ -221,7 +221,7 @@ async def test_http_domain_dependency_can_be_substituted(
     class Substitute(LibraryService):
         @override
         async def set_monitored(
-            self, item_id: int, monitored: bool
+            self, item_id: int, *, monitored: bool
         ) -> MonitoredResponse:
             assert (item_id, monitored) == (47, False)
             return MonitoredResponse(monitored=True)

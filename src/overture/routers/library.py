@@ -105,7 +105,7 @@ async def set_monitored(
     item_id: ItemIdPath, body: MonitorUpdate, library: LibraryDep
 ) -> MonitoredResponse:
     """Set whether an item is monitored."""
-    return await library.set_monitored(item_id, body.monitored)
+    return await library.set_monitored(item_id, monitored=body.monitored)
 
 
 @router.delete("/items/{item_id}")

@@ -61,7 +61,7 @@ async def set_catalog_enabled(
     body: CatalogEnabledRequest, catalog: CatalogDep
 ) -> CatalogStatus:
     """Turn the catalog on or off."""
-    return await catalog.set_enabled(body.enabled)
+    return await catalog.set_enabled(enabled=body.enabled)
 
 
 @router.post("/sync")

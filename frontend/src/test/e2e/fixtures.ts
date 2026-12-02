@@ -6,8 +6,12 @@ import {
   type WebSocketRoute,
 } from "@playwright/test";
 import type {
+  ContributionIssue,
   FolderRootsResponse,
   JobLogPage,
+  PresetGallery,
+  PresetUses,
+  SavedFilterRead,
   ThemeSearchResponse,
 } from "../../generated/rest/types.gen";
 import {
@@ -187,6 +191,24 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
       });
       await page.route("**/api/themes/search?**", (route) =>
         route.fulfill({ json: { results: [] } satisfies ThemeSearchResponse }),
+      );
+      // The collection editor reads these. A live-data resync refetches every
+      // active query, so a 404 here reports "Live updates failed" over the page.
+      await page.route("**/api/collections/presets{,?*}", (route) =>
+        route.fulfill({
+          json: { error: null, generated_at: null, presets: [] } satisfies PresetGallery,
+        }),
+      );
+      await page.route("**/api/collections/presets/uses{,?*}", (route) =>
+        route.fulfill({ json: { error: null, uses: [] } satisfies PresetUses }),
+      );
+      await page.route("**/api/collections/presets/issue{,?*}", (route) =>
+        route.fulfill({
+          json: { notes: [], reason: null, url: null } satisfies ContributionIssue,
+        }),
+      );
+      await page.route("**/api/library/filters/saved{,?*}", (route) =>
+        route.fulfill({ json: [] satisfies SavedFilterRead[] }),
       );
       await use();
     },

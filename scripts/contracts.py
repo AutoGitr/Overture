@@ -60,9 +60,9 @@ OUTPUTS: tuple[tuple[Path, Callable[[], str]], ...] = (
 def _write_or_check(path: Path, content: str, *, check: bool) -> bool:
     """Write *content* to *path*, or report whether the file already holds it."""
     if check:
-        return path.exists() and path.read_text() == content
+        return path.exists() and path.read_text(encoding="utf-8") == content
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, newline="\n")
+    path.write_text(content, encoding="utf-8", newline="\n")
     return True
 
 

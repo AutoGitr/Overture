@@ -40,6 +40,7 @@ lazy from pydantic_settings import (
     SettingsConfigDict,
 )
 
+lazy from .catalog_contract.contract import has_unsafe_url_characters
 lazy from .domain import ServerType
 lazy from .passwords import validate_hash
 lazy from .utils.file import staged_file
@@ -326,13 +327,15 @@ class MediaServerConfig(BaseModel):
             _ = parsed.port
         except ValueError:
             return ""
+        https_root = (
+            parsed.scheme.lower() == "https"
+            and parsed.path in {"", "/"}
+            and not (parsed.query or parsed.fragment)
+        )
         if (
             self.type is not ServerType.PLEX
-            or parsed.scheme.lower() != "https"
+            or not https_root
             or not is_plex_direct_host(parsed.hostname or "")
-            or parsed.path not in {"", "/"}
-            or parsed.query
-            or parsed.fragment
         ):
             return ""
         return normalise_origin(url)
@@ -658,15 +661,15 @@ class Settings(RuntimeSettings):
         """Whether password authentication may authenticate users."""
         return self.AUTH_MODE in {"password", "both"}
 
-    def validate_oidc_url(self, value: str, *, allow_query: bool = False) -> str:
+    @staticmethod
+    def validate_oidc_url(value: str, *, allow_query: bool = False) -> str:
         """Validate a trusted OIDC URL without changing issuer path semantics."""
         parsed = urlsplit(value)
         if (
             not normalise_origin(value)
             or (parsed.query and not allow_query)
             or parsed.fragment
-            or "\\" in value
-            or any(ord(char) <= 32 or ord(char) == 127 for char in value)
+            or has_unsafe_url_characters(value)
         ):
             raise ValueError("OIDC URLs must be absolute, credential-free URLs")
         if parsed.scheme == "https":

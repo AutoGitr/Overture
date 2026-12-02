@@ -1,7 +1,7 @@
 """The checks of one library in Overture and on its server."""
 
 lazy from collections.abc import Awaitable, Callable
-lazy from typing import Any
+lazy from typing import Any, Protocol
 lazy from urllib.parse import parse_qs, urlsplit
 
 lazy import httpx2
@@ -30,8 +30,35 @@ lazy from .common import (
     named,
     single,
 )
-lazy from .media_browser import MediaBrowserServer
-lazy from .plex import PlexServer
+
+
+class DirectCheck(Protocol):
+    """A server asked directly, which checks a library against its own API."""
+
+    server: str
+
+    async def check_library(self, library: Library) -> None:
+        """Check *library* on the server."""
+        ...
+
+
+class PlexDiagnosis(Protocol):
+    """Plex's answers on why its smart filters and Overture's disagree."""
+
+    async def refused(self, library: Library, condition: dict[str, Any]) -> str:
+        """Why Plex refuses *condition*."""
+        ...
+
+    async def explain(
+        self,
+        library: Library,
+        entry: dict[str, Any],
+        value: Any,
+        difference: tuple[str, bool],
+    ) -> str:
+        """Name the title the evaluators disagree on, with what Plex holds for it."""
+        ...
+
 
 #: A condition every dated item meets, to preview orders over a whole library.
 EVERYTHING = {"kind": "field", "field": "year", "operator": "gt", "value": 0}
@@ -79,9 +106,10 @@ class Library:
         regular: set[str],
         items: list[dict[str, Any]],
         collections: list[dict[str, Any]],
-        direct: PlexServer | MediaBrowserServer | None,
+        direct: DirectCheck | None,
         listing: Listing,
         *,
+        plex: PlexDiagnosis | None,
         lead: bool,
     ) -> None:
         self.overture = overture
@@ -99,6 +127,8 @@ class Library:
         self.items = items
         self.collections = collections
         self.direct = direct
+        #: Plex, when the library is on it, to explain where its filters differ.
+        self.plex = plex
         self.listing = listing
         #: Its server leads, so it gives the details of the titles it holds.
         self.lead = lead
@@ -208,11 +238,11 @@ class Library:
                         case, single(self.id, condition, smart=operator in smart)
                     )
                 if (
-                    isinstance(self.direct, PlexServer)
+                    self.plex is not None
                     and entry["kind"] == "text"
                     and "HTTP 500" in case.error
                 ):
-                    case.note = await self.direct.refused(self, condition)
+                    case.note = await self.plex.refused(self, condition)
 
     async def compare(
         self, entry: dict[str, Any], condition: dict[str, Any], case: Case
@@ -229,8 +259,9 @@ class Library:
             return
         if case.differs:
             case.note = case.differs
-        elif isinstance(self.direct, PlexServer):
+        elif self.plex is not None:
             case.note = await self.disagreement(
+                self.plex,
                 entry,
                 condition,
                 Members(case.count, ours),
@@ -247,13 +278,13 @@ class Library:
 
     async def disagreement(
         self,
+        plex: PlexDiagnosis,
         entry: dict[str, Any],
         condition: dict[str, Any],
         ours: Members,
         theirs: Members,
     ) -> str:
         """Name the first title the evaluators disagree on, with Plex's values."""
-        assert isinstance(self.direct, PlexServer)
         try:
             span, ours, theirs = await self.narrow(condition, ours, theirs)
         except ApiError as exc:
@@ -272,9 +303,7 @@ class Library:
         )
         if difference is None:
             return where + "the first members agree; the titles that differ sort later"
-        return where + await self.direct.explain(
-            self, entry, condition["value"], difference
-        )
+        return where + await plex.explain(self, entry, condition["value"], difference)
 
     async def members(
         self, condition: dict[str, Any], years: tuple[int, int], *, smart: bool

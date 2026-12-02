@@ -32,7 +32,13 @@ lazy from ...domain import (
 lazy from ...jobs.progress_log import JobOutcome
 lazy from ...jobs.runner import ManagedJob
 lazy from ...jobs.tally import JobTally
-lazy from ...media_servers.adapters import FolderThemes, ServerCollection, UploadThemes
+lazy from ...media_servers.adapters import ServerCollection
+lazy from ...media_servers.collections import (
+    FolderThemes,
+    ServerCollections,
+    UploadThemes,
+    theme_support,
+)
 lazy from ...media_servers.registry import Provider, log_server
 lazy from ...repositories.collections import CollectionRepository
 lazy from ...repositories.copies import CopyRepository, ServerItemFacts
@@ -204,6 +210,21 @@ def _store_paths(row: MediaCollection, placement: Sequence[_Placed]) -> None:
             part.server_path = paths[key]
 
 
+@dataclass(slots=True, frozen=True, kw_only=True)
+class _Known:
+    """What Overture held when a collection sync began."""
+
+    #: Whether a collection no rule manages is read in from its server.
+    import_unmanaged: bool
+    #: Every stored title of the synced servers, by server and server item ID.
+    items: dict[CopyKey, ServerItemFacts]
+    rows: list[MediaCollection]
+    managed_ids: set[int]
+    #: Titles of managed collections still without a copy on a server, which
+    #: take over that server's collection of their title when they sync.
+    awaited: set[CopyKey]
+
+
 class CollectionSync:
     """Mirror collections while preserving manual choices and inaccessible files."""
 
@@ -233,144 +254,36 @@ class CollectionSync:
         Only those servers' copies are read; another server's copies stay as
         the last sync of it left them.
         """
-        providers = [provider for provider in providers if provider.collections]
+        keeping = [
+            (provider, collections)
+            for provider in providers
+            if (collections := provider.collections) is not None
+        ]
+        providers = [provider for provider, _ in keeping]
         if job.stop_requested() or not providers:
             return
+        newly_identified: list[int] = []
         async with self._downloads.asset_locks.acquire(COLLECTIONS_LOCK):
-            listed: list[ListedCopy] = []
-            for provider in providers:
-                await job.report(
-                    JobOutcome.STARTED,
-                    "Collections",
-                    f"reading collections from {provider.server.title}",
-                    server=log_server(provider),
-                    finished=False,
-                )
-                found = await provider.list_collections()
-                listed += [
-                    ListedCopy(provider.server_id, collection) for collection in found
-                ]
-                await job.report(
-                    JobOutcome.CHECKED,
-                    "Collections",
-                    f"{len(found)} listed on {provider.server.title}",
-                    server=log_server(provider),
-                    finished=False,
-                )
+            listed = await _list_copies(job, keeping)
             by_server = {provider.server_id: provider for provider in providers}
-            async with self._database.read_session() as session:
-                import_unmanaged = (
-                    await get_app_settings(session)
-                ).collection_import_unmanaged
-                items = {
-                    (provider.server_id, identity): facts
-                    for provider in providers
-                    for identity, facts in (
-                        await CopyRepository(session).facts_by_server_id(
-                            provider.server_id
-                        )
-                    ).items()
-                }
-                rows = await CollectionRepository(session).list_all()
-                managed_ids = {
-                    row.id
-                    for row in rows
-                    if row.rule is not None and row.id is not None
-                }
-            # Titles of managed collections still without a copy on a server,
-            # which take over that server's collection of their title when
-            # they sync.
-            awaited = {
-                (part.server_id, row.title.casefold())
-                for row in rows
-                if row.rule is not None
-                for part in row.libraries
-                if part.server_item_id is None
-            }
-            seen = {copy.key for copy in listed}
-            newly_identified: list[int] = []
+            known = await self._read_known(providers)
             identified = 0
             server_order = self._downloads.provider_registry.server_ids()
-            for previous, copies in by_row(listed, rows, server_order):
+            for previous, copies in by_row(listed, known.rows, server_order):
                 if job.stop_requested():
                     return
-                lead = copies[0]
-                # The lead copy's images, kind and theme stand for the
-                # collection; a sync without the lead's server leaves them.
-                leads = previous is None or (
-                    (part := lead_part(previous, server_order)) is not None
-                    and (part.server_id, part.server_item_id) == lead.key
+                row = await self._sync_copies(
+                    job,
+                    previous,
+                    copies,
+                    known=known,
+                    by_server=by_server,
+                    library_ids=library_ids,
+                    server_order=server_order,
                 )
-                if (
-                    previous is None
-                    and not import_unmanaged
-                    and (lead.server_id, lead.collection.title.casefold())
-                    not in awaited
-                ):
+                if row is None:
                     continue
-                members = list(
-                    {
-                        facts.id: facts
-                        for copy in copies
-                        for identity in copy.collection.member_ids
-                        if (facts := items.get((copy.server_id, identity)))
-                    }.values()
-                )
-                # Items no sync stored yet still count, as their server's own.
-                unknown = {
-                    (copy.server_id, identity)
-                    for copy in copies
-                    for identity in copy.collection.member_ids
-                    if (copy.server_id, identity) not in items
-                }
-                placement = _placement(copies, items, previous)
-                # An empty BoxSet is in no library yet, so there is nothing to list.
-                if not placement:
-                    continue
-                if library_ids and not {p.library_id for p in placement} & set(
-                    library_ids
-                ):
-                    continue
-                async with self._downloads.asset_locks.acquire(
-                    f"collection:{previous.id}"
-                    if previous
-                    else f"new-collection:{lead.server_id}:{lead.collection.id}"
-                ):
-                    async with self._database.read_session() as session:
-                        current = await CollectionRepository(session).find_server(
-                            *lead.key
-                        )
-                    observations = [
-                        observation
-                        for copy in copies
-                        for observation in await self._observe(
-                            current, copy, by_server[copy.server_id]
-                        )
-                    ]
-                    async with self._database.write_session() as session:
-                        row = await self._store(
-                            CollectionRepository(session),
-                            copies,
-                            placement=placement,
-                            members=members,
-                            unknown=len(unknown),
-                            leads=leads,
-                            managed=previous is not None and previous.id in managed_ids,
-                            now=utc_now(),
-                        )
-                        self._record(row, observations)
-                        await apply_needs(session, collections=[row])
                 identified += row.tmdb_collection_id is not None
-                if previous is None:
-                    await job.report(
-                        JobOutcome.ADDED,
-                        row.title,
-                        f"read from {by_server[lead.server_id].server.title} "
-                        f"with {row.child_count} titles; Overture does not "
-                        "manage it",
-                        finished=False,
-                        server=log_server(by_server[lead.server_id]),
-                    )
                 if (
                     row.id is not None
                     and row.tmdb_collection_id is not None
@@ -383,6 +296,7 @@ class CollectionSync:
                 await self._publisher.broadcast(
                     "collection.updated", {"collection_id": row.id, "titles": True}
                 )
+            seen = {copy.key for copy in listed}
             await self._reconcile_missing(job, by_server, seen, library_ids)
             await self._publisher.broadcast("collections.changed")
         await queue_catalog_themes_for_collections(
@@ -400,6 +314,120 @@ class CollectionSync:
             "identified as TMDB collections",
             finished=False,
         )
+
+    async def _read_known(self, providers: Sequence[Provider]) -> _Known:
+        """Read what Overture holds of the servers' items and collections."""
+        async with self._database.read_session() as session:
+            import_unmanaged = (
+                await get_app_settings(session)
+            ).collection_import_unmanaged
+            items = {
+                (provider.server_id, identity): facts
+                for provider in providers
+                for identity, facts in (
+                    await CopyRepository(session).facts_by_server_id(provider.server_id)
+                ).items()
+            }
+            rows = await CollectionRepository(session).list_all()
+        return _Known(
+            import_unmanaged=import_unmanaged,
+            items=items,
+            rows=rows,
+            managed_ids={
+                row.id for row in rows if row.rule is not None and row.id is not None
+            },
+            awaited={
+                (part.server_id, row.title.casefold())
+                for row in rows
+                if row.rule is not None
+                for part in row.libraries
+                if part.server_item_id is None
+            },
+        )
+
+    async def _sync_copies(
+        self,
+        job: ManagedJob[JobTally],
+        previous: MediaCollection | None,
+        copies: list[ListedCopy],
+        *,
+        known: _Known,
+        by_server: Mapping[int, Provider],
+        library_ids: list[str] | None,
+        server_order: Sequence[int],
+    ) -> MediaCollection | None:
+        """Store one collection from its servers' copies, or ``None`` when skipped."""
+        lead = copies[0]
+        # The lead copy's images, kind and theme stand for the collection; a
+        # sync without the lead's server leaves them.
+        leads = previous is None or (
+            (part := lead_part(previous, server_order)) is not None
+            and (part.server_id, part.server_item_id) == lead.key
+        )
+        if (
+            previous is None
+            and not known.import_unmanaged
+            and (lead.server_id, lead.collection.title.casefold()) not in known.awaited
+        ):
+            return None
+        members = list(
+            {
+                facts.id: facts
+                for copy in copies
+                for identity in copy.collection.member_ids
+                if (facts := known.items.get((copy.server_id, identity)))
+            }.values()
+        )
+        # Items no sync stored yet still count, as their server's own.
+        unknown = {
+            (copy.server_id, identity)
+            for copy in copies
+            for identity in copy.collection.member_ids
+            if (copy.server_id, identity) not in known.items
+        }
+        placement = _placement(copies, known.items, previous)
+        # An empty BoxSet is in no library yet, so there is nothing to list.
+        if not placement or (
+            library_ids and not {p.library_id for p in placement} & set(library_ids)
+        ):
+            return None
+        async with self._downloads.asset_locks.acquire(
+            f"collection:{previous.id}"
+            if previous
+            else f"new-collection:{lead.server_id}:{lead.collection.id}"
+        ):
+            async with self._database.read_session() as session:
+                current = await CollectionRepository(session).find_server(*lead.key)
+            observations = [
+                observation
+                for copy in copies
+                for observation in await self._observe(
+                    current, copy, by_server[copy.server_id]
+                )
+            ]
+            async with self._database.write_session() as session:
+                row = await self._store(
+                    CollectionRepository(session),
+                    copies,
+                    placement=placement,
+                    members=members,
+                    unknown=len(unknown),
+                    leads=leads,
+                    managed=previous is not None and previous.id in known.managed_ids,
+                    now=utc_now(),
+                )
+                self._record(row, observations)
+                await apply_needs(session, collections=[row])
+        if previous is None:
+            await job.report(
+                JobOutcome.ADDED,
+                row.title,
+                f"read from {by_server[lead.server_id].server.title} "
+                f"with {row.child_count} titles; Overture does not manage it",
+                finished=False,
+                server=log_server(by_server[lead.server_id]),
+            )
+        return row
 
     async def _reconcile_missing(
         self,
@@ -485,7 +513,7 @@ class CollectionSync:
                 (ServerAsset.BACKGROUND, copy.art_url),
             )
         ]
-        match provider.collections:
+        match theme_support(provider.collections):
             case UploadThemes():
                 observations.append(
                     _Observation(
@@ -637,6 +665,31 @@ class CollectionSync:
         if not keep_members:
             await repository.replace_members(row.id, [member.id for member in members])
         return row
+
+
+async def _list_copies(
+    job: ManagedJob[JobTally], keeping: Sequence[tuple[Provider, ServerCollections]]
+) -> list[ListedCopy]:
+    """Read every server's collections, reporting each server's count."""
+    listed: list[ListedCopy] = []
+    for provider, collections in keeping:
+        await job.report(
+            JobOutcome.STARTED,
+            "Collections",
+            f"reading collections from {provider.server.title}",
+            server=log_server(provider),
+            finished=False,
+        )
+        found = await collections.list_all()
+        listed += [ListedCopy(provider.server_id, collection) for collection in found]
+        await job.report(
+            JobOutcome.CHECKED,
+            "Collections",
+            f"{len(found)} listed on {provider.server.title}",
+            server=log_server(provider),
+            finished=False,
+        )
+    return listed
 
 
 def _store_choices(row: MediaCollection, collection: ServerCollection) -> None:

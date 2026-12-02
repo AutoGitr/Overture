@@ -90,6 +90,10 @@ logger = logging.getLogger(__name__)
 type LifecycleOperation = Callable[[], Awaitable[None] | None]
 
 
+#: Seconds the runtime's own teardown may take before shutdown reports it stuck.
+SHUTDOWN_TIMEOUT = 30
+
+
 @dataclass(slots=True, frozen=True)
 class LifecycleService:
     """One runtime service and the operations that own its lifetime."""
@@ -154,6 +158,8 @@ class RuntimeServices:
     _announcements: set[asyncio.Task[None]] = field(
         default_factory=set[asyncio.Task[None]], init=False
     )
+    #: The shutdown step under way, which a teardown that overruns names.
+    _stopping: str | None = field(default=None, init=False)
 
     @property
     def job_slots(self) -> dict[JobKind, ManagedBackgroundJob]:
@@ -254,15 +260,18 @@ class RuntimeServices:
         logger.info("Overture ready on port %d", config.OVERTURE_PORT)
 
     async def stop(self) -> None:
-        """Allow thirty seconds for owned teardown, reporting unfinished work."""
+        """Allow ``SHUTDOWN_TIMEOUT`` for owned teardown, reporting unfinished work."""
         if self._shutdown_task is None:
             self._shutdown_task = asyncio.create_task(self._stop())
             self._shutdown_task.add_done_callback(self._observe_task)
-        completed, _ = await asyncio.wait({self._shutdown_task}, timeout=30)
+        completed, _ = await asyncio.wait(
+            {self._shutdown_task}, timeout=SHUTDOWN_TIMEOUT
+        )
         if not completed:
             logger.error(
-                "Shutdown exceeded 30 seconds; still stopping: %s",
-                ", ".join(sorted(self._started)),
+                "Shutdown exceeded %d seconds; still stopping: %s",
+                SHUTDOWN_TIMEOUT,
+                ", ".join(sorted({*self._started, self._stopping or "the runtime"})),
             )
             raise TimeoutError("Application teardown incomplete")
         self._shutdown_task.result()
@@ -271,6 +280,9 @@ class RuntimeServices:
         self, server: MediaServerConfig, health: MediaServerHealth
     ) -> None:
         """Tell clients a media server went down or came back."""
+        # Shutting down closes the sockets a broadcast would reach.
+        if self._shutdown_task is not None:
+            return
         server_id = next(
             provider.server_id
             for provider in self.provider_registry.providers()
@@ -302,6 +314,10 @@ class RuntimeServices:
             "connectivity check", self._connectivity_task
         )
         self._connectivity_task = None
+        for announcement in list(self._announcements):
+            await self._cancel_background_task(
+                "media server announcement", announcement
+            )
         await self._shutdown_step("scheduler", self.scheduler.stop)
         self._started.discard("scheduler")
         await self._shutdown_step("background jobs", self.background_jobs.stop)
@@ -336,6 +352,7 @@ class RuntimeServices:
         """Cancel one runtime-owned task and log unexpected shutdown failures."""
         if task is None:
             return
+        self._stopping = name
         task.cancel()
         try:
             await task
@@ -351,6 +368,7 @@ class RuntimeServices:
         operation: Callable[[], Awaitable[None] | None],
     ) -> None:
         """Run one shutdown operation while preserving visibility into failures."""
+        self._stopping = name
         try:
             result = operation()
             if inspect.isawaitable(result):
@@ -441,7 +459,10 @@ def build_runtime(
         config_dir if config_dir is not None else app_config.OVERTURE_CONFIG_DIR
     )
     database = database if database is not None else Database(database_url(config_dir))
-    redactor = Redactor(app_config.secret_values())
+    # A local names a service more than one other takes; a service only the
+    # runtime holds is built where it is handed over.
+
+    # Infrastructure: events, storage, images and the clients of outside services.
     websockets = ConnectionManager()
     notifier = RunNotifier(app_config=app_config, database=database)
     events: protocols.EventPublisher = NotifyingPublisher(
@@ -465,6 +486,10 @@ def build_runtime(
     )
     proxy_clients = ProxyClientManager(app_config=app_config)
     provider_registry = ProviderRegistry(app_config=app_config)
+    background_jobs = BackgroundJobRegistry(events, database=database)
+    scheduler = SchedulerService(app_config=app_config)
+
+    # Art primitives: finding, choosing, storing and removing artwork.
     candidates = ArtCandidates(
         database=database,
         provider_registry=provider_registry,
@@ -483,7 +508,6 @@ def build_runtime(
         # still downloading, without flooding the image hosts.
         compare_concurrency=max(2, app_config.IMAGE_WORKERS * 2),
     )
-    background_jobs = BackgroundJobRegistry(events, database=database)
     remover = AssetRemover(
         asset_storage=asset_storage,
         provider_registry=provider_registry,
@@ -521,6 +545,8 @@ def build_runtime(
         remover=remover,
         server_copies=server_copies,
     )
+
+    # Feature services.
     downloads = DownloadService(
         art_handler=DownloadArtHandler(
             provider_registry=provider_registry,
@@ -544,17 +570,14 @@ def build_runtime(
         app_config=app_config,
         database=database,
     )
-    scheduler = SchedulerService(app_config=app_config)
-    backup_events = BackupEvents(events)
-    backup_store = BackupStore(
-        database_path(config_dir),
-        config_dir / "backups",
-        timezone=app_config.tzinfo,
-    )
     backups = BackupService(
         scheduler=scheduler,
-        events=backup_events,
-        store=backup_store,
+        events=BackupEvents(events),
+        store=BackupStore(
+            database_path(config_dir),
+            config_dir / "backups",
+            timezone=app_config.tzinfo,
+        ),
         image_cache=image_cache,
         app_config=app_config,
         database=database,
@@ -579,36 +602,12 @@ def build_runtime(
         collections=collection_art,
         remover=remover,
     )
-    library = LibraryService(
-        database=database,
-        downloads=downloads,
-        publisher=events,
-        asset_storage=asset_storage,
-        image_cache=image_cache,
-        provider_registry=provider_registry,
-        proxy_clients=proxy_clients,
-        art=art,
-        themes=themes,
-        remover=remover,
-    )
-    server_audit = ServerAuditService(
-        background_jobs=background_jobs,
-        provider_registry=provider_registry,
-        local_assets=local_assets,
-        image_workers=image_workers,
-        publisher=events,
-        database=database,
-        collection_art=art.collections,
-        server_copies=server_copies,
-        theme_handler=downloads.theme_handler,
-        app_config=app_config,
-    )
     needs = AssetNeeds(database=database, provider_registry=provider_registry)
     collections = CollectionsService(
         needs=needs,
         tmdb=tmdb,
         mdblist=MDBListClient(app_config=app_config),
-        art=art.collections,
+        art=collection_art,
         remover=remover,
         database=database,
         provider_registry=provider_registry,
@@ -616,35 +615,6 @@ def build_runtime(
         downloads=downloads,
         proxy_clients=proxy_clients,
         app_config=app_config,
-    )
-    sync = SyncEngine(
-        tmdb_client=tmdb,
-        library_gate=background_jobs.library_gate,
-        app_config=app_config,
-        database=database,
-        downloads=downloads,
-        provider_registry=provider_registry,
-        scheduler=scheduler,
-        publisher=events,
-        local_assets=local_assets,
-        config_dir=config_dir,
-        groups=collections.groups,
-        server_copies=server_copies,
-    )
-    asset_manager = AssetManagerService(
-        background_jobs=background_jobs,
-        publisher=events,
-        app_config=app_config,
-        local_assets=local_assets,
-        provider_registry=provider_registry,
-        database=database,
-        config_dir=config_dir,
-    )
-    stats = StatsService(
-        database=database,
-        backups=backups,
-        image_cache=image_cache,
-        collections=collections.reader,
     )
     catalog = CatalogService(
         scheduler=scheduler,
@@ -662,7 +632,7 @@ def build_runtime(
         app_settings=app_config,
         database=database,
         auth=AuthService(app_config, database),
-        redactor=redactor,
+        redactor=Redactor(app_config.secret_values()),
         config_dir=config_dir,
         scheduler=scheduler,
         websockets=websockets,
@@ -676,13 +646,26 @@ def build_runtime(
         art_matcher=art_matcher,
         proxy_clients=proxy_clients,
         downloads=downloads,
-        sync=sync,
+        sync=SyncEngine(
+            tmdb_client=tmdb,
+            library_gate=background_jobs.library_gate,
+            app_config=app_config,
+            database=database,
+            downloads=downloads,
+            provider_registry=provider_registry,
+            scheduler=scheduler,
+            publisher=events,
+            local_assets=local_assets,
+            config_dir=config_dir,
+            groups=collections.groups,
+            server_copies=server_copies,
+        ),
         backups=backups,
         assets=AssetsService(
             background_jobs=background_jobs,
             downloads=downloads,
             art_matcher=art_matcher,
-            art=art.collections,
+            art=collection_art,
             youtube_resolver=youtube,
             scheduler=scheduler,
             publisher=events,
@@ -693,8 +676,30 @@ def build_runtime(
         catalog=catalog,
         art=art,
         remover=remover,
-        library=library,
-        server_audit=server_audit,
+        library=LibraryService(
+            database=database,
+            downloads=downloads,
+            publisher=events,
+            asset_storage=asset_storage,
+            image_cache=image_cache,
+            provider_registry=provider_registry,
+            proxy_clients=proxy_clients,
+            art=art,
+            themes=themes,
+            remover=remover,
+        ),
+        server_audit=ServerAuditService(
+            background_jobs=background_jobs,
+            provider_registry=provider_registry,
+            local_assets=local_assets,
+            image_workers=image_workers,
+            publisher=events,
+            database=database,
+            collection_art=collection_art,
+            server_copies=server_copies,
+            theme_handler=downloads.theme_handler,
+            app_config=app_config,
+        ),
         collections=collections,
         themes=themes,
         tmdb_items=TmdbItemsService(
@@ -707,7 +712,20 @@ def build_runtime(
             publisher=events,
             catalog=catalog.browser,
         ),
-        asset_manager=asset_manager,
-        stats=stats,
+        asset_manager=AssetManagerService(
+            background_jobs=background_jobs,
+            publisher=events,
+            app_config=app_config,
+            local_assets=local_assets,
+            provider_registry=provider_registry,
+            database=database,
+            config_dir=config_dir,
+        ),
+        stats=StatsService(
+            database=database,
+            backups=backups,
+            image_cache=image_cache,
+            collections=collections.reader,
+        ),
         needs=needs,
     )

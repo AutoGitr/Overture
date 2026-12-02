@@ -199,15 +199,15 @@ class CollectionDisplay:
         effective, policy = await self._resolve(row, options, rule)
         managed = row.rule is not None
         refused: list[CopyChange] = []
-        for copy in self._access.copies(row):
+        for copy in self._access.servers.copies(row):
             if copy.server_item_id is None:
                 continue
-            provider = self._access.provider(copy.server_id)
-            smart = row.kind is CollectionKind.SMART and self._access.plex(
+            provider = self._access.servers.provider(copy.server_id)
+            smart = row.kind is CollectionKind.SMART and self._access.servers.plex(
                 copy.lead.library_id
             )
             try:
-                await provider.update_collection_details(
+                await self._access.servers.collections(copy.server_id).update_details(
                     copy.server_item_id,
                     copy.lead.library_id,
                     CollectionDetails(

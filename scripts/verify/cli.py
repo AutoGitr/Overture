@@ -22,13 +22,13 @@ async def run(args: argparse.Namespace) -> int:
     )
     cases: list[Case] = []
     verify = not args.insecure
-    given = servers(args, verify)
+    given = servers(args, verify=verify)
     direct = {server.server: server for server, _, _ in given}
     try:
         cases.extend(
             await verify_overture(args.url, api_key(), extra, direct, verify=verify)
         )
-        cases.extend(await check_services(args, verify))
+        cases.extend(await check_services(args, verify=verify))
         if args.write:
             checks: list[WriteCheck] = []
             for server, url, secret in given:

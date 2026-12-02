@@ -185,13 +185,13 @@ class CollectionEditor:
         body = body.model_copy(update={"rule": body.rule.model_copy(update=overrides)})
         rule = body.rule
         smart = rule.smart
-        scopes = await self._access.scopes(rule.libraries, smart=smart)
+        scopes = await self._access.libraries.scopes(rule.libraries, smart=smart)
         types = {scope.library_id: scope.media_type for scope in scopes}
         self._validator.display(
             body,
             set(types.values()),
             smart=smart,
-            servers=self._access.server_types(types),
+            servers=self._access.servers.server_types(types),
         )
         group = _required_group(body)
         _require_movies(body.tmdb_collection_id, types.values())
@@ -280,7 +280,7 @@ class CollectionEditor:
             body,
             row.media_types,
             smart=row.kind is CollectionKind.SMART,
-            servers=self._access.server_types(row.library_ids),
+            servers=self._access.servers.server_types(row.library_ids),
         )
         if body.summary is not None:
             row.summary_source = body.summary
@@ -328,10 +328,10 @@ class CollectionEditor:
         """
         deleted: list[CopyKey] = []
         for server_id, server_item_id in dict.fromkeys(copies):
-            if not self._access.configured(server_id):
+            if not self._access.servers.configured(server_id):
                 continue
             try:
-                await self._access.provider(server_id).delete_collection(server_item_id)
+                await self._access.servers.collections(server_id).delete(server_item_id)
             except MediaServerError as exc:
                 if exc.upstream_status_code != 404:
                     raise
@@ -441,7 +441,7 @@ class CollectionEditor:
         Returns what that did to each server collection.
         """
         held, changes = await self.place_members(
-            row, self._access.copies(row), wanted, order, append=append
+            row, self._access.servers.copies(row), wanted, order, append=append
         )
         await self.store_members(row, held, order, kind=CollectionKind.REGULAR)
         return changes
@@ -489,7 +489,7 @@ class CollectionEditor:
         or regular) that no Overture collection holds is taken. Returns the ID
         of the one taken.
         """
-        found = await self._access.provider(copy.server_id).find_collection(
+        found = await self._access.servers.collections(copy.server_id).find(
             copy.lead.library_id, row.title, copy.lead.media_type
         )
         if found is None or found.smart is not smart:
@@ -527,7 +527,8 @@ class CollectionEditor:
 
         What it did goes to *changes*.
         """
-        provider = self._access.provider(copy.server_id)
+        provider = self._access.servers.provider(copy.server_id)
+        collections = self._access.servers.collections(copy.server_id)
         libraries = copy.library_order
         ids = _server_ids(wanted, copy.library_ids)
         if await self.delete_copies(
@@ -548,7 +549,7 @@ class CollectionEditor:
             if not ids:
                 changes.append(CopyChange(copy.server_id, libraries, absent=True))
                 return []
-            server = await provider.create_collection(
+            server = await collections.create(
                 copy.lead.library_id, row.title, copy.lead.media_type, ids
             )
             target = server.id
@@ -565,7 +566,7 @@ class CollectionEditor:
             )
             return []
         copy.place(target)
-        write = await provider.set_collection_members(
+        write = await collections.set_members(
             target,
             ids,
             order=kept_order(
@@ -634,7 +635,7 @@ class CollectionEditor:
         items = [
             item
             for part in row.libraries
-            for item in await self._access.library_items(
+            for item in await self._access.libraries.library_items(
                 part.library_id, part.media_type
             )
         ]
@@ -658,7 +659,7 @@ class CollectionEditor:
                 body,
                 row.media_types,
                 smart=False,
-                servers=self._access.server_types(row.library_ids),
+                servers=self._access.servers.server_types(row.library_ids),
             )
             if row.kind is CollectionKind.SMART:
                 raise PublicServiceError(
@@ -706,7 +707,7 @@ class CollectionEditor:
         self, row: MediaCollection, body: CollectionRuleWrite
     ) -> CollectionRuleRead:
         collection_id = row.id or 0
-        types = await self._access.library_types(
+        types = await self._access.libraries.library_types(
             library.library_id for library in body.libraries
         )
         async with self._access.database.read_session() as session:
@@ -726,7 +727,7 @@ class CollectionEditor:
                     )
                     for media_type in types.values()
                 )
-                for server in self._access.server_types(types)
+                for server in self._access.servers.server_types(types)
             )
             and any(
                 condition.source.type in ORDERED_SOURCES
@@ -775,7 +776,9 @@ class CollectionEditor:
         """
         if (row.kind is CollectionKind.SMART) == smart:
             return
-        plex = [part for part in row.libraries if self._access.plex(part.library_id)]
+        plex = [
+            part for part in row.libraries if self._access.servers.plex(part.library_id)
+        ]
         await self.delete_copies(copy_keys(plex))
         for part in plex:
             part.server_item_id = None
@@ -784,7 +787,7 @@ class CollectionEditor:
     # Selections and flags
 
     async def set_monitored(
-        self, collection_id: int, monitored: bool
+        self, collection_id: int, *, monitored: bool
     ) -> MonitoredResponse:
         """Set whether a collection is monitored."""
         async with self._access.database.write_session() as session:
@@ -799,13 +802,13 @@ class CollectionEditor:
         return MonitoredResponse(monitored=monitored)
 
     async def bulk_set_monitored(
-        self, collection_ids: list[int], monitored: bool
+        self, collection_ids: list[int], *, monitored: bool
     ) -> BulkMonitorResponse:
         """Set the monitored flag for multiple collections at once."""
-        self._access.require_collections()
+        self._access.servers.require_collections()
         async with self._access.database.write_session() as db:
             updated = await CollectionRepository(db).bulk_set_monitored(
-                collection_ids, monitored, timestamp=utc_now()
+                collection_ids, monitored=monitored, timestamp=utc_now()
             )
         await self._access.changed()
         return BulkMonitorResponse(updated=updated)

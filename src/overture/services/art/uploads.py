@@ -92,12 +92,12 @@ class ArtUploads:
             PublicServiceError: 409 when Overture does not hold it.
         """
         original, _ = await self._original(upload_hash)
-        _, width, height = await owned_thread(inspect_saved_image, original.path)
+        image = await owned_thread(inspect_saved_image, original.path)
         return ContentFacts(
             content_hash=original.file_hash,
             fingerprint=await self._image_workers.compute_from_file(str(original.path)),
-            width=width,
-            height=height,
+            width=image.width,
+            height=image.height,
         )
 
     async def read(self, upload_hash: str) -> tuple[bytes, str]:

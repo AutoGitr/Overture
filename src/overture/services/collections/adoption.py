@@ -139,7 +139,7 @@ class CollectionAdoption:
             rule = row.rule
             if rule is None:
                 raise PublicServiceError(409, "Overture does not manage it")
-            lead = self._access.lead(row)
+            lead = self._access.servers.lead(row)
             if lead is None:
                 raise PublicServiceError(
                     409, "It is not on the media server; delete it instead"
@@ -183,12 +183,13 @@ class CollectionAdoption:
             session.add(row)
 
     async def _smart_adoption_rule(self, row: MediaCollection) -> CollectionRuleWrite:
-        part = self._access.lead(row)
+        part = self._access.servers.lead(row)
         if part is None or part.server_item_id is None:
             raise PublicServiceError(409, "The collection has no server copy")
-        provider = self._access.provider(part.server_id)
         media_type = part.media_type
-        query = await provider.smart_collection_filter(part.server_item_id)
+        query = await self._access.servers.smart(part.library_id).filter_of(
+            part.server_item_id
+        )
         fields = plex_field_keys(media_type)
         names: dict[str, dict[str, str]] = {}
         for name, _ in urllib.parse.parse_qsl(query):
@@ -196,7 +197,7 @@ class CollectionAdoption:
             field = fields.get(key)
             if field is None or key in names or plex_field(field).type != "tag":
                 continue
-            choices = await self._access.filter_choices(
+            choices = await self._access.libraries.filter_choices(
                 part.library_id, media_type, key
             )
             names[key] = dict(choices)

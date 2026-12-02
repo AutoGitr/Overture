@@ -60,7 +60,7 @@ def _modules() -> list[Path]:
 
 
 def _violations(path: Path) -> list[str]:
-    tree = ast.parse(path.read_text(), filename=str(path))
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     found: list[str] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):

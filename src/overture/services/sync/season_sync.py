@@ -15,8 +15,8 @@ lazy from .art_urls import ResolvedArtUrls, apply_provider_art_url
 class SeasonSynchronizer:
     """Create/update Season records from provider season snapshots."""
 
+    @staticmethod
     async def upsert_seasons(
-        self,
         session: AsyncSession,
         item: MediaItem,
         season_data: list[ServerSeason],

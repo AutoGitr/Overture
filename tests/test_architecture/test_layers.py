@@ -22,7 +22,7 @@ ALLOWED: dict[str, frozenset[str]] = {
         "passwords": (),
         "domain": ("catalog_contract",),
         "utils": ("config", "catalog_contract", "domain"),
-        "config": ("domain", "passwords", "utils"),
+        "config": ("catalog_contract", "domain", "passwords", "utils"),
         "db": ("domain", "utils"),
         "repositories": ("catalog_contract", "db", "domain", "utils"),
         "integrations": ("config", "catalog_contract", "domain", "schemas", "utils"),

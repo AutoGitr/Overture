@@ -186,24 +186,7 @@ class ArtCandidates:
                 lookups[owner.provider.server.title] = self._server_art(
                     owner.provider, owner.server_item_id, art_type, policy
                 )
-        return await self._resolve(item.title, lookups)
-
-    async def _resolve(
-        self, title: str, lookups: dict[str, Coroutine[Any, Any, list[ArtCandidate]]]
-    ) -> CandidateSources:
-        sources = CandidateSources()
-        results = await asyncio.gather(*lookups.values(), return_exceptions=True)
-        for name, result in zip(lookups, results, strict=True):
-            if isinstance(result, httpx2.HTTPError | SQLAlchemyError | ValueError):
-                # The source was asked, so it is listed, with nothing to offer.
-                sources.by_source[name] = []
-                sources.errors.append(f"{name} artwork lookup failed: {result!s}")
-                logger.warning("%s artwork for %s failed: %s", name, title, result)
-            elif isinstance(result, BaseException):
-                raise result
-            else:
-                sources.by_source[name] = result
-        return CandidateSources(in_source_order(sources.by_source), sources.errors)
+        return await _resolve(item.title, lookups)
 
     async def _tmdb_candidates(
         self,
@@ -288,7 +271,7 @@ class ArtCandidates:
                     lookups[provider.server.title] = self._server_art(
                         provider, part.server_item_id or "", art_type, policy
                     )
-        found = await self._resolve(collection.title, lookups)
+        found = await _resolve(collection.title, lookups)
         catalog = _catalog_collection_candidates(entry, art_type, posters)
         styles = {c.url: c.poster_style for c in catalog if c.poster_style}
         by_source = (
@@ -407,6 +390,24 @@ class ArtCandidates:
                 {collection.tmdb_collection_id}
             )
         return entries.get(collection.tmdb_collection_id), posters
+
+
+async def _resolve(
+    title: str, lookups: dict[str, Coroutine[Any, Any, list[ArtCandidate]]]
+) -> CandidateSources:
+    sources = CandidateSources()
+    results = await asyncio.gather(*lookups.values(), return_exceptions=True)
+    for name, result in zip(lookups, results, strict=True):
+        if isinstance(result, httpx2.HTTPError | SQLAlchemyError | ValueError):
+            # The source was asked, so it is listed, with nothing to offer.
+            sources.by_source[name] = []
+            sources.errors.append(f"{name} artwork lookup failed: {result!s}")
+            logger.warning("%s artwork for %s failed: %s", name, title, result)
+        elif isinstance(result, BaseException):
+            raise result
+        else:
+            sources.by_source[name] = result
+    return CandidateSources(in_source_order(sources.by_source), sources.errors)
 
 
 def _catalog_collection_candidates(

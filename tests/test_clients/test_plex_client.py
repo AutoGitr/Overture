@@ -161,7 +161,9 @@ async def test_a_smart_collection_filter_is_read_from_its_content_uri(
         client=client,
     )
 
-    assert await provider.smart_collection_filter("40") == "genre=5&sort=titleSort"
+    assert provider.collections is not None
+    assert provider.collections.smart is not None
+    assert await provider.collections.smart.filter_of("40") == "genre=5&sort=titleSort"
 
 
 async def test_a_filter_preview_sends_the_filter_with_the_page_bounds(

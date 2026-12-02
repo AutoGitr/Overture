@@ -2576,7 +2576,7 @@ def test_local_stream_metadata_upgrades_and_downgrades_cleanly() -> None:
 
 def test_every_revision_has_a_test_here() -> None:
     """Each migration is exercised on rows as the app stores them, in this file."""
-    tests = Path(__file__).read_text()
+    tests = Path(__file__).read_text(encoding="utf-8")
     revisions = [
         script.revision
         for script in ScriptDirectory.from_config(alembic_config()).walk_revisions()

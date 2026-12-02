@@ -223,12 +223,12 @@ class DownloadService:
         """
         if self._stopping:
             raise RuntimeError("Downloads are stopping")
-        job_id, created, cancelled = await add_job(session, target, supersede=supersede)
+        job = await add_job(session, target, supersede=supersede)
         staged = self._staged(session)
-        staged.cancelled.extend(cancelled)
-        if created:
+        staged.cancelled.extend(job.cancelled)
+        if job.created:
             staged.lanes.add(_LANE_OF[target.job_type])
-        return job_id, created
+        return job.job_id, job.created
 
     async def cancel_assets(self, session: AsyncSession, scope: AssetScope) -> None:
         """Cancel the active jobs writing *scope* in the caller's transaction.

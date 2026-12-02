@@ -1,4 +1,4 @@
-import { toLibrarySummary } from "../../../lib/rest/cache";
+import { toLibrarySummary } from "../../../lib/rest/mediaItemSummary";
 import { appSettings, assetFile } from "../../helpers/fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listItemsOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";

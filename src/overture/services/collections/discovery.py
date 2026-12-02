@@ -92,16 +92,16 @@ class CollectionDiscovery:
         others fall back to their nearest.
         """
         servers = sorted(
-            self._access.server_types(library_ids)
+            self._access.servers.server_types(library_ids)
             if library_ids
-            else self._access.configured_types()
+            else self._access.servers.configured_types()
         )
         plex = ServerType.PLEX in servers
         tmdb = self._app_config.tmdb_configured
         return CollectionCapabilities(
             server_types=servers,
             spans_libraries=all(
-                self._access.spans_libraries(server) for server in servers
+                self._access.servers.spans_libraries(server) for server in servers
             ),
             smart=plex,
             visibility=plex,
@@ -256,15 +256,18 @@ class CollectionDiscovery:
                 media_type,
                 [
                     each
-                    for each in await self._access.libraries_of(media_type)
+                    for each in await self._access.libraries.libraries_of(media_type)
                     if field_available(
-                        field, self._access.server_type(each), media_type, smart=False
+                        field,
+                        self._access.servers.server_type(each),
+                        media_type,
+                        smart=False,
                     )
                 ],
                 field,
             )
         elif field_available(
-            field, self._access.server_type(library_id), media_type, smart=False
+            field, self._access.servers.server_type(library_id), media_type, smart=False
         ):
             counts = await self._synced_counts(media_type, [library_id], field)
         else:
@@ -273,7 +276,7 @@ class CollectionDiscovery:
             {
                 str(collection_id): title
                 for collection_id, title in (
-                    await self._access.collection_titles(map(int, counts))
+                    await self._access.libraries.collection_titles(map(int, counts))
                 ).items()
             }
             if field is FilterField.COLLECTION
@@ -305,15 +308,15 @@ class CollectionDiscovery:
         """How many titles of the libraries hold each value sync stored."""
         if (kind := TERM_FIELDS.get(field)) is not None:
             return Counter(
-                await self._access.term_counts(library_ids, media_type, kind)
+                await self._access.libraries.term_counts(library_ids, media_type, kind)
             )
         counts: Counter[str] = Counter()
         # A title several libraries hold counts once, and holds the same values.
         seen: set[int] = set()
         for library_id in library_ids:
-            items = await self._access.library_items(library_id, media_type)
+            items = await self._access.libraries.library_items(library_id, media_type)
             collections = (
-                await self._access.memberships(library_id, None)
+                await self._access.libraries.memberships(library_id, None)
                 if field is FilterField.COLLECTION
                 else {}
             )
@@ -336,12 +339,12 @@ class CollectionDiscovery:
         Raises:
             PublicServiceError: 422 when the library's server cannot test it.
         """
-        server = self._access.server_type(library_id)
+        server = self._access.servers.server_type(library_id)
         plex = FIELDS[field].plex
         if not field_available(field, server, media_type, smart=True) or plex is None:
             raise PublicServiceError(
                 422,
-                f"{self._access.library_provider(library_id).server.title} "
+                f"{self._access.servers.library_provider(library_id).server.title} "
                 f"cannot list the {field_label(field, server)} values of its "
                 f"{media_type.plural}",
             )
@@ -349,7 +352,7 @@ class CollectionDiscovery:
             dict.fromkeys(
                 (
                     plex.value_of(key, title)
-                    for key, title in await self._access.filter_choices(
+                    for key, title in await self._access.libraries.filter_choices(
                         library_id, media_type, plex.key_for(media_type)
                     )
                 ),
@@ -364,7 +367,9 @@ class CollectionDiscovery:
         advice.
         """
         rule = body.rule
-        types = await self._access.library_types(e.library_id for e in rule.libraries)
+        types = await self._access.libraries.library_types(
+            e.library_id for e in rule.libraries
+        )
         async with self._access.database.read_session() as session:
             policy = await self._access.policy(session, None, rule)
         # The kind matters on Plex alone: elsewhere a collection is regular.
@@ -376,7 +381,7 @@ class CollectionDiscovery:
                 order=policy.order_type,
             )
             for library in rule.libraries
-            if self._access.plex(library.library_id)
+            if self._access.servers.plex(library.library_id)
         ]
         if not advice:
             return None
@@ -393,7 +398,7 @@ class CollectionDiscovery:
     async def preview(self, body: CollectionPreviewRequest) -> CollectionPreview:
         """What each library's criteria select."""
         rule = body.rule
-        scopes = await self._access.scopes(
+        scopes = await self._access.libraries.scopes(
             rule.libraries, body.collection_id, smart=rule.smart
         )
         async with self._access.database.read_session() as session:
@@ -417,7 +422,7 @@ class CollectionDiscovery:
         library_id, media_type = scope.library_id, scope.media_type
         criteria, items = scope.criteria, scope.items
         self._validator.criteria(library_id, media_type, criteria, smart=rule.smart)
-        server = self._access.server_type(library_id)
+        server = self._access.servers.server_type(library_id)
         smart = rule.smart and server is ServerType.PLEX
         local = all(
             field_available(condition.field, server, media_type, smart=False)
@@ -431,7 +436,7 @@ class CollectionDiscovery:
             for condition in criteria.field_conditions()
         )
         if smart and plex_native:
-            total, ids = await self._access.library_provider(library_id).find_matching(
+            total, ids = await self._access.servers.smart(library_id).find_matching(
                 library_id,
                 media_type,
                 await self._membership.plex_filter(

@@ -21,6 +21,7 @@ lazy from ...domain import (
     library_server,
 )
 lazy from ...jobs.progress_log import LogServer
+lazy from ...media_servers.collections import ServerCollections, SmartCollections
 lazy from ...media_servers.registry import (
     CollectionProvider,
     ProviderRegistry,
@@ -73,27 +74,11 @@ async def catalog_collections(
     return await CatalogRepository(session).collections_by_tmdb_id(tmdb_ids)
 
 
-class CollectionAccess:
-    """Reach the server's collections and the rows, policy and locks behind them."""
+class CollectionServers:
+    """The configured servers with collections, and the copies one needs there."""
 
-    def __init__(
-        self,
-        *,
-        database: Database,
-        provider_registry: ProviderRegistry,
-        publisher: protocols.EventPublisher,
-        asset_locks: KeyedLock[int | str],
-        app_config: Settings,
-        needs: AssetNeeds,
-    ) -> None:
-        self.database = database
-        #: Keeps assets' needs in step with the policies that decide them.
-        self.needs = needs
-        self.app_config = app_config
-        self.asset_locks = asset_locks
-        #: The configured servers' providers.
+    def __init__(self, provider_registry: ProviderRegistry) -> None:
         self.provider_registry = provider_registry
-        self._publisher = publisher
 
     @property
     def supported(self) -> bool:
@@ -124,6 +109,27 @@ class CollectionAccess:
                 400, f"{provider.server.title} does not support collections."
             )
         return provider
+
+    def collections(self, server_id: int) -> ServerCollections:
+        """Return the collections of a configured server that keeps them.
+
+        Raises:
+            PublicServiceError: When that server is not configured or has no
+                collections.
+        """
+        return self.provider_registry.collections(server_id)
+
+    def smart(self, library_id: str) -> SmartCollections:
+        """Return the filters of the server holding a library.
+
+        Raises:
+            PublicServiceError: When its server evaluates no filters of its own.
+        """
+        smart = self.collections(self._server_of(library_id)).smart
+        if smart is None:
+            title = self.library_provider(library_id).server.title
+            raise PublicServiceError(400, f"{title} has no smart filters.")
+        return smart
 
     def log_server(self, server_id: int) -> LogServer:
         """A configured server, as job log entries about it name it."""
@@ -199,55 +205,13 @@ class CollectionAccess:
         except ValueError as exc:
             raise PublicServiceError(422, str(exc)) from exc
 
-    @asynccontextmanager
-    async def locked(self, collection_id: int) -> AsyncGenerator[None]:
-        """Hold the listing lock and the collection's own asset lock."""
-        async with (
-            self.asset_locks.acquire(COLLECTIONS_LOCK),
-            self.asset_locks.acquire(f"collection:{collection_id}"),
-        ):
-            yield
 
-    async def require(
-        self, session: AsyncSession, collection_id: int
-    ) -> MediaCollection:
-        """Return a listed collection.
+class CollectionLibraries:
+    """Read the servers' libraries and the stored items collections select from."""
 
-        Raises:
-            PublicServiceError: When the last sync listed no such collection.
-        """
-        self.require_collections()
-        row = await CollectionRepository(session).get_listed(collection_id)
-        if row is None:
-            raise PublicServiceError(404, "Collection not found")
-        return row
-
-    async def require_managed(
-        self, session: AsyncSession, collection_id: int
-    ) -> MediaCollection:
-        """Return a listed collection Overture manages; only adoption changes others.
-
-        Raises:
-            PublicServiceError: 409 when the collection has not been adopted.
-        """
-        row = await self.require(session, collection_id)
-        if row.rule is None:
-            raise PublicServiceError(409, UNMANAGED_REFUSAL)
-        return row
-
-    async def group(
-        self, session: AsyncSession, name: str | None
-    ) -> CollectionGroup | None:
-        """Return the group named *name*, if there is one."""
-        return await CollectionRepository(session).group(name)
-
-    async def policy(
-        self,
-        session: AsyncSession,
-        group: CollectionGroup | None,
-        rule: RuleOrPolicy = None,
-    ) -> CollectionPolicy:
-        return resolve_policy(await get_app_settings(session), group, rule)
+    def __init__(self, database: Database, servers: CollectionServers) -> None:
+        self.database = database
+        self._servers = servers
 
     async def library_types(self, library_ids: Iterable[str]) -> dict[str, MediaType]:
         """What each of the servers' libraries holds.
@@ -338,7 +302,7 @@ class CollectionAccess:
 
         Syncing a smart collection compares every label on Plex too.
         """
-        labels = (TermKind.LABEL,) if smart and self.plex(library_id) else ()
+        labels = (TermKind.LABEL,) if smart and self._servers.plex(library_id) else ()
         return LibraryScope(
             library_id=library_id,
             media_type=media_type,
@@ -395,8 +359,10 @@ class CollectionAccess:
         lists by their rating key, are given as the collections Overture
         knows them by; one Overture does not know is left out.
         """
-        provider = self.library_provider(library_id)
-        choices = await provider.filter_choices(library_id, media_type, key)
+        provider = self._servers.library_provider(library_id)
+        choices = await self._servers.smart(library_id).filter_choices(
+            library_id, media_type, key
+        )
         if key != PLEX_COLLECTION_KEY:
             return choices
         async with self.database.read_session() as session:
@@ -413,6 +379,80 @@ class CollectionAccess:
         """The region TMDB charts and streaming services are read for."""
         async with self.database.read_session() as session:
             return (await get_app_settings(session)).tmdb_region
+
+
+class CollectionAccess:
+    """Reach stored collections, their policy and locks; tell clients of changes."""
+
+    def __init__(
+        self,
+        *,
+        database: Database,
+        provider_registry: ProviderRegistry,
+        publisher: protocols.EventPublisher,
+        asset_locks: KeyedLock[int | str],
+        app_config: Settings,
+        needs: AssetNeeds,
+    ) -> None:
+        self.database = database
+        #: Keeps assets' needs in step with the policies that decide them.
+        self.needs = needs
+        self.app_config = app_config
+        self.asset_locks = asset_locks
+        #: The configured servers' providers.
+        self.provider_registry = provider_registry
+        self._publisher = publisher
+        self.servers = CollectionServers(provider_registry)
+        self.libraries = CollectionLibraries(database, self.servers)
+
+    @asynccontextmanager
+    async def locked(self, collection_id: int) -> AsyncGenerator[None]:
+        """Hold the listing lock and the collection's own asset lock."""
+        async with (
+            self.asset_locks.acquire(COLLECTIONS_LOCK),
+            self.asset_locks.acquire(f"collection:{collection_id}"),
+        ):
+            yield
+
+    async def require(
+        self, session: AsyncSession, collection_id: int
+    ) -> MediaCollection:
+        """Return a listed collection.
+
+        Raises:
+            PublicServiceError: When the last sync listed no such collection.
+        """
+        self.servers.require_collections()
+        row = await CollectionRepository(session).get_listed(collection_id)
+        if row is None:
+            raise PublicServiceError(404, "Collection not found")
+        return row
+
+    async def require_managed(
+        self, session: AsyncSession, collection_id: int
+    ) -> MediaCollection:
+        """Return a listed collection Overture manages; only adoption changes others.
+
+        Raises:
+            PublicServiceError: 409 when the collection has not been adopted.
+        """
+        row = await self.require(session, collection_id)
+        if row.rule is None:
+            raise PublicServiceError(409, UNMANAGED_REFUSAL)
+        return row
+
+    @staticmethod
+    async def group(session: AsyncSession, name: str | None) -> CollectionGroup | None:
+        """Return the group named *name*, if there is one."""
+        return await CollectionRepository(session).group(name)
+
+    @staticmethod
+    async def policy(
+        session: AsyncSession,
+        group: CollectionGroup | None,
+        rule: RuleOrPolicy = None,
+    ) -> CollectionPolicy:
+        return resolve_policy(await get_app_settings(session), group, rule)
 
     def active(self, start: str | None, end: str | None) -> bool:
         today = local_now(self.app_config.tzinfo).date()

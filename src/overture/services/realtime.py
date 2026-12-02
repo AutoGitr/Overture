@@ -67,8 +67,8 @@ class RealtimeSnapshotBuilder:
             "catalog_status": await self.catalog.get_status(),
         }
 
+    @staticmethod
     def finish(
-        self,
         captured: Mapping[str, Any],
         gathered: Mapping[str, Any],
         epoch: str,

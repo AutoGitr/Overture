@@ -98,7 +98,7 @@ class Membership:
         conditions = [
             found for group in criteria for found in group.source_conditions()
         ]
-        region = await self._access.region() if conditions else ""
+        region = await self._access.libraries.region() if conditions else ""
         resolved: dict[str, list[int]] = {}
         for condition in conditions:
             if condition.key not in resolved:
@@ -106,7 +106,7 @@ class Membership:
                     condition.source, media_type, items, region=region
                 )
         collections = (
-            await self._access.memberships(library_id, collection_id)
+            await self._access.libraries.memberships(library_id, collection_id)
             if any(
                 condition.field in _COLLECTION_FIELDS
                 for group in criteria
@@ -210,8 +210,8 @@ class Membership:
         )
         if not add and not remove:
             return
-        provider = self._access.library_provider(library_id)
-        await provider.sync_item_labels(
+        provider = self._access.servers.library_provider(library_id)
+        await self._access.servers.smart(library_id).sync_labels(
             library_id, media_type, label, add=add, remove_ids=remove
         )
         changed = sorted(
@@ -259,7 +259,7 @@ class Membership:
         items Overture finds them to match. Only Plex libraries have smart
         collections, so a library on another server needs none.
         """
-        server = self._access.server_type(library_id)
+        server = self._access.servers.server_type(library_id)
         if server is not ServerType.PLEX:
             return {}
         labels = {
@@ -277,7 +277,7 @@ class Membership:
 
     async def prune_labels(self, library_id: str, media_type: MediaType) -> None:
         """Remove Overture's labels no smart collection in the library filters on."""
-        if not self._access.plex(library_id):
+        if not self._access.servers.plex(library_id):
             return
         async with self._access.database.read_session() as session:
             repo = CollectionRepository(session)
@@ -363,10 +363,10 @@ class Membership:
         labels: dict[str, str],
         items: Sequence[CollectionItem],
     ) -> str:
-        provider = self._access.library_provider(library_id)
+        smart = self._access.servers.smart(library_id)
         choices = {
             key: choice_keys(
-                await self._access.filter_choices(library_id, media_type, key)
+                await self._access.libraries.filter_choices(library_id, media_type, key)
             )
             for key in tag_keys(criteria, media_type, labels)
         }
@@ -397,7 +397,7 @@ class Membership:
                 None,
             )
             if holder is not None and holder.server_item_id:
-                held = await provider.item_filter_choices(holder.server_item_id, key)
+                held = await smart.item_filter_choices(holder.server_item_id, key)
                 choices[key] = {**choice_keys(held), **choices[key]}
         return compile_plex_query(
             criteria,

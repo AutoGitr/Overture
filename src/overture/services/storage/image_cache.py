@@ -160,13 +160,15 @@ class ImageCache:
         with staged_file(self._root / _STAGING) as staged:
             file_hash = copy_with_hash(path, staged.stream)
             staged.finish()
-            extension, width, height = inspect_saved_image(staged.path)
-            destination = self._entry(_ORIGINALS, file_hash, extension)
+            image = inspect_saved_image(staged.path)
+            destination = self._entry(_ORIGINALS, file_hash, image.extension)
             # An entry is named by the hash of its bytes, so one already
             # there holds these.
             if not destination.is_file():
                 staged.place(destination)
-        return CachedOriginal(file_hash, destination, width=width, height=height)
+        return CachedOriginal(
+            file_hash, destination, width=image.width, height=image.height
+        )
 
     async def import_original(self, path: Path, root: Path) -> CachedOriginal:
         """Keep the image file at *path*, which must lie inside *root*.
@@ -181,13 +183,13 @@ class ImageCache:
         return await owned_thread(self._import_original, path, root)
 
     def _store(self, data: bytes, *, upload: bool) -> CachedOriginal:
-        extension, width, height = inspect_saved_image(data)
+        image = inspect_saved_image(data)
         file_hash = compute_bytes_hash(data)
         if upload:
-            destination = self._upload_entry(file_hash, extension)
+            destination = self._upload_entry(file_hash, image.extension)
             staging = self._uploads / _UPLOAD_STAGING
         else:
-            destination = self._entry(_ORIGINALS, file_hash, extension)
+            destination = self._entry(_ORIGINALS, file_hash, image.extension)
             staging = self._root / _STAGING
         # An upload is the only copy, so one that does not hold its bytes, as
         # a crash may leave, is written again; a cached copy can be fetched.
@@ -199,7 +201,9 @@ class ImageCache:
             with staged_file(staging) as staged:
                 staged.stream.write(data)
                 staged.place(destination)
-        return CachedOriginal(file_hash, destination, width=width, height=height)
+        return CachedOriginal(
+            file_hash, destination, width=image.width, height=image.height
+        )
 
     async def store_original(self, data: bytes) -> CachedOriginal:
         """Keep the JPEG or PNG *data* in the cache.

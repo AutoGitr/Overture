@@ -69,7 +69,10 @@ lazy from tests.collection_helpers import (
 )
 lazy from tests.factories import seed_asset, server_ref
 lazy from tests.runtime_helpers import NoopProviderRegistry, art_service, unused
-lazy from tests.test_services.test_collection_management import Provider
+lazy from tests.test_services.test_collection_management import (
+    FakeCollections,
+    Provider,
+)
 lazy from tests.test_services.test_collections_service import FakePublisher
 
 URL = "https://image.tmdb.org/t/p/original/collection.jpg"
@@ -138,10 +141,30 @@ class Images(ProxyClientManager):
         return self.client
 
 
+class ArtCollections(FakeCollections):
+    """Collections whose uploaded art is recorded on the server."""
+
+    def __init__(self, server: ArtProvider) -> None:
+        super().__init__(server)
+        self._art_server = server
+
+    @override
+    async def upload_art(
+        self,
+        server_collection_id: str,
+        art_type: ArtType,
+        image_bytes: bytes,
+        mime_type: str,
+    ) -> None:
+        assert server_collection_id == "box"
+        self._art_server.uploads.append((art_type, image_bytes, mime_type))
+
+
 class ArtProvider(Provider):
     def __init__(self, app_config: Settings) -> None:
         super().__init__(app_config)
         self.uploads: list[tuple[ArtType, bytes, str]] = []
+        self.collections = ArtCollections(self)
 
     @override
     async def build_collection_image_request(
@@ -153,17 +176,6 @@ class ArtProvider(Provider):
         current_url: str,
     ) -> ProviderImageRequest:
         return ProviderImageRequest(URL, {})
-
-    @override
-    async def upload_collection_art(
-        self,
-        server_collection_id: str,
-        art_type: ArtType,
-        image_bytes: bytes,
-        mime_type: str,
-    ) -> None:
-        assert server_collection_id == "box"
-        self.uploads.append((art_type, image_bytes, mime_type))
 
     @override
     async def get_collection_image_url(

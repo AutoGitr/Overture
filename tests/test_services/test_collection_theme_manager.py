@@ -21,6 +21,10 @@ lazy from overture.domain import (
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.jellyfin import JellyfinProvider
 lazy from overture.media_servers.plex import PlexProvider
+lazy from overture.media_servers.plex.provider import (
+    PlexCollections,
+    PlexCollectionThemes,
+)
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.asset_runs.support import refresh_folder_themes
@@ -187,14 +191,18 @@ async def test_process_job_persists_complete_collection_theme_provenance(
     database: Database,
     upload_fails: bool,
 ) -> None:
-    class Provider(PlexProvider):
+    class Themes(PlexCollectionThemes):
         @override
-        async def upload_collection_theme(
-            self, server_item_id: str, mp3_bytes: bytes
-        ) -> str:
+        async def upload(self, server_item_id: str, mp3_bytes: bytes) -> str:
             if upload_fails:
                 raise MediaServerError("Plex rejected the collection theme upload")
             return "/themes/uploaded"
+
+    class Provider(PlexProvider):
+        def __init__(self, **options: Any) -> None:
+            super().__init__(**options)
+            self.collections = PlexCollections(self)
+            self.collections.themes = Themes(self.client)
 
     await _listed_collection(database)
     publisher = RecordingPublisher()

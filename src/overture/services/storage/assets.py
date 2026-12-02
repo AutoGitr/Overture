@@ -156,7 +156,8 @@ class AssetStorage:
             dict.fromkeys(server.type for server in self._app_config.MEDIA_SERVERS)
         )
 
-    def resolve_theme_path(self, folder_path: str) -> str:
+    @staticmethod
+    def resolve_theme_path(folder_path: str) -> str:
         """Resolve the target path for a local theme audio file."""
         return str(Path(folder_path) / THEME_FILENAME)
 
@@ -230,8 +231,8 @@ class AssetStorage:
             return None
         return folder
 
+    @staticmethod
     def probe_season_folder(
-        self,
         show_root: str,
         season_num: int,
         *,
@@ -278,8 +279,9 @@ class AssetStorage:
             return self._find_season_poster_path(item, season, listing)
         return None
 
+    @staticmethod
     def local_theme_path(
-        self, item: MediaItem, *, listing: FolderListing | None = None
+        item: MediaItem, *, listing: FolderListing | None = None
     ) -> Path | None:
         """Return the local theme path for an item when it exists."""
         if not item or not item.folder_path:
@@ -432,7 +434,8 @@ class AssetStorage:
             file_hash=file_hash,
         )
 
-    def stored_file(self, target_path: str | Path) -> StoredFile | None:
+    @staticmethod
+    def stored_file(target_path: str | Path) -> StoredFile | None:
         """Return the file's hash and stat revision, or ``None`` when absent.
 
         Returns ``None`` too when the file changed while it was being hashed,
@@ -469,7 +472,8 @@ class AssetStorage:
         stored = self.stored_file(target)
         return stored if stored is not None and stored.file_hash == file_hash else None
 
-    def delete_file(self, path: Path, trusted_root: str) -> bool:
+    @staticmethod
+    def delete_file(path: Path, trusted_root: str) -> bool:
         """Delete the managed image or theme at *path* beneath *trusted_root*.
 
         Only a regular file whose name and leading bytes say it is a JPEG or
@@ -504,6 +508,7 @@ class AssetStorage:
         """Delete a managed asset without blocking the event loop."""
         return await owned_thread(self.delete_file, path, trusted_root)
 
-    async def file_hash_async(self, target_path: str | Path) -> str | None:
+    @staticmethod
+    async def file_hash_async(target_path: str | Path) -> str | None:
         """Hash an asset without blocking the event loop."""
         return await owned_thread(compute_file_hash, target_path)

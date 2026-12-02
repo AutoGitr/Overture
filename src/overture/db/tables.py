@@ -3,22 +3,25 @@
 lazy import importlib
 lazy import inspect
 lazy import pkgutil
+lazy from pathlib import Path
 
 lazy from sqlmodel import SQLModel, Table
 
-lazy from . import models
+#: The package the table models live in, named rather than imported: this
+#: module is what imports each of them.
+MODELS_PACKAGE = f"{__package__}.models"
 
 
 def table_models() -> list[type[SQLModel]]:
     """Every table model, by table name; its docstring says what its rows are."""
-    for module in pkgutil.iter_modules(models.__path__):
-        importlib.import_module(f"{models.__name__}.{module.name}")
+    for module in pkgutil.iter_modules([str(Path(__file__).with_name("models"))]):
+        importlib.import_module(f"{MODELS_PACKAGE}.{module.name}")
     found: list[type[SQLModel]] = []
     pending = list(SQLModel.__subclasses__())
     while pending:
         model = pending.pop()
         pending.extend(model.__subclasses__())
-        if "__table__" in vars(model) and model.__module__.startswith(models.__name__):
+        if "__table__" in vars(model) and model.__module__.startswith(MODELS_PACKAGE):
             found.append(model)
     return sorted(found, key=lambda model: table_of(model).name)
 

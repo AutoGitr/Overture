@@ -14,6 +14,7 @@ lazy from authlib.integrations.starlette_client import StarletteOAuth2App
 lazy from joserfc.errors import JoseError
 lazy from pydantic import BaseModel, ConfigDict, Field
 
+lazy from ..catalog_contract.contract import has_unsafe_url_characters
 lazy from ..config import API_PREFIX, Settings
 lazy from ..utils.cache import TimedRegistry
 lazy from ..utils.http_security import SIGNED_OUT_PATH
@@ -80,16 +81,16 @@ def validate_return_to(value: str) -> str:
         parsed = urlsplit(decoded)
     except ValueError as exc:
         raise OIDCError("invalid") from exc
-    if (
-        parsed.scheme
-        or parsed.netloc
-        or not decoded.startswith("/")
-        or decoded.startswith("//")
-        or "\\" in decoded
-        or any(ord(char) <= 32 or ord(char) == 127 for char in decoded)
-        or any(part in {".", ".."} for part in parsed.path.split("/"))
-        or not (parsed.path in _APP_ROOTS or parsed.path.startswith(_APP_PREFIXES))
-    ):
+    # Only a path of this app, which no browser or parser could read as
+    # another origin or a parent folder.
+    local = (
+        not (parsed.scheme or parsed.netloc)
+        and decoded.startswith("/")
+        and not decoded.startswith("//")
+    )
+    in_app = parsed.path in _APP_ROOTS or parsed.path.startswith(_APP_PREFIXES)
+    climbs = any(part in {".", ".."} for part in parsed.path.split("/"))
+    if not local or not in_app or climbs or has_unsafe_url_characters(decoded):
         raise OIDCError("invalid")
     return value
 
