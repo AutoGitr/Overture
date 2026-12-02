@@ -20,7 +20,7 @@
 - **Collections:** A collection or set saved from a preset remembers it: when OvertureDB changes the preset, its **Setup** says what changed, and **Take changes** applies only those parts, keeping everything you changed, while **Keep mine** leaves it as it is.
 - **Collections:** Saving a set makes its collections in Overture at once, as saving a collection does; a sync puts them on the server.
 - **Collections:** **Set: <group>** beside a set's collection opens its group's page.
-- **Collections:** **Choose several** beside **Presets** adds every preset collection and set you tick at once, each as choosing it alone and saving would.
+- **Collections:** Choosing several in **Presets** adds them all at once with **Add**, each as choosing it alone and saving would.
 - **Collections:** **Export**, on a group's or a collection's page and among the collection operations for everything the filters match, saves them as a file another install loads beside **Presets**. It holds only what you set, without the settings each collection inherits.
 - **Collections:** The GitHub badge on a group's page and a collection's **Configure** tab opens OvertureDB's preset form filled in with its title and exported file, and names the preset it was saved from.
 - **Interface:** Choosing a saved **Custom filter** shows its conditions at once, ready to change and save.
@@ -34,6 +34,7 @@
 - **OvertureDB:** catalog downloads target `/v<schema_version>/` on GitHub Pages so schema updates never break older Overture releases.
 - **OvertureDB:** Catalog and preset downloads verify OvertureDB's `SHA256SUMS`, and scheduled catalog syncs skip re-importing a catalog this version of Overture already imported.
 - **Performance:** Thumbnails and generated art are drawn in the image worker processes, which are replaced as they age.
+- **Sync:** The log notes TMDB's progress once per hundred titles rather than for every four.
 
 ### 🐛 Bug fixes
 

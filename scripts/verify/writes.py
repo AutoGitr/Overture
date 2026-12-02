@@ -359,12 +359,10 @@ class WriteCheck:
         wrong = [name for name, value in kept.items() if value != wanted[name]]
         if plex and not await self.on_home(library, collection_id):
             wrong.append("Home visibility")
-        if plex and (tags := await self.member_tags(collection_id)) != {
-            wanted["title"]
-        }:
+        if plex and (tag := await self.member_tag(collection_id)) != wanted["title"]:
             # Deleting the collection would leave its members tagged, and Plex
             # makes a collection again from the tag.
-            wrong.append(f"collection tag of its members ({sorted(tags)!r})")
+            wrong.append(f"collection tag of its members ({tag!r})")
         # Changing a BoxSet's own lock changes every member's: an edit keeps both.
         if await self.locks(collection_id) != locks:
             wrong.append("lock of the collection or its members")
@@ -433,13 +431,21 @@ class WriteCheck:
             if not problem.startswith("summary")
         )
 
-    async def member_tags(self, collection_id: str) -> set[str]:
-        """The verify collection tags the collection's first member carries."""
-        first, *_ = await self.collections.member_ids(collection_id)
-        tags: list[dict[str, Any]] = (await self.held(first)).get("Collection", [])
-        return {
-            str(tag["tag"]) for tag in tags if str(tag["tag"]).startswith(WRITE_PREFIX)
-        }
+    async def member_tag(self, collection_id: str) -> str | None:
+        """The title of the tag Plex files the collection's members under.
+
+        Plex lists each collection tag of a section by the collection's
+        ``index``, which a rename keeps.
+        """
+        assert isinstance(self.direct, PlexServer)
+        section, index = self.filed[collection_id]
+        tags: list[dict[str, Any]] = (
+            await self.direct.container(f"/library/sections/{section}/collection")
+        ).get("Directory", [])
+        return next(
+            (str(tag.get("title")) for tag in tags if str(tag.get("key")) == index),
+            None,
+        )
 
     async def locks(self, collection_id: str) -> dict[str, object]:
         """Whether Jellyfin or Emby locks the collection and each member, by ID."""

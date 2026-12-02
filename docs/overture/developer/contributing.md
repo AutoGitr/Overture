@@ -100,6 +100,7 @@ themselves:
 ```sh
 OVERTURE_API_KEY=key \
 PLEX_TOKEN=... JELLYFIN_API_KEY=... EMBY_API_KEY=... \
+TMDB_READ_ACCESS_TOKEN=... MDBLIST_API_KEY=... \
   uv run python -m scripts.verify http://localhost:5885 \
   --plex https://plex.local:32400 --jellyfin http://jellyfin.local:8096 \
   --emby http://emby.local:8096 --report verify.md
@@ -133,14 +134,18 @@ and `--radarr` and `--sonarr` given with `RADARR_API_KEY` and
 `SONARR_API_KEY`, it also reads what those services offer: every TMDB chart,
 MDBList's lists, list search and title details (including whether it names a
 franchise), and Radarr's and Sonarr's tags, profiles, root folders and import
-lists against what Overture offers.
+lists against what Overture offers. TMDB and MDBList also name a TMDB list, a
+director, an actor and MDBList lists of movies and of shows, which every
+library tests as sources. The report names each service it left unchecked and
+the variable that would check it. Give Overture's own address rather than one
+behind a proxy, which may throttle the thousands of reads a run makes; a
+throttled read is sent again after the wait it asks for.
 
 It is safe on a real library: Overture is signed in to with API keys (API keys
 in the menu), which read and preview but never change, and media servers are
 only ever sent GET requests, like every other service. A media server left out
 is checked through Overture alone. Pass `--sources sources.json`, a list of
-source objects as the API takes them, to include TMDB lists, franchises,
-people and MDBList lists. With `--write` it also makes, changes and deletes
+source objects as the API takes them, to test more sources. With `--write` it also makes, changes and deletes
 temporary "zz Overture verify" collections with Overture's own media server
 clients, to show how each server takes them: members and their order, title,
 sort title, summary, display order and Home visibility, poster and

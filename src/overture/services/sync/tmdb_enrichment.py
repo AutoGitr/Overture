@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 #: How many titles' details are fetched from TMDB at once.
 _CONCURRENCY = 4
+#: How many titles each progress line of the run's log covers.
+_REPORT_EVERY = 100
 #: Ratings, streaming services and show status change, so facts are re-read.
 REFRESH_AFTER = timedelta(days=7)
 
@@ -108,13 +110,16 @@ class TmdbEnrichment:
             if job is not None:
                 if job.stop_requested():
                     break
-                await job.report(
-                    JobOutcome.STARTED,
-                    "TMDB",
-                    f"reading details {index * _CONCURRENCY + 1}"
-                    f"-{index * _CONCURRENCY + len(chunk)} of {len(targets)}",
-                    finished=False,
-                )
+                start = index * _CONCURRENCY
+                if start % _REPORT_EVERY < _CONCURRENCY:
+                    await job.report(
+                        JobOutcome.STARTED,
+                        "TMDB",
+                        f"reading details {start + 1}"
+                        f"-{min(start + _REPORT_EVERY, len(targets))} "
+                        f"of {len(targets)}",
+                        finished=False,
+                    )
             results = await asyncio.gather(
                 *(
                     self._tmdb.get_facts(target.media_type, target.tmdb_id, region)

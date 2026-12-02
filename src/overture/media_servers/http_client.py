@@ -4,7 +4,7 @@ lazy import asyncio
 lazy import logging
 lazy from abc import ABC, abstractmethod
 lazy from collections import deque
-lazy from collections.abc import AsyncIterator, Callable, Hashable
+lazy from collections.abc import AsyncIterator, Callable, Collection, Hashable
 lazy from dataclasses import dataclass, field
 lazy from typing import Any, ClassVar, cast
 
@@ -224,14 +224,20 @@ class MediaServerHttpClient(ABC):
         return error
 
     async def _request(
-        self, method: str, path: str, *, allow_not_found: bool = False, **kwargs: Any
+        self,
+        method: str,
+        path: str,
+        *,
+        answered: Collection[int] = (),
+        **kwargs: Any,
     ) -> httpx2.Response:
+        """Send a request; a failure raises, except the *answered* statuses."""
         client = await self.get_client()
         try:
             # Mutations may queue work or upload files; request_with_retry
             # never repeats them.
             response = await request_with_retry(client, method, path, **kwargs)
-            if allow_not_found and response.status_code == 404:
+            if response.status_code in answered:
                 self.health.record(MediaServerState.REACHABLE)
                 return response
             response.raise_for_status()

@@ -10,9 +10,9 @@ lazy from typing import Any
 lazy from scripts.verify import __doc__ as verify_doc
 
 lazy from .checks import servers, verify_overture
-lazy from .common import Case, api_key
+lazy from .common import api_key
 lazy from .report import report
-lazy from .services import check_services
+lazy from .services import check_services, found_sources
 lazy from .writes import WriteCheck, compare_writes
 
 
@@ -20,14 +20,14 @@ async def run(args: argparse.Namespace) -> int:
     extra: list[dict[str, Any]] = (
         json.loads(args.sources.read_text()) if args.sources else []
     )
-    cases: list[Case] = []
     verify = not args.insecure
+    key = api_key()
     given = servers(args, verify=verify)
     direct = {server.server: server for server, _, _ in given}
     try:
-        cases.extend(
-            await verify_overture(args.url, api_key(), extra, direct, verify=verify)
-        )
+        found, cases = await found_sources(verify=verify)
+        extra.extend(found)
+        cases.extend(await verify_overture(args.url, key, extra, direct, verify=verify))
         cases.extend(await check_services(args, verify=verify))
         if args.write:
             checks: list[WriteCheck] = []

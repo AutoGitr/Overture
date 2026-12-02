@@ -12,10 +12,10 @@ lazy from .common import (
     Listing,
     Overture,
     collection_copy,
-    ensure_item_detail,
     failure,
     inventory,
     item_copy_id,
+    item_details,
     named,
 )
 lazy from .library import Library
@@ -44,10 +44,10 @@ async def verify_overture(
         settings = await overture.get("/api/settings")
         servers = settings["media_servers"]
         kinds = [server["type"] for server in servers]
-        items = [
-            await ensure_item_detail(overture, item)
-            for item in (await overture.get("/api/library/items"))["items"]
-        ]
+        print("Reading Overture's items...", flush=True)
+        items = await item_details(
+            overture, (await overture.get("/api/library/items"))["items"]
+        )
         everything = await overture.get("/api/collections")
         listing = Listing(
             frozenset(

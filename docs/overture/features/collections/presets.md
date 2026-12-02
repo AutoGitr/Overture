@@ -24,10 +24,9 @@ you save is an ordinary collection or set, yours to change; a set's collections
 appear in Overture as soon as it is saved, as a collection does, and a sync puts
 them on the server.
 
-**Choose several** beside **Presets** lists them all with a box each instead;
-**Add** saves every one you tick as choosing it alone and saving would, without
-stopping at the form, and opens their group, or the collections when they join
-several. One that cannot be saved, such as a collection whose title a library
+Choose more than one in **Presets** to add them at once: **Add** saves every
+one chosen as choosing it alone and saving would, without stopping at the form,
+and opens their group, or the collections when they join several. One that cannot be saved, such as a collection whose title a library
 already has, is named, and the rest are added.
 
 Below the choice, Overture names anything the preset needs that is not set up,

@@ -729,7 +729,9 @@ async def test_plex_edits_an_empty_collection_as_its_metadata_item_without_a_hub
 
 
 async def test_plex_collection_rename_clears_orphaned_tag_when_no_collection_holds_it(
-    monkeypatch: pytest.MonkeyPatch, app_config: Settings
+    monkeypatch: pytest.MonkeyPatch,
+    app_config: Settings,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     optimized = False
     collections = [{"ratingKey": "box", "title": "Old"}]
@@ -768,6 +770,8 @@ async def test_plex_collection_rename_clears_orphaned_tag_when_no_collection_hol
     try:
         await client.update_collection_details("box", "1", details)
         assert ("PUT", "/library/optimize") in calls
+        # The orphaned tag's conflict is expected, so no request is logged as failed.
+        assert "request failed" not in caplog.text
 
         # Another live collection holding the title is a real conflict, not an orphan.
         optimized = False

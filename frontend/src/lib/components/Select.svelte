@@ -10,6 +10,7 @@
 
   let {
     value = $bindable(),
+    values = $bindable(),
     options,
     id,
     label,
@@ -19,6 +20,8 @@
   }: {
     /** The chosen option's value; one no option holds, such as `null` for none yet, shows `placeholder`. */
     value?: T | null;
+    /** Bound instead of `value` to choose several: choosing an option toggles it, and the list stays open. */
+    values?: readonly T[];
     options: readonly SelectOption<T>[];
     id?: string;
     /** Names the control when no external `<label for>` points to `id`. */
@@ -38,15 +41,24 @@
 
   /** Open with no options yet, the list appears as they arrive. */
   let showing = $derived(open && options.length > 0);
-  let selectedIndex = $derived(options.findIndex((option) => option.value === value));
+  let multiple = $derived(values !== undefined);
+  function isSelected(option: SelectOption<T>) {
+    return values ? values.includes(option.value) : option.value === value;
+  }
+  let selectedIndex = $derived(options.findIndex(isSelected));
+  let shown = $derived.by(() => {
+    const chosen = options.filter(isSelected);
+    if (chosen.length > 1) return `${chosen.length} selected`;
+    return chosen[0]?.label ?? null;
+  });
   /** Options can change while the list is open; the highlight stays within them. */
   let activeIndex = $derived(active < options.length ? active : -1);
   let items = $derived<ListboxItem[]>(
-    options.map((option, index) => ({
+    options.map((option) => ({
       key: String(option.value),
       label: option.label,
       detail: option.detail,
-      selected: index === selectedIndex,
+      selected: isSelected(option),
       disabled: option.disabled,
       group: option.group,
     })),
@@ -79,6 +91,13 @@
   function choose(index: number) {
     const option = options[index];
     if (!option || option.disabled) return;
+    if (values) {
+      active = index;
+      values = values.includes(option.value)
+        ? values.filter((each) => each !== option.value)
+        : [...values, option.value];
+      return;
+    }
     open = false;
     // A function binding may decline the value, so the shown one is re-read.
     if (option.value !== value) value = option.value;
@@ -169,9 +188,7 @@
     onclick={() => (open ? (open = false) : show())}
     {onkeydown}
   >
-    <span class={["truncate", { placeholder: selectedIndex < 0 }]}
-      >{options[selectedIndex]?.label ?? placeholder}</span
-    >
+    <span class={["truncate", { placeholder: shown === null }]}>{shown ?? placeholder}</span>
     <ChevronDown size={14} class="chevron" />
   </button>
   {#if showing}
@@ -179,6 +196,7 @@
       id={listId}
       label={label ? `${label} options` : "Options"}
       {items}
+      {multiple}
       active={activeIndex}
       anchor={button}
       onchoose={choose}

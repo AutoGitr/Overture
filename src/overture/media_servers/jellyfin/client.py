@@ -469,7 +469,7 @@ class JellyfinClient(MediaServerHttpClient):
 
     async def get_active_image_url(self, item_id: str, art_type: ArtType) -> str | None:
         path = f"/Items/{item_id}/Images/{IMAGE_TYPES[art_type]}"
-        response = await self._request("HEAD", path, allow_not_found=True)
+        response = await self._request("HEAD", path, answered={404})
         return None if response.status_code == 404 else self.api_url(path)
 
     @override
@@ -617,7 +617,7 @@ class JellyfinClient(MediaServerHttpClient):
             await self._request(
                 "DELETE",
                 f"/Items/{item_id}/Images/Backdrop/{index}",
-                allow_not_found=True,
+                answered={404},
             )
 
     async def delete_image(self, item_id: str, art_type: ArtType) -> None:
@@ -625,7 +625,7 @@ class JellyfinClient(MediaServerHttpClient):
         await self._request(
             "DELETE",
             f"/Items/{item_id}/Images/{IMAGE_TYPES[art_type]}",
-            allow_not_found=True,
+            answered={404},
         )
 
     @override

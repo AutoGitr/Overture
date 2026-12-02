@@ -1,5 +1,6 @@
 """The clients, cases and helpers every verify check shares."""
 
+lazy import asyncio
 lazy import os
 lazy from collections.abc import Iterator
 lazy from dataclasses import dataclass, field
@@ -10,6 +11,7 @@ lazy import httpx2
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.http_client import server_answer
 lazy from overture.utils.http_security import API_KEY_HEADER
+lazy from overture.utils.rate_limit import retry_after_seconds
 lazy from scripts.json_values import is_object
 
 #: Operands for operators that compare numbers, days or dates.
@@ -28,6 +30,24 @@ ORDER_DEPTH = 5
 
 #: Missing or extra IDs a mismatch names.
 NAMED = 5
+
+
+#: Times a request Overture, or a proxy in front of it, throttles is sent again,
+#: and the seconds waited before the first retry where it names none, doubled
+#: each time.
+THROTTLE_RETRIES = 6
+
+
+THROTTLE_WAIT = 2
+
+
+#: Statuses that ask a client to slow down rather than say it is wrong.
+THROTTLED = frozenset({429, 503})
+
+
+#: Item details read from Overture at once: a proxy in front of it may
+#: throttle more.
+DETAIL_READS = 8
 
 
 #: The Overture requests that only read, besides GET.
@@ -89,6 +109,17 @@ def detail(response: httpx2.Response) -> str:
     return str(message or f"HTTP {response.status_code}")
 
 
+def refused(response: httpx2.Response) -> str:
+    """Why Overture refused a request; one still throttled names what to do."""
+    if response.status_code not in THROTTLED:
+        return detail(response)
+    return (
+        f"{detail(response)} on {response.request.url.path}, still after "
+        f"{THROTTLE_RETRIES} retries: give Overture's own address, not one "
+        "behind a proxy that throttles"
+    )
+
+
 def named(values: set[str] | list[str]) -> str:
     """Name a few of *values*, and how many there are."""
     shown = sorted(values)[:NAMED]
@@ -107,15 +138,27 @@ class Overture:
             headers={API_KEY_HEADER: api_key},
         )
 
+    async def send(self, method: str, path: str, **kwargs: Any) -> httpx2.Response:
+        """Send a request, again after a wait while Overture or a proxy throttles it."""
+        response = await self.client.request(method, path, **kwargs)
+        for attempt in range(THROTTLE_RETRIES):
+            if response.status_code not in THROTTLED:
+                break
+            await asyncio.sleep(
+                retry_after_seconds(response) or THROTTLE_WAIT * 2**attempt
+            )
+            response = await self.client.request(method, path, **kwargs)
+        return response
+
     async def get(self, path: str, **params: Any) -> Any:
-        response = await self.client.get(path, params=params)
+        response = await self.send("GET", path, params=params)
         if response.status_code >= 400:
-            raise ApiError(detail(response))
+            raise ApiError(refused(response))
         return response.json()
 
     async def status(self, path: str) -> tuple[int, str]:
         """Return the status a GET answers with, and its content type or error."""
-        response = await self.client.get(path)
+        response = await self.send("GET", path)
         kind = response.headers.get("content-type", "")
         if response.status_code >= 400:
             return response.status_code, detail(response)
@@ -124,9 +167,9 @@ class Overture:
     async def post(self, path: str, body: dict[str, Any]) -> Any:
         if path not in OVERTURE_READS:
             raise WriteRefusedError(f"POST {path} is not a read")
-        response = await self.client.post(path, json=body)
+        response = await self.send("POST", path, json=body)
         if response.status_code >= 400:
-            raise ApiError(detail(response))
+            raise ApiError(refused(response))
         return response.json()
 
     async def preview(
@@ -191,13 +234,23 @@ def item_copy_id(item: dict[str, Any], library_id: str) -> str:
     )
 
 
-async def ensure_item_detail(
-    overture: Overture, item: dict[str, Any]
-) -> dict[str, Any]:
-    """Fetch full item detail when *item* came from the compact list summary."""
-    if "copies" not in item:
-        item.update(await overture.get(f"/api/library/items/{item['id']}"))
-    return item
+async def item_details(
+    overture: Overture, items: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Complete the list's summaries with each item's copies and assets.
+
+    The list leaves out the server IDs of each copy, which only an item's own
+    read names, so ``DETAIL_READS`` are read at a time.
+    """
+    gate = asyncio.Semaphore(DETAIL_READS)
+
+    async def read(item: dict[str, Any]) -> dict[str, Any]:
+        if "copies" not in item:
+            async with gate:
+                item.update(await overture.get(f"/api/library/items/{item['id']}"))
+        return item
+
+    return list(await asyncio.gather(*map(read, items)))
 
 
 def collection_copy(row: dict[str, Any], library_id: str) -> dict[str, Any] | None:

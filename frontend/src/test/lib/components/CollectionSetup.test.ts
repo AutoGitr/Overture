@@ -276,11 +276,17 @@ describe("collection setup flow", () => {
     await navigate("/collections/new");
     renderWithQueryClient(CollectionPage);
     const setup = within(screen.getByRole("region", { name: "Collection setup" }));
-    await setup.findByLabelText("Presets");
-    await fireEvent.click(setup.getByRole("button", { name: "Choose several" }));
-    const list = within(setup.getByRole("group", { name: "Presets to add" }));
-    await fireEvent.click(await list.findByRole("checkbox", { name: /^Decades/ }));
-    await fireEvent.click(list.getByRole("checkbox", { name: /^Christmas/ }));
+    await fireEvent.click(await setup.findByLabelText("Presets"));
+    const listbox = within(await screen.findByRole("listbox"));
+    // One fills the form; a second turns the choice into adding each as it is.
+    await fireEvent.click(await listbox.findByRole("option", { name: /^Decades/ }));
+    expect(setup.queryByRole("button", { name: /^Add/ })).toBeNull();
+    await fireEvent.click(listbox.getByRole("option", { name: /^Christmas/ }));
+    expect(listbox.getByRole("option", { name: /^Christmas/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(setup.getByLabelText("Presets")).toHaveTextContent("2 selected");
     await fireEvent.click(setup.getByRole("button", { name: "Add 2" }));
 
     await waitFor(() =>

@@ -30,6 +30,7 @@ lazy from .common import (
     named,
     single,
 )
+lazy from .services import source_label
 
 
 class DirectCheck(Protocol):
@@ -459,7 +460,7 @@ class Library:
             for chart in self.capabilities["charts"]
         )
         sources.extend(
-            (f"{source['type']} (given)", source)
+            (source_label(source), source)
             for source in extra
             if selects_media(SourceType(source["type"]), MediaType(self.media_type))
         )
@@ -492,9 +493,10 @@ class Library:
             if kind.value not in tested and selects_media(
                 kind, MediaType(self.media_type)
             ):
-                self.case(
-                    "source", kind.value
-                ).note = "not tested: the library names none; give one with --sources"
+                self.case("source", kind.value).note = (
+                    "not tested: the library and services name none; "
+                    "give one with --sources"
+                )
 
     async def check_groups(self) -> None:
         """Combine two titles' conditions in any, all and nested groups.

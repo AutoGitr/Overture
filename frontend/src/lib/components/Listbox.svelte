@@ -19,6 +19,7 @@
     id,
     label,
     items,
+    multiple = false,
     active,
     anchor,
     onchoose,
@@ -27,6 +28,8 @@
     id: string;
     label: string;
     items: readonly ListboxItem[];
+    /** Several options can be selected at once. */
+    multiple?: boolean;
     active: number;
     anchor?: HTMLElement;
     onchoose: (index: number) => void;
@@ -96,7 +99,15 @@
   }
 </script>
 
-<ul bind:this={list} {id} class="menu-surface" role="listbox" aria-label={label} {@attach place}>
+<ul
+  bind:this={list}
+  {id}
+  class="menu-surface"
+  role="listbox"
+  aria-label={label}
+  aria-multiselectable={multiple || undefined}
+  {@attach place}
+>
   {#each items as item, index (item.key)}
     {#if item.group && item.group !== items[index - 1]?.group}
       <li class="caps-label group-label" role="presentation">{item.group}</li>

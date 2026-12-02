@@ -110,9 +110,11 @@ class PlexServer(Server):
             "Metadata", [{}]
         )
         names = {"title": "title", "titleSort": "sort title", "summary": "summary"}
+        title = str(row.get("title") or "")
         return HeldFields(
-            title=str(row.get("title") or ""),
-            sort_title=str(row.get("titleSort") or ""),
+            title=title,
+            # Plex leaves out a sort title that is the title itself.
+            sort_title=str(row.get("titleSort") or title),
             summary=str(row.get("summary") or ""),
             locked=frozenset(
                 names[field["name"]]

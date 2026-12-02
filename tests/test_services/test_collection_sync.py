@@ -42,6 +42,7 @@ lazy from overture.domain import (
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient, TmdbFacts
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
+lazy from overture.jobs.progress_log import JobLogEntry
 lazy from overture.jobs.runner import run_managed_job
 lazy from overture.jobs.tally import JobTally
 lazy from overture.media_servers.adapters import ServerCollection
@@ -60,6 +61,7 @@ lazy from overture.services.collections.theme_files import (
 )
 lazy from overture.services.image_workers import PHASH_HEX_LENGTH, ImageWorkers
 lazy from overture.services.server_copies import ServerCopies
+lazy from overture.services.sync import tmdb_enrichment
 lazy from overture.services.sync.collection_sync import (
     CollectionSync,
     ListedCopy,
@@ -567,11 +569,15 @@ async def test_enrichment_does_nothing_without_a_tmdb_key(
 @pytest.mark.parametrize("library_ids", [None, ["1:2"]])
 async def test_enrichment_reads_the_titles_in_the_sync_scope(
     library_ids: list[str] | None,
+    monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
     database: Database,
 ) -> None:
     app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("key")
+    # One title at a time, and a line for every two.
+    monkeypatch.setattr(tmdb_enrichment, "_CONCURRENCY", 1)
+    monkeypatch.setattr(tmdb_enrichment, "_REPORT_EVERY", 2)
     asked: list[int] = []
 
     class Tmdb(TMDBClient):
@@ -604,9 +610,17 @@ async def test_enrichment_reads_the_titles_in_the_sync_scope(
         await enrichment.run(job, library_ids=library_ids)
 
     assert sorted(asked) == ([2] if library_ids else [1, 2, 3])
-    assert any(
-        "reading details" in payload.get("log", {}).get("reason", "")
+    progress = [
+        entry.reason
         for _, payload in probe.events
+        if payload.get("log")
+        and "reading details"
+        in (entry := JobLogEntry.model_validate(payload["log"])).reason
+    ]
+    assert progress == (
+        ["reading details 1-1 of 1"]
+        if library_ids
+        else ["reading details 1-2 of 3", "reading details 3-3 of 3"]
     )
 
 

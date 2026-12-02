@@ -39,6 +39,13 @@ TMDB_CHARTS = {
 }
 
 
+#: What a refused TMDB token most often is.
+TMDB_REFUSED = (
+    "TMDB refused TMDB_READ_ACCESS_TOKEN: give its API Read Access Token, "
+    "the long one starting eyJ, not its API key"
+)
+
+
 #: A title every catalog knows, to read what each API says about one movie.
 SAMPLE_TMDB_MOVIE = 1726
 
@@ -81,7 +88,11 @@ async def check_tmdb(
         return found
 
     try:
-        await probe(tmdb, case("configuration"), "/configuration")
+        await probe(tmdb, found := case("configuration"), "/configuration")
+        if found.error == "HTTP 401":
+            # Every other read would be refused the same way.
+            found.error = TMDB_REFUSED
+            return cases
         for media_type, charts in TMDB_CHARTS.items():
             offered = (
                 set(
@@ -255,6 +266,111 @@ async def check_arr(
     return cases
 
 
+async def tmdb_sources(key: str, *, verify: bool) -> list[dict[str, Any]]:
+    """A TMDB list holding the sample movie, and its director and lead actor."""
+    tmdb = Server("https://api.themoviedb.org/3", {}, verify=verify)
+    tmdb.client.headers["Authorization"] = f"Bearer {key}"
+    try:
+        movie = await tmdb.get(
+            f"/movie/{SAMPLE_TMDB_MOVIE}", append_to_response="credits,lists"
+        )
+    finally:
+        await tmdb.client.aclose()
+    sources: list[dict[str, Any]] = [
+        {"type": "tmdb_list", "list_ids": [row["id"]]}
+        for row in movie["lists"]["results"][:1]
+    ]
+    credited = movie["credits"]
+    people = (
+        (
+            next((row for row in credited["crew"] if row["job"] == "Director"), None),
+            "director",
+        ),
+        (next(iter(credited["cast"]), None), "actor"),
+    )
+    sources.extend(
+        {
+            "type": "tmdb_person",
+            "person_id": person["id"],
+            "person_name": person["name"],
+            "roles": [role],
+        }
+        for person, role in people
+        if person is not None
+    )
+    return sources
+
+
+async def mdblist_sources(key: str, *, verify: bool) -> list[dict[str, Any]]:
+    """An MDBList list of movies and one of shows, the account's own first."""
+    mdblist = Server("https://api.mdblist.com", {}, verify=verify)
+    mdblist.client.params = mdblist.client.params.set("apikey", key)
+    try:
+        lists = [
+            *await mdblist.get("/lists/user"),
+            *await mdblist.get("/lists/top"),
+        ]
+    finally:
+        await mdblist.client.aclose()
+    return [
+        {"type": "mdblist", "identifiers": [str(found["id"])]}
+        for media in ("movie", "show")
+        if (
+            found := next((row for row in lists if row.get("mediatype") == media), None)
+        )
+    ]
+
+
+async def found_sources(*, verify: bool) -> tuple[list[dict[str, Any]], list[Case]]:
+    """Sources the services whose keys are set name, to test beside those given.
+
+    A library names its own franchises and titles, but no TMDB list, person
+    or MDBList list.
+    """
+    sources: list[dict[str, Any]] = []
+    cases: list[Case] = []
+    for service, variable, find in (
+        ("tmdb", "TMDB_READ_ACCESS_TOKEN", tmdb_sources),
+        ("mdblist", "MDBLIST_API_KEY", mdblist_sources),
+    ):
+        if not (key := os.environ.get(variable)):
+            continue
+        case = Case(service, "", service, "sources to test")
+        cases.append(case)
+        try:
+            found = await find(key, verify=verify)
+        except httpx2.HTTPStatusError as exc:
+            status = exc.response.status_code
+            case.error = (
+                TMDB_REFUSED if (service, status) == ("tmdb", 401) else f"HTTP {status}"
+            )
+            continue
+        except httpx2.HTTPError as exc:
+            case.error = type(exc).__name__
+            continue
+        sources.extend(found)
+        case.held = len(found)
+        case.members = [source_label(source) for source in found]
+    return sources, cases
+
+
+def source_label(source: dict[str, Any]) -> str:
+    """A source as its type and what it names."""
+    named_by = ", ".join(
+        f"{name}={value}" for name, value in source.items() if name != "type"
+    )
+    return f"{source['type']} {named_by}"
+
+
+def skipped(service: str, variable: str) -> Case:
+    """Name a service left unchecked, and the variable that would check it."""
+    case = Case(service, "", service, "skipped")
+    case.note = f"set {variable} to check it"
+    if service == "tmdb" and os.environ.get("TMDB_API_KEY"):
+        case.note += "; TMDB_API_KEY is not read, as Overture reads only the token"
+    return case
+
+
 async def check_services(args: argparse.Namespace, *, verify: bool) -> list[Case]:
     """Probe each service whose credential is set, beside Overture."""
     overture = Overture(args.url, api_key(), verify=verify)
@@ -263,9 +379,13 @@ async def check_services(args: argparse.Namespace, *, verify: bool) -> list[Case
         if key := os.environ.get("TMDB_READ_ACCESS_TOKEN"):
             print("Checking TMDB...", flush=True)
             cases.extend(await check_tmdb(key, overture, verify=verify))
+        else:
+            cases.append(skipped("tmdb", "TMDB_READ_ACCESS_TOKEN"))
         if key := os.environ.get("MDBLIST_API_KEY"):
             print("Checking MDBList...", flush=True)
             cases.extend(await check_mdblist(key, SAMPLE_TMDB_MOVIE, verify=verify))
+        else:
+            cases.append(skipped("mdblist", "MDBLIST_API_KEY"))
         for kind in ("radarr", "sonarr"):
             url = getattr(args, kind)
             key = os.environ.get(f"{kind.upper()}_API_KEY", "")
@@ -276,6 +396,8 @@ async def check_services(args: argparse.Namespace, *, verify: bool) -> list[Case
             if url:
                 print(f"Checking {kind}...", flush=True)
                 cases.extend(await check_arr(kind, url, key, overture, verify=verify))
+            else:
+                cases.append(skipped(kind, f"--{kind} and {kind.upper()}_API_KEY"))
     finally:
         await overture.client.aclose()
     return cases

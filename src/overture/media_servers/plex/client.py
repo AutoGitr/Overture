@@ -740,7 +740,7 @@ class PlexClient(MediaServerHttpClient):
         Reading the theme or background listing instead does not help.
         """
         await self._request(
-            "GET", f"/library/metadata/{rating_key}/posters", allow_not_found=True
+            "GET", f"/library/metadata/{rating_key}/posters", answered={404}
         )
         await self.unlock_fields(rating_key, unlock)
         await self._request(
@@ -1037,7 +1037,7 @@ class PlexClient(MediaServerHttpClient):
     async def has_metadata(self, rating_key: str) -> bool:
         """Whether Plex still holds the item, collection or season."""
         response = await self._request(
-            "GET", f"/library/metadata/{rating_key}", allow_not_found=True
+            "GET", f"/library/metadata/{rating_key}", answered={404}
         )
         return response.status_code != 404
 
@@ -1186,25 +1186,27 @@ class PlexClient(MediaServerHttpClient):
         answers 409 Conflict until the unused tag is cleaned up.
         """
         path = f"/library/sections/{section_id}/all"
-        try:
-            await self._request("PUT", path, params=fields)
-        except MediaServerError as exc:
-            if exc.upstream_status_code != 409:
-                raise
-            wanted = title.casefold()
-            if any(
-                str(row.get("ratingKey")) != collection_id
-                and (row.get("title") or "").casefold() == wanted
-                for row in await self.get_collections(section_id)
-            ):
-                raise
-            await self._request(
-                "PUT",
-                "/library/optimize",
-                params={"async": 0},
-                timeout=_OPTIMIZE_TIMEOUT,
+        response = await self._request("PUT", path, params=fields, answered={409})
+        if response.status_code != 409:
+            return
+        wanted = title.casefold()
+        if any(
+            str(row.get("ratingKey")) != collection_id
+            and (row.get("title") or "").casefold() == wanted
+            for row in await self.get_collections(section_id)
+        ):
+            raise self._error(
+                httpx2.HTTPStatusError(
+                    "409 Conflict", request=response.request, response=response
+                )
             )
-            await self._request("PUT", path, params=fields)
+        await self._request(
+            "PUT",
+            "/library/optimize",
+            params={"async": 0},
+            timeout=_OPTIMIZE_TIMEOUT,
+        )
+        await self._request("PUT", path, params=fields)
 
     async def upload_collection_art(
         self, collection_id: str, art_type: ArtType, image_bytes: bytes, mime_type: str

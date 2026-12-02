@@ -415,20 +415,43 @@ def _jellyfin(request: httpx2.Request) -> httpx2.Response:
             return httpx2.Response(404)
 
 
+def _tmdb(request: httpx2.Request) -> httpx2.Response:
+    """TMDB, refusing its API key where its read access token belongs."""
+    path = request.url.path
+    if request.headers["Authorization"] == "Bearer v3-key":
+        return httpx2.Response(401)
+    assert request.headers["Authorization"] == "Bearer tmdb-secret"
+    assert "api_key" not in request.url.params
+    if path == "/3/movie/upcoming":
+        return httpx2.Response(401)
+    if path == "/3/movie/1726":
+        return httpx2.Response(
+            200,
+            json={
+                "title": "Iron Man",
+                "lists": {"results": [{"id": 28}]},
+                "credits": {
+                    "crew": [
+                        {"id": 3, "name": "Writer", "job": "Screenplay"},
+                        {"id": 15277, "name": "Jon Favreau", "job": "Director"},
+                    ],
+                    "cast": [{"id": 3223, "name": "Robert Downey Jr."}],
+                },
+            },
+        )
+    if path.endswith("/list"):
+        return httpx2.Response(200, json={"genres": [{"id": 1}]})
+    return httpx2.Response(
+        200, json={"total_results": 7, "results": [{"name": "Saga"}]}
+    )
+
+
 def _services(request: httpx2.Request) -> httpx2.Response:
     """TMDB, MDBList and Radarr, each holding a little of what Overture reads."""
     path = request.url.path
     match request.url.host:
         case "api.themoviedb.org":
-            assert request.headers["Authorization"] == "Bearer tmdb-secret"
-            assert "api_key" not in request.url.params
-            if path == "/3/movie/upcoming":
-                return httpx2.Response(401)
-            if path.endswith("/list"):
-                return httpx2.Response(200, json={"genres": [{"id": 1}]})
-            return httpx2.Response(
-                200, json={"total_results": 7, "results": [{"name": "Saga"}]}
-            )
+            return _tmdb(request)
         case "api.mdblist.com":
             assert request.url.params["apikey"] == "mdb-secret"
             if path == "/user":
@@ -437,6 +460,10 @@ def _services(request: httpx2.Request) -> httpx2.Response:
                 )
             if path == "/tmdb/movie/1726":
                 return httpx2.Response(200, json={"title": "Iron Man", "ids": {}})
+            if path == "/lists/user":
+                return httpx2.Response(
+                    200, json=[{"id": 7, "name": "Mine", "mediatype": "movie"}]
+                )
             return httpx2.Response(200, json=[])
         case "radarr.test":
             assert request.headers["X-Api-Key"] == "radarr-secret"
@@ -513,8 +540,8 @@ async def test_a_run_checks_overture_against_plex_and_names_each_problem(
     assert "| groups | any of two | 1 |  |  | Alien | the titles make 2;" in text
     # A source type the library cannot name is said to go untested.
     assert (
-        "| source | tmdb_list |  |  |  |  |  | not tested: the library names "
-        "none; give one with --sources |"
+        "| source | tmdb_list |  |  |  |  |  | not tested: the library and "
+        "services name none; give one with --sources |"
     ) in text
     # Every managed collection is read on each server given, side by side.
     assert "|  | fields | Scary |" in text
@@ -662,6 +689,87 @@ async def test_services_are_read_and_compared_without_their_keys_in_the_report(
     assert "the server lacks tags requests" in text
     services = {"api.themoviedb.org", "api.mdblist.com", "radarr"}
     assert {method for host, method, _, _ in requests if host in services} == {"GET"}
+    # The services name the sources no library can, and each is previewed.
+    for label in (
+        "tmdb_list list_ids=[28]",
+        "tmdb_person person_id=15277, person_name=Jon Favreau, roles=['director']",
+        "tmdb_person person_id=3223, person_name=Robert Downey Jr., roles=['actor']",
+        "mdblist identifiers=['7']",
+    ):
+        assert f"| source | {label} |" in text
+    assert "| sonarr | skipped |" in text
+    assert "set --sonarr and SONARR_API_KEY to check it" in text
+
+
+async def test_a_service_left_unchecked_is_named_with_its_variable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, requests: Requests
+) -> None:
+    monkeypatch.setenv("OVERTURE_API_KEY", "plex-key")
+    # TMDB's API key is not its read access token, which Overture reads.
+    monkeypatch.setenv("TMDB_API_KEY", "v3-key")
+    report = tmp_path / "report.md"
+
+    await cli.run(_args(report, "http://plex.test"))
+
+    text = report.read_text()
+    assert "set TMDB_READ_ACCESS_TOKEN to check it; TMDB_API_KEY is not read" in text
+    assert "set MDBLIST_API_KEY to check it" in text
+    assert not [host for host, _, _, _ in requests if host == "api.themoviedb.org"]
+
+
+async def test_a_refused_tmdb_token_is_named_once_with_the_token_tmdb_needs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, requests: Requests
+) -> None:
+    monkeypatch.setenv("OVERTURE_API_KEY", "plex-key")
+    monkeypatch.setenv("TMDB_READ_ACCESS_TOKEN", "v3-key")
+    report = tmp_path / "report.md"
+
+    await cli.run(_args(report, "http://plex.test"))
+
+    text = report.read_text()
+    assert text.count("TMDB refused TMDB_READ_ACCESS_TOKEN") == 2
+    assert "| tmdb | configuration |" in text
+    assert "movie chart" not in text
+
+
+async def test_a_throttled_overture_read_is_sent_again_after_the_wait(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits: list[float] = []
+
+    async def wait(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(common.asyncio, "sleep", wait)
+    answers = iter(
+        [
+            httpx2.Response(429, headers={"Retry-After": "7"}),
+            httpx2.Response(429),
+            httpx2.Response(200, json={"ok": True}),
+        ]
+    )
+    overture = common.Overture("http://plex.test", "key")
+    overture.client = httpx2.AsyncClient(
+        base_url="http://plex.test",
+        transport=httpx2.MockTransport(lambda _request: next(answers)),
+    )
+    try:
+        assert await overture.get("/api/settings") == {"ok": True}
+    finally:
+        await overture.client.aclose()
+    # The wait the proxy names, then its own, doubled for the second retry.
+    assert waits == [7, common.THROTTLE_WAIT * 2]
+
+    # A proxy that never lets up is named, with what to give instead.
+    overture.client = httpx2.AsyncClient(
+        base_url="http://plex.test",
+        transport=httpx2.MockTransport(lambda _request: httpx2.Response(429)),
+    )
+    try:
+        with pytest.raises(common.ApiError, match="give Overture's own address"):
+            await overture.get("/api/settings")
+    finally:
+        await overture.client.aclose()
 
 
 async def test_an_arr_needs_its_key(
@@ -1412,3 +1520,50 @@ def test_the_same_edit_is_set_side_by_side_on_every_server() -> None:
         [check("plex", {"title", "summary"}), check("emby", {"title"})]
     )
     assert apart.error.startswith("they differ in what they lock")
+
+
+async def test_plex_holds_the_title_as_a_sort_title_it_leaves_out() -> None:
+    plex = verify_plex.PlexServer("http://plex-server.test", "token")
+    row = {
+        "title": "Charts",
+        "Field": [
+            {"name": "title", "locked": True},
+            {"name": "titleSort", "locked": True},
+        ],
+    }
+    plex.client = httpx2.AsyncClient(
+        base_url="http://plex-server.test",
+        transport=httpx2.MockTransport(
+            lambda _request: httpx2.Response(
+                200, json={"MediaContainer": {"Metadata": [row]}}
+            )
+        ),
+    )
+    try:
+        held = await plex.fields("1")
+    finally:
+        await plex.client.aclose()
+    assert held.against("Charts", "Charts", "") == []
+
+
+async def test_the_tag_plex_files_members_under_is_read_by_the_collections_index() -> (
+    None
+):
+    class Plex(verify_plex.PlexServer):
+        @override
+        async def container(self, path: str, **params: Any) -> dict[str, Any]:
+            assert path == "/library/sections/1/collection"
+            return {
+                "Directory": [
+                    {"key": "4", "title": "Other"},
+                    {"key": "9", "title": f"{writes.WRITE_PREFIX} regular"},
+                ]
+            }
+
+    check = object.__new__(writes.WriteCheck)
+    check.direct = Plex("http://plex-server.test", "token")
+    check.filed = {"c1": ("1", "9")}
+    try:
+        assert await check.member_tag("c1") == f"{writes.WRITE_PREFIX} regular"
+    finally:
+        await check.direct.client.aclose()

@@ -40,6 +40,26 @@ describe("Select", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  it("toggles each option it is bound to several of, staying open", async () => {
+    render(Select, { label: "Choice", values: [], placeholder: "None", options: OPTIONS });
+
+    const trigger = screen.getByRole("combobox", { name: "Choice" });
+    expect(trigger).toHaveTextContent("None");
+    await fireEvent.click(trigger);
+    expect(screen.getByRole("listbox")).toHaveAttribute("aria-multiselectable", "true");
+    await fireEvent.click(screen.getByRole("option", { name: /^First/ }));
+    expect(trigger).toHaveTextContent("First");
+    await fireEvent.keyDown(trigger, { key: "End" });
+    await fireEvent.keyDown(trigger, { key: "Enter" });
+    expect(trigger).toHaveTextContent("2 selected");
+    expect(screen.getByRole("option", { name: "Last" })).toHaveAttribute("aria-selected", "true");
+
+    // Choosing a chosen one again leaves it out.
+    await fireEvent.click(screen.getByRole("option", { name: /^First/ }));
+    expect(trigger).toHaveTextContent("Last");
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+  });
+
   it("shows its placeholder for a value no option holds", () => {
     render(Select, {
       label: "Choice",

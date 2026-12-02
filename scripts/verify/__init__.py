@@ -91,6 +91,8 @@ and Emby in MEDIA_SERVERS:
         EMBY_API_KEY=... \
         RADARR_API_KEY=... \
         SONARR_API_KEY=... \
+        TMDB_READ_ACCESS_TOKEN=... \
+        MDBLIST_API_KEY=... \
         uv run python -m scripts.verify \
         http://localhost:5885 \
         --plex https://localhost:32400 --insecure \
@@ -98,13 +100,20 @@ and Emby in MEDIA_SERVERS:
         --emby http://localhost:8095 \
         --radarr http://localhost:7878 \
         --sonarr http://localhost:8989 \
+        --write \
         --report verify.md
 
-Set TMDB_READ_ACCESS_TOKEN and MDBLIST_API_KEY to probe those APIs too, and pass
---radarr and --sonarr with RADARR_API_KEY and SONARR_API_KEY to compare them.
+TMDB_READ_ACCESS_TOKEN (TMDB's read access token, not its API key) and
+MDBLIST_API_KEY probe those APIs, and name a TMDB list, a director, an actor
+and an MDBList list of movies and of shows, which every library tests as
+sources; --radarr and --sonarr with RADARR_API_KEY and SONARR_API_KEY compare
+them. The report names each service left unchecked, and the variable that
+would check it.
 
 A server that is not given, or one of several of its kind in MEDIA_SERVERS,
-is checked through Overture alone. Pass --sources with a JSON file of source
-objects (as the API takes them) to test TMDB, MDBList and person sources, and
---insecure to skip TLS certificate verification.
+is checked through Overture alone. Pass --sources with a JSON file of more
+source objects (as the API takes them), and --insecure to skip TLS
+certificate verification. Overture is read on its own address best: a proxy
+in front of it may throttle the thousands of reads a run makes, which are
+then sent again after the wait it asks for.
 """
