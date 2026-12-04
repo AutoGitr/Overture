@@ -20,7 +20,7 @@ import {
 type SortKey = number | string | null;
 
 /** One sort, by the list it applies to: the row's key, where rows without one stay last. */
-interface SortDef {
+type SortDef = {
   label: string;
   shortLabel: string;
   library?: (row: MediaItemSummary) => SortKey;
@@ -28,7 +28,7 @@ interface SortDef {
   overturedb?: (row: CatalogEntryRow) => SortKey;
   groups?: (row: CollectionGroupRow) => SortKey;
   tmdb?: (row: TmdbRow) => SortKey;
-}
+};
 
 /** How far art is from its slot's shape, |w/h - target| / target; unmeasured art has none. */
 export function aspectDeviation(
@@ -162,7 +162,7 @@ const SORTS = {
     label: "In library",
     shortLabel: "Library",
     overturedb: (entry) =>
-      entry.library_item_id !== null || entry.library_collection_id !== null ? 1 : 0,
+      entry.library_item_id === null && entry.library_collection_id === null ? 0 : 1,
   },
 } as const satisfies Record<string, SortDef>;
 export type SidebarSortField = keyof typeof SORTS;
@@ -233,7 +233,7 @@ function sortRows<T extends { title: string }>(
   const direction = dir === "asc" ? 1 : -1;
   return rows
     .map((row) => ({ row, key: key(row) }))
-    .sort((a, b) => {
+    .toSorted((a, b) => {
       if (a.key !== b.key) {
         if (a.key === null) return 1;
         if (b.key === null) return -1;

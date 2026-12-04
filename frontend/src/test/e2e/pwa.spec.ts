@@ -5,12 +5,13 @@ test.describe("service worker and PWA", () => {
 
   test("API and WebSocket namespace navigations bypass the cached app shell", async ({ page }) => {
     await page.goto("/");
-    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.evaluate(async () => navigator.serviceWorker.ready);
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 
-    await page.route(/\/(?:api|ws)(?:[/?]|$)/i, (route) => {
-      if (!route.request().isNavigationRequest()) return route.fallback();
-      return route.fulfill({ status: 404, json: { detail: "Not Found" } });
+    await page.route(/\/(?:api|ws)(?:[/?]|$)/i, async (route) => {
+      return route.request().isNavigationRequest()
+        ? route.fulfill({ status: 404, json: { detail: "Not Found" } })
+        : route.fallback();
     });
 
     for (const path of [
@@ -41,7 +42,7 @@ test.describe("service worker and PWA", () => {
     });
     await page.goto("/");
     await expect(page.getByLabel("Password")).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(async () => document.fonts.ready);
     await expect(page.locator("body")).toHaveCSS("font-size", "16px");
     await expect(page.locator("body")).toHaveCSS("font-family", /^Inter,/);
     expect(
@@ -49,7 +50,7 @@ test.describe("service worker and PWA", () => {
         [...document.fonts].some((font) => font.family === "Inter" && font.status === "loaded"),
       ),
     ).toBe(true);
-    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.evaluate(async () => navigator.serviceWorker.ready);
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
     expect([...styleOrigins]).toEqual([new URL(page.url()).origin]);
     await page.unroute("**/api/auth/me");
@@ -58,7 +59,7 @@ test.describe("service worker and PWA", () => {
     await expect(page.getByRole("heading", { name: "Unable to connect" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Retry connection" })).toBeVisible();
     await expect(page.getByLabel("Password")).toHaveCount(0);
-    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(async () => document.fonts.ready);
     expect(
       await page.evaluate(() =>
         [...document.fonts].some((font) => font.family === "Inter" && font.status === "loaded"),
@@ -68,7 +69,7 @@ test.describe("service worker and PWA", () => {
 
   test("offline reload at a nested URL displays unable to connect", async ({ page, context }) => {
     await page.goto("/");
-    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.evaluate(async () => navigator.serviceWorker.ready);
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 
     await logIn(page);

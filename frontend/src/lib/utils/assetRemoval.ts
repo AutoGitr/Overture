@@ -20,21 +20,24 @@ function files(asset: RemovableAsset, several: boolean): string {
 function describe(choice: RemovalChoice, what: string, asset: RemovableAsset, several: boolean) {
   const kept = asset === "theme" ? "the MP3" : "the image";
   switch (choice) {
-    case "forget":
+    case "forget": {
       return {
         label: "Forget the selection",
         description: `Overture no longer chooses ${what}; ${kept} stays in the media folder and on the server.`,
       };
-    case "delete_file":
+    }
+    case "delete_file": {
       return {
         label: `Delete the local ${files(asset, several)}`,
         description: `Deletes ${what} from the media folder.`,
       };
-    case "delete_from_server":
+    }
+    case "delete_from_server": {
       return {
         label: "Delete from the media server",
         description: `Deletes the copy of ${what} the media server shows.`,
       };
+    }
   }
 }
 

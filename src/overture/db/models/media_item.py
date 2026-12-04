@@ -1,6 +1,6 @@
 """MediaItem model - movies and shows."""
 
-lazy from datetime import datetime
+lazy from datetime import date, datetime
 lazy from typing import Any, ClassVar
 
 lazy from sqlmodel import (
@@ -76,7 +76,7 @@ class MediaItem(SQLModel, table=True):
     last_played_at: datetime | None = None
     unplayed: bool | None = None
     in_progress: bool | None = None
-    release_date: str | None = None
+    release_date: date | None = None
     #: Plex lists each version of a movie as its own media.
     versions: int | None = None
     #: Dynamic range and immersive audio flags across the title's media streams.
@@ -93,7 +93,7 @@ class MediaItem(SQLModel, table=True):
     tmdb_rating: float | None = None
     tmdb_votes: int | None = None
     show_status: str | None = None
-    last_aired: str | None = None
+    last_aired: date | None = None
 
     last_synced_at: datetime | None = None
     last_matched_at: datetime | None = None

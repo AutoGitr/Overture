@@ -4,7 +4,7 @@ lazy from collections import Counter
 lazy from collections.abc import Mapping, Sequence
 lazy from dataclasses import dataclass
 
-lazy from ...domain import FilterOperator, SetDimension
+lazy from ...domain import FilterOperator, MediaType, SetDimension
 lazy from ...repositories.collection_items import CollectionItem
 lazy from ...schemas.collections import (
     CollectionGeneratorBase,
@@ -52,17 +52,22 @@ def alias_names(generator: CollectionGeneratorBase) -> dict[str, str]:
 
 def count_values(
     generator: CollectionGeneratorBase,
+    media_type: MediaType,
     items: Sequence[CollectionItem],
     context: CriteriaContext,
 ) -> Counter[str]:
-    """Count the items holding each value, among those the set's criteria match."""
+    """Count the *media_type* items the set's criteria match holding each value.
+
+    A custom value without criteria for the media type holds none.
+    """
     if not generator.criteria.is_empty():
         items = evaluate(items, generator.criteria, context)
     if generator.dimension is SetDimension.CUSTOM:
         return Counter(
             {
-                value.name: len(evaluate(items, value.criteria, context))
+                value.name: len(evaluate(items, criteria, context))
                 for value in generator.custom_values
+                if (criteria := value.criteria.get(media_type)) is not None
             }
         )
     field = DIMENSIONS[generator.dimension].field
@@ -96,11 +101,15 @@ def _condition(dimension: SetDimension, value: str) -> FieldCondition | SourceCo
     return FieldCondition(field=field, operator=FilterOperator.IS, value=value)
 
 
-def _value_criteria(generator: CollectionGeneratorBase, key: str) -> FilterGroup:
+def _value_criteria(
+    generator: CollectionGeneratorBase, key: str, media_type: MediaType
+) -> FilterGroup:
     """What one collection of the set tests, before the set's shared criteria."""
     if generator.dimension is SetDimension.CUSTOM:
         return next(
-            value.criteria for value in generator.custom_values if value.name == key
+            value.criteria[media_type]
+            for value in generator.custom_values
+            if value.name == key
         )
     values = key.split("|") if key in alias_names(generator) else [key]
     return FilterGroup(
@@ -110,6 +119,7 @@ def _value_criteria(generator: CollectionGeneratorBase, key: str) -> FilterGroup
 
 def set_values(
     generator: CollectionGeneratorBase,
+    media_type: MediaType,
     counts: Counter[str],
     names: Mapping[str, str],
 ) -> list[SetValue]:
@@ -169,7 +179,9 @@ def set_values(
             value=value,
             title=titles[value],
             count=counts[value],
-            criteria=_with_shared(generator, _value_criteria(generator, value)),
+            criteria=_with_shared(
+                generator, _value_criteria(generator, value, media_type)
+            ),
         )
         for value in values
     ]

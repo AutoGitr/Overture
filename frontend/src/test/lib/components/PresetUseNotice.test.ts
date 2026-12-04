@@ -40,7 +40,7 @@ describe("PresetUseNotice", () => {
 
   it("takes OvertureDB's changes, then loads them into the form", async () => {
     const { calls } = mockUses({ ...USE, changes: ["criteria", "active dates"] });
-    const onreviewed = vi.fn(() => Promise.resolve());
+    const onreviewed = vi.fn(async () => {});
     renderWithQueryClient(PresetUseNotice, { subject: { collection_id: 12 }, onreviewed });
 
     expect(await screen.findByText(/has new criteria, active dates/)).toBeInTheDocument();
@@ -60,7 +60,7 @@ describe("PresetUseNotice", () => {
     });
     renderWithQueryClient(PresetUseNotice, {
       subject: { group: "Decades" },
-      onreviewed: () => Promise.resolve(),
+      onreviewed: async () => {},
     });
     await fireEvent.click(await screen.findByRole("button", { name: "Keep mine" }));
     await waitFor(() =>
@@ -74,7 +74,7 @@ describe("PresetUseNotice", () => {
     mockUses({ ...USE, gone: true });
     renderWithQueryClient(PresetUseNotice, {
       subject: { collection_id: 12 },
-      onreviewed: () => Promise.resolve(),
+      onreviewed: async () => {},
     });
     expect(await screen.findByText("OvertureDB no longer publishes it")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Stop tracking" })).toBeInTheDocument();

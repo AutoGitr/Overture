@@ -1,7 +1,14 @@
-import { hashKey, QueryClient, type Query, type QueryKey } from "@tanstack/svelte-query";
+import {
+  hashKey,
+  QueryClient,
+  type DataTag,
+  type Query,
+  type QueryKey,
+} from "@tanstack/svelte-query";
+import { listItemsOptions } from "../../generated/rest/@tanstack/svelte-query.gen";
 import { isApiError } from "./transport";
 
-const STATUS_STALE_TIME = 5_000;
+const STATUS_STALE_TIME = 5000;
 const ENTITY_STALE_TIME = 15_000;
 const LIST_STALE_TIME = 60_000;
 const EXPENSIVE_STALE_TIME = 5 * 60_000;
@@ -71,7 +78,7 @@ export const queryClient = new QueryClient({
 
 // Realtime events patch the library lists in place and keep every unchanged
 // item, so comparing ten thousand items on each patch only costs time.
-queryClient.setQueryDefaults([{ _id: "listItems" }], { structuralSharing: false });
+queryClient.setQueryDefaults(listItemsOptions().queryKey, { structuralSharing: false });
 
 /**
  * Follow what the cache holds for *queryKey*: *onData* receives the current
@@ -80,12 +87,12 @@ queryClient.setQueryDefaults([{ _id: "listItems" }], { structuralSharing: false 
  * so the cache stays the one place it is written.
  */
 export function followQuery<T>(
-  queryKey: QueryKey,
+  queryKey: DataTag<QueryKey, T, unknown>,
   onData: (data: T) => void,
   onError: (error: unknown) => void = () => {},
 ): () => void {
   const hash = hashKey(queryKey);
-  const current = queryClient.getQueryData<T>(queryKey);
+  const current = queryClient.getQueryData(queryKey);
   if (current !== undefined) onData(current);
   return queryClient.getQueryCache().subscribe((event) => {
     if (event.query.queryHash !== hash || event.type !== "updated") return;

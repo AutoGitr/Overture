@@ -284,9 +284,9 @@ async def test_stamps_only_update_the_requested_rows(
     repo = populated_repository
     when = datetime(2026, 2, 1, tzinfo=UTC)
     await repo.mark_matched(set(), when)
-    await repo.mark_synced([], when)
+    await repo.mark_synced([], 1, when)
     await repo.mark_matched({1, 2, 999}, when)
-    await repo.mark_synced([1, 3, 999], when)
+    await repo.mark_synced([1, 3, 999], 1, when)
     await db_session.commit()
     db_session.expire_all()
     rows = {item.id: item for item in await repo.list_visible()}

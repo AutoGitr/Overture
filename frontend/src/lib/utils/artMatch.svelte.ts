@@ -21,7 +21,11 @@ export class ArtMatch {
   status = $state("");
   settled = $state(false);
 
-  constructor(private readonly request: (args: ArtMatchRequest) => Promise<ArtMatchResponse>) {}
+  private readonly request: (args: ArtMatchRequest) => Promise<ArtMatchResponse>;
+
+  constructor(request: (args: ArtMatchRequest) => Promise<ArtMatchResponse>) {
+    this.request = request;
+  }
 
   /** Keep the threshold within range and remember it for the next slot. */
   saveThreshold(): number {
@@ -43,10 +47,12 @@ export class ArtMatch {
         path: { item_id: itemId, art_type: artType },
         query: { season_id: seasonId, threshold },
       });
-      this.results = result.matches || [];
-      ({ text: this.status, settled: this.settled } = matchStatusLine(result, threshold));
-    } catch (err) {
-      this.status = `Error - ${errorMessage(err, "unknown error")}`;
+      this.results = result.matches;
+      const line = matchStatusLine(result, threshold);
+      this.status = line.text;
+      this.settled = line.settled;
+    } catch (error) {
+      this.status = `Error - ${errorMessage(error, "unknown error")}`;
     } finally {
       this.loading = false;
     }

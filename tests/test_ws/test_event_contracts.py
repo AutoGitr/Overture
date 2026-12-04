@@ -10,6 +10,7 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import MediaType
 lazy from overture.schemas.catalog import CatalogStatus
 lazy from overture.schemas.library import (
+    ItemFacts,
     LibraryItemUpsertedEvent,
     media_item_read_from_model,
 )
@@ -166,19 +167,20 @@ _EXACT_SAMPLE_PAYLOADS: frozendict[str, dict[str, Any]] = frozendict(
                 "enabled": False,
                 "repo_url": "https://example.test/repo.git",
                 "catalog_url": "https://example.test/catalog.jsonl",
-                "timezone": "UTC",
             },
             "media_servers": [
                 {"server_id": 1, "title": "Plex", "state": "reachable", "message": ""}
             ],
             "app_version": "1.0.0",
+            "timezone": "Europe/Stockholm",
         },
         "collections.changed": {},
         "collection.updated": {"collection_id": 1, "titles": False},
         "collection.monitored": {"collection_id": 1, "monitored": True},
         "library.item.upserted": {
             "item": media_item_read_from_model(
-                MediaItem(id=1, media_type=MediaType.MOVIE, title="Movie"), seasons=[]
+                movie := MediaItem(id=1, media_type=MediaType.MOVIE, title="Movie"),
+                ItemFacts(assets=movie, seasons=[]),
             ).model_dump(mode="json"),
             "source": "sync",
         },
@@ -192,7 +194,6 @@ _EXACT_SAMPLE_PAYLOADS: frozendict[str, dict[str, Any]] = frozendict(
             "enabled": True,
             "repo_url": "https://example.test/repo.git",
             "catalog_url": "https://example.test/catalog.jsonl",
-            "timezone": "UTC",
         },
         "item.updated": {"media_item_id": 1},
         "job.snapshot.cleared": {
@@ -291,7 +292,8 @@ def test_a_download_event_names_the_step_it_has_not_reached() -> None:
 
 def test_library_item_event_carries_every_field_including_nulls() -> None:
     read = media_item_read_from_model(
-        MediaItem(id=1, media_type=MediaType.MOVIE, title="Alien"), seasons=[]
+        movie := MediaItem(id=1, media_type=MediaType.MOVIE, title="Alien"),
+        ItemFacts(assets=movie, seasons=[]),
     )
     payload = validate_event_payload(
         "library.item.upserted",
@@ -313,7 +315,6 @@ def test_catalog_event_carries_every_field_including_nulls() -> None:
         enabled=False,
         repo_url="https://example.test/repo.git",
         catalog_url="https://example.test/catalog.jsonl",
-        timezone="UTC",
     )
     payload = validate_event_payload("catalog.updated", status)
 

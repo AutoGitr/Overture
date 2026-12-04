@@ -25,12 +25,12 @@ import {
 type Completeness = "all" | "complete" | "incomplete";
 
 /** Inclusive bounds; null leaves that side open, and two nulls disable the filter. */
-export interface NumberRange {
+export type NumberRange = {
   min: number | null;
   max: number | null;
-}
+};
 
-export interface FilterState extends Record<CatalogSelectionFilter, SelectionAgreement> {
+export type FilterState = {
   monitored: "all" | "monitored" | "unmonitored";
   collectionSize: "all" | "empty" | "below_minimum";
   collectionKind: "all" | "regular" | "smart";
@@ -55,7 +55,7 @@ export interface FilterState extends Record<CatalogSelectionFilter, SelectionAgr
   metadataIssues: { flags: MetadataIssue[]; mode: "all" | "any" };
   resolution: NumberRange & { artType: ArtFilterSlot };
   themeLength: NumberRange;
-}
+} & Record<CatalogSelectionFilter, SelectionAgreement>;
 
 const DEFAULT_FILTERS: FilterState = {
   monitored: "all",

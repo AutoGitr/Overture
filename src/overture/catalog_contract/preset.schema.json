@@ -108,7 +108,7 @@
     },
     "CustomSetValue": {
       "additionalProperties": false,
-      "description": "One collection of a custom set.",
+      "description": "One collection of a custom set, with criteria for each media type it holds.\n\nIt is made in the set's libraries of the media types it has criteria for,\nand in no other: a universe can name movie franchises for movies and\nshows for shows under one name.",
       "properties": {
         "name": {
           "maxLength": 200,
@@ -117,7 +117,15 @@
           "type": "string"
         },
         "criteria": {
-          "$ref": "#/$defs/FilterGroup"
+          "additionalProperties": {
+            "$ref": "#/$defs/FilterGroup"
+          },
+          "minProperties": 1,
+          "propertyNames": {
+            "$ref": "#/$defs/MediaType"
+          },
+          "title": "Criteria",
+          "type": "object"
         }
       },
       "required": [
@@ -1239,9 +1247,9 @@
   "description": "Collections, sets and groups that can be added to any install.",
   "properties": {
     "preset_version": {
-      "default": 1,
-      "maximum": 1,
-      "minimum": 1,
+      "default": 2,
+      "maximum": 2,
+      "minimum": 2,
       "title": "Preset Version",
       "type": "integer"
     },

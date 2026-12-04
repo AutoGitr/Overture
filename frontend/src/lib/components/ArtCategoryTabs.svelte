@@ -79,7 +79,7 @@
     clearLabel={tab.key === "seasons" && clearSeason
       ? "Clear season poster"
       : `Clear ${tab.label.toLowerCase()}`}
-    onclear={clearable[tab.key] && onclear ? () => onclear?.(tab.key) : null}
+    onclear={clearable[tab.key] === true && onclear ? () => onclear(tab.key) : null}
     {clearDisabled}
   />
 {/each}

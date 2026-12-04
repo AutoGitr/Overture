@@ -1,7 +1,8 @@
 import type { CollectionPosterStyle, MediaItemRead } from "../../generated/rest/types.gen";
 import type { CatalogContext } from "./catalogDraft";
 import { upsertLibraryItem } from "../rest/cache";
-import { beginAutoAdvance, handleFirstSelectionAdvance, type FirstSelection } from "./autoAdvance";
+import type { beginAutoAdvance } from "./autoAdvance";
+import { handleFirstSelectionAdvance, type FirstSelection } from "./autoAdvance";
 
 /** The artwork slot a panel saves into: of a stored item, or of a TMDB title. */
 export type ArtSlotTarget =

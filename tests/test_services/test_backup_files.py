@@ -177,7 +177,7 @@ def test_list_backups_returns_newest_first_and_ignores_other_files(
     ]
     assert result[0].size_bytes == 2
     # Dated by its name, the same time retention uses, whatever its mtime.
-    assert result[0].created_at == "2000-01-01T00:00:02+00:00"
+    assert result[0].created_at == datetime(2000, 1, 1, 0, 0, 2, tzinfo=UTC)
 
 
 async def test_prune_backups_keeps_requested_newest_files(tmp_path: Path) -> None:

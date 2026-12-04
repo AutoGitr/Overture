@@ -11,10 +11,10 @@ describe("slugify", () => {
   it.each([
     ["The Matrix", "the-matrix"],
     ["Schindler's List", "schindlers-list"],
-    ["Ocean\u2019s Eleven", "oceans-eleven"],
+    ["Ocean\u{2019}s Eleven", "oceans-eleven"],
     ["Star Wars: Episode IV - A New Hope", "star-wars-episode-iv-a-new-hope"],
     ["  Spaced   Out  ", "spaced-out"],
-    ["Am\u00e9lie", "amlie"],
+    ["Am\u{E9}lie", "amlie"],
     ["--Edge--", "edge"],
   ])("turns %j into %j", (title, slug) => {
     expect(slugify(title)).toBe(slug);
@@ -24,7 +24,7 @@ describe("slugify", () => {
 describe("id slugs", () => {
   it("leads with the id and falls back to it when the title has no URL-safe characters", () => {
     expect(buildIdSlug(42, "The Matrix")).toBe("42-the-matrix");
-    expect(buildIdSlug(7, "\u4e03\u4eba\u306e\u4f8d")).toBe("7");
+    expect(buildIdSlug(7, "\u{4E03}\u{4EBA}\u{306E}\u{4F8D}")).toBe("7");
   });
 
   it("recovers the id an id slug leads with", () => {

@@ -212,7 +212,7 @@ async def test_failed_stamp_never_replaces_the_sync_error(
     async def report(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("progress failed")
 
-    async def stamp(item_ids: set[int]) -> None:
+    async def stamp(item_ids: set[int], _server_id: int) -> None:
         stamped.append(set(item_ids))
         raise OSError("disk full")
 

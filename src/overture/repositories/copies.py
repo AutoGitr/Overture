@@ -8,7 +8,7 @@ lazy from typing import Any, NamedTuple, cast
 lazy from sqlalchemy.sql.elements import ColumnElement
 lazy from sqlmodel import col, exists, select, update
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
-lazy from sqlmodel.sql.expression import Select
+lazy from sqlmodel.sql.expression import Select, SelectOfScalar
 
 lazy from ..db.models.library import Library
 lazy from ..db.models.media_item import MediaItem
@@ -50,6 +50,18 @@ def on_server(server_id: int) -> ColumnElement[bool]:
     )
 
 
+class ListedCopy(NamedTuple):
+    """What a view of a title shows of one of its listed copies."""
+
+    media_item_id: int
+    server_id: int
+    server_item_id: str
+    library_id: str
+    #: The server's current poster and background, as their links name them.
+    poster_version: str | None
+    background_version: str | None
+
+
 class StoredCopy(NamedTuple):
     """A stored copy of a title on a server, as a listing is checked against."""
 
@@ -57,6 +69,25 @@ class StoredCopy(NamedTuple):
     item_id: int
     media_type: MediaType
     server_item_id: str
+
+
+_LISTED_COPY_COLUMNS = [getattr(MediaItemCopy, name) for name in ListedCopy._fields]
+
+
+def _on_configured_servers[T: Select[Any] | SelectOfScalar[Any]](
+    stmt: T, item_ids: Collection[int], *where: ColumnElement[bool]
+) -> T:
+    """Narrow *stmt* to the titles' live copies on configured servers, in order."""
+    return (
+        stmt.join(MediaServer, col(MediaServer.id) == col(MediaItemCopy.server_id))
+        .where(
+            col(MediaItemCopy.media_item_id).in_(item_ids),
+            _live(),
+            col(MediaServer.position).is_not(None),
+            *where,
+        )
+        .order_by(col(MediaServer.position))
+    )
 
 
 class CopyRepository:
@@ -80,36 +111,37 @@ class CopyRepository:
 
     async def listed_copies(
         self, item_ids: Collection[int]
-    ) -> dict[int, list[MediaItemCopy]]:
-        """Return the copies configured servers list of each title, in listed
-        libraries, the lead first.
+    ) -> dict[int, list[ListedCopy]]:
+        """Return each title's copies in listed libraries of configured servers.
 
-        The lead copy, on the earliest server in MEDIA_SERVERS, stands for the
-        title: its details are the title's.
+        The lead copy comes first: on the earliest server in MEDIA_SERVERS, it
+        stands for the title, and its details are the title's. Read as columns
+        for views of many titles at once.
         """
-        return await self._configured(
-            item_ids,
-            col(MediaItemCopy.library_id).in_(
-                select(Library.id).where(col(Library.removed_at).is_(None))
-            ),
-        )
+        found: dict[int, list[ListedCopy]] = {}
+        for batch in batched(item_ids, CHUNK_SIZE, strict=False):
+            rows = await self.session.exec(
+                _on_configured_servers(
+                    cast("Select[Any]", select(*_LISTED_COPY_COLUMNS)),
+                    batch,
+                    col(MediaItemCopy.library_id).in_(
+                        select(Library.id).where(col(Library.removed_at).is_(None))
+                    ),
+                )
+            )
+            for row in rows.all():
+                copy = ListedCopy._make(row)
+                found.setdefault(copy.media_item_id, []).append(copy)
+        return found
 
     async def _configured(
-        self, item_ids: Collection[int], *where: ColumnElement[bool]
+        self, item_ids: Collection[int]
     ) -> dict[int, list[MediaItemCopy]]:
         """Each title's live copies on configured servers, in MEDIA_SERVERS order."""
         found: dict[int, list[MediaItemCopy]] = {}
         for batch in batched(item_ids, CHUNK_SIZE, strict=False):
             rows = await self.session.exec(
-                select(MediaItemCopy)
-                .join(MediaServer, col(MediaServer.id) == col(MediaItemCopy.server_id))
-                .where(
-                    col(MediaItemCopy.media_item_id).in_(batch),
-                    _live(),
-                    col(MediaServer.position).is_not(None),
-                    *where,
-                )
-                .order_by(col(MediaServer.position))
+                _on_configured_servers(select(MediaItemCopy), batch)
             )
             for copy in rows.all():
                 found.setdefault(copy.media_item_id, []).append(copy)
@@ -272,8 +304,10 @@ class CopyRepository:
         server_item_id: str | None,
         poster_version: str | None,
     ) -> None:
-        """Record a server's ID of a season and the poster it shows, or forget
-        its copy when the ID is ``None``."""
+        """Record a server's ID of a season and the poster it shows.
+
+        A ``None`` ID forgets the server's copy of the season.
+        """
         current = await self.session.get(SeasonCopy, (season_id, server_id))
         if server_item_id is None:
             if current is not None:

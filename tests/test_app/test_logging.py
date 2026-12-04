@@ -50,7 +50,7 @@ def test_message_arguments_and_traceback_are_redacted() -> None:
     secret = "configured-secret-value"
     formatter = LogFormatter(timezone=UTC, redactor=Redactor([secret]), colour=False)
     try:
-        raise ValueError(f"upstream rejected {secret}")
+        raise ValueError(f"upstream rejected {secret}")  # noqa: TRY301 -- the record needs a raised exception, with its traceback
     except ValueError as exc:
         error = exc
 

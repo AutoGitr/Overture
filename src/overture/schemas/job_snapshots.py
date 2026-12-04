@@ -1,5 +1,7 @@
 """Result snapshot REST and WebSocket schemas."""
 
+lazy from datetime import datetime
+
 lazy from pydantic import Field
 
 lazy from ..domain import JobKind
@@ -30,11 +32,11 @@ class JobSnapshotClearResponse(StrictBaseModel):
 
     status: SnapshotClearStatus
     kind: JobKind
-    finished_at: str
+    finished_at: datetime
 
 
 class JobSnapshotClearedEvent(StrictBaseModel):
     """Notify clients that a terminal popup snapshot was cleared."""
 
     kind: JobKind
-    finished_at: str
+    finished_at: datetime

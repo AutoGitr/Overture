@@ -132,14 +132,14 @@
   </div>
   {#each group.conditions as condition, index (condition)}
     <CriteriaCondition
-      bind:condition={group.conditions![index]!}
+      bind:condition={() => condition, (value) => (group.conditions[index] = value)}
       {fields}
       {sources}
       {mediaType}
       {libraryId}
       {scope}
       label={`${label} condition ${index + 1}`}
-      onchange={(replacement) => group.conditions.splice(index, 1, replacement)}
+      onchange={(replacement) => (group.conditions[index] = replacement)}
       onduplicate={() =>
         group.conditions.splice(index + 1, 0, $state.snapshot(condition))}
       oncopy={() => criteriaClipboard.copyCondition(mediaType, condition)}
@@ -147,8 +147,9 @@
     />
   {/each}
   {#each group.groups as nested, index (nested)}
+    <!-- eslint-disable @typescript-eslint/no-non-null-assertion -- the each block's own index; `bind:group` is Svelte's radio-group directive, which takes no function binding -->
     <CriteriaEditor
-      bind:group={group.groups![index]!}
+      bind:group={group.groups[index]!}
       {fields}
       {sources}
       {mediaType}
@@ -160,26 +161,29 @@
       onduplicate={() =>
         group.groups.splice(index + 1, 0, $state.snapshot(nested))}
     />
+    <!-- eslint-enable @typescript-eslint/no-non-null-assertion -->
   {/each}
-  {#if !group.conditions.length && !group.groups.length}
+  {#if group.conditions.length === 0 && group.groups.length === 0}
     <p class="hint">No conditions yet.</p>
   {/if}
   <div class="actions">
     <button
       type="button"
       class="btn btn-ghost btn-sm"
-      disabled={!fields.length}
+      disabled={fields.length === 0}
       onclick={addCondition}><Plus size={14} /> Condition</button
     >
     {#if depth < MAX_DEPTH}
       <button
         type="button"
         class="btn btn-ghost btn-sm"
-        onclick={() => group.groups.push(emptyGroup(group.mode === "all" ? "any" : "all"))}
+        onclick={() => {
+          group.groups.push(emptyGroup(group.mode === "all" ? "any" : "all"));
+        }}
         ><Plus size={14} /> Group</button
       >
     {/if}
-    {#if insertable.length}
+    {#if insertable.length > 0}
       <Select
         compact
         label={`Add a saved filter to ${label}`}

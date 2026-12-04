@@ -30,7 +30,7 @@
 
   let { onLogout }: { onLogout: () => void } = $props();
 
-  /** The layout stays under the loader until its first loads have settled. */
+  /** The layout stays under the loader until what its first screen draws has settled. */
   let ready = $state(false);
 
   const moviesOptions = listItemsOptions({ query: { media_type: "movie" } });
@@ -86,7 +86,7 @@
   let popupsLoad: Promise<Record<ActivePopupType, Component>> | null = null;
   let popupAttempt = $state(0);
 
-  function fetchPopups(): Promise<Record<ActivePopupType, Component>> {
+  async function fetchPopups(): Promise<Record<ActivePopupType, Component>> {
     return (popupsLoad ??= import("./lib/popups/registry")
       .then(({ POPUP_COMPONENTS }) => {
         popups = POPUP_COMPONENTS;
@@ -98,20 +98,19 @@
       }));
   }
 
-  function resolvePopup(name: ActivePopupType, _attempt: number) {
+  async function resolvePopup(name: ActivePopupType, _attempt: number) {
     if (popups) return popups[name];
-    return fetchPopups().then(
-      (loaded) => loaded[name],
-      (error: unknown) => {
+    return fetchPopups()
+      .then((loaded) => loaded[name])
+      .catch((error: unknown) => {
         reportFailure(error);
         throw error;
-      },
-    );
+      });
   }
 
-  function waitForHiddenLayoutFrame(): Promise<void> {
+  async function waitForHiddenLayoutFrame(): Promise<void> {
     if (document.hidden) {
-      return Promise.resolve();
+      return;
     }
     return new Promise((resolve) => {
       // A tab can become hidden between frames, suspending animation callbacks.
@@ -127,20 +126,27 @@
     });
   }
 
+  /**
+   * Reveal the layout once what its first screen draws has settled: the
+   * settings, and when the sidebar lists titles the list it shows. The other
+   * list and OvertureDB's status load behind it, as each page's own data does.
+   */
   async function revealWhenInitialLayoutSettles(isCancelled: () => boolean): Promise<void> {
     // Query observers retain each failure so the UI can show it after startup.
     await Promise.allSettled([
-      queryClient.fetchQuery(moviesOptions),
-      queryClient.fetchQuery(showOptions),
-      queryClient.fetchQuery(settingsOptions),
-      queryClient.fetchQuery(catalogOptions),
+      queryClient.query(settingsOptions),
+      ...(uiState.sidebarMode === "items"
+        ? [queryClient.query(uiState.sidebarTab === "movie" ? moviesOptions : showOptions)]
+        : []),
     ]);
     await tick();
     await waitForHiddenLayoutFrame();
-    if (!isCancelled()) {
-      ready = true;
-      void fetchPopups().catch(() => {});
+    if (isCancelled()) {
+      return;
     }
+
+    ready = true;
+    void fetchPopups().catch(() => {});
   }
 
   onMount(() => {
@@ -170,7 +176,7 @@
           label: `Retry ${name}`,
           pendingLabel: "Retrying...",
           pending: query.isFetching,
-          run: () => query.refetch(),
+          run: async () => query.refetch(),
         }}
       />
     {/each}
@@ -185,7 +191,7 @@
           label: "Check again",
           pendingLabel: "Checking...",
           pending: mediaServerState.checking,
-          run: () => mediaServerState.check(),
+          run: async () => mediaServerState.check(),
         }}
       />
     {/each}
@@ -194,7 +200,7 @@
         tone="info"
         title="Overture was updated"
         message="Reload to use the new version; this page runs the one it opened with."
-        action={{ label: "Reload", run: () => appUpdate.apply() }}
+        action={{ label: "Reload", run: async () => appUpdate.apply() }}
       />
     {/if}
     {#if liveNotice && showLiveNotice.current}
@@ -204,7 +210,7 @@
           label: "Retry live updates",
           pendingLabel: "Refreshing...",
           pending: realtimeConnectionState.refreshing,
-          run: () => realtimeTransport.retry(),
+          run: async () => realtimeTransport.retry(),
         }}
       />
     {/if}

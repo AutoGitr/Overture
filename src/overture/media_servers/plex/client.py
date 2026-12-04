@@ -454,6 +454,7 @@ class PlexClient(MediaServerHttpClient):
         return data
 
     async def get_sections(self) -> list[PlexSection]:
+        """Return the server's library sections."""
         return await self._pages(
             "/library/sections/all",
             params=None,
@@ -581,6 +582,7 @@ class PlexClient(MediaServerHttpClient):
     async def get_metadata(
         self, rating_key: str, *, include_fields: str | None = None
     ) -> PlexMetadata | None:
+        """Return the item's metadata, with *include_fields* added, or None."""
         params = {"includeFields": include_fields} if include_fields else None
         items = plex_items(
             await self._get(f"/library/metadata/{rating_key}", params=params)
@@ -590,12 +592,14 @@ class PlexClient(MediaServerHttpClient):
     async def get_children(
         self, rating_key: str, *, include_fields: str | None = None
     ) -> list[PlexMetadata]:
+        """Return the item's children, with *include_fields* added."""
         params = {"includeFields": include_fields} if include_fields else None
         return await self._metadata(f"/library/metadata/{rating_key}/children", params)
 
     async def get_art_url(
         self, rating_key: str, field: Literal["thumb", "art"]
     ) -> str | None:
+        """Return the URL of the poster (thumb) or background (art) Plex shows."""
         metadata = await self.get_metadata(rating_key, include_fields=field)
         url = metadata.get(field) if metadata else None
         return await self.asset_url(url) if url else None
@@ -781,6 +785,7 @@ class PlexClient(MediaServerHttpClient):
         return [str(child["ratingKey"]) for child in children]
 
     async def upload_collection_theme(self, rating_key: str, mp3_bytes: bytes) -> str:
+        """Upload *mp3_bytes* as the collection's theme and return its ID."""
         await self._request(
             "POST",
             f"/library/metadata/{rating_key}/themes",

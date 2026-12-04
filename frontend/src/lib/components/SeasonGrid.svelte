@@ -55,7 +55,7 @@
       error={seasonsQuery.error}
       loading={seasonsQuery.isFetching}
       hasData={seasonsQuery.data !== undefined}
-      onretry={() => seasonsQuery.refetch()}
+      onretry={async () => seasonsQuery.refetch()}
     />
   {/if}
   {#if seasonsLoaded && seasons.length === 0}

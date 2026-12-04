@@ -13,7 +13,7 @@
   import { confirmAction, createNotifier } from "../stores/notificationState.svelte";
   import { uiState } from "../stores/uiState.svelte";
   import { errorMessage } from "../utils/errors";
-  import { formatDateInTimezone } from "../utils/popupFormat";
+  import { formatInstant } from "../utils/popupFormat";
   import DataStatus from "../components/DataStatus.svelte";
   import PopupShell from "../components/PopupShell.svelte";
 
@@ -23,7 +23,7 @@
   const deleteRequest = createMutation(() => deleteApiKeyMutation());
   const feedback = createNotifier();
   // The clipboard API exists only in secure contexts; elsewhere the key is selected to copy.
-  const canCopy = typeof navigator !== "undefined" && navigator.clipboard !== undefined;
+  const canCopy = window.isSecureContext;
 
   let name = $state("");
   /** The key just created: the server never returns it again. */
@@ -42,8 +42,8 @@
       setKeys((current) => [...current, { id: key.id, name: key.name, created_at: key.created_at }]);
       created = key;
       name = "";
-    } catch (err) {
-      feedback.error(errorMessage(err, "Failed to create the API key"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Failed to create the API key"));
     }
   }
 
@@ -60,8 +60,8 @@
       await deleteRequest.mutateAsync({ path: { key_id: key.id } });
       setKeys((current) => current.filter((entry) => entry.id !== key.id));
       if (created?.id === key.id) created = null;
-    } catch (err) {
-      feedback.error(errorMessage(err, "Failed to revoke the API key"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Failed to revoke the API key"));
     }
   }
 
@@ -69,8 +69,8 @@
     try {
       await navigator.clipboard.writeText(key);
       feedback.success("API key copied.");
-    } catch (err) {
-      feedback.error(errorMessage(err, "Failed to copy the API key"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Failed to copy the API key"));
     }
   }
 </script>
@@ -88,20 +88,20 @@
       error={keysQuery.error}
       loading={keysQuery.isFetching}
       hasData={keysQuery.data !== undefined}
-      onretry={() => keysQuery.refetch()}
+      onretry={async () => keysQuery.refetch()}
     />
     {#if keys.length > 0}
       <ul class="key-list" aria-label="API keys">
         {#each keys as key (key.id)}
           <li class="key-item">
             <span class="key-name">{key.name}</span>
-            <span class="text-tertiary">{formatDateInTimezone(key.created_at)}</span>
+            <span class="text-tertiary">{formatInstant(key.created_at)}</span>
             <button
               type="button"
               class="btn btn-ghost btn-icon btn-sm"
               aria-label={`Revoke ${key.name}`}
               disabled={deleteRequest.isPending}
-              onclick={() => revoke(key)}
+              onclick={async () => revoke(key)}
             >
               <Trash2 size={14} />
             </button>
@@ -110,6 +110,7 @@
       </ul>
     {/if}
     {#if created}
+      {@const key = created.key}
       <div class="created" role="status">
         <label for="created-api-key">Copy the key for {created.name} now; it is not shown again.</label>
         <div class="form-row">
@@ -121,7 +122,7 @@
             onfocus={(event) => event.currentTarget.select()}
           />
           {#if canCopy}
-            <button type="button" class="btn btn-secondary btn-sm" onclick={() => copy(created!.key)}>
+            <button type="button" class="btn btn-secondary btn-sm" onclick={async () => copy(key)}>
               <Copy size={14} /> Copy
             </button>
           {/if}

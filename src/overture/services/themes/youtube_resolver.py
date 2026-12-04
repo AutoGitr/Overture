@@ -253,8 +253,7 @@ class YouTubeResolver:
         *,
         normalize_loudness: bool,
     ) -> ThemeAudio:
-        """
-        Download audio from YouTube, validate duration, transcode to MP3.
+        """Download audio from YouTube, validate duration, transcode to MP3.
 
         With *normalize_loudness*, the theme is levelled to
         :data:`_LOUDNORM_TARGET` on the way.

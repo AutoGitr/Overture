@@ -20,7 +20,7 @@
   } = $props();
 </script>
 
-<button class="poster-card card card-interactive" onclick={onselect}>
+<button type="button" class="poster-card card card-interactive" onclick={onselect}>
   <div class="poster">
     {#snippet placeholder()}<Icon size={24} />{/snippet}
     <FallbackImage {src} {fallbackSrc} alt="" {placeholder} />

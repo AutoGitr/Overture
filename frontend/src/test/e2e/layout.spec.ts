@@ -19,7 +19,7 @@ const SERVERS = mediaServers("plex", "jellyfin", "emby");
 const [PLEX, JELLYFIN, EMBY] = SERVERS;
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({
       json: appSettings({ workflow: "art", auto_match_art: false, media_servers: SERVERS }),
     }),
@@ -32,11 +32,11 @@ test("a sync log about several servers offers a filter for each, above its lines
 }) => {
   await logIn(page);
   const lines = [
-    logEntry("Added", "Alien", "created in Movies with 3 titles", undefined, PLEX!),
-    logEntry("Removed", "Alien", "deleted from Movies: a library left it", undefined, JELLYFIN!),
-    logEntry("Unchanged", "Alien", "holds the same 3 titles in Movies", undefined, EMBY!),
+    logEntry("Added", "Alien", "created in Movies with 3 titles", undefined, PLEX),
+    logEntry("Removed", "Alien", "deleted from Movies: a library left it", undefined, JELLYFIN),
+    logEntry("Unchanged", "Alien", "holds the same 3 titles in Movies", undefined, EMBY),
   ];
-  lines.forEach((log, index) =>
+  for (const [index, log] of lines.entries())
     realtime.emit({
       epoch,
       sequence: index + 1,
@@ -52,8 +52,7 @@ test("a sync log about several servers offers a filter for each, above its lines
           lines.slice(0, index + 1).map((l) => [String(l.server_id), { [l.outcome]: 1 }]),
         ),
       },
-    }),
-  );
+    });
   await page.getByRole("button", { name: "Sync", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Operations", exact: true });
   await expect(dialog.getByRole("log")).toContainText("Unchanged");
@@ -86,7 +85,9 @@ test("the filters popup chooses libraries of every server, or all of them at onc
     server_id: server.id,
     count: 3,
   }));
-  await page.route("**/api/library/libraries{,?*}", (route) => route.fulfill({ json: libraries }));
+  await page.route("**/api/library/libraries{,?*}", async (route) =>
+    route.fulfill({ json: libraries }),
+  );
   await logIn(page);
   await page.getByRole("button", { name: "Open filters" }).click();
   const dialog = page.getByRole("dialog", { name: "Filters & operations" });
@@ -122,15 +123,16 @@ test("a collection's criteria name each library's server, edged in its colour", 
     library_ids: libraries.map((library) => library.id),
     rule,
   });
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({
       json: appSettings({ media_servers: SERVERS, collections_supported: true }),
     }),
   );
-  await page.route("**/api/library/libraries{,?*}", (route) => route.fulfill({ json: libraries }));
-  await page.route("**/api/collections{,?*}", (route) => route.fulfill({ json: [detail] }));
-  await page.route("**/api/collections/12{,?*}", (route) => route.fulfill({ json: detail }));
-  await page.route("**/api/collections/12/rule{,?*}", (route) => route.fulfill({ json: rule }));
+  await page.route("**/api/library/libraries{,?*}", async (route) =>
+    route.fulfill({ json: libraries }),
+  );
+  await page.route("**/api/collections{,?*}", async (route) => route.fulfill({ json: [detail] }));
+  await page.route("**/api/collections/12{,?*}", async (route) => route.fulfill({ json: detail }));
   await logIn(page);
   await page.goto("/collections/12-saga");
   await page
@@ -159,7 +161,7 @@ test("the sync panel looks as it should", async ({ page, realtime }, testInfo) =
     data: {
       job: { kind: "sync", status: "started" },
       run_id: "run",
-      log: logEntry("Added", "Alien", "created in Movies with 3 titles", undefined, PLEX!),
+      log: logEntry("Added", "Alien", "created in Movies with 3 titles", undefined, PLEX),
       log_total: 1,
       log_outcomes: { Added: 1 },
       log_targets: { Added: 1 },
@@ -169,7 +171,7 @@ test("the sync panel looks as it should", async ({ page, realtime }, testInfo) =
   await page.getByRole("button", { name: "Sync", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Operations", exact: true });
   await expect(dialog.getByRole("log")).toContainText("Alien");
-  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(async () => document.fonts.ready);
 
   await expect(dialog.locator(".job-panel")).toHaveScreenshot("sync-panel.png", {
     animations: "disabled",

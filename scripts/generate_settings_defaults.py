@@ -29,6 +29,7 @@ lazy from overture.domain import (
     CollectionOrder,
     CollectionPosterStyle,
     FilterOperator,
+    MediaType,
     MetadataIssue,
     ServerAsset,
     ServerType,
@@ -178,6 +179,10 @@ def render_settings_defaults() -> str:
         ),
         ("ORDER_LABELS", {order.value: order.label for order in CollectionOrder}),
         ("ASSET_LABELS", {asset.value: asset.label for asset in ServerAsset}),
+        (
+            "MEDIA_TYPE_PLURALS",
+            {media_type.value: media_type.plural for media_type in MediaType},
+        ),
         (
             "COLLECTION_POSTER_LABELS",
             {style.value: style.label for style in CollectionPosterStyle},

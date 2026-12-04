@@ -42,7 +42,7 @@
   } from "../../utils/collectionGroups.svelte";
   import { errorMessage } from "../../utils/errors";
   import { OperationRun } from "../../utils/operationRun.svelte";
-  import { formatDateInTimezone } from "../../utils/popupFormat";
+  import { formatInstant } from "../../utils/popupFormat";
   import {
     chosenApart,
     chosenTitles,
@@ -82,7 +82,6 @@
   const THEME_ORDER_OPTIONS = fromLabels(THEME_ORDER_LABELS);
 
   const scheduleTypeId = $props.id();
-  const libraryKeys = (available: ServerLibraryRead[]) => available.map((library) => library.key);
 
   const librariesQuery = createQuery(() => ({
     ...listServerLibrariesOptions(),
@@ -94,10 +93,11 @@
   }));
   syncSelection.restore();
   let libraries: ServerLibraryRead[] = $derived(librariesQuery.data ?? []);
+  let libraryKeys = $derived(libraries.map((library) => library.key));
   let selectedLibraryIds = $derived(
     filterAvailableValues(
-      syncSelection.libraries ?? libraryKeys(libraries),
-      libraryKeys(libraries),
+      syncSelection.libraries ?? libraryKeys,
+      libraryKeys,
     ),
   );
   /** Results show exactly while a run exists, never ahead of the server's answer. */
@@ -177,17 +177,17 @@
   );
   // What a schedule may download depends on OvertureDB, so it waits for its status.
   let scheduleBlocker = $derived(
-    !hasSelectedLibraries && !(scheduleMode === "full" && collectionsChosen)
-      ? scheduleMode === "full"
+    hasSelectedLibraries || (scheduleMode === "full" && collectionsChosen)
+      ? catalogStatusQuery.isSuccess
+        ? scheduleController.name.trim()
+          ? scheduleCronExpression.trim()
+            ? null
+            : "Choose when it runs"
+          : "Name the schedule"
+        : "Waiting for the OvertureDB status"
+      : scheduleMode === "full"
         ? "Choose a library or collections"
-        : "Choose a library"
-      : !catalogStatusQuery.isSuccess
-        ? "Waiting for the OvertureDB status"
-        : !scheduleController.name.trim()
-          ? "Name the schedule"
-          : !scheduleCronExpression.trim()
-            ? "Choose when it runs"
-            : null,
+        : "Choose a library",
   );
   let canSaveSchedule = $derived(scheduleBlocker === null);
 
@@ -209,14 +209,14 @@
       return { include_collections: includeCollections, items };
     return {
       include_collections: false,
-      ...(selectedCollectionGroups.length && { collection_groups: selectedCollectionGroups }),
-      ...(selectedCollectionIds.length && { collection_ids: selectedCollectionIds }),
+      ...(selectedCollectionGroups.length > 0 && { collection_groups: selectedCollectionGroups }),
+      ...(selectedCollectionIds.length > 0 && { collection_ids: selectedCollectionIds }),
       items,
     };
   }
 
   function toggleAll(checked: boolean) {
-    syncSelection.libraries = selectedValuesForAll(checked, libraryKeys(libraries));
+    syncSelection.libraries = selectedValuesForAll(checked, libraryKeys);
   }
 
   function toggleLibrary(key: string) {
@@ -252,14 +252,14 @@
     downloadOvertureDbArt = saved.download_overturedb_art;
     downloadThemes = saved.download_themes;
     // A schedule without libraries syncs all of them, unless it syncs only collections.
-    syncSelection.libraries = !saved.items
-      ? []
-      : saved.library_ids.length
+    syncSelection.libraries = saved.items
+      ? saved.library_ids.length > 0
         ? saved.library_ids
-        : null;
+        : null
+      : [];
   }
 
-  function runNow() {
+  async function runNow() {
     return run.start(async () => {
       saveSelection();
       await runSyncRequest.mutateAsync({
@@ -269,7 +269,7 @@
     }, "Sync failed");
   }
 
-  function stopSync() {
+  async function stopSync() {
     return run.stop(async () => {
       await stopSyncRequest.mutateAsync({});
       syncState.markStopRequested();
@@ -289,7 +289,7 @@
         selectedIds={selectedLibraryIds}
         {loading}
         error={configurationError}
-        onretry={() => librariesQuery.refetch()}
+        onretry={async () => librariesQuery.refetch()}
         ontoggle={toggleLibrary}
         ontoggleall={toggleAll}
       />
@@ -368,7 +368,7 @@
           {#if catalogStatusError}
             <div class="heading-row">
               <span class="option-error">{catalogStatusError}</span>
-              <button class="btn btn-ghost btn-sm" onclick={() => catalogStatusQuery.refetch()}>
+              <button type="button" class="btn btn-ghost btn-sm" onclick={async () => catalogStatusQuery.refetch()}>
                 Retry
               </button>
             </div>
@@ -380,11 +380,11 @@
       {/snippet}
       {#snippet details(schedule)}
         <div>
-          Libraries: {!schedule.config.items
-            ? "None"
-            : schedule.config.library_ids.length
+          Libraries: {schedule.config.items
+            ? schedule.config.library_ids.length > 0
               ? librarySummary(schedule.config.library_ids, checklistLibraries)
-              : "All libraries"}
+              : "All libraries"
+            : "None"}
         </div>
         {#if schedule.config.mode === "full" && collectionsSupported}
           <div>
@@ -404,7 +404,7 @@
             <div>
               Checkpoint{settingsState.multipleServers
                 ? ` (${settingsState.server(Number(serverId))?.title ?? "removed server"})`
-                : ""}: {formatDateInTimezone(checkpoint, schedule.timezone)}
+                : ""}: {formatInstant(checkpoint)}
             </div>
           {/each}
         {/if}

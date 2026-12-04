@@ -6,6 +6,10 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "portable": true,
       "requires": null
     },
@@ -15,6 +19,7 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": null
     },
@@ -24,6 +29,7 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": null
     },
@@ -33,12 +39,17 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": null
     },
     "studio": {
       "kind": "text",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -50,12 +61,19 @@
       "media_types": [
         "movie"
       ],
+      "plex": [
+        "movie"
+      ],
       "portable": true,
       "requires": null
     },
     "genre": {
       "kind": "tag",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -68,12 +86,19 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "portable": true,
       "requires": null
     },
     "director": {
       "kind": "tag",
       "media_types": [
+        "movie"
+      ],
+      "plex": [
         "movie"
       ],
       "portable": true,
@@ -84,6 +109,9 @@
       "media_types": [
         "movie"
       ],
+      "plex": [
+        "movie"
+      ],
       "portable": true,
       "requires": null
     },
@@ -92,12 +120,19 @@
       "media_types": [
         "movie"
       ],
+      "plex": [
+        "movie"
+      ],
       "portable": true,
       "requires": null
     },
     "country": {
       "kind": "tag",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -110,12 +145,20 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "portable": true,
       "requires": null
     },
     "collection": {
       "kind": "tag",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -128,12 +171,17 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": null
     },
     "content_rating": {
       "kind": "tag",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -145,12 +193,17 @@
       "media_types": [
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": "tmdb"
     },
     "resolution": {
       "kind": "tag",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -163,12 +216,20 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "portable": true,
       "requires": null
     },
     "subtitle_language": {
       "kind": "tag",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -181,12 +242,20 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "portable": true,
       "requires": null
     },
     "audio_codec": {
       "kind": "tag",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -199,12 +268,20 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "portable": true,
       "requires": null
     },
     "file_size": {
       "kind": "number",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -217,12 +294,20 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "portable": true,
       "requires": null
     },
     "audio_layout": {
       "kind": "tag",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -235,12 +320,20 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "portable": true,
       "requires": null
     },
     "dolby_vision": {
       "kind": "boolean",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -253,12 +346,20 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "portable": true,
       "requires": null
     },
     "atmos": {
       "kind": "boolean",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -271,12 +372,20 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "portable": true,
       "requires": null
     },
     "decade": {
       "kind": "number",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -289,6 +398,7 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": null
     },
@@ -298,12 +408,17 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": null
     },
     "user_rating": {
       "kind": "number",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -316,12 +431,19 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "portable": true,
       "requires": null
     },
     "duration": {
       "kind": "number",
       "media_types": [
+        "movie"
+      ],
+      "plex": [
         "movie"
       ],
       "portable": true,
@@ -332,12 +454,19 @@
       "media_types": [
         "movie"
       ],
+      "plex": [
+        "movie"
+      ],
       "portable": true,
       "requires": null
     },
     "added": {
       "kind": "date",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -350,12 +479,20 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "portable": true,
       "requires": null
     },
     "last_played": {
       "kind": "date",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -367,6 +504,9 @@
       "media_types": [
         "show"
       ],
+      "plex": [
+        "show"
+      ],
       "portable": true,
       "requires": null
     },
@@ -375,18 +515,26 @@
       "media_types": [
         "show"
       ],
+      "plex": [
+        "show"
+      ],
       "portable": true,
       "requires": null
     },
     "unplayed_episodes": {
       "kind": "number",
       "media_types": [],
+      "plex": [],
       "portable": true,
       "requires": null
     },
     "unplayed": {
       "kind": "boolean",
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -399,6 +547,10 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "portable": true,
       "requires": null
     },
@@ -407,6 +559,7 @@
       "media_types": [
         "movie"
       ],
+      "plex": [],
       "portable": true,
       "requires": null
     },
@@ -416,6 +569,7 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "portable": false,
       "requires": null
     },
@@ -425,6 +579,7 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": "tmdb"
     },
@@ -434,6 +589,7 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": "tmdb"
     },
@@ -443,6 +599,7 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": "tmdb"
     },
@@ -452,6 +609,7 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": "tmdb"
     },
@@ -461,6 +619,7 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": "tmdb"
     },
@@ -470,6 +629,7 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": "tmdb"
     },
@@ -479,6 +639,7 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": "tmdb"
     },
@@ -487,6 +648,7 @@
       "media_types": [
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": "tmdb"
     },
@@ -495,138 +657,161 @@
       "media_types": [
         "show"
       ],
+      "plex": [],
       "portable": true,
       "requires": "tmdb"
     },
     "monitored": {
       "kind": "boolean",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "art_status": {
       "kind": "tag",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "poster_status": {
       "kind": "tag",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "background_status": {
       "kind": "tag",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "season_posters_status": {
       "kind": "tag",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "poster_source": {
       "kind": "tag",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "background_source": {
       "kind": "tag",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "season_posters_source": {
       "kind": "tag",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "poster_width": {
       "kind": "number",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "background_width": {
       "kind": "number",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "season_posters_width": {
       "kind": "number",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "incorrect_aspect_ratio": {
       "kind": "boolean",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "theme_status": {
       "kind": "tag",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "theme_source": {
       "kind": "tag",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "theme_length": {
       "kind": "number",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "metadata_issue": {
       "kind": "tag",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "overturedb_complete": {
       "kind": "boolean",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "themerrdb_theme": {
       "kind": "boolean",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "overturedb_poster": {
       "kind": "tag",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "overturedb_background": {
       "kind": "tag",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "overturedb_season_posters": {
       "kind": "tag",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     },
     "overturedb_theme": {
       "kind": "tag",
       "media_types": [],
+      "plex": [],
       "portable": false,
       "requires": null
     }
@@ -754,10 +939,18 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "requires": null
     },
     "year": {
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -768,10 +961,18 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "requires": null
     },
     "studio": {
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -782,10 +983,18 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "requires": null
     },
     "content_rating": {
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -796,10 +1005,18 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "requires": null
     },
     "label": {
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -810,10 +1027,17 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "requires": null
     },
     "director": {
       "media_types": [
+        "movie"
+      ],
+      "plex": [
         "movie"
       ],
       "requires": null
@@ -822,10 +1046,16 @@
       "media_types": [
         "movie"
       ],
+      "plex": [
+        "movie"
+      ],
       "requires": null
     },
     "producer": {
       "media_types": [
+        "movie"
+      ],
+      "plex": [
         "movie"
       ],
       "requires": null
@@ -834,10 +1064,14 @@
       "media_types": [
         "movie"
       ],
+      "plex": [],
       "requires": "tmdb"
     },
     "edition": {
       "media_types": [
+        "movie"
+      ],
+      "plex": [
         "movie"
       ],
       "requires": null
@@ -846,6 +1080,7 @@
       "media_types": [
         "show"
       ],
+      "plex": [],
       "requires": "tmdb"
     },
     "original_language": {
@@ -853,6 +1088,7 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "requires": "tmdb"
     },
     "origin_country": {
@@ -860,6 +1096,7 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "requires": "tmdb"
     },
     "streaming": {
@@ -867,10 +1104,15 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "requires": "tmdb"
     },
     "audio_language": {
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -881,10 +1123,18 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "requires": null
     },
     "video_codec": {
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -895,10 +1145,18 @@
         "movie",
         "show"
       ],
+      "plex": [
+        "movie",
+        "show"
+      ],
       "requires": null
     },
     "audio_layout": {
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],
@@ -909,6 +1167,7 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "requires": "tmdb"
     },
     "tmdb_keyword": {
@@ -916,16 +1175,22 @@
         "movie",
         "show"
       ],
+      "plex": [],
       "requires": "tmdb"
     },
     "show_status": {
       "media_types": [
         "show"
       ],
+      "plex": [],
       "requires": "tmdb"
     },
     "custom": {
       "media_types": [
+        "movie",
+        "show"
+      ],
+      "plex": [
         "movie",
         "show"
       ],

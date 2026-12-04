@@ -50,6 +50,7 @@ lazy from tests.factories import seed_theme
 lazy from tests.media_servers import TEST_SERVER_ID, configure, server_of
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import (
+    FINISHED,
     JobProbe,
     NoopProviderRegistry,
     StaticImageClients,
@@ -462,13 +463,13 @@ async def test_the_service_fixes_art_and_themes_in_one_run_and_marks_the_rows(
         "server.audit.completed",
         job_event(
             "server.audit.completed",
-            {"finished_at": "finish", "results": [art, theme]},
+            {"finished_at": FINISHED, "results": [art, theme]},
         ),
     )
 
     response = await runtime.server_audit.fix(
         FixAuditRequest(
-            snapshot_finished_at="finish",
+            snapshot_finished_at=FINISHED,
             targets=[
                 ServerAuditRefreshTarget(
                     server_id=1, item_id=1, art_type=ArtType.POSTER

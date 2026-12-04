@@ -10,8 +10,8 @@ function fileName(title: string) {
   const slug = title
     .normalize("NFKD")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-|-$/g, "");
   return `overture-${slug || "collections"}.json`;
 }
 
@@ -38,8 +38,8 @@ export class CollectionExport {
       return;
     }
     const notes = [
-      ...(exported.refused ?? []).map((refusal) => `Left out ${refusal.title}: ${refusal.reason}`),
-      ...(exported.warnings ?? []),
+      ...exported.refused.map((refusal) => `Left out ${refusal.title}: ${refusal.reason}`),
+      ...exported.warnings,
     ].join("\n");
     const text = exported.text;
     if (!text) {

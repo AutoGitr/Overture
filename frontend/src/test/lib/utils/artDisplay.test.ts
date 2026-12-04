@@ -6,7 +6,6 @@ import {
   itemPosterOriginalUrl,
   seasonPosterUrls,
 } from "../../../lib/utils/artDisplay";
-import type { MediaItemRead } from "../../../generated/rest/types.gen";
 import {
   assetFile,
   collection,
@@ -27,10 +26,10 @@ const movie = mediaItem({
   },
 });
 
-/** *item* with no local files for its poster and background. */
-function withoutFiles(item: MediaItemRead): MediaItemRead {
-  return withAsset(withAsset(item, "poster", { file: null }), "background", { file: null });
-}
+/** The movie with no local files for its poster and background. */
+const movieWithoutFiles = withAsset(withAsset(movie, "poster", { file: null }), "background", {
+  file: null,
+});
 
 describe("art display URLs", () => {
   it("shows local art as its cached display thumbnail and opens the original poster", () => {
@@ -45,7 +44,7 @@ describe("art display URLs", () => {
 
   it("asks the media server for the image it shows, named by its version", () => {
     const itemWithoutLocal = {
-      ...withoutFiles(movie),
+      ...movieWithoutFiles,
       server_poster_version: "p1",
       server_background_version: "b1",
     };
@@ -63,16 +62,16 @@ describe("art display URLs", () => {
 
   it("asks the media server for nothing it shows none of", () => {
     // The server holds the title but shows no background: no request is made.
-    const posterOnly = { ...withoutFiles(movie), server_poster_version: "p1" };
+    const posterOnly = { ...movieWithoutFiles, server_poster_version: "p1" };
     expect(itemArtDisplayUrl(posterOnly, "background")).toBeNull();
-    const unmanagedItem = { ...withoutFiles(movie), copies: [] };
+    const unmanagedItem = { ...movieWithoutFiles, copies: [] };
     expect(itemArtDisplayUrl(unmanagedItem, "poster")).toBeNull();
     expect(itemArtDisplayUrl(unmanagedItem, "background")).toBeNull();
   });
 
   it("shows the chosen links of an item without a folder", () => {
     const chosen = withAsset(
-      { ...withoutFiles(movie), folder_path: null, has_folder: false, copies: [] },
+      { ...movieWithoutFiles, folder_path: null, has_folder: false, copies: [] },
       "poster",
       {
         preview_url: "https://image.test/poster-small.jpg",

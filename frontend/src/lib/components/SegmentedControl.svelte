@@ -3,11 +3,14 @@
     label,
     options,
     value = $bindable(),
+    disabled = false,
   }: {
     /** Accessible name of the radio group. */
     label: string;
     options: readonly (readonly [T, string])[];
     value: T;
+    /** Show the value without letting it change. */
+    disabled?: boolean;
   } = $props();
 
   const name = $props.id();
@@ -16,7 +19,14 @@
 <div class="segmented-control" role="radiogroup" aria-label={label}>
   {#each options as [optionValue, optionLabel] (optionValue)}
     <label class={["segment-btn", { active: value === optionValue }]}>
-      <input type="radio" {name} value={optionValue} bind:group={value} class="sr-only" />
+      <input
+        type="radio"
+        {name}
+        value={optionValue}
+        bind:group={value}
+        {disabled}
+        class="sr-only"
+      />
       <span>{optionLabel}</span>
     </label>
   {/each}
@@ -65,6 +75,15 @@
   .segment-btn:hover {
     color: var(--text-secondary);
     background: var(--bg-hover);
+  }
+
+  .segment-btn:has(:disabled) {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  .segment-btn:has(:disabled):hover {
+    background: none;
   }
 
   .segment-btn.active {

@@ -18,6 +18,6 @@ export default defineConfig({
       "uv run --project .. uvicorn tests.oidc_browser_server:app --app-dir .. --host 127.0.0.1 --port 8697 --no-access-log",
     url: "http://127.0.0.1:8697/api/auth/me",
     reuseExistingServer: false,
-    timeout: 60000,
+    timeout: 60_000,
   },
 });

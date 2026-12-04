@@ -41,6 +41,15 @@ const detail = collectionDetail({
 });
 const rule = collectionRule();
 
+/** The Plex library the collection's rule names, which lets it be smart. */
+const plexMovies = rule.libraries.map((library) => ({
+  id: library.library_id,
+  title: "Movies",
+  media_type: "movie" as const,
+  server_id: 1,
+  count: 1,
+}));
+
 describe("collection criteria", () => {
   beforeEach(async () => {
     queryClient.clear();
@@ -157,7 +166,7 @@ describe("collection criteria", () => {
     await fireEvent.input(screen.getByRole("combobox", { name: "Source condition 2 value" }), {
       target: { value: "Comedy" },
     });
-    expect(source.conditions?.[0]).toMatchObject({ value: "Action" });
+    expect(source.conditions[0]).toMatchObject({ value: "Action" });
 
     await fireEvent.click(screen.getByRole("button", { name: "Copy Source condition 2" }));
     const paste = screen.getByRole("button", { name: "Paste copied condition into Target" });
@@ -205,11 +214,11 @@ describe("collection criteria", () => {
     await fireEvent.input(value, { target: { value: "actor 29" } });
     // Actor 29 and Actor 290 to 299, matched ignoring case.
     expect(listed()).toHaveLength(11);
-    expect(group.conditions?.[0]).toMatchObject({ value: "actor 29" });
+    expect(group.conditions[0]).toMatchObject({ value: "actor 29" });
     await fireEvent.keyDown(value, { key: "ArrowDown" });
     await fireEvent.keyDown(value, { key: "ArrowDown" });
     await fireEvent.keyDown(value, { key: "Enter" });
-    expect(group.conditions?.[0]).toMatchObject({ value: "Actor 290" });
+    expect(group.conditions[0]).toMatchObject({ value: "Actor 290" });
     expect(value).toHaveValue("Actor 290");
     expect(screen.queryByRole("listbox")).toBeNull();
 
@@ -218,7 +227,7 @@ describe("collection criteria", () => {
     await fireEvent.input(screen.getByRole("combobox", { name: "Criteria condition 1 value" }), {
       target: { value: "Future" },
     });
-    expect(group.conditions?.[0]).toMatchObject({ operator: "contains", value: "Future" });
+    expect(group.conditions[0]).toMatchObject({ operator: "contains", value: "Future" });
   });
 
   it("chooses a collection by its title and keeps its ID, naming one that holds no title", async () => {
@@ -248,18 +257,18 @@ describe("collection criteria", () => {
     await fireEvent.focus(value);
     await fireEvent.input(value, { target: { value: "letterboxd" } });
     // A typed title is no ID: only a listed collection is held.
-    expect(group.conditions?.[0]).toMatchObject({ value: "12" });
+    expect(group.conditions[0]).toMatchObject({ value: "12" });
     await fireEvent.click(screen.getByRole("option", { name: /^Letterboxd Top 250/ }));
-    expect(group.conditions?.[0]).toMatchObject({ value: "7" });
+    expect(group.conditions[0]).toMatchObject({ value: "7" });
     expect(value).toHaveValue("Letterboxd Top 250");
 
     // A title typed whole is taken; anything else leaves the choice as it was.
     await fireEvent.input(value, { target: { value: "imdb top 250" } });
     await fireEvent.blur(value);
-    expect(group.conditions?.[0]).toMatchObject({ value: "8" });
+    expect(group.conditions[0]).toMatchObject({ value: "8" });
     await fireEvent.input(value, { target: { value: "Nothing like it" } });
     await fireEvent.blur(value);
-    expect(group.conditions?.[0]).toMatchObject({ value: "8" });
+    expect(group.conditions[0]).toMatchObject({ value: "8" });
     expect(value).toHaveValue("IMDb Top 250");
   });
 
@@ -283,14 +292,14 @@ describe("collection criteria", () => {
       const input = screen.getByLabelText("Criteria condition 1 value");
       if (condition.field === "unplayed") {
         await chooseOption(input, "false");
-        expect(group.conditions?.[0]).toMatchObject({ value: false });
+        expect(group.conditions[0]).toMatchObject({ value: false });
         await chooseOption(input, "true");
-        expect(group.conditions?.[0]).toMatchObject({ value: true });
+        expect(group.conditions[0]).toMatchObject({ value: true });
       } else {
         await fireEvent.input(input, { target: { value: "0" } });
-        expect(group.conditions?.[0]).toMatchObject({ value: 0 });
+        expect(group.conditions[0]).toMatchObject({ value: 0 });
         await fireEvent.input(input, { target: { value: "12" } });
-        expect(group.conditions?.[0]).toMatchObject({ value: 12 });
+        expect(group.conditions[0]).toMatchObject({ value: 12 });
       }
     },
   );
@@ -321,7 +330,7 @@ describe("collection criteria", () => {
     await fireEvent.input(screen.getByLabelText("Criteria condition 1 value"), {
       target: { value: "Saga" },
     });
-    expect(group.conditions?.[0]).toMatchObject({ field: "title", value: "Saga" });
+    expect(group.conditions[0]).toMatchObject({ field: "title", value: "Saga" });
   });
 
   it("retries unavailable choices and displays server choices without invented counts", async () => {
@@ -352,7 +361,7 @@ describe("collection criteria", () => {
     const value = screen.getByRole("combobox", { name: "Criteria condition 1 value" });
     await fireEvent.focus(value);
     await fireEvent.click(await screen.findByRole("option", { name: "English" }));
-    expect(group.conditions?.[0]).toMatchObject({ value: "English" });
+    expect(group.conditions[0]).toMatchObject({ value: "English" });
   });
 
   it("edits person credits and offers the configured Radarr tags", async () => {
@@ -511,12 +520,12 @@ describe("collection criteria", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collection-groups": [],
+      "/api/library/libraries": plexMovies,
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12": ({ init }: { init: RequestInit }) =>
-        Response.json(init.method === "PUT" ? detail : { ...detail, rule }),
-      "/api/collections/12/rule": ({ init }: { init: RequestInit }) => {
-        saved = JSON.parse(String(init.body));
-        return Response.json(rule);
+      "/api/collections/12": ({ init }: { init: RequestInit }) => {
+        if (init.method !== "PUT") return Response.json({ ...detail, rule });
+        saved = JSON.parse(String(init.body)).rule;
+        return Response.json({ ...detail, rule });
       },
     });
     goToCollectionView(detail, "configure");
@@ -561,12 +570,12 @@ describe("collection criteria", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collection-groups": [],
+      "/api/library/libraries": plexMovies,
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12": ({ init }: { init: RequestInit }) =>
-        Response.json(init.method === "PUT" ? detail : { ...detail, rule: custom }),
-      "/api/collections/12/rule": ({ init }: { init: RequestInit }) => {
-        saved = JSON.parse(String(init.body));
-        return Response.json(custom);
+      "/api/collections/12": ({ init }: { init: RequestInit }) => {
+        if (init.method !== "PUT") return Response.json({ ...detail, rule: custom });
+        saved = JSON.parse(String(init.body)).rule;
+        return Response.json({ ...detail, rule: custom });
       },
     });
     goToCollectionView(detail, "configure");
@@ -583,12 +592,31 @@ describe("collection criteria", () => {
     expect(saved).not.toHaveProperty("order_type", "custom");
   });
 
+  it("shows a set's collection as the kind its set decides, without offering to switch", async () => {
+    const generated = { ...detail, generated_value: "Action", collection_group: "Genres" };
+    mockFetchRoutes({
+      "/api/collections/defaults": {},
+      "/api/collection-groups": [],
+      "/api/collections/capabilities": capabilities,
+      "/api/collections/12": { ...generated, rule },
+    });
+    goToCollectionView(generated, "configure");
+    renderWithQueryClient(CollectionPage);
+
+    const content = within(await screen.findByRole("region", { name: "Collection content" }));
+    expect(await content.findByLabelText("Smart")).toBeDisabled();
+    expect(content.getByLabelText("Regular")).toBeDisabled();
+    expect(
+      content.getByText(/Its group's set decides whether its collections are smart/),
+    ).toBeInTheDocument();
+    expect(content.queryByRole("button", { name: /^Switch to/ })).toBeNull();
+  });
+
   it("saves display, seasonal and Plex visibility choices", async () => {
     let putBody: unknown = null;
     // Per-user filtering is a smart collection's.
     const smartRule = { ...rule, smart: true };
     mockFetchRoutes({
-      "/api/collections/12/rule": smartRule,
       "/api/collections/defaults": {},
       "/api/collection-groups": [],
       "/api/collections/capabilities": capabilities,
@@ -645,7 +673,7 @@ describe("collection criteria", () => {
     /** Split the set as Setup's Split by does. */
     const split = async (chosen: typeof custom) => {
       const previous = [custom, audio].find((entry) => entry.dimension === generator.dimension);
-      Object.assign(generator, withDimension(generator, chosen, previous));
+      Object.assign(generator, withDimension(generator, chosen, previous, ["movie"]));
       await tick();
     };
     renderWithQueryClient(CollectionSetEditor, {
@@ -655,8 +683,11 @@ describe("collection criteria", () => {
       capabilities: collectionCapabilities({
         dimensions: [...capabilities.dimensions, audio],
       }),
+      capabilitiesFor: () => collectionCapabilities(),
+      mediaTypes: ["movie"],
       group: "Mine",
       minimum: null,
+      onkindchange: (smart: boolean) => (generator.smart = smart),
     });
     await fireEvent.click(screen.getByRole("button", { name: "Add alias" }));
     await fireEvent.change(screen.getByLabelText("Alias 1 values"), {
@@ -677,9 +708,17 @@ describe("collection criteria", () => {
     await fireEvent.input(screen.getByLabelText("Collection 2 name"), {
       target: { value: "B" },
     });
-    expect(generator.custom_values?.map((value) => value.name)).toEqual(["", "B"]);
+    expect(generator.custom_values.map((value) => value.name)).toEqual(["", "B"]);
+    // A value makes a collection of each media type it names, with criteria of its own.
+    expect(Object.keys(generator.custom_values[1]?.criteria ?? {})).toEqual(["movie"]);
+    expect(screen.getByRole("group", { name: "Collection 2 criteria for movies" })).toBeTruthy();
+    await fireEvent.click(
+      screen.getAllByRole("checkbox", { name: "Makes a collection of movies" })[1]!,
+    );
+    expect(generator.custom_values[1]?.criteria).toEqual({});
+    expect(screen.queryByRole("group", { name: "Collection 2 criteria for movies" })).toBeNull();
     await fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]!);
-    expect(generator.custom_values?.map((value) => value.name)).toEqual(["B"]);
+    expect(generator.custom_values.map((value) => value.name)).toEqual(["B"]);
 
     await split(audio);
     expect(generator.smart).toBe(true);

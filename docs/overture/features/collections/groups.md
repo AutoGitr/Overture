@@ -22,8 +22,9 @@ A group's page is laid out as a collection's is:
 1. **Setup**: its name, which **Rename** changes; for a set, what it splits
    by, its title template and its libraries.
 2. **Content**: for a set only, what it makes a collection for, and
-   **Stop creating collections**, which, once saved, leaves its collections in
-   the group as they are and stops the set making and updating them.
+   **Stop the set**, which asks first and then saves at once: the set stops
+   making and updating collections, and the ones it made stay in the group as
+   ordinary collections that can be edited or deleted on their own.
 3. **Members**: the collections in the group, each opening its own page.
 4. **Settings** and **Active dates**: the defaults its collections inherit.
 
@@ -55,13 +56,28 @@ which Plex cannot apply to it; it takes the next order the settings give.
 **Separator**, a Plex setting on a group's page, heads the group
 with an empty collection titled after it, with a poster generated in the group's
 Generated colours and showing the group's name alone, in each library its
-collections use. Its sort title is the group's sort title template with an
-empty title, so it sorts right before the group's collections. Turning
-**Separator** on for a group without a sort title of its own fills in the
-group's **Sort title** as `{group} {title}`, which keeps its collections
-together behind the separator; it shows there, and you can change or clear it
-like any sort title. Cleared, the collections sort by their own titles, away
-from the separator. Sort titles leave out
+collections use. Its sort title is the group's **Sort title** template with an
+empty title, so with `{group} {title}` it sorts as the group's name, right
+before the group's collections.
+
+A separator needs sort titles that start with the group's name: Plex sorts a
+library's collections, and jumps between them with its letter bar, by their
+sort titles alone, so collections that sort by their own names are spread
+across the alphabet with nothing to head. Turning **Separator** on for a group
+whose sort titles do not start with its name therefore sets its **Sort title**
+to `{group} {title}`, which the group's settings show once saved. Choose per
+group:
+
+- **Grouped**: a **Sort title** such as `{group} {title}` and **Separator** on.
+  The group's collections sit together under its separator; the letter bar
+  finds them under the group's first letter.
+- **By name**: no **Sort title**, so each collection sorts by its title and the
+  letter bar finds it under its own first letter. The group has no separator:
+  choosing such a **Sort title** while **Separator** is on is refused, and a
+  sync removes a separator whose group, or the default it inherits, stops
+  grouping its sort titles.
+
+Sort titles leave out
 a leading "The", "A" or "An" of the title and group, as Plex does when it
 sorts titles itself, so _The Matrix_ in _The Sagas_ sorts as `Sagas Matrix`.
 

@@ -14,7 +14,7 @@
   title="Active dates"
   description="When the collection is on the server each year."
   busy={editor.busy}
-  disabled={!editor.libraryIds.length}
+  disabled={editor.libraryIds.length === 0}
 >
   <CollectionScheduleFields
     bind:policy

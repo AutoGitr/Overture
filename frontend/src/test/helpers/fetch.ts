@@ -1,9 +1,9 @@
 import { vi } from "vitest";
 
-export interface FetchCall {
+export type FetchCall = {
   url: string;
   init: RequestInit;
-}
+};
 
 async function fetchCall(input: RequestInfo | URL, init: RequestInit = {}): Promise<FetchCall> {
   const request =
@@ -21,8 +21,7 @@ async function fetchCall(input: RequestInfo | URL, init: RequestInit = {}): Prom
 }
 
 function headers(init?: ResponseInit): HeadersInit | undefined {
-  if (!init?.headers) return undefined;
-  return init.headers;
+  return init?.headers;
 }
 
 export function mockFetch(
@@ -48,7 +47,7 @@ export function mockFetch(
   return { calls, fetchMock };
 }
 
-export function mockFetchSequence(responses: Array<{ body: unknown; init?: ResponseInit }>): {
+export function mockFetchSequence(responses: { body: unknown; init?: ResponseInit }[]): {
   calls: FetchCall[];
   fetchMock: ReturnType<typeof vi.fn>;
 } {

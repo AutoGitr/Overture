@@ -81,11 +81,13 @@ class Case:
 
     @property
     def mismatch(self) -> bool:
+        """Whether Overture's, Plex's and the server's counts disagree."""
         counts = {self.count, self.smart_count, self.held} - {None}
         return len(counts) > 1
 
     @property
     def problem(self) -> str:
+        """What is wrong with the case, or nothing."""
         if self.error:
             return self.error
         return "counts differ" if self.mismatch and not self.differs else ""
@@ -151,6 +153,11 @@ class Overture:
         return response
 
     async def get(self, path: str, **params: Any) -> Any:
+        """Return Overture's JSON answer to GET *path*.
+
+        Raises:
+            ApiError: Overture refused the request.
+        """
         response = await self.send("GET", path, params=params)
         if response.status_code >= 400:
             raise ApiError(refused(response))
@@ -165,6 +172,12 @@ class Overture:
         return response.status_code, kind
 
     async def post(self, path: str, body: dict[str, Any]) -> Any:
+        """Return Overture's JSON answer to POST *path*, which only reads.
+
+        Raises:
+            WriteRefusedError: *path* is not one of Overture's reads.
+            ApiError: Overture refused the request.
+        """
         if path not in OVERTURE_READS:
             raise WriteRefusedError(f"POST {path} is not a read")
         response = await self.send("POST", path, json=body)
@@ -354,6 +367,7 @@ class Members:
 
     @property
     def whole(self) -> bool:
+        """Whether *names* holds every member."""
         return len(self.names) == self.count
 
 

@@ -5,6 +5,7 @@ lazy import time
 lazy from collections.abc import AsyncGenerator, Callable, Coroutine, Mapping
 lazy from contextlib import asynccontextmanager
 lazy from dataclasses import dataclass, field, replace
+lazy from datetime import datetime
 lazy from functools import partial
 lazy from typing import Any
 lazy from uuid import uuid4
@@ -16,7 +17,7 @@ lazy from ..db.session import CHUNK_SIZE, Database
 lazy from ..domain import JobOutcome
 lazy from ..schemas.base import StrictBaseModel
 lazy from ..schemas.common import JobEnvelope
-lazy from ..utils.time import utc_now_iso
+lazy from ..utils.time import utc_now
 lazy from . import results as job_results
 lazy from .kinds import INTERRUPTED_MESSAGE, JOB_STREAMED_KEYS, LifecycleStatus
 lazy from .lifecycle import (
@@ -52,7 +53,7 @@ class JobPersistence:
     """
 
     def __init__(
-        self, database: Database, lifecycle: ManagedJobLifecycle, started_at: str
+        self, database: Database, lifecycle: ManagedJobLifecycle, started_at: datetime
     ) -> None:
         self.database = database
         self.lifecycle = lifecycle
@@ -73,6 +74,11 @@ class JobPersistence:
         *,
         is_progress: bool,
     ) -> None:
+        """Write the run's state after *event*, with its new *results* and log lines.
+
+        A progress event without results is written only once enough lines wait
+        or enough time has passed since the last write.
+        """
         now = time.monotonic()
         if (
             is_progress
@@ -103,7 +109,7 @@ class JobContext:
     """Runtime helpers passed into a managed background job."""
 
     lifecycle: ManagedJobLifecycle
-    started_at: str
+    started_at: datetime
     save_snapshot: Callable[[str, JobEnvelope], None]
     save_resume_snapshot: Callable[[str, JobEnvelope], None]
     publisher: protocols.EventPublisher
@@ -295,7 +301,7 @@ class ManagedJob[TallyT: JobTally]:
         extras.update(payload)
         payload = self.tally.as_payload(
             include_collected=self.context.persistence is None,
-            finished_at=utc_now_iso(),
+            finished_at=utc_now(),
             **extras,
         )
         await self._publish(status, payload, snapshot=True, exc=exc)

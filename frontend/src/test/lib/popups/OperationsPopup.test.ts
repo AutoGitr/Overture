@@ -13,12 +13,12 @@ import { appSettings, bulkArtEvent, syncEvent } from "../../helpers/fixtures";
 import { renderWithQueryClient } from "../../helpers/render";
 
 vi.mock("../../../generated/rest/sdk.gen", () => ({
-  getFolderRoots: vi.fn(() => Promise.resolve({ data: { movies: [], shows: [] } })),
-  getLibraries: vi.fn(() => Promise.resolve({ data: [] })),
-  getCatalogStatus: vi.fn(() => Promise.resolve({ data: { enabled: true } })),
-  listBulkAssetsSchedules: vi.fn(() => Promise.resolve({ data: [] })),
-  listServerLibraries: vi.fn(() => Promise.resolve({ data: [] })),
-  listSyncSchedules: vi.fn(() => Promise.resolve({ data: [] })),
+  getFolderRoots: vi.fn(async () => ({ data: { movies: [], shows: [] } })),
+  getLibraries: vi.fn(async () => ({ data: [] })),
+  getCatalogStatus: vi.fn(async () => ({ data: { enabled: true } })),
+  listBulkAssetsSchedules: vi.fn(async () => ({ data: [] })),
+  listServerLibraries: vi.fn(async () => ({ data: [] })),
+  listSyncSchedules: vi.fn(async () => ({ data: [] })),
 }));
 
 describe("OperationsPopup tab navigation", () => {

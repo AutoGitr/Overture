@@ -115,8 +115,10 @@ class RemovalRepository:
     async def collection_assets(
         self, collection_ids: Sequence[int], kinds: Sequence[ServerAsset]
     ) -> RemovalCounts:
-        """Count collections whose assets of *kinds* are selected, in a folder,
-        or shown by a server copy."""
+        """Count collections whose assets of *kinds* removal would touch.
+
+        An asset counts when it is selected, in a folder, or shown by a server copy.
+        """
         total = RemovalCounts()
         for batch in batched(collection_ids, CHUNK_SIZE, strict=False):
             assets = select(col(Asset.collection_id)).where(

@@ -1013,10 +1013,6 @@ export type BackupScheduleResponse = {
     next_run: string | null;
     retention: BackupRetentionOutput;
     /**
-     * Timezone
-     */
-    timezone: string;
-    /**
      * Updated At
      */
     updated_at: string | null;
@@ -1233,10 +1229,6 @@ export type BulkAssetsScheduleResponse = {
      */
     next_run: string | null;
     run_status: ScheduleRunStatus;
-    /**
-     * Timezone
-     */
-    timezone: string;
     /**
      * Updated At
      */
@@ -1998,10 +1990,6 @@ export type CatalogStatus = {
      * Repo Url
      */
     repo_url: string;
-    /**
-     * Timezone
-     */
-    timezone: string;
 };
 
 export type CatalogSyncOutcome = 'never_synced' | 'success' | 'failed';
@@ -3062,54 +3050,6 @@ export type CollectionMissingTitle = {
 export type CollectionMode = 'default' | 'hide_items' | 'show_items' | 'hide';
 
 /**
- * CollectionOptions
- *
- * Editable collection metadata and server display options.
- */
-export type CollectionOptions = {
-    active_end_mmdd?: SeasonalDate | null;
-    active_start_mmdd?: SeasonalDate | null;
-    collection_filtering?: CollectionFiltering | null;
-    collection_group?: GroupName | null;
-    collection_mode?: CollectionMode | null;
-    /**
-     * Delete When Inactive
-     */
-    delete_when_inactive?: boolean | null;
-    order_type?: CollectionOrder | null;
-    /**
-     * Sort Title
-     */
-    sort_title?: string | null;
-    sort_title_format?: SortTitleFormat | null;
-    /**
-     * Summary
-     */
-    summary?: string | null;
-    summary_format?: SummaryFormat | null;
-    /**
-     * Title
-     */
-    title: string;
-    /**
-     * Tmdb Collection Id
-     */
-    tmdb_collection_id?: number | null;
-    /**
-     * Visible Home
-     */
-    visible_home?: boolean;
-    /**
-     * Visible Library
-     */
-    visible_library?: boolean;
-    /**
-     * Visible Shared
-     */
-    visible_shared?: boolean;
-};
-
-/**
  * CollectionOrder
  *
  * How a collection orders its members: a field and direction, or ``custom``.
@@ -3761,6 +3701,55 @@ export type CollectionSourceRead = {
     unavailable: string | null;
 };
 
+/**
+ * CollectionUpdate
+ *
+ * Save a collection's options and what it selects, together.
+ */
+export type CollectionUpdate = {
+    active_end_mmdd?: SeasonalDate | null;
+    active_start_mmdd?: SeasonalDate | null;
+    collection_filtering?: CollectionFiltering | null;
+    collection_group?: GroupName | null;
+    collection_mode?: CollectionMode | null;
+    /**
+     * Delete When Inactive
+     */
+    delete_when_inactive?: boolean | null;
+    order_type?: CollectionOrder | null;
+    rule?: CollectionRuleWriteInput | null;
+    /**
+     * Sort Title
+     */
+    sort_title?: string | null;
+    sort_title_format?: SortTitleFormat | null;
+    /**
+     * Summary
+     */
+    summary?: string | null;
+    summary_format?: SummaryFormat | null;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Tmdb Collection Id
+     */
+    tmdb_collection_id?: number | null;
+    /**
+     * Visible Home
+     */
+    visible_home?: boolean;
+    /**
+     * Visible Library
+     */
+    visible_library?: boolean;
+    /**
+     * Visible Shared
+     */
+    visible_shared?: boolean;
+};
+
 export type ConditionInput = ({
     kind: 'field';
 } & FieldConditionInput) | ({
@@ -3855,10 +3844,19 @@ export type CurrentSelection = 'current_selection';
 /**
  * CustomSetValue
  *
- * One collection of a custom set.
+ * One collection of a custom set, with criteria for each media type it holds.
+ *
+ * It is made in the set's libraries of the media types it has criteria for,
+ * and in no other: a universe can name movie franchises for movies and
+ * shows for shows under one name.
  */
 export type CustomSetValueInput = {
-    criteria: FilterGroupInput;
+    /**
+     * Criteria
+     */
+    criteria: {
+        [key in MediaType]?: FilterGroupInput;
+    };
     /**
      * Name
      */
@@ -3868,10 +3866,19 @@ export type CustomSetValueInput = {
 /**
  * CustomSetValue
  *
- * One collection of a custom set.
+ * One collection of a custom set, with criteria for each media type it holds.
+ *
+ * It is made in the set's libraries of the media types it has criteria for,
+ * and in no other: a universe can name movie franchises for movies and
+ * shows for shows under one name.
  */
 export type CustomSetValueOutput = {
-    criteria: FilterGroupOutput;
+    /**
+     * Criteria
+     */
+    criteria: {
+        [key in MediaType]?: FilterGroupOutput;
+    };
     /**
      * Name
      */
@@ -4375,7 +4382,7 @@ export type JobLogEntry = {
     /**
      * At
      *
-     * When the job wrote the entry, as an ISO timestamp.
+     * When the job wrote the entry.
      */
     at: string;
     /**
@@ -5796,6 +5803,10 @@ export type RealtimeSnapshot = {
      * Server Time
      */
     server_time: string;
+    /**
+     * Timezone
+     */
+    timezone: string;
 };
 
 /**
@@ -6654,10 +6665,6 @@ export type SyncScheduleResponse = {
     next_run: string | null;
     run_status: ScheduleRunStatus;
     state: IncrementalSyncState;
-    /**
-     * Timezone
-     */
-    timezone: string;
     /**
      * Updated At
      */
@@ -10477,7 +10484,7 @@ export type GetCollectionResponses = {
 export type GetCollectionResponse = GetCollectionResponses[keyof GetCollectionResponses];
 
 export type UpdateCollectionData = {
-    body: CollectionOptions;
+    body: CollectionUpdate;
     path: {
         /**
          * Collection Id
@@ -11560,70 +11567,6 @@ export type GetCollectionRecordResponses = {
 };
 
 export type GetCollectionRecordResponse = GetCollectionRecordResponses[keyof GetCollectionRecordResponses];
-
-export type SaveCollectionRuleData = {
-    body: CollectionRuleWriteInput;
-    path: {
-        /**
-         * Collection Id
-         *
-         * Collection ID
-         */
-        collection_id: number;
-    };
-    query?: never;
-    url: '/api/collections/{collection_id}/rule';
-};
-
-export type SaveCollectionRuleErrors = {
-    /**
-     * The body is not text in the declared encoding
-     */
-    400: ErrorResponse;
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * No media server is configured
-     */
-    409: ErrorResponse;
-    /**
-     * The body is larger than the route accepts
-     */
-    413: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type SaveCollectionRuleError = SaveCollectionRuleErrors[keyof SaveCollectionRuleErrors];
-
-export type SaveCollectionRuleResponses = {
-    /**
-     * Successful Response
-     */
-    200: CollectionRuleRead;
-};
-
-export type SaveCollectionRuleResponse = SaveCollectionRuleResponses[keyof SaveCollectionRuleResponses];
 
 export type RemoveCollectionThemeData = {
     body?: never;

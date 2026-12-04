@@ -68,6 +68,7 @@ class ListedCopy:
 
     @property
     def key(self) -> CopyKey:
+        """The server and collection that identify the copy."""
         return CopyKey(self.server_id, self.collection.id)
 
 
@@ -648,17 +649,17 @@ class CollectionSync:
         else:
             _store_placement(row, placement)
         # Overture owns what it manages, and its next sync sends those choices;
-        # members saved in Overture and not yet synced win over the server's too.
-        keep_members = row.id is not None and row.unsynced
-        if not (keep_members or managed):
+        # choices and members saved in Overture and not yet synced win over the
+        # server's too.
+        if not (managed or row.unsynced):
             _store_choices(row, collection)
-        if not keep_members:
+        if not row.unsynced_members:
             row.child_count = len(members) + unknown
         repository.session.add(row)
         await repository.session.flush()
         if row.id is None:
             raise RuntimeError("Collection row was not assigned an ID")
-        if not keep_members:
+        if not row.unsynced_members:
             await repository.replace_members(row.id, [member.id for member in members])
         return row
 

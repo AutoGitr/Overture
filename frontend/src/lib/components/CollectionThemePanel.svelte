@@ -52,7 +52,7 @@
         currentYoutubeId={coll.assets.theme.youtube_id}
         busyVideoId={actions.uploadingVideoId}
         busy={actions.uploading}
-        onselect={(videoId) => actions.selectTheme(videoId)}
+        onselect={async (videoId) => actions.selectTheme(videoId)}
         selectLabel={(video) => {
           const theme = coll.assets.theme;
           if (theme.youtube_id === video.id && isDelivered(theme)) return "Assigned";

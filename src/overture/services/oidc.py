@@ -204,9 +204,10 @@ class OIDCService:
             self._transactions.set(
                 binding, LoginTransaction(nonce, verifier, state, target), self._clock()
             )
-            return url, binding
         except (httpx2.HTTPError, OAuthError, ValueError) as exc:
             raise OIDCError("unavailable") from exc
+        else:
+            return url, binding
 
     def _consume(
         self, params: Mapping[str, str], binding: str | None
@@ -255,16 +256,15 @@ class OIDCService:
                     leeway=30,
                 ),
             )
-            subject = claims.get("sub")
-            if not isinstance(subject, str) or not subject:
-                raise ValueError("Missing subject")
-            return OIDCIdentity(
-                provider.issuer, subject, transaction.return_to, token["id_token"]
-            )
+            id_token = token["id_token"]
         except httpx2.HTTPError as exc:
             raise OIDCError("unavailable") from exc
         except (OAuthError, JoseError, ValueError, TypeError, KeyError) as exc:
             raise OIDCError("invalid") from exc
+        subject = claims.get("sub")
+        if not isinstance(subject, str) or not subject:
+            raise OIDCError("invalid")
+        return OIDCIdentity(provider.issuer, subject, transaction.return_to, id_token)
 
     async def logout_url(self, id_token: str) -> str:
         """Use the discovered logout endpoint; local logout always works offline."""

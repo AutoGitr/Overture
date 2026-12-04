@@ -229,9 +229,15 @@ class CollectionPresets:
             )
             if row.id not in chosen and not in_group:
                 continue
+            if row.generated_value is not None:
+                refused.append(
+                    PresetRefusal(
+                        title=row.title,
+                        reason="Its group's set makes it; export the group",
+                    )
+                )
+                continue
             try:
-                if row.generated_value is not None:
-                    raise _RefusedError("Its group's set makes it; export the group")
                 detail = await self._reader.get(row.id)
                 collections.append(await self._export_collection(detail, warnings))
             except _RefusedError as exc:
@@ -258,7 +264,11 @@ class CollectionPresets:
             _require_portable(
                 [
                     generator.criteria,
-                    *(value.criteria for value in generator.custom_values),
+                    *(
+                        criteria
+                        for value in generator.custom_values
+                        for criteria in value.criteria.values()
+                    ),
                 ]
             )
             types = await self._access.libraries.library_types(generator.library_ids)

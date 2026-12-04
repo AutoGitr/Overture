@@ -92,7 +92,7 @@ describe("REST transport", () => {
       });
       vi.stubGlobal(
         "fetch",
-        vi.fn(() => response),
+        vi.fn(async () => response),
       );
       const request = overtureFetch(path);
       const rejected = expect(request).rejects.toMatchObject({ name: "AbortError" });

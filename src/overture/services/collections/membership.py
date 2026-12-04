@@ -32,7 +32,7 @@ lazy from ...repositories.terms import TermRepository
 lazy from ...schemas.collections import FilterGroup
 lazy from ...utils.collection_fields import labelled_field
 lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.time import utc_now
+lazy from ...utils.time import local_now
 lazy from .access import CollectionAccess, LibraryScope
 lazy from .criteria import (
     CriteriaContext,
@@ -53,6 +53,11 @@ lazy from .sources import (
 def resolve_members(
     ids: list[int], items: list[CollectionItem]
 ) -> list[CollectionItem]:
+    """Return the items *ids* name, in their order.
+
+    Raises:
+        PublicServiceError: An ID repeats or names no item of *items*.
+    """
     by_id = {item.id: item for item in items}
     if len(set(ids)) != len(ids) or any(item_id not in by_id for item_id in ids):
         raise PublicServiceError(
@@ -117,7 +122,7 @@ class Membership:
         context = CriteriaContext(
             sources={key: frozenset(ids) for key, ids in resolved.items()},
             collections=collections,
-            now=utc_now(),
+            now=local_now(self._access.app_config.tzinfo),
         )
         return context, resolved
 

@@ -19,7 +19,7 @@ class ScheduledJobInfo:
     """Stable runtime information exposed for one scheduled job."""
 
     enabled: bool
-    next_run: str | None = None
+    next_run: datetime | None = None
     cron_expression: str | None = None
 
 
@@ -182,7 +182,7 @@ class SchedulerService:
             )
         return ScheduledJobInfo(
             enabled=True,
-            next_run=job.next_run_time.astimezone(self._app_config.tzinfo).isoformat(),
+            next_run=job.next_run_time,
             cron_expression=job.cron_expression if include_trigger else None,
         )
 

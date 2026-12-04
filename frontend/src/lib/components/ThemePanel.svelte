@@ -157,8 +157,8 @@
       upsertLibraryItem(result.item);
       handleThemeSelectionAdvance(result.item, advanceContext);
       return true;
-    } catch (err) {
-      feedback.error(errorMessage(err, "Download failed"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Download failed"));
       return false;
     } finally {
       downloadingId = null;
@@ -167,7 +167,7 @@
 
   // OvertureDB says the title has no theme music; a library item then needs none.
   let flaggedNoTheme = $derived(
-    catalog ? catalog.entry.no_theme : item ? !item.assets.theme.needed : false,
+    catalog ? catalog.entry.no_theme : item !== null && !item.assets.theme.needed,
   );
 
   /** Store a TMDB title with its first theme, then show the item it became. */
@@ -186,8 +186,8 @@
       });
       await openPersistedItem(result.item, { theme: true }, advanceContext);
       return true;
-    } catch (err) {
-      feedback.error(errorMessage(err, "Selection failed"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Selection failed"));
       return false;
     } finally {
       downloadingId = null;
@@ -202,7 +202,7 @@
       error={publicSourcesQuery.error}
       loading={publicSourcesQuery.isFetching}
       hasData={publicSourcesQuery.data !== undefined}
-      onretry={() => publicSourcesQuery.refetch()}
+      onretry={async () => publicSourcesQuery.refetch()}
     />
   {/if}
 

@@ -7,8 +7,8 @@ describe("parseArtUrl", () => {
     expect(parseArtUrl("  https://image.tmdb.org/t/p/w342/art.jpg \n")).toBe(
       "https://image.tmdb.org/t/p/w342/art.jpg",
     );
-    expect(parseArtUrl("http://theposterdb.com/poster/207889")).toBe(
-      "http://theposterdb.com/poster/207889",
+    expect(parseArtUrl("https://theposterdb.com/poster/207889")).toBe(
+      "https://theposterdb.com/poster/207889",
     );
   });
 

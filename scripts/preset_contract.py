@@ -31,6 +31,7 @@ lazy from overture.utils.collection_fields import (
     OPERATORS,
     dimension_available,
     field_available,
+    plex_tests,
 )
 
 _SMART = (False, True)
@@ -62,6 +63,25 @@ def _dimension_media(dimension: SetDimension) -> list[str]:
     )
 
 
+def _plex_media(field: FilterField | None) -> list[str]:
+    """Where a Plex smart collection tests the field itself, without labels."""
+    if field is None:
+        return []
+    return _media_types(
+        lambda media_type: plex_tests(field, ServerType.PLEX, media_type)
+    )
+
+
+def _dimension_plex(dimension: SetDimension) -> list[str]:
+    """Where Plex tests the values of a set of the dimension itself.
+
+    A custom set's values are criteria, which preset_smart checks one by one.
+    """
+    if dimension is SetDimension.CUSTOM:
+        return _media_types(lambda _: True)
+    return _plex_media(DIMENSIONS[dimension].field)
+
+
 def _source_media(source: SourceType) -> list[str]:
     return _media_types(lambda media_type: selects_media(source, media_type))
 
@@ -91,6 +111,7 @@ def vocabulary() -> dict[str, Any]:
             field.value: {
                 "kind": spec.kind.value,
                 "media_types": _field_media(field),
+                "plex": _plex_media(field),
                 "portable": spec.portable,
                 "requires": "tmdb" if spec.tmdb else None,
             }
@@ -111,6 +132,7 @@ def vocabulary() -> dict[str, Any]:
         "dimensions": {
             dimension.value: {
                 "media_types": _dimension_media(dimension),
+                "plex": _dimension_plex(dimension),
                 "requires": _dimension_requires(dimension),
             }
             for dimension in SetDimension
@@ -132,6 +154,7 @@ def generated() -> dict[str, str]:
 
 
 def main() -> int:
+    """Generate OvertureDB's preset contract, or check it with ``--check``."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="OvertureDB checkout")
     parser.add_argument("--check", action="store_true")

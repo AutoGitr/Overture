@@ -27,6 +27,7 @@ lazy from ...schemas.collections import (
     CollectionOptions,
     CollectionRuleRead,
     CollectionRuleWrite,
+    CollectionUpdate,
 )
 lazy from ...schemas.common import (
     BulkMonitorResponse,
@@ -215,6 +216,7 @@ class CollectionEditor:
                 kind=CollectionKind.SMART if smart else CollectionKind.REGULAR,
                 generated_value=generated_value,
                 unsynced=True,
+                unsynced_members=True,
                 last_synced_at=now,
                 created_at=now,
                 updated_at=now,
@@ -242,23 +244,51 @@ class CollectionEditor:
     # Display options
 
     async def update(
-        self, collection_id: int, body: CollectionOptions
+        self, collection_id: int, body: CollectionUpdate
     ) -> CollectionDetail:
-        """Save display options in Overture; the next sync sends them."""
+        """Save options and criteria in Overture; the next sync sends them."""
         async with self._access.locked(collection_id):
             async with self._access.database.read_session() as session:
                 row = await self._access.require_managed(session, collection_id)
-            _require_movies(body.tmdb_collection_id, row.media_types)
-            if row.generated_value is not None and body.title != row.title:
-                raise PublicServiceError(
-                    422, "Its collection set titles this collection; edit the set"
-                )
             if row.kind is CollectionKind.SEPARATOR:
                 raise PublicServiceError(
                     422, "Its group keeps the separator; change the group instead"
                 )
-            await self.update_locked(row, body, push=False)
-        await self._access.updated(collection_id, titles=relinks(row, body))
+            if row.generated_value is not None:
+                if body.title != row.title:
+                    raise PublicServiceError(
+                        422, "Its collection set titles this collection; edit the set"
+                    )
+                if body.rule is not None:
+                    raise PublicServiceError(
+                        422,
+                        "Its group's collection set decides its criteria; edit the set",
+                    )
+            options = CollectionOptions.model_validate(
+                body.model_dump(exclude={"rule"}, exclude_unset=True)
+            )
+            titles = relinks(row, options)
+            if body.rule is None:
+                _require_movies(options.tmdb_collection_id, row.media_types)
+            else:
+                # The options are checked against the libraries the new criteria
+                # name before either is stored, so a refused save changes nothing.
+                types = await self._access.libraries.library_types(
+                    library.library_id for library in body.rule.libraries
+                )
+                _require_movies(options.tmdb_collection_id, types.values())
+                self._validator.display(
+                    options,
+                    set(types.values()),
+                    smart=body.rule.smart,
+                    servers=self._access.servers.server_types(types),
+                )
+                _, relinked = await self._store_rule(row, body.rule)
+                titles = titles or relinked
+                async with self._access.database.read_session() as session:
+                    row = await self._access.require_managed(session, collection_id)
+            await self.update_locked(row, options, push=False)
+        await self._access.updated(collection_id, titles=titles)
         return await self._reader.get(collection_id)
 
     async def update_locked(
@@ -684,30 +714,25 @@ class CollectionEditor:
             await CollectionRepository(session).replace_members(row.id or 0, ids)
             current.child_count = len(ids)
             current.order_type = order
-            current.unsynced = outdates_server(current)
+            current.unsynced = current.unsynced_members = outdates_server(current)
             current.updated_at = utc_now()
             session.add(current)
         await self._access.updated(row.id, titles=True)
 
     # Rules
 
-    async def save_rule(
-        self, collection_id: int, body: CollectionRuleWrite
-    ) -> CollectionRuleRead:
-        """Persist validated criteria; the next sync applies them."""
-        async with self._access.locked(collection_id):
-            async with self._access.database.read_session() as session:
-                row = await self._access.require_managed(session, collection_id)
-            if row.generated_value is not None:
-                raise PublicServiceError(
-                    422,
-                    "Its group's collection set decides its criteria; edit the set",
-                )
-            return await self.save_rule_locked(row, body)
-
     async def save_rule_locked(
         self, row: MediaCollection, body: CollectionRuleWrite
     ) -> CollectionRuleRead:
+        """Persist validated criteria while holding the collection's lock."""
+        result, titles = await self._store_rule(row, body)
+        await self._access.updated(row.id, titles=titles)
+        return result
+
+    async def _store_rule(
+        self, row: MediaCollection, body: CollectionRuleWrite
+    ) -> tuple[CollectionRuleRead, bool]:
+        """Persist validated criteria; return them and whether its titles relink."""
         collection_id = row.id or 0
         types = await self._access.libraries.library_types(
             library.library_id for library in body.libraries
@@ -763,13 +788,9 @@ class CollectionEditor:
             session.add(saved_row)
             await session.flush()
             result = rule_read(rule, saved_row)
-        await self._access.updated(
-            collection_id,
-            titles=franchise is not None and franchise != row.tmdb_collection_id,
-        )
         if result is None:
             raise RuntimeError("A saved rule must exist")
-        return result
+        return result, franchise is not None and franchise != row.tmdb_collection_id
 
     async def replace_kind(self, row: MediaCollection, *, smart: bool) -> None:
         """Plex cannot convert a collection's kind, so its Plex copies are replaced.

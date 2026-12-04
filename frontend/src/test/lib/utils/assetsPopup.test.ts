@@ -191,13 +191,13 @@ describe("summary formatters", () => {
     );
     expect(sourceSummary(["overturedb"], { overturedb: "OvertureDB" })).toBe("OvertureDB");
     expect(artTypeSummary(["poster", "season_poster"])).toBe("Poster, Season poster");
-    expect(workflowSummary({ art: {}, themes: null } as never)).toBe("Art");
-    expect(workflowSummary({ art: {}, themes: {} } as never)).toBe("Art + Themes");
+    expect(workflowSummary({ art: {}, themes: null })).toBe("Art");
+    expect(workflowSummary({ art: {}, themes: {} })).toBe("Art + Themes");
   });
 
   it("formats a schedule date or falls back to a placeholder", () => {
-    expect(formatScheduleDate(null, "UTC")).toBe("Not scheduled");
-    expect(formatScheduleDate("2026-01-01T00:00:00Z", "UTC")).not.toBe("Not scheduled");
+    expect(formatScheduleDate(null)).toBe("Not scheduled");
+    expect(formatScheduleDate("2026-01-01T00:00:00Z")).not.toBe("Not scheduled");
   });
 });
 

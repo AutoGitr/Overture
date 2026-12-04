@@ -4,6 +4,7 @@ lazy from .common import Case
 
 
 def cell(value: object) -> str:
+    """Return *value* as a Markdown table cell."""
     return "" if value is None else str(value).replace("|", "\\|")
 
 

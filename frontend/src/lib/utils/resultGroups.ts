@@ -2,7 +2,7 @@ import type { ServerType } from "../../generated/rest/types.gen";
 import type { LogTone } from "./jobLog";
 
 /** Results of one kind, which a results view shows or hides together. */
-export interface ResultGroup<K extends string = string> {
+export type ResultGroup<K extends string = string> = {
   key: K;
   label: string;
   count: number;
@@ -10,7 +10,7 @@ export interface ResultGroup<K extends string = string> {
   tone?: LogTone;
   /** The kind of media server the results are about, which colours them. */
   server?: ServerType;
-}
+};
 
 /** Sort *groups* in the order *order* lists their keys; unlisted ones follow by label. */
 export function orderGroups<G extends ResultGroup>(
@@ -21,7 +21,7 @@ export function orderGroups<G extends ResultGroup>(
     const index = order.indexOf(group.key);
     return index === -1 ? order.length : index;
   };
-  return [...groups].sort(
+  return [...groups].toSorted(
     (left, right) => rank(left) - rank(right) || left.label.localeCompare(right.label),
   );
 }

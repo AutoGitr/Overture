@@ -4,6 +4,7 @@ lazy import asyncio
 lazy import logging
 lazy from collections.abc import Callable, Coroutine
 lazy from dataclasses import dataclass
+lazy from datetime import datetime
 lazy from typing import Any
 
 lazy from sqlmodel import col, select
@@ -12,7 +13,7 @@ lazy from .. import protocols
 lazy from ..db.models.job_result import JobRun
 lazy from ..db.session import Database
 lazy from ..schemas.common import JobEnvelope
-lazy from ..utils.time import utc_now_iso
+lazy from ..utils.time import utc_now
 lazy from .kinds import JOB_INTERNAL_KEYS, LifecycleStatus, SnapshotClearStatus
 lazy from .lifecycle import ManagedJobLifecycle, label
 lazy from .runner import JobContext, JobPersistence
@@ -77,7 +78,7 @@ class ManagedBackgroundJob:
         self.final_snapshot: JobSnapshot | None = None
         #: The running run's latest progress event.
         self.resume_snapshot: JobSnapshot | None = None
-        self.started_at: str | None = None
+        self.started_at: datetime | None = None
         self._stop_event = asyncio.Event()
         self._teardown: set[asyncio.Task[None]] = set()
         self._stop_watchdog: asyncio.Task[None] | None = None
@@ -168,7 +169,7 @@ class ManagedBackgroundJob:
         self.final_snapshot = None
         self.resume_snapshot = None
         self._idle.clear()
-        self.started_at = utc_now_iso()
+        self.started_at = utc_now()
         context = JobContext(
             lifecycle=self.lifecycle,
             started_at=self.started_at,
@@ -223,20 +224,20 @@ class ManagedBackgroundJob:
         """Remember the latest running payload so clients can resume after reload."""
         self.resume_snapshot = JobSnapshot(event, payload)
 
-    def final_for(self, expected_finished_at: str) -> JobSnapshot | None:
+    def final_for(self, expected_finished_at: datetime) -> JobSnapshot | None:
         """Return the terminal snapshot a client token names, if it is current."""
         final = self.final_snapshot
         if final is None or final.payload.finished_at != expected_finished_at:
             return None
         return final
 
-    def has_final_snapshot(self, expected_finished_at: str) -> bool:
+    def has_final_snapshot(self, expected_finished_at: datetime) -> bool:
         """Return whether the current terminal snapshot matches a client token."""
         return self.final_for(expected_finished_at) is not None
 
     def clear_final_snapshot(
         self,
-        expected_finished_at: str,
+        expected_finished_at: datetime,
     ) -> SnapshotClearStatus:
         """Clear a matching terminal snapshot without discarding a newer result."""
         if self.final_snapshot is None:
@@ -246,7 +247,7 @@ class ManagedBackgroundJob:
         self.final_snapshot = None
         return "cleared"
 
-    async def clear_result(self, expected_finished_at: str) -> SnapshotClearStatus:
+    async def clear_result(self, expected_finished_at: datetime) -> SnapshotClearStatus:
         """Retire the named result, stored and in memory, and tell the clients."""
         final = self.final_for(expected_finished_at)
         if final is not None and self._database is not None:
@@ -258,8 +259,7 @@ class ManagedBackgroundJob:
                         await session.exec(
                             select(JobRun).where(
                                 JobRun.kind == self.lifecycle.kind,
-                                col(JobRun.summary)["finished_at"].as_string()
-                                == expected_finished_at,
+                                col(JobRun.finished_at) == expected_finished_at,
                             )
                         )
                     ).one_or_none()
@@ -293,7 +293,7 @@ class ManagedBackgroundJob:
 
     def patch_final_snapshot(
         self,
-        expected_finished_at: str,
+        expected_finished_at: datetime,
         patcher: Callable[[dict[str, Any]], dict[str, Any]],
     ) -> tuple[str, JobEnvelope] | None:
         """Patch a matching terminal snapshot's JSON; return its event and payload."""
@@ -315,7 +315,7 @@ class ManagedBackgroundJob:
     async def _finalize(
         self,
         task: asyncio.Task[None],
-        started_at: str | None,
+        started_at: datetime | None,
         failure: BaseException | None,
     ) -> None:
         try:
@@ -369,7 +369,7 @@ class ManagedBackgroundJob:
                 quiet=status is LifecycleStatus.COMPLETED,
                 exc=exc,
                 error=error,
-                finished_at=utc_now_iso(),
+                finished_at=utc_now(),
                 snapshot=True,
                 **_summary_payload(self.resume_snapshot),
             )

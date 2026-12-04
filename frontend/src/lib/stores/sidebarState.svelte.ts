@@ -7,15 +7,15 @@ export type AdvanceEntry =
   | { kind: "tmdb"; tmdb_id: number; title: string; media_type: SidebarTab };
 
 /** The sidebar's rows as auto-advance walks them from the row at *key*. */
-export interface AdvanceWalk {
+export type AdvanceWalk = {
   key: string | null;
   view: string | null;
   items: readonly AdvanceEntry[];
   records: readonly AdvanceRecord[];
-}
+};
 
 /** What the mounted sidebar lists, as it lists it. */
-export interface SidebarListed {
+export type SidebarListed = {
   /**
    * What the list shows and in which order: its scope, sort, filters and
    * search. Auto-advance starts its walk again when it changes.
@@ -26,14 +26,14 @@ export interface SidebarListed {
   readonly listedCollections: { type: SidebarTab; collectionIds: number[] } | null;
   /** The collections or catalog entries listed, in order. */
   readonly records: AdvanceRecord[] | null;
-}
+};
 
 /** What the sidebar's TMDB search shows, in order. */
-export interface SidebarSearched {
+export type SidebarSearched = {
   readonly results: AdvanceEntry[];
   /** The results that open as a collection or catalog entry. */
   readonly records: AdvanceRecord[];
-}
+};
 
 /**
  * The sidebar's lists as other views read them. The sidebar and its TMDB

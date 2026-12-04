@@ -124,8 +124,8 @@
       applyAppearancePreferences(appearance);
       uiState.closePopup();
       feedback.success("Settings saved.");
-    } catch (err) {
-      feedback.error(errorMessage(err, "Failed to save settings"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Failed to save settings"));
     }
     saving = false;
   }
@@ -133,8 +133,8 @@
   /** Put every setting back to its default in the form; only Save keeps it. */
   function resetToDefaults() {
     for (const key of Object.keys(draft.current) as (keyof typeof draft.current)[]) {
-      if (key in DEFAULT_APP_SETTINGS)
-        Object.assign(draft.current, { [key]: DEFAULT_APP_SETTINGS[key as keyof typeof DEFAULT_APP_SETTINGS] });
+      if (Object.hasOwn(DEFAULT_APP_SETTINGS, key))
+        Object.assign(draft.current, { [key]: DEFAULT_APP_SETTINGS[key] });
     }
     appearance = { ...DEFAULT_APPEARANCE };
   }
@@ -150,7 +150,7 @@
     error={settingsQuery.error}
     loading={settingsQuery.isFetching}
     hasData={settingsQuery.data !== undefined}
-    onretry={() => settingsQuery.refetch()}
+    onretry={async () => settingsQuery.refetch()}
   />
   <fieldset
     class="settings-fields"
@@ -304,7 +304,7 @@
           error={catalogQuery.error}
           loading={catalogQuery.isFetching}
           hasData={catalogQuery.data !== undefined}
-          onretry={() => catalogQuery.refetch()}
+          onretry={async () => catalogQuery.refetch()}
         />
         {#if catalogQuery.data}
           <OvertureDbSettings
@@ -361,8 +361,8 @@
       onclick={resetToDefaults}
       disabled={showSaving.current || !canEdit}>Reset to defaults</button
     >
-    <button class="btn btn-secondary" onclick={() => uiState.closePopup()}>Cancel</button>
-    <button class="btn btn-primary" onclick={save} disabled={showSaving.current || !canEdit}>
+    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}>Cancel</button>
+    <button type="button" class="btn btn-primary" onclick={save} disabled={showSaving.current || !canEdit}>
       {showSaving.current ? "Saving..." : "Save"}
     </button>
   {/snippet}

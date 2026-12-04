@@ -15,14 +15,16 @@ beforeEach(() => {
 function renderCard() {
   const result = mockFetchRoutes({
     "/api/auth/api-keys": ({ init }: { init: RequestInit }) =>
-      init.method === "POST"
-        ? Response.json({
-            id: 2,
-            name: "Script",
-            created_at: "2026-11-02T10:00:00Z",
-            key: "s3cret",
-          })
-        : Response.json([HOMEPAGE]),
+      Response.json(
+        init.method === "POST"
+          ? {
+              id: 2,
+              name: "Script",
+              created_at: "2026-11-02T10:00:00Z",
+              key: "s3cret",
+            }
+          : [HOMEPAGE],
+      ),
     "/api/auth/api-keys/1": { status: "deleted" },
   });
   renderWithQueryClient(ApiKeysPopup, {});

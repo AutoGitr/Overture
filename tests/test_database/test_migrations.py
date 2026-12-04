@@ -2629,6 +2629,132 @@ def test_runs_log_lines_and_rules_admit_only_known_kinds_and_outcomes() -> None:
         assert conn.exec_driver_sql("SELECT COUNT(*) FROM job_runs").scalar() == 1
 
 
+def test_a_custom_set_value_holds_its_criteria_per_media_type() -> None:
+    rocky: dict[str, object] = {"mode": "all", "conditions": [], "groups": []}
+    value: dict[str, object] = {"name": "Rocky", "criteria": rocky}
+
+    def generator(*library_ids: str) -> str:
+        return json.dumps(
+            {
+                "dimension": "custom",
+                "library_ids": list(library_ids),
+                "custom_values": [value],
+            }
+        )
+
+    with _at_revision("f9c2a7d4b318") as (conn, config):
+        conn.exec_driver_sql(
+            "INSERT INTO media_servers (id, key, title, identity) "
+            "VALUES (1, 'plex', 'Plex', 'plex:plex')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO libraries (id, media_type, title, server_id) "
+            "VALUES ('1:1', 'movie', 'Movies', 1), ('1:2', 'show', 'Shows', 1)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO collection_groups (id, name, separator, generator) "
+            "VALUES (1, 'Movies', 0, ?), (2, 'Both', 0, ?), (3, 'Gone', 0, ?), "
+            "(4, 'Decades', 0, ?)",
+            (
+                generator("1:1"),
+                generator("1:1", "1:2"),
+                generator("9:9"),
+                json.dumps({"dimension": "decade", "library_ids": ["1:1"]}),
+            ),
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO preset_uses (preset_id, item, definition, group_id) "
+            "VALUES ('universes', 'Movies', ?, 1)",
+            (
+                json.dumps(
+                    {
+                        "name": "Movies",
+                        "generator": {
+                            "dimension": "custom",
+                            "media_types": ["show"],
+                            "custom_values": [value],
+                        },
+                    }
+                ),
+            ),
+        )
+
+        command.upgrade(config, "a4c9e1f7b362")
+
+        def values() -> list[object]:
+            return [
+                json.loads(text).get("custom_values")
+                for text in conn.exec_driver_sql(
+                    "SELECT generator FROM collection_groups ORDER BY id"
+                ).scalars()
+            ]
+
+        assert values() == [
+            [{"name": "Rocky", "criteria": {"movie": rocky}}],
+            [{"name": "Rocky", "criteria": {"movie": rocky, "show": rocky}}],
+            [{"name": "Rocky", "criteria": {"movie": rocky, "show": rocky}}],
+            None,
+        ]
+        definition = json.loads(
+            conn.exec_driver_sql("SELECT definition FROM preset_uses").scalar_one()
+        )
+        assert definition["generator"]["custom_values"] == [
+            {"name": "Rocky", "criteria": {"show": rocky}}
+        ]
+
+        command.downgrade(config, "f9c2a7d4b318")
+        assert values() == [[value], [value], [value], None]
+
+
+def test_unsynced_collections_keep_their_members_chosen_in_overture() -> None:
+    with _at_revision("a4c9e1f7b362") as (conn, config):
+        conn.exec_driver_sql(
+            "INSERT INTO media_collections (id, kind, title, order_type, "
+            "visible_home, visible_shared, visible_library, child_count, monitored, "
+            "unsynced, deselected) VALUES "
+            "(1, 'regular', 'Saved', 'custom', 0, 0, 0, 2, 1, 1, 0), "
+            "(2, 'regular', 'Synced', 'custom', 0, 0, 0, 2, 1, 0, 0)"
+        )
+
+        command.upgrade(config, "e7b3c9d2f415")
+        assert conn.exec_driver_sql(
+            "SELECT id, unsynced_members FROM media_collections ORDER BY id"
+        ).all() == [(1, 1), (2, 0)]
+
+        command.downgrade(config, "a4c9e1f7b362")
+        columns = {c["name"] for c in inspect(conn).get_columns("media_collections")}
+        assert "unsynced_members" not in columns
+
+
+def test_releases_become_the_days_they_name() -> None:
+    with _at_revision("e7b3c9d2f415") as (conn, config):
+        conn.exec_driver_sql(
+            "INSERT INTO media_items (id, media_type, title, monitored, release_date, "
+            "last_aired) VALUES (1, 'movie', 'Plex', 1, '2010-07-16', NULL), "
+            "(2, 'movie', 'Jellyfin', 1, '2010-07-16', NULL), "
+            "(3, 'movie', 'Unknown', 1, 'soon', NULL), "
+            "(4, 'show', 'Undated', 1, NULL, '2019-05-19')"
+        )
+
+        command.upgrade(config, "c3f8a5d1e926")
+        assert conn.exec_driver_sql(
+            "SELECT id, release_date, last_aired FROM media_items ORDER BY id"
+        ).all() == [
+            (1, "2010-07-16", None),
+            (2, "2010-07-16", None),
+            (3, None, None),
+            (4, None, "2019-05-19"),
+        ]
+
+        command.downgrade(config, "e7b3c9d2f415")
+        assert (
+            conn.exec_driver_sql(
+                "SELECT release_date FROM media_items WHERE id = 1"
+            ).scalar()
+            == "2010-07-16"
+        )
+
+
 def test_every_revision_has_a_test_here() -> None:
     """Each migration is exercised on rows as the app stores them, in this file."""
     tests = Path(__file__).read_text(encoding="utf-8")

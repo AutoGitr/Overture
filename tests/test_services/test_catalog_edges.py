@@ -233,7 +233,7 @@ async def test_download_catalog_rejects_mismatched_checksum(
         return original_async_client(*args, **kwargs)
 
     monkeypatch.setattr(staging, "create_client", mock_client)
-    with pytest.raises(ValueError, match="download failed"):
+    with pytest.raises(ValueError, match="SHA256SUMS verification"):
         await staging.download(tmp_path / "catalog.jsonl", CatalogSyncStats())
 
 

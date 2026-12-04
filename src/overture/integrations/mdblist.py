@@ -1,10 +1,18 @@
 """MDBList JSON lists, resolved to TMDB IDs without fetching user URLs."""
 
 lazy import re
+lazy from typing import Self
 lazy from urllib.parse import urlsplit
 
 lazy import httpx2
-lazy from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+lazy from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
 
 lazy from ..config import Settings
 lazy from ..domain import MediaType
@@ -56,6 +64,13 @@ class _ListItem(BaseModel):
 class _ListPage(BaseModel):
     movies: list[_ListItem] = Field(default_factory=list[_ListItem])
     shows: list[_ListItem] = Field(default_factory=list[_ListItem])
+
+    @model_validator(mode="after")
+    def _holds_contents(self) -> Self:
+        # A body holding neither list is not a page of one.
+        if not self.model_fields_set & {"movies", "shows"}:
+            raise ValueError("Missing list contents")
+        return self
 
 
 class MdblistList(BaseModel):
@@ -173,12 +188,7 @@ class MDBListClient:
                     limiter=self._limiter,
                 )
                 response.raise_for_status()
-                payload = response.json()
-                if not isinstance(payload, dict) or (
-                    "movies" not in payload and "shows" not in payload
-                ):
-                    raise ValueError("Missing list contents")
-                page = _ListPage.model_validate(payload)
+                page = _ListPage.model_validate(response.json())
             except (httpx2.HTTPError, ValueError, ValidationError) as exc:
                 raise PublicServiceError(
                     502, "MDBList could not return a complete list; membership was kept"

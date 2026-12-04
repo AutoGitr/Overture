@@ -22,7 +22,7 @@
     operationTabs.includes(uiState.operationsTab) ? uiState.operationsTab : "assets",
   );
   let active = $derived(OPERATIONS[activeTab]);
-  let footers = $state<Partial<Record<OperationsTab, Snippet>>>({});
+  const footers = $state<Partial<Record<OperationsTab, Snippet>>>({});
 </script>
 
 <PopupShell title="Operations" size="wide" onclose={() => uiState.closePopup()}>

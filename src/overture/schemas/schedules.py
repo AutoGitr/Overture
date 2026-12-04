@@ -39,8 +39,7 @@ class ScheduleResponseBase(StrictBaseModel):
     name: str
     enabled: bool
     cron_expression: str
-    timezone: str
-    next_run: str | None = None
+    next_run: datetime | None = None
     created_at: datetime
     updated_at: datetime
     last_run_at: datetime | None = None

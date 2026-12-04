@@ -10,22 +10,19 @@ export function readJson<T>(key: string, fallback: T, kind: StorageKind = "local
     const raw = getStorage(kind).getItem(key);
     if (raw === null) return fallback;
     const value: unknown = JSON.parse(raw);
-    if (
-      (fallback !== null &&
-        (value === null ||
-          typeof value !== typeof fallback ||
-          Array.isArray(value) !== Array.isArray(fallback))) ||
+    return (fallback !== null &&
+      (value === null ||
+        typeof value !== typeof fallback ||
+        Array.isArray(value) !== Array.isArray(fallback))) ||
       (typeof value === "number" && !Number.isFinite(value))
-    ) {
-      return fallback;
-    }
-    return value as T;
+      ? fallback
+      : (value as T);
   } catch {
     return fallback;
   }
 }
 
-export function writeJson<T>(key: string, value: T, kind: StorageKind = "local"): void {
+export function writeJson(key: string, value: unknown, kind: StorageKind = "local"): void {
   try {
     getStorage(kind).setItem(key, JSON.stringify(value));
   } catch {
@@ -48,6 +45,6 @@ export function stringOption<T extends readonly string[]>(
   fallback: T[number],
 ): T[number] {
   return typeof value === "string" && (allowed as readonly string[]).includes(value)
-    ? (value as T[number])
+    ? value
     : fallback;
 }

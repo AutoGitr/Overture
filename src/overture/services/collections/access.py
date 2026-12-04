@@ -36,6 +36,7 @@ lazy from ...repositories.collection_items import (
 lazy from ...repositories.collections import CollectionRepository
 lazy from ...repositories.libraries import LibraryRepository
 lazy from ...schemas.collections import (
+    CollectionGroupPolicy,
     CollectionLibraryCriteria,
     FilterGroup,
 )
@@ -449,12 +450,14 @@ class CollectionAccess:
     @staticmethod
     async def policy(
         session: AsyncSession,
-        group: CollectionGroup | None,
+        group: CollectionGroup | CollectionGroupPolicy | None,
         rule: RuleOrPolicy = None,
     ) -> CollectionPolicy:
+        """Return the policy *rule* has in *group*, over the app's settings."""
         return resolve_policy(await get_app_settings(session), group, rule)
 
     def active(self, start: str | None, end: str | None) -> bool:
+        """Return whether today falls between *start* and *end*."""
         today = local_now(self.app_config.tzinfo).date()
         return is_within_active_window(start, end, today)
 
@@ -469,4 +472,5 @@ class CollectionAccess:
         await self._publisher.broadcast("collections.changed")
 
     async def broadcast(self, event: str, payload: object) -> None:
+        """Publish *event* with *payload* to clients."""
         await self._publisher.broadcast(event, payload)

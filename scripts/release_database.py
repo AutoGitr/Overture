@@ -312,6 +312,7 @@ def build(tag: str) -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Build or check the database a release writes, returning the exit status."""
     parser = argparse.ArgumentParser(
         description="Build the database a release writes, to test upgrading it."
     )

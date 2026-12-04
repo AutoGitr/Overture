@@ -3,6 +3,7 @@
 lazy import asyncio
 lazy import sqlite3
 lazy from contextlib import asynccontextmanager, closing
+lazy from datetime import UTC, datetime
 lazy from pathlib import Path
 lazy from typing import Any
 lazy from unittest.mock import AsyncMock
@@ -348,7 +349,9 @@ async def test_backup_update_schedule_validates_and_applies_saved_values(
     monkeypatch.setattr(
         backup_service,
         "get_schedule_info",
-        lambda: ScheduledJobInfo(enabled=True, next_run="2026-01-01T03:00:00+00:00"),
+        lambda: ScheduledJobInfo(
+            enabled=True, next_run=datetime(2026, 1, 1, 3, tzinfo=UTC)
+        ),
     )
 
     store.directory.mkdir()
@@ -368,7 +371,7 @@ async def test_backup_update_schedule_validates_and_applies_saved_values(
 
     assert updated.enabled is True
     assert updated.retention == BackupRetention(latest=5, monthly=0)
-    assert updated.next_run == "2026-01-01T03:00:00+00:00"
+    assert updated.next_run == datetime(2026, 1, 1, 3, tzinfo=UTC)
     assert applied == [(True, "0 3 * * *")]
 
 

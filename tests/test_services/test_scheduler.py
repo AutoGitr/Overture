@@ -46,12 +46,14 @@ async def test_interval_dispatch_coalesces_and_preserves_phase(
     called = asyncio.Event()
     scheduler.set_interval_job("job", enabled=True, func=setter(called), minutes=60)
     info = scheduler.job_info("job")
-    assert info.next_run == "2026-03-29T03:30:00+02:00"
+    assert info.next_run == datetime.fromisoformat("2026-03-29T03:30:00+02:00")
     clock.current += timedelta(hours=3, seconds=20)
     scheduler.start()
     try:
         await asyncio.wait_for(called.wait(), timeout=1)
-        assert scheduler.job_info("job").next_run == "2026-03-29T06:30:00+02:00"
+        assert scheduler.job_info("job").next_run == datetime.fromisoformat(
+            "2026-03-29T06:30:00+02:00"
+        )
         called.clear()
         await asyncio.sleep(0)
         assert not called.is_set()
@@ -71,10 +73,14 @@ async def test_registration_wakes_idle_loop_and_dispatches_cron(
         scheduler.set_cron_job(
             "job", enabled=True, func=setter(called), cron_expression="0 4 * * *"
         )
-        assert scheduler.job_info("job").next_run == "2026-03-29T04:00:00+02:00"
+        assert scheduler.job_info("job").next_run == datetime.fromisoformat(
+            "2026-03-29T04:00:00+02:00"
+        )
         clock.current = datetime(2026, 3, 29, 2, tzinfo=UTC)
         await asyncio.wait_for(called.wait(), timeout=1)
-        assert scheduler.job_info("job").next_run == "2026-03-30T04:00:00+02:00"
+        assert scheduler.job_info("job").next_run == datetime.fromisoformat(
+            "2026-03-30T04:00:00+02:00"
+        )
         scheduler.remove_job("job")
         assert not scheduler.job_info("job").enabled
     finally:

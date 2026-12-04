@@ -15,7 +15,7 @@ describe("PopupShell", () => {
     expect(dialog).toHaveAttribute("open");
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(screen.getByRole("button", { name: "Close popup" })).toHaveFocus();
-    await view.unmount();
+    view.unmount();
     expect(opener).toHaveFocus();
     opener.remove();
   });

@@ -27,7 +27,7 @@ describe("JSON storage", () => {
     ["1e999", 12],
     ["false", "dark"],
   ])("falls back for malformed or incorrectly typed values", (raw, fallback) => {
-    localStorage.setItem("value", String(raw));
+    localStorage.setItem("value", raw);
     expect(readJson("value", fallback)).toEqual(fallback);
   });
 

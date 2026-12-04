@@ -82,6 +82,7 @@ def _rest_client(*, check: bool) -> int:
 
 
 def main() -> int:
+    """Write the generated contracts, or check them with ``--check``."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--check", action="store_true", help="Verify the files are current."

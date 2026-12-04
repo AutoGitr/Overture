@@ -115,7 +115,7 @@
       error={seasonsQuery.error}
       loading={seasonsQuery.isFetching}
       hasData={seasonsQuery.data !== undefined}
-      onretry={() => seasonsQuery.refetch()}
+      onretry={async () => seasonsQuery.refetch()}
     />
   {/if}
   {#if breadcrumbs.length > 1}
@@ -126,7 +126,7 @@
             <ChevronRight size={12} />
           {/if}
           {#if idx < breadcrumbs.length - 1}
-            <button class="breadcrumb-link" onclick={() => openSeasons()}>{label}</button>
+            <button type="button" class="breadcrumb-link" onclick={() => openSeasons()}>{label}</button>
           {:else}
             <span class="breadcrumb-current">{label}</span>
           {/if}
@@ -134,12 +134,12 @@
       </nav>
       {#if artType === "season_poster"}
         <div class="nav-buttons">
-          <button
+          <button type="button"
             class="btn btn-secondary btn-sm"
             disabled={!canGoPrev}
             onclick={() => goToOffset(-1)}>Prev</button
           >
-          <button
+          <button type="button"
             class="btn btn-secondary btn-sm"
             disabled={!canGoNext}
             onclick={() => goToOffset(1)}>Next</button

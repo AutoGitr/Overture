@@ -13,7 +13,7 @@
   error={libraries.error}
   loading={libraries.isFetching}
   hasData={libraries.data !== undefined}
-  onretry={() => libraries.refetch()}
+  onretry={async () => libraries.refetch()}
 />
 {#if group !== null}
   <!-- Each group gets its own form, so another's edits never carry over. -->

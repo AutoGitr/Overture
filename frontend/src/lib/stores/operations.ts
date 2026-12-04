@@ -10,7 +10,7 @@ import { serverAuditState } from "./serverAuditState.svelte";
 import type { OperationsTab } from "./uiState.svelte";
 
 /** One of the operations the Operations window runs, with the jobs behind it. */
-export interface Operation {
+export type Operation = {
   readonly label: string;
   readonly icon: typeof Image;
   /** What the operation does, for its tab's description. */
@@ -19,7 +19,7 @@ export interface Operation {
   readonly running: boolean;
   /** Whether its tab holds a run's results. */
   readonly hasRun: boolean;
-}
+};
 
 /** Each operation, in the order its tab and button are shown. */
 export const OPERATIONS: Readonly<Record<OperationsTab, Operation>> = {

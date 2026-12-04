@@ -151,15 +151,12 @@ def tmdb_collection_response(
     collection: TmdbCollection, existing_item_ids: Mapping[int, int]
 ) -> TmdbCollectionResponse:
     """Map a collection to its response, oldest movie first."""
-    parts = sorted(
-        collection.parts, key=lambda part: (part.release_date or "9999", part.title)
-    )
     return TmdbCollectionResponse(
         tmdb_id=collection.tmdb_id,
         title=collection.title,
         items=[
             tmdb_item_result(MediaType.MOVIE, part, existing_item_ids.get(part.tmdb_id))
-            for part in parts
+            for part in collection.parts
         ],
     )
 

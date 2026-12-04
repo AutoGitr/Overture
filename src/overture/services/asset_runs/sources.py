@@ -106,6 +106,7 @@ class Notes:
     empty: list[str] = field(default_factory=list[str])
 
     def text(self) -> str:
+        """Return the notes as one line, declined sources first."""
         return "; ".join([*self.declined, *self.errors, *self.empty])
 
 

@@ -28,7 +28,7 @@
   {:else if error}
     <p role="alert">{error}</p>
     {#if onretry}
-      <button class="btn btn-ghost btn-sm" onclick={onretry}>Retry</button>
+      <button type="button" class="btn btn-ghost btn-sm" onclick={onretry}>Retry</button>
     {/if}
   {:else}
     <span class="hint">{emptyMessage}</span>

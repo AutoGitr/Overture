@@ -1,5 +1,6 @@
 """Server-owned popup result snapshot."""
 
+lazy from datetime import UTC, datetime
 lazy from pathlib import Path
 lazy from typing import Any, override
 
@@ -31,6 +32,9 @@ lazy from overture.services.server_audit.fix import (
 lazy from overture.utils.errors import PublicServiceError
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import (
+    EARLIER,
+    FINISHED,
+    FINISHED_TEXT,
     JobProbe,
     NoopBackgroundJobs,
     RecordingPublisher,
@@ -62,7 +66,7 @@ async def test_clear_snapshot_broadcasts_only_for_matching_terminal_result(
     slot = ManagedBackgroundJob(SCAN_LIFECYCLE, events, database=database)
     slot.save_snapshot(
         "assets.scan.completed",
-        job_event("assets.scan.completed", {"finished_at": "finish"}),
+        job_event("assets.scan.completed", {"finished_at": FINISHED}),
     )
     runtime = make_runtime(
         config_dir=tmp_path,
@@ -73,10 +77,10 @@ async def test_clear_snapshot_broadcasts_only_for_matching_terminal_result(
     )
 
     stale = await job_snapshots.clear_snapshot(
-        JobKind.ASSET_SCAN, "stale", runtime.job_slots
+        JobKind.ASSET_SCAN, EARLIER, runtime.job_slots
     )
     cleared = await job_snapshots.clear_snapshot(
-        JobKind.ASSET_SCAN, "finish", runtime.job_slots
+        JobKind.ASSET_SCAN, FINISHED, runtime.job_slots
     )
 
     assert stale.status == "stale"
@@ -84,7 +88,7 @@ async def test_clear_snapshot_broadcasts_only_for_matching_terminal_result(
     assert events.events == [
         (
             "job.snapshot.cleared",
-            {"kind": JobKind.ASSET_SCAN, "finished_at": "finish"},
+            {"kind": JobKind.ASSET_SCAN, "finished_at": FINISHED_TEXT},
         )
     ]
 
@@ -176,7 +180,7 @@ async def test_server_audit_rejects_destructive_targets_not_in_the_snapshot(
         job_event(
             "server.audit.completed",
             {
-                "finished_at": "finish",
+                "finished_at": FINISHED,
                 "results": [
                     {
                         "kind": "theme",
@@ -195,7 +199,7 @@ async def test_server_audit_rejects_destructive_targets_not_in_the_snapshot(
     with pytest.raises(PublicServiceError) as exc_info:
         await runtime.server_audit.fix(
             FixAuditRequest(
-                snapshot_finished_at="finish",
+                snapshot_finished_at=FINISHED,
                 themes=[
                     ServerAuditThemeDeleteTarget(
                         server_id=1,
@@ -216,7 +220,7 @@ async def _persisted_run(database: Database, count: int) -> ManagedBackgroundJob
         database,
         run_id="run-1",
         kind=JobKind.ASSET_SCAN,
-        started_at="2026-01-01T00:00:00+00:00",
+        started_at=datetime(2026, 1, 1, tzinfo=UTC),
         event="assets.scan.completed",
         summary={"finished_at": "2026-01-01T00:05:00+00:00"},
         results=[_Found(current_path=f"/media/{index}.jpg") for index in range(count)],
@@ -227,7 +231,7 @@ async def _persisted_run(database: Database, count: int) -> ManagedBackgroundJob
         "assets.scan.completed",
         job_event(
             "assets.scan.completed",
-            {"finished_at": "finish", "run_id": "run-1", "results_total": count},
+            {"finished_at": FINISHED, "run_id": "run-1", "results_total": count},
         ),
     )
     return slot
@@ -245,7 +249,7 @@ async def test_snapshot_keys_are_found_among_every_stored_finding(
 
     await job_snapshots.require_snapshot_keys(
         slot,
-        "finish",
+        FINISHED,
         collection="issues",
         database=database,
         requested={"/media/0.jpg", "/media/4.jpg"},
@@ -254,8 +258,8 @@ async def test_snapshot_keys_are_found_among_every_stored_finding(
     )
 
     for finished_at, requested in (
-        ("finish", {"/media/0.jpg", "/media/forged.jpg"}),
-        ("other", {"/media/0.jpg"}),
+        (FINISHED, {"/media/0.jpg", "/media/forged.jpg"}),
+        (EARLIER, {"/media/0.jpg"}),
     ):
         with pytest.raises(PublicServiceError) as exc_info:
             await job_snapshots.require_snapshot_keys(
@@ -289,7 +293,7 @@ async def test_snapshot_patch_rewrites_changed_rows_of_every_page(
 
     await job_snapshots.patch_snapshot(
         slot,
-        "finish",
+        FINISHED,
         collection="issues",
         patcher=mark_odd,
         database=database,
@@ -297,7 +301,7 @@ async def test_snapshot_patch_rewrites_changed_rows_of_every_page(
     )
     await job_snapshots.patch_snapshot(
         slot,
-        "stale",
+        EARLIER,
         collection="issues",
         patcher=mark_odd,
         database=database,
@@ -315,7 +319,7 @@ async def test_snapshot_patch_rewrites_changed_rows_of_every_page(
     [(event, payload)] = events.events
     assert event == "assets.scan.completed"
     assert {key: value for key, value in payload.items() if value is not None} == {
-        "finished_at": "finish",
+        "finished_at": FINISHED_TEXT,
         "run_id": "run-1",
         "results_total": 5,
     }
@@ -334,7 +338,7 @@ async def test_clearing_a_stored_snapshot_retires_its_findings(
     )
 
     cleared = await job_snapshots.clear_snapshot(
-        JobKind.ASSET_SCAN, "finish", runtime.job_slots
+        JobKind.ASSET_SCAN, FINISHED, runtime.job_slots
     )
 
     assert cleared.status == "cleared"
@@ -375,7 +379,9 @@ async def test_clearing_theme_results_survives_a_restart(
     slot = ManagedBackgroundJob(
         probe.context.lifecycle, NullEventPublisher(), database=database
     )
-    slot.save_snapshot(event, job_event(event, payload))
+    snapshot = job_event(event, payload)
+    assert snapshot.finished_at is not None
+    slot.save_snapshot(event, snapshot)
     runtime = make_runtime(
         config_dir=tmp_path,
         background_jobs=SnapshotBackgroundJobs(slot),
@@ -385,7 +391,7 @@ async def test_clearing_theme_results_survives_a_restart(
     )
 
     cleared = await job_snapshots.clear_snapshot(
-        JobKind.BULK_THEME, payload["finished_at"], runtime.job_slots
+        JobKind.BULK_THEME, snapshot.finished_at, runtime.job_slots
     )
 
     assert cleared.status == "cleared"

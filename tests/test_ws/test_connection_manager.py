@@ -4,6 +4,7 @@ lazy import asyncio
 lazy import json
 lazy from collections.abc import Coroutine, Mapping
 lazy from contextvars import Context
+lazy from datetime import datetime
 lazy from pathlib import Path
 lazy from typing import Any, override
 
@@ -13,7 +14,7 @@ lazy from uvicorn import Config
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.protocols import ClientConnection
-lazy from overture.utils.time import parse_utc_datetime, utc_now
+lazy from overture.utils.time import utc_now
 lazy from overture.utils.types import JsonValue
 lazy from overture.ws import resync
 lazy from overture.ws.connection_manager import ConnectionManager, SnapshotBuilder
@@ -333,9 +334,10 @@ async def test_client_resync_delegates_to_snapshot_builder(
     snapshot = calls[0][1]
     assert snapshot["epoch"] == "epoch-1"
     assert snapshot["sequence"] == 7
-    server_time = parse_utc_datetime(snapshot["server_time"])
-    assert server_time is not None
-    assert before <= server_time <= after
+    sent = snapshot["server_time"]
+    assert isinstance(sent, str)
+    assert sent.endswith("Z")
+    assert before <= datetime.fromisoformat(sent) <= after
 
 
 async def test_a_revoked_session_loses_only_its_own_sockets(

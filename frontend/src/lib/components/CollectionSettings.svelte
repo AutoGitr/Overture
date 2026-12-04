@@ -19,7 +19,7 @@
   title="Settings"
   description="Sorting, syncing and how the server shows the collection."
   busy={editor.busy}
-  disabled={!editor.libraryIds.length}
+  disabled={editor.libraryIds.length === 0}
 >
   <CollectionPolicyFields
     bind:policy

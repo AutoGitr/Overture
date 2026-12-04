@@ -88,7 +88,7 @@
       {label}
       id={source.collection_id}
       onpick={(id) => {
-        if (source.type === "tmdb_collection") source.collection_id = id;
+        source.collection_id = id;
       }}
     />
   {:else if source.type === "tmdb_list"}
@@ -97,7 +97,7 @@
       placeholder="TMDB list IDs or links, e.g. 123, 456"
       ids={source.list_ids}
       onchange={(ids) => {
-        if (source.type === "tmdb_list") source.list_ids = ids;
+        source.list_ids = ids;
       }}
     />
   {:else if source.type === "tmdb_item"}
@@ -106,7 +106,7 @@
       placeholder={`TMDB ${mediaType === "movie" ? "movie" : "show"} IDs or links, e.g. 550, 680`}
       ids={source.tmdb_ids}
       onchange={(ids) => {
-        if (source.type === "tmdb_item") source.tmdb_ids = ids;
+        source.tmdb_ids = ids;
       }}
     />
     {#if settingsState.current.tmdb_configured}
@@ -115,7 +115,7 @@
         {label}
         {mediaType}
         onpick={(id) => {
-          if (source.type === "tmdb_item" && !source.tmdb_ids.includes(id))
+          if (!source.tmdb_ids.includes(id))
             source.tmdb_ids = [...source.tmdb_ids, id];
         }}
       />
@@ -126,7 +126,6 @@
       {label}
       id={source.person_id}
       onpick={(id, name) => {
-        if (source.type !== "tmdb_person") return;
         source.person_id = id;
         // A typed ID names no one, so a name from an earlier pick would mislead.
         source.person_name = name;
@@ -137,7 +136,7 @@
       placeholder="Name (optional)"
       value={source.person_name ?? ""}
       oninput={(event) => {
-        if (source.type === "tmdb_person") source.person_name = event.currentTarget.value || null;
+        source.person_name = event.currentTarget.value || null;
       }}
     />
     <div role="group" aria-label={`${label} credits`}>
@@ -146,8 +145,7 @@
         options={ROLES.map(([value, roleLabel]) => ({ value, label: roleLabel }))}
         selected={source.roles}
         ontoggle={(role) => {
-          if (source.type === "tmdb_person")
-            source.roles = toggleSelectedValue(source.roles, role);
+          source.roles = toggleSelectedValue(source.roles, role);
         }}
       />
     </div>
@@ -165,7 +163,7 @@
       title="How many of the chart's top titles count"
       value={source.limit}
       oninput={(event) => {
-        if (source.type === "tmdb_chart" && event.currentTarget.value)
+        if (event.currentTarget.value)
           source.limit = event.currentTarget.valueAsNumber;
       }}
     />
@@ -176,14 +174,14 @@
       placeholder="MDBList list URLs or IDs, or user/list, separated by commas"
       value={source.identifiers.join(", ")}
       onchange={(event) => {
-        if (source.type === "mdblist") source.identifiers = splitList(event.currentTarget.value);
+        source.identifiers = splitList(event.currentTarget.value);
       }}
     />
     <SourcePicker
       kind="mdblist"
       {label}
       onpick={(id) => {
-        if (source.type === "mdblist" && !source.identifiers.includes(String(id)))
+        if (!source.identifiers.includes(String(id)))
           source.identifiers = [...source.identifiers, String(id)];
       }}
     />
@@ -197,8 +195,7 @@
             class={["btn btn-sm", selected.includes(tag) ? "btn-secondary" : "btn-ghost"]}
             aria-pressed={selected.includes(tag)}
             onclick={() => {
-              if (source.type === "radarr_tag" || source.type === "sonarr_tag")
-                source.tags = toggleSelectedValue(source.tags, tag);
+              source.tags = toggleSelectedValue(source.tags, tag);
             }}>{tag}</button
           >
         {/each}
@@ -210,8 +207,7 @@
         placeholder="Tag names, separated by commas"
         value={selected.join(", ")}
         onchange={(event) => {
-          if (source.type === "radarr_tag" || source.type === "sonarr_tag")
-            source.tags = splitList(event.currentTarget.value);
+          source.tags = splitList(event.currentTarget.value);
         }}
       />
     {/if}

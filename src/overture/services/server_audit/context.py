@@ -35,6 +35,7 @@ class AuditContext:
     servers: frozenset[int] | None = None
 
     def compared(self, provider: Provider) -> bool:
+        """Return whether the run compares *provider*'s server."""
         return self.servers is None or provider.server_id in self.servers
 
 

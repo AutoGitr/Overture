@@ -93,7 +93,7 @@ describe("appearance preferences", () => {
 
     it("rejects invalid hex formats and color names", () => {
       expect(normalizeHexColor("")).toBeNull();
-      expect(normalizeHexColor("   ")).toBeNull();
+      expect(normalizeHexColor(" ".repeat(3))).toBeNull();
       expect(normalizeHexColor("blue")).toBeNull();
       expect(normalizeHexColor("#12")).toBeNull();
       expect(normalizeHexColor("#1234")).toBeNull();

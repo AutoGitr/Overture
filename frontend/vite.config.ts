@@ -119,6 +119,8 @@ export default defineConfig(({ mode }) => ({
     environment: "jsdom",
     include: ["src/test/**/*.test.ts"],
     setupFiles: ["./src/test/setup.ts"],
+    // Times show in the browser's zone; tests run in one, whatever the machine's.
+    env: { TZ: "UTC" },
     restoreMocks: true,
     unstubGlobals: true,
     unstubEnvs: true,

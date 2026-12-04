@@ -1,6 +1,9 @@
-/** Fail the build when what a browser downloads grows past its budget. */
+/**
+ * Fail the build when what a browser downloads grows past its budget.
+ * `--json` prints the measured kilobytes instead, for the benchmarks to compare.
+ */
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
@@ -10,7 +13,7 @@ const ASSETS = fileURLToPath(new URL("../../src/overture/frontend/assets", impor
 const BUDGETS = { entry: 125, javascript: 229, css: 22 };
 
 const compressed = (name: string) =>
-  gzipSync(readFileSync(join(ASSETS, name)), { level: 9 }).length / 1024;
+  gzipSync(readFileSync(path.join(ASSETS, name)), { level: 9 }).length / 1024;
 const total = (names: string[]) => names.reduce((sum, name) => sum + compressed(name), 0);
 
 const files = readdirSync(ASSETS);
@@ -21,13 +24,17 @@ const measured = {
   css: total(files.filter((name) => name.endsWith(".css"))),
 };
 
-const over = Object.entries(BUDGETS).filter(
-  ([name, budget]) => measured[name as keyof typeof measured] > budget,
-);
-for (const [name, budget] of Object.entries(BUDGETS)) {
-  console.warn(`${name}: ${measured[name as keyof typeof BUDGETS].toFixed(1)} of ${budget} KB`);
-}
-if (over.length) {
-  console.error(`Over budget: ${over.map(([name]) => name).join(", ")}`);
-  process.exit(1);
+if (process.argv.includes("--json")) {
+  process.stdout.write(`${JSON.stringify(measured)}\n`);
+} else {
+  const over = Object.entries(BUDGETS).filter(
+    ([name, budget]) => measured[name as keyof typeof measured] > budget,
+  );
+  for (const [name, budget] of Object.entries(BUDGETS)) {
+    console.warn(`${name}: ${measured[name as keyof typeof BUDGETS].toFixed(1)} of ${budget} KB`);
+  }
+  if (over.length > 0) {
+    console.error(`Over budget: ${over.map(([name]) => name).join(", ")}`);
+    process.exitCode = 1;
+  }
 }

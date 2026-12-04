@@ -73,8 +73,6 @@ class Schedule[PayloadT: SchedulePayload]:
     payload: PayloadT
     updated_at: datetime | None
 
-    timezone: str = "UTC"
-
 
 BACKUP_SCHEDULE = ScheduleSpec(
     ScheduleKind.BACKUP, BackupPayload, DEFAULT_BACKUP_CRON, default_enabled=True
@@ -126,8 +124,6 @@ async def catalog_enabled(session: AsyncSession) -> bool:
 async def load_schedule[PayloadT: SchedulePayload](
     session: AsyncSession,
     spec: ScheduleSpec[PayloadT],
-    *,
-    timezone: str = "UTC",
 ) -> Schedule[PayloadT]:
     """Return one schedule, falling back to the spec's defaults when unsaved.
 
@@ -142,14 +138,12 @@ async def load_schedule[PayloadT: SchedulePayload](
             cron_expression=spec.default_cron,
             payload=spec.payload_model(),
             updated_at=None,
-            timezone=timezone,
         )
     return Schedule(
         enabled=bool(record.enabled),
         cron_expression=record.cron_expression or spec.default_cron,
         payload=_parse(record, spec),
         updated_at=record.updated_at,
-        timezone=timezone,
     )
 
 
@@ -160,7 +154,6 @@ async def save_schedule[PayloadT: SchedulePayload](
     enabled: bool | None = None,
     cron_expression: str | None = None,
     payload: PayloadT | None = None,
-    timezone: str = "UTC",
 ) -> Schedule[PayloadT]:
     """Persist the supplied parts of one schedule and return the new state.
 
@@ -176,14 +169,12 @@ async def save_schedule[PayloadT: SchedulePayload](
         record.payload = payload.model_dump(mode="json")
     record.updated_at = utc_now()
     SavedScheduleRepository(session).add(record)
-    return await load_schedule(session, spec, timezone=timezone)
+    return await load_schedule(session, spec)
 
 
 async def patch_payload[PayloadT: SchedulePayload](
     session: AsyncSession,
     spec: ScheduleSpec[PayloadT],
-    *,
-    timezone: str = "UTC",
     **changes: object,
 ) -> Schedule[PayloadT]:
     """Persist a partial payload update, leaving the other fields alone.
@@ -194,12 +185,11 @@ async def patch_payload[PayloadT: SchedulePayload](
     """
     if unknown := set(changes) - set(spec.payload_model.model_fields):
         raise ValueError(f"Unknown schedule payload fields: {sorted(unknown)}")
-    current = await load_schedule(session, spec, timezone=timezone)
+    current = await load_schedule(session, spec)
     return await save_schedule(
         session,
         spec,
         payload=spec.payload_model.model_validate(
             {**current.payload.model_dump(), **changes}
         ),
-        timezone=timezone,
     )

@@ -45,13 +45,13 @@
   );
   const run = new OperationRun("renamer", {
     blocker: () =>
-      !scope.ready
-        ? "Loading the folders..."
-        : !scope.hasSelection
-          ? "Choose a folder or the sidebar's titles"
-          : !artTypes.length
+      scope.ready
+        ? scope.hasSelection
+          ? artTypes.length === 0
             ? "Choose an asset type"
-            : null,
+            : null
+          : "Choose a folder or the sidebar's titles"
+        : "Loading the folders...",
     results: () => ["asset_scan"],
     stopping: () => assetManagerState.stopping,
   });
@@ -69,7 +69,7 @@
     config.artTypes = toggleSelectedValue(config.artTypes, type);
   }
 
-  function startScan() {
+  async function startScan() {
     return run.start(async () => {
       config.save();
       await startScanRequest.mutateAsync({ body: { art_types: artTypes, ...scope.request() } });
@@ -77,7 +77,7 @@
     }, "Asset scan failed");
   }
 
-  function stopScan() {
+  async function stopScan() {
     return run.stop(async () => {
       await stopScanRequest.mutateAsync({});
       assetManagerState.markStopRequested();
@@ -85,7 +85,7 @@
   }
 
   async function renameSelected() {
-    if (!selectedIssues.length) return;
+    if (selectedIssues.length === 0) return;
     if (!assetManagerState.finished_at) {
       feedback.warning("Wait for the asset scan to finish before renaming files.");
       return;
@@ -99,8 +99,8 @@
         },
       });
       assetManagerState.applyRenameResults(results);
-    } catch (err) {
-      feedback.error(errorMessage(err, "Rename failed"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Rename failed"));
     }
   }
 </script>
@@ -141,7 +141,7 @@
         <PendingButton
           class="btn btn-primary"
           onclick={renameSelected}
-          title={selectedIssues.length ? undefined : "Select the files to rename"}
+          title={selectedIssues.length > 0 ? undefined : "Select the files to rename"}
           disabled={selectedIssues.length === 0}
           pending={renameRequest.isPending}
         >

@@ -5,14 +5,15 @@ export type DisplayField = {
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
+  const prototype: unknown = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
 
 function jsonValue(value: unknown): string {
   try {
-    const json = JSON.stringify(value);
-    return json === undefined ? String(value) : json;
+    // JSON has no form for undefined or a function, for which it returns undefined.
+    const json = JSON.stringify(value) as string | undefined;
+    return json ?? String(value);
   } catch {
     return "unserializable";
   }

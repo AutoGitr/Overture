@@ -16,7 +16,7 @@ lazy from ...domain import (
     ServerType,
 )
 lazy from ...utils.security import remove_sensitive_url_params
-lazy from ...utils.time import parse_utc_datetime
+lazy from ...utils.time import parse_calendar_date, parse_utc_datetime
 lazy from ..adapters import (
     MAX_SEASONS_PER_SHOW,
     CollectionDetails,
@@ -794,7 +794,7 @@ def _to_server_item(
         in_progress=(metadata.get("viewOffset") or 0) > 0
         if movie
         else rating_key in in_progress,
-        release_date=metadata.get("originallyAvailableAt") or None,
+        release_date=parse_calendar_date(metadata.get("originallyAvailableAt")),
         versions=(len(media) or None) if movie else None,
         server_added_at=parse_utc_datetime(metadata.get("addedAt")),
         server_updated_at=parse_utc_datetime(metadata.get("updatedAt")),

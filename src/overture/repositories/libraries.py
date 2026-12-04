@@ -17,13 +17,19 @@ class ListedLibrary(Protocol):
     """What a sync records of each library a server lists."""
 
     @property
-    def library_id(self) -> str: ...
+    def library_id(self) -> str:
+        """The server's ID for the library."""
+        ...
 
     @property
-    def title(self) -> str: ...
+    def title(self) -> str:
+        """The library's title."""
+        ...
 
     @property
-    def media_type(self) -> MediaType: ...
+    def media_type(self) -> MediaType:
+        """Whether the library holds movies or shows."""
+        ...
 
 
 class LibraryRepository:

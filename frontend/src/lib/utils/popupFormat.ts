@@ -1,16 +1,34 @@
-export function formatDateInTimezone(iso: string, timezoneLabel?: string | null): string {
-  try {
-    return new Date(iso).toLocaleString(undefined, {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone: timezoneLabel ?? undefined,
-    });
-  } catch {
-    return iso;
-  }
+// The server sends every moment as UTC; each is shown in the zone and
+// language of the browser reading it, as the person's own clock shows.
+const INSTANT = new Intl.DateTimeFormat(undefined, {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const TIME_OF_DAY = new Intl.DateTimeFormat(undefined, {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+/** A moment as a date and time on the browser's clock. */
+export function formatInstant(iso: string): string {
+  return INSTANT.format(new Date(iso));
+}
+
+/** A moment as a time of day to the second on the browser's clock. */
+export function formatTimeOfDay(iso: string): string {
+  return TIME_OF_DAY.format(new Date(iso));
+}
+
+/** Today's date on the browser's clock, as `YYYY-MM-DD`. */
+export function today(): string {
+  const now = new Date();
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
 export function formatBytes(bytes: number): string {
@@ -20,7 +38,7 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
-/** A length of time: "250ms", "4.5s", "2m 3s" or "1h 2m 3s". */
+/** A length of time: "250ms", "4.5s", "2m 3s" or "1h 2m 3s", as the server's logs write it. */
 export function formatDuration(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || !(seconds >= 0)) return "";
   if (seconds > 0 && seconds < 1) return `${Math.round(seconds * 1000)}ms`;

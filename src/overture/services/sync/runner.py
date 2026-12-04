@@ -25,15 +25,19 @@ lazy from .tmdb_seasons import TmdbSeasonSync
 class CollectionGroupRunner(Protocol):
     """The collection groups, and single collections, a full sync can run."""
 
-    async def names(self) -> list[str]: ...
+    async def names(self) -> list[str]:
+        """Return the names of the groups a full sync runs."""
+        ...
 
     async def sync(
         self, name: str, report: Report, *, library_ids: list[str] | None = None
-    ) -> None: ...
+    ) -> None:
+        """Sync the group *name*, in *library_ids* only when given."""
+        ...
 
-    async def sync_collections(
-        self, collection_ids: list[int], report: Report
-    ) -> None: ...
+    async def sync_collections(self, collection_ids: list[int], report: Report) -> None:
+        """Sync the collections *collection_ids*."""
+        ...
 
 
 async def run_sync(
@@ -201,7 +205,6 @@ async def _sync_with_providers(
     The run counts the staged server items and planned TMDB shows, with its
     total fixed before the first item is reconciled.
     """
-
     moves: Counter[tuple[str, MediaType, str]] = Counter()
     with operation_directory(config_dir) as directory:
         listings: list[tuple[Provider, StagedListing]] = []

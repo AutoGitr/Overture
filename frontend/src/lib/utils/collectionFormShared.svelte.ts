@@ -1,6 +1,7 @@
 import { createQuery } from "@tanstack/svelte-query";
 import { getCollectionDefaultsOptions } from "../../generated/rest/@tanstack/svelte-query.gen";
-import { SvelteMap, SvelteSet } from "svelte/reactivity";
+import type { SvelteMap } from "svelte/reactivity";
+import { SvelteSet } from "svelte/reactivity";
 import type {
   ArtStyle,
   AutoArtSource,
@@ -9,16 +10,18 @@ import type {
   CollectionGeneratorOutput,
   CollectionGroupPolicyInput,
   CollectionMode,
-  CollectionOptions,
+  CollectionUpdate,
   CollectionOrder,
   CollectionPosterStyle,
   CollectionRuleWriteOutput,
+  CustomSetValueOutput,
   FilterGroupOutput,
+  LibrarySectionRead,
   MediaType,
   SyncMode,
 } from "../../generated/rest/types.gen";
 import { availableFields, availableOrders, emptyGroup } from "./collectionCriteria";
-import { CollectionOptions as Capabilities } from "./libraries.svelte";
+import { CollectionOptions as Capabilities, spansPlex } from "./libraries.svelte";
 
 /** Collection policy as a collection, a group and the global defaults hold it. */
 export type PolicyData = {
@@ -62,7 +65,7 @@ export type SetGenerator = CollectionGeneratorOutput & { criteria: FilterGroupOu
 export type SetPolicy = Omit<CollectionGroupPolicyInput, "generator">;
 
 /** Fields and helpers shared between mounted collection editors and unsaved drafts. */
-export interface CollectionFormLike {
+export type CollectionFormLike = {
   readonly mediaTypes: MediaType[];
   readonly options: Capabilities;
   readonly capabilities: ReturnType<Capabilities["for"]>;
@@ -83,17 +86,23 @@ export interface CollectionFormLike {
   visibleLibrary: boolean | null;
   collectionGroup: string;
   tmdbCollectionId: number | undefined;
-  typeOf(libraryId: string): MediaType;
-}
+  /** A chosen library is on Plex, so the collection can be smart. */
+  readonly spansPlex: boolean;
+  typeOf: (libraryId: string) => MediaType;
+};
 
 /** Make the criteria Plex's live filter or Overture's, dropping an order the new kind cannot keep. */
 export function switchKind(form: CollectionFormLike, smart: boolean) {
   form.rule.smart = smart;
-  dropUnofferedOrder(form);
+  dropUnoffered(form);
 }
 
-/** Clears a chosen order the form no longer offers. */
-function dropUnofferedOrder(form: CollectionFormLike) {
+/**
+ * Clears what the form no longer offers: smart without a Plex library, then
+ * an order the collection's kind and libraries cannot keep.
+ */
+export function dropUnoffered(form: CollectionFormLike) {
+  if (form.rule.smart && !form.spansPlex) form.rule.smart = false;
   if (form.orderType !== null && !form.orders.includes(form.orderType)) form.orderType = null;
 }
 
@@ -103,6 +112,8 @@ export abstract class CollectionRuleForm {
   abstract collectionGroup: string;
   abstract readonly options: Capabilities;
   abstract typeOf(libraryId: string): MediaType;
+  /** Every library the form can choose from. */
+  protected abstract readonly libraries: () => LibrarySectionRead[];
 
   /** Its group's defaults and its libraries' capabilities; made last, as they read the form at once. */
   protected formQueries() {
@@ -117,7 +128,10 @@ export abstract class CollectionRuleForm {
   }
 
   get smart() {
-    return !!this.rule.smart;
+    return this.rule.smart;
+  }
+  get spansPlex() {
+    return spansPlex(this.libraries(), this.libraryIds);
   }
   get libraryIds() {
     return this.rule.libraries.map((entry) => entry.library_id);
@@ -185,6 +199,7 @@ export function withDimension(
   generator: SetGenerator,
   dimension: CollectionDimensionRead,
   previous: CollectionDimensionRead | undefined,
+  mediaTypes: readonly MediaType[],
 ): SetGenerator {
   return {
     ...generator,
@@ -192,13 +207,21 @@ export function withDimension(
     title_format: dimension.title_format,
     strip_prefix: dimension.strip_prefix,
     strip_suffix: dimension.strip_suffix,
-    smart: dimension.smart_only || (!!generator.smart && !previous?.smart_only),
+    smart: dimension.smart_only || (generator.smart && !previous?.smart_only),
     custom_values:
       dimension.dimension === "custom"
-        ? generator.custom_values?.length
+        ? generator.custom_values.length > 0
           ? generator.custom_values
-          : [{ name: "", criteria: emptyGroup() }]
+          : [customValue(mediaTypes)]
         : [],
+  };
+}
+
+/** A custom set's new value, making collections of each of *mediaTypes*. */
+export function customValue(mediaTypes: readonly MediaType[]): CustomSetValueOutput {
+  return {
+    name: "",
+    criteria: Object.fromEntries(mediaTypes.map((mediaType) => [mediaType, emptyGroup()])),
   };
 }
 
@@ -240,7 +263,7 @@ export function ruleBody(form: CollectionFormLike): CollectionRuleWriteOutput {
   };
 }
 
-export function optionsBody(form: CollectionFormLike): CollectionOptions {
+export function optionsBody(form: CollectionFormLike): Omit<CollectionUpdate, "rule"> {
   return {
     title: form.title.trim(),
     summary: null,
@@ -255,9 +278,9 @@ export function optionsBody(form: CollectionFormLike): CollectionOptions {
     tmdb_collection_id: form.tmdbCollectionId ?? null,
     collection_mode: form.collectionMode,
     order_type: form.orderType,
-    ...(form.visibleHome === null ? {} : { visible_home: form.visibleHome }),
-    ...(form.visibleShared === null ? {} : { visible_shared: form.visibleShared }),
-    ...(form.visibleLibrary === null ? {} : { visible_library: form.visibleLibrary }),
+    ...(form.visibleHome !== null && { visible_home: form.visibleHome }),
+    ...(form.visibleShared !== null && { visible_shared: form.visibleShared }),
+    ...(form.visibleLibrary !== null && { visible_library: form.visibleLibrary }),
   };
 }
 
@@ -281,11 +304,7 @@ export function setLibrary(
   fallback: FilterGroupOutput,
 ) {
   const leaving = form.rule.libraries.find((entry) => entry.library_id === libraryId);
-  if (leaving)
-    form.lastCriteria.set(
-      form.typeOf(libraryId),
-      $state.snapshot(leaving.criteria) as FilterGroupOutput,
-    );
+  if (leaving) form.lastCriteria.set(form.typeOf(libraryId), $state.snapshot(leaving.criteria));
   form.rule.libraries = chosen
     ? [
         ...form.rule.libraries,
@@ -295,7 +314,7 @@ export function setLibrary(
         },
       ]
     : form.rule.libraries.filter((entry) => entry.library_id !== libraryId);
-  dropUnofferedOrder(form);
+  dropUnoffered(form);
 }
 
 /** The rule settings a collection keeps; Default leaves them null. */

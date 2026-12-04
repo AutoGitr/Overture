@@ -113,6 +113,7 @@ class WriteCheck:
         return self.collections.smart
 
     def case(self, label: str) -> Case:
+        """Start a case of the writes, labelled *label*."""
         found = Case(self.direct.server, "", "writes", label)
         self.cases.append(found)
         return found
@@ -147,6 +148,7 @@ class WriteCheck:
         return tags.get("Primary"), next(iter(backdrops), None)
 
     async def run(self) -> list[Case]:
+        """Make, change and delete the temporary collections, returning the cases."""
         try:
             # A collection found here outlived the run that deleted it, which
             # the keys and titles that run deleted show.
@@ -476,6 +478,7 @@ class WriteCheck:
         )
 
     async def artwork(self, check: Case, collection_id: str) -> None:
+        """Check that the server keeps the poster and background uploaded to it."""
         before = await self.art(collection_id)
         for art_type in (ArtType.POSTER, ArtType.BACKGROUND):
             await self.collections.upload_art(

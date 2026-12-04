@@ -98,7 +98,7 @@
     config.artTypes = toggleSelectedValue(config.artTypes, type);
   }
 
-  function startAudit() {
+  async function startAudit() {
     return run.start(async () => {
       config.save();
       await startAuditRequest.mutateAsync({
@@ -114,7 +114,7 @@
   }
 
   /** Stop the fix while one runs, else the audit. */
-  function stop() {
+  async function stop() {
     return fixing
       ? run.stop(async () => {
           await stopFixRequest.mutateAsync({});
@@ -142,7 +142,7 @@
     const art = selectedArtResults;
     const themes = selectedThemeResults;
     const itemThemes = themes.filter((result) => result.item_id != null);
-    if (itemThemes.length) {
+    if (itemThemes.length > 0) {
       const confirmed = await confirmAction({
         title: `Delete ${countOf(itemThemes.length, "server theme")}?`,
         message:
@@ -164,15 +164,13 @@
           targets: art.flatMap((result) =>
             result.art_type === "theme" || result.server_id == null
               ? []
-              : [
-                  {
+              : {
                     art_type: result.art_type,
                     item_id: result.item_id,
                     collection_id: result.collection_id,
                     season_id: result.season_id,
                     server_id: result.server_id,
                   },
-                ],
           ),
           themes: themes.flatMap((result) =>
             (result.item_id != null || result.collection_id != null) && result.server_id != null
@@ -195,9 +193,9 @@
       } else {
         serverAuditFixState.markStartAccepted();
       }
-    } catch (err) {
+    } catch (error) {
       serverAuditFixState.markSubmitted([]);
-      feedback.error(errorMessage(err, "Refresh failed"));
+      feedback.error(errorMessage(error, "Refresh failed"));
     }
   }
 </script>

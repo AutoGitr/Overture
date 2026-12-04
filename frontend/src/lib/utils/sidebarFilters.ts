@@ -122,7 +122,6 @@ function slotWidth(row: Row, slot: ArtSlot): number | null {
   return "season_posters_width" in row ? row.season_posters_width : null;
 }
 
-export type { MetadataIssue };
 /** Every metadata issue, by its label. */
 export const METADATA_ISSUE_FLAGS = alphabetical(
   keysOf(METADATA_ISSUES),
@@ -169,7 +168,7 @@ export type FilterGroup = keyof typeof FILTER_GROUPS;
  * One filter: its heading, its place, and the predicate it adds for each list
  * it applies to, or ``null`` while it is left at All.
  */
-interface FilterDef {
+type FilterDef = {
   label: string;
   group: FilterGroup;
   order: number;
@@ -186,7 +185,7 @@ interface FilterDef {
     members: ReadonlySet<number>,
   ) => Predicate<MediaItemSummary> | null;
   collections?: (filters: FilterState, catalogEnabled: boolean) => Predicate<CollectionRead> | null;
-}
+};
 
 function triState<T>(
   filter: string,
@@ -197,7 +196,7 @@ function triState<T>(
 }
 
 function artSourcePredicate(filters: FilterState): Predicate<Row> | null {
-  if (!filters.artSource.sources.length) return null;
+  if (filters.artSource.sources.length === 0) return null;
   const sources = new Set<string | null>(filters.artSource.sources);
   const slots = ART_FILTER_SLOTS[filters.artSource.artType];
   return (row) =>
@@ -218,7 +217,7 @@ function issuesPredicate(
   const flags = filters.metadataIssues.flags.filter((flag) =>
     issueAvailable(flag, catalogEnabled, mode),
   );
-  if (!flags.length) return null;
+  if (flags.length === 0) return null;
   const has = (row: { metadata_issues: MetadataIssue[] }, flag: MetadataIssue) =>
     row.metadata_issues.includes(flag);
   return filters.metadataIssues.mode === "any"
@@ -258,11 +257,11 @@ export const FILTERS = {
     group: "libraries",
     order: 10,
     library: (filters) =>
-      filters.libraryIds.length
+      filters.libraryIds.length > 0
         ? (item) => item.library_ids.some((id) => filters.libraryIds.includes(id))
         : null,
     collections: (filters) =>
-      filters.libraryIds.length
+      filters.libraryIds.length > 0
         ? (row) => row.library_ids.some((id) => filters.libraryIds.includes(id))
         : null,
   },
@@ -280,9 +279,10 @@ export const FILTERS = {
     order: 130,
     collections: (filters) => {
       const { collectionHolds: holds } = filters;
-      if (holds === "all") return null;
-      return (row) =>
-        holds === "both" ? row.media_types.length > 1 : row.media_types.join() === holds;
+      return holds === "all"
+        ? null
+        : (row) =>
+            holds === "both" ? row.media_types.length > 1 : row.media_types.join(",") === holds;
     },
   },
   collectionOrigin: {
@@ -370,7 +370,7 @@ export const FILTERS = {
     group: "theme",
     order: 310,
     library: (filters) => {
-      if (!filters.themeSources.length) return null;
+      if (filters.themeSources.length === 0) return null;
       const sources = new Set(filters.themeSources);
       return (item) => {
         const source = item.assets.theme.youtube_id_source;
@@ -463,7 +463,7 @@ export const FILTERS = {
     order: 80,
     // Items the server removed are not listed, so only unlinked ones are missing.
     library: (filters) =>
-      triState(filters.mediaServer, "missing", (item) => !item.library_ids.length),
+      triState(filters.mediaServer, "missing", (item) => item.library_ids.length === 0),
     collections: (filters) => triState(filters.mediaServer, "missing", (row) => row.withheld),
   },
 } as const satisfies Record<string, FilterDef>;
@@ -479,14 +479,14 @@ export function filterSections(
     .filter((key) => {
       const filter: FilterDef = FILTERS[key];
       return (
-        !!filter[scope] &&
+        filter[scope] !== undefined &&
         (!filter.mediaTypes || filter.mediaTypes.includes(options.tab)) &&
         (!filter.needsCatalog || options.catalogEnabled) &&
         (!filter.needsSmart || options.smart) &&
         (!filter.needsCollections || options.collections)
       );
     })
-    .sort((a, b) => FILTERS[a].order - FILTERS[b].order);
+    .toSorted((a, b) => FILTERS[a].order - FILTERS[b].order);
 }
 
 export function libraryPredicates(
@@ -526,9 +526,11 @@ export function withoutCatalogFilters(filters: FilterState, defaults: FilterStat
   const reset = { ...filters };
   for (const key of keysOf(FILTERS)) {
     const def: FilterDef = FILTERS[key];
-    if (def.needsCatalog && key in defaults) {
+    if (def.needsCatalog && Object.hasOwn(defaults, key)) {
       Object.assign(reset, { [key]: defaults[key as keyof FilterState] });
     }
   }
   return reset;
 }
+
+export { type MetadataIssue } from "../../generated/rest/types.gen";

@@ -1,4 +1,4 @@
-import { type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import {
   appSettings,
   bulkArtEvent,
@@ -14,7 +14,7 @@ test("assets keeps every part of its results in place while downloads come and g
   page,
   realtime,
 }) => {
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({ json: appSettings({ art_download_workers: 2 }) }),
   );
   await logIn(page);
@@ -156,7 +156,7 @@ test("restart restores stopped results and an active download leaves sync free",
     ],
   };
   realtime.setSnapshot(snapshot);
-  await page.route("**/api/realtime/snapshot", (route) => route.fulfill({ json: snapshot }));
+  await page.route("**/api/realtime/snapshot", async (route) => route.fulfill({ json: snapshot }));
   await logIn(page);
   await page.getByRole("button", { name: "Assets", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Operations", exact: true });
@@ -246,7 +246,7 @@ async function openSidebarAssets(page: Page) {
 }
 
 test("a refused assets run never flashes the operations popup", async ({ page }) => {
-  await page.route("**/api/bulk/assets", (route) =>
+  await page.route("**/api/bulk/assets", async (route) =>
     route.fulfill({ status: 409, json: { detail: "Wait for full sync to finish" } }),
   );
   await logIn(page);
@@ -298,12 +298,12 @@ test("assets waits for a running full sync and says why", async ({ page, realtim
 test("Assets uses filtered collection rows as numeric theme targets on Jellyfin", async ({
   page,
 }) => {
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({
       json: appSettings({ media_servers: mediaServers("jellyfin"), collections_supported: true }),
     }),
   );
-  await page.route("**/api/collections{,?*}", (route) =>
+  await page.route("**/api/collections{,?*}", async (route) =>
     route.fulfill({
       json: [collection({ id: 12, title: "Star Wars" }), collection({ id: 34, title: "Matrix" })],
     }),

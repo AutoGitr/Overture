@@ -48,8 +48,7 @@
   let selectedIndex = $derived(options.findIndex(isSelected));
   let shown = $derived.by(() => {
     const chosen = options.filter(isSelected);
-    if (chosen.length > 1) return `${chosen.length} selected`;
-    return chosen[0]?.label ?? null;
+    return chosen.length > 1 ? `${chosen.length} selected` : chosen[0]?.label ?? null;
   });
   /** Options can change while the list is open; the highlight stays within them. */
   let activeIndex = $derived(active < options.length ? active : -1);
@@ -114,7 +113,7 @@
     typedTimer = setTimeout(() => (typed = ""), TYPEAHEAD_RESET_MS);
     typed += key.toLocaleLowerCase();
     // Pressing one letter again steps through the options it starts.
-    const repeated = [...typed].every((letter) => letter === typed[0]);
+    const repeated = typed === typed.charAt(0).repeat(typed.length);
     const prefix = repeated ? typed.charAt(0) : typed;
     if (!open) show();
     const from = repeated ? activeIndex + 1 : Math.max(activeIndex, 0);
@@ -128,26 +127,30 @@
   function answer(key: string): boolean {
     switch (key) {
       case "ArrowDown":
-      case "ArrowUp":
+      case "ArrowUp": {
         move(key === "ArrowDown" ? 1 : -1);
         return true;
+      }
       case "Home":
-      case "End":
+      case "End": {
         if (!open) return false;
         active = key === "Home" ? nextEnabled(0, 1) : nextEnabled(options.length - 1, -1);
         return true;
+      }
       case "Enter":
-      case " ":
+      case " ": {
         // A space continues a typed search; Enter on a closed list is the button's own.
         if (key === " " ? !!typed : !open) return false;
         if (!open) show();
         else if (activeIndex >= 0) choose(activeIndex);
         else open = false;
         return true;
-      case "Escape":
+      }
+      case "Escape": {
         if (!open) return false;
         open = false;
         return true;
+      }
     }
     return false;
   }

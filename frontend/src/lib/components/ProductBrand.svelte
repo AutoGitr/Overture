@@ -1,5 +1,5 @@
 <script lang="ts">
-  interface Props {
+  type Props = {
     /** Which product the mark names: Overture, or its catalog OvertureDB. */
     product?: "overture" | "overturedb";
     as?: "h1" | "span" | "div" | "a";

@@ -2,10 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isImageLoaded, markImageLoaded, preloadImages } from "../../../lib/utils/imagePreload";
 
 /** Stands in for `Image`: records each fetch and lets the test finish it. */
-class FakeImage {
+class FakeImage extends EventTarget {
   static started: FakeImage[] = [];
-  onload: (() => void) | null = null;
-  onerror: (() => void) | null = null;
   fetchPriority = "";
   decoding = "";
   referrerPolicy = "";
@@ -34,7 +32,7 @@ describe("image preloading", () => {
     vi.unstubAllGlobals();
     preloadImages([], "next");
     preloadImages([], "sidebar");
-    for (const image of FakeImage.started) image.onerror?.();
+    for (const image of FakeImage.started) image.dispatchEvent(new Event("error"));
   });
 
   it("fetches a few at a time, at low priority, without a referrer", () => {
@@ -46,7 +44,7 @@ describe("image preloading", () => {
       decoding: "async",
       referrerPolicy: "no-referrer",
     });
-    FakeImage.started[0]?.onload?.();
+    FakeImage.started[0]?.dispatchEvent(new Event("load"));
     expect(isImageLoaded("/a")).toBe(true);
     expect(startedSources()).toEqual(["/a", "/b", "/c", "/d"]);
   });
@@ -58,7 +56,9 @@ describe("image preloading", () => {
     preloadImages(["/next"], "next");
     // The window moved: the old one is no longer wanted.
     preloadImages(["/new-window"], "sidebar");
-    for (const image of [...FakeImage.started]) image.onerror?.();
+    // Each failure starts the next image, which this loop must not reach.
+    // eslint-disable-next-line unicorn/no-useless-spread
+    for (const image of [...FakeImage.started]) image.dispatchEvent(new Event("error"));
 
     expect(startedSources()).toEqual(["/busy-1", "/busy-2", "/busy-3", "/next", "/new-window"]);
   });
@@ -67,8 +67,8 @@ describe("image preloading", () => {
     preloadImages(["/busy-1", "/busy-2", "/busy-3"], "sidebar");
     preloadImages(["/shared"], "sidebar");
     preloadImages(["/shared"], "next");
-    FakeImage.started[0]?.onerror?.();
-    FakeImage.started[1]?.onerror?.();
+    FakeImage.started[0]?.dispatchEvent(new Event("error"));
+    FakeImage.started[1]?.dispatchEvent(new Event("error"));
 
     expect(startedSources()).toEqual(["/busy-1", "/busy-2", "/busy-3", "/shared"]);
   });

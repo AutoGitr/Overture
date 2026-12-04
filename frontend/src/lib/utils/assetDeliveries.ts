@@ -16,7 +16,7 @@ export function deliveryNote(
 ): string | null {
   if (!asset.needed || !asset.selected) return null;
   const missing = undelivered(asset);
-  if (!missing.length) return null;
+  if (missing.length === 0) return null;
   const places = missing.map((delivery) =>
     delivery.server_id === null ? "in the folder" : `on ${serverTitle(delivery.server_id)}`,
   );
@@ -25,7 +25,7 @@ export function deliveryNote(
 
 /** Whether the asset's selection is in every place it has to be. */
 export function isDelivered(asset: AssetRead): boolean {
-  return asset.selected && !undelivered(asset).length;
+  return asset.selected && undelivered(asset).length === 0;
 }
 
 /** Whether an asset has a selection, or anything in place, to clear. */

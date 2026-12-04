@@ -46,7 +46,7 @@ function record(
 ): AdvanceRecord & { open: Mock<(slot: RecordSlot) => void> } {
   return {
     key,
-    slots: slots.map((slot) => ({ slot, complete: !!done[slot] })),
+    slots: slots.map((slot) => ({ slot, complete: done[slot] === true })),
     open: vi.fn<(slot: RecordSlot) => void>(),
   };
 }

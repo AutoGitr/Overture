@@ -241,7 +241,11 @@ class CollectionValidator:
         plex_counts = smart_only_dimension(generator.dimension, server, media_type)
         for criteria in (
             generator.criteria,
-            *(value.criteria for value in generator.custom_values),
+            *(
+                value.criteria[media_type]
+                for value in generator.custom_values
+                if media_type in value.criteria
+            ),
         ):
             if not plex_counts:
                 self.criteria(library_id, media_type, criteria, smart=False)

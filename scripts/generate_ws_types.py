@@ -73,6 +73,7 @@ class TypeScriptRenderer:
         self.output: list[str] = []
 
     def add_schema_defs(self, schema: dict[str, Any]) -> None:
+        """Keep the definitions *schema* holds, for the references that name them."""
         for key in ("$defs", "definitions"):
             defs = schema.get(key, {})
             if is_object(defs):
@@ -81,6 +82,7 @@ class TypeScriptRenderer:
                         self.definitions.setdefault(name, definition)
 
     def render_named_schema(self, name: str, schema: dict[str, Any]) -> None:
+        """Render the type *name* once, with the definitions it references."""
         self.add_schema_defs(schema)
         if name in self.rendered:
             return
@@ -128,6 +130,7 @@ class TypeScriptRenderer:
         self,
         schema: dict[str, Any] | bool | None,  # noqa: FBT001 -- true and false are JSON schemas, not flags
     ) -> str:
+        """Return the TypeScript type *schema* describes."""
         if schema is None or isinstance(schema, bool):
             return "unknown"
         if "$ref" in schema:
@@ -208,11 +211,16 @@ class TypeScriptRenderer:
     def text(self) -> str:
         """Return the module with its import block resolved."""
         header = [WS_HEADER, "\n"]
+        body = "".join(self.output)
+        # Every shared model is re-exported; only those this module names are imported.
+        used = sorted(n for n in self.imported if re.search(rf"\b{n}\b", body))
+        if used:
+            names = ", ".join(used)
+            header.append(f'import type {{ {names} }} from "{REST_TYPES_MODULE}";\n\n')
         if self.imported:
             names = ", ".join(sorted(self.imported))
-            header.append(f'import type {{ {names} }} from "{REST_TYPES_MODULE}";\n\n')
             header.append(f'export type {{ {names} }} from "{REST_TYPES_MODULE}";\n\n')
-        return "".join([*header, *self.output])
+        return "".join([*header, body])
 
 
 def _indent_continuation(value: str, spaces: int) -> str:

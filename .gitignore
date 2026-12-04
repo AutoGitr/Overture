@@ -76,3 +76,6 @@ docs/build/
 docs/.docusaurus/
 docs/overture/changelog.md
 
+
+# ── Benchmarks (scripts/benchmarks.py)
+.benchmarks/

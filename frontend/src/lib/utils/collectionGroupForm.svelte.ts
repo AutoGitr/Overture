@@ -17,7 +17,7 @@ import { availableOrders } from "./collectionCriteria";
 import { withDimension, type SetGenerator, type SetPolicy } from "./collectionFormShared.svelte";
 import { draftOf } from "./draft.svelte";
 import { errorMessage } from "./errors";
-import { CollectionOptions as Capabilities } from "./libraries.svelte";
+import { CollectionOptions as Capabilities, spansPlex } from "./libraries.svelte";
 import { toggleSelectedValue } from "./popupSelection";
 
 /** A group's defaults, and the set it runs when it is one. */
@@ -35,13 +35,18 @@ export class CollectionGroupForm {
   private readonly feedback = createNotifier();
   readonly #draft;
 
+  private readonly libraries: () => LibrarySectionRead[];
+  /** The media types a group's collections hold; a set's come from its libraries. */
+  private readonly heldTypes: () => MediaType[];
+
   constructor(
-    private readonly libraries: () => LibrarySectionRead[],
-    /** The media types a group's collections hold; a set's come from its libraries. */
-    private readonly heldTypes: () => MediaType[],
+    libraries: () => LibrarySectionRead[],
+    heldTypes: () => MediaType[],
     /** The saved group, taken once it loads; a new set starts empty. */
     saved: () => CollectionGroupPolicyOutput | null | undefined = () => null,
   ) {
+    this.libraries = libraries;
+    this.heldTypes = heldTypes;
     this.#draft = draftOf<GroupDraft>(saved, { generator: null });
     this.options = new Capabilities(() =>
       this.libraryIds.map((id) => ({ id, media_type: this.typeOf(id) })),
@@ -75,7 +80,7 @@ export class CollectionGroupForm {
   get mediaTypes(): MediaType[] {
     const held = this.generator ? this.libraryIds.map((id) => this.typeOf(id)) : this.heldTypes();
     const types = (["movie", "show"] as const).filter((type) => held.includes(type));
-    return types.length ? types : ["movie", "show"];
+    return types.length > 0 ? types : ["movie", "show"];
   }
   /** What every library it covers can do. */
   get capabilities() {
@@ -89,14 +94,41 @@ export class CollectionGroupForm {
   }
   /** What takes requests and tags for the media it covers. */
   get arr() {
-    if (!this.capabilities?.arr) return null;
-    return this.mediaTypes.map((type) => (type === "movie" ? "Radarr" : "Sonarr")).join(" and ");
+    return this.capabilities?.arr
+      ? this.mediaTypes.map((type) => (type === "movie" ? "Radarr" : "Sonarr")).join(" and ")
+      : null;
+  }
+
+  /** Make the set's collections smart or regular, dropping an order the new kind cannot keep. */
+  switchKind(smart: boolean) {
+    if (!this.generator) return;
+    this.generator.smart = smart;
+    this.dropUnoffered();
   }
 
   setLibrary(id: string, chosen: boolean) {
     const generator = this.generator;
     if (!generator || generator.library_ids.includes(id) === chosen) return;
     generator.library_ids = toggleSelectedValue(generator.library_ids, id);
+    this.dropUnoffered();
+  }
+
+  /**
+   * Clears what the form no longer offers, as a collection's form does: smart
+   * without a Plex library, a custom value's criteria for a media type the
+   * set's libraries do not hold, then an order the set's kind cannot keep.
+   */
+  dropUnoffered() {
+    const generator = this.generator;
+    if (generator?.smart && !spansPlex(this.libraries(), generator.library_ids))
+      generator.smart = false;
+    const values = generator?.custom_values ?? [];
+    for (const value of values) {
+      if (!this.mediaTypes.includes("movie")) delete value.criteria.movie;
+      if (!this.mediaTypes.includes("show")) delete value.criteria.show;
+    }
+    const order = this.current.order_type;
+    if (order != null && !this.orders.includes(order)) this.current.order_type = null;
   }
 
   /** Split the set by *dimension*, starting it and its collections with the dimension's defaults. */
@@ -104,7 +136,7 @@ export class CollectionGroupForm {
     const generator = this.generator;
     if (!generator) return;
     const previous = this.dimensions.find((entry) => entry.dimension === generator.dimension);
-    this.generator = withDimension(generator, dimension, previous);
+    this.generator = withDimension(generator, dimension, previous, this.mediaTypes);
     this.current.order_type = dimension.order_type;
   }
 
@@ -120,15 +152,15 @@ export class CollectionGroupForm {
     try {
       let body = $state.snapshot(this.current);
       if (newSet) {
-        const existing = await queryClient.fetchQuery(getCollectionGroupPolicyOptions({ path }));
+        const existing = await queryClient.query(getCollectionGroupPolicyOptions({ path }));
         const chosen = Object.fromEntries(
-          Object.entries(body).filter(([, value]) => value !== null && value !== undefined),
+          Object.entries(body).filter(([, value]) => value !== null),
         );
         body = { ...existing, ...chosen, generator: body.generator };
       }
       const saved = await this.request.mutateAsync({ path, query: { new_set: newSet }, body });
       queryClient.setQueryData(getCollectionGroupPolicyQueryKey({ path }), saved);
-      // The server can fill in what a choice implies, such as a separator's sort title.
+      // What was saved becomes what unsaved edits are compared with.
       this.reset(saved);
       return true;
     } catch (error) {

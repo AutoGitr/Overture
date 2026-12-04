@@ -14,7 +14,10 @@ status or TMDB franchise; on Plex smart sets also each audio or subtitle
 language, video or audio codec and audio channel layout.
 
 A **custom** set lists its collections, each with its own criteria, such as A
-to Z or Based on a book.
+to Z or Based on a book. A collection has criteria for each media type the
+set's libraries hold, under **Makes a collection of movies** or **shows**;
+untick one and the set makes that collection only of the other, as a universe
+of TMDB franchises makes its collection only of movies.
 
 ## Choosing values
 
@@ -23,8 +26,13 @@ names, and rename or merge values. The title template names each collection,
 where `{value}s` turns 1990 into 1990s.
 
 Changing **Split by** switches the title template, the group's name and, when
-Plex alone can count the new values, **Evaluated by** to Plex. A smart set can
-split by anything Overture can count, testing by label what Plex cannot.
+Plex alone can count the new values, **Collection type** to **Smart**. A smart
+set can split by anything Overture can count, testing by label what Plex cannot.
+
+A set decides the type of every collection it makes: on one of those
+collections **Collection type** shows the set's choice and is changed on the
+set, as its criteria are. Switching a set to smart drops a custom order, which
+Plex cannot keep for smart collections, as it does for a single collection.
 
 Creating a set refuses a group that already is one and warns when another set
 splits the same libraries alike or the group already holds collections; the

@@ -48,7 +48,7 @@ class BackupFileInfo(StrictBaseModel):
 
     filename: str
     size_bytes: int
-    created_at: str
+    created_at: datetime
 
 
 class BackupListResponse(StrictBaseModel):
@@ -65,8 +65,7 @@ class BackupScheduleResponse(StrictBaseModel):
     enabled: bool
     cron_expression: str
     retention: BackupRetention
-    next_run: str | None = None
-    timezone: str
+    next_run: datetime | None = None
     updated_at: datetime | None = None
 
 

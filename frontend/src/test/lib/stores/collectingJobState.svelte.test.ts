@@ -5,17 +5,17 @@ import {
 } from "../../../lib/stores/collectingJobState.svelte";
 import { jobEvent, jobMetadata } from "../../helpers/fixtures";
 
-interface Finding {
+type Finding = {
   id: number;
   score?: number;
   kind?: string;
   done?: boolean;
-}
+};
 
-interface FindingEvent extends CollectingJobEvent {
+type FindingEvent = {
   findings: Finding[] | null;
   findings_found: number | null;
-}
+} & CollectingJobEvent;
 
 function event(overrides: Partial<FindingEvent> = {}): FindingEvent {
   return { ...jobEvent(), results_total: null, findings: null, findings_found: null, ...overrides };

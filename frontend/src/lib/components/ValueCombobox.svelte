@@ -98,23 +98,24 @@
         event.preventDefault();
         if (!open) show();
         const step = event.key === "ArrowDown" ? 1 : -1;
-        active = shown.length ? (active + step + shown.length) % shown.length : -1;
+        active = shown.length > 0 ? (active + step + shown.length) % shown.length : -1;
         break;
       }
       case "Enter": {
-        if (open && active >= 0 && shown[active]) {
+        if (open && active >= 0 && shown[active] !== undefined) {
           event.preventDefault();
           choose(active);
         }
         break;
       }
-      case "Escape":
+      case "Escape": {
         if (open) {
           event.preventDefault();
           event.stopPropagation();
           settle();
         }
         break;
+      }
     }
   }
 </script>

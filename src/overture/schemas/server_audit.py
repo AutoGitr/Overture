@@ -1,5 +1,6 @@
 """Server audit REST schemas."""
 
+lazy from datetime import datetime
 lazy from enum import StrEnum
 lazy from typing import Literal, Self
 
@@ -83,7 +84,7 @@ class FixAuditRequest(StrictBaseModel):
     themes: list[ServerAuditThemeDeleteTarget] = Field(
         default_factory=list[ServerAuditThemeDeleteTarget]
     )
-    snapshot_finished_at: str
+    snapshot_finished_at: datetime
 
     @model_validator(mode="after")
     def require_a_finding(self) -> Self:

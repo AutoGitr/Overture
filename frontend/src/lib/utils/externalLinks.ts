@@ -25,7 +25,7 @@ export function buildTmdbUrl(
   if (mode !== "art") return base;
   if (artType === "poster") return `${base}/images/posters`;
   if (artType === "background") return `${base}/images/backdrops`;
-  if (item.media_type === "show" && artType === "season_poster" && season) {
+  if (item.media_type === "show" && season) {
     return `${base}/season/${season.season_num}/images/posters`;
   }
   return base;
@@ -39,7 +39,7 @@ export function buildTvdbUrl(item: DetailSubject | null) {
 
 export function buildPosterDbUrl(item: DetailSubject | null) {
   if (!item?.title) return null;
-  const term = encodeURIComponent(item.title).replace(/%20/g, "+");
+  const term = encodeURIComponent(item.title).replaceAll("%20", "+");
   const section =
     item.media_type === "collection"
       ? "collections"

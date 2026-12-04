@@ -51,7 +51,7 @@ async def persist(
     *,
     run_id: str,
     kind: JobKind,
-    started_at: str,
+    started_at: datetime,
     event: str,
     summary: dict[str, Any],
     results: list[StrictBaseModel],
@@ -71,7 +71,7 @@ async def persist(
             run = JobRun(
                 id=run_id,
                 kind=kind,
-                started_at=datetime.fromisoformat(started_at),
+                started_at=started_at,
                 event=event,
             )
             session.add(run)

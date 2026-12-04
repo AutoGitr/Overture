@@ -169,7 +169,7 @@ describe("themeSearch helpers", () => {
         null,
         undefined,
         "",
-        "   ",
+        " ".repeat(3),
         " abc123_DEF0 ",
         "xyz987_UVW1",
         "abc123_DEF0",
@@ -187,9 +187,7 @@ describe("themeCandidateVideoIds", () => {
   });
 });
 
-const ID_CHARACTER = fc.constantFrom(
-  ..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-",
-);
+const ID_CHARACTER = fc.stringMatching(/^[\w-]$/);
 const VIDEO_ID = fc.string({ unit: ID_CHARACTER, minLength: 11, maxLength: 11 });
 
 describe("YouTube links for any video ID", () => {

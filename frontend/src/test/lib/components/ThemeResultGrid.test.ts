@@ -1,20 +1,27 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import ThemeResultGrid from "../../../lib/components/ThemeResultGrid.svelte";
+import type { ThemeSearchResultItem } from "../../../lib/utils/themeSearch";
 import { themeSearchResult } from "../../helpers/fixtures";
 
-const results = [
-  themeSearchResult({
-    id: "abc123_DEF0",
-    title: "Main Theme",
-    channel: "OST Channel",
-    duration: 65,
-  }),
-  themeSearchResult({
-    id: "xyz987_GHI1",
-    title: "Alternate Theme",
-    duration: 125,
-  }),
+const results: ThemeSearchResultItem[] = [
+  {
+    ...themeSearchResult({
+      id: "abc123_DEF0",
+      title: "Main Theme",
+      channel: "OST Channel",
+      duration: 65,
+    }),
+    badges: [],
+  },
+  {
+    ...themeSearchResult({
+      id: "xyz987_GHI1",
+      title: "Alternate Theme",
+      duration: 125,
+    }),
+    badges: [],
+  },
 ];
 
 describe("ThemeResultGrid", () => {
@@ -56,7 +63,7 @@ describe("ThemeResultGrid", () => {
   });
 
   it("renders source badges with respective visual styles", () => {
-    const badgedResults = [
+    const badgedResults: ThemeSearchResultItem[] = [
       {
         ...results[0]!,
         badges: [

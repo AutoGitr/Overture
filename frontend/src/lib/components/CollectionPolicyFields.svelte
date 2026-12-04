@@ -18,6 +18,9 @@
    */
   export type PolicyLevel = "global" | "group" | "collection";
 
+  /** The placeholders a member tag can hold, as the tag is written. */
+  const TAG_PLACEHOLDERS = "{title} and {group}";
+
   const MODES: readonly (readonly [CollectionMode, string])[] = [
     ["default", "Library default"],
     ["hide_items", "Hide items"],
@@ -243,7 +246,7 @@
       <FieldRow
         label={`${arr} tag`}
         for={`${id}-arr-tag`}
-        hint={`Members get this ${arr} tag; other titles lose it unless a collection with the same tag holds them. Text or {title} and {group}, written as a-z, 0-9 and -; overture is Overture's own.`}
+        hint={`Members get this ${arr} tag; other titles lose it unless a collection with the same tag holds them. Text or ${TAG_PLACEHOLDERS}, written as a-z, 0-9 and -; overture is Overture's own.`}
       >
         <input
           id={`${id}-arr-tag`}

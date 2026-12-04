@@ -33,12 +33,12 @@ describe("toasts", () => {
     await tick();
     const toast = screen.getByRole("alert");
     vi.advanceTimersByTime(TOAST_DURATION_MS / 2);
-    await fireEvent.pointerEnter(toast.parentElement as HTMLElement);
+    await fireEvent.pointerEnter(toast.parentElement!);
     vi.advanceTimersByTime(60_000);
     await tick();
     expect(screen.getByRole("alert")).toBeInTheDocument();
 
-    await fireEvent.pointerLeave(toast.parentElement as HTMLElement);
+    await fireEvent.pointerLeave(toast.parentElement!);
     vi.advanceTimersByTime(TOAST_DURATION_MS / 2);
     await tick();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

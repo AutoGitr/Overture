@@ -203,6 +203,7 @@ class Target:
 
     @property
     def asset(self) -> Asset:
+        """The owner's asset of the target's kind."""
         return read_asset(self.owner, self.kind)
 
     @property
@@ -498,6 +499,7 @@ def collection_targets(
 
 
 def slot(target: Target) -> Slot:
+    """Return the slot *target* fills: its kind, and its season if any."""
     return target.kind, target.owner.id if isinstance(target.owner, Season) else None
 
 

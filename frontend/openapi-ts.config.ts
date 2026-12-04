@@ -1,23 +1,24 @@
 import { defineConfig } from "@hey-api/openapi-ts";
 
+/** Where the client is written; `generate-rest-client.ts --check` writes it elsewhere. */
+export const output = {
+  entryFile: false,
+  path: "src/generated/rest",
+};
+
 export default defineConfig({
   input: "../openapi/overture.json",
-  output: {
-    entryFile: false,
-    path: "src/generated/rest",
-  },
+  output,
   parser: {
     hooks: {
       operations: {
-        getKind: (operation) => {
-          // Reads that take a body too large for a query string.
-          if (
-            operation.method === "post" &&
-            ["/api/themes/search", "/api/collections/recommend-kind"].includes(operation.path)
-          ) {
-            return ["query"];
-          }
-        },
+        // Reads that take a body too large for a query string are queries; every
+        // other operation keeps the kind its method gives it.
+        getKind: (operation) =>
+          operation.method === "post" &&
+          ["/api/themes/search", "/api/collections/recommend-kind"].includes(operation.path)
+            ? ["query"]
+            : undefined,
       },
     },
   },

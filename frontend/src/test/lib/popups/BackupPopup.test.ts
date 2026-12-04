@@ -28,7 +28,6 @@ const schedule = {
   cron_expression: "0 4 * * *",
   retention: { latest: 2, daily: 7, weekly: 4, monthly: 6 },
   next_run: null,
-  timezone: "UTC",
   updated_at: null,
 };
 const backups = {
@@ -58,6 +57,10 @@ describe("BackupPopup", () => {
     getBackupSchedule.mockResolvedValue({ data: schedule });
     await fireEvent.click(screen.getByRole("button", { name: "Retry backup schedule" }));
     await waitFor(() => expect(screen.getByLabelText("Cron expression")).toHaveValue("0 4 * * *"));
+    // The server reads the expression on its own clock, which the field names.
+    expect(
+      screen.getByText("Its times are in the server's time zone, UTC (TZ)."),
+    ).toBeInTheDocument();
     await fireEvent.input(screen.getByLabelText("Cron expression"), {
       target: { value: "0 6 * * *" },
     });

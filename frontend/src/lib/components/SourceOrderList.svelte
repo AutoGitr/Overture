@@ -47,14 +47,13 @@
   }
 
   function handlePointerMove(event: PointerEvent) {
-    if (pointerDragId !== event.pointerId || !pointerDragSource) return;
-    if (Math.abs(event.clientY - pointerDragStartY) < 8) return;
+    if (pointerDragId !== event.pointerId || !pointerDragSource || (Math.abs(event.clientY - pointerDragStartY) < 8)) return;
     event.preventDefault();
 
     const target = sourceOrder.find((candidate) => {
       if (candidate === pointerDragSource) return false;
       const element = document.querySelector<HTMLElement>(
-        `[data-source-order="${storageKey}-${candidate}"]`,
+        `[data-source-order="${CSS.escape(storageKey)}-${CSS.escape(candidate)}"]`,
       );
       if (!element) return false;
       const rect = element.getBoundingClientRect();
@@ -95,7 +94,7 @@
           "source-row-marker": required.includes(source),
         },
       ]}
-      data-source-order={storageKey + "-" + source}
+      data-source-order={`${storageKey  }-${  source}`}
       role="listitem"
       draggable={!disabled}
       ondragstart={(event) => handleDragStart(source, event)}

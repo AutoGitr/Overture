@@ -34,9 +34,9 @@
   // once; its details follow.
   let collection = $derived(
     detail ??
-      (collectionId !== null && !collectionQuery.isError
-        ? (findCachedCollection(collectionId) ?? null)
-        : null),
+      (collectionId === null || collectionQuery.isError
+        ? null
+        : (findCachedCollection(collectionId) ?? null)),
   );
   let seedId = $derived(creating ? Number(route.search.tmdb_id) || 0 : 0);
   const seed = createQuery(() => ({
@@ -80,7 +80,7 @@
     error={collectionQuery.error}
     loading={collectionQuery.isFetching}
     hasData={collection !== null}
-    onretry={() => collectionQuery.refetch()}
+    onretry={async () => collectionQuery.refetch()}
   />
 {/if}
 {#if creating || collection}
@@ -90,7 +90,7 @@
       error={libraries.error}
       loading={libraries.isFetching}
       hasData={libraries.data !== undefined}
-      onretry={() => libraries.refetch()}
+      onretry={async () => libraries.refetch()}
     />
     {#each [movieItems, showItems] as items, index (index)}
       <DataStatus
@@ -98,7 +98,7 @@
         error={items.error}
         loading={items.isFetching}
         hasData={items.data !== undefined}
-        onretry={() => items.refetch()}
+        onretry={async () => items.refetch()}
       />
     {/each}
     {#if seedId}<DataStatus
@@ -106,14 +106,14 @@
         error={seed.error}
         loading={seed.isFetching}
         hasData={seed.data !== undefined}
-        onretry={() => seed.refetch()}
+        onretry={async () => seed.refetch()}
       />{/if}
     <DataStatus
       label="collection groups"
       error={groupsQuery.error}
       loading={groupsQuery.isFetching}
       hasData={groupsQuery.data !== undefined}
-      onretry={() => groupsQuery.refetch()}
+      onretry={async () => groupsQuery.refetch()}
     />
   {/if}
   {#key creating ? routedNewCollectionForm() : `${collectionId}:${collection?.managed}`}<CollectionManager

@@ -44,7 +44,7 @@ describe("ArtMatch", () => {
   it("ignores a second run while one is in flight", async () => {
     let finish!: (value: ArtMatchResponse) => void;
     const request = vi.fn(
-      () =>
+      async () =>
         new Promise<ArtMatchResponse>((resolve) => {
           finish = resolve;
         }),

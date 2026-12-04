@@ -198,7 +198,7 @@
   }
 
   function choicesOf(key: FilterKey) {
-    return key in CHOICES ? CHOICES[key as keyof typeof CHOICES].options : key;
+    return Object.hasOwn(CHOICES, key) ? CHOICES[key as keyof typeof CHOICES].options : key;
   }
 
   let filters = $derived<FilterState>({
@@ -210,7 +210,7 @@
         )
       : draft.libraryIds,
     collectionId:
-      collectionsQuery.isSuccess && !collections.some((row) => row.id === draft.collectionId)
+      collectionsQuery.isSuccess && collections.every((row) => row.id !== draft.collectionId)
         ? null
         : draft.collectionId,
   });
@@ -507,7 +507,7 @@
 
       <BulkOperationsCard
         {filters}
-        catalogEnabled={catalogEnabled}
+        {catalogEnabled}
         itemsRequest={bulkItemsRequest}
         collectionsRequest={bulkSetCollectionMonitoredRequest}
       />
@@ -515,11 +515,11 @@
   </CardColumn>
 
   {#snippet footer()}
-    <button class="btn btn-secondary actions-start" onclick={clear} disabled={bulkActionBusy}
+    <button type="button" class="btn btn-secondary actions-start" onclick={clear} disabled={bulkActionBusy}
       >Reset filters</button
     >
-    <button class="btn btn-secondary" onclick={() => uiState.closePopup()}>Cancel</button>
-    <button
+    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}>Cancel</button>
+    <button type="button"
       class="btn btn-primary"
       onclick={apply}
       disabled={bulkActionBusy || unchanged}

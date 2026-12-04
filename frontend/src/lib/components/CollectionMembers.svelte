@@ -146,10 +146,10 @@
             {item.year ? `(${item.year})` : ""}
           </button>
         {/each}
-        {#if !available.length}<p class="text-muted">No matching library items.</p>{/if}
+        {#if available.length === 0}<p class="text-muted">No matching library items.</p>{/if}
       {/if}
 
-      {#if currentMembers.length}
+      {#if currentMembers.length > 0}
         {#each memberGroups as group, index (group.id)}
           {#if group.server && group.serverId != null && group.server !== memberGroups[index - 1]?.server}
             <h4 class="server-heading"><ServerBadge serverId={group.serverId} /></h4>
@@ -187,10 +187,12 @@
                       disabled={editor.busy}
                       ondragstart={(event) => {
                         editor.draggingMemberId = member.id;
-                        if (event.dataTransfer) {
-                          event.dataTransfer.effectAllowed = "move";
-                          event.dataTransfer.setData("text/plain", String(member.id));
+                        if (!event.dataTransfer) {
+                          return;
                         }
+
+                        event.dataTransfer.effectAllowed = "move";
+                        event.dataTransfer.setData("text/plain", String(member.id));
                       }}
                       ondragend={() => (editor.draggingMemberId = null)}
                       ><GripVertical size={16} /></button

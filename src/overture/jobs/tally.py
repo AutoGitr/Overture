@@ -36,15 +36,18 @@ class JobTally:
 
     @property
     def result_count(self) -> int:
+        """How many results the run has collected, written or not."""
         return self._persisted_count + len(self._collected)
 
     def drain_results(self) -> list[StrictBaseModel]:
+        """Return the results not yet written, and count them as written."""
         batch = self._collected
         self._persisted_count += len(batch)
         self._collected = []
         return batch
 
     def restore_results(self, batch: list[StrictBaseModel]) -> None:
+        """Take back *batch*, which a failed write did not keep."""
         self._collected = batch + self._collected
         self._persisted_count -= len(batch)
 

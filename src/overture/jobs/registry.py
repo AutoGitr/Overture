@@ -31,6 +31,7 @@ class BackgroundJobRegistry:
         self.library_gate = LibraryGate()
 
     def values(self) -> tuple[ManagedBackgroundJob, ...]:
+        """Return every managed job."""
         return (
             self.art_match,
             self.theme_match,

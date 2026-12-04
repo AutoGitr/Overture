@@ -35,8 +35,10 @@ const DECADES = {
   aliases: [],
 };
 
-/** The group page's API, the group answering *policy* and taking what is saved. */
-function mockGroup(policy: Record<string, unknown> = {}, overrides: Record<string, unknown> = {}) {
+type GroupRoutes = { policy?: Record<string, unknown>; routes?: Record<string, unknown> };
+
+/** The group page's API, the group answering *policy* and taking what is saved; *routes* replace its answers. */
+function mockGroup({ policy = {}, routes = {} }: GroupRoutes = {}) {
   return mockFetchRoutes({
     "/api/library/libraries": LIBRARIES,
     "/api/collections": [
@@ -50,7 +52,7 @@ function mockGroup(policy: Record<string, unknown> = {}, overrides: Record<strin
     "/api/collections/capabilities": collectionCapabilities(),
     "/api/collection-groups/Weekend": ({ init }: FetchCall) =>
       Response.json(init.method === "PUT" ? JSON.parse(String(init.body)) : policy),
-    ...overrides,
+    ...routes,
   });
 }
 
@@ -59,8 +61,8 @@ function saved(calls: FetchCall[]) {
   return call ? (JSON.parse(String(call.init.body)) as Record<string, unknown>) : null;
 }
 
-async function openGroup(name = "Weekend") {
-  await navigate("/collections/groups/:groupName", { params: { groupName: name } });
+async function openGroup() {
+  await navigate("/collections/groups/:groupName", { params: { groupName: "Weekend" } });
   renderWithQueryClient(CollectionGroupPage);
 }
 
@@ -90,7 +92,7 @@ describe("collection group page", () => {
   });
 
   it("saves group defaults in Overture alone, leaving the server to the next sync", async () => {
-    const { calls } = mockGroup({ minimum_items: 3, sort_title_format: null });
+    const { calls } = mockGroup({ policy: { minimum_items: 3, sort_title_format: null } });
     await openGroup();
     await fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     await fireEvent.input(await screen.findByLabelText("Minimum members"), {
@@ -131,10 +133,9 @@ describe("collection group page", () => {
 
   it("keeps group edits when the group is fetched again", async () => {
     let served = { sort_title_format: null as string | null };
-    const { calls } = mockGroup(
-      {},
-      { "/api/collection-groups/Weekend": () => Response.json(served) },
-    );
+    const { calls } = mockGroup({
+      routes: { "/api/collection-groups/Weekend": () => Response.json(served) },
+    });
     await openGroup();
     await fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     const sortTitle = await screen.findByRole("textbox", { name: "Sort title" });
@@ -151,25 +152,29 @@ describe("collection group page", () => {
     expect(screen.getByRole("textbox", { name: "Sort title" })).toHaveValue("+{title}");
   });
 
-  it("edits a set's content, and stops it creating collections", async () => {
-    const { calls } = mockGroup({ generator: DECADES, minimum_items: 2 });
+  it("stops a set at once, after asking, keeping it when cancelled", async () => {
+    const { calls } = mockGroup({ policy: { generator: DECADES, minimum_items: 2 } });
     await openGroup();
     expect(await screen.findByRole("region", { name: "Group content" })).toBeInTheDocument();
     expect(screen.getByLabelText(/^Title template/)).toHaveValue("{value}s");
-    await fireEvent.click(screen.getByRole("button", { name: "Stop creating collections" }));
-    expect(screen.queryByRole("region", { name: "Group content" })).toBeNull();
-    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await fireEvent.click(screen.getByRole("button", { name: "Stop the set..." }));
+    await answerConfirmation(false);
+    expect(screen.getByRole("region", { name: "Group content" })).toBeInTheDocument();
+    expect(saved(calls)).toBeNull();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Stop the set..." }));
+    await answerConfirmation(true);
     await waitFor(() => expect(saved(calls)).toMatchObject({ generator: null, minimum_items: 2 }));
   });
 
   it("renames the group and opens it under its new name", async () => {
-    const { calls } = mockGroup(
-      {},
-      {
+    const { calls } = mockGroup({
+      routes: {
         "/api/collection-groups/Weekend": ({ init }: FetchCall) =>
           Response.json(init.method === "PATCH" ? { status: "ok" } : {}),
       },
-    );
+    });
     await openGroup();
     await fireEvent.input(await screen.findByLabelText("Name"), { target: { value: "Evenings" } });
     await fireEvent.click(screen.getByRole("button", { name: "Rename" }));
@@ -179,13 +184,12 @@ describe("collection group page", () => {
   });
 
   it("deletes the group, asking first what happens to its collections", async () => {
-    const { calls } = mockGroup(
-      {},
-      {
+    const { calls } = mockGroup({
+      routes: {
         "/api/collection-groups/Weekend": ({ init }: FetchCall) =>
           Response.json(init.method === "DELETE" ? { collection_ids: [12], errors: {} } : {}),
       },
-    );
+    });
     await openGroup();
     // The group says what it holds before it is deleted.
     await screen.findByText("1 collection");
@@ -197,9 +201,8 @@ describe("collection group page", () => {
   });
 
   it("moves a deleted group's collections to the group chosen", async () => {
-    const { calls } = mockGroup(
-      {},
-      {
+    const { calls } = mockGroup({
+      routes: {
         "/api/collection-groups": [
           { name: "Anime", set: null },
           { name: "Weekend", set: null },
@@ -207,7 +210,7 @@ describe("collection group page", () => {
         "/api/collection-groups/Weekend": ({ init }: FetchCall) =>
           Response.json(init.method === "DELETE" ? { collection_ids: [12], errors: {} } : {}),
       },
-    );
+    });
     await openGroup();
     // The group says what it holds before it is deleted.
     await screen.findByText("1 collection");
@@ -219,15 +222,14 @@ describe("collection group page", () => {
   });
 
   it("stays on the group when renaming it is refused, saying why", async () => {
-    mockGroup(
-      {},
-      {
+    mockGroup({
+      routes: {
         "/api/collection-groups/Weekend": ({ init }: FetchCall) =>
           init.method === "PATCH"
             ? Response.json({ detail: "A group named Anime already exists" }, { status: 409 })
             : Response.json({}),
       },
-    );
+    });
     await openGroup();
     await fireEvent.input(await screen.findByLabelText("Name"), { target: { value: "Anime" } });
     await fireEvent.click(screen.getByRole("button", { name: "Rename" }));
@@ -238,9 +240,8 @@ describe("collection group page", () => {
   it("exports the group, naming what it left out", async () => {
     const createObjectURL = vi.fn(() => "blob:file");
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
-    const { calls } = mockGroup(
-      {},
-      {
+    const { calls } = mockGroup({
+      routes: {
         "/api/collections/presets/export": {
           text: '{"preset_version": 1, "groups": [{"name": "Weekend"}]}',
           count: 1,
@@ -248,7 +249,7 @@ describe("collection group page", () => {
           warnings: [],
         },
       },
-    );
+    });
     await openGroup();
     await fireEvent.click(await screen.findByRole("button", { name: "Export group" }));
     expect(
@@ -262,15 +263,14 @@ describe("collection group page", () => {
 
   it("links the issue that contributes the group as a preset, filled in", async () => {
     const issue = "https://github.com/AutoGitr/OvertureDB/issues/new?template=preset.yml";
-    const { calls } = mockGroup(
-      {},
-      {
+    const { calls } = mockGroup({
+      routes: {
         "/api/collections/presets/issue": {
           url: issue,
           notes: ["Describe the preset and choose its category"],
         },
       },
-    );
+    });
     await openGroup();
     const link = await screen.findByRole("link", { name: "GitHub" });
     expect(link).toHaveAttribute("href", issue);
@@ -284,9 +284,8 @@ describe("collection group page", () => {
 
   it("says why nothing could be exported, and when exporting fails", async () => {
     let refusing = true;
-    mockGroup(
-      {},
-      {
+    mockGroup({
+      routes: {
         "/api/collections/presets/export": () =>
           refusing
             ? Response.json({
@@ -298,7 +297,7 @@ describe("collection group page", () => {
               })
             : Response.json({ detail: "Export failed" }, { status: 500 }),
       },
-    );
+    });
     await openGroup();
     await fireEvent.click(await screen.findByRole("button", { name: "Export group" }));
     expect(await screen.findByText("Left out Weekend: No such group")).toBeInTheDocument();
@@ -308,14 +307,13 @@ describe("collection group page", () => {
   });
 
   it("deletes a group without collections once confirmed, with no choice to make", async () => {
-    const { calls } = mockGroup(
-      {},
-      {
+    const { calls } = mockGroup({
+      routes: {
         "/api/collections": [],
         "/api/collection-groups/Weekend": ({ init }: FetchCall) =>
           Response.json(init.method === "DELETE" ? { collection_ids: [], errors: {} } : {}),
       },
-    );
+    });
     await openGroup();
     await screen.findByText("None yet: choose this group in a collection's Setup.");
     await fireEvent.click(screen.getByRole("button", { name: "Delete group" }));

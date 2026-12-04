@@ -29,8 +29,8 @@
           ? ` Retention removed ${removed.length === 1 ? removed[0] : `${removed.length} older backups`}.`
           : "";
       feedback.success(`Saved ${filename}.${pruned}`, { title: "Backup complete" });
-    } catch (e) {
-      feedback.error(errorMessage(e, "Backup failed"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Backup failed"));
     }
   }
 </script>
@@ -42,7 +42,7 @@
         Every backup applies the retention below, so older backups it no longer keeps are removed.
       </p>
       <div class="actions-row backup-now-row">
-        <button
+        <button type="button"
           class="btn btn-primary"
           onclick={backupNow}
           disabled={backingUp}
@@ -62,7 +62,7 @@
     <BackupList />
   </CardColumn>
   {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => uiState.closePopup()}>Close</button>
+    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}>Close</button>
   {/snippet}
 </PopupShell>
 

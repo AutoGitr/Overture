@@ -3,6 +3,7 @@
 lazy from collections import Counter
 lazy from collections.abc import Mapping, Sequence
 lazy from dataclasses import dataclass, field
+lazy from datetime import date
 lazy from typing import Any, ClassVar, override
 lazy from unittest.mock import AsyncMock
 
@@ -102,13 +103,14 @@ lazy from overture.schemas.collections import (
     CollectionKindRequest,
     CollectionLibraryCriteria,
     CollectionMembersUpdate,
-    CollectionOptions,
     CollectionPreviewRequest,
     CollectionRequest,
     CollectionRequestTitle,
+    CollectionRuleRead,
     CollectionRuleWrite,
     CollectionSetPreview,
     CollectionSource,
+    CollectionUpdate,
     CustomSetValue,
     FieldCondition,
     FilterGroup,
@@ -133,6 +135,7 @@ lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.collections import set_runner
 lazy from overture.services.collections.criteria import CriteriaContext, evaluate
+lazy from overture.services.collections.display import saved_options
 lazy from overture.services.collections.recommend import recommend_kind
 lazy from overture.services.collections.rules import member_criteria
 lazy from overture.services.collections.service import CollectionsService
@@ -422,8 +425,8 @@ class Tmdb(TMDBClient):
             "Saga",
             None,
             (
-                TmdbTitle(12, "Second", 2005, "2005-01-01", None),
-                TmdbTitle(11, "First", 1995, "1995-01-01", None),
+                TmdbTitle(12, "Second", 2005, date(2005, 1, 1), None),
+                TmdbTitle(11, "First", 1995, date(1995, 1, 1), None),
             ),
             overview="Collection overview",
         )
@@ -593,6 +596,32 @@ class Manager:
     ids: list[int] = field(default_factory=list[int])
 
 
+async def save_rule(
+    service: CollectionsService,
+    database: Database,
+    collection_id: int,
+    rule: CollectionRuleWrite,
+) -> CollectionRuleRead:
+    """Save *rule* as the collection's criteria, keeping the options it holds."""
+    async with database.read_session() as session:
+        row = await session.get(MediaCollection, collection_id)
+        assert row is not None
+        options = saved_options(row, row.rule)
+    detail = await service.editor.update(
+        collection_id,
+        CollectionUpdate.model_validate(
+            {
+                **options.model_dump(
+                    exclude_unset=True, exclude={"tmdb_collection_id"}
+                ),
+                "rule": rule,
+            }
+        ),
+    )
+    assert detail.rule is not None
+    return detail.rule
+
+
 def sources(*selected: CollectionSource) -> FilterGroup:
     """Criteria matching what any of the sources holds."""
     return FilterGroup(
@@ -672,7 +701,7 @@ async def manager(database: Database, app_config: Settings) -> Manager:
                 media_type=MediaType.MOVIE,
                 title=title,
                 year=year,
-                release_date=f"{year}-06-01",
+                release_date=date(year, 6, 1),
                 tmdb_id=11 + index,
                 server_item_id=f"m{index}",
                 library_id="1:movies",
@@ -858,7 +887,7 @@ async def test_group_deletion_targets(
     identity = await create(manager)
     await manager.service.editor.update(
         identity,
-        CollectionOptions(title="Saga", collection_group="Weekend"),
+        CollectionUpdate(title="Saga", collection_group="Weekend"),
     )
     await manager.service.groups.save_policy(
         "Weekend", CollectionGroupPolicy(minimum_items=1)
@@ -895,7 +924,7 @@ async def test_a_group_holding_collections_is_deleted_only_with_a_choice_for_the
     identity = await create(manager)
     await manager.service.editor.update(
         identity,
-        CollectionOptions(title="Saga", collection_group="Weekend"),
+        CollectionUpdate(title="Saga", collection_group="Weekend"),
     )
     with pytest.raises(PublicServiceError, match="Choose what happens"):
         await manager.service.groups.delete("Weekend", CollectionGroupDelete())
@@ -911,7 +940,7 @@ async def test_a_group_holding_collections_is_deleted_only_with_a_choice_for_the
     assert await manager.service.groups.names() == ["Weekend"]
     # No collection Overture manages is left without a group.
     with pytest.raises(PublicServiceError, match="Choose a group"):
-        await manager.service.editor.update(identity, CollectionOptions(title="Saga"))
+        await manager.service.editor.update(identity, CollectionUpdate(title="Saga"))
     assert (await manager.service.reader.get(identity)).collection_group == "Weekend"
 
 
@@ -921,7 +950,7 @@ async def test_group_delete_failure_preserves_group_for_retry(
     identity = await create(manager)
     await manager.service.editor.update(
         identity,
-        CollectionOptions(title="Saga", collection_group="Weekend"),
+        CollectionUpdate(title="Saga", collection_group="Weekend"),
     )
     monkeypatch.setattr(
         manager.provider.collections,
@@ -941,7 +970,7 @@ async def test_group_rename_preserves_defaults_and_rejects_collisions(
     identity = await create(manager)
     await manager.service.editor.update(
         identity,
-        CollectionOptions(title="Saga", collection_group="Weekend"),
+        CollectionUpdate(title="Saga", collection_group="Weekend"),
     )
     await manager.service.groups.save_policy(
         "Weekend",
@@ -1076,6 +1105,33 @@ async def test_set_collections_leave_only_with_their_set(manager: Manager) -> No
     )
 
 
+async def test_removing_a_set_keeps_its_collections_as_ordinary_members(
+    manager: Manager,
+) -> None:
+    decades = CollectionGenerator(
+        dimension=SetDimension.DECADE, library_ids=["1:movies"], title_format="{value}s"
+    )
+    await manager.service.groups.save_policy(
+        "Decades", CollectionGroupPolicy(minimum_items=1, generator=decades)
+    )
+    first, _ = (await group_sync(manager, "Decades"))[1]
+
+    await manager.service.groups.save_policy(
+        "Decades", CollectionGroupPolicy(minimum_items=1)
+    )
+
+    assert (await manager.service.groups.policy("Decades")).generator is None
+    detail = await manager.service.reader.get(first)
+    assert (detail.managed, detail.collection_group, detail.generated_value) == (
+        True,
+        "Decades",
+        None,
+    )
+    assert detail.rule is not None
+    await save_rule(manager.service, manager.database, first, detail.rule)
+    await manager.service.editor.delete(first)
+
+
 async def test_sets_create_update_and_withhold_their_collections(
     manager: Manager,
 ) -> None:
@@ -1145,13 +1201,15 @@ async def test_sets_create_update_and_withhold_their_collections(
     assert (await manager.service.rules.sync(first)).withheld
     assert (await manager.service.reader.get(first)).withheld
     with pytest.raises(PublicServiceError, match="edit the set"):
-        await manager.service.editor.save_rule(
+        await save_rule(
+            manager.service,
+            manager.database,
             second,
             library_rule(criteria=where(FilterField.YEAR, FilterOperator.IS, 1)),
         )
     with pytest.raises(PublicServiceError, match="edit the set"):
         await manager.service.editor.update(
-            second, CollectionOptions(collection_group="Films", title="Renamed")
+            second, CollectionUpdate(collection_group="Films", title="Renamed")
         )
     kept = await manager.service.sets.preview(
         CollectionSetPreview(generator=decades, group="Decades")
@@ -1247,7 +1305,7 @@ async def test_create_edit_order_and_delete_preserve_media(
     identity = await create(manager)
     detail = await manager.service.editor.update(
         identity,
-        CollectionOptions(
+        CollectionUpdate(
             collection_group="Films",
             title="Renamed",
             sort_title="!Saga",
@@ -1272,7 +1330,9 @@ async def test_create_edit_order_and_delete_preserve_media(
         True,
         ["m0", "m1", "m2"],
     )
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         identity,
         library_rule(criteria=sources(TmdbCollectionSource(collection_id=10))),
     )
@@ -1313,7 +1373,7 @@ async def test_edits_say_whether_the_titles_a_collection_links_changed(
         return payload["titles"]
 
     await manager.service.editor.update(
-        identity, CollectionOptions(collection_group="Films", title="Renamed")
+        identity, CollectionUpdate(collection_group="Films", title="Renamed")
     )
     assert not titles()
     await manager.service.editor.set_members(
@@ -1324,9 +1384,9 @@ async def test_edits_say_whether_the_titles_a_collection_links_changed(
     )
     assert titles()
     franchise = library_rule(criteria=sources(TmdbCollectionSource(collection_id=10)))
-    await manager.service.editor.save_rule(identity, franchise)
+    await save_rule(manager.service, manager.database, identity, franchise)
     assert titles()
-    await manager.service.editor.save_rule(identity, franchise)
+    await save_rule(manager.service, manager.database, identity, franchise)
     assert not titles()
 
 
@@ -1399,7 +1459,9 @@ async def test_rule_sync_uses_global_defaults_and_nullable_overrides(
     identity = await create(manager)
     async with database.write_session() as session:
         await session.merge(settings_row(collection_sync_mode=global_mode))
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         identity,
         library_rule(
             criteria=sources(MdblistSource(identifiers=["person/list"])),
@@ -1429,7 +1491,9 @@ async def test_below_minimum_keeps_or_withholds_collection(
                 collection_minimum_items=3, collection_delete_below_minimum=delete
             )
         )
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         identity,
         library_rule(criteria=sources(MdblistSource(identifiers=["42"]))),
     )
@@ -1447,7 +1511,9 @@ async def test_failed_source_preserves_members_and_records_safe_error(
     manager: Manager,
 ) -> None:
     identity = await create(manager)
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         identity,
         library_rule(criteria=sources(MdblistSource(identifiers=["42"]))),
     )
@@ -1464,7 +1530,9 @@ async def test_tmdb_and_intersected_filters_resolve_only_library_members(
     manager: Manager,
 ) -> None:
     identity = await create(manager)
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         identity,
         library_rule(criteria=sources(TmdbCollectionSource(collection_id=10))),
     )
@@ -1473,7 +1541,9 @@ async def test_tmdb_and_intersected_filters_resolve_only_library_members(
     manager.tmdb.found = False
     with pytest.raises(PublicServiceError, match="membership was kept"):
         await manager.service.rules.sync(identity)
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         identity,
         library_rule(
             criteria=FilterGroup(
@@ -1522,7 +1592,9 @@ async def test_rule_sync_uses_shared_automatic_art_and_theme_pipelines(
         )
     async with database.write_session() as session:
         await enable_catalog(session)
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         identity,
         library_rule(criteria=sources(TmdbCollectionSource(collection_id=10))),
     )
@@ -1541,7 +1613,9 @@ async def test_auto_asset_failure_keeps_synced_members_and_records_the_failure(
                 collection_auto_art=[AutoArtSource.OVERTUREDB, AutoArtSource.TMDB]
             )
         )
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         identity,
         library_rule(criteria=sources(TmdbCollectionSource(collection_id=10))),
     )
@@ -1568,7 +1642,9 @@ async def test_append_keeps_new_server_members_and_counts_them_for_minimum(
                 collection_minimum_items=4, collection_delete_below_minimum=True
             )
         )
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         identity,
         library_rule(
             criteria=sources(MdblistSource(identifiers=["42"])),
@@ -1590,7 +1666,9 @@ async def test_append_does_not_restore_a_manual_member_removed_on_the_server(
 ) -> None:
     identity = await create(manager)
     manager.provider.members["1"] = ["m0", "m1"]
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         identity,
         library_rule(
             criteria=sources(MdblistSource(identifiers=["42"])),
@@ -1603,13 +1681,35 @@ async def test_append_does_not_restore_a_manual_member_removed_on_the_server(
     assert (await manager.service.reader.get(identity)).child_count == 2
 
 
+async def test_append_keeps_a_member_removed_on_the_server_off_after_a_rename(
+    manager: Manager,
+) -> None:
+    identity = await create(manager)
+    manager.provider.members["1"] = ["m0", "m1"]
+    await save_rule(
+        manager.service,
+        manager.database,
+        identity,
+        library_rule(
+            criteria=sources(MdblistSource(identifiers=["42"])),
+            order_type=CollectionOrder.CUSTOM,
+            sync_mode=SyncMode.APPEND,
+        ),
+    )
+    await manager.service.editor.update(
+        identity, CollectionUpdate(collection_group="Films", title="Renamed")
+    )
+    await manager.service.rules.sync(identity)
+    assert manager.provider.members["1"] == ["m1", "m0"]
+
+
 async def test_custom_group_round_trips_and_joins_group_choices(
     manager: Manager,
 ) -> None:
     identity = await create(manager)
     detail = await manager.service.editor.update(
         identity,
-        CollectionOptions(title="Saga", collection_group="  Weekend  "),
+        CollectionUpdate(title="Saga", collection_group="  Weekend  "),
     )
     assert detail.collection_group == "Weekend"
     groups = await manager.service.groups.names()
@@ -1619,7 +1719,7 @@ async def test_custom_group_round_trips_and_joins_group_choices(
     # A blank group is no group, which a collection Overture manages must name.
     with pytest.raises(PublicServiceError, match="Choose a group"):
         await manager.service.editor.update(
-            identity, CollectionOptions(title="Saga", collection_group=" ")
+            identity, CollectionUpdate(title="Saga", collection_group=" ")
         )
 
 
@@ -1629,9 +1729,7 @@ async def test_explicit_identity_survives_membership_changes(manager: Manager) -
     assert detail.tmdb_collection_id is None
     await manager.service.editor.update(
         identity,
-        CollectionOptions(
-            collection_group="Films", title="Saga", tmdb_collection_id=99
-        ),
+        CollectionUpdate(collection_group="Films", title="Saga", tmdb_collection_id=99),
     )
     detail = await manager.service.editor.set_members(
         identity,
@@ -1641,12 +1739,12 @@ async def test_explicit_identity_survives_membership_changes(manager: Manager) -
     )
     assert detail.tmdb_collection_id == 99
     detail = await manager.service.editor.update(
-        identity, CollectionOptions(collection_group="Films", title="Renamed")
+        identity, CollectionUpdate(collection_group="Films", title="Renamed")
     )
     assert detail.tmdb_collection_id == 99
     detail = await manager.service.editor.update(
         identity,
-        CollectionOptions(
+        CollectionUpdate(
             collection_group="Films", title="Renamed", tmdb_collection_id=None
         ),
     )
@@ -1696,12 +1794,14 @@ async def test_group_defaults_and_explicit_rule_choices_resolve_in_order(
     assert await manager.service.groups.policy("Weekend") == policy
     await manager.service.editor.update(
         identity,
-        CollectionOptions(title="Saga", collection_group="Weekend"),
+        CollectionUpdate(title="Saga", collection_group="Weekend"),
     )
     await synced(manager.service, identity)
     assert manager.provider.options["1"][1] is CollectionMode.HIDE
     assert manager.provider.sort_titles["1"] == "+Weekend - Saga"
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         identity,
         library_rule(criteria=sources(MdblistSource(identifiers=["42"]))),
     )
@@ -1710,7 +1810,9 @@ async def test_group_defaults_and_explicit_rule_choices_resolve_in_order(
     assert len(detail.member_ids) == 2
     assert not detail.below_minimum
     assert manager.art.selections == []
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         identity,
         library_rule(
             criteria=sources(MdblistSource(identifiers=["42"])),
@@ -1723,7 +1825,9 @@ async def test_group_defaults_and_explicit_rule_choices_resolve_in_order(
     assert not result.withheld
     listed = await manager.service.reader.listed()
     assert listed[0].below_minimum
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         identity,
         library_rule(
             criteria=sources(MdblistSource(identifiers=["42"])),
@@ -1934,7 +2038,9 @@ async def test_regular_and_smart_kinds_replace_the_server_collection(
     manager: Manager,
 ) -> None:
     identity = await create(manager)
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         identity,
         library_rule(
             smart=True,
@@ -1954,7 +2060,9 @@ async def test_regular_and_smart_kinds_replace_the_server_collection(
                 member_ids=manager.ids, order_type=CollectionOrder.CUSTOM
             ),
         )
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         identity,
         library_rule(criteria=where(FilterField.GENRE, FilterOperator.IS, "Action")),
     )
@@ -2003,7 +2111,7 @@ async def test_seasonal_inactive_withholds_and_deletes_server_collection(
 
     await manager.service.editor.update(
         active.id,
-        CollectionOptions(
+        CollectionUpdate(
             collection_group="Films",
             title="Active Seasonal",
             active_start_mmdd="01-01",
@@ -2062,7 +2170,7 @@ async def test_non_plex_option_validation(
     with pytest.raises(PublicServiceError, match="can order collections"):
         await jellyfin_service.editor.update(
             identity,
-            CollectionOptions(
+            CollectionUpdate(
                 collection_group="Films",
                 title="Rated",
                 order_type=CollectionOrder.PLAYS_DESC,
@@ -2072,15 +2180,13 @@ async def test_non_plex_option_validation(
     with pytest.raises(PublicServiceError, match="Visibility and home promotion"):
         await jellyfin_service.editor.update(
             identity,
-            CollectionOptions(
-                collection_group="Films", title="Home", visible_home=True
-            ),
+            CollectionUpdate(collection_group="Films", title="Home", visible_home=True),
         )
 
     with pytest.raises(PublicServiceError, match="Visibility and home promotion"):
         await jellyfin_service.editor.update(
             identity,
-            CollectionOptions(
+            CollectionUpdate(
                 collection_group="Films", title="Shared", visible_shared=True
             ),
         )
@@ -2088,7 +2194,7 @@ async def test_non_plex_option_validation(
     with pytest.raises(PublicServiceError, match="Visibility and home promotion"):
         await jellyfin_service.editor.update(
             identity,
-            CollectionOptions(
+            CollectionUpdate(
                 collection_group="Films", title="Lib", visible_library=True
             ),
         )
@@ -2096,7 +2202,7 @@ async def test_non_plex_option_validation(
     with pytest.raises(PublicServiceError, match="Visibility and home promotion"):
         await jellyfin_service.editor.update(
             identity,
-            CollectionOptions(
+            CollectionUpdate(
                 collection_group="Films",
                 title="Mode",
                 collection_mode=CollectionMode.HIDE,
@@ -2106,7 +2212,7 @@ async def test_non_plex_option_validation(
     with pytest.raises(PublicServiceError, match="Visibility and home promotion"):
         await jellyfin_service.editor.update(
             identity,
-            CollectionOptions(
+            CollectionUpdate(
                 collection_group="Films",
                 title="Filter",
                 collection_filtering=CollectionFiltering.ADMIN,
@@ -2137,19 +2243,25 @@ async def test_rules_accept_only_what_the_server_and_library_offer(
         (movies, "1:movies", SonarrTagSource(tags=["anime"]), "shows only"),
     ):
         with pytest.raises(PublicServiceError, match=message):
-            await manager.service.editor.save_rule(
+            await save_rule(
+                manager.service,
+                manager.database,
                 collection,
                 library_rule(criteria=sources(source), library_id=library_id),
             )
     with pytest.raises(PublicServiceError, match="only available in Plex smart"):
-        await manager.service.editor.save_rule(
+        await save_rule(
+            manager.service,
+            manager.database,
             movies,
             library_rule(
                 criteria=where(FilterField.AGE_RATING, FilterOperator.GTE, 16)
             ),
         )
     with pytest.raises(PublicServiceError, match="is not available for shows on Plex"):
-        await manager.service.editor.save_rule(
+        await save_rule(
+            manager.service,
+            manager.database,
             shows,
             library_rule(
                 criteria=where(FilterField.DIRECTOR, FilterOperator.IS, "Someone"),
@@ -2170,7 +2282,9 @@ async def test_rules_accept_only_what_the_server_and_library_offer(
     ).id
     genre = where(FilterField.GENRE, FilterOperator.IS, "Action")
     with pytest.raises(PublicServiceError, match="need a library on a Plex server"):
-        await jellyfin.editor.save_rule(
+        await save_rule(
+            jellyfin,
+            manager.database,
             box_set,
             library_rule(
                 criteria=genre, smart=True, order_type=CollectionOrder.TITLE_ASC
@@ -2179,7 +2293,9 @@ async def test_rules_accept_only_what_the_server_and_library_offer(
     with pytest.raises(
         PublicServiceError, match="Unplayed is not available for movies on Jelly"
     ):
-        await jellyfin.editor.save_rule(
+        await save_rule(
+            jellyfin,
+            manager.database,
             box_set,
             library_rule(criteria=where(FilterField.UNPLAYED, FilterOperator.IS, True)),
         )
@@ -2353,7 +2469,7 @@ async def test_formatted_options(manager: Manager) -> None:
     # Valid sort_title_format
     updated = await manager.service.editor.update(
         identity,
-        CollectionOptions(
+        CollectionUpdate(
             title="Star Wars",
             collection_group="Sci-Fi",
             sort_title_format="+1_{title}",
@@ -2365,7 +2481,7 @@ async def test_formatted_options(manager: Manager) -> None:
     with pytest.raises(PublicServiceError):
         await manager.service.editor.update(
             identity,
-            CollectionOptions(
+            CollectionUpdate(
                 title="A" * 150,
                 collection_group="B" * 60,
                 sort_title_format="{title}_{group}",
@@ -2375,7 +2491,7 @@ async def test_formatted_options(manager: Manager) -> None:
     # Valid summary_format
     updated_summary = await manager.service.editor.update(
         identity,
-        CollectionOptions(
+        CollectionUpdate(
             collection_group="Films",
             title="Star Wars",
             summary_format="{title} complete saga",
@@ -2387,7 +2503,7 @@ async def test_formatted_options(manager: Manager) -> None:
     with pytest.raises(PublicServiceError):
         await manager.service.editor.update(
             identity,
-            CollectionOptions(
+            CollectionUpdate(
                 collection_group="Films",
                 title="A" * 200,
                 summary_format="X" * 9900 + "{title}",
@@ -2502,7 +2618,7 @@ async def test_seasonal_smart_collection_sync_creates_server_copy(
     # Make it active and sync, which creates the smart collection on Plex
     await manager.service.editor.update(
         detail.id,
-        CollectionOptions(
+        CollectionUpdate(
             collection_group="Films",
             title="Seasonal Smart",
             active_start_mmdd="01-01",
@@ -2671,23 +2787,68 @@ async def test_saving_a_set_makes_its_collections_in_overture_before_any_sync(
     assert manager.provider.created == []
 
 
-async def test_turning_a_separator_on_gives_its_group_the_sort_title_it_shows(
+async def test_turning_a_separator_on_groups_the_sort_titles_it_heads(
     manager: Manager,
 ) -> None:
     groups = manager.service.groups
+    # Without a sort title its collections sort by their own names, leaving
+    # nothing to head, so the group takes one that starts with its name.
     saved = await groups.save_policy("Sagas", CollectionGroupPolicy(separator=True))
     assert saved.sort_title_format == "{group} {title}"
-    assert (await groups.policy("Sagas")).sort_title_format == "{group} {title}"
-    # Cleared while the separator stays on, it stays cleared.
-    await groups.save_policy(
-        "Sagas", CollectionGroupPolicy(separator=True, sort_title_format=None)
-    )
-    assert (await groups.policy("Sagas")).sort_title_format is None
-    # A sort title of the group's own is kept as it turns a separator on.
+    # A sort title of the group's own that heads it stays.
     await groups.save_policy(
         "Parts", CollectionGroupPolicy(separator=True, sort_title_format="~{title}")
     )
     assert (await groups.policy("Parts")).sort_title_format == "~{title}"
+
+
+async def test_a_separator_refuses_a_sort_title_chosen_that_it_cannot_head(
+    manager: Manager,
+) -> None:
+    groups = manager.service.groups
+    # Chosen in the same save, for Plex's letter bar.
+    for template in ("{title}", "{title} ({group})"):
+        with pytest.raises(PublicServiceError, match="turn Separator off"):
+            await groups.save_policy(
+                "Sagas",
+                CollectionGroupPolicy(separator=True, sort_title_format=template),
+            )
+    # Edited beside a separator that is already on.
+    await groups.save_policy("Parts", CollectionGroupPolicy(separator=True))
+    with pytest.raises(PublicServiceError, match="turn Separator off"):
+        await groups.save_policy(
+            "Parts", CollectionGroupPolicy(separator=True, sort_title_format="{title}")
+        )
+    assert (await groups.policy("Parts")).sort_title_format == "{group} {title}"
+
+
+async def test_a_separator_goes_once_its_inherited_sort_titles_stop_grouping(
+    manager: Manager, database: Database
+) -> None:
+    identity = await create(manager)
+    await manager.service.editor.update(
+        identity, CollectionUpdate(title="Saga", collection_group="Sagas")
+    )
+    async with database.write_session() as session:
+        await session.merge(
+            settings_row(collection_sort_title_format="{group} {title}")
+        )
+    await manager.service.groups.save_policy(
+        "Sagas", CollectionGroupPolicy(separator=True)
+    )
+    await manager.service.groups.sync("Sagas", RecordedReport())
+
+    def separators(rows: list[MediaCollection]) -> list[MediaCollection]:
+        return [row for row in rows if row.kind is CollectionKind.SEPARATOR]
+
+    async with database.read_session() as session:
+        assert separators(await CollectionRepository(session).list_listed())
+
+    async with database.write_session() as session:
+        await session.merge(settings_row(collection_sort_title_format=""))
+    await manager.service.groups.sync("Sagas", RecordedReport())
+    async with database.read_session() as session:
+        assert not separators(await CollectionRepository(session).list_listed())
 
 
 async def test_a_new_collection_has_no_theme(manager: Manager) -> None:
@@ -2731,7 +2892,9 @@ async def test_a_collection_below_its_minimum_waits_in_overture_for_the_server(
     assert detail.withheld
     assert manager.provider.created == []
     # Once it has enough members, its sync creates it on the server.
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         detail.id,
         library_rule(criteria=sources(MdblistSource(identifiers=["42"]))),
     )
@@ -2917,14 +3080,14 @@ async def test_summary_source_is_not_replaced_by_its_rendered_template(
     identity = await create(manager)
     await manager.service.editor.update(
         identity,
-        CollectionOptions(
+        CollectionUpdate(
             collection_group="Films", title="Saga", summary="Original overview"
         ),
     )
     for _ in range(2):
         result = await manager.service.editor.update(
             identity,
-            CollectionOptions(
+            CollectionUpdate(
                 collection_group="Films",
                 title="Saga",
                 summary_format="{title}: {summary}",
@@ -3051,7 +3214,7 @@ async def test_a_saved_collection_stays_off_the_server_until_synced(
 async def test_saved_edits_wait_for_sync(manager: Manager) -> None:
     identity = await create(manager)
     await manager.service.editor.update(
-        identity, CollectionOptions(collection_group="Films", title="Renamed")
+        identity, CollectionUpdate(collection_group="Films", title="Renamed")
     )
     detail = await manager.service.editor.set_members(
         identity,
@@ -3260,8 +3423,14 @@ async def test_custom_sets_list_their_collections_across_libraries(
         dimension=SetDimension.CUSTOM,
         library_ids=["1:movies", "1:extra"],
         custom_values=[
-            CustomSetValue(name="S", criteria=where(FilterField.TITLE, starts, "S")),
-            CustomSetValue(name="F", criteria=where(FilterField.TITLE, starts, "F")),
+            CustomSetValue(
+                name="S",
+                criteria={MediaType.MOVIE: where(FilterField.TITLE, starts, "S")},
+            ),
+            CustomSetValue(
+                name="F",
+                criteria={MediaType.MOVIE: where(FilterField.TITLE, starts, "F")},
+            ),
         ],
     )
     preview = await manager.service.sets.preview(
@@ -3459,7 +3628,7 @@ def test_tmdb_facts_are_tested_like_other_metadata() -> None:
             title="Show",
             original_language="Japanese",
             tmdb_votes=500,
-            last_aired=utc_now().date().isoformat(),
+            last_aired=utc_now().date(),
         ),
         tmdb_keyword=["christmas"],
         streaming=["Netflix"],
@@ -3607,7 +3776,7 @@ async def test_orphan_reverses_adoption_keeping_the_server_copy(
     identity = await create(manager)
     await manager.service.editor.update(
         identity,
-        CollectionOptions(title="Saga", collection_group="Sagas"),
+        CollectionUpdate(title="Saga", collection_group="Sagas"),
     )
 
     detail = await manager.service.adoption.orphan(identity)
@@ -3670,14 +3839,14 @@ async def test_the_unmanaged_name_is_reserved(manager: Manager) -> None:
     identity = await create(manager)
     await manager.service.editor.update(
         identity,
-        CollectionOptions(title="Saga", collection_group="Weekend"),
+        CollectionUpdate(title="Saga", collection_group="Weekend"),
     )
     with pytest.raises(PublicServiceError, match="reserved"):
         await manager.service.groups.save_policy("unmanaged", CollectionGroupPolicy())
     with pytest.raises(PublicServiceError, match="reserved"):
         await manager.service.groups.rename("Weekend", " UNMANAGED ")
     for invalid in (
-        lambda: CollectionOptions(title="Saga", collection_group="Unmanaged"),
+        lambda: CollectionUpdate(title="Saga", collection_group="Unmanaged"),
         lambda: CollectionGroupRename(name="unmanaged"),
         lambda: CollectionAdoptionRequest(group="Unmanaged"),
     ):
@@ -3904,12 +4073,14 @@ async def test_unmanaged_collections_accept_only_adoption(
     identity = await create_unmanaged(manager, database)
     for change in (
         manager.service.editor.update(
-            identity, CollectionOptions(collection_group="Films", title="X")
+            identity, CollectionUpdate(collection_group="Films", title="X")
         ),
         manager.service.rules.sync(identity),
         manager.service.editor.delete(identity),
         manager.service.editor.set_monitored(identity, monitored=False),
-        manager.service.editor.save_rule(
+        save_rule(
+            manager.service,
+            manager.database,
             identity,
             library_rule(criteria=sources(TmdbItemSource(tmdb_ids=[11]))),
         ),
@@ -4026,7 +4197,7 @@ async def test_a_collection_spans_a_plex_library_of_each_type_as_one_collection_
 
     await manager.service.editor.update(
         detail.id,
-        CollectionOptions(collection_group="Films", title="Everything", summary="Both"),
+        CollectionUpdate(collection_group="Films", title="Everything", summary="Both"),
     )
     await synced(manager.service, detail.id)
     assert manager.provider.summaries == {"1": "Both", "2": "Both"}
@@ -4181,7 +4352,7 @@ async def test_adding_a_library_reaches_the_server_only_when_synced(
     manager: Manager, database: Database
 ) -> None:
     identity = await create(manager, [manager.ids[0]])
-    await manager.service.editor.save_rule(identity, spanning(manager))
+    await save_rule(manager.service, manager.database, identity, spanning(manager))
     assert manager.provider.created == ["Saga"]
 
     await manager.service.rules.sync(identity)
@@ -4206,7 +4377,9 @@ async def test_removing_a_library_takes_its_copy_off_at_the_next_sync(
             collection_group="Films", title="Everything", rule=spanning(manager)
         ),
     )
-    await manager.service.editor.save_rule(
+    await save_rule(
+        manager.service,
+        manager.database,
         detail.id,
         library_rule(criteria=sources(TmdbItemSource(tmdb_ids=[11]))),
     )
@@ -4358,7 +4531,7 @@ async def test_a_new_copy_receives_the_saved_art_and_theme(
             poster_style=CollectionPosterStyle.INDIVIDUAL,
         )
         session.add(row)
-    await manager.service.editor.save_rule(identity, spanning(manager))
+    await save_rule(manager.service, manager.database, identity, spanning(manager))
 
     await manager.service.rules.sync(identity)
 
@@ -4452,7 +4625,7 @@ async def test_a_collection_condition_follows_the_collection_through_a_rename(
     assert following.member_ids == [manager.ids[0]]
 
     await manager.service.editor.update(
-        held, CollectionOptions(collection_group="Films", title="Renamed")
+        held, CollectionUpdate(collection_group="Films", title="Renamed")
     )
     await manager.service.rules.sync(following.id)
 
@@ -4465,7 +4638,7 @@ async def test_a_plex_group_separator_heads_its_collections_while_it_is_on(
 ) -> None:
     identity = await create(manager)
     await manager.service.editor.update(
-        identity, CollectionOptions(title="Saga", collection_group="Sagas")
+        identity, CollectionUpdate(title="Saga", collection_group="Sagas")
     )
     manager.art.selections.clear()
 
@@ -4503,7 +4676,7 @@ async def test_a_plex_group_separator_heads_its_collections_while_it_is_on(
     assert ArtType.POSTER in manager.art.selections
     with pytest.raises(PublicServiceError, match="group keeps the separator"):
         await manager.service.editor.update(
-            separator.id, CollectionOptions(collection_group="Films", title="Other")
+            separator.id, CollectionUpdate(collection_group="Films", title="Other")
         )
 
     await manager.service.groups.save_policy(
@@ -4626,16 +4799,17 @@ async def test_automatic_art_never_takes_the_servers_own_art_and_generates_witho
     assert manager.art.generated == [ArtType.POSTER]
 
 
-async def test_a_separated_group_without_a_sort_title_still_sorts_behind_its_separator(
+async def test_a_separator_sorts_by_its_groups_sort_title_with_an_empty_title(
     manager: Manager, database: Database
 ) -> None:
     identity = await create(manager)
     await manager.service.editor.update(
-        identity, CollectionOptions(title="The Saga", collection_group="The Sagas")
+        identity, CollectionUpdate(title="The Saga", collection_group="The Sagas")
     )
 
     await manager.service.groups.save_policy(
-        "The Sagas", CollectionGroupPolicy(separator=True)
+        "The Sagas",
+        CollectionGroupPolicy(separator=True, sort_title_format="{group} {title}"),
     )
     await manager.service.groups.sync("The Sagas", RecordedReport())
 
@@ -4659,7 +4833,7 @@ async def test_deleting_group_with_separator_discards_separator(
 ) -> None:
     identity = await create(manager)
     await manager.service.editor.update(
-        identity, CollectionOptions(title="Saga", collection_group="Sagas")
+        identity, CollectionUpdate(title="Saga", collection_group="Sagas")
     )
     await manager.service.groups.save_policy(
         "Sagas",
@@ -4695,7 +4869,8 @@ async def test_separator_apply_raises_title_taken_on_collision(
         PublicServiceError, match="already has a collection titled Sagas"
     ):
         await manager.service.groups.save_policy(
-            "Sagas", CollectionGroupPolicy(separator=True)
+            "Sagas",
+            CollectionGroupPolicy(separator=True, sort_title_format="{group} {title}"),
         )
     async with manager.database.read_session() as session:
         group = await CollectionRepository(session).group("Sagas")
@@ -4717,7 +4892,8 @@ async def test_renaming_a_separated_group_to_a_taken_title_changes_nothing(
         ),
     )
     await manager.service.groups.save_policy(
-        "Parts", CollectionGroupPolicy(separator=True)
+        "Parts",
+        CollectionGroupPolicy(separator=True, sort_title_format="{group} {title}"),
     )
     with pytest.raises(
         PublicServiceError, match="already has a collection titled Sagas"
@@ -5125,7 +5301,7 @@ async def test_collection_mutations_keep_ledger_needs_and_deliveries_current(
 
     moved = await manager.service.editor.update(
         created_detail.id,
-        CollectionOptions(title="Minimal Saga", collection_group="Other"),
+        CollectionUpdate(title="Minimal Saga", collection_group="Other"),
     )
     assert moved.assets.background.needed is True
     assert moved.assets.theme.needed is True
@@ -5133,7 +5309,7 @@ async def test_collection_mutations_keep_ledger_needs_and_deliveries_current(
     # Moving back and deleting the group re-evaluates inherited needs.
     await manager.service.editor.update(
         created_detail.id,
-        CollectionOptions(title="Minimal Saga", collection_group="Minimal"),
+        CollectionUpdate(title="Minimal Saga", collection_group="Minimal"),
     )
     assert (
         await manager.service.reader.get(created_detail.id)
@@ -5208,8 +5384,11 @@ async def test_a_sync_logs_what_it_did_to_each_server_collection(
     await manager.service.groups.sync_collections([detail.id], first)
     again = RecordedReport()
     await manager.service.groups.sync_collections([detail.id], again)
-    await manager.service.editor.save_rule(
-        detail.id, library_rule(criteria=starts, minimum_items=1)
+    await save_rule(
+        manager.service,
+        manager.database,
+        detail.id,
+        library_rule(criteria=starts, minimum_items=1),
     )
     unticked = RecordedReport()
     await manager.service.groups.sync_collections([detail.id], unticked)

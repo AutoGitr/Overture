@@ -21,11 +21,11 @@ const SOURCES: Record<string, string> = Object.fromEntries(
   ).map(([path, source]) => [path.replace(/^\.\.\/\.\.\//, ""), source]),
 );
 
-interface Home {
+type Home = {
   pattern: RegExp;
   /** The files that may hold the concern, each with why when it is not the home. */
   homes: Record<string, string>;
-}
+};
 
 const HOMES: Record<string, Home> = {
   "server colours": {
@@ -54,6 +54,8 @@ const HOMES: Record<string, Home> = {
       "lib/components/GlobalCollectionDefaults.svelte":
         "each Arr service section has its own Search when added switch",
       "lib/components/Schedules.svelte": "each schedule row has its own on switch",
+      "lib/components/CollectionSetEditor.svelte":
+        "each media type a custom value makes a collection of turns on its own criteria",
       "lib/components/SourceOrderList.svelte": "each ordered row turns its source on",
       "lib/popups/NotificationsPopup.svelte": "each rule's row holds its own settings",
     },
@@ -97,7 +99,7 @@ describe("homes", () => {
   it.each(Object.keys(HOMES))("%s live only in their home", (concern) => {
     const { pattern, homes } = HOMES[concern]!;
     const strays = Object.entries(SOURCES)
-      .filter(([name, source]) => !(name in homes) && pattern.test(source))
+      .filter(([name, source]) => !Object.hasOwn(homes, name) && pattern.test(source))
       .map(([name]) => name);
 
     expect(

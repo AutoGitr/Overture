@@ -64,6 +64,24 @@ describe("Main", () => {
     expect(realtimeTransport.disconnect).toHaveBeenCalledOnce();
   });
 
+  it("reveals the movies without waiting for the shows or OvertureDB's status", async () => {
+    const never = async () => new Promise<Response>(() => {});
+    backend({
+      "/api/library/items": async (call: FetchCall) =>
+        new URL(call.url, location.origin).searchParams.get("media_type") === "movie"
+          ? libraryItems(call)
+          : never(),
+      "/api/catalog/status": never,
+    });
+
+    renderWithQueryClient(Main, { onLogout: vi.fn() });
+
+    await waitFor(() =>
+      expect(screen.queryByRole("status", { name: "Loading Overture" })).toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: "Select Alien" })).toBeInTheDocument();
+  });
+
   it("pins a notice while the media server refuses Overture, and checks again", async () => {
     const { calls } = backend({
       "/api/settings/connectivity": { media_server: true, tmdb: true },

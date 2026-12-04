@@ -18,7 +18,9 @@ import { toOptions, type SelectOption } from "./selectOptions";
 export function groupOptions(groups: readonly string[], held = ""): SelectOption[] {
   const names = [...groups, ...(held ? [held] : [])];
   return toOptions(
-    names.filter((name, index) => names.indexOf(name) === index).sort((a, b) => a.localeCompare(b)),
+    names
+      .filter((name, index) => names.indexOf(name) === index)
+      .toSorted((a, b) => a.localeCompare(b)),
   );
 }
 
@@ -29,13 +31,18 @@ export class CollectionGroupActions {
   private readonly renameRequest = createMutation(() => renameCollectionGroupMutation());
   private readonly deleteRequest = createMutation(() => deleteCollectionGroupMutation());
   private readonly feedback = createNotifier();
-  constructor(
-    private readonly group: () => string,
-    /** The other groups its collections can move to. */
-    private readonly others: () => string[],
-    /** How many collections the group holds, or null until that is known. */
-    private readonly members: () => number | null,
-  ) {}
+  private readonly group: () => string;
+  /** The other groups its collections can move to. */
+  private readonly others: () => string[];
+  /** How many collections the group holds, or null until that is known. */
+  private readonly members: () => number | null;
+
+  constructor(group: () => string, others: () => string[], members: () => number | null) {
+    this.group = group;
+    this.others = others;
+    this.members = members;
+  }
+
   get busy() {
     return this.renameRequest.isPending || this.deleteRequest.isPending;
   }
@@ -64,7 +71,7 @@ export class CollectionGroupActions {
     try {
       const result = await this.deleteRequest.mutateAsync({ path: { name: this.group() }, body });
       const errors = Object.values(result.errors);
-      if (errors.length) {
+      if (errors.length > 0) {
         this.feedback.error(
           `The group was kept because ${errors.length} collection operations failed: ${errors.join("; ")}`,
         );
@@ -136,7 +143,7 @@ export function choosableCollections(enabled: () => boolean): () => ChoosableCol
           ? [{ id: row.id, title: row.title, group: row.collection_group }]
           : [],
       )
-      .sort((a, b) => a.title.localeCompare(b.title)),
+      .toSorted((a, b) => a.title.localeCompare(b.title)),
   );
   return () => rows;
 }

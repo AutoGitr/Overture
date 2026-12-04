@@ -20,6 +20,7 @@ import {
 
 const rest = vi.hoisted(() => ({
   applyBulkItemOperation: vi.fn(),
+  invalidateCollectionLinks: vi.fn(),
   invalidateReconnectData: vi.fn(),
   invalidateSeasons: vi.fn(),
   invalidateTags: vi.fn(),
@@ -64,20 +65,19 @@ describe("realtime REST cache policy", () => {
     rest.invalidateSeasons.mockResolvedValue(undefined);
     rest.invalidateTags.mockResolvedValue(undefined);
     rest.invalidateReconnectData.mockResolvedValue(undefined);
+    rest.invalidateCollectionLinks.mockResolvedValue(undefined);
   });
 
-  it("invalidates collections and catalog links when matching or membership changes", () => {
+  it("re-reads collections, catalog links and titles' collection links, never the library lists", () => {
     applyRestCachePolicy(message("collections.changed", null));
-    expect(rest.invalidateTags).toHaveBeenCalledWith(["collections", "catalog", "library"]);
+    expect(rest.invalidateTags).toHaveBeenCalledExactlyOnceWith(["collections", "catalog"]);
+    expect(rest.invalidateCollectionLinks).toHaveBeenCalledOnce();
   });
 
   it("refreshes individual collection changes while coalescing full sync updates", () => {
     applyRestCachePolicy(message("collection.updated", { collection_id: 1, titles: true }));
-    expect(rest.invalidateTags).toHaveBeenCalledExactlyOnceWith([
-      "collections",
-      "catalog",
-      "library",
-    ]);
+    expect(rest.invalidateTags).toHaveBeenCalledExactlyOnceWith(["collections", "catalog"]);
+    expect(rest.invalidateCollectionLinks).toHaveBeenCalledOnce();
     rest.invalidateTags.mockClear();
     syncState.handleStarted(syncEvent({}));
     applyRestCachePolicy(message("collection.updated", { collection_id: 2, titles: true }));
@@ -86,9 +86,10 @@ describe("realtime REST cache policy", () => {
     expect(rest.invalidateTags).toHaveBeenCalledTimes(1);
   });
 
-  it("reads the library lists again only when a collection's linked titles change", () => {
+  it("re-reads titles' collection links only when the titles a collection links change", () => {
     applyRestCachePolicy(message("collection.updated", { collection_id: 1, titles: false }));
     expect(rest.invalidateTags).toHaveBeenCalledExactlyOnceWith(["collections", "catalog"]);
+    expect(rest.invalidateCollectionLinks).not.toHaveBeenCalled();
   });
 
   it("stores an item a user action changed, but leaves sync's items to the sync refresh", () => {
@@ -204,7 +205,10 @@ describe("live refresh failures", () => {
   });
 
   it("ignore a refresh that was cancelled", () => {
-    reportRefreshFailure(Object.assign(new Error("Aborted"), { name: "AbortError" }));
+    class AbortError extends Error {
+      override name = "AbortError";
+    }
+    reportRefreshFailure(new AbortError("Aborted"));
 
     expect(realtimeConnectionState.error).toBe("");
   });

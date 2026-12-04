@@ -83,7 +83,7 @@ describe("persistedState", () => {
     const config = persistedState("demo", {
       sources: {
         default: ["b", "a", "b"],
-        revive: (value: string[]) => [...new Set(value)].sort(),
+        revive: (value: string[]) => [...new Set(value)].toSorted(),
       },
     });
 

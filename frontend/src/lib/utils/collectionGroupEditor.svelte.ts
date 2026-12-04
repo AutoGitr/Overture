@@ -7,7 +7,7 @@ import {
 import type { CollectionRead, LibrarySectionRead } from "../../generated/rest/types.gen";
 import { queryClient } from "../rest/queryClient";
 import { goToCollectionsList, goToGroup } from "../router/routes";
-import { createNotifier } from "../stores/notificationState.svelte";
+import { confirmAction, createNotifier } from "../stores/notificationState.svelte";
 import { CollectionExport } from "./collectionExport.svelte";
 import { CollectionGroupForm } from "./collectionGroupForm.svelte";
 import { CollectionGroupActions } from "./collectionGroups.svelte";
@@ -25,10 +25,10 @@ export class CollectionGroupEditor {
   private readonly groups = createQuery(() => listCollectionGroupsOptions());
   private readonly feedback = createNotifier();
 
-  constructor(
-    private readonly group: () => string,
-    libraries: () => LibrarySectionRead[],
-  ) {
+  private readonly group: () => string;
+
+  constructor(group: () => string, libraries: () => LibrarySectionRead[]) {
+    this.group = group;
     this.saved = createQuery(() => getCollectionGroupPolicyOptions({ path: { name: group() } }));
     this.form = new CollectionGroupForm(
       libraries,
@@ -66,7 +66,7 @@ export class CollectionGroupEditor {
   /** Start the form over from the saved group, as after a change saved elsewhere. */
   async reload() {
     this.form.reset(
-      await queryClient.fetchQuery({
+      await queryClient.query({
         ...getCollectionGroupPolicyOptions({ path: { name: this.name } }),
         staleTime: 0,
       }),
@@ -82,6 +82,28 @@ export class CollectionGroupEditor {
     return true;
   }
 
+  /**
+   * Remove the group's set, saving at once; the collections it made stay in
+   * the group as ordinary collections, editable and deletable on their own.
+   */
+  async stopSet() {
+    const name = this.name;
+    const confirmed = await confirmAction({
+      title: `Stop the set of "${name}"?`,
+      message:
+        "It stops making and updating collections. The ones it made stay in the group as ordinary collections you can edit or delete. Other unsaved changes on this page are saved with it.",
+      confirmLabel: "Stop the set",
+    });
+    if (!confirmed) return;
+    const generator = this.form.generator;
+    this.form.generator = null;
+    if (await this.form.save(name)) {
+      this.feedback.success(`"${name}" no longer makes collections.`);
+    } else {
+      this.form.generator = generator;
+    }
+  }
+
   async rename() {
     const name = await this.actions.rename();
     if (name) goToGroup(name);
@@ -92,7 +114,7 @@ export class CollectionGroupEditor {
   }
 
   /** Download the group, its set and the collections it holds as a portable file. */
-  export() {
+  async export() {
     return this.exporter.run({ groups: [this.name] }, this.name);
   }
 }

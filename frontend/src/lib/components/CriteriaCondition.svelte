@@ -68,7 +68,7 @@
   /** A field holding a fixed set of values offers just those. */
   let fixed = $derived(field?.choices ?? []);
   /** A tag or text field suggests the values the libraries hold, as it is typed. */
-  let suggested = $derived((field?.kind === "tag" || field?.kind === "text") && !fixed.length);
+  let suggested = $derived((field?.kind === "tag" || field?.kind === "text") && fixed.length === 0);
   let current = $derived(condition.kind === "field" ? String(condition.value) : "");
   // TMDB knows keywords no title has yet, so a keyword condition asks it about
   // what is typed, once typing pauses.
@@ -84,9 +84,9 @@
       query: {
         media_type: mediaType,
         // Without a library, the values every library of the media type holds.
-        ...(libraryId ? { library_id: libraryId } : {}),
+        ...(libraryId && { library_id: libraryId }),
         field: condition.kind === "field" ? condition.field : "title",
-        ...(searchesTmdb && asked ? { query: asked } : {}),
+        ...(searchesTmdb && asked && { query: asked }),
       },
     }),
     enabled: suggested,
@@ -109,7 +109,7 @@
   });
 
   function choose(value: string) {
-    const [kind, name] = value.split(":");
+    const [kind, name] = value.split(":", 2);
     const chosenField = fields.find((entry) => entry.field === name);
     const chosenSource = sources.find((entry) => entry.type === name);
     if (kind === "field" && chosenField) onchange(fieldCondition(chosenField));
@@ -187,7 +187,7 @@
         value={String(condition.value)}
         oninput={(event) => (condition.value = event.currentTarget.value)}
       />
-    {:else if fixed.length}
+    {:else if fixed.length > 0}
       <Select
         label={`${label} value`}
         options={fixed}
@@ -248,7 +248,7 @@
         error={values.error}
         loading={values.isFetching}
         hasData={values.data !== undefined}
-        onretry={() => values.refetch()}
+        onretry={async () => values.refetch()}
       />
     </div>
   {/if}

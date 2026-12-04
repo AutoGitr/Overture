@@ -32,6 +32,14 @@ def hash_password(password: str) -> str:
     return PASSWORD_HASHER.hash(password)
 
 
+_UNSUPPORTED_HASH = (
+    "APP_PASSWORD_HASH must use an Argon2id hash. "
+    "Run overture password hash, paste the generated APP_PASSWORD_HASH "
+    "line into your configuration, then recreate the container or "
+    "restart the native service."
+)
+
+
 def validate_hash(value: str) -> str:
     """Reject unsupported or malformed hashes before accepting traffic."""
     candidate = value.strip()
@@ -39,18 +47,13 @@ def validate_hash(value: str) -> str:
         return ""
     try:
         parameters = extract_parameters(candidate)
-        if parameters.type != Type.ID or parameters.memory_cost > MAX_MEMORY_COST_KIB:
-            raise InvalidHashError
         # Parameter extraction does not validate the encoded salt and digest.
         for encoded in candidate.split("$")[-2:]:
             base64.b64decode(encoded, validate=True, padded=False, canonical=True)
     except (InvalidHashError, binascii.Error, UnicodeError) as exc:
-        raise ValueError(
-            "APP_PASSWORD_HASH must use an Argon2id hash. "
-            "Run overture password hash, paste the generated APP_PASSWORD_HASH "
-            "line into your configuration, then recreate the container or "
-            "restart the native service."
-        ) from exc
+        raise ValueError(_UNSUPPORTED_HASH) from exc
+    if parameters.type != Type.ID or parameters.memory_cost > MAX_MEMORY_COST_KIB:
+        raise ValueError(_UNSUPPORTED_HASH)
     return candidate
 
 

@@ -55,7 +55,7 @@
 
   let catalogTones = $derived(catalogEntry ? catalogStatus(catalogEntry) : null);
 
-  interface Row {
+  type Row = {
     title: string;
     selectLabel: string;
     meta: string | number | null;
@@ -149,7 +149,7 @@
       <a
         href={row.link.href}
         target="_blank"
-        rel="noreferrer"
+        rel="noopener noreferrer"
         class="item-poster"
         aria-label={row.link.label}
         title={row.link.title}

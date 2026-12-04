@@ -55,7 +55,9 @@ describe("catalog sidebar", () => {
     const { container } = renderWithQueryClient(Sidebar, { movies: [mediaSummary()] });
     expect(await screen.findByRole("button", { name: "Select Arrival" })).toBeInTheDocument();
     await waitFor(() =>
-      expect(container.querySelector(`img[src="${alien.poster_preview_url}"]`)).not.toBeNull(),
+      expect(
+        container.querySelector(`img[src="${CSS.escape(alien.poster_preview_url!)}"]`),
+      ).not.toBeNull(),
     );
     expect(screen.getByText("Draft")).toBeInTheDocument();
     expect(sidebarState.current).toBeNull();
@@ -77,6 +79,7 @@ describe("catalog sidebar", () => {
     expect(screen.getByRole("button", { name: "Select Arrival" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Select Alien" })).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    // eslint-disable-next-line unicorn/prefer-structured-clone -- structuredClone cannot copy a Svelte state proxy.
     const libraryFilters = JSON.parse(JSON.stringify(filterState.current));
     renderWithQueryClient(FiltersPopup);
     expect(screen.queryByText("Monitor status")).toBeNull();

@@ -286,7 +286,7 @@ class RuleSync:
             scopes, order=policy.order_type, limit=rule.item_limit
         )
         append = policy.sync_mode is SyncMode.APPEND and not was_smart
-        if append and row.unsynced:
+        if append and row.unsynced_members:
             # Members chosen in Overture since the last sync replace the server's.
             chosen = {item.id for items in wanted.values() for item in items}
             for item in current:
@@ -449,6 +449,6 @@ class RuleSync:
     async def _mark_synced(self, collection_id: int) -> None:
         async with self._access.database.write_session() as session:
             current = await CollectionRepository(session).get(collection_id)
-            if current is not None and current.unsynced:
-                current.unsynced = False
+            if current is not None and (current.unsynced or current.unsynced_members):
+                current.unsynced = current.unsynced_members = False
                 session.add(current)

@@ -2,6 +2,7 @@
 
 lazy from collections.abc import Sequence
 lazy from dataclasses import replace
+lazy from datetime import date
 lazy from typing import Literal, override
 
 lazy import httpx2
@@ -105,8 +106,8 @@ COLLECTION = TmdbCollection(
     title="The Matrix Collection",
     poster_url=None,
     parts=(
-        TmdbTitle(604, "The Matrix Reloaded", 2003, "2003-05-15", None),
-        TmdbTitle(603, "The Matrix", 1999, "1999-03-31", None),
+        TmdbTitle(604, "The Matrix Reloaded", 2003, date(2003, 5, 15), None),
+        TmdbTitle(603, "The Matrix", 1999, date(1999, 3, 31), None),
     ),
 )
 POSTER = SaveArtRequest(url=f"{IMAGE}/chosen.jpg", width=1000, height=1500)

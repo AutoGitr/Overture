@@ -21,6 +21,14 @@ _CREATE_SUSPENDED = 0x4
 
 @dataclass(frozen=True, slots=True)
 class ProcessResult:
+    """What a finished subprocess returned.
+
+    Attributes:
+        returncode: The process's exit status.
+        stdout: Everything it wrote to standard output.
+        error_tail: The end of what it wrote to standard error.
+    """
+
     returncode: int
     stdout: bytes
     error_tail: str
@@ -171,7 +179,7 @@ async def run_process(
         if os.name == "nt":
             job = WindowsJob(proc.pid)
         if cancelled:
-            raise asyncio.CancelledError
+            raise asyncio.CancelledError  # noqa: TRY301 -- the cancellation the spawn held back, raised where the process is cleaned up
         reporter = asyncio.create_task(_report(progress, on_line))
         readers = [
             asyncio.create_task(

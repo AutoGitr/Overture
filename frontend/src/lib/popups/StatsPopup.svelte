@@ -18,7 +18,7 @@
   import OverviewTab from "../components/stats/OverviewTab.svelte";
   import { uiState } from "../stores/uiState.svelte";
   import { MEDIA_ICONS } from "../utils/mediaIcons";
-  import { formatDateInTimezone } from "../utils/popupFormat";
+  import { formatInstant } from "../utils/popupFormat";
 
   const TABS = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
@@ -57,7 +57,7 @@
         type="button"
         class="btn btn-ghost btn-sm refresh-btn"
         disabled={statsQuery.isFetching}
-        onclick={() => statsQuery.refetch()}
+        onclick={async () => statsQuery.refetch()}
         title="Refresh statistics"
       >
         <RefreshCw size={13} class={statsQuery.isFetching ? "animate-spin" : ""} />
@@ -71,7 +71,7 @@
     error={statsQuery.error}
     loading={statsQuery.isFetching && !data}
     hasData={data !== undefined}
-    onretry={() => statsQuery.refetch()}
+    onretry={async () => statsQuery.refetch()}
   />
 
   {#if data}
@@ -141,7 +141,7 @@
             </p>
           </section>
         {/if}
-      {:else if activeTab === "database"}
+      {:else}
         <DatabaseTab stats={data} />
       {/if}
     </div>
@@ -150,7 +150,7 @@
   {#snippet footer()}
     {#if data}
       <span class="stats-timestamp actions-start">
-        Updated {formatDateInTimezone(data.generated_at, "UTC")}
+        Updated {formatInstant(data.generated_at)}
       </span>
     {/if}
     <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}>

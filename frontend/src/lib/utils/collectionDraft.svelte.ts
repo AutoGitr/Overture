@@ -38,10 +38,11 @@ import {
   CollectionRuleForm,
   defaultGenerator,
   defaultRule,
+  type DraftKind,
+  dropUnoffered,
   optionsBody,
   ruleBody,
   setLibrary,
-  type DraftKind,
 } from "./collectionFormShared.svelte";
 import { CollectionGroupForm } from "./collectionGroupForm.svelte";
 import { CriteriaPreview } from "./criteriaPreview.svelte";
@@ -142,12 +143,16 @@ export class CollectionDraft extends CollectionRuleForm {
     enabled: this.kind === "set",
   }));
 
-  constructor(
-    private readonly libraries: () => LibrarySectionRead[],
-    private readonly seed: () => TmdbCollectionResponse | null,
-  ) {
+  protected readonly libraries: () => LibrarySectionRead[];
+  private readonly seed: () => TmdbCollectionResponse | null;
+
+  constructor(libraries: () => LibrarySectionRead[], seed: () => TmdbCollectionResponse | null) {
     super();
-    ({ defaults: this.defaults, options: this.options } = this.formQueries());
+    this.libraries = libraries;
+    this.seed = seed;
+    const queries = this.formQueries();
+    this.defaults = queries.defaults;
+    this.options = queries.options;
     this.preview = new CriteriaPreview(() => this);
     this.set = new CollectionGroupForm(libraries, () => []);
   }
@@ -242,7 +247,7 @@ export class CollectionDraft extends CollectionRuleForm {
     const held = (this.collections.data ?? []).filter(
       (row) => row.managed && row.collection_group !== null && sameName(row.collection_group, name),
     );
-    if (held.length)
+    if (held.length > 0)
       notices.push({
         tone: "info",
         title: `"${held[0]?.collection_group}" already holds ${held.length === 1 ? "a collection" : `${held.length} collections`}`,
@@ -251,7 +256,7 @@ export class CollectionDraft extends CollectionRuleForm {
       });
     for (const set of sets) {
       const shared = set.library_ids.filter((id) => this.libraryIds.includes(id));
-      if (set.dimension !== this.set.generator?.dimension || !shared.length) continue;
+      if (set.dimension !== this.set.generator?.dimension || shared.length === 0) continue;
       notices.push({
         tone: "warning",
         title: `"${set.group}" already splits by ${this.dimensionLabel(set.dimension)}`,
@@ -264,10 +269,11 @@ export class CollectionDraft extends CollectionRuleForm {
 
   /** Why the form cannot be saved yet, or null when it can. */
   get blocker(): string | null {
-    if (!this.libraryIds.length) return "Choose a library";
+    if (this.libraryIds.length === 0) return "Choose a library";
     if (this.kind === "set") {
-      if (!this.setGroup) return "Name the set's group";
-      return this.setNotices.find((notice) => notice.tone === "error")?.title ?? null;
+      return this.setGroup
+        ? (this.setNotices.find((notice) => notice.tone === "error")?.title ?? null)
+        : "Name the set's group";
     }
     if (!this.title.trim()) return "Enter a title";
     if (!this.collectionGroup.trim()) return "Choose a group";
@@ -355,6 +361,8 @@ export class CollectionDraft extends CollectionRuleForm {
       ...groupPolicy(group),
       generator: { ...defaultGenerator(this.libraryIds), ...structuredClone(generator) },
     });
+    // A preset is smart where Plex can keep it so; elsewhere it is regular.
+    this.set.dropUnoffered();
   }
 
   /**
@@ -388,19 +396,21 @@ export class CollectionDraft extends CollectionRuleForm {
     this.activeEndMmdd = collection.active_end_mmdd ?? "";
     this.deleteWhenInactive = collection.delete_when_inactive;
     this.orderType = collection.order_type;
+    // A preset is smart where Plex can keep it so; elsewhere it is regular.
+    dropUnoffered(this);
   }
 
   /** Give the collection's group its preset's defaults where the group leaves them at Default. */
   private async fillGroup() {
     if (!this.presetGroup || !sameName(this.presetGroup.name, this.collectionGroup)) return;
     const path = { name: this.collectionGroup.trim() };
-    const existing = await queryClient.fetchQuery(getCollectionGroupPolicyOptions({ path }));
+    const existing = await queryClient.query(getCollectionGroupPolicyOptions({ path }));
     const missing = Object.fromEntries(
       Object.entries(groupPolicy(this.presetGroup)).filter(
         ([key, value]) => value !== null && existing[key as keyof typeof existing] == null,
       ),
     );
-    if (!Object.keys(missing).length) return;
+    if (Object.keys(missing).length === 0) return;
     const saved = await this.groupRequest.mutateAsync({ path, body: { ...existing, ...missing } });
     queryClient.setQueryData(getCollectionGroupPolicyOptions({ path }).queryKey, saved);
   }

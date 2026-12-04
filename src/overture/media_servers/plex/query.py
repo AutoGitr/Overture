@@ -11,6 +11,7 @@ not list matches nothing, as it would in Plex itself.
 
 lazy import urllib.parse
 lazy from collections.abc import Mapping
+lazy from contextlib import suppress
 lazy from dataclasses import dataclass
 lazy from datetime import UTC, date, datetime, timedelta
 
@@ -399,14 +400,12 @@ class _Decompiler:
         operator = f"{name[len(name.rstrip('!<>=')) :]}="
         field = self._fields.get(key)
         plex = FIELDS[field].plex if field is not None else None
-        try:
-            if field is None or plex is None:
-                raise ValueError
-            operator_, operand = self._operand(plex, key, operator, value)
-            return FieldCondition(field=field, operator=operator_, value=operand)
-        except ValueError, KeyError:
-            self.unmappable.append(f"{name}={value}")
-            return None
+        if field is not None and plex is not None:
+            with suppress(ValueError, KeyError):
+                operator_, operand = self._operand(plex, key, operator, value)
+                return FieldCondition(field=field, operator=operator_, value=operand)
+        self.unmappable.append(f"{name}={value}")
+        return None
 
     def _operand(
         self, plex: PlexField, key: str, operator: str, value: str

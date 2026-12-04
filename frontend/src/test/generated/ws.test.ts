@@ -38,8 +38,7 @@ describe("isServerWebSocketMessage for any frame", () => {
   it("accepts only a ping or an envelope naming a known event, and never throws", () => {
     fc.assert(
       fc.property(fc.oneof(fc.jsonValue(), envelope), (frame) => {
-        if (!isServerWebSocketMessage(frame)) return;
-        if (frame.event === "ping") return;
+        if (!isServerWebSocketMessage(frame) || frame.event === "ping") return;
         expect(WEBSOCKET_EVENTS).toContain(frame.event);
         expect(typeof frame.epoch).toBe("string");
         expect(typeof frame.sequence).toBe("number");
@@ -67,7 +66,9 @@ describe("routeServerWebSocketMessage", () => {
     const seen: unknown[] = [];
     const message = { epoch: "e", sequence: 1, event: "schedules.changed", data: { kind: "sync" } };
     routeServerWebSocketMessage(message as ServerWebSocketDataMessage, {
-      "schedules.changed": (data) => seen.push(data),
+      "schedules.changed": (data) => {
+        seen.push(data);
+      },
     });
     expect(seen).toEqual([{ kind: "sync" }]);
   });

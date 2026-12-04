@@ -218,12 +218,10 @@ async def oidc_callback(
     if auth.oidc is None:
         raise PublicServiceError(404, "OIDC login is disabled")
     binding = request.cookies.get(TRANSACTION_COOKIE)
+    if any(len(request.query_params.getlist(key)) != 1 for key in request.query_params):
+        auth.oidc.discard(binding)
+        return _oidc_failure(OIDCError("invalid"), auth)
     try:
-        if any(
-            len(request.query_params.getlist(key)) != 1 for key in request.query_params
-        ):
-            auth.oidc.discard(binding)
-            raise OIDCError("invalid")
         identity = await auth.oidc.complete(request.query_params, binding)
     except OIDCError as exc:
         return _oidc_failure(exc, auth)

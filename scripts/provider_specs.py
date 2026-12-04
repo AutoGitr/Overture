@@ -19,6 +19,8 @@ REDOC_MARKER = "__redoc_state = "
 
 @dataclass(frozen=True)
 class ProviderSource:
+    """A media server's pinned OpenAPI document, and where to fetch it."""
+
     name: str
     url: str
     host: str
@@ -127,14 +129,16 @@ def _validate(source: ProviderSource, document: dict[str, Any]) -> None:
 
 
 def prepare(source: ProviderSource, output: Path) -> None:
+    """Write *source*'s document into *output*, unless a valid one is there."""
     target = output / f"{source.name}-openapi.json"
     if target.is_file():
         try:
             document = cast("dict[str, Any]", json.loads(target.read_text()))
             _validate(source, document)
-            return
         except json.JSONDecodeError, OSError, RuntimeError:
             pass
+        else:
+            return
 
     document = _parse(source, _fetch(source))
     _validate(source, document)
@@ -148,6 +152,7 @@ def prepare(source: ProviderSource, output: Path) -> None:
 
 
 def main() -> None:
+    """Fetch every pinned media server API document the tests read."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args()

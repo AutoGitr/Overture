@@ -1,6 +1,7 @@
 """Coverage for collection listing, theme, matching, monitoring and image actions."""
 
 lazy from collections.abc import Collection
+lazy from datetime import date
 lazy from pathlib import Path
 lazy from typing import Any, get_args, override
 
@@ -281,7 +282,10 @@ async def test_get_collection_lists_members_and_catalog_candidates(
 ) -> None:
     row = await _collection(db_session, tmdb_collection_id=10)
     newer = MediaItem(
-        media_type=MediaType.MOVIE, title="Empire", year=1980, release_date="1980-05-21"
+        media_type=MediaType.MOVIE,
+        title="Empire",
+        year=1980,
+        release_date=date(1980, 5, 21),
     )
     select_art(
         newer,
@@ -293,7 +297,7 @@ async def test_get_collection_lists_members_and_catalog_candidates(
         media_type=MediaType.MOVIE,
         title="Star Wars",
         year=1977,
-        release_date="1977-05-25",
+        release_date=date(1977, 5, 25),
     )
     db_session.add_all([newer, older])
     await db_session.flush()

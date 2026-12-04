@@ -113,6 +113,10 @@ several servers or libraries is one collection. The same film in two folders,
 such as a 4K and an HD copy, is two titles, since each folder needs its own
 files. A season poster written under each server's name counts its size once.
 
+A title's or collection's poster opens it on the lead server's web app. When
+other servers hold it too, each one gets its own link beside the TMDB, TVDB
+and IMDb links, opening it on that server.
+
 ## Database record
 
 Every item and collection has a database record view that lists every stored

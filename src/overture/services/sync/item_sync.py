@@ -1,5 +1,6 @@
 """Per-item matching, creation, and update reconciliation."""
 
+lazy from collections.abc import Sequence
 lazy from dataclasses import dataclass
 
 lazy from sqlmodel import col, select
@@ -166,6 +167,25 @@ class ItemReconciler:
                 for_update=for_update,
             )
         return None
+
+    @staticmethod
+    async def find_kept_items(
+        session: AsyncSession, server_id: int, server_items: Sequence[ServerItem]
+    ) -> dict[tuple[str, MediaType], MediaItem]:
+        """Return the titles the server keeps its items as, where it still names them.
+
+        For each item it is the title :meth:`find_existing_item` finds first,
+        found for many items in one read; the titles are only identified.
+        """
+        kept = await MediaItemRepository(session).find_by_copies(
+            server_id, [server_item.id for server_item in server_items]
+        )
+        return {
+            (server_item.id, server_item.media_type): item
+            for server_item in server_items
+            if (item := kept.get((server_item.id, server_item.media_type))) is not None
+            and not _has_metadata_conflict(item, server_item)
+        }
 
     async def create_item(
         self,
@@ -349,7 +369,6 @@ async def record_copy(
     copy.server_item_id = server_item.id
     copy.library_id = server_item.library_id
     copy.removed_at = None
-    copy.verified_at = utc_now()
     copy.added_at = server_item.server_added_at
     copy.plays = server_item.plays
     copy.last_played_at = server_item.last_played_at

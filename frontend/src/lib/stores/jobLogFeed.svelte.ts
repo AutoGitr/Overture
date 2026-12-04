@@ -94,7 +94,7 @@ export class JobLogFeed {
   private shows(entry: JobLogEntry): boolean {
     return (
       !this.hidden.has(entry.outcome) &&
-      !(entry.server_id != null && this.hiddenServers.has(entry.server_id))
+      (entry.server_id == null || !this.hiddenServers.has(entry.server_id))
     );
   }
 
@@ -148,14 +148,15 @@ export class JobLogFeed {
 
   /** The lines the filters show, by the run's counts. */
   private listed(): number {
-    return OUTCOMES.reduce((sum, outcome) => {
-      if (this.hidden.has(outcome)) return sum;
-      let hiddenLines = 0;
+    let listed = 0;
+    for (const outcome of OUTCOMES) {
+      if (this.hidden.has(outcome)) continue;
+      listed += this.counts[outcome] ?? 0;
       for (const server of this.hiddenServers) {
-        hiddenLines += this.serverCounts[server]?.[outcome] ?? 0;
+        listed -= this.serverCounts[server]?.[outcome] ?? 0;
       }
-      return sum + (this.counts[outcome] ?? 0) - hiddenLines;
-    }, 0);
+    }
+    return listed;
   }
 
   /** Lines `first` up to `end` are on screen: fetch those not held, drop far ones. */
@@ -240,10 +241,9 @@ export class JobLogFeed {
   private async load(runId: string, page: number) {
     const request = new AbortController();
     this.loading.set(page, request);
-    const outcome = this.hidden.size
-      ? OUTCOMES.filter((shown) => !this.hidden.has(shown))
-      : undefined;
-    const hide_server = this.hiddenServers.size ? [...this.hiddenServers] : undefined;
+    const outcome =
+      this.hidden.size > 0 ? OUTCOMES.filter((shown) => !this.hidden.has(shown)) : undefined;
+    const hide_server = this.hiddenServers.size > 0 ? [...this.hiddenServers] : undefined;
     try {
       const result = await sdkData(
         getJobLog({
@@ -254,10 +254,10 @@ export class JobLogFeed {
         }),
       );
       if (this.runId !== runId || request.signal.aborted) return;
-      result.items.forEach((entry, index) => {
+      for (const [index, entry] of result.items.entries()) {
         const ordinal = result.offset + index;
         if (!this.lines.has(ordinal)) this.lines.set(ordinal, entry);
-      });
+      }
       // A live run only grows; a finished one's stored log is the whole of it.
       if (this.finished) {
         this.total = result.total;

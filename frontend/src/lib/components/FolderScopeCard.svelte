@@ -56,7 +56,7 @@
   error={scope.query.error}
   loading={scope.query.isFetching}
   hasData={scope.query.data !== undefined}
-  onretry={() => scope.query.refetch()}
+  onretry={async () => scope.query.refetch()}
 />
 <div class="option-card">
   <div style:opacity={scope.useSidebarItems ? 0.5 : undefined}>

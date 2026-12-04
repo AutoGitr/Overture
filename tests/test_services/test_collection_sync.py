@@ -1,7 +1,7 @@
 """Mirroring media-server collections, their members and their TMDB match."""
 
 lazy from dataclasses import replace
-lazy from datetime import UTC, timedelta
+lazy from datetime import date, timedelta
 lazy from pathlib import Path
 lazy from typing import Any, override
 
@@ -160,7 +160,7 @@ class BoxSets(MediaBrowserCollections):
     """Jellyfin's BoxSets, listed as given rather than asked for."""
 
     def __init__(self, client: JellyfinClient, listed: list[ServerCollection]) -> None:
-        super().__init__(client, themes=FolderThemes(), timezone=UTC)
+        super().__init__(client, themes=FolderThemes())
         self._listed = listed
 
     @override
@@ -432,7 +432,7 @@ def _facts(tmdb_id: int) -> TmdbFacts:
         networks=("HBO",) if tmdb_id == 4 else (),
         streaming=("Netflix",),
         status="Ended",
-        last_aired="2020-05-01" if tmdb_id == 4 else None,
+        last_aired=date(2020, 5, 1) if tmdb_id == 4 else None,
         collection_id=10 if tmdb_id == 1 else None,
         imdb_id=f"tt{tmdb_id:07d}",
         tvdb_id=None,
@@ -514,7 +514,7 @@ async def test_enrichment_reads_new_rematched_and_old_titles_once(
         values["Show"][TermKind.STREAMING],
     ) == (
         ["HBO"],
-        "2020-05-01",
+        date(2020, 5, 1),
         ["Netflix"],
     )
 
@@ -789,7 +789,7 @@ async def test_unsynced_choices_and_members_survive_a_library_sync(
     async with database.write_session() as session:
         row = (await _rows(database))["saga"]
         row.title = "Renamed"
-        row.unsynced = True
+        row.unsynced = row.unsynced_members = True
         session.add(row)
         await CollectionRepository(session).replace_members(row.id or 0, [movies["m2"]])
     server.listed = [replace(server.listed[0], thumb_url="https://server.test/new")]
@@ -802,6 +802,26 @@ async def test_unsynced_choices_and_members_survive_a_library_sync(
     async with database.read_session() as session:
         members = await CollectionItemRepository(session).members(refreshed.id or 0)
     assert [member.id for member in members] == [movies["m2"]]
+
+
+async def test_a_library_sync_takes_the_servers_members_after_an_options_save(
+    *, app_config: Settings, database: Database
+) -> None:
+    movies = await _seed_movies(database)
+    server = Server(_collection("saga", "m0", "m1"))
+    await _run(server, database, app_config)
+    async with database.write_session() as session:
+        row = (await _rows(database))["saga"]
+        row.title = "Renamed"
+        row.unsynced = True
+        session.add(row)
+    server.listed = [_collection("saga", "m1")]
+    await _run(server, database, app_config)
+    refreshed = (await _rows(database))["saga"]
+    assert (refreshed.title, refreshed.child_count) == ("Renamed", 1)
+    async with database.read_session() as session:
+        members = await CollectionItemRepository(session).members(refreshed.id or 0)
+    assert [member.id for member in members] == [movies["m1"]]
 
 
 UPLOADED = "0" * PHASH_HEX_LENGTH

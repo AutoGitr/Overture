@@ -5,7 +5,11 @@ import { fileURLToPath } from "node:url";
 
 const publicDir = new URL("../public/", import.meta.url);
 const designDir = new URL("../design/", import.meta.url);
-const themes = {
+/** The mark's three rings, outermost first. */
+const RINGS = [0, 1, 2] as const;
+type Three<T> = readonly [T, T, T];
+
+const themes: Record<"dark" | "light", { tones: Three<string>; text: string }> = {
   dark: { tones: ["#9ca1aa", "#bdb7ab", "#d8c7a3"], text: "#d8c7a3" },
   light: { tones: ["#626a76", "#746e62", "#806844"], text: "#292b31" },
 } as const;
@@ -36,38 +40,42 @@ async function outlined(name: string): Promise<Graphic> {
     height: bounds.height,
     source: source.replace(
       /<svg\b[^>]*>/,
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${[bounds.x, bounds.y, bounds.width, bounds.height].map(number).join(" ")}">`,
+      () =>
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${[bounds.x, bounds.y, bounds.width, bounds.height].map(number).join(" ")}">`,
     ),
   };
 }
 
 function mark(product: Product, small = false): Graphic & { radius: number } {
   const stroke = small ? 1.25 : 2.3;
-  const radii = small ? [7.375, 4.875, 2.375] : product === "overture" ? [23, 18, 13] : [23, 16, 9];
-  const corners = small ? [3.5, 2.5, 1.5] : [8.8, 7, 5.2];
-  const halfHeight = radii[0]! + stroke / 2;
+  const radii: Three<number> = small
+    ? [7.375, 4.875, 2.375]
+    : product === "overture"
+      ? [23, 18, 13]
+      : [23, 16, 9];
+  const corners: Three<number> = small ? [3.5, 2.5, 1.5] : [8.8, 7, 5.2];
+  const halfHeight = radii[0] + stroke / 2;
   const halfWidth =
-    product === "overture" ? halfHeight : (radii[0]! * Math.sqrt(3)) / 2 + stroke / 2;
-  const paths = themes.dark.tones
-    .map((color, index) => {
-      if (product === "overture") {
-        const half = radii[index]!;
-        const corner = corners[index]!;
-        return `<rect x="${number(-half)}" y="${number(-half)}" width="${number(half * 2)}" height="${number(half * 2)}" rx="${number(corner)}" stroke="${color}"/>`;
-      }
-      const radius = radii[index]!;
-      const x = (radius * Math.sqrt(3)) / 2;
-      const points = [
-        [0, -radius],
-        [x, -radius / 2],
-        [x, radius / 2],
-        [0, radius],
-        [-x, radius / 2],
-        [-x, -radius / 2],
-      ];
-      return `<polygon points="${points.map((point) => point.map(number).join(",")).join(" ")}" stroke="${color}"/>`;
-    })
-    .join("");
+    product === "overture" ? halfHeight : (radii[0] * Math.sqrt(3)) / 2 + stroke / 2;
+  const paths = RINGS.map((index) => {
+    const color = themes.dark.tones[index];
+    if (product === "overture") {
+      const half = radii[index];
+      const corner = corners[index];
+      return `<rect x="${number(-half)}" y="${number(-half)}" width="${number(half * 2)}" height="${number(half * 2)}" rx="${number(corner)}" stroke="${color}"/>`;
+    }
+    const radius = radii[index];
+    const x = (radius * Math.sqrt(3)) / 2;
+    const points = [
+      [0, -radius],
+      [x, -radius / 2],
+      [x, radius / 2],
+      [0, radius],
+      [-x, radius / 2],
+      [-x, -radius / 2],
+    ];
+    return `<polygon points="${points.map((point) => point.map(number).join(",")).join(" ")}" stroke="${color}"/>`;
+  }).join("");
   return {
     ...svg(
       halfWidth * 2,
@@ -76,7 +84,7 @@ function mark(product: Product, small = false): Graphic & { radius: number } {
     ),
     radius:
       product === "overture"
-        ? Math.sqrt(2) * (radii[0]! - corners[0]!) + corners[0]! + stroke / 2
+        ? Math.sqrt(2) * (radii[0] - corners[0]) + corners[0] + stroke / 2
         : halfHeight,
   };
 }
@@ -84,32 +92,35 @@ function mark(product: Product, small = false): Graphic & { radius: number } {
 function place(graphic: Graphic, x: number, y: number, width: number, height: number): string {
   return graphic.source.replace(/<svg\b[^>]*>/, (root) =>
     root
-      .replace(/\s(?:width|height)="[^"]*"/g, "")
+      .replaceAll(/\s(?:width|height)="[^"]*"/g, "")
       .replace(
         "<svg ",
-        `<svg x="${number(x)}" y="${number(y)}" width="${number(width)}" height="${number(height)}" preserveAspectRatio="xMidYMid meet" `,
+        () =>
+          `<svg x="${number(x)}" y="${number(y)}" width="${number(width)}" height="${number(height)}" preserveAspectRatio="xMidYMid meet" `,
       ),
   );
 }
 
 function themed(source: string, theme: Theme): string {
-  return themes.dark.tones
-    .reduce((result, color, index) => result.replaceAll(color, themes[theme].tones[index]!), source)
-    .replaceAll("currentColor", themes[theme].text);
+  let result = source;
+  for (const index of RINGS) {
+    result = result.replaceAll(themes.dark.tones[index], () => themes[theme].tones[index]);
+  }
+  return result.replaceAll("currentColor", () => themes[theme].text);
 }
 
 function adaptive(source: string): string {
   const rules = (theme: Theme) =>
     `:root{color:${themes[theme].text}}${themes[theme].tones.map((color, index) => `.tone-${index}{stroke:${color}}`).join("")}`;
-  return themes.dark.tones
-    .reduce(
-      (result, color, index) => result.replaceAll(`stroke="${color}"`, `class="tone-${index}"`),
-      source,
-    )
-    .replace(
-      /(<svg[^>]*>)/,
-      `$1<style>${rules("light")}@media(prefers-color-scheme:dark){${rules("dark")}}</style>`,
-    );
+  let result = source;
+  for (const [index, color] of themes.dark.tones.entries()) {
+    result = result.replaceAll(`stroke="${color}"`, () => `class="tone-${index}"`);
+  }
+  return result.replace(
+    /<svg[^>]*>/,
+    (root) =>
+      `${root}<style>${rules("light")}@media(prefers-color-scheme:dark){${rules("dark")}}</style>`,
+  );
 }
 
 async function saveSvg(name: string, source: string): Promise<void> {
@@ -200,58 +211,62 @@ for (const product of ["overture", "overturedb"] as const) {
   const social = svg(
     1200,
     630,
-    `<rect width="1200" height="630" fill="${background}"/>` +
-      place(
-        banner,
-        (1200 - banner.width) / 2,
-        (630 - banner.height) / 2,
-        banner.width,
-        banner.height,
-      ),
+    `<rect width="1200" height="630" fill="${background}"/>${place(
+      banner,
+      (1200 - banner.width) / 2,
+      (630 - banner.height) / 2,
+      banner.width,
+      banner.height,
+    )}`,
   );
   await savePng(`brand/${product}-social.png`, themed(social.source, "dark"), 1200);
-  if (product === "overture") {
-    await savePng("og.png", themed(social.source, "dark"), 1200);
-    await saveSvg("favicon.svg", adaptive(svg(16, 16, place(tab, 0, 0, 16, 16)).source));
-    for (const theme of ["dark", "light"] as const) {
-      for (const size of [16, 32]) {
-        await savePng(
-          `favicon-${size}${theme === "dark" ? "-dark" : ""}.png`,
-          themed(svg(size, size, place(tab, 0, 0, size, size)).source, theme),
-          size,
-        );
-      }
-    }
-    for (const size of [192, 512]) {
+  if (product !== "overture") continue;
+
+  await savePng("og.png", themed(social.source, "dark"), 1200);
+  await saveSvg("favicon.svg", adaptive(svg(16, 16, place(tab, 0, 0, 16, 16)).source));
+  for (const theme of ["dark", "light"] as const) {
+    for (const size of [16, 32]) {
       await savePng(
-        `pwa-${size}x${size}.png`,
-        themed(svg(size, size, place(icon, 0, 0, size, size)).source, "dark"),
+        `favicon-${size}${theme === "dark" ? "-dark" : ""}.png`,
+        themed(svg(size, size, place(tab, 0, 0, size, size)).source, theme),
         size,
       );
     }
-    const safeSize = (512 * 0.4 * icon.width) / icon.radius;
-    const launcher = svg(
-      512,
-      512,
-      `<rect width="512" height="512" fill="${background}"/>` +
-        place(icon, (512 - safeSize) / 2, (512 - safeSize) / 2, safeSize, safeSize),
-    );
-    const apple = svg(
-      512,
-      512,
-      `<rect width="512" height="512" fill="${background}"/>` +
-        place(icon, 51.2, 51.2, 409.6, 409.6),
-    );
-    await savePng("apple-touch-icon.png", themed(apple.source, "dark"), 180);
-    await savePng("pwa-maskable-512x512.png", themed(launcher.source, "dark"), 512);
   }
+  for (const size of [192, 512]) {
+    await savePng(
+      `pwa-${size}x${size}.png`,
+      themed(svg(size, size, place(icon, 0, 0, size, size)).source, "dark"),
+      size,
+    );
+  }
+  const safeSize = (512 * 0.4 * icon.width) / icon.radius;
+  const launcher = svg(
+    512,
+    512,
+    `<rect width="512" height="512" fill="${background}"/>${place(
+      icon,
+      (512 - safeSize) / 2,
+      (512 - safeSize) / 2,
+      safeSize,
+      safeSize,
+    )}`,
+  );
+  const apple = svg(
+    512,
+    512,
+    `<rect width="512" height="512" fill="${background}"/>${place(icon, 51.2, 51.2, 409.6, 409.6)}`,
+  );
+  await savePng("apple-touch-icon.png", themed(apple.source, "dark"), 180);
+  await savePng("pwa-maskable-512x512.png", themed(launcher.source, "dark"), 512);
 }
 if (process.argv.includes("--sync-db")) {
   const repo = new URL("../../../OvertureDB/", import.meta.url);
   await access(new URL("pyproject.toml", repo));
   const destination = new URL(".github/brand/", repo);
   await mkdir(destination, { recursive: true });
-  for (const name of await readdir(new URL("brand/", publicDir))) {
+  const exported = await readdir(new URL("brand/", publicDir));
+  for (const name of exported) {
     if (name.startsWith("overturedb-")) {
       await copyFile(new URL(`brand/${name}`, publicDir), new URL(name, destination));
     }

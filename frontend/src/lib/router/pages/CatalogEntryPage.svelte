@@ -47,7 +47,7 @@
         ].map((season) => season.season_num),
       ),
     ]
-      .sort((a, b) => a - b)
+      .toSorted((a, b) => a - b)
       .map((season_num) => ({
         season_num,
         title:
@@ -99,7 +99,7 @@
       error={seasonsQuery.error}
       loading={seasonsQuery.isFetching}
       hasData={seasonsQuery.data !== undefined}
-      onretry={() => seasonsQuery.refetch()}
+      onretry={async () => seasonsQuery.refetch()}
     />
   {/if}
   <DetailPanel {catalog} {view}>
@@ -111,7 +111,7 @@
             error={membersQuery.error}
             loading={membersQuery.isFetching}
             hasData={membersQuery.data !== undefined}
-            onretry={() => membersQuery.refetch()}
+            onretry={async () => membersQuery.refetch()}
           />
           {#if membersQuery.data}<CollectionMembers
               members={membersQuery.data.items}

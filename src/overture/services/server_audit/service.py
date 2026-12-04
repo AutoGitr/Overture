@@ -1,6 +1,7 @@
 """Server audit route-facing service operations."""
 
 lazy from collections.abc import Mapping, Sequence
+lazy from datetime import datetime
 
 lazy from ... import protocols
 lazy from ...config import Settings
@@ -121,7 +122,7 @@ class ServerAuditService:
 
     async def _require_current_snapshot(
         self,
-        snapshot_finished_at: str,
+        snapshot_finished_at: datetime,
         targets: Sequence[ServerAuditRefreshTarget | ServerAuditThemeDeleteTarget],
     ) -> None:
         """Reject actions not present in the named server-audit result view."""
@@ -137,7 +138,7 @@ class ServerAuditService:
 
     def _start_fix(
         self,
-        snapshot_finished_at: str,
+        snapshot_finished_at: datetime,
         *,
         art: Sequence[ServerAuditRefreshTarget],
         themes: Sequence[ServerAuditThemeDeleteTarget],

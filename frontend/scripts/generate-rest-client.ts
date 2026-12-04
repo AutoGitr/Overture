@@ -1,26 +1,24 @@
 import { readdir, readFile, rm } from "node:fs/promises";
-import { dirname, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import path from "node:path";
 
 import { createClient } from "@hey-api/openapi-ts";
 
-import config from "../openapi-ts.config";
+import config, { output } from "../openapi-ts.config";
 
-const scriptDir = dirname(fileURLToPath(import.meta.url));
-const frontendRoot = resolve(scriptDir, "..");
-const outputPath = resolve(frontendRoot, "src/generated/rest");
-const checkOutputPath = resolve(frontendRoot, "src/generated/rest.check");
+const frontendRoot = path.resolve(import.meta.dirname, "..");
+const outputPath = path.resolve(frontendRoot, "src/generated/rest");
+const checkOutputPath = path.resolve(frontendRoot, "src/generated/rest.check");
 const check = process.argv.includes("--check");
 
 async function filesIn(root: string, current = root): Promise<string[]> {
   const entries = await readdir(current, { withFileTypes: true }).catch(() => []);
   const files = await Promise.all(
     entries.map(async (entry) => {
-      const path = resolve(current, entry.name);
-      return entry.isDirectory() ? filesIn(root, path) : [relative(root, path)];
+      const entryPath = path.resolve(current, entry.name);
+      return entry.isDirectory() ? filesIn(root, entryPath) : [path.relative(root, entryPath)];
     }),
   );
-  return files.flat().sort();
+  return files.flat().toSorted();
 }
 
 async function generatedOutputMatches(expected: string, actual: string): Promise<boolean> {
@@ -30,23 +28,23 @@ async function generatedOutputMatches(expected: string, actual: string): Promise
 
   for (const file of expectedFiles) {
     const [expectedContent, actualContent] = await Promise.all([
-      readFile(resolve(expected, file)),
-      readFile(resolve(actual, file)),
+      readFile(path.resolve(expected, file)),
+      readFile(path.resolve(actual, file)),
     ]);
     if (!expectedContent.equals(actualContent)) return false;
   }
   return true;
 }
 
-async function generate(path: string): Promise<void> {
+async function generate(target: string): Promise<void> {
   const resolvedConfig = await config;
   await createClient({
     ...resolvedConfig,
     logs: "silent",
     output: {
-      ...(typeof resolvedConfig.output === "object" ? resolvedConfig.output : {}),
+      ...output,
       clean: true,
-      path,
+      path: target,
     },
   });
 }

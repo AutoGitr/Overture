@@ -72,7 +72,7 @@
           onchange={() => match.saveThreshold()}
         />
       </div>
-      <button class="btn btn-primary btn-sm" onclick={onmatch} disabled={saving || pending}>
+      <button type="button" class="btn btn-primary btn-sm" onclick={onmatch} disabled={saving || pending}>
         Match {artType.replace("_", " ")}
       </button>
     </div>

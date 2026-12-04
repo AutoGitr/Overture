@@ -18,6 +18,6 @@ export const libraryGate = {
     const running = OPERATION_TABS.filter(
       (other) => other !== tab && OPERATIONS[other].running,
     ).map((other) => (other === "sync" ? "the full sync" : OPERATIONS[other].label));
-    return running.length ? `Wait for ${list.format(running)} to finish.` : null;
+    return running.length > 0 ? `Wait for ${list.format(running)} to finish.` : null;
   },
 };

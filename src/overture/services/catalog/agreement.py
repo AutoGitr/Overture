@@ -3,11 +3,9 @@
 lazy from collections.abc import Iterable, Sequence
 
 lazy from ...catalog_contract.contract import catalog_art_url
-lazy from ...db.ledger import read_asset
-lazy from ...db.models.asset import Asset
+lazy from ...db.ledger import AssetFacts, HoldsAssets, read_asset
 lazy from ...db.models.catalog import CatalogCollection, CatalogItem
 lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.models.media_item import MediaItem
 lazy from ...db.models.season import Season
 lazy from ...domain import Agreement, CollectionPosterStyle, MediaType, ServerAsset
 lazy from ...schemas.catalog import CatalogSelections
@@ -21,7 +19,7 @@ lazy from .entries import (
 type Pair = tuple[str | None, str | None]
 
 
-def _art(asset: Asset) -> str | None:
+def _art(asset: AssetFacts) -> str | None:
     """An asset's selection as OvertureDB would hold it.
 
     An upload, which OvertureDB cannot hold, stands as its hash, so it
@@ -46,7 +44,8 @@ def agreement(*pairs: Pair) -> Agreement:
 
 
 def item_agreement(
-    item: MediaItem,
+    media_type: MediaType,
+    item: HoldsAssets,
     entry: CatalogItem | None,
     seasons: Iterable[Season],
     season_posters: dict[int, str],
@@ -70,7 +69,7 @@ def item_agreement(
                 for season in seasons
             )
         )
-        if item.media_type is MediaType.SHOW
+        if media_type is MediaType.SHOW
         else None,
         theme=agreement(
             (read_asset(item, ServerAsset.THEME).youtube_id, _theme(entry))

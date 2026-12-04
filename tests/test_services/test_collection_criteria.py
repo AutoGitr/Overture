@@ -2,8 +2,9 @@
 
 lazy from collections import Counter
 lazy from collections.abc import Sequence
-lazy from datetime import UTC, datetime, timedelta
+lazy from datetime import UTC, date, datetime, timedelta
 lazy from typing import cast
+lazy from zoneinfo import ZoneInfo
 
 lazy import pytest
 lazy from pydantic import ValidationError
@@ -32,6 +33,7 @@ lazy from overture.repositories.collection_items import CollectionItem
 lazy from overture.schemas.collections import (
     CollectionFieldRead,
     CollectionGeneratorBase,
+    CustomSetValue,
     FieldCondition,
     FilterGroup,
     MdblistSource,
@@ -67,7 +69,7 @@ def _item(item_id: int = 1, **kwargs: object) -> CollectionItem:
         "media_type": MediaType.MOVIE,
         "title": "Star Wars",
         "year": 1977,
-        "release_date": "1977-05-25",
+        "release_date": date(1977, 5, 25),
         "critic_rating": 8.6,
         "duration_seconds": 121 * 60 + 59,
         "studio": "Lucasfilm",
@@ -108,12 +110,15 @@ def _context(
 
 
 def _matches(
-    item: CollectionItem, *conditions: FieldCondition, mode: str = "all"
+    item: CollectionItem,
+    *conditions: FieldCondition,
+    mode: str = "all",
+    context: CriteriaContext | None = None,
 ) -> bool:
     group = FilterGroup.model_validate(
         {"mode": mode, "conditions": [c.model_dump() for c in conditions]}
     )
-    return evaluate([item], group, _context()) == [item]
+    return evaluate([item], group, context or _context()) == [item]
 
 
 @pytest.mark.parametrize(
@@ -162,9 +167,19 @@ def test_times_count_days_back_from_this_moment_as_plex_does() -> None:
     added = _item(server_added_at=NOW - timedelta(days=365, hours=1))
     assert not _matches(added, _field(FilterField.ADDED, FilterOperator.IN_LAST, 365))
     assert _matches(added, _field(FilterField.ADDED, FilterOperator.NOT_IN_LAST, 365))
-    # A time SQLite kept without its zone is UTC.
-    naive = _item(server_added_at=NOW.replace(tzinfo=None) - timedelta(hours=1))
-    assert _matches(naive, _field(FilterField.ADDED, FilterOperator.IN_LAST, 1))
+
+
+def test_dates_are_the_apps_own_dates() -> None:
+    # 23:30 UTC on 3 December is already 4 December in Stockholm.
+    added = _item(server_added_at=datetime(2026, 12, 3, 23, 30, tzinfo=UTC))
+    after = _field(FilterField.ADDED, FilterOperator.AFTER, "2026-12-03")
+    stockholm = CriteriaContext(
+        sources={},
+        collections={},
+        now=datetime(2026, 12, 4, 12, tzinfo=ZoneInfo("Europe/Stockholm")),
+    )
+    assert _matches(added, after, context=stockholm)
+    assert not _matches(added, after)
 
 
 def test_criteria_read_only_the_values_they_test() -> None:
@@ -647,9 +662,9 @@ def test_sets_count_filter_rank_and_title_values() -> None:
     decades = CollectionGeneratorBase(
         dimension=SetDimension.DECADE, title_format="{value}s"
     )
-    counts = count_values(decades, items, _context())
+    counts = count_values(decades, MediaType.MOVIE, items, _context())
     assert counts == Counter({"1970": 2, "1990": 1})
-    values = set_values(decades, counts, {})
+    values = set_values(decades, MediaType.MOVIE, counts, {})
     assert [(value.title, value.count) for value in values] == [
         ("1970s", 2),
         ("1990s", 1),
@@ -668,8 +683,8 @@ def test_sets_count_filter_rank_and_title_values() -> None:
         top=1,
         title_format="Unwatched {value}",
     )
-    counts = count_values(genres, items, _context())
-    values = set_values(genres, counts, {})
+    counts = count_values(genres, MediaType.MOVIE, items, _context())
+    values = set_values(genres, MediaType.MOVIE, counts, {})
     assert [value.title for value in values] == ["Unwatched Action"]
     assert values[0].criteria.groups == [unplayed]
 
@@ -679,12 +694,38 @@ def test_sets_count_filter_rank_and_title_values() -> None:
         strip_suffix=" Collection",
         include=["the matrix collection"],
     )
-    counts = count_values(franchises, items, _context())
-    values = set_values(franchises, counts, {"10": "The Matrix Collection"})
+    counts = count_values(franchises, MediaType.MOVIE, items, _context())
+    values = set_values(
+        franchises, MediaType.MOVIE, counts, {"10": "The Matrix Collection"}
+    )
     assert [(value.value, value.title) for value in values] == [("10", "Matrix")]
     assert values[0].criteria.source_conditions() == [
         SourceCondition(source=TmdbCollectionSource(collection_id=10))
     ]
+
+
+def test_a_custom_value_makes_collections_only_of_the_media_types_it_names() -> None:
+    items = [_item(1, year=1977, genre=["Sci-Fi"]), _item(2, year=1994, genre=[])]
+    sci_fi = FilterGroup(
+        conditions=[_field(FilterField.GENRE, FilterOperator.IS, "Sci-Fi")]
+    )
+    universes = CollectionGeneratorBase(
+        dimension=SetDimension.CUSTOM,
+        custom_values=[
+            CustomSetValue(
+                name="Both", criteria={MediaType.MOVIE: sci_fi, MediaType.SHOW: sci_fi}
+            ),
+            CustomSetValue(name="Shows", criteria={MediaType.SHOW: sci_fi}),
+        ],
+    )
+
+    movies = count_values(universes, MediaType.MOVIE, items, _context())
+
+    assert movies == Counter({"Both": 1})
+    [value] = set_values(universes, MediaType.MOVIE, movies, {})
+    assert (value.title, value.criteria) == ("Both", sci_fi)
+    with pytest.raises(ValidationError, match="Add a condition to Empty"):
+        CustomSetValue(name="Empty", criteria={MediaType.MOVIE: FilterGroup()})
 
 
 def test_set_titles_need_the_value() -> None:

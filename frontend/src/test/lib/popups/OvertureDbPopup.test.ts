@@ -144,11 +144,10 @@ describe("OvertureDbPopup sync", () => {
 describe("OvertureDbPopup export", () => {
   beforeEach(() => {
     storeCatalogStatus(catalogStatus());
-    Object.defineProperty(URL, "createObjectURL", {
-      configurable: true,
-      value: vi.fn(() => "blob:selections"),
+    Object.defineProperties(URL, {
+      createObjectURL: { configurable: true, value: vi.fn(() => "blob:selections") },
+      revokeObjectURL: { configurable: true, value: vi.fn() },
     });
-    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
   });
 
   afterEach(() => {

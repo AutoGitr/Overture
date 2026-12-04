@@ -31,24 +31,14 @@ class CriteriaContext:
     #: The titles of the other collections each item belongs to; never the
     #: collection being evaluated, so a catch-all keeps what it caught.
     collections: Mapping[int, Sequence[str]]
+    #: This moment on the app's clock (``TZ``), whose dates date conditions
+    #: compare, as Plex compares them on its own clock.
     now: datetime
-
-
-def _iso_day(value: str | None) -> date | None:
-    try:
-        return date.fromisoformat(value[:10]) if value else None
-    except ValueError:
-        return None
-
-
-def _moment(value: datetime | None) -> datetime | None:
-    """A stored time, which SQLite may keep without its UTC zone."""
-    return value if value is None or value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def _last_played(item: CollectionItem) -> datetime:
     """A title never played was last played before any date."""
-    return _moment(item.last_played_at) or datetime.min.replace(tzinfo=UTC)
+    return item.last_played_at or datetime.min.replace(tzinfo=UTC)
 
 
 def _minutes(item: CollectionItem) -> int | None:
@@ -136,8 +126,8 @@ _GETTERS: dict[FilterField, _Getter] = {
     FilterField.USER_RATING: lambda item: item.user_rating,
     FilterField.DURATION: _minutes,
     FilterField.PLAYS: lambda item: item.plays,
-    FilterField.ADDED: lambda item: _moment(item.server_added_at),
-    FilterField.RELEASED: lambda item: _iso_day(item.release_date),
+    FilterField.ADDED: lambda item: item.server_added_at,
+    FilterField.RELEASED: lambda item: item.release_date,
     FilterField.LAST_PLAYED: _last_played,
     FilterField.UNPLAYED: lambda item: item.unplayed,
     FilterField.IN_PROGRESS: lambda item: item.in_progress,
@@ -155,7 +145,7 @@ _GETTERS: dict[FilterField, _Getter] = {
     FilterField.TMDB_RATING: lambda item: item.tmdb_rating,
     FilterField.TMDB_VOTES: lambda item: item.tmdb_votes,
     FilterField.SHOW_STATUS: lambda item: _one(item.show_status),
-    FilterField.LAST_AIRED: lambda item: _iso_day(item.last_aired),
+    FilterField.LAST_AIRED: lambda item: item.last_aired,
 }
 _VALUES: frozendict[FilterField, _Getter] = frozendict(_GETTERS)  # pyright: ignore[reportCallIssue] -- stale frozendict stub
 
@@ -219,7 +209,11 @@ def _date(
     # Like Plex, an unknown date matches no date condition.
     if candidate is None:
         return False
-    day = candidate.date() if isinstance(candidate, datetime) else candidate
+    day = (
+        candidate.astimezone(now.tzinfo).date()
+        if isinstance(candidate, datetime)
+        else candidate
+    )
     match operator:
         case FilterOperator.IN_LAST | FilterOperator.NOT_IN_LAST:
             span = timedelta(days=float(target))

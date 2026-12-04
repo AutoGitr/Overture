@@ -67,16 +67,14 @@ lazy from ..schemas.collections import (
     CollectionKindRequest,
     CollectionMembersUpdate,
     CollectionMissing,
-    CollectionOptions,
     CollectionPreview,
     CollectionPreviewRequest,
     CollectionRead,
     CollectionRequest,
     CollectionRequestResult,
-    CollectionRuleRead,
-    CollectionRuleWrite,
     CollectionSetEntry,
     CollectionSetPreview,
+    CollectionUpdate,
     DeleteCollectionThemeResponse,
     KindRecommendation,
     LibraryId,
@@ -193,8 +191,10 @@ async def list_collection_field_values(
     library_id: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
     query: Annotated[str | None, Query(max_length=200)] = None,
 ) -> list[CollectionFieldValue]:
-    """List a criteria field's values in a library, or in every library of the
-    media type, most common first."""
+    """List a criteria field's values, most common first.
+
+    The values are those of one library, or of every library of the media type.
+    """
     return await discovery.field_values(media_type, library_id, field, query)
 
 
@@ -459,10 +459,10 @@ async def create_collection(
 @router.put("/{collection_id}")
 async def update_collection(
     collection_id: CollectionIdPath,
-    body: CollectionOptions,
+    body: CollectionUpdate,
     editor: CollectionEditorDep,
 ) -> CollectionDetail:
-    """Save collection metadata and display options; a sync sends them."""
+    """Save the collection's options and criteria; a sync sends them."""
     return await editor.update(collection_id, body)
 
 
@@ -484,16 +484,6 @@ async def set_collection_members(
 ) -> CollectionDetail:
     """Save collection membership and order; a sync sends them."""
     return await editor.set_members(collection_id, body)
-
-
-@router.put("/{collection_id}/rule")
-async def save_collection_rule(
-    collection_id: CollectionIdPath,
-    body: CollectionRuleWrite,
-    editor: CollectionEditorDep,
-) -> CollectionRuleRead:
-    """Save a collection's criteria and inheritance overrides."""
-    return await editor.save_rule(collection_id, body)
 
 
 @router.get("/{collection_id}/adopt")

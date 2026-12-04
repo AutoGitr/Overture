@@ -1,6 +1,8 @@
-"""Season rows must be tied to their MediaItem by a real foreign key, and
-deleting a MediaItem must delete its seasons - both through the ORM and at
-the raw database level."""
+"""Seasons belong to their media item by a foreign key that deletes them with it.
+
+Deleting a media item deletes its seasons both through the ORM and at the raw
+database level.
+"""
 
 lazy import pytest
 lazy from sqlalchemy.exc import IntegrityError, InvalidRequestError
@@ -56,9 +58,11 @@ async def test_deleting_media_item_via_orm_cascades_to_seasons(
 async def test_deleting_media_item_via_raw_sql_cascades_to_seasons(
     db_session: AsyncSession,
 ) -> None:
-    """The database-level ON DELETE CASCADE backs up the ORM cascade for any
-    deletion path that bypasses the SQLAlchemy session, e.g. a raw SQL
-    statement or an external tool."""
+    """The database's ON DELETE CASCADE deletes seasons the ORM never sees go.
+
+    That covers any deletion that bypasses the SQLAlchemy session, such as a raw
+    SQL statement or an external tool.
+    """
     item = await _seed_item_with_seasons(db_session)
     item_id = item.id
     db_session.expunge_all()

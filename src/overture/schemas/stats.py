@@ -1,5 +1,7 @@
 """Stats REST schemas."""
 
+lazy from datetime import datetime
+
 lazy from pydantic import Field, computed_field
 
 lazy from .base import StrictBaseModel
@@ -121,7 +123,7 @@ class BackupStats(StrictBaseModel):
 
     total_backups: int = 0
     total_size_bytes: int = 0
-    latest_backup_at: str | None = None
+    latest_backup_at: datetime | None = None
 
 
 class ImageCacheStats(StrictBaseModel):
@@ -156,4 +158,4 @@ class StatsResponse(StrictBaseModel):
     backups: BackupStats
     image_cache: ImageCacheStats
     storage: StorageSummary
-    generated_at: str
+    generated_at: datetime

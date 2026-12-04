@@ -35,6 +35,7 @@ lazy from ...schemas.collections import (
     CollectionGenerator,
     CollectionLibraryCriteria,
     CollectionRuleWrite,
+    CollectionUpdate,
 )
 lazy from ...utils.errors import PublicServiceError
 lazy from ..catalog.issue import preset_issue
@@ -222,20 +223,14 @@ class PresetUseTracker:
     ) -> None:
         """Apply the item's changed parts to the collection; the rest stays."""
         options = {key: getattr(item, key) for key in changed if key in _OPTIONS}
-        if options:
-            async with self._access.database.read_session() as session:
-                row = await self._access.require_managed(session, collection_id)
-            await self._editor.update(
-                collection_id, saved_options(row, row.rule).model_copy(update=options)
-            )
         rule = {key: getattr(item, key) for key in changed if key in _RULE}
-        if not rule and "criteria" not in changed:
+        if not options and not rule and "criteria" not in changed:
             return
         async with self._access.database.read_session() as session:
             row = await self._access.require_managed(session, collection_id)
             saved = rule_read(row.rule, row)
         if saved is None:
-            return
+            raise RuntimeError("A managed collection has a rule")
         if "criteria" in changed:
             types = await self._access.libraries.library_types(
                 library.library_id for library in saved.libraries
@@ -249,11 +244,27 @@ class PresetUseTracker:
                 )
                 for library in saved.libraries
             ]
-        await self._editor.save_rule(
+        # A set's collection takes its criteria from the set; the update refuses
+        # a change to them.
+        keeps_set_rule = row.generated_value is not None and not rule
+        await self._editor.update(
             collection_id,
-            CollectionRuleWrite(
-                **saved.model_dump(include=set(CollectionRuleWrite.model_fields)),
-            ).model_copy(update=rule),
+            CollectionUpdate.model_validate(
+                {
+                    # Left unset, the TMDB collection follows the criteria.
+                    **saved_options(row, row.rule).model_dump(
+                        exclude_unset=True, exclude={"tmdb_collection_id"}
+                    ),
+                    **options,
+                    "rule": None
+                    if keeps_set_rule
+                    else CollectionRuleWrite(
+                        **saved.model_dump(
+                            include=set(CollectionRuleWrite.model_fields)
+                        ),
+                    ).model_copy(update=rule),
+                }
+            ),
         )
 
     async def _take_group(

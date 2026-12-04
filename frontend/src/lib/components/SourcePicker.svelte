@@ -52,13 +52,14 @@
   let search = $derived(kind === "person" ? people : kind === "mdblist" ? lists : titles);
   let results = $derived.by(() => {
     switch (kind) {
-      case "person":
+      case "person": {
         return (people.data?.results ?? []).map((person) => ({
           id: person.tmdb_id,
           name: person.name,
           detail: person.known_for_department,
         }));
-      case "mdblist":
+      }
+      case "mdblist": {
         return (lists.data ?? []).map((list) => ({
           id: list.id,
           name: list.name,
@@ -66,7 +67,8 @@
             .filter(Boolean)
             .join(", "),
         }));
-      default:
+      }
+      default: {
         return (titles.data?.results ?? []).flatMap((result) =>
           (result.kind === "collection") === (kind === "franchise")
             ? [
@@ -78,6 +80,7 @@
               ]
             : [],
         );
+      }
     }
   });
   let noun = $derived(
@@ -149,9 +152,9 @@
   {#if picked}<span class="hint">{picked}</span>{/if}
   {#if search.error}
     <p class="hint" role="alert">{errorMessage(search.error, "Search failed")}</p>
-  {:else if submitted && search.isSuccess && !results.length}
+  {:else if submitted && search.isSuccess && results.length === 0}
     <p class="hint">No matches.</p>
-  {:else if submitted && results.length}
+  {:else if submitted && results.length > 0}
     <ul aria-label={`${label} results`}>
       {#each results.slice(0, 8) as result (result.id)}
         <li>

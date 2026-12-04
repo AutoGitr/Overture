@@ -6,10 +6,10 @@ import { JobLogFeed } from "./jobLogFeed.svelte";
 export type JobStatus = "idle" | "running" | "completed" | "stopped" | "failed";
 
 /** How one job's events are read. */
-export interface JobLifecycleConfig {
+export type JobLifecycleConfig = {
   /** Message shown when the job fails without one. */
   failureMessage: string;
-}
+};
 
 /**
  * One background job as its realtime events describe it.
@@ -144,10 +144,10 @@ export class JobLifecycleState<T extends JobEnvelope> {
     this.read = data.read ?? this.read;
     this.started_at = data.started_at || this.started_at;
     this.schedule = data.schedule ?? this.schedule;
-    this.absorb(data);
+    this.absorb?.(data);
     this.log.apply(data);
   }
 
   /** Take what a subclass reads from each event besides the shared figures. */
-  protected absorb(_data: T) {}
+  protected absorb?(data: T): void;
 }

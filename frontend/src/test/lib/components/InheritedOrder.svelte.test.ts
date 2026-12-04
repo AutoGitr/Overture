@@ -7,10 +7,7 @@ const LABELS = { overturedb: "OvertureDB", tmdb: "TMDB", generate: "Generate" };
 function boxes() {
   return screen
     .getAllByRole("listitem")
-    .map((row) => [
-      row.textContent?.trim(),
-      (row.querySelector("input") as HTMLInputElement).checked,
-    ]);
+    .map((row) => [row.textContent.trim(), row.querySelector("input")!.checked]);
 }
 
 describe("InheritedOrder", () => {

@@ -76,7 +76,7 @@ describe("route helpers", () => {
     goToItemArt(show);
     await expectPath("/shows/7-firefly/art/poster");
 
-    goToItemArt(movie, "background");
+    goToItemArt(movie, { subtab: "background" });
     await expectPath("/movies/42-the-matrix/art/background");
 
     goToItemThemes(show);

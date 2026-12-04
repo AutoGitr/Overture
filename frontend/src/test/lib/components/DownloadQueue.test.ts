@@ -8,7 +8,7 @@ import { itemDownload } from "../../helpers/fixtures";
 
 /** A running download of *title*'s poster, or of its theme. */
 function download(id: string, title: string, jobType: "art" | "theme" = "art"): DownloadJobEvent {
-  const event = itemDownload(id, 1);
+  const event = itemDownload(id, 1, "started");
   const target = {
     target_type: "item",
     source: jobType === "art" ? "TMDB" : "YouTube",
@@ -24,7 +24,7 @@ function download(id: string, title: string, jobType: "art" | "theme" = "art"): 
 function rows(): string[] {
   return within(screen.getByRole("region", { name: "Downloads" }))
     .getAllByText(/.+/, { selector: ".download-title" })
-    .map((title) => title.textContent ?? "");
+    .map((title) => title.textContent);
 }
 
 describe("DownloadQueue", () => {

@@ -5,10 +5,10 @@ import { libraryFilterMatchOptions } from "../rest/queries";
 import { criteriaPredicate, isEmptyCriteria, serverConditions } from "./libraryCriteria";
 
 /** The saved custom filter a list applies, by media type. */
-export interface CustomFilterTarget {
+export type CustomFilterTarget = {
   mediaType: MediaType;
   filterId: number | null;
-}
+};
 
 /**
  * The titles a saved custom filter keeps: its metadata and source conditions

@@ -13,19 +13,29 @@ class ClientConnection(Protocol):
     regardless of what it names them.
     """
 
-    async def accept(self) -> None: ...
+    async def accept(self) -> None:
+        """Accept the client's connection."""
+        ...
 
-    async def close(self, code: int = 1000) -> None: ...
+    async def close(self, code: int = 1000) -> None:
+        """Close the connection with *code*."""
+        ...
 
-    async def send_text(self, data: str, /) -> None: ...
+    async def send_text(self, data: str, /) -> None:
+        """Send *data* as a text frame."""
+        ...
 
-    async def send_json(self, data: Any, /) -> None: ...
+    async def send_json(self, data: Any, /) -> None:
+        """Send *data* as JSON."""
+        ...
 
 
 class ConnectivityProbe(Protocol):
     """Anything whose reachability the status endpoint reports."""
 
-    async def test_connection(self) -> bool: ...
+    async def test_connection(self) -> bool:
+        """Return whether the service answers."""
+        ...
 
 
 class EventPublisher(Protocol):
@@ -37,9 +47,13 @@ class EventPublisher(Protocol):
         payload: Any = None,
         *,
         before_publish: Callable[[str, Any], None] | None = None,
-    ) -> None: ...
+    ) -> None:
+        """Publish *event* with *payload*, calling *before_publish* just before."""
+        ...
 
     async def broadcast_built(
         self,
         builder: Callable[[], tuple[str, Any] | None],
-    ) -> bool: ...
+    ) -> bool:
+        """Publish the event *builder* returns, if any, and return whether it did."""
+        ...

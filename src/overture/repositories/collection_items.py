@@ -3,7 +3,7 @@
 lazy import asyncio
 lazy from collections.abc import Collection, Iterable, Mapping, Sequence
 lazy from dataclasses import dataclass, field
-lazy from datetime import datetime
+lazy from datetime import date, datetime
 lazy from itertools import batched
 lazy from typing import Any, NamedTuple, cast
 
@@ -57,7 +57,7 @@ class CollectionItem(NamedTuple):
     last_played_at: datetime | None
     unplayed: bool | None
     in_progress: bool | None
-    release_date: str | None
+    release_date: date | None
     versions: int | None
     hdr: bool | None
     dolby_vision: bool | None
@@ -69,7 +69,7 @@ class CollectionItem(NamedTuple):
     tmdb_rating: float | None
     tmdb_votes: int | None
     show_status: str | None
-    last_aired: str | None
+    last_aired: date | None
     server_added_at: datetime | None
     #: The values read for it, by kind; see :class:`TermSelection`.
     terms: Mapping[TermKind, Sequence[str]]

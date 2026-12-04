@@ -1,6 +1,7 @@
 """TMDB API client."""
 
 lazy from dataclasses import dataclass
+lazy from datetime import date
 lazy from typing import Any, Literal
 
 lazy import httpx2
@@ -20,6 +21,7 @@ lazy from ..domain import (
 lazy from ..schemas.art import ArtCandidate
 lazy from ..utils.art_urls import art_preview_url
 lazy from ..utils.cache import AsyncMemoizer
+lazy from ..utils.time import parse_calendar_date
 lazy from .http import (
     ClientFactory,
     LazyClient,
@@ -53,7 +55,7 @@ class TmdbTitle:
     tmdb_id: int
     title: str
     year: int | None
-    release_date: str | None
+    release_date: date | None
     poster_url: str | None
 
 
@@ -122,7 +124,7 @@ class TmdbFacts:
     #: Subscription services streaming the title in the requested region.
     streaming: tuple[str, ...]
     status: str | None
-    last_aired: str | None
+    last_aired: date | None
     #: The TMDB collection a movie belongs to.
     collection_id: int | None
     #: The title's IDs elsewhere, which complete what the media server names.
@@ -137,8 +139,15 @@ class TmdbCollection:
     tmdb_id: int
     title: str
     poster_url: str | None
+    #: Oldest first, and those not yet dated last, however they were given.
     parts: tuple[TmdbTitle, ...]
     overview: str | None = None
+
+    def __post_init__(self) -> None:
+        ordered = sorted(
+            self.parts, key=lambda part: (_released(part), part.title, part.tmdb_id)
+        )
+        object.__setattr__(self, "parts", tuple(ordered))
 
     @property
     def summary(self) -> TmdbTitle:
@@ -179,21 +188,21 @@ def _records(data: dict[str, Any], key: str) -> list[dict[str, Any]]:
     return records
 
 
-def _year(date: object) -> int | None:
-    """Return the year of a TMDB ``YYYY-MM-DD`` date, if it has one."""
-    if isinstance(date, str) and len(date) >= 4 and date[:4].isdigit():
-        return int(date[:4])
-    return None
+def _released(title: TmdbTitle) -> date:
+    """When *title* came out; one TMDB has not dated sorts after every other."""
+    return title.release_date or date.max
 
 
 def _title(data: dict[str, Any]) -> TmdbTitle:
     """Read a movie, show or collection from a TMDB list or details payload."""
-    date = data.get("release_date") or data.get("first_air_date") or None
+    released = parse_calendar_date(
+        data.get("release_date") or data.get("first_air_date")
+    )
     return TmdbTitle(
         tmdb_id=int(data["id"]),
         title=str(data.get("title") or data.get("name") or ""),
-        year=_year(date),
-        release_date=date,
+        year=released.year if released else None,
+        release_date=released,
         poster_url=_image_url(data.get("poster_path")),
     )
 
@@ -591,7 +600,7 @@ class TMDBClient:
             networks=_names(data.get("networks")),
             streaming=_names(providers.get("flatrate"), "provider_name"),
             status=data.get("status") or None,
-            last_aired=data.get("last_air_date") or None,
+            last_aired=parse_calendar_date(data.get("last_air_date")),
             collection_id=collection_id
             if type(collection_id) is int and collection_id > 0
             else None,
@@ -696,7 +705,7 @@ class TMDBClient:
         return tuple(
             sorted(
                 found.values(),
-                key=lambda title: title.release_date or "",
+                key=lambda title: title.release_date or date.min,
                 reverse=True,
             )
         )
@@ -733,7 +742,7 @@ class TMDBClient:
         )
         if not data:
             return ()
-        matched: dict[int, tuple[str, int]] = {}
+        matched: dict[int, tuple[date, int]] = {}
         include_actor = TmdbPersonRole.ACTOR in role_set
         include_bio = TmdbPersonRole.BIOGRAPHY in role_set
         if include_actor or include_bio:
@@ -741,18 +750,14 @@ class TMDBClient:
                 is_self = _is_self_credit(credit)
                 if (include_actor and not is_self) or (include_bio and is_self):
                     title = _title(credit)
-                    matched.setdefault(
-                        title.tmdb_id, (title.release_date or "9999", title.tmdb_id)
-                    )
+                    matched.setdefault(title.tmdb_id, (_released(title), title.tmdb_id))
         if role_set.intersection(
             {TmdbPersonRole.DIRECTOR, TmdbPersonRole.WRITER, TmdbPersonRole.PRODUCER}
         ):
             for credit in _records(data, "crew"):
                 if _matches_crew_role(credit, role_set):
                     title = _title(credit)
-                    matched.setdefault(
-                        title.tmdb_id, (title.release_date or "9999", title.tmdb_id)
-                    )
+                    matched.setdefault(title.tmdb_id, (_released(title), title.tmdb_id))
         return tuple(
             tmdb_id
             for tmdb_id, _sort_key in sorted(matched.items(), key=lambda kv: kv[1])
@@ -769,6 +774,7 @@ class TMDBClient:
                 "/configuration",
                 limiter=self._limiter,
             )
-            return resp.status_code == 200
         except httpx2.HTTPError:
             return False
+        else:
+            return resp.status_code == 200

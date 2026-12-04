@@ -46,12 +46,23 @@ function announceEnding(
 ): void {
   const name = JOB_KIND_LABELS[kind];
   const run = `${name.slice(0, 1).toUpperCase()}${name.slice(1)}`;
-  if (status === "completed") notify.success(`${run} finished.`);
-  else if (status === "stopped") notify.info(`${run} stopped.`);
-  else if (status === "failed")
-    notify.error(jobEventErrorMessage(data, "See its log in Operations."), {
-      title: `${run} failed`,
-    });
+  switch (status) {
+    case "completed": {
+      notify.success(`${run} finished.`);
+      break;
+    }
+    case "stopped": {
+      notify.info(`${run} stopped.`);
+      break;
+    }
+    case "failed": {
+      notify.error(jobEventErrorMessage(data, "See its log in Operations."), {
+        title: `${run} failed`,
+      });
+      break;
+    }
+    // No default
+  }
 }
 
 /** Route each job's lifecycle events to the state that follows it. */
@@ -79,7 +90,7 @@ export function announceJobEvent(event: string, data: unknown): void {
 
 /** Forget the job's last result, as the server announced. */
 export function clearJobSnapshot(kind: JobKind): void {
-  if (kind in JOB_STATES) JOB_STATES[kind as FollowedKind].reset();
+  if (Object.hasOwn(JOB_STATES, kind)) JOB_STATES[kind as FollowedKind].reset();
 }
 
 /**
@@ -100,7 +111,7 @@ export function jobLifecycleOf(
     const prefix = `${JOB_EVENT_PREFIXES[kind]}.`;
     if (!event.startsWith(prefix)) continue;
     const status = event.slice(prefix.length);
-    if (status in STATUS_HANDLERS) return { kind, status: status as LifecycleStatus };
+    if (Object.hasOwn(STATUS_HANDLERS, status)) return { kind, status: status as LifecycleStatus };
   }
   return null;
 }

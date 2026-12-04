@@ -205,8 +205,11 @@ class CollectionDiscovery:
     def filter_fields(
         self, media_type: MediaType, servers: Sequence[ServerType]
     ) -> list[CollectionFieldRead]:
-        """The fields a library filter of the media type can test on any of
-        *servers*: synced metadata and each title's library status."""
+        """The fields a library filter of the media type can test on *servers*.
+
+        They are the synced metadata any of the servers holds and each title's
+        library status.
+        """
         tmdb = self._app_config.tmdb_configured
         return sorted(
             (

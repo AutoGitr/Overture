@@ -69,6 +69,6 @@ it("reports a refused test notification", async () => {
   renderWithQueryClient(NotificationsPopup, {});
   await fireEvent.click(await screen.findByRole("button", { name: "Send test notification" }));
   await waitFor(() =>
-    expect(notificationState.toasts.map((item) => item.message).join()).toContain("HTTP 403"),
+    expect(notificationState.toasts.map((item) => item.message).join(",")).toContain("HTTP 403"),
   );
 });

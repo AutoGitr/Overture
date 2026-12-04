@@ -13,8 +13,7 @@ function itemEvent(
   id: string,
   mediaItemId: number,
   status: DownloadStatus,
-  percent: number | null = null,
-  { title = "Alien", jobType = "art", error = null }: ItemEventOptions = {},
+  { percent = null, title = "Alien", jobType = "art", error = null }: ItemEventOptions = {},
 ): DownloadJobEvent {
   return {
     percent,
@@ -40,18 +39,22 @@ function itemEvent(
   };
 }
 
-interface ItemEventOptions {
+type ItemEventOptions = {
+  percent?: number | null;
   title?: string;
   jobType?: "art" | "theme";
   error?: { message: string } | null;
-}
+};
 
 describe("downloadState", () => {
   beforeEach(() => downloadState.replaceSnapshot([]));
 
   it("tracks a running job's progress and drops it once finished", () => {
     downloadState.replaceSnapshot([itemEvent("job-1", 10, "started")]);
-    downloadState.handleProgress({ ...itemEvent("job-1", 10, "progress", 70), stage: "writing" });
+    downloadState.handleProgress({
+      ...itemEvent("job-1", 10, "progress", { percent: 70 }),
+      stage: "writing",
+    });
 
     expect(downloadState.activeCount).toBe(1);
     expect(downloadState.isDownloadingType(10, "art", "poster")).toBe(true);
@@ -100,7 +103,7 @@ describe("downloadState", () => {
   it("lists the running downloads of one lane", () => {
     downloadState.replaceSnapshot([
       itemEvent("job-art", 10, "started"),
-      itemEvent("job-theme", 11, "started", null, { title: "Firefly", jobType: "theme" }),
+      itemEvent("job-theme", 11, "started", { title: "Firefly", jobType: "theme" }),
     ]);
 
     expect(downloadState.lane("art").running.map((job) => job.job_id)).toEqual(["job-art"]);
@@ -111,7 +114,7 @@ describe("downloadState", () => {
     downloadState.replaceSnapshot([
       itemEvent("first", 10, "started"),
       itemEvent("second", 11, "started"),
-      itemEvent("theme", 12, "started", null, { jobType: "theme" }),
+      itemEvent("theme", 12, "started", { jobType: "theme" }),
     ]);
     const slots = () => downloadState.lane("art").running.map((job) => [job.job_id, job.slot]);
     expect(slots()).toEqual([
@@ -120,7 +123,7 @@ describe("downloadState", () => {
     ]);
 
     downloadState.handleFinished(itemEvent("first", 10, "completed"));
-    downloadState.handleProgress(itemEvent("second", 11, "progress", 50));
+    downloadState.handleProgress(itemEvent("second", 11, "progress", { percent: 50 }));
     downloadState.handleStarted(itemEvent("third", 13, "started"));
 
     expect(slots()).toEqual([
@@ -200,7 +203,7 @@ describe("downloadState", () => {
   it("prefers a failure's typed message", () => {
     vi.useFakeTimers();
     downloadState.handleFailed(
-      itemEvent("job-typed", 12, "failed", null, {
+      itemEvent("job-typed", 12, "failed", {
         error: { message: "typed failed" },
       }),
     );
@@ -220,11 +223,11 @@ describe("downloadState", () => {
     flushSync();
     expect(reads).toBe(1);
 
-    downloadState.handleProgress(itemEvent("b", 2, "progress", 50));
+    downloadState.handleProgress(itemEvent("b", 2, "progress", { percent: 50 }));
     flushSync();
     expect(reads).toBe(1);
 
-    downloadState.handleProgress(itemEvent("a", 1, "progress", 50));
+    downloadState.handleProgress(itemEvent("a", 1, "progress", { percent: 50 }));
     flushSync();
     expect(reads).toBe(2);
     expect(downloadState.getJobsForItem(1)[0]?.percent).toBe(50);
@@ -233,7 +236,12 @@ describe("downloadState", () => {
 
   it("labels a download by its stage, with its step when it reports one", () => {
     downloadState.replaceSnapshot([
-      { ...itemEvent("a", 1, "progress", 60), stage: "transcoding", step: 3, steps: 4 },
+      {
+        ...itemEvent("a", 1, "progress", { percent: 60 }),
+        stage: "transcoding",
+        step: 3,
+        steps: 4,
+      },
       itemEvent("b", 2, "started"),
     ]);
     const [running] = downloadState.getJobsForItem(1);

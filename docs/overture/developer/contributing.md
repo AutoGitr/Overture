@@ -90,6 +90,28 @@ second time, or left behind when it was consolidated. Fix what they find by
 reusing the one that exists; each says what it found and where. After an intended layout
 change, refresh the screenshot with `bun run test:e2e -- --update-snapshots`.
 
+### Measuring speed and size
+
+The checks hold budgets that catch a large regression. To see how a change
+moves speed and size, measure before and after it on the same machine:
+
+```sh
+uv run python -m scripts.benchmarks --save before
+# make the change
+uv run python -m scripts.benchmarks --against before
+```
+
+A run times the backend's workloads (`tests/benchmarks/`): a first and a
+repeated library sync, the library listing, rule resolution, a catalog import,
+the realtime snapshot and startup. It records each workload's peak memory and
+the size of what it stores or sends. It also times the frontend's work on a
+whole library (`frontend/src/test/bench/`) and measures the compressed
+bundle. Every figure is saved to `.benchmarks/` and compared with the run
+before, or the one named by `--against`. Moves under 5% are noise. `--only
+backend`, `--only frontend` or `--only bundle` measures one part, and
+`--scale 0.1` runs the backend workloads at a tenth of their size for a quick
+look. CI never runs them, as timings depend on the machine.
+
 ### Checking Overture against real media servers
 
 Unit tests replace the media server, TMDB, MDBList, Radarr and Sonarr. To see

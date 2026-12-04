@@ -1,11 +1,11 @@
 import { readJson, writeJson } from "./storage";
 
 /** One persisted field: its default and optional value normalisation. */
-interface PersistedField<TValue> {
+type PersistedField<TValue> = {
   default: TValue;
   /** Normalises a stored value before it becomes state (clamping, pruning...). */
   revive?: (value: TValue) => TValue;
-}
+};
 
 type FieldSpec<TValue> = TValue | PersistedField<TValue>;
 
@@ -14,7 +14,7 @@ export type PersistedFields<TValues> = {
 };
 
 /** A reactive settings object plus the one call that writes it back. */
-export type PersistedState<TValues> = TValues & { save(): void };
+export type PersistedState<TValues> = TValues & { save: () => void };
 
 function isFieldSpec<TValue>(spec: FieldSpec<TValue>): spec is PersistedField<TValue> {
   return (

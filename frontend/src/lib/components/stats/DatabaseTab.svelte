@@ -2,7 +2,7 @@
   import Database from "@lucide/svelte/icons/database";
   import HardDrive from "@lucide/svelte/icons/hard-drive";
   import type { StatsResponse } from "../../../generated/rest/types.gen";
-  import { formatBytes, formatDateInTimezone } from "../../utils/popupFormat";
+  import { formatBytes, formatInstant } from "../../utils/popupFormat";
   import Metric from "../Metric.svelte";
   import MetricGrid from "../MetricGrid.svelte";
 
@@ -58,7 +58,7 @@
     <Metric label="Total backups" value={String(stats.backups.total_backups)} />
     <Metric label="Backup storage" value={formatBytes(stats.backups.total_size_bytes)} />
     <Metric label="Latest backup" value={stats.backups.latest_backup_at
-        ? formatDateInTimezone(stats.backups.latest_backup_at, "UTC")
+        ? formatInstant(stats.backups.latest_backup_at)
         : "None"} />
   </MetricGrid>
 </section>

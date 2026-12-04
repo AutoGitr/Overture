@@ -13,18 +13,18 @@ const second = mediaSummary({ id: 2, title: "Second", library_id: "movies", serv
 test("a collection set previews and creates its collections without horizontal overflow", async ({
   page,
 }) => {
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({
       json: appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
     }),
   );
-  await page.route("**/api/library/libraries{,?*}", (route) =>
+  await page.route("**/api/library/libraries{,?*}", async (route) =>
     route.fulfill({
       json: [{ id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 7 }],
     }),
   );
-  await page.route("**/api/collections{,?*}", (route) => route.fulfill({ json: [] }));
-  await page.route("**/api/collections/sets/preview", (route) =>
+  await page.route("**/api/collections{,?*}", async (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/collections/sets/preview", async (route) =>
     route.fulfill({
       json: [
         {
@@ -45,7 +45,7 @@ test("a collection set previews and creates its collections without horizontal o
     }),
   );
   let saved: unknown = null;
-  await page.route("**/api/collection-groups/*", (route) => {
+  await page.route("**/api/collection-groups/*", async (route) => {
     if (route.request().method() === "PUT") saved = route.request().postDataJSON();
     return route.fulfill({ json: saved ?? {} });
   });
@@ -92,26 +92,26 @@ test("collection members, metadata and rule views work on desktop and mobile", a
     rule,
     effective_sync_mode: "append",
   });
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({
       json: appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
     }),
   );
-  await page.route("**/api/library/libraries{,?*}", (route) =>
+  await page.route("**/api/library/libraries{,?*}", async (route) =>
     route.fulfill({
       json: [{ id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 2 }],
     }),
   );
-  await page.route("**/api/library/items?*", (route) =>
+  await page.route("**/api/library/items?*", async (route) =>
     route.fulfill({ json: { items: [first, second], total: 2 } }),
   );
-  await page.route("**/api/collections{,?*}", (route) => route.fulfill({ json: [detail] }));
+  await page.route("**/api/collections{,?*}", async (route) => route.fulfill({ json: [detail] }));
   await page.route("**/api/collections/12{,?*}", async (route) => {
     if (route.request().method() === "PUT")
       detail = { ...detail, ...route.request().postDataJSON() };
     await route.fulfill({ json: detail });
   });
-  await page.route("**/api/collection-groups{,?*}", (route) =>
+  await page.route("**/api/collection-groups{,?*}", async (route) =>
     route.fulfill({
       json: [
         { name: "default-decades", set: null },
@@ -119,8 +119,7 @@ test("collection members, metadata and rule views work on desktop and mobile", a
       ],
     }),
   );
-  await page.route("**/api/collections/12/rule{,?*}", (route) => route.fulfill({ json: rule }));
-  await page.route("**/api/collections/12/art/*/sources?*", (route) =>
+  await page.route("**/api/collections/12/art/*/sources?*", async (route) =>
     route.fulfill({ json: { sources: {}, current_url: null } }),
   );
   await page.route("**/api/collections/12/members{,?*}", async (route) => {
@@ -209,17 +208,17 @@ test("collection creation uses the selected library and TMDB list sources", asyn
     member_ids: [first.id],
     child_count: 1,
   });
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({
       json: appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
     }),
   );
-  await page.route("**/api/library/libraries{,?*}", (route) =>
+  await page.route("**/api/library/libraries{,?*}", async (route) =>
     route.fulfill({
       json: [{ id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 2 }],
     }),
   );
-  await page.route("**/api/library/items?*", (route) =>
+  await page.route("**/api/library/items?*", async (route) =>
     route.fulfill({ json: { items: [first, second], total: 2 } }),
   );
   await page.route("**/api/collections*", async (route) => {
@@ -270,12 +269,12 @@ test("collection creation uses the selected library and TMDB list sources", asyn
 
 test("items and collections share record actions and fit a narrow viewport", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({
       json: appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
     }),
   );
-  await page.route("**/api/collections/12{,?*}", (route) =>
+  await page.route("**/api/collections/12{,?*}", async (route) =>
     route.fulfill({
       json: collectionDetail({ id: 12, title: "Saga", member_ids: [first.id, second.id] }),
     }),
@@ -312,7 +311,7 @@ test("items and collections share record actions and fit a narrow viewport", asy
 });
 
 test("Emby collections clearly explain unsupported themes", async ({ page }) => {
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({
       json: appSettings({
         media_servers: mediaServers("emby"),
@@ -321,7 +320,7 @@ test("Emby collections clearly explain unsupported themes", async ({ page }) => 
       }),
     }),
   );
-  await page.route("**/api/collections/12{,?*}", (route) =>
+  await page.route("**/api/collections/12{,?*}", async (route) =>
     route.fulfill({
       json: collectionDetail({
         id: 12,
@@ -350,14 +349,16 @@ test("groups hide collections until opened, preserve browsing on asset navigatio
   });
   const loose = collectionDetail({ id: 13, title: "Loose saga", member_ids: [second.id] });
   let candidateRequests = 0;
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({
       json: appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
     }),
   );
-  await page.route("**/api/collections{,?*}", (route) => route.fulfill({ json: [grouped, loose] }));
-  await page.route("**/api/collections/12{,?*}", (route) => route.fulfill({ json: grouped }));
-  await page.route("**/api/collections/12/art/*/sources{,?*}", (route) => {
+  await page.route("**/api/collections{,?*}", async (route) =>
+    route.fulfill({ json: [grouped, loose] }),
+  );
+  await page.route("**/api/collections/12{,?*}", async (route) => route.fulfill({ json: grouped }));
+  await page.route("**/api/collections/12/art/*/sources{,?*}", async (route) => {
     candidateRequests += 1;
     return route.fulfill({ json: { sources: {}, current_url: null } });
   });
@@ -385,12 +386,12 @@ test("groups hide collections until opened, preserve browsing on asset navigatio
 test("creating again opens a fresh draft and multiple libraries require a choice", async ({
   page,
 }) => {
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({
       json: appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
     }),
   );
-  await page.route("**/api/library/libraries{,?*}", (route) =>
+  await page.route("**/api/library/libraries{,?*}", async (route) =>
     route.fulfill({
       json: [
         { id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 1 },
@@ -398,7 +399,7 @@ test("creating again opens a fresh draft and multiple libraries require a choice
       ],
     }),
   );
-  await page.route("**/api/collections{,?*}", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/collections{,?*}", async (route) => route.fulfill({ json: [] }));
   await logIn(page, "/collections");
   await page.getByRole("button", { name: "Create collection", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: "Other", exact: true })).not.toBeChecked();
@@ -411,12 +412,12 @@ test("creating again opens a fresh draft and multiple libraries require a choice
 });
 
 test("a franchise set shares Setup and saves its library, group and schedule", async ({ page }) => {
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({
       json: appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
     }),
   );
-  await page.route("**/api/library/libraries{,?*}", (route) =>
+  await page.route("**/api/library/libraries{,?*}", async (route) =>
     route.fulfill({
       json: [
         { id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 2 },
@@ -424,10 +425,10 @@ test("a franchise set shares Setup and saves its library, group and schedule", a
       ],
     }),
   );
-  await page.route("**/api/collection-groups{,?*}", (route) => route.fulfill({ json: [] }));
-  await page.route("**/api/collections{,?*}", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/collection-groups{,?*}", async (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/collections{,?*}", async (route) => route.fulfill({ json: [] }));
   let saves = 0;
-  await page.route("**/api/collection-groups/*", (route) => {
+  await page.route("**/api/collection-groups/*", async (route) => {
     if (route.request().method() === "PUT") {
       const body = route.request().postDataJSON();
       expect(body).toMatchObject({
@@ -480,15 +481,15 @@ test("a franchise set shares Setup and saves its library, group and schedule", a
 });
 
 test("smart collections combine list sources and live criteria", async ({ page }) => {
-  await page.route("**/api/collections/recommend-kind", (route) =>
+  await page.route("**/api/collections/recommend-kind", async (route) =>
     route.fulfill({ json: { kind: "smart", reason: "Plex filters every condition natively." } }),
   );
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({
       json: appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
     }),
   );
-  await page.route("**/api/library/libraries{,?*}", (route) =>
+  await page.route("**/api/library/libraries{,?*}", async (route) =>
     route.fulfill({
       json: [{ id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 2 }],
     }),
@@ -501,7 +502,7 @@ test("smart collections combine list sources and live criteria", async ({ page }
   });
   let created = false;
   // Creating posts to the list's own URL.
-  await page.route("**/api/collections{,?*}", (route) => {
+  await page.route("**/api/collections{,?*}", async (route) => {
     if (route.request().method() !== "POST") return route.fulfill({ json: [] });
     expect(route.request().postDataJSON()).toMatchObject({
       title: "Unwatched favorites",
@@ -531,7 +532,7 @@ test("smart collections combine list sources and live criteria", async ({ page }
     created = true;
     return route.fulfill({ json: detail });
   });
-  await page.route("**/api/collections/12{,?*}", (route) => route.fulfill({ json: detail }));
+  await page.route("**/api/collections/12{,?*}", async (route) => route.fulfill({ json: detail }));
   await logIn(page, "/collections/new");
   await page.getByLabel("Title", { exact: true }).fill("Unwatched favorites");
   await page.getByRole("combobox", { name: "Group", exact: true }).fill("Films");
@@ -568,22 +569,22 @@ test("smart collections combine list sources and live criteria", async ({ page }
 test("a group opens from the sidebar as a page, and saves its defaults apart from its collections", async ({
   page,
 }) => {
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({
       json: appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
     }),
   );
-  await page.route("**/api/collection-groups{,?*}", (route) =>
+  await page.route("**/api/collection-groups{,?*}", async (route) =>
     route.fulfill({ json: [{ name: "Weekend", set: null }] }),
   );
   let saved: unknown = null;
-  await page.route("**/api/collection-groups/*", (route) => {
+  await page.route("**/api/collection-groups/*", async (route) => {
     if (route.request().method() === "PUT") saved = route.request().postDataJSON();
     return route.fulfill({
       json: saved ?? { sort_title_format: "01_{title}", summary_format: null },
     });
   });
-  await page.route("**/api/collections{,?*}", (route) =>
+  await page.route("**/api/collections{,?*}", async (route) =>
     route.fulfill({
       json: [collectionDetail({ id: 12, title: "Grouped saga", collection_group: "Weekend" })],
     }),
@@ -617,14 +618,14 @@ test("a group opens from the sidebar as a page, and saves its defaults apart fro
 
 test("deleting a group from its page asks what happens to its collections", async ({ page }) => {
   const grouped = collectionDetail({ id: 12, title: "Grouped saga", collection_group: "Weekend" });
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({
       json: appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
     }),
   );
-  await page.route("**/api/collections{,?*}", (route) => route.fulfill({ json: [grouped] }));
+  await page.route("**/api/collections{,?*}", async (route) => route.fulfill({ json: [grouped] }));
   // Its collections can move to any other group.
-  await page.route("**/api/collection-groups{,?*}", (route) =>
+  await page.route("**/api/collection-groups{,?*}", async (route) =>
     route.fulfill({
       json: [
         { name: "Films", set: null },

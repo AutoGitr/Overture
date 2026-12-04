@@ -42,12 +42,14 @@
   }
 
   function handleDocumentKeydown(event: KeyboardEvent) {
-    if (menuOpen && event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      closeMenu();
-      menuButton.focus({ preventScroll: true });
+    if (!(menuOpen && event.key === "Escape")) {
+      return;
     }
+
+    event.preventDefault();
+    event.stopPropagation();
+    closeMenu();
+    menuButton.focus({ preventScroll: true });
   }
 
   // The popup gives focus back to the menu button when it closes.
@@ -64,18 +66,19 @@
   }
 
   // A popup whose data is fetched once the pointer or focus reaches its menu
-  // item opens with that data in place, instead of growing as it arrives.
+  // item opens with that data in place, instead of growing as it arrives; the
+  // popup shows a failure itself, so the prefetch drops it.
   function prefetchBackup() {
-    void queryClient.prefetchQuery(getBackupScheduleOptions());
-    void queryClient.prefetchQuery(listBackupsOptions());
+    queryClient.query(getBackupScheduleOptions()).catch(() => {});
+    queryClient.query(listBackupsOptions()).catch(() => {});
   }
 
   function prefetchStats() {
-    void queryClient.prefetchQuery(getStatsOptions());
+    queryClient.query(getStatsOptions()).catch(() => {});
   }
 
   function prefetchApiKeys() {
-    void queryClient.prefetchQuery(listApiKeysOptions());
+    queryClient.query(listApiKeysOptions()).catch(() => {});
   }
 </script>
 

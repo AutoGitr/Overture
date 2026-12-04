@@ -12,11 +12,11 @@
 export function slugify(title: string): string {
   return title
     .toLowerCase()
-    .replace(/['\u2019]/g, "")
-    .replace(/[^a-z0-9\s-]/g, "")
-    .replace(/\s+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "");
+    .replaceAll(/['\u{2019}]/gu, "")
+    .replaceAll(/[^a-z0-9\s-]/g, "")
+    .replaceAll(/\s+/g, "-")
+    .replaceAll(/-+/g, "-")
+    .replaceAll(/^-|-$/g, "");
 }
 
 /** Build an `{id}-{title}` slug for a route param. Falls back to a bare id if the title can't be slugified. */

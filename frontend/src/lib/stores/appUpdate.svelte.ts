@@ -28,10 +28,12 @@ class AppUpdate {
       onNeedRefresh: () => (this.available = true),
       onRegisteredSW: (_url, registration) => {
         this.#registration = registration;
-        if (this.#pendingCheck) {
-          this.#pendingCheck = false;
-          this.#checkForUpdate();
+        if (!this.#pendingCheck) {
+          return;
         }
+
+        this.#pendingCheck = false;
+        this.#checkForUpdate();
       },
       // Some browsers refuse service workers, such as in private windows.
       onRegisterError: () => {

@@ -317,7 +317,6 @@ async def test_sync_http_timezone_matches_scheduler_in_winter_and_summer(
     ) as client:
         created = await client.post("/api/sync/schedules", json=body)
         assert created.status_code == 201
-        assert created.json()["timezone"] == timezone
         info = scheduler.job_info(
             f"saved_schedule:{created.json()['id']}", include_trigger=True
         )
@@ -325,7 +324,7 @@ async def test_sync_http_timezone_matches_scheduler_in_winter_and_summer(
         response = await client.get("/api/sync/schedules")
         [listed] = response.json()
         displayed = datetime.fromisoformat(listed["next_run"]).astimezone(
-            ZoneInfo(listed["timezone"])
+            ZoneInfo(timezone)
         )
         assert displayed.strftime("%Y-%m-%d %H:%M") == f"2026-{month:02d}-15 04:00"
         assert (

@@ -27,16 +27,16 @@ export type RecordSlot = "poster" | "background" | "seasons" | `season:${number}
  * A collection or catalog entry as auto-advance sees it, which moves through
  * them as it does through items: the same settings, order, skips and delay.
  */
-export interface AdvanceRecord {
+export type AdvanceRecord = {
   /** The same for its sidebar row and its page. */
   key: string;
   /** Its slots in the order they are visited, and which are complete. */
   slots: readonly { slot: RecordSlot; complete: boolean }[];
-  open(slot: RecordSlot): void;
-}
+  open: (slot: RecordSlot) => void;
+};
 
 function inWorkflow(slot: RecordSlot, workflow: AutoAdvanceSettings["workflow"]): boolean {
-  return slot === "theme" ? workflow !== "art" : workflow !== "themes";
+  return workflow !== (slot === "theme" ? "art" : "themes");
 }
 
 function shownSlots(record: AdvanceRecord, settings: AutoAdvanceSettings) {
@@ -69,7 +69,8 @@ export function openNextRecord(
   const index = records.findIndex((record) => record.key === key);
   if (index === -1) return false;
   const skip = settings.auto_advance_skip_completed;
-  for (const record of records.slice(index + 1)) {
+  const following = records.slice(index + 1);
+  for (const record of following) {
     const slots = shownSlots(record, settings);
     const first = slots.find(({ complete }) => !skip || !complete);
     if (!first) continue;
@@ -116,8 +117,9 @@ export function preloadNextCollection(collectionId: number, settings: AutoAdvanc
   const index = records.findIndex((record) => record.key === collectionKey(collectionId));
   if (index === -1) return;
   const skip = settings.auto_advance_skip_completed;
-  for (const record of records.slice(index + 1)) {
-    if (!shownSlots(record, settings).some(({ complete }) => !skip || !complete)) continue;
+  const following = records.slice(index + 1);
+  for (const record of following) {
+    if (shownSlots(record, settings).every(({ complete }) => skip && complete)) continue;
     if (!record.key.startsWith("collection:")) return;
     const next = findCachedCollection(Number(record.key.slice("collection:".length)));
     if (next)

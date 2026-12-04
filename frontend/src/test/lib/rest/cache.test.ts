@@ -2,7 +2,6 @@ import { followLibrary } from "../../../lib/realtime/cache";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   getItemOptions,
-  getCollectionOptions,
   getCatalogCollectionIssueOptions,
   getCatalogEntryOptions,
   getSeasonsOptions,
@@ -24,7 +23,6 @@ import {
   findCachedLibraryItem,
   invalidateSeasons,
   patchCollection,
-  patchCollectionRule,
   patchCollectionTheme,
   storeCatalogDetail,
   refreshItem,
@@ -38,8 +36,6 @@ import { mockFetch } from "../../helpers/fetch";
 import {
   asset,
   collection as fixtureCollection,
-  collectionDetail,
-  collectionRule,
   season as fixtureSeason,
   mediaItem,
   catalogDetail,
@@ -81,23 +77,6 @@ describe("REST cache helpers", () => {
     queryClient.clear();
     client.setConfig({ baseUrl: location.origin });
     await navigate("/movies", { replace: true });
-  });
-
-  it("patches only a returned rule and keeps unrelated collection state", () => {
-    const first = collectionDetail({ id: 1, title: "Latest title", order_type: "custom" });
-    const other = collectionDetail({ id: 2, title: "Other" });
-    const firstKey = getCollectionOptions({
-      path: { collection_id: 1 },
-    }).queryKey;
-    const otherKey = getCollectionOptions({
-      path: { collection_id: 2 },
-    }).queryKey;
-    queryClient.setQueryData(firstKey, first);
-    queryClient.setQueryData(otherKey, other);
-    const rule = collectionRule({ smart: true, limit: 10 });
-    patchCollectionRule(1, rule);
-    expect(queryClient.getQueryData(firstKey)).toEqual({ ...first, rule });
-    expect(queryClient.getQueryData(otherKey)).toBe(other);
   });
 
   /** Open *item* as the detail view, the way a click in the sidebar does. */
@@ -440,7 +419,7 @@ describe("catalog draft cache", () => {
     const target = { media_type: "show", entry_key: "tmdb-12" } as const;
     const detail = catalogDetail({
       entry_key: "tmdb-12",
-      entry: catalogEntry({ media_type: "show", tmdb_id: 12, tvdb_id: 81189, seasons: [] }),
+      entry: catalogEntry({ media_type: "show", tmdb_id: 12, tvdb_id: 81_189, seasons: [] }),
     });
     queryClient.setQueryData(oldKey, detail);
     const movieKey = getCatalogEntryOptions({

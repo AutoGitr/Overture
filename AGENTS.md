@@ -45,8 +45,8 @@ commands from skills as `bunx`.
 
 - **Root cause first.** Fix problems where they originate; no wrappers or
   defensive fallbacks around code that should be corrected.
-- **Minimal code.** No helper or abstraction with a single user. Prefer
-  deleting code to adding it.
+- **Minimal code.** Add an abstraction when it earns its place, not for a
+  need that may come. Prefer deleting code to adding it.
 - **One source of truth.** Business rules live in the backend; the frontend
   reads them from the generated contracts. Before adding a component, constant
   or mapping, find the one that exists and extend it. A constant names one
@@ -68,10 +68,11 @@ messages and the changelog.
 - **Comment the why, not the what:** an outside constraint, a non-obvious
   invariant, or why the obvious approach is wrong. Rename or restructure
   instead of explaining unclear code. No author tags.
-- **Docstrings** state in one present-tense line what a module, class or
-  function is or returns; add `Raises:` or argument notes only when a caller
-  needs them. Document a field (`#:` in Python, `/** */` in TypeScript) when
-  its meaning, unit or `None` case is not obvious.
+- **Docstrings** follow the Google style: a one-line summary of what a
+  module, class or function is or returns, then `Args:`, `Returns:` and
+  `Raises:` for what the summary leaves a caller to guess. Document a field
+  (`#:` in Python, `/** */` in TypeScript) when its meaning, unit or `None`
+  case is not obvious.
 - **Docs follow the code.** A change to behaviour, settings or the API updates
   `docs/overture/` in the same task, written for the person running Overture.
   A catalog change updates `../OvertureDB/docs/` too.

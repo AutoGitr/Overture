@@ -1,5 +1,4 @@
-"""
-WebSocket ConnectionManager - broadcasts events to all connected clients.
+"""WebSocket ConnectionManager - broadcasts events to all connected clients.
 
 This is the transport. Payloads arrive already redacted and validated: typed
 events pass through :class:`~overture.ws.emitter.WebSocketEventEmitter`, and

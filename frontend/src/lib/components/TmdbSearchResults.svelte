@@ -211,10 +211,7 @@
   function isActive(result: Result): boolean {
     if (result.kind !== "item") return false;
     const open = routedItem();
-    if (result.existing_item_id !== null) {
-      return open?.kind === "item" && open.id === result.existing_item_id;
-    }
-    return open?.kind === "tmdb" && open.tmdbId === result.tmdb_id && tab === result.media_type;
+    return result.existing_item_id === null ? open?.kind === "tmdb" && open.tmdbId === result.tmdb_id && tab === result.media_type : open?.kind === "item" && open.id === result.existing_item_id;
   }
 
   function select(result: Result) {
@@ -270,7 +267,7 @@
       error={activeQuery.error}
       hasData={activeQuery.data !== undefined}
       loading={activeQuery.isFetching}
-      onretry={() => activeQuery.refetch()}
+      onretry={async () => activeQuery.refetch()}
     />
   {/if}
   <div class="tmdb-list">
@@ -287,13 +284,13 @@
       posterUrl={remotePosterUrl}
       onback={back}
       loading={!!search.current && activeQuery.isPending}
-      message={!search.current
-        ? PROMPTS[by]
-        : activeQuery.isSuccess && !rows.length && (collection || !groups.length)
+      message={search.current
+        ? activeQuery.isSuccess && rows.length === 0 && (collection || groups.length === 0)
           ? by === "title" || resultsQuery.data?.matched
             ? "No TMDB results"
             : `TMDB found no ${by} for that`
-          : ""}
+          : ""
+        : PROMPTS[by]}
     />
   </div>
 </div>

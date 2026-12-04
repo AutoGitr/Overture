@@ -3,7 +3,7 @@ import type { RegisterSWOptions } from "virtual:pwa-register";
 
 const pwa = vi.hoisted(() => ({
   options: null as RegisterSWOptions | null,
-  activate: vi.fn(() => Promise.resolve()),
+  activate: vi.fn(async () => {}),
 }));
 
 vi.mock("virtual:pwa-register", () => ({
@@ -19,7 +19,7 @@ async function freshUpdate() {
   return appUpdate;
 }
 
-function serviceWorker(update: () => Promise<void> = () => Promise.resolve()) {
+function serviceWorker(update: () => Promise<void> = async () => {}) {
   return { update: vi.fn(update), waiting: null } as unknown as ServiceWorkerRegistration;
 }
 
@@ -84,7 +84,9 @@ describe("appUpdate", () => {
   it("ignores a failed update check; the next snapshot retries", async () => {
     const appUpdate = await freshUpdate();
     appUpdate.register();
-    const registration = serviceWorker(() => Promise.reject(new Error("offline")));
+    const registration = serviceWorker(async () => {
+      throw new Error("offline");
+    });
     pwa.options?.onRegisteredSW?.("/sw.js", registration);
 
     appUpdate.observeServer(__APP_VERSION__, true);

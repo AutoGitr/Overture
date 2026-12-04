@@ -415,7 +415,7 @@ describe("sidebar search", () => {
   it("matches TMDB, TVDB and IMDb IDs exactly, including pasted IMDb links", () => {
     const items = [
       mediaItem({ id: 1, title: "Matrix", tmdb_id: 603, imdb_id: "tt0133093" }),
-      mediaItem({ id: 2, title: "Lost", tmdb_id: 4607, tvdb_id: 73739, imdb_id: null }),
+      mediaItem({ id: 2, title: "Lost", tmdb_id: 4607, tvdb_id: 73_739, imdb_id: null }),
       mediaItem({ id: 3, title: "Unknown", tmdb_id: null, tvdb_id: null, imdb_id: null }),
     ];
     const search = (searchQuery: string) =>
@@ -787,9 +787,9 @@ describe("sidebar registry", () => {
       const sections = filterSections(mode, options);
       expect(sections[0]).toBe("libraries");
       const placed = sections.map((key) => groups.indexOf(FILTERS[key].group));
-      expect(placed).toEqual([...placed].sort((a, b) => a - b));
+      expect(placed).toEqual(placed.toSorted((a, b) => a - b));
       expect(sections.map((key) => FILTERS[key].order)).toEqual(
-        sections.map((key) => FILTERS[key].order).sort((a, b) => a - b),
+        sections.map((key) => FILTERS[key].order).toSorted((a, b) => a - b),
       );
     }
     expect(filterSections("items", options)).not.toContain("collectionKind");

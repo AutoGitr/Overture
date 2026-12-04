@@ -1,5 +1,7 @@
 """Backup WebSocket lifecycle publishing."""
 
+lazy from datetime import datetime
+
 lazy from ... import protocols
 lazy from ...db.session import Database
 lazy from ...domain import JobKind
@@ -19,7 +21,7 @@ class BackupEvents:
         self,
         *,
         scheduled: bool,
-        started_at: str,
+        started_at: datetime,
         database: Database,
     ) -> JobContext:
         """Give each backup the same durable lifecycle as background operations."""

@@ -14,7 +14,7 @@ describe("queryClient", () => {
     let query: { data: number | undefined; error: unknown } | undefined;
     const cleanup = $effect.root(() => {
       query = createQuery(
-        () => ({ queryKey: ["settles-unread"], queryFn: () => Promise.resolve(42) }),
+        () => ({ queryKey: ["settles-unread"], queryFn: async () => 42 }),
         () => queryClient,
       );
       // A view that shows only a failure until another state reveals the data.
@@ -37,7 +37,7 @@ describe("query retry policy", () => {
     async (status) => {
       const queryFn = vi.fn().mockRejectedValue(new ApiError("Rejected", status));
       await expect(
-        queryClient.fetchQuery({ queryKey: ["rejected", status], queryFn, retryDelay: 0 }),
+        queryClient.query({ queryKey: ["rejected", status], queryFn, retryDelay: 0 }),
       ).rejects.toMatchObject({ status });
       expect(queryFn).toHaveBeenCalledOnce();
     },
@@ -48,7 +48,7 @@ describe("query retry policy", () => {
     async (status) => {
       const queryFn = vi.fn().mockRejectedValue(new ApiError("Unavailable", status));
       await expect(
-        queryClient.fetchQuery({ queryKey: ["transient", status], queryFn, retryDelay: 0 }),
+        queryClient.query({ queryKey: ["transient", status], queryFn, retryDelay: 0 }),
       ).rejects.toMatchObject({ status });
       expect(queryFn).toHaveBeenCalledTimes(3);
     },
@@ -61,7 +61,9 @@ describe("query retry policy", () => {
     await expect(mutation.execute(undefined)).rejects.toMatchObject({ status: 0 });
     expect(mutationFn).toHaveBeenCalledOnce();
     onlineManager.setOnline(true);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
     expect(mutationFn).toHaveBeenCalledOnce();
   });
 });

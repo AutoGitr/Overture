@@ -2,6 +2,7 @@
 
 lazy import copy
 lazy from collections.abc import Callable, Hashable, Iterable, Mapping
+lazy from datetime import datetime
 lazy from typing import Any, cast
 
 lazy from sqlmodel import col, select
@@ -18,7 +19,7 @@ lazy from ..utils.errors import PublicServiceError
 
 async def require_snapshot_keys(
     job: ManagedBackgroundJob,
-    finished_at: str,
+    finished_at: datetime,
     *,
     collection: str,
     database: Database,
@@ -48,7 +49,7 @@ async def require_snapshot_keys(
 
 async def patch_snapshot(
     job: ManagedBackgroundJob,
-    finished_at: str,
+    finished_at: datetime,
     *,
     collection: str,
     patcher: Callable[[dict[str, Any]], dict[str, Any]],
@@ -92,7 +93,7 @@ async def patch_snapshot(
 
 async def clear_snapshot(
     kind: JobKind,
-    finished_at: str,
+    finished_at: datetime,
     job_slots: Mapping[JobKind, ManagedBackgroundJob],
 ) -> JobSnapshotClearResponse:
     """Clear one matching terminal result snapshot and notify active clients."""

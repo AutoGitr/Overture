@@ -6,11 +6,11 @@ import { searchFieldGroups, searchPlaceholder } from "../../../lib/utils/sidebar
 import type { SidebarMode, SidebarTab } from "../../../lib/utils/sidebarShared";
 import { sortMenu } from "../../../lib/utils/sidebarSorts";
 
-interface ListOptions {
+type ListOptions = {
   mode?: SidebarMode;
   tab?: SidebarTab;
   tmdbConfigured?: boolean;
-}
+};
 
 /** Renders the controls with the fields the sidebar passes for a list. */
 function renderControls(props: Partial<ComponentProps<typeof SidebarControls>> & ListOptions = {}) {
@@ -110,9 +110,9 @@ describe("SidebarControls menus", () => {
       "Search YouTube...",
     );
     await fireEvent.click(screen.getByRole("button", { name: "Choose search field" }));
-    expect(
-      screen.getAllByRole("menuitemradio").map((option) => option.textContent?.trim()),
-    ).toEqual(["Title", "Studio", "Year", "TMDB, TVDB or IMDb ID", "YouTube link, ID or title"]);
+    expect(screen.getAllByRole("menuitemradio").map((option) => option.textContent.trim())).toEqual(
+      ["Title", "Studio", "Year", "TMDB, TVDB or IMDb ID", "YouTube link, ID or title"],
+    );
     // Without TMDB there is one group, so no headings or separator.
     expect(screen.queryByRole("separator")).toBeNull();
     expect(screen.queryByText("Library")).toBeNull();
@@ -131,7 +131,7 @@ describe("SidebarControls menus", () => {
     expect(
       within(tmdb)
         .getAllByRole("menuitemradio")
-        .map((option) => option.textContent?.trim()),
+        .map((option) => option.textContent.trim()),
     ).toEqual(["Title or ID", "Person", "Company", "Keyword", "List"]);
 
     // Arrow keys move across both groups.
@@ -182,9 +182,9 @@ describe("SidebarControls menus", () => {
       "Search 3 collections...",
     );
     await fireEvent.click(screen.getByRole("button", { name: "Choose search field" }));
-    expect(
-      screen.getAllByRole("menuitemradio").map((option) => option.textContent?.trim()),
-    ).toEqual(["Title or TMDB collection ID", "Group", "YouTube link, ID or title"]);
+    expect(screen.getAllByRole("menuitemradio").map((option) => option.textContent.trim())).toEqual(
+      ["Title or TMDB collection ID", "Group", "YouTube link, ID or title"],
+    );
     await fireEvent.keyDown(screen.getByRole("menu", { name: "Search by" }), { key: "Escape" });
     await fireEvent.click(screen.getByRole("button", { name: "Choose sort order" }));
     await fireEvent.click(screen.getByRole("menuitemradio", { name: "Number of items" }));

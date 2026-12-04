@@ -3,14 +3,14 @@ import { YOUTUBE_ID_PATTERN } from "../../generated/settings";
 
 const YOUTUBE_ID = new RegExp(YOUTUBE_ID_PATTERN);
 
-interface ThemeResultBadge {
+type ThemeResultBadge = {
   label: string;
-  variant?: "success" | "accent" | "warning" | "danger" | "muted" | string;
-}
+  variant: "success" | "accent" | "warning";
+};
 
-export interface ThemeSearchResultItem extends ThemeSearchResult {
-  badges?: ThemeResultBadge[];
-}
+export type ThemeSearchResultItem = {
+  badges: ThemeResultBadge[];
+} & ThemeSearchResult;
 
 export function buildThemeSearchQuery(
   item: Pick<MediaItemRead, "title" | "year">,
@@ -18,8 +18,8 @@ export function buildThemeSearchQuery(
 ): string {
   const template = format || "{title} theme";
   return template
-    .replace(/\{title\}/gi, item.title || "")
-    .replace(/\{year\}/gi, String(item.year || ""))
+    .replaceAll(/\{title\}/gi, () => item.title)
+    .replaceAll(/\{year\}/gi, () => String(item.year ?? ""))
     .trim();
 }
 
@@ -54,7 +54,7 @@ export function isYouTubeUrl(value: string): boolean {
 
 /** The video ID a link names, when it is one the catalog contract accepts. */
 export function extractYouTubeId(value: string): string | null {
-  const candidate = value.match(/(?:v=|youtu\.be\/|shorts\/)([^&?#/\s]+)/)?.[1];
+  const candidate = /(?:v=|youtu\.be\/|shorts\/)([^&?#/\s]+)/.exec(value)?.[1];
   return candidate !== undefined && YOUTUBE_ID.test(candidate) ? candidate : null;
 }
 
@@ -64,15 +64,17 @@ export function themeCandidateVideoIds(...ids: (string | null | undefined)[]): s
   const seen = new Set<string>();
   for (const raw of ids) {
     const id = raw?.trim();
-    if (id && !seen.has(id)) {
-      seen.add(id);
-      unique.push(id);
+    if (!id || seen.has(id)) {
+      continue;
     }
+
+    seen.add(id);
+    unique.push(id);
   }
   return unique;
 }
 
-export interface MergeThemeResultsParams {
+export type MergeThemeResultsParams = {
   /** The title or collection the theme is for. */
   title: string | null;
   /** Its theme asset, when one is stored. */
@@ -80,7 +82,7 @@ export interface MergeThemeResultsParams {
   overtureDbId?: string | null;
   themerrDbId?: string | null;
   searchResults?: ThemeSearchResult[];
-}
+};
 
 /** A search result's fields that say something, which replace a pick's guesses. */
 function knownFields(result: ThemeSearchResult): Partial<ThemeSearchResultItem> {
@@ -111,10 +113,7 @@ export function mergeThemeResults({
   ) {
     const existing = byId.get(id);
     if (existing) {
-      const hasBadge = existing.badges?.some((b) => b.label === badge.label);
-      if (!hasBadge) {
-        existing.badges = [...(existing.badges || []), badge];
-      }
+      if (existing.badges.every((b) => b.label !== badge.label)) existing.badges.push(badge);
     } else {
       const newItem: ThemeSearchResultItem = {
         id,
@@ -165,7 +164,7 @@ export function mergeThemeResults({
 
   // YouTube's results, which fill in what a pick of the same video lacks.
   for (const result of searchResults) {
-    if (!result?.id) continue;
+    if (!result.id) continue;
     const existing = byId.get(result.id);
     if (existing) {
       Object.assign(existing, knownFields(result));

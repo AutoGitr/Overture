@@ -61,7 +61,7 @@ function isStatusCondition(condition: ConditionOutput): condition is StatusCondi
 
 /** Whether a group holds no condition at all, however deeply nested. */
 export function isEmptyCriteria(group: FilterGroupOutput): boolean {
-  return !group.conditions.length && group.groups.every(isEmptyCriteria);
+  return group.conditions.length === 0 && group.groups.every(isEmptyCriteria);
 }
 
 /** The conditions the server tests, in the order their matches come back. */
@@ -87,18 +87,24 @@ function matchesStatus(
   if (typeof value !== "number") return false;
   const number = Number(target);
   switch (operator) {
-    case "is_not":
+    case "is_not": {
       return value !== number;
-    case "gt":
+    }
+    case "gt": {
       return value > number;
-    case "gte":
+    }
+    case "gte": {
       return value >= number;
-    case "lt":
+    }
+    case "lt": {
       return value < number;
-    case "lte":
+    }
+    case "lte": {
       return value <= number;
-    default:
+    }
+    default: {
       return value === number;
+    }
   }
 }
 

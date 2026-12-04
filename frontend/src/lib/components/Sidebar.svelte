@@ -144,7 +144,7 @@
       downloadState.isDownloadingType(item.id, "theme"),
     )}
     onSelect={() => openDetail(() => void goToItem(item))}
-    onOpenArt={() => openDetail(() => goToItemArt(item, "poster"))}
+    onOpenArt={() => openDetail(() => goToItemArt(item, { subtab: "poster" }))}
     onOpenThemes={() => openDetail(() => goToItemThemes(item))}
   />
 {/snippet}
@@ -280,7 +280,7 @@
       error={collectionsQuery.error}
       hasData={collectionsQuery.data !== undefined}
       loading={collectionsQuery.isFetching}
-      onretry={() => collectionsQuery.refetch()}
+      onretry={async () => collectionsQuery.refetch()}
     />
   {/if}
 
@@ -314,7 +314,7 @@
             error={catalogQuery.error}
             loading={catalogQuery.isFetching}
             hasData={catalogQuery.data !== undefined}
-            onretry={() => catalogQuery.refetch()}
+            onretry={async () => catalogQuery.refetch()}
           />
           <SidebarList
             rows={catalogRows}

@@ -7,6 +7,7 @@ lazy from pathlib import Path
 lazy from typing import Any, NamedTuple, cast
 
 lazy from sqlalchemy.orm import QueryableAttribute, raiseload
+lazy from sqlalchemy.sql.base import ExecutableOption
 lazy from sqlalchemy.sql.elements import ColumnElement
 lazy from sqlmodel import and_, case, col, delete, exists, or_, select, update
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
@@ -37,13 +38,12 @@ def _matching(*, for_update: bool) -> SelectOfScalar[MediaItem]:
     from such a row raises rather than finding none.
     """
     stmt = select(MediaItem)
-    return (
-        stmt
-        if for_update
-        else stmt.options(
-            raiseload(cast("QueryableAttribute[list[Asset]]", MediaItem.assets))
-        )
-    )
+    return stmt if for_update else stmt.options(_without_assets())
+
+
+def _without_assets() -> ExecutableOption:
+    """Leave a title's assets unloaded: reading them raises rather than finds none."""
+    return raiseload(cast("QueryableAttribute[list[Asset]]", MediaItem.assets))
 
 
 def _folder_key(path: str) -> str:
@@ -103,6 +103,32 @@ class MediaItemRepository:
         if exclude_item_ids:
             stmt = stmt.where(col(MediaItem.id).notin_(exclude_item_ids))
         return (await self.session.exec(stmt.limit(1))).first()
+
+    async def find_by_copies(
+        self, server_id: int, server_item_ids: Collection[str]
+    ) -> dict[tuple[str, MediaType], MediaItem]:
+        """Return the titles a server keeps as *server_item_ids*, by ID and type.
+
+        The titles are only identified: their assets are not loaded.
+        """
+        found: dict[tuple[str, MediaType], MediaItem] = {}
+        for batch in batched(dict.fromkeys(server_item_ids), CHUNK_SIZE, strict=False):
+            rows = await self.session.exec(
+                select(MediaItem, col(MediaItemCopy.server_item_id))
+                .options(_without_assets())
+                .join(
+                    MediaItemCopy,
+                    col(MediaItemCopy.media_item_id) == col(MediaItem.id),
+                )
+                .where(
+                    col(MediaItemCopy.server_id) == server_id,
+                    col(MediaItemCopy.server_item_id).in_(batch),
+                    col(MediaItemCopy.media_type) == col(MediaItem.media_type),
+                )
+            )
+            for item, server_item_id in rows.all():
+                found[server_item_id, item.media_type] = item
+        return found
 
     async def find_by_external_guids(
         self,
@@ -496,8 +522,14 @@ class MediaItemRepository:
     async def list_visible(
         self, media_type: MediaType | None = None
     ) -> list[MediaItem]:
-        """Return every visible item, optionally of one type, in library order."""
-        stmt = select(MediaItem).where(col(MediaItem.server_removed_at).is_(None))
+        """Return every visible item, optionally of one type, in library order.
+
+        The items come without their assets, which a list reads as columns
+        (``AssetRepository.of_items``); reading them raises.
+        """
+        stmt = _matching(for_update=False).where(
+            col(MediaItem.server_removed_at).is_(None)
+        )
         if media_type:
             stmt = stmt.where(col(MediaItem.media_type) == media_type)
         return sorted(
@@ -515,14 +547,24 @@ class MediaItemRepository:
             .values(last_matched_at=when)
         )
 
-    async def mark_synced(self, item_ids: Collection[int], when: datetime) -> None:
-        """Stamp many items as synced at once; each copy notes its own verification."""
+    async def mark_synced(
+        self, item_ids: Collection[int], server_id: int, when: datetime
+    ) -> None:
+        """Stamp many items as synced at once, and their copies on *server_id* read."""
         if not item_ids:
             return
         await self.session.exec(
             update(MediaItem)
             .where(col(MediaItem.id).in_(item_ids))
             .values(last_synced_at=when)
+        )
+        await self.session.exec(
+            update(MediaItemCopy)
+            .where(
+                col(MediaItemCopy.media_item_id).in_(item_ids),
+                col(MediaItemCopy.server_id) == server_id,
+            )
+            .values(verified_at=when)
         )
 
     async def bulk_operate(

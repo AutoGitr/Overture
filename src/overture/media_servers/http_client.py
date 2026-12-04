@@ -282,7 +282,6 @@ class MediaServerHttpClient(ABC):
         follow the first page's length, so a later short page fails the
         listing; pages are still validated and yielded in order.
         """
-
         start_parameter, limit_parameter = self._PAGE_PARAMETERS
 
         async def fetch(offset: int) -> Page[T]:

@@ -3,7 +3,6 @@ import type {
   ArtType,
   BulkAssetsScheduleResponse,
   LibrarySectionRead,
-  RecentUnit,
 } from "../../generated/rest/types.gen";
 import { ASSETS_MATCH_THRESHOLD_DEFAULT, CURRENT_SELECTION } from "../../generated/settings";
 import { sidebarState } from "../stores/sidebarState.svelte";
@@ -37,15 +36,15 @@ import {
 } from "./popupSelection";
 
 /** What the form reads from the server: the libraries and whether OvertureDB is on. */
-export interface AssetsFormSource {
-  movieLibraries(): LibrarySectionRead[];
-  showLibraries(): LibrarySectionRead[];
-  librariesLoaded(): boolean;
-  catalogEnabled(): boolean;
-  collectionGroups(): string[];
+export type AssetsFormSource = {
+  movieLibraries: () => LibrarySectionRead[];
+  showLibraries: () => LibrarySectionRead[];
+  librariesLoaded: () => boolean;
+  catalogEnabled: () => boolean;
+  collectionGroups: () => string[];
   /** The collections the run can choose one by one. */
-  collections(): ChoosableCollection[];
-}
+  collections: () => ChoosableCollection[];
+};
 
 /**
  * The Assets run the user is setting up: its remembered options, what they
@@ -96,7 +95,7 @@ export class AssetsForm {
       revive: clampBulkThreshold,
     },
     skipRecentVal: 0,
-    skipRecentUnit: "hours" as RecentUnit,
+    skipRecentUnit: "hours",
     scheduleCronExpression: DEFAULT_CRON_EXPRESSION,
   });
 
@@ -170,13 +169,10 @@ export class AssetsForm {
   );
 
   readonly hasSelectedLibraries = $derived.by(() => {
-    if (this.config.useSidebarItems)
-      return !!(
-        sidebarState.current?.itemIds.length || sidebarState.collections?.collectionIds.length
-      );
-    return (
-      this.collectionsChosen || (this.source.librariesLoaded() && this.selectedLibraries.length > 0)
-    );
+    return this.config.useSidebarItems
+      ? !!sidebarState.current?.itemIds.length || !!sidebarState.collections?.collectionIds.length
+      : this.collectionsChosen ||
+          (this.source.librariesLoaded() && this.selectedLibraries.length > 0);
   });
 
   readonly activeArtSources = $derived.by(() =>
@@ -210,7 +206,7 @@ export class AssetsForm {
     const { enableArt, enableThemes } = this.config;
     if (!this.hasSelectedLibraries) return "Choose a library or collections";
     if (!enableArt && !enableThemes) return "Turn on Art or Themes";
-    if (enableArt && !this.artTypesToRun.length) return "Choose an art type";
+    if (enableArt && this.artTypesToRun.length === 0) return "Choose an art type";
     return null;
   });
 
@@ -337,16 +333,18 @@ export class AssetsForm {
       );
       config.threshold = clampBulkThreshold(saved.art.threshold);
     }
-    if (saved.themes) {
-      config.themeSourceOrder = normaliseSourceOrder(
-        saved.themes.source_order,
-        DEFAULT_THEME_SOURCE_ORDER,
-      );
-      config.selectedThemeSources = normaliseSelectedSources(
-        saved.themes.source_order,
-        DEFAULT_THEME_SOURCE_ORDER,
-        REQUIRED_SOURCES,
-      );
+    if (!saved.themes) {
+      return;
     }
+
+    config.themeSourceOrder = normaliseSourceOrder(
+      saved.themes.source_order,
+      DEFAULT_THEME_SOURCE_ORDER,
+    );
+    config.selectedThemeSources = normaliseSelectedSources(
+      saved.themes.source_order,
+      DEFAULT_THEME_SOURCE_ORDER,
+      REQUIRED_SOURCES,
+    );
   }
 }

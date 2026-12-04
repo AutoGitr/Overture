@@ -8,6 +8,7 @@ import { applyRestCachePolicy, refreshRemovedDownloadTargets, storeCatalogStatus
 import { projectRealtimeMessage, projectRealtimeSnapshot } from "./projector";
 import { serverClock } from "./serverClock";
 import { appUpdate } from "../stores/appUpdate.svelte";
+import { serverZone } from "../stores/serverZone.svelte";
 
 const ACTIVE_DOWNLOAD_STATUSES = new Set(["pending", "running", "started", "progress"]);
 
@@ -18,7 +19,7 @@ function isDownloadMessage(message: ServerWebSocketDataMessage): message is Down
 }
 
 function snapshotDownloads(snapshot: RealtimeSnapshot): DownloadJobEvent[] {
-  return snapshot.downloads ?? [];
+  return snapshot.downloads;
 }
 
 /**
@@ -49,6 +50,7 @@ class RealtimeStream {
   applySnapshot(snapshot: RealtimeSnapshot): boolean {
     if (this.epoch === snapshot.epoch && this.sequence > snapshot.sequence) return false;
     serverClock.sync(snapshot.server_time);
+    serverZone.current = snapshot.timezone;
     const previous = this.downloads;
     const continuing = this.epoch === snapshot.epoch;
     const serverRestarted = this.lastSeenEpoch !== null && this.lastSeenEpoch !== snapshot.epoch;

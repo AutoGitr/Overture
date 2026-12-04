@@ -85,7 +85,9 @@ describe("stored TMDB titles", () => {
     const stored = mediaItem({ id: 7, title: "The Matrix Reloaded", tmdb_id: 604 });
     queryClient.setQueryData(getItemOptions({ path: { item_id: 7 } }).queryKey, stored);
     let answer!: () => void;
-    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
     const recheck = vi.fn(async () => {
       await answered;
       return Response.json({ ...title, existing_item_id: 7 });
@@ -110,8 +112,8 @@ describe("stored item routes", () => {
   });
 
   it("returns to the library when the item no longer exists", async () => {
-    vi.stubGlobal("fetch", () =>
-      Promise.resolve(Response.json({ detail: "Item not found" }, { status: 404 })),
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ detail: "Item not found" }, { status: 404 }),
     );
     await navigate("/shows/:itemSlug", { params: { itemSlug: "9-gone" } });
 
@@ -123,7 +125,7 @@ describe("stored item routes", () => {
   it("keeps the open item in step with its cached record", async () => {
     const item = mediaItem({ id: 7, title: "Alien", monitored: true });
     queryClient.setQueryData(getItemOptions({ path: { item_id: 7 } }).queryKey, item);
-    vi.stubGlobal("fetch", () => Promise.resolve(Response.json({}, { status: 404 })));
+    vi.stubGlobal("fetch", async () => Response.json({}, { status: 404 }));
     await navigate("/movies/:itemSlug", { params: { itemSlug: "7-alien" } });
 
     renderWithQueryClient(ItemPage);

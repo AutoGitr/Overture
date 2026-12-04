@@ -171,8 +171,8 @@ describe("Sidebar", () => {
       (item) => !item.monitored && item.directors.includes("Ridley Scott"),
     );
     await waitFor(() =>
-      expect(sidebarState.current?.itemIds.toSorted()).toEqual(
-        expected.map((item) => item.id).toSorted(),
+      expect(sidebarState.current?.itemIds.toSorted((a, b) => a - b)).toEqual(
+        expected.map((item) => item.id).toSorted((a, b) => a - b),
       ),
     );
     await fireEvent.click(screen.getByRole("button", { name: /Shows/ }));
@@ -212,9 +212,9 @@ describe("Sidebar", () => {
       },
     });
 
-    expect(container.querySelector(".item-poster img")).not.toBeInTheDocument();
+    expect(container.querySelector(":scope .item-poster img")).not.toBeInTheDocument();
     await waitFor(() => {
-      const poster = container.querySelector(".item-poster img");
+      const poster = container.querySelector(":scope .item-poster img");
       expect(poster).toHaveAttribute("loading", "eager");
       expect(poster).toHaveAttribute(
         "src",
@@ -271,12 +271,12 @@ describe("Sidebar", () => {
     const { container } = render(SidebarHarness, {
       props: { client, movies: [movie], totalMovies: 1, totalShows: 1, shows: [show] },
     });
-    expect(container.querySelector(".sidebar-item.active")).toBeNull();
+    expect(container.querySelector(":scope .sidebar-item.active")).toBeNull();
 
     await navigate("/movies/:itemSlug", { params: { itemSlug: "1-alien" } });
 
     await waitFor(() =>
-      expect(container.querySelector(".sidebar-item.active")).toHaveTextContent("Alien"),
+      expect(container.querySelector(":scope .sidebar-item.active")).toHaveTextContent("Alien"),
     );
   });
 
@@ -349,7 +349,7 @@ describe("Sidebar", () => {
 
     let posterLink = screen.getByRole("link", { name: "Open poster for Alien in new tab" });
     expect(posterLink).toHaveAttribute("target", "_blank");
-    expect(posterLink).toHaveAttribute("rel", "noreferrer");
+    expect(posterLink).toHaveAttribute("rel", "noopener noreferrer");
     expect(posterLink.getAttribute("href")).toContain("/api/library/items/1/local-image/poster");
     unmount1();
 
@@ -432,11 +432,11 @@ describe("Sidebar", () => {
     });
 
     await waitFor(() => {
-      const imgs = container.querySelectorAll(".item-poster img");
+      const imgs = container.querySelectorAll(":scope .item-poster img");
       expect(imgs.length).toBe(3);
     });
 
-    const initialImgs = Array.from(container.querySelectorAll(".item-poster img"));
+    const initialImgs = [...container.querySelectorAll(":scope .item-poster img")];
 
     // Complete movie 1 so it leaves the filtered list (simulating artwork auto-advance completion)
     const completedMovie1 = mediaItem({
@@ -451,7 +451,7 @@ describe("Sidebar", () => {
     await rerender({ movies: [completedMovie1, movie2, movie3], totalMovies: 3 });
 
     // Movie 2 and Movie 3 should immediately retain their rendered img elements without flashing to placeholders
-    const posterEls = Array.from(container.querySelectorAll(".item-poster"));
+    const posterEls = [...container.querySelectorAll(".item-poster")];
     expect(posterEls.length).toBe(2);
 
     const movie2Img = posterEls[0]?.querySelector("img");

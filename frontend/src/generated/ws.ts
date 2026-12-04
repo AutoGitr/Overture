@@ -3,7 +3,7 @@
 // Models that also appear in openapi.json are imported from the REST bundle
 // rather than redeclared, so both generators describe one type universe.
 
-import type { Agreement, ArtSource, ArtStyle, ArtType, AssetDeliveryRead, AssetFileRead, AssetRead, AssetStatus, BulkItemOperationKind, BulkItemOperationResult, CatalogSelections, CatalogStatus, CatalogSyncOutcome, CatalogSyncStats, CollectionDownloadTarget, CollectionPosterStyle, DeliveryChannel, DownloadJobEvent, DownloadJobMetadata, DownloadStatus, IdAgreement, ItemCopyRead, ItemDownloadTarget, ItemRecordOperation, JobKind, JobLogEntry, JobOutcome, JsonValue, MediaItemRead, MediaServerState, MediaServerStatus, MediaType, MetadataIssue, PublicError, PublicText, RealtimeJobSnapshot, RealtimeSnapshot, ServerAsset, ThemeIdSource, TitleAssets } from "./rest/types.gen";
+import type { BulkItemOperationResult, CatalogStatus, CatalogSyncStats, DownloadJobEvent, JobKind, JobLogEntry, JobOutcome, JsonValue, MediaItemRead, MediaServerStatus, MediaType, PublicError, PublicText, RealtimeSnapshot, ServerAsset } from "./rest/types.gen";
 
 export type { Agreement, ArtSource, ArtStyle, ArtType, AssetDeliveryRead, AssetFileRead, AssetRead, AssetStatus, BulkItemOperationKind, BulkItemOperationResult, CatalogSelections, CatalogStatus, CatalogSyncOutcome, CatalogSyncStats, CollectionDownloadTarget, CollectionPosterStyle, DeliveryChannel, DownloadJobEvent, DownloadJobMetadata, DownloadStatus, IdAgreement, ItemCopyRead, ItemDownloadTarget, ItemRecordOperation, JobKind, JobLogEntry, JobOutcome, JsonValue, MediaItemRead, MediaServerState, MediaServerStatus, MediaType, MetadataIssue, PublicError, PublicText, RealtimeJobSnapshot, RealtimeSnapshot, ServerAsset, ThemeIdSource, TitleAssets } from "./rest/types.gen";
 

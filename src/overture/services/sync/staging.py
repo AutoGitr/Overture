@@ -45,11 +45,17 @@ class StagedListing:
 
     @property
     def connection(self) -> sqlite3.Connection:
+        """Return the open connection.
+
+        Raises:
+            RuntimeError: The listing is not open.
+        """
         if self._connection is None:
             raise RuntimeError("Staged listing is not open")
         return self._connection
 
     async def create(self) -> None:
+        """Create the listing's file and open it."""
         await owned_thread(self._create)
 
     def _create(self) -> None:
@@ -71,11 +77,17 @@ class StagedListing:
         )
 
     async def close(self) -> None:
+        """Close the listing."""
         if self._connection is not None:
             await owned_thread(self._connection.close)
             self._connection = None
 
     async def append(self, batch: list[ServerItem]) -> None:
+        """Store a validated batch of the provider's items.
+
+        Raises:
+            MediaServerError: An item has no ID or type, or a show has too many seasons.
+        """
         if not batch:
             return
         if any(not item.id or not item.media_type for item in batch):
@@ -101,6 +113,7 @@ class StagedListing:
         connection.execute("COMMIT")
 
     async def count(self) -> int:
+        """Return how many items the listing holds."""
         return await owned_thread(self._count)
 
     def _count(self) -> int:
@@ -108,6 +121,7 @@ class StagedListing:
         return int(row[0]) if row else 0
 
     async def batch(self, after_rowid: int) -> list[tuple[int, ServerItem]]:
+        """Return the next page of items after *after_rowid*, with their row IDs."""
         return await owned_thread(self._batch, after_rowid)
 
     def _batch(self, after_rowid: int) -> list[tuple[int, ServerItem]]:
@@ -143,9 +157,11 @@ class StagedListing:
     async def mark_mapped(
         self, media_type: MediaType, server_id: str, item_id: int
     ) -> None:
+        """Record that the provider's item *server_id* maps to Overture's *item_id*."""
         await owned_thread(self._mark_mapped, media_type, server_id, item_id)
 
     async def is_mapped(self, item_id: int) -> bool:
+        """Return whether an item of the listing maps to Overture's *item_id*."""
         return await owned_thread(self._is_mapped, item_id)
 
     def _is_mapped(self, item_id: int) -> bool:

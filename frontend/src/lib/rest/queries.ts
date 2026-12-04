@@ -28,11 +28,11 @@ export function createSeasonsQuery(item: () => MediaItemRead | null) {
 }
 
 /** What a title's seasons come from: a stored show, a TMDB title or a catalog entry. */
-export interface SeasonSource {
+export type SeasonSource = {
   item: MediaItemRead | null;
   preview: TmdbItemPreview | null;
   catalog?: CatalogContext | null;
-}
+};
 
 /**
  * Observe a title's seasons: a catalog entry's or a TMDB title's come with it,
@@ -58,22 +58,48 @@ export function createTitleSeasons(source: () => SeasonSource) {
 /** A media server's copy of a title or collection. */
 type ServerCopy = { server_id: number; server_item_id: string };
 
+/** Where a media server's web app opens one copy. */
+export type ServerLink = { serverId: number; href: string };
+
 /**
- * Observe where each media server's web app opens a title or collection.
+ * Observe where each media server's web app opens a title's or collection's
+ * copies, lead first.
  *
  * A link is the copy's server's template filled in with its ID; there is
- * none without a copy, or until that server answers.
+ * none without a copy, or until that server answers. Each server opens its
+ * first copy, so a server holding several gives one link.
  */
-export function createServerLinks() {
-  const links = createQuery(() => getServerWebLinksOptions());
-  const fill = (kind: "item" | "collection", copy: ServerCopy | undefined) => {
-    if (!copy?.server_item_id) return null;
-    const template = links.data?.find((server) => server.server_id === copy.server_id)?.[kind];
-    return template ? template.replaceAll("{id}", encodeURIComponent(copy.server_item_id)) : null;
+export function createServerLinks(
+  kind: "item" | "collection",
+  copies: () => readonly ServerCopy[],
+) {
+  const templates = createQuery(() => getServerWebLinksOptions());
+  const all = () => {
+    const seen = new Set<number>();
+    const found: ServerLink[] = [];
+    for (const copy of copies()) {
+      if (seen.has(copy.server_id)) continue;
+      seen.add(copy.server_id);
+      const template = templates.data?.find((each) => each.server_id === copy.server_id)?.[kind];
+      if (template && copy.server_item_id)
+        found.push({
+          serverId: copy.server_id,
+          href: template.replaceAll("{id}", () => encodeURIComponent(copy.server_item_id)),
+        });
+    }
+    return found;
   };
   return {
-    item: (copy: ServerCopy | undefined) => fill("item", copy),
-    collection: (copy: ServerCopy | undefined) => fill("collection", copy),
+    /** The lead server's copy, which the poster opens. */
+    get lead(): ServerLink | null {
+      const first = copies()[0];
+      return all().find((link) => link.serverId === first?.server_id) ?? null;
+    },
+    /** Every other server's copy, each opened from its own badge. */
+    get others(): ServerLink[] {
+      const lead = copies()[0]?.server_id;
+      return all().filter((link) => link.serverId !== lead);
+    },
   };
 }
 
@@ -86,7 +112,8 @@ export function createServerLinks() {
 export function libraryFilterMatchOptions(body: LibraryFilterMatchRequest) {
   return queryOptions({
     queryKey: [{ _id: "matchLibraryFilter", tags: ["library"], body }] as const,
-    queryFn: ({ signal }) => sdkData(matchLibraryFilter({ body, signal, throwOnError: true })),
+    queryFn: async ({ signal }) =>
+      sdkData(matchLibraryFilter({ body, signal, throwOnError: true })),
     staleTime: Infinity,
   });
 }

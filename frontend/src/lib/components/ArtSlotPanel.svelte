@@ -124,10 +124,10 @@
     const entry = slot.catalog.detail.entry;
     const url =
       artType === "season_poster"
-        ? entry?.seasons?.find((season) => season.season_num === slot.seasonNum)?.poster_url
+        ? entry.seasons?.find((season) => season.season_num === slot.seasonNum)?.poster_url
         : artType === "background"
-          ? entry?.background_url
-          : entry?.[slot.catalog.posterField];
+          ? entry.background_url
+          : entry[slot.catalog.posterField];
     const original: ArtCandidate[] =
       url && slot.catalog.detail.draft
         ? [
@@ -167,7 +167,7 @@
   const saveTmdbArtRequest = createMutation(() => saveTmdbArtMutation());
   const saveCollectionRequest = createMutation(() => saveCollectionArtMutation());
   const matchCollectionRequest = createMutation(() => matchCollectionArtMutation());
-  const match = new ArtMatch((args) =>
+  const match = new ArtMatch(async (args) =>
     slot.kind === "collection"
       ? matchCollectionRequest.mutateAsync({
           path: { collection_id: slot.collectionId, art_type: artType },
@@ -210,14 +210,18 @@
     feedback.clear();
     try {
       switch (slot.kind) {
-        case "collection":
+        case "collection": {
           return await saveCollectionArt(slot, body, heldStyle);
-        case "catalog":
+        }
+        case "catalog": {
           return await saveCatalogArt(slot, body);
-        case "tmdb":
+        }
+        case "tmdb": {
           return await saveTmdbArt(slot, body);
-        case "item":
+        }
+        case "item": {
           return await saveItemArt(slot, body, previewUrl);
+        }
       }
     } finally {
       saving = false;
@@ -253,15 +257,15 @@
     target: Extract<ArtSlotTarget, { kind: "catalog" }>,
     url: string,
   ): [CatalogDraftUpdate, RecordSlot] | null {
-    const catalog = target.catalog;
     if (artType === "background") return [{ background_url: url }, "background"];
+    const catalog = target.catalog;
     if (artType !== "season_poster") return [{ [catalog.posterField]: url }, "poster"];
     const seasonNum = target.seasonNum;
     if (seasonNum === null) return null;
     const seasons = [
       ...(catalog.entry.seasons ?? []).filter((season) => season.season_num !== seasonNum),
       { season_num: seasonNum, poster_url: url },
-    ].sort((a, b) => a.season_num - b.season_num);
+    ].toSorted((a, b) => a.season_num - b.season_num);
     return [{ seasons }, `season:${seasonNum}`];
   }
 
@@ -301,8 +305,8 @@
       );
       feedback.success(`Saved the ${ASSET_LABELS[artType].toLowerCase()} and stored the title.`);
       return true;
-    } catch (err) {
-      feedback.error(errorMessage(err, "Save failed"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Save failed"));
       return false;
     }
   }
@@ -351,8 +355,8 @@
         context: advanceContext,
       });
       return true;
-    } catch (err) {
-      feedback.error(errorMessage(err, "Save failed"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Save failed"));
       return false;
     }
   }
@@ -377,8 +381,8 @@
     let uploaded;
     try {
       uploaded = await uploadRequest.mutateAsync({ body: file });
-    } catch (err) {
-      feedback.error(errorMessage(err, "Upload failed"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Upload failed"));
       return;
     } finally {
       saving = false;
@@ -467,7 +471,7 @@
     error={sourcesQuery.error}
     loading={sourcesQuery.isFetching}
     hasData={sourcesQuery.data !== undefined}
-    onretry={() => sourcesQuery.refetch()}
+    onretry={async () => sourcesQuery.refetch()}
   />
   {#if choosesPosterStyle}
     <div class="poster-style">
@@ -506,7 +510,7 @@
         {art}
         disabled={saving}
         {showSource}
-        onSelect={(art) =>
+        onSelect={async (art) =>
           saveArt(
             // A generated candidate is generated again on saving, from the current title.
             art.generated

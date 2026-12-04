@@ -570,7 +570,9 @@ class Settings(RuntimeSettings):
     # Colour each line's time, level and component. Container log viewers
     # render the ANSI codes; turn it off for a plain-text log destination.
     LOG_COLOUR: bool = True
-    # Standard IANA timezone used for logs and cron schedules.
+    # The IANA zone of the server's clock: cron schedules, log lines, backup
+    # names and the dates date conditions compare. Moments are stored and sent
+    # in UTC; browsers show them on their own clock.
     TZ: Annotated[str, AfterValidator(_timezone_name)] = "UTC"
     IMAGE_WORKERS: Annotated[int, Field(ge=1, le=32)] = 1
     # Above these, image hosts and YouTube rate-limit or block the address.

@@ -114,7 +114,7 @@ def _shared_renderer(*names: str) -> TypeScriptRenderer:
     return TypeScriptRenderer(shared_types=frozenset(names))
 
 
-def test_a_shared_model_is_imported_instead_of_redeclared() -> None:
+def test_a_shared_model_is_re_exported_instead_of_redeclared() -> None:
     renderer = _shared_renderer("MediaItemRead")
 
     renderer.render_named_schema(
@@ -123,8 +123,10 @@ def test_a_shared_model_is_imported_instead_of_redeclared() -> None:
     )
 
     rendered = renderer.text()
-    assert 'import type { MediaItemRead } from "./rest/types.gen";' in rendered
+    assert 'export type { MediaItemRead } from "./rest/types.gen";' in rendered
     assert "export interface MediaItemRead" not in rendered
+    # Nothing in the module names it, so importing it would be unused.
+    assert "import type" not in rendered
 
 
 def test_a_shared_model_is_re_exported_from_the_ws_module() -> None:
@@ -150,8 +152,11 @@ def test_a_ws_only_model_is_declared_locally() -> None:
 
 
 def test_a_shared_model_pulls_in_the_shared_models_it_references() -> None:
-    """A nested model is never rendered once its parent is imported, so it has
-    to be imported too or importers of that name break."""
+    """A nested model is imported with the parent model that holds it.
+
+    It is never rendered once its parent is imported, so importers of its name
+    would break without it.
+    """
     renderer = _shared_renderer("RealtimeSnapshot", "RealtimeJobSnapshot")
 
     renderer.render_named_schema(
@@ -169,11 +174,11 @@ def test_a_shared_model_pulls_in_the_shared_models_it_references() -> None:
     )
 
     rendered = renderer.text()
-    import_line = next(
-        line for line in rendered.splitlines() if line.startswith("import type")
+    export_line = next(
+        line for line in rendered.splitlines() if line.startswith("export type {")
     )
-    assert "RealtimeSnapshot" in import_line
-    assert "RealtimeJobSnapshot" in import_line
+    assert "RealtimeSnapshot" in export_line
+    assert "RealtimeJobSnapshot" in export_line
     assert "export interface RealtimeJobSnapshot" not in rendered
     assert "export interface RealtimeSnapshot" not in rendered
 

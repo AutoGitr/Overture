@@ -13,7 +13,7 @@ export async function discardDrafts(entries: readonly CatalogEntryRow[]): Promis
     const keys = entries
       .filter((entry) => entry.media_type === mediaType && entry.has_draft)
       .map((entry) => entry.entry_key);
-    if (!keys.length) continue;
+    if (keys.length === 0) continue;
     const { data } = await discardCatalogDrafts({
       path: { media_type: mediaType },
       body: { entry_keys: keys },
@@ -28,8 +28,8 @@ export async function discardDrafts(entries: readonly CatalogEntryRow[]): Promis
 /** Every catalog entry that holds a draft, across movies, shows and collections. */
 export async function draftedEntries(): Promise<CatalogEntryRow[]> {
   const lists = await Promise.all(
-    CATALOG_MEDIA_TYPES.map((mediaType) =>
-      queryClient.fetchQuery(listCatalogEntriesOptions({ query: { media_type: mediaType } })),
+    CATALOG_MEDIA_TYPES.map(async (mediaType) =>
+      queryClient.query(listCatalogEntriesOptions({ query: { media_type: mediaType } })),
     ),
   );
   return lists.flat().filter((entry) => entry.has_draft);

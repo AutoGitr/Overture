@@ -191,6 +191,7 @@ async def test_collection_lists_its_movies(app_config: Settings) -> None:
                     "name": "The Matrix Collection",
                     "poster_path": "/collection.jpg",
                     "parts": [
+                        {"id": 624, "title": "The Matrix 5", "release_date": ""},
                         {
                             "id": 604,
                             "title": "The Matrix Reloaded",
@@ -212,7 +213,8 @@ async def test_collection_lists_its_movies(app_config: Settings) -> None:
 
     assert collection is not None
     assert collection.summary.poster_url == f"{IMAGE}/collection.jpg"
-    assert [part.tmdb_id for part in collection.parts] == [604, 603]
+    # Oldest first, and one TMDB has not dated last.
+    assert [part.tmdb_id for part in collection.parts] == [603, 604, 624]
 
 
 async def test_collection_art_uses_collection_images_and_caches_by_language(

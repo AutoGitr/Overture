@@ -59,8 +59,7 @@ class CatalogStatus(StrictBaseModel):
     last_synced_at: datetime | None = None
     last_status: CatalogSyncOutcome = "never_synced"
     last_stats: CatalogSyncStats | None = None
-    next_run: str | None = None
-    timezone: str
+    next_run: datetime | None = None
 
 
 class CatalogSyncEvent(JobEnvelope):

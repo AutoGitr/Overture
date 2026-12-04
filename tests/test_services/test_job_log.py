@@ -1,5 +1,6 @@
 """A run's progress log: numbered as published, persisted in batches, paged."""
 
+lazy from datetime import UTC, datetime
 lazy from typing import Any
 
 lazy import pytest
@@ -176,7 +177,7 @@ async def test_a_new_run_replaces_the_earlier_runs_of_its_kind(
             database,
             run_id=run_id,
             kind=kind,
-            started_at="2026-01-01T00:00:00+00:00",
+            started_at=datetime(2026, 1, 1, tzinfo=UTC),
             event=f"{kind.event_prefix}.started",
             summary={},
             results=[_Row(row=1)],
@@ -201,7 +202,7 @@ async def test_an_interrupted_run_ends_its_log_on_the_interruption(
         database,
         run_id="run-1",
         kind=JobKind.SYNC,
-        started_at="2026-01-01T00:00:00+00:00",
+        started_at=datetime(2026, 1, 1, tzinfo=UTC),
         event="sync.progress",
         summary={"log_total": 1, "log_outcomes": {"Added": 1}},
         results=[],
@@ -222,7 +223,7 @@ async def test_a_cleared_run_has_no_log_to_page(database: Database) -> None:
         database,
         run_id="run-1",
         kind=JobKind.SYNC,
-        started_at="2026-01-01T00:00:00+00:00",
+        started_at=datetime(2026, 1, 1, tzinfo=UTC),
         event="sync.completed",
         summary={},
         results=[],
@@ -247,7 +248,7 @@ async def test_a_log_pages_by_outcome(
         database,
         run_id="run-1",
         kind=JobKind.SYNC,
-        started_at="2026-01-01T00:00:00+00:00",
+        started_at=datetime(2026, 1, 1, tzinfo=UTC),
         event="sync.completed",
         summary={},
         results=[],

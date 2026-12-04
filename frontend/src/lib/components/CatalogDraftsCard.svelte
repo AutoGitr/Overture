@@ -13,7 +13,7 @@
   const feedback = createNotifier();
 
   async function discard() {
-    if (busy || !drafted.length) return;
+    if (busy || drafted.length === 0) return;
     const confirmed = await confirmAction({
       title: `Discard ${drafted.length} drafts?`,
       message: "The local changes to these catalog entries are removed. OvertureDB is unchanged.",
@@ -40,7 +40,7 @@
   <button
     type="button"
     class="btn btn-danger btn-sm"
-    disabled={busy || !drafted.length}
+    disabled={busy || drafted.length === 0}
     onclick={() => void discard()}>Discard drafts ({drafted.length})</button
   >
 </PopupSection>

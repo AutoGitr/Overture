@@ -82,7 +82,7 @@ describe("CollectionPage", () => {
       "/api/library/libraries": [],
       "/api/library/items": { items: [], total: 0 },
       "/api/collections/12/art/poster/sources": { sources: {} },
-      "/api/collections/12": () => detail,
+      "/api/collections/12": async () => detail,
     });
     await openCollection("12-action");
 

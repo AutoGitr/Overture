@@ -4,7 +4,7 @@
   import type { ThemeSearchResultItem } from "../utils/themeSearch";
   import { formatThemeDuration, youtubeEmbedUrl } from "../utils/themeSearch";
 
-  interface Props {
+  type Props = {
     results: ThemeSearchResultItem[];
     currentYoutubeId?: string | null;
     busyVideoId?: string | null;
@@ -18,24 +18,19 @@
     return currentYoutubeId === video.id ? "Overwrite" : "Select";
   }
 
-  function getBadgeClass(variant?: string): string {
-    if (!variant) return "badge-muted";
-    return variant.startsWith("badge-") ? variant : `badge-${variant}`;
-  }
-
   function isSelected(video: ThemeSearchResultItem): boolean {
     return (
       currentYoutubeId === video.id ||
-      Boolean(video.badges?.some((b) => b.label === "Currently selected"))
+      video.badges.some((b) => b.label === "Currently selected")
     );
   }
 
   function isOvertureDb(video: ThemeSearchResultItem): boolean {
-    return Boolean(video.badges?.some((b) => b.label === "OvertureDB"));
+    return video.badges.some((b) => b.label === "OvertureDB");
   }
 
   function isThemerrDb(video: ThemeSearchResultItem): boolean {
-    return Boolean(video.badges?.some((b) => b.label === "ThemerrDB"));
+    return video.badges.some((b) => b.label === "ThemerrDB");
   }
 
   let {
@@ -73,10 +68,10 @@
         </div>
         <div class="theme-card-info">
           <div class="theme-card-header">
-            {#if video.badges && video.badges.length > 0}
+            {#if video.badges.length > 0}
               <div class="theme-card-badges">
                 {#each video.badges as badge (badge.label)}
-                  <span class="badge {getBadgeClass(badge.variant)}">
+                  <span class="badge badge-{badge.variant}">
                     {#if badge.label === "Currently selected"}
                       <Check size={11} strokeWidth={2.5} />
                     {/if}
@@ -100,7 +95,7 @@
               {/if}
             </div>
 
-            <button
+            <button type="button"
               class={[
                 "btn btn-sm",
                 {
@@ -108,7 +103,7 @@
                   "btn-secondary": currentYoutubeId === video.id,
                 },
               ]}
-              onclick={() => onSelect(video)}
+              onclick={async () => onSelect(video)}
               disabled={disabled || busyVideoId === video.id}
             >
               {#if busyVideoId === video.id}

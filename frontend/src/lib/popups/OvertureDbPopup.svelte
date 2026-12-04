@@ -14,7 +14,7 @@
   import { catalogSyncState } from "../stores/jobStates.svelte";
   import { uiState } from "../stores/uiState.svelte";
   import { errorMessage } from "../utils/errors";
-  import { formatBytes, formatDateInTimezone } from "../utils/popupFormat";
+  import { formatBytes, formatInstant } from "../utils/popupFormat";
   import CardColumn from "../components/CardColumn.svelte";
   import PopupShell from "../components/PopupShell.svelte";
   import DataStatus from "../components/DataStatus.svelte";
@@ -51,8 +51,8 @@
       // Following the link resolves the blob URL at once, so the download
       // keeps the archive after the URL is revoked.
       URL.revokeObjectURL(url);
-    } catch (err) {
-      feedback.error(errorMessage(err, "Failed to export selections"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Failed to export selections"));
       return;
     }
     await offerDraftDiscard();
@@ -71,8 +71,8 @@
     if (!confirmed) return;
     try {
       feedback.success(`Discarded ${await discardDrafts(await draftedEntries())} drafts.`);
-    } catch (err) {
-      feedback.error(errorMessage(err, "Could not discard the drafts"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Could not discard the drafts"));
     }
   }
   let catalogStatus = $derived<CatalogStatus | null>(catalogQuery.data ?? null);
@@ -83,7 +83,7 @@
   let catalogBusy = $derived(syncRequest.isPending || catalogSyncState.running);
 
   function formatDateTime(value: string | null | undefined) {
-    return value ? formatDateInTimezone(value, catalogStatus?.timezone) : "Never";
+    return value ? formatInstant(value) : "Never";
   }
 
   async function syncCatalogNow() {
@@ -96,8 +96,8 @@
         return;
       }
       catalogSyncState.markStartAccepted();
-    } catch (err) {
-      feedback.error(errorMessage(err, "OvertureDB sync failed"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "OvertureDB sync failed"));
     }
   }
 </script>
@@ -109,7 +109,7 @@
       error={catalogQuery.error}
       loading={catalogQuery.isFetching}
       hasData={!!catalogStatus}
-      onretry={() => catalogQuery.refetch()}
+      onretry={async () => catalogQuery.refetch()}
     />
     {#if catalogStatus}
 
@@ -118,7 +118,7 @@
         <div class="options-col">
           <div class="catalog-meta">
             <span>Repository</span>
-            {#if catalogStatus?.repo_url}
+            {#if catalogStatus.repo_url}
               <a
                 href={catalogStatus.repo_url}
                 target="_blank"
@@ -135,23 +135,23 @@
           </div>
           <div class="catalog-meta">
             <span>Catalog</span>
-            <code>{catalogStatus?.catalog_url || "Not configured"}</code>
+            <code>{catalogStatus.catalog_url || "Not configured"}</code>
           </div>
           <div class="catalog-meta">
             <span>Last sync</span>
-            <span>{formatDateTime(catalogStatus?.last_synced_at)}</span>
+            <span>{formatDateTime(catalogStatus.last_synced_at)}</span>
           </div>
           <div class="catalog-meta">
             <span>Status</span>
-            <span>{SYNC_OUTCOMES[catalogStatus?.last_status ?? "never_synced"]}</span>
+            <span>{SYNC_OUTCOMES[catalogStatus.last_status]}</span>
           </div>
           <div class="catalog-meta">
             <span>Next sync</span>
             <span>
-              {savedEnabled ? formatDateTime(catalogStatus?.next_run) : "Disabled"}
+              {savedEnabled ? formatDateTime(catalogStatus.next_run) : "Disabled"}
             </span>
           </div>
-          <button
+          <button type="button"
             class="btn btn-secondary btn-sm self-start"
             onclick={syncCatalogNow}
             disabled={!savedEnabled || catalogBusy || !!catalogQuery.error}
@@ -214,7 +214,7 @@
             error={countsQuery.error}
             hasData={false}
             loading={false}
-            onretry={() => countsQuery.refetch()}
+            onretry={async () => countsQuery.refetch()}
           />{/if}
         <div class="flex gap-2 self-start">
           <PendingButton
@@ -240,7 +240,7 @@
     </div>
   </CardColumn>
   {#snippet footer()}
-    <button class="btn btn-secondary" onclick={() => uiState.closePopup()}>Close</button>
+    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}>Close</button>
   {/snippet}
 </PopupShell>
 

@@ -9,7 +9,7 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from ... import protocols
 lazy from ...catalog_contract.contract import IDENTITY_FIELDS, entry_file_stem
-lazy from ...db.ledger import dimensions, read_asset
+lazy from ...db.ledger import HoldsAssets, dimensions, read_asset
 lazy from ...db.models.catalog import CatalogItem
 lazy from ...db.models.media_item import MediaItem
 lazy from ...db.models.season import Season
@@ -21,6 +21,7 @@ lazy from ...domain import (
     MediaType,
     TermKind,
 )
+lazy from ...repositories.assets import AssetRepository
 lazy from ...repositories.catalog import CatalogRepository
 lazy from ...repositories.collections import CollectionRepository
 lazy from ...repositories.copies import CopyRepository
@@ -28,10 +29,12 @@ lazy from ...repositories.media_items import MediaItemRepository
 lazy from ...repositories.seasons import SeasonRepository
 lazy from ...repositories.terms import TermRepository
 lazy from ...schemas.library import (
+    ItemFacts,
     LibraryChangeSource,
     MediaItemRead,
     MediaItemSummary,
     media_item_read_from_model,
+    media_item_summary_from_model,
 )
 lazy from ...utils.errors import PublicServiceError
 lazy from ...utils.image import has_incorrect_aspect_ratio
@@ -79,10 +82,10 @@ def _catalog_status_item_ids(
 
 
 def _has_incorrect_aspect_ratio(
-    item: MediaItem, seasons: list[Season], tolerance: AspectRatioTolerance
+    item: HoldsAssets, seasons: list[Season], tolerance: AspectRatioTolerance
 ) -> bool:
     """Return whether the item's poster, background or a season poster is misshapen."""
-    owners: list[tuple[MediaItem | Season, ArtType]] = [
+    owners: list[tuple[HoldsAssets, ArtType]] = [
         (item, ArtType.POSTER),
         (item, ArtType.BACKGROUND),
         *((season, ArtType.SEASON_POSTER) for season in seasons),
@@ -95,12 +98,13 @@ def _has_incorrect_aspect_ratio(
     )
 
 
-async def media_item_reads_with_catalog_status(
-    db: AsyncSession,
-    items: Sequence[MediaItem],
-) -> list[MediaItemRead]:
-    """Serialize media items using the nested asset shape returned
-    by the library API."""
+async def _item_facts(
+    db: AsyncSession, items: Sequence[MediaItem], assets: Mapping[int, HoldsAssets]
+) -> list[tuple[MediaItem, ItemFacts]]:
+    """Load, in bulk, what each item's response reads beyond its own row.
+
+    *assets* holds each item's own assets, by item.
+    """
     if not items:
         return []
 
@@ -145,41 +149,60 @@ async def media_item_reads_with_catalog_status(
         if movie_ids
         else {}
     )
-    reads: list[MediaItemRead] = []
+    facts: list[tuple[MediaItem, ItemFacts]] = []
     for item in items:
         if item.id is None:
             continue
 
         seasons = seasons_by_item[item.id]
+        own_assets = assets[item.id]
         public_item = public_items.get(item.id)
-        reads.append(
-            media_item_read_from_model(
+        facts.append(
+            (
                 item,
-                catalog_ids=CatalogRepository.ids_agreement(item, public_item),
-                catalog_selections=item_agreement(
-                    item,
-                    public_item,
-                    seasons,
-                    season_posters.get(public_item.id or 0, {}) if public_item else {},
+                ItemFacts(
+                    assets=own_assets,
+                    catalog_ids=CatalogRepository.ids_agreement(item, public_item),
+                    catalog_selections=item_agreement(
+                        item.media_type,
+                        own_assets,
+                        public_item,
+                        seasons,
+                        season_posters.get(public_item.id or 0, {})
+                        if public_item
+                        else {},
+                    ),
+                    catalog_complete=item.id in complete_item_ids,
+                    catalog_themerrdb=item.id in themerrdb_item_ids,
+                    library_collection_id=next(
+                        iter(collections.get(item.id, [])), None
+                    ),
+                    copies=copies.get(item.id, ()),
+                    seasons=seasons,
+                    directors=directors.get(item.id, ()),
+                    has_incorrect_aspect_ratio=_has_incorrect_aspect_ratio(
+                        own_assets, seasons, tolerance
+                    ),
+                    catalog_entry_key=entry_file_stem(
+                        public_item.model_dump(include=set(IDENTITY_FIELDS))
+                    )
+                    if public_item
+                    else None,
                 ),
-                catalog_complete=item.id in complete_item_ids,
-                catalog_themerrdb=item.id in themerrdb_item_ids,
-                library_collection_id=next(iter(collections.get(item.id, [])), None),
-                copies=copies.get(item.id, ()),
-                seasons=seasons,
-                directors=directors.get(item.id, ()),
-                has_incorrect_aspect_ratio=_has_incorrect_aspect_ratio(
-                    item, seasons, tolerance
-                ),
-                catalog_entry_key=entry_file_stem(
-                    public_item.model_dump(include=set(IDENTITY_FIELDS))
-                )
-                if public_item
-                else None,
             )
         )
+    return facts
 
-    return reads
+
+async def media_item_reads_with_catalog_status(
+    db: AsyncSession, items: Sequence[MediaItem]
+) -> list[MediaItemRead]:
+    """Return the items as the library API shows one."""
+    held = {item.id: item for item in items if item.id is not None}
+    return [
+        media_item_read_from_model(item, facts)
+        for item, facts in await _item_facts(db, items, held)
+    ]
 
 
 async def list_library_summaries(
@@ -187,9 +210,14 @@ async def list_library_summaries(
 ) -> list[MediaItemSummary]:
     """Return the visible library, optionally of one type, as list views."""
     items = await MediaItemRepository(db).list_visible(media_type)
+    # Read as columns: as ORM objects, a large library's assets and their
+    # deliveries cost more to build than everything else in the list.
+    assets = await AssetRepository(db).of_items(
+        [item.id for item in items if item.id is not None]
+    )
     return [
-        MediaItemSummary.of(read)
-        for read in await media_item_reads_with_catalog_status(db, items)
+        media_item_summary_from_model(item, facts)
+        for item, facts in await _item_facts(db, items, assets)
     ]
 
 

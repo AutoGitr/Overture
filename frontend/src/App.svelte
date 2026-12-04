@@ -44,7 +44,7 @@
       <ProductBrand as="h1" size="lg" />
       <h2>Unable to connect</h2>
       <p role="alert">{session.error}</p>
-      <button type="button" class="btn btn-primary" onclick={() => session.check()}
+      <button type="button" class="btn btn-primary" onclick={async () => session.check()}
         >Retry connection</button
       >
     </div>

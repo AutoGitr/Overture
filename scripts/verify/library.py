@@ -141,6 +141,7 @@ class Library:
         self.cases: list[Case] = []
 
     def case(self, check: str, label: str) -> Case:
+        """Start a case of *check* in this library, labelled *label*."""
         case = Case(self.server, self.name, check, label)
         self.cases.append(case)
         return case
@@ -562,6 +563,7 @@ class Library:
             )
 
     async def preview_set(self, case: Case, generator: dict[str, Any]) -> None:
+        """Check the set *generator* makes in this library."""
         try:
             entries = await self.overture.post(
                 "/api/collections/sets/preview",

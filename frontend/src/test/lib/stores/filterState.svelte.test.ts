@@ -20,7 +20,7 @@ describe("persisted filters", () => {
         artSource: { sources: ["tpdb", "imgur", 1], artType: "season_poster" },
         metadataIssues: { flags: ["no_tmdb_id", "no_poster", 7, null], mode: "invalid" },
         resolution: { artType: "icon", min: -20, max: "2000" },
-        themeLength: { min: 30, max: Number.POSITIVE_INFINITY },
+        themeLength: { min: 30, max: null },
       }),
     );
 

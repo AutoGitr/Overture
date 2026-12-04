@@ -34,7 +34,11 @@ export class CatalogDraft {
   private readonly discardRequest = createMutation(() => discardCatalogDraftMutation());
   private readonly feedback = createNotifier();
 
-  constructor(private readonly target: () => CatalogTarget | null) {}
+  private readonly target: () => CatalogTarget | null;
+
+  constructor(target: () => CatalogTarget | null) {
+    this.target = target;
+  }
 
   get busy() {
     return this.saveRequest.isPending || this.discardRequest.isPending;

@@ -57,11 +57,12 @@ async def _private_host(host: str) -> bool:
             ip = ipaddress.ip_address(sockaddr[0])
             if is_blocked_ip(ip):
                 return True
-        return False
     except OSError, ValueError, TimeoutError:
         # Resolver failures are treated as unsafe: callers should not be allowed
         # to bypass SSRF protection when the host cannot be verified.
         return True
+    else:
+        return False
 
 
 def is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:

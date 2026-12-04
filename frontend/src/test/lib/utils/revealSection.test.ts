@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { revealSection } from "../../../lib/utils/revealSection";
 
-function part(id: string, expanded: boolean) {
+function collapsedPart(id: string) {
   const toggle = document.createElement("button");
   toggle.setAttribute("aria-controls", `${id}-body`);
-  toggle.setAttribute("aria-expanded", String(expanded));
+  toggle.setAttribute("aria-expanded", "false");
   toggle.addEventListener("click", () => toggle.setAttribute("aria-expanded", "true"));
   const body = document.createElement("div");
   body.id = `${id}-body`;
@@ -18,12 +18,12 @@ describe("revealSection", () => {
     const section = document.createElement("section");
     section.id = "form-settings";
     section.tabIndex = -1;
-    const own = part("own", false);
-    const nested = part("nested", false);
+    const own = collapsedPart("own");
+    const nested = collapsedPart("nested");
     own.body.append(nested.toggle, nested.body);
     section.append(own.toggle, own.body);
     const other = document.createElement("section");
-    const elsewhere = part("elsewhere", false);
+    const elsewhere = collapsedPart("elsewhere");
     other.append(elsewhere.toggle, elsewhere.body);
     document.body.append(other, section);
     const observe = vi.spyOn(ResizeObserver.prototype, "observe");

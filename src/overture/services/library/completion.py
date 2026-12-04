@@ -37,7 +37,9 @@ async def auto_unmonitor_completed(
             if item.media_type == MediaType.SHOW
             else []
         )
-        art_complete = item_art_status(item, seasons).art is AssetStatus.COMPLETE
+        art_complete = (
+            item_art_status(item.media_type, item, seasons).art is AssetStatus.COMPLETE
+        )
 
     match policy:
         case AutoUnmonitor.ART:

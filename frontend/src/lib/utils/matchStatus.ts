@@ -21,21 +21,22 @@ const REFERENCE_LABELS: Record<NonNullable<ArtMatchResponse["reference"]>, strin
 
 /** A stored threshold as a whole pHash distance from 0 to the backend's maximum. */
 export function clampMatchThreshold(value: unknown): number {
-  if (value === null || value === undefined || value === "") return MATCH_THRESHOLD_DEFAULT;
+  if (value == null || value === "") return MATCH_THRESHOLD_DEFAULT;
   const parsed = Number(value);
-  if (Number.isNaN(parsed)) return MATCH_THRESHOLD_DEFAULT;
-  return Math.max(0, Math.min(MATCH_THRESHOLD_MAX, Math.round(parsed)));
+  return Number.isNaN(parsed)
+    ? MATCH_THRESHOLD_DEFAULT
+    : Math.max(0, Math.min(MATCH_THRESHOLD_MAX, Math.round(parsed)));
 }
 
-export interface MatchStatus {
+export type MatchStatus = {
   /** The line to show. */
   text: string;
   /** Whether the slot needs nothing further: at least one candidate matched. */
   settled: boolean;
-}
+};
 
 function comparisonErrors(result: ArtMatchResponse): string[] {
-  const errors = [...(result.errors ?? [])];
+  const errors = [...result.errors];
   if (result.failed) errors.push(`could not compare ${result.failed} artwork candidates`);
   return errors;
 }
@@ -46,12 +47,12 @@ function matchedStatusLine(
   rejectedNote: string,
   errors: string[],
 ): MatchStatus {
-  const matches = result.matches ?? [];
+  const { matches } = result;
   const perfect = matches.filter((match) => match.perfect_match).length;
   const perfectNote = perfect ? `, ${perfect} identical to the local file` : "";
-  const errorNote = errors.length ? `; incomplete comparison: ${errors.join("; ")}` : "";
+  const errorNote = errors.length > 0 ? `; incomplete comparison: ${errors.join("; ")}` : "";
   return {
-    text: `Matched ${matches.length} of ${result.total_compared || 0} compared${against}${perfectNote}${rejectedNote}${errorNote}`,
+    text: `Matched ${matches.length} of ${result.total_compared} compared${against}${perfectNote}${rejectedNote}${errorNote}`,
     settled: true,
   };
 }
@@ -74,15 +75,15 @@ function unmatchedReason(
 
 /** Describe what a single-slot match found, and why. */
 export function matchStatusLine(result: ArtMatchResponse, threshold: number): MatchStatus {
-  const rejected = result.prefiltered || 0;
+  const rejected = result.prefiltered;
   const rejectedNote = rejected > 0 ? `, ${rejected} ${REJECTED_CANDIDATES}` : "";
   const against = result.reference ? ` against ${REFERENCE_LABELS[result.reference]}` : "";
   const errors = comparisonErrors(result);
 
-  if (result.matches?.length) {
+  if (result.matches.length > 0) {
     return matchedStatusLine(result, against, rejectedNote, errors);
   }
-  if (errors.length) {
+  if (errors.length > 0) {
     return { text: `Error - ${errors.join("; ")}`, settled: false };
   }
   return {

@@ -1,17 +1,13 @@
-type Listener = ((event?: Event) => void) | null;
-
-export class FakeWebSocket {
+/** A WebSocket a test drives: it dispatches the events a server's socket would. */
+export class FakeWebSocket extends EventTarget {
   static instances: FakeWebSocket[] = [];
 
   readonly url: string;
   sent: string[] = [];
   closed = false;
-  onopen: Listener = null;
-  onclose: Listener = null;
-  onerror: Listener = null;
-  onmessage: ((event: MessageEvent) => void) | null = null;
 
   constructor(url: string) {
+    super();
     this.url = url;
     FakeWebSocket.instances.push(this);
   }
@@ -23,15 +19,15 @@ export class FakeWebSocket {
   close(code = 1000): void {
     if (this.closed) return;
     this.closed = true;
-    this.onclose?.(new CloseEvent("close", { code }));
+    this.dispatchEvent(new CloseEvent("close", { code }));
   }
 
   open(): void {
-    this.onopen?.(new Event("open"));
+    this.dispatchEvent(new Event("open"));
   }
 
   receive(data: unknown): void {
-    this.onmessage?.(
+    this.dispatchEvent(
       new MessageEvent("message", {
         data: typeof data === "string" ? data : JSON.stringify(data),
       }),
@@ -39,7 +35,7 @@ export class FakeWebSocket {
   }
 
   fail(): void {
-    this.onerror?.(new Event("error"));
+    this.dispatchEvent(new Event("error"));
   }
 
   static reset(): void {

@@ -29,7 +29,7 @@ lazy from ...schemas.stats import (
 )
 lazy from ...utils.errors import PublicServiceError
 lazy from ...utils.threads import owned_thread
-lazy from ...utils.time import utc_now_iso
+lazy from ...utils.time import utc_now
 lazy from ..backup.service import BackupService
 lazy from ..collections.reader import CollectionReader
 lazy from ..storage.image_cache import ImageCache
@@ -389,5 +389,5 @@ class StatsService:
                 + database.total_size_bytes
                 + backup_bytes,
             ),
-            generated_at=utc_now_iso(),
+            generated_at=utc_now(),
         )

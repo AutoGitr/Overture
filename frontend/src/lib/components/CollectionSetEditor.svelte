@@ -1,13 +1,15 @@
 <script lang="ts">
-  import { TEXT_LIMITS } from "../../generated/settings";
+  import { MEDIA_TYPE_PLURALS, TEXT_LIMITS } from "../../generated/settings";
   import { countOf } from "../utils/plural";
   import { createMutation } from "@tanstack/svelte-query";
   import { previewCollectionSetMutation } from "../../generated/rest/@tanstack/svelte-query.gen";
   import type {
     CollectionCapabilities,
+    CollectionFieldRead,
     LibrarySectionRead,
+    MediaType,
   } from "../../generated/rest/types.gen";
-  import type { SetGenerator } from "../utils/collectionFormShared.svelte";
+  import { customValue, type SetGenerator } from "../utils/collectionFormShared.svelte";
   import { emptyGroup, splitList } from "../utils/collectionCriteria";
   import { errorMessage } from "../utils/errors";
   import { inLibraryOrder, libraryScope } from "../utils/libraries.svelte";
@@ -15,31 +17,37 @@
   import FieldRow from "./FieldRow.svelte";
   import LibraryName from "./LibraryName.svelte";
   import PendingButton from "./PendingButton.svelte";
-  import SegmentedControl from "./SegmentedControl.svelte";
+  import CollectionKindField from "./CollectionKindField.svelte";
 
   let {
     generator = $bindable(),
     libraryIds,
     libraries,
     capabilities,
+    capabilitiesFor,
+    mediaTypes,
     group,
     minimum,
+    onkindchange,
   }: {
     generator: SetGenerator;
     /** The libraries the set creates its collections in. */
     libraryIds: string[];
     libraries: LibrarySectionRead[];
+    /** What every one of the set's libraries can do. */
     capabilities: CollectionCapabilities | undefined;
+    /** What a media type's libraries can do, for a custom value's criteria. */
+    capabilitiesFor: (mediaType: MediaType) => CollectionCapabilities | undefined;
+    /** The media types the set's libraries hold. */
+    mediaTypes: MediaType[];
     /** The group the set saves into, whose collections the preview matches. */
     group: string;
     minimum: number | null;
+    /** Make the set's collections smart or regular, as its group's form does. */
+    onkindchange: (smart: boolean) => void;
   } = $props();
 
   const id = $props.id();
-  const EVALUATION = [
-    ["overture", "Overture"],
-    ["smart", "Plex (smart)"],
-  ] as const;
   const preview = createMutation(() => previewCollectionSetMutation());
   let dimensions = $derived(capabilities?.dimensions ?? []);
   let dimension = $derived(dimensions.find((entry) => entry.dimension === generator.dimension));
@@ -55,13 +63,22 @@
   );
   // Overture counts values itself, then Plex may evaluate smart collections. Plex
   // counts the values only it knows, so it must test the shared criteria itself.
-  let fields = $derived(
-    (capabilities?.fields ?? []).filter((field) =>
+  function offered(fields: CollectionFieldRead[]) {
+    return fields.filter((field) =>
       dimension?.smart_only
         ? field.smart && !field.labelled
         : field.local && (!generator.smart || field.smart),
-    ),
-  );
+    );
+  }
+  let fields = $derived(offered(capabilities?.fields ?? []));
+  /** Each media type's first library, whose values a custom value's criteria suggest. */
+  function firstLibrary(mediaType: MediaType) {
+    return inLibraryOrder(
+      libraries.filter((library) => library.media_type === mediaType),
+      libraryIds,
+      (id) => id,
+    )[0];
+  }
   let sharedSources = $derived(dimension?.smart_only ? [] : (capabilities?.sources ?? []));
   let entries = $derived(preview.data ?? null);
   let created = $derived(
@@ -106,7 +123,7 @@
     <input
       id={`${id}-include`}
       placeholder="All values"
-      value={(generator.include ?? []).join(", ")}
+      value={generator.include.join(", ")}
       onchange={(event) => (generator.include = splitList(event.currentTarget.value))}
     />
   </FieldRow>
@@ -114,7 +131,7 @@
     <input
       id={`${id}-exclude`}
       placeholder="None"
-      value={(generator.exclude ?? []).join(", ")}
+      value={generator.exclude.join(", ")}
       onchange={(event) => (generator.exclude = splitList(event.currentTarget.value))}
     />
   </FieldRow>
@@ -139,24 +156,16 @@
 {/if}
 
 {#if capabilities?.smart && !dimension?.smart_only}
-  <FieldRow
-    label="Evaluated by"
-    hint={generator.smart
-      ? "Plex keeps each collection current. Conditions Plex cannot test, such as lists and TMDB facts, use labels Overture refreshes on each sync."
-      : undefined}
-  >
-    <SegmentedControl
-      label="Evaluated by"
-      options={EVALUATION}
-      bind:value={() => (generator.smart ? "smart" : "overture"), (value) => (generator.smart = value === "smart")}
-    />
-  </FieldRow>
+  <CollectionKindField
+    bind:smart={() => generator.smart, onkindchange}
+    mixedServers={capabilities.server_types.some((server) => server !== "plex")}
+  />
 {/if}
 
 {#if custom}
   <div class="custom-values">
     <span class="form-label">Collections</span>
-    {#each generator.custom_values ?? [] as value, index (index)}
+    {#each generator.custom_values as value, index (index)}
       <fieldset class="custom-value">
         <legend class="sr-only">Collection {index + 1}</legend>
         <div class="custom-head">
@@ -170,20 +179,39 @@
             type="button"
             class="btn btn-ghost btn-sm"
             onclick={() =>
-              (generator.custom_values = (generator.custom_values ?? []).filter(
+              (generator.custom_values = generator.custom_values.filter(
                 (_, other) => other !== index,
               ))}>Remove</button
           >
         </div>
-        <CriteriaEditor
-          bind:group={value.criteria}
-          {fields}
-          sources={capabilities?.sources ?? []}
-          {mediaType}
-          {libraryId}
-          {scope}
-          label={`Collection ${index + 1} criteria`}
-        />
+        {#each mediaTypes as type (type)}
+          {@const titles = MEDIA_TYPE_PLURALS[type]}
+          {@const typeOptions = capabilitiesFor(type)}
+          {@const library = libraries.find((each) => each.id === firstLibrary(type))}
+          <label class="checkbox-group">
+            <input
+              type="checkbox"
+              checked={value.criteria[type] !== undefined}
+              onchange={(event) => {
+                if (event.currentTarget.checked) value.criteria[type] = emptyGroup();
+                else if (type === "movie") delete value.criteria.movie;
+                else delete value.criteria.show;
+              }}
+            />
+            Makes a collection of {titles}
+          </label>
+          {#if value.criteria[type] !== undefined}
+            <CriteriaEditor
+              bind:group={value.criteria[type]}
+              fields={offered(typeOptions?.fields ?? [])}
+              sources={typeOptions?.sources ?? []}
+              mediaType={type}
+              libraryId={library?.id ?? null}
+              scope={library ? libraryScope(library) : "these libraries"}
+              label={`Collection ${index + 1} criteria for ${titles}`}
+            />
+          {/if}
+        {/each}
       </fieldset>
     {/each}
     <button
@@ -191,15 +219,15 @@
       class="btn btn-secondary btn-sm"
       onclick={() =>
         (generator.custom_values = [
-          ...(generator.custom_values ?? []),
-          { name: "", criteria: emptyGroup() },
+          ...generator.custom_values,
+          customValue(mediaTypes),
         ])}>Add collection</button
     >
   </div>
 {:else}
   <div class="aliases">
     <span class="form-label">Rename or merge values</span>
-    {#each generator.aliases ?? [] as alias, index (index)}
+    {#each generator.aliases as alias, index (index)}
       <div class="pair">
         <input
           aria-label={`Alias ${index + 1} values`}
@@ -217,7 +245,7 @@
           type="button"
           class="btn btn-ghost btn-sm"
           onclick={() =>
-            (generator.aliases = (generator.aliases ?? []).filter((_, other) => other !== index))}
+            (generator.aliases = generator.aliases.filter((_, other) => other !== index))}
           >Remove</button
         >
       </div>
@@ -225,7 +253,7 @@
     <button
       type="button"
       class="btn btn-secondary btn-sm"
-      onclick={() => (generator.aliases = [...(generator.aliases ?? []), { values: [], name: "" }])}
+      onclick={() => (generator.aliases = [...generator.aliases, { values: [], name: "" }])}
       >Add alias</button
     >
     <span class="hint">One value renames its collection; several make one collection.</span>
@@ -249,7 +277,7 @@
       class="btn btn-secondary"
       pending={preview.isPending}
       pendingLabel="Previewing..."
-      disabled={!libraryIds.length}
+      disabled={libraryIds.length === 0}
       onclick={runPreview}>Preview collections</PendingButton
     >
   </div>
@@ -260,7 +288,7 @@
       {countOf(created.length, "collection")}, {entries.filter((entry) => entry.below_minimum)
         .length} below the minimum.
     </p>
-    {#if taken.length}
+    {#if taken.length > 0}
       <p class="hint" role="alert">
         {taken.length === 1
           ? `Another collection is already titled "${taken[0]?.title}", so the set skips it.`

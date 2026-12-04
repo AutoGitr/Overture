@@ -40,11 +40,11 @@
       await loginRequest.mutateAsync({ body: { password } });
       window.history.replaceState(null, "", returnTo);
       onLogin();
-    } catch (err) {
-      const msg = errorMessage(err, "");
-      if (isApiError(err) && err.status === 401) {
+    } catch (error_) {
+      const msg = errorMessage(error_, "");
+      if (isApiError(error_) && error_.status === 401) {
         error = "Invalid credentials";
-      } else if (isApiError(err) && err.status === 429) {
+      } else if (isApiError(error_) && error_.status === 429) {
         error = "Too many attempts. Please wait a moment and try again.";
       } else {
         error = msg || "Login failed";

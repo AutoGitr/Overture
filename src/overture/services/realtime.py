@@ -10,7 +10,7 @@ lazy from ..schemas.catalog import CatalogStatus
 lazy from ..schemas.downloads import DownloadJobEvent
 lazy from ..schemas.media_server import MediaServerStatus, media_server_status
 lazy from ..schemas.realtime import RealtimeJobSnapshot, RealtimeSnapshot
-lazy from ..utils.time import utc_now_iso
+lazy from ..utils.time import utc_now
 lazy from ..utils.types import JsonValue
 lazy from .catalog.service import CatalogService
 lazy from .downloads import DownloadService
@@ -32,6 +32,7 @@ class _Captured:
     """The process-local part of a snapshot, read at its watermark."""
 
     app_version: str
+    timezone: str
     jobs: list[RealtimeJobSnapshot]
     media_servers: list[MediaServerStatus]
 
@@ -57,6 +58,8 @@ class RealtimeSnapshotBuilder:
     jobs: Collection[ManagedBackgroundJob]
     provider_registry: ProviderRegistry
     app_version: str
+    #: The app's ``TZ``, which every time is shown in.
+    timezone: str
     downloads: DownloadService
     catalog: CatalogService
 
@@ -64,6 +67,7 @@ class RealtimeSnapshotBuilder:
         """Read process-local projections at the snapshot watermark."""
         return _Captured(
             app_version=self.app_version,
+            timezone=self.timezone,
             jobs=[
                 snapshot
                 for job in self.jobs
@@ -92,8 +96,9 @@ class RealtimeSnapshotBuilder:
         snapshot = RealtimeSnapshot(
             epoch=epoch,
             sequence=sequence,
-            server_time=utc_now_iso(),
+            server_time=utc_now(),
             app_version=captured.app_version,
+            timezone=captured.timezone,
             jobs=captured.jobs,
             media_servers=captured.media_servers,
             downloads=gathered.downloads,

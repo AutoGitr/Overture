@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SyncScheduleResponse } from "../../../generated/rest/types.gen";
 import { ApiError } from "../../../lib/rest/transport";
 import { notificationState } from "../../../lib/stores/notificationState.svelte";
-import { formatDateInTimezone } from "../../../lib/utils/popupFormat";
+import { formatInstant } from "../../../lib/utils/popupFormat";
 import {
   buildScheduleWrite,
   formatRunSummary,
@@ -33,7 +33,6 @@ function schedule(overrides: Partial<Schedule> = {}): Schedule {
     name: "Nightly",
     enabled: true,
     cron_expression: "0 3 * * *",
-    timezone: "UTC",
     next_run: null,
     created_at: "2026-09-01T00:00:00Z",
     updated_at: "2026-09-01T00:00:00Z",
@@ -83,11 +82,11 @@ describe("schedule writes and dates", () => {
     ).toEqual({ name: "Nightly", enabled: false, cron_expression: "0 3 * * *", config });
   });
 
-  it("formats a scheduled date in the server's timezone, or says there is none", () => {
+  it("formats a scheduled date in the app's zone, or says there is none", () => {
     const at = "2026-03-01T12:00:00Z";
 
-    expect(formatScheduleDate(at, "UTC")).toBe(formatDateInTimezone(at, "UTC"));
-    expect(formatScheduleDate(null, "UTC")).toBe("Not scheduled");
+    expect(formatScheduleDate(at)).toBe(formatInstant(at));
+    expect(formatScheduleDate(null)).toBe("Not scheduled");
   });
 
   it("summarises a schedule's last run", () => {

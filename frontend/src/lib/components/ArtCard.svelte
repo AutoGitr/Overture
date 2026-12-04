@@ -17,8 +17,7 @@
   } = $props();
 
   function formatResolution(w: number | null | undefined, h: number | null | undefined) {
-    if (!w || !h) return null;
-    return `${w}x${h}`;
+    return w && h ? `${w}x${h}` : null;
   }
 
   let src = $derived(candidateImageUrl(art));
@@ -36,7 +35,7 @@
   );
 </script>
 
-<button {disabled} class="art-card" aria-label={label} onclick={() => onSelect(art)}>
+<button type="button" {disabled} class="art-card" aria-label={label} onclick={() => onSelect(art)}>
   <div
     class="art-card-image"
     style:aspect-ratio={art.width && art.height ? `${art.width} / ${art.height}` : null}
@@ -50,7 +49,7 @@
 
       {#if art.perfect_match}
         <span class="badge badge-success">Perfect match</span>
-      {:else if art.hamming !== undefined && art.hamming !== null}
+      {:else if art.hamming !== null}
         <span
           class={[
             "badge",

@@ -77,6 +77,8 @@ describe("Login", () => {
   it("auto-redirects to OIDC in both mode when auto_login is enabled", () => {
     window.history.replaceState(null, "", "/shows/42-example/art");
     const replace = vi.fn();
+    // jsdom defines Location's members on the instance, so the spread copies them.
+    // eslint-disable-next-line @typescript-eslint/no-misused-spread -- see above
     vi.stubGlobal("location", { ...window.location, replace });
     session.config = {
       auth_mode: "both",
@@ -131,7 +133,7 @@ describe("Login", () => {
     renderWithQueryClient(Login, { onLogin: vi.fn() });
 
     expect(screen.getByRole("heading", { name: "Overture" })).toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent("Over\u00e8ture");
+    expect(document.body).not.toHaveTextContent("Over\u{E8}ture");
   });
 
   it("calls the login API and parent callback on success", async () => {

@@ -27,7 +27,7 @@ class SettingsState {
   show_background_image = $state(loadAppearancePreferences().showBackgroundImage);
 
   constructor() {
-    followQuery<AppSettingsRead>(getSettingsOptions().queryKey, (data) => this.load(data));
+    followQuery(getSettingsOptions().queryKey, (data) => this.load(data));
   }
 
   get initial_tab(): "art" | "themes" {
@@ -81,9 +81,9 @@ class SettingsState {
     const titles = this.servers
       .filter((server) => ids.includes(server.id))
       .map((server) => server.title);
-    if (titles.length === 0) return "media server";
-    if (titles.length === 1) return titles[0]!;
-    return `${titles.slice(0, -1).join(", ")} and ${titles[titles.length - 1]}`;
+    const last = titles.pop();
+    if (last === undefined) return "media server";
+    return titles.length > 0 ? `${titles.join(", ")} and ${last}` : last;
   }
 
   /** Loaded settings say MEDIA_SERVERS=none: no server to sync, audit or manage. */

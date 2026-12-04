@@ -24,7 +24,7 @@ export class BulkJobState<
     return this.running && this.total !== null && this.done >= this.total && this.unsettled > 0;
   }
 
-  protected override absorb(data: T) {
+  protected override absorb(data: T): void {
     this.settled = data.settled ?? this.settled;
   }
 

@@ -28,7 +28,7 @@
   } = $props();
 
   const menuId = $props.id();
-  const MENU_KEYS = ["ArrowDown", "ArrowUp", "Home", "End"];
+  const MENU_KEYS = new Set(["ArrowDown", "ArrowUp", "Home", "End"]);
 
   let root: HTMLElement;
   let button: HTMLButtonElement;
@@ -46,10 +46,12 @@
   }
 
   function onButtonKeydown(event: KeyboardEvent) {
-    if (MENU_KEYS.includes(event.key)) {
-      event.preventDefault();
-      openFor = resetKey;
+    if (!MENU_KEYS.has(event.key)) {
+      return;
     }
+
+    event.preventDefault();
+    openFor = resetKey;
   }
 
   function onMenuKeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
@@ -59,7 +61,7 @@
       close(true);
     } else if (event.key === "Tab") {
       close(false);
-    } else if (MENU_KEYS.includes(event.key)) {
+    } else if (MENU_KEYS.has(event.key)) {
       event.preventDefault();
       const items = [
         ...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),

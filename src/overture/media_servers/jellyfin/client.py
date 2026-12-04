@@ -224,10 +224,12 @@ class JellyfinClient(MediaServerHttpClient):
 
     @property
     def web_base_url(self) -> str:
+        """The server's address, as its web interface is reached."""
         return self.server.url.rstrip("/")
 
     @property
     def api_base_url(self) -> str:
+        """The address the API is reached at."""
         return self.web_base_url
 
     @property
@@ -242,6 +244,7 @@ class JellyfinClient(MediaServerHttpClient):
         return params
 
     def api_url(self, path: str, **params: str) -> str:
+        """Return the API URL of *path* with *params* as its query."""
         url = f"{self.api_base_url}/{path.lstrip('/')}"
         return f"{url}?{urlencode(self.query_params(**params))}" if params else url
 
@@ -254,6 +257,11 @@ class JellyfinClient(MediaServerHttpClient):
         )
 
     async def get_sections(self) -> list[MediaBrowserSection]:
+        """Return the server's libraries.
+
+        Raises:
+            MediaServerError: Two libraries share an ID.
+        """
         sections = parse_wire(
             MEDIA_BROWSER_SECTION_LIST, await self._get("/Library/VirtualFolders")
         )
@@ -330,8 +338,11 @@ class JellyfinClient(MediaServerHttpClient):
         return self._item_pages(self._season_params(parent_id))
 
     async def tally_episodes(self, parent_id: str) -> EpisodeTally:
-        """Count the episodes under a library or show by season, and aggregate
-        resolutions and stream metadata per show."""
+        """Tally the episodes under a library or show.
+
+        Episodes are counted by season, and resolutions and stream metadata are
+        aggregated per show.
+        """
         tally = EpisodeTally()
         async for page in self._item_pages(self._episode_params(parent_id)):
             for episode in page:
@@ -468,6 +479,7 @@ class JellyfinClient(MediaServerHttpClient):
         return None
 
     async def get_active_image_url(self, item_id: str, art_type: ArtType) -> str | None:
+        """Return the URL of the image the server shows for the item, if any."""
         path = f"/Items/{item_id}/Images/{IMAGE_TYPES[art_type]}"
         response = await self._request("HEAD", path, answered={404})
         return None if response.status_code == 404 else self.api_url(path)
@@ -518,6 +530,7 @@ class JellyfinClient(MediaServerHttpClient):
         return results
 
     async def refresh_item(self, item_id: str) -> None:
+        """Ask the server to read the item's metadata and images again."""
         await self._request(
             "POST",
             f"/Items/{item_id}/Refresh",
@@ -540,6 +553,7 @@ class JellyfinClient(MediaServerHttpClient):
         return any(row["Id"] == item_id for row in found)
 
     async def get_item(self, item_id: str) -> MediaBrowserItem:
+        """Return the item with the fields a listing reads."""
         return parse_wire(_ITEM, await self._item_details(item_id))
 
     async def _item_details(self, item_id: str) -> dict[str, Any]:
@@ -586,6 +600,7 @@ class JellyfinClient(MediaServerHttpClient):
         return results
 
     async def delete_item(self, item_id: str) -> None:
+        """Delete the item from the server."""
         await self._request("DELETE", f"/Items/{item_id}")
 
     async def drop_downloaded_backdrops(self, item_id: str) -> None:

@@ -27,7 +27,6 @@ const defaultCatalogStatus = vi.hoisted(() => ({
   last_status: "success" as const,
   last_stats: null,
   next_run: null,
-  timezone: "UTC",
 }));
 
 vi.mock("../../../../generated/rest/sdk.gen", async (importOriginal) => ({
@@ -59,7 +58,6 @@ const SAVED_POLL = {
   name: "New media",
   enabled: true,
   cron_expression: "*/15 * * * *",
-  timezone: "UTC",
   next_run: "2026-09-19T10:15:00Z",
   created_at: "2026-09-01T00:00:00Z",
   updated_at: "2026-09-01T00:00:00Z",

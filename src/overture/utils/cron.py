@@ -117,6 +117,9 @@ def _parse_field(
     return frozenset(values), not raw.startswith("*")
 
 
+_INVALID_CRON = "cron_expression must be a valid 5-field crontab expression"
+
+
 @lru_cache(maxsize=128)
 def parse_cron(expression: str) -> CronSchedule:
     """Parse and validate a standard five-field crontab expression."""
@@ -135,15 +138,13 @@ def parse_cron(expression: str) -> CronSchedule:
         dow, dow_restricted = _parse_field(
             parts[4], 0, 6, DOW_NAMES, allow_seven_as_zero=True
         )
-        # A leap year contains every possible month/day combination.
-        if not (dom_restricted and dow_restricted) and not any(
-            day <= monthrange(2000, month)[1] for month in months for day in dom
-        ):
-            raise ValueError("Cron expression has no matching calendar date")
     except ValueError as exc:
-        raise ValueError(
-            "cron_expression must be a valid 5-field crontab expression"
-        ) from exc
+        raise ValueError(_INVALID_CRON) from exc
+    # A leap year contains every possible month/day combination.
+    if not (dom_restricted and dow_restricted) and not any(
+        day <= monthrange(2000, month)[1] for month in months for day in dom
+    ):
+        raise ValueError(_INVALID_CRON)
 
     return CronSchedule(
         minutes=minutes,

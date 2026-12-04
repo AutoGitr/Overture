@@ -40,7 +40,9 @@ class ClientOptions(TypedDict, total=False):
 class ClientFactory(Protocol):
     """Builds an HTTP client; tests pass one that answers from a fake."""
 
-    def __call__(self, **options: Unpack[ClientOptions]) -> httpx2.AsyncClient: ...
+    def __call__(self, **options: Unpack[ClientOptions]) -> httpx2.AsyncClient:
+        """Return a client built with *options*."""
+        ...
 
 
 def create_client(**options: Unpack[ClientOptions]) -> httpx2.AsyncClient:

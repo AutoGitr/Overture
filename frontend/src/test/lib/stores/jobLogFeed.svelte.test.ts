@@ -30,7 +30,7 @@ function storedOutcomes(outcomes: JobOutcome[]) {
       const asked = params.getAll("outcome");
       const lines = outcomes
         .map((outcome, ordinal) => logEntry(outcome, `Line ${ordinal}`, "stored"))
-        .filter((entry) => !asked.length || asked.includes(entry.outcome));
+        .filter((entry) => asked.length === 0 || asked.includes(entry.outcome));
       return Response.json({
         run_id: "run",
         total: lines.length,
@@ -57,8 +57,8 @@ function storedServers(lines: [JobOutcome, MediaServerRead | null][]) {
         )
         .filter(
           (entry) =>
-            (!asked.length || asked.includes(entry.outcome)) &&
-            !(entry.server_id != null && hidden.includes(String(entry.server_id))),
+            (asked.length === 0 || asked.includes(entry.outcome)) &&
+            (entry.server_id == null || !hidden.includes(String(entry.server_id))),
         );
       return Response.json({
         run_id: "run",
@@ -234,7 +234,7 @@ describe("JobLogFeed", () => {
         log_total: 1,
         log_outcomes: { Started: 1 },
         log_servers: { [plex!.id]: { Started: 1 } },
-        log: logEntry("Started", "Sync", "reading libraries from Plex", undefined, plex!),
+        log: logEntry("Started", "Sync", "reading libraries from Plex", undefined, plex),
       }),
     );
 

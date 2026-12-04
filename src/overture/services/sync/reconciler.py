@@ -267,9 +267,13 @@ class LibraryReconciler:
             Whether the run was asked to stop before the batch was done.
         """
         auto_unmonitor = await self._auto_unmonitor()
+        async with self._database.read_session() as session:
+            kept = await self._items.find_kept_items(
+                session, turn.server_id, server_items
+            )
         changed: list[int] = []
         stopped = False
-        async with self._stamping() as synced:
+        async with self._stamping(turn.server_id) as synced:
             for server_item in server_items:
                 if stop_check and stop_check():
                     stopped = True
@@ -278,6 +282,7 @@ class LibraryReconciler:
                     server_item,
                     turn,
                     claimed,
+                    kept=kept.get((server_item.id, server_item.media_type)),
                     stats=stats,
                     auto_unmonitor=auto_unmonitor,
                 )
@@ -294,7 +299,7 @@ class LibraryReconciler:
         return stopped
 
     @asynccontextmanager
-    async def _stamping(self) -> AsyncGenerator[set[int]]:
+    async def _stamping(self, server_id: int) -> AsyncGenerator[set[int]]:
         """Collect reconciled item IDs and stamp them as synced on the way out.
 
         A run that fails still stamps what it reconciled, but a stamp that
@@ -305,34 +310,41 @@ class LibraryReconciler:
             yield item_ids
         except BaseException:
             try:
-                await self._mark_synced(item_ids)
+                await self._mark_synced(item_ids, server_id)
             except Exception:
                 logger.exception("Failed to stamp reconciled items as synced")
             raise
-        await self._mark_synced(item_ids)
+        await self._mark_synced(item_ids, server_id)
 
-    async def _mark_synced(self, item_ids: Collection[int]) -> None:
-        """Stamp reconciled items as synced in one write.
+    async def _mark_synced(self, item_ids: Collection[int], server_id: int) -> None:
+        """Stamp reconciled items as synced, and their copies as read, in one write.
 
         Doing it per batch keeps an unchanged item's own transaction empty, so
         a re-sync writes once per batch instead of once per item.
         """
         if item_ids:
             async with self._database.write_session() as session:
-                await MediaItemRepository(session).mark_synced(item_ids, utc_now())
+                await MediaItemRepository(session).mark_synced(
+                    item_ids, server_id, utc_now()
+                )
 
     async def _match(
         self,
         server_item: ServerItem,
         server_id: int,
         claimed: Callable[[int], Awaitable[bool]],
+        kept: MediaItem | None,
     ) -> tuple[set[int], MediaItem | None]:
         """Return the claimed rows the item matched and the row it reconciles into.
 
-        Only matching rows this run already *claimed* are excluded, so each
-        lookup excludes a handful of rows rather than every row reconciled so
-        far; the first unclaimed match is the same row either way.
+        *kept* is the row the server keeps the item as, read with its batch: the
+        row a lookup finds first, unless this run has claimed it since. Only
+        matching rows this run already *claimed* are excluded, so each lookup
+        excludes a handful of rows rather than every row reconciled so far; the
+        first unclaimed match is the same row either way.
         """
+        if kept is not None and kept.id is not None and not await claimed(kept.id):
+            return set(), kept
         excluded: set[int] = set()
         for _ in range(500):
             async with self._database.read_session() as session:
@@ -449,12 +461,15 @@ class LibraryReconciler:
         turn: ServerTurn,
         claimed: Callable[[int], Awaitable[bool]],
         *,
+        kept: MediaItem | None,
         stats: SyncResult,
         auto_unmonitor: AutoUnmonitor,
     ) -> SyncItemResult | str:
         """Find the row one provider item matches, then reconcile it."""
         try:
-            excluded, expected = await self._match(server_item, turn.server_id, claimed)
+            excluded, expected = await self._match(
+                server_item, turn.server_id, claimed, kept
+            )
         except Exception as exc:  # noqa: BLE001 -- one item's failure is reported; the rest go on
             return _item_failure(server_item, exc)
         outcome = await self._reconcile_matched(
@@ -501,7 +516,7 @@ class LibraryReconciler:
                         session, turn.server_id, server_item, exclude_item_ids=excluded
                     )
                     if (current.id if current is not None else None) != expected_id:
-                        raise RuntimeError("Media item changed during reconciliation")
+                        return "Media item changed during reconciliation"
                     # The choice saved before this sync, not one the local
                     # refresh below adopts from the file it finds.
                     saved_theme = (
@@ -547,9 +562,10 @@ class LibraryReconciler:
                     )
                 ):
                     result.changes = (*result.changes, "saved selections downloading")
-            return result
         except Exception as exc:  # noqa: BLE001 -- one item's failure is reported; the rest go on
             return _item_failure(server_item, exc)
+        else:
+            return result
 
     @staticmethod
     async def _report(

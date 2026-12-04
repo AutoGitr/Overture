@@ -65,6 +65,7 @@ lazy from overture.schemas.collections import (
 )
 lazy from overture.schemas.common import SaveSelectionResponse
 lazy from overture.schemas.library import (
+    ItemFacts,
     LibrarySectionRead,
     MediaItemListResponse,
     MediaItemSummary,
@@ -295,28 +296,26 @@ class TestLibraryResponseMappers:
         self, media_item_factory: MediaItemFactory
     ) -> None:
         """Each asset is one object at the public API boundary."""
-        read = media_item_read_from_model(
-            media_item_factory(
-                id=7,
-                folder_path="/movies/Movie",
-                art={
-                    "poster": {
-                        "url": "https://images.test/poster.jpg",
-                        "file_hash": "p-hash",
-                        "fingerprint": "p-phash",
-                        "width": 600,
-                        "height": 900,
-                    },
-                    "background": {
-                        "url": "https://images.test/bg.jpg",
-                        "file_hash": "b-hash",
-                        "width": 1920,
-                        "height": 1080,
-                    },
+        stored = media_item_factory(
+            id=7,
+            folder_path="/movies/Movie",
+            art={
+                "poster": {
+                    "url": "https://images.test/poster.jpg",
+                    "file_hash": "p-hash",
+                    "fingerprint": "p-phash",
+                    "width": 600,
+                    "height": 900,
                 },
-            ),
-            seasons=[],
+                "background": {
+                    "url": "https://images.test/bg.jpg",
+                    "file_hash": "b-hash",
+                    "width": 1920,
+                    "height": 1080,
+                },
+            },
         )
+        read = media_item_read_from_model(stored, ItemFacts(assets=stored, seasons=[]))
 
         poster = read.assets.poster
         assert poster.url == "https://images.test/poster.jpg"
@@ -337,7 +336,8 @@ class TestLibraryResponseMappers:
         self, media_item_factory: MediaItemFactory
     ) -> None:
         """An item with no asset rows serialises them blank, not raising."""
-        read = media_item_read_from_model(media_item_factory(id=8), seasons=[])
+        stored = media_item_factory(id=8)
+        read = media_item_read_from_model(stored, ItemFacts(assets=stored, seasons=[]))
 
         assert read.assets.poster.url is None
         assert read.assets.poster.file is None
@@ -367,10 +367,8 @@ class TestLibraryResponseMappers:
     def test_library_collection_mappers_build_stable_response_models(
         self, media_item_factory: MediaItemFactory, season_factory: SeasonFactory
     ) -> None:
-        item = media_item_read_from_model(
-            media_item_factory(id=1, media_type=MediaType.MOVIE, title="Movie"),
-            seasons=[],
-        )
+        stored = media_item_factory(id=1, media_type=MediaType.MOVIE, title="Movie")
+        item = media_item_read_from_model(stored, ItemFacts(assets=stored, seasons=[]))
         season = season_read_from_model(
             season_factory(
                 id=2,
@@ -778,7 +776,7 @@ class TestServerAuditContract:
                         "theme_id": "t",
                     }
                 ],
-                "snapshot_finished_at": "finish",
+                "snapshot_finished_at": "2026-01-01T01:00:00Z",
             }
         )
 
@@ -799,7 +797,7 @@ class TestServerAuditContract:
                         "server_item_id": "box",
                     }
                 ],
-                "snapshot_finished_at": "finish",
+                "snapshot_finished_at": "2026-01-01T01:00:00Z",
             }
         )
         assert collection_fix.themes == [
@@ -823,7 +821,9 @@ class TestServerAuditContract:
 
     def test_fix_request_needs_a_finding(self) -> None:
         with pytest.raises(ValidationError, match="at least one finding"):
-            FixAuditRequest.model_validate({"snapshot_finished_at": "finish"})
+            FixAuditRequest.model_validate(
+                {"snapshot_finished_at": "2026-01-01T01:00:00Z"}
+            )
 
     def test_selected_root_and_target_label_helpers(self) -> None:
         item = MediaItem(

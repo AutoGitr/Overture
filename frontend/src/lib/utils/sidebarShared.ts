@@ -6,7 +6,8 @@ import type {
   MediaItemSummary,
   MediaType,
 } from "../../generated/rest/types.gen";
-import { SELECTED_ART_SOURCE_LABELS, UNMANAGED_GROUP } from "../../generated/settings";
+import type { SELECTED_ART_SOURCE_LABELS } from "../../generated/settings";
+import { UNMANAGED_GROUP } from "../../generated/settings";
 import type { NumberRange } from "../stores/filterState.svelte";
 
 export type SidebarTab = MediaType;
@@ -27,27 +28,27 @@ export type ListScope = "library" | "collections" | "overturedb";
 export type SortScope = ListScope | "groups" | "tmdb";
 
 /** A TMDB search result as its sorts see it, with its place in TMDB's order. */
-export interface TmdbRow {
+export type TmdbRow = {
   title: string;
   year: number | null;
   rank: number;
-}
+};
 
 /** A collection group as the sidebar lists it, with what its collections add up to. */
-export interface CollectionGroupRow {
+export type CollectionGroupRow = {
   title: string;
   collections: number;
   items: number;
   /** When a collection in it was last added or synced, or null. */
   added: number | null;
   synced: number | null;
-}
+};
 
-export interface MenuEntry<F extends string> {
+export type MenuEntry<F extends string> = {
   id: F;
   label: string;
   shortLabel: string;
-}
+};
 
 export type Predicate<T> = (entry: T) => boolean;
 export type Row = MediaItemSummary | CollectionRead;

@@ -1,6 +1,6 @@
 <script lang="ts" module>
   /** One figure a run reports beside its progress. */
-  export interface JobStat {
+  export type JobStat = {
     label: string;
     value: number;
     /** What the figure counts, when the label alone does not say. */
@@ -9,7 +9,7 @@
   }
 
   /** The progress and timing every run reports. */
-  export interface JobProgressView {
+  export type JobProgressView = {
     planning: boolean;
     /** What the run has read while planning. */
     read: number;

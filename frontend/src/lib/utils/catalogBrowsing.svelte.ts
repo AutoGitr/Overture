@@ -4,7 +4,7 @@ import { settingsState } from "../stores/settingsState.svelte";
 
 /** Whether OvertureDB is on and may be browsed; create it while a component initialises. */
 export class CatalogBrowsing {
-  #status = createQuery(() => getCatalogStatusOptions());
+  readonly #status = createQuery(() => getCatalogStatusOptions());
 
   /** The catalog status has loaded, so `browsable` is final rather than assumed. */
   get loaded() {

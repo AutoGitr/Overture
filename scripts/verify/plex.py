@@ -102,6 +102,7 @@ class PlexServer(Server):
         self._directories: dict[tuple[str, int | None], dict[str, str]] = {}
 
     async def container(self, path: str, **params: Any) -> dict[str, Any]:
+        """Return the ``MediaContainer`` of Plex's answer to *path*."""
         return (await self.get(path, **params))["MediaContainer"]
 
     async def fields(self, collection_id: str) -> HeldFields:
@@ -124,6 +125,7 @@ class PlexServer(Server):
         )
 
     async def libraries(self, media_type: str) -> dict[str, str]:
+        """Return Plex's libraries of *media_type*, titled by key."""
         sections = (await self.container("/library/sections")).get("Directory", [])
         return {
             str(row["key"]): row["title"]
@@ -132,6 +134,7 @@ class PlexServer(Server):
         }
 
     async def item_ids(self, library_id: str, media_type: str) -> set[str]:
+        """Return the IDs of Plex's items of *media_type* in a library."""
         ids: set[str] = set()
         while True:
             page = await self.container(
@@ -148,6 +151,7 @@ class PlexServer(Server):
                 return ids
 
     async def collections(self, library_id: str) -> dict[str, dict[str, Any]]:
+        """Return Plex's collections in a library, by key."""
         rows = (
             await self.container(
                 f"/library/sections/{library_id}/collections", includeFields="theme"
@@ -253,6 +257,7 @@ class PlexServer(Server):
         await self.check_values(library, meta)
 
     async def check_inventory(self, library: Library) -> None:
+        """Compare the library's items with those Plex holds."""
         held = await self.item_ids(library.key, library.media_type)
         inventory(
             library.case("inventory", "items"),

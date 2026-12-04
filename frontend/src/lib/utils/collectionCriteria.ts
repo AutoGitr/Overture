@@ -1,4 +1,5 @@
 import { ORDER_LABELS } from "../../generated/settings";
+import { today } from "./popupFormat";
 import type {
   CollectionCapabilities,
   CollectionFieldRead,
@@ -15,7 +16,7 @@ import type {
 
 /** Sort orders alphabetically, keeping a field's two directions together and custom first. */
 export function sortedOrders(orders: readonly CollectionOrder[]): CollectionOrder[] {
-  return [...orders].sort(
+  return orders.toSorted(
     (a, b) =>
       Number(b === "custom") - Number(a === "custom") ||
       ORDER_LABELS[a].localeCompare(ORDER_LABELS[b]),
@@ -27,7 +28,7 @@ export function emptyGroup(mode: FilterGroupOutput["mode"] = "all"): FilterGroup
 }
 
 export function groupIsEmpty(group: FilterGroupOutput): boolean {
-  return !group.conditions.length && group.groups.every(groupIsEmpty);
+  return group.conditions.length === 0 && group.groups.every(groupIsEmpty);
 }
 
 /**
@@ -62,7 +63,7 @@ export function defaultValue(
 ): FieldConditionOutput["value"] {
   if (field.kind === "boolean") return true;
   if (field.kind === "number" || operator === "in_last" || operator === "not_in_last") return 30;
-  if (isDateOperator(operator)) return new Date().toISOString().slice(0, 10);
+  if (isDateOperator(operator)) return today();
   return field.choices[0]?.value ?? "";
 }
 
@@ -73,21 +74,28 @@ export function fieldCondition(field: CollectionFieldRead): ConditionOutput {
 
 export function newSource(type: SourceType): CollectionSourceOutput {
   switch (type) {
-    case "tmdb_collection":
+    case "tmdb_collection": {
       return { type, collection_id: 0 };
-    case "tmdb_list":
+    }
+    case "tmdb_list": {
       return { type, list_ids: [] };
-    case "tmdb_item":
+    }
+    case "tmdb_item": {
       return { type, tmdb_ids: [] };
-    case "tmdb_person":
+    }
+    case "tmdb_person": {
       return { type, person_id: 0, person_name: null, roles: ["actor"] };
-    case "tmdb_chart":
+    }
+    case "tmdb_chart": {
       return { type, chart: "popular", limit: 100 };
-    case "mdblist":
+    }
+    case "mdblist": {
       return { type, identifiers: [] };
+    }
     case "radarr_tag":
-    case "sonarr_tag":
+    case "sonarr_tag": {
       return { type, tags: [] };
+    }
   }
 }
 
@@ -126,7 +134,7 @@ export function parseIds(text: string): { ids: number[]; invalid: string[] } {
   const ids: number[] = [];
   const invalid: string[] = [];
   for (const part of splitList(text)) {
-    const id = /^[1-9]\d*$/.test(part) ? Number(part) : Number(TMDB_URL_ID.exec(part)?.[1]);
+    const id = Number(/^[1-9]\d*$/.test(part) ? part : TMDB_URL_ID.exec(part)?.[1]);
     if (Number.isSafeInteger(id) && id > 0) ids.push(id);
     else invalid.push(part);
   }

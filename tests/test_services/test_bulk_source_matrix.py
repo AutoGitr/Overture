@@ -76,8 +76,10 @@ PLANNED_LINE = re.compile(r"(Skipped|No match) (\d+) (?:items?|assets?) - (.*)")
 
 
 def orders[T](sources: tuple[T, ...]) -> list[tuple[T | CurrentSelection, ...]]:
-    """Every selection of *sources*, none included, in every order, with
-    Current selection at every place in it."""
+    """Every ordered selection of *sources*, with Current selection at each place.
+
+    The empty selection is one of them.
+    """
     return [
         (*order[:place], CURRENT_SELECTION, *order[place:])
         for size in range(len(sources) + 1)

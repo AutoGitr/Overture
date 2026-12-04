@@ -61,9 +61,9 @@
   function summary(schedule: TSchedule): string {
     return [
       schedule.cron_expression,
-      `Next: ${formatScheduleDate(schedule.next_run, schedule.timezone)}`,
+      `Next: ${formatScheduleDate(schedule.next_run)}`,
       schedule.last_run_at &&
-        `Last run: ${formatScheduleDate(schedule.last_run_at, schedule.timezone)}`,
+        `Last run: ${formatScheduleDate(schedule.last_run_at)}`,
       schedule.last_run && `Result: ${formatRunSummary(schedule.last_run)}`,
     ]
       .filter(Boolean)
@@ -72,14 +72,18 @@
 
   function runLabel(schedule: TSchedule): string {
     switch (schedule.run_status) {
-      case "queued":
+      case "queued": {
         return schedule.waiting_for ? `Queued behind ${schedule.waiting_for}` : "Queued";
-      case "waiting":
+      }
+      case "waiting": {
         return `Waiting for ${schedule.waiting_for ?? "a busy job"}`;
-      case "running":
+      }
+      case "running": {
         return "Running";
-      case "idle":
+      }
+      case "idle": {
         return "";
+      }
     }
   }
 </script>
@@ -121,7 +125,7 @@
       error={controller.error}
       loading={controller.fetching}
       hasData={controller.schedules.length > 0}
-      onretry={() => controller.reload()}
+      onretry={async () => controller.reload()}
     />
     {#if !controller.loading && controller.schedules.length > 0}
       <div class="schedule-list">

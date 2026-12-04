@@ -170,12 +170,12 @@ class TestTimeHelper:
     @pytest.mark.parametrize(
         ("seconds", "text"),
         [
-            (0.04, "0.0s"),
-            (3.25, "3.2s"),
-            (12.4, "12s"),
-            (72, "1m 12s"),
-            (3599.6, "1h 00m"),
-            (7265, "2h 01m"),
+            (0.25, "250ms"),
+            (0, "0s"),
+            (4.53, "4.5s"),
+            (42, "42s"),
+            (123.9, "2m 3s"),
+            (3723, "1h 2m 3s"),
         ],
     )
     def test_format_duration_is_short_and_readable(

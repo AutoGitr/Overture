@@ -3,13 +3,13 @@ import { readJson, writeJson } from "./storage";
 export type ThemeMode = "system" | "dark" | "light";
 type ContrastMode = "standard" | "more";
 
-export interface AppearancePreferences {
+export type AppearancePreferences = {
   /** "system" follows the device and changes with it. */
   theme: ThemeMode;
   contrast: ContrastMode;
   accentColor: string;
   showBackgroundImage: boolean;
-}
+};
 
 /** One accent for both modes: the stylesheet darkens its text on light surfaces. */
 export const DEFAULT_ACCENT = "#d8c7a3";
@@ -27,7 +27,7 @@ export const DARK_QUERY = "(prefers-color-scheme: dark)";
 export function normalizeHexColor(value: string): string | null {
   const trimmed = value.trim();
   const match = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(trimmed);
-  if (!match || !match[1]) return null;
+  if (!match?.[1]) return null;
   const hex = match[1];
   if (hex.length === 3) {
     const c0 = hex[0];
@@ -70,8 +70,11 @@ export function applyAppearancePreferences(prefs: AppearancePreferences): void {
 
   // The mode's text, hover and muted variants are derived in CSS.
   const accentColor = normalizeHexColor(prefs.accentColor) ?? DEFAULT_ACCENT;
-  if (accentColor !== DEFAULT_ACCENT) root.style.setProperty("--accent-color", accentColor);
-  else root.style.removeProperty("--accent-color");
+  if (accentColor === DEFAULT_ACCENT) {
+    root.style.removeProperty("--accent-color");
+  } else {
+    root.style.setProperty("--accent-color", accentColor);
+  }
 
   document
     .querySelector<HTMLMetaElement>('meta[name="theme-color"]')

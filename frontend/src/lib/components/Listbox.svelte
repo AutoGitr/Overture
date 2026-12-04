@@ -4,7 +4,7 @@
   /** The least height a list takes however little room there is, in pixels. */
   const MIN_HEIGHT = 96;
 
-  export interface ListboxItem {
+  export type ListboxItem = {
     key: string;
     label: string;
     detail?: string;
@@ -15,6 +15,7 @@
 </script>
 
 <script lang="ts">
+  import { on } from "svelte/events";
   let {
     id,
     label,
@@ -90,11 +91,11 @@
       sync();
     };
     sync();
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", sync);
+    const offScroll = on(window, "scroll", onScroll, { capture: true });
+    const offResize = on(window, "resize", sync);
     return () => {
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", sync);
+      offScroll();
+      offResize();
     };
   }
 </script>

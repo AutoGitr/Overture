@@ -60,11 +60,11 @@ function validationDetailToMessage(detail: unknown): string {
       if (!entry || typeof entry !== "object" || Array.isArray(entry)) return "";
       const record = entry as Record<string, unknown>;
       const msg = record.msg;
+      if (typeof msg !== "string") return "";
       const loc = record.loc;
       const path = Array.isArray(loc)
         ? loc.filter((part) => typeof part === "string" || typeof part === "number").join(".")
         : "";
-      if (typeof msg !== "string") return "";
       return path ? `${path}: ${msg}` : msg;
     })
     .filter(Boolean)
@@ -99,7 +99,7 @@ export async function overtureFetch(input: RequestInfo | URL, init: RequestInit 
 
   let response: Response;
   try {
-    response = await globalThis.fetch(input, {
+    response = await fetch(input, {
       ...init,
       credentials: "include",
       headers,
@@ -118,7 +118,7 @@ export async function overtureFetch(input: RequestInfo | URL, init: RequestInit 
     throw new ApiError("Your session has expired. Please sign in again.", 401);
   }
   if (!response.ok) {
-    const payload = await response
+    const payload: unknown = await response
       .clone()
       .json()
       .catch(() => null);

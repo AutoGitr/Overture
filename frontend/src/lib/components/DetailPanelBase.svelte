@@ -3,7 +3,7 @@
   import { settingsState } from "../stores/settingsState.svelte";
   import FallbackImage from "./FallbackImage.svelte";
 
-  interface Props {
+  type Props = {
     /** Show the empty/placeholder state instead of the full panel. */
     isEmpty: boolean;
     /**
@@ -67,9 +67,7 @@
   }: Props = $props();
 
   function navigateTabs(event: KeyboardEvent) {
-    if (!(event.currentTarget instanceof HTMLElement) || !(event.target instanceof HTMLElement))
-      return;
-    if (!event.target.closest('[role="tab"]')) return;
+    if (!(event.currentTarget instanceof HTMLElement) || !(event.target instanceof HTMLElement) || !event.target.closest('[role="tab"]')) return;
     const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="tab"]')];
     const index = tabs.findIndex((tab) => tab === event.target);
     if (index === -1) return;

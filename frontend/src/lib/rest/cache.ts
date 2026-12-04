@@ -16,7 +16,6 @@ import type {
   CatalogEntryRow,
   CollectionDetail,
   CollectionRead,
-  CollectionRuleRead,
   MediaItemListResponse,
   MediaItemRead,
   MediaItemSummary,
@@ -29,9 +28,9 @@ export type CatalogTarget = { media_type: CatalogMediaType; entry_key: string };
 
 /** What outside the query cache follows the library's items. */
 export type LibraryObserver = {
-  itemUpdated(item: MediaItemRead): void;
+  itemUpdated: (item: MediaItemRead) => void;
   /** Items are gone; *isGone* says which. */
-  itemsRemoved(isGone: (itemId: number) => boolean): void;
+  itemsRemoved: (isGone: (itemId: number) => boolean) => void;
 };
 
 let observer: LibraryObserver | null = null;
@@ -57,16 +56,31 @@ function isTaggedQuery(queryKey: readonly unknown[], id: string): queryKey is Ta
   return queryOperationId(queryKey) === id;
 }
 
+/** Every cached response of the operation *id*, with its key. */
+function cachedResponses<T>(id: string) {
+  return queryClient.getQueriesData<T>({
+    predicate: ({ queryKey }) => isTaggedQuery(queryKey, id),
+  });
+}
+
+/** Whether a patch added an item to some cached library list, and whether it took one out. */
+type ListChanges = { added: boolean; removed: boolean };
+
 function patchLibraryQueries(
   update: (response: MediaItemListResponse, queryKey: TaggedQueryKey) => MediaItemListResponse,
-): void {
-  for (const [queryKey, response] of queryClient.getQueriesData<MediaItemListResponse>({
-    predicate: ({ queryKey }) => isTaggedQuery(queryKey, "listItems"),
-  })) {
-    if (response && isTaggedQuery(queryKey, "listItems")) {
-      queryClient.setQueryData(queryKey, update(response, queryKey));
+): ListChanges {
+  const changes = { added: false, removed: false };
+  for (const [queryKey, response] of cachedResponses<MediaItemListResponse>("listItems")) {
+    if (!(response && isTaggedQuery(queryKey, "listItems"))) {
+      continue;
     }
+
+    const patched = update(response, queryKey);
+    changes.added ||= patched.total > response.total;
+    changes.removed ||= patched.total < response.total;
+    queryClient.setQueryData(queryKey, patched);
   }
+  return changes;
 }
 
 /** TMDB answers that name the stored item of each title. */
@@ -97,8 +111,7 @@ export function upsertLibraryItem(item: MediaItemRead): void {
   }
 
   const summary = toLibrarySummary(item);
-  let added = false;
-  patchLibraryQueries((response, queryKey) => {
+  const { added } = patchLibraryQueries((response, queryKey) => {
     const existing = response.items.some((current) => current.id === item.id);
     const listType = queryKey[0].query?.media_type;
     const belongs = !listType || listType === item.media_type;
@@ -115,7 +128,6 @@ export function upsertLibraryItem(item: MediaItemRead): void {
       };
     }
     if (belongs) {
-      added = true;
       return {
         items: [...response.items, summary],
         total: response.total + 1,
@@ -137,45 +149,42 @@ export function upsertLibraryItem(item: MediaItemRead): void {
 
 export function removeLibraryItem(itemId: number): void {
   observer?.itemsRemoved((id) => id === itemId);
-  let removed = false;
-  patchLibraryQueries((response) => {
+  const { removed } = patchLibraryQueries((response) => {
     const items = response.items.filter((item) => item.id !== itemId);
-    if (items.length === response.items.length) return response;
-    removed = true;
-    return { items, total: Math.max(0, response.total - 1) };
+    return items.length === response.items.length
+      ? response
+      : { items, total: Math.max(0, response.total - 1) };
   });
   if (removed) outdateTmdbMatches();
   queryClient.removeQueries({ queryKey: getItemOptions({ path: { item_id: itemId } }).queryKey });
 }
 
 export function findCachedLibraryItem(itemId: number): MediaItemSummary | undefined {
-  for (const [, response] of queryClient.getQueriesData<MediaItemListResponse>({
-    predicate: ({ queryKey }) => isTaggedQuery(queryKey, "listItems"),
-  })) {
+  for (const [, response] of cachedResponses<MediaItemListResponse>("listItems")) {
     const item = response?.items.find((current) => current.id === itemId);
     if (item) return item;
   }
+  return undefined;
 }
 
 export function findCachedCollection(collectionId: number): CollectionRead | undefined {
-  for (const [, collections] of queryClient.getQueriesData<CollectionRead[]>({
-    predicate: ({ queryKey }) => isTaggedQuery(queryKey, "listCollections"),
-  })) {
+  for (const [, collections] of cachedResponses<CollectionRead[]>("listCollections")) {
     const collection = collections?.find((current) => current.id === collectionId);
     if (collection) return collection;
   }
+  return undefined;
 }
 
 export async function refreshItem(itemId: number | string): Promise<MediaItemRead> {
   const options = getItemOptions({ path: { item_id: Number(itemId) } });
   await queryClient.invalidateQueries({ queryKey: options.queryKey, exact: true });
-  const item = await queryClient.fetchQuery(options);
+  const item = await queryClient.query(options);
   upsertLibraryItem(item);
   return item;
 }
 
 /** Mark an item's seasons stale; mounted views refetch themselves. */
-export function invalidateSeasons(itemId: number | string): Promise<void> {
+export async function invalidateSeasons(itemId: number | string): Promise<void> {
   return queryClient.invalidateQueries({
     queryKey: getSeasonsOptions({ path: { item_id: Number(itemId) } }).queryKey,
     exact: true,
@@ -215,14 +224,6 @@ export function patchCollectionTheme(collectionId: number, theme: AssetRead): vo
   patchCollection(collectionId, (collection) => ({
     assets: { ...collection.assets, theme },
   }));
-}
-
-/** Apply a rule response without overwriting newer collection metadata. */
-export function patchCollectionRule(collectionId: number, rule: CollectionRuleRead): void {
-  queryClient.setQueriesData<CollectionDetail>(
-    { predicate: ({ queryKey }) => isTaggedQuery(queryKey, "getCollection") },
-    (collection) => (collection?.id === collectionId ? { ...collection, rule } : collection),
-  );
 }
 
 export function storeCollectionDetail(collection: CollectionDetail): void {
@@ -324,7 +325,19 @@ export function bulkSetCollectionMonitoredInCache(
   );
 }
 
-export function invalidateTags(tags: readonly ApiTag[], throwOnError = false): Promise<void> {
+/**
+ * Re-read what shows which collections hold a title: each title's detail and
+ * library filter matches. The library lists hold no collection data, so a
+ * collection change never reads every title again.
+ */
+export async function invalidateCollectionLinks(): Promise<void> {
+  return queryClient.invalidateQueries({
+    predicate: ({ queryKey }) =>
+      isTaggedQuery(queryKey, "getItem") || isTaggedQuery(queryKey, "matchLibraryFilter"),
+  });
+}
+
+export async function invalidateTags(tags: readonly ApiTag[], throwOnError = false): Promise<void> {
   return queryClient.invalidateQueries(
     {
       predicate: ({ queryKey }) => {
@@ -338,7 +351,7 @@ export function invalidateTags(tags: readonly ApiTag[], throwOnError = false): P
   );
 }
 
-export function invalidateReconnectData(): Promise<void> {
+export async function invalidateReconnectData(): Promise<void> {
   return invalidateTags(
     ["library", "collections", "settings", "catalog", "sync", "backups", "bulk"],
     true,
@@ -351,6 +364,6 @@ const SCHEDULE_LISTS = {
 } satisfies Record<SchedulesChangedEvent["kind"], readonly unknown[]>;
 
 /** Reload one kind's saved schedules, which the server said changed. */
-export function invalidateSchedules(kind: SchedulesChangedEvent["kind"]): Promise<void> {
+export async function invalidateSchedules(kind: SchedulesChangedEvent["kind"]): Promise<void> {
   return queryClient.invalidateQueries({ queryKey: SCHEDULE_LISTS[kind] });
 }

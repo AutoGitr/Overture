@@ -86,6 +86,9 @@ class MediaCollection(SQLModel, table=True):
     # Saved in Overture and not yet sent to the server. Library syncs keep the
     # saved choices, and the scheduler never creates a collection still unsynced.
     unsynced: bool = Field(default=False, nullable=False)
+    #: Its members were chosen in Overture since the last sync, so that sync
+    #: sends them in place of the server's, even when it only appends.
+    unsynced_members: bool = Field(default=False, nullable=False)
 
     # Unset until a sync lists the collection; such rows are not shown.
     last_synced_at: datetime | None = None
@@ -132,6 +135,7 @@ class MediaCollection(SQLModel, table=True):
 
     @property
     def group_name(self) -> str | None:
+        """The name of the collection's group, if it has one."""
         return self.group.name if self.group else None
 
     @property
@@ -160,6 +164,7 @@ class MediaCollection(SQLModel, table=True):
 
     @property
     def library_ids(self) -> list[str]:
+        """The IDs of the libraries the collection spans."""
         return [part.library_id for part in self.libraries]
 
 

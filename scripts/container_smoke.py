@@ -124,6 +124,7 @@ class Session:
 
     @property
     def cookie_header(self) -> str:
+        """The session's cookies, as a ``Cookie`` header."""
         return "; ".join(f"{name}={value}" for name, value in self.cookies.items())
 
     def request(
@@ -134,6 +135,7 @@ class Session:
         *,
         csrf: bool = False,
     ) -> tuple[int, dict[str, str], Any]:
+        """Send a request with the cookies; return its status, headers and body."""
         headers = {"Accept": "application/json"}
         if self.cookies:
             headers["Cookie"] = self.cookie_header
@@ -167,11 +169,13 @@ class Session:
 
 
 def expect_status(actual: int, expected: int, payload: object) -> None:
+    """Require HTTP status *expected*, naming *payload* when it differs."""
     if actual != expected:
         raise AssertionError(f"expected HTTP {expected}, got {actual}: {payload!r}")
 
 
 def verify_database(path: Path) -> None:
+    """Require the database at *path* to be intact and at the latest revision."""
     connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         integrity = connection.execute("PRAGMA quick_check").fetchone()
@@ -185,6 +189,7 @@ def verify_database(path: Path) -> None:
 
 
 def verify_websocket(session: Session) -> None:
+    """Require the WebSocket to accept the signed-in session."""
     with connect(
         f"ws://{HOST}:{PORT}/ws",
         origin=ORIGIN,
@@ -201,6 +206,7 @@ def verify_websocket(session: Session) -> None:
 def verify_runtime(
     *, expected_tab: str, set_tab: str | None, expected_version: str | None
 ) -> None:
+    """Require the running container to sign in, answer and keep its settings."""
     session = Session()
 
     status, headers, health = session.request("GET", "/api/health")
@@ -256,6 +262,7 @@ def verify_runtime(
 
 
 def main() -> None:
+    """Check the container the arguments describe."""
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--database",

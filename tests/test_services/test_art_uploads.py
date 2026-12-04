@@ -27,7 +27,7 @@ lazy from overture.domain import (
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.schemas.art import SaveArtRequest
-lazy from overture.schemas.library import media_item_read_from_model
+lazy from overture.schemas.library import ItemFacts, media_item_read_from_model
 lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.services import retention
 lazy from overture.services.art.candidates import ArtCandidates
@@ -190,7 +190,7 @@ async def test_an_upload_is_selected_then_written_beside_the_media(
     async with database.read_session() as session:
         item = await session.get(MediaItem, item_id)
         assert item is not None
-        read = media_item_read_from_model(item, seasons=[])
+        read = media_item_read_from_model(item, ItemFacts(assets=item, seasons=[]))
     assert (
         read.assets.poster.status,
         read.assets.poster.source,

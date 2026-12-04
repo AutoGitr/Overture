@@ -3,10 +3,12 @@ import { expect, logIn, test } from "./fixtures";
 
 test("a show's seasons open, step through and close without an error", async ({ page }) => {
   const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("pageerror", (error) => {
+    errors.push(error.message);
+  });
   const show = mediaItem({ id: 2, title: "Twin Peaks", media_type: "show", year: 1990 });
-  await page.route("**/api/library/items/2", (route) => route.fulfill({ json: show }));
-  await page.route("**/api/library/items/2/seasons", (route) =>
+  await page.route("**/api/library/items/2", async (route) => route.fulfill({ json: show }));
+  await page.route("**/api/library/items/2/seasons", async (route) =>
     route.fulfill({
       json: [1, 2].map((num) =>
         season({ id: 10 + num, media_item_id: 2, season_num: num, title: `Season ${num}` }),

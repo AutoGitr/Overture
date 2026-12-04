@@ -1,5 +1,6 @@
 """Terminal popup snapshot lifecycle routes."""
 
+lazy from datetime import datetime
 lazy from typing import Annotated
 
 lazy from fastapi import Path, Query
@@ -41,7 +42,7 @@ ClearableJobKindPath = Annotated[
 async def clear_job_snapshot(
     kind: ClearableJobKindPath,
     job_slots: JobSlotsDep,
-    finished_at: Annotated[str, Query(min_length=1)],
+    finished_at: Annotated[datetime, Query()],
 ) -> JobSnapshotClearResponse:
     """Clear a terminal popup result only when the client token still matches."""
     return await job_snapshots.clear_snapshot(kind, finished_at, job_slots)

@@ -129,7 +129,11 @@ def _criteria(file: CollectionPresetFile) -> list[tuple[MediaType, FilterGroup]]
             for media_type in group.generator.media_types
             for criteria in (
                 group.generator.criteria,
-                *(value.criteria for value in group.generator.custom_values),
+                *(
+                    value.criteria[media_type]
+                    for value in group.generator.custom_values
+                    if media_type in value.criteria
+                ),
             )
         ),
     ]

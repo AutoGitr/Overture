@@ -58,24 +58,19 @@ def render_thumb(path: Path, bounds: tuple[int, int]) -> bytes:
     """
     try:
         with Image.open(path) as image:
-            if image.width * image.height > MAX_IMAGE_PIXELS:
-                raise UnsupportedImageFormatError(
-                    "Image dimensions exceed safety limit"
-                )
-            # A JPEG decodes straight to a reduced scale, far cheaper than in
-            # full. Its reduction never leaves less than the thumbnail needs,
-            # whichever way an EXIF orientation turns it.
-            image.draft("RGB", bounds)
-            rendition = ImageOps.exif_transpose(image)
-            rendition.thumbnail(bounds)
-            if rendition.mode not in {"RGB", "RGBA"}:
-                alpha = rendition.has_transparency_data
-                rendition = rendition.convert("RGBA" if alpha else "RGB")
-            buffer = BytesIO()
-            rendition.save(buffer, "AVIF", quality=_THUMB_QUALITY, speed=8)
-            return buffer.getvalue()
-    except UnsupportedImageFormatError:
-        raise
+            if image.width * image.height <= MAX_IMAGE_PIXELS:
+                # A JPEG decodes straight to a reduced scale, far cheaper than in
+                # full. Its reduction never leaves less than the thumbnail needs,
+                # whichever way an EXIF orientation turns it.
+                image.draft("RGB", bounds)
+                rendition = ImageOps.exif_transpose(image)
+                rendition.thumbnail(bounds)
+                if rendition.mode not in {"RGB", "RGBA"}:
+                    alpha = rendition.has_transparency_data
+                    rendition = rendition.convert("RGBA" if alpha else "RGB")
+                buffer = BytesIO()
+                rendition.save(buffer, "AVIF", quality=_THUMB_QUALITY, speed=8)
+                return buffer.getvalue()
     except (
         Image.DecompressionBombError,
         UnidentifiedImageError,
@@ -83,22 +78,19 @@ def render_thumb(path: Path, bounds: tuple[int, int]) -> bytes:
         ValueError,
     ) as exc:
         raise UnsupportedImageFormatError("Unreadable image file") from exc
+    raise UnsupportedImageFormatError("Image dimensions exceed safety limit")
 
 
 def _inspect_image(source: Path | BytesIO, unreadable: str) -> tuple[str, int, int]:
     """Return the Pillow format name and dimensions of a readable image."""
     try:
         with Image.open(source) as image:
-            if image.width * image.height > MAX_IMAGE_PIXELS:
-                raise UnsupportedImageFormatError(
-                    "Image dimensions exceed safety limit"
-                )
             image_format = image.format
             width, height = image.size
-    except UnsupportedImageFormatError:
-        raise
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise UnsupportedImageFormatError(unreadable) from exc
+    if width * height > MAX_IMAGE_PIXELS:
+        raise UnsupportedImageFormatError("Image dimensions exceed safety limit")
     if image_format is None:
         raise UnsupportedImageFormatError(unreadable)
     if image_format not in Image.MIME:

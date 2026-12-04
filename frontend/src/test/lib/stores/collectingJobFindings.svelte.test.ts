@@ -15,14 +15,14 @@ vi.mock("../../../generated/rest/sdk.gen", async (importOriginal) => ({
   getJobResults: fetchResults,
 }));
 
-interface Finding {
+type Finding = {
   id: number;
-}
+};
 
-interface FindingEvent extends CollectingJobEvent {
+type FindingEvent = {
   findings: Finding[] | null;
   findings_found: number | null;
-}
+} & CollectingJobEvent;
 
 function event(overrides: Partial<FindingEvent> = {}): FindingEvent {
   return { ...jobEvent(), results_total: null, findings: null, findings_found: null, ...overrides };
@@ -31,7 +31,7 @@ function event(overrides: Partial<FindingEvent> = {}): FindingEvent {
 const stored = (run: string, ids: number[]): Answer => ({
   data: { run_id: run, items: ids.map((id) => ({ id })) },
 });
-const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i);
+const range = (count: number) => Array.from({ length: count }, (_, i) => i);
 const ids = (state: CollectingJobState<FindingEvent, Finding>) =>
   state.items.map((item) => item.id);
 
@@ -58,39 +58,44 @@ describe("a collecting job's findings", () => {
       state.handleProgress(event({ run_id: "run", results_total: id + 1, findings: [{ id }] }));
     }
 
-    expect(ids(state)).toEqual(range(0, 1000));
+    expect(ids(state)).toEqual(range(1000));
     expect(fetchResults).not.toHaveBeenCalled();
   });
 
   it("fetches the whole run when a batch does not follow on from the findings held", async () => {
-    fetchResults.mockResolvedValueOnce(stored("run", range(0, 50)));
+    fetchResults.mockResolvedValueOnce(stored("run", range(50)));
     const state = makeState();
 
     // Joining a run part way, after a reconnect.
     state.handleProgress(event({ run_id: "run", results_total: 50, findings: [{ id: 49 }] }));
 
-    await vi.waitFor(() => expect(ids(state)).toEqual(range(0, 50)));
+    await vi.waitFor(() => expect(ids(state)).toEqual(range(50)));
     expect(fetchResults).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ path: { run_id: "run" } }),
     );
     state.handleProgress(event({ run_id: "run", results_total: 51, findings: [{ id: 50 }] }));
-    expect(ids(state)).toEqual(range(0, 51));
+    expect(ids(state)).toEqual(range(51));
     expect(fetchResults).toHaveBeenCalledOnce();
   });
 
   it("fetches again while findings were stored during a fetch", async () => {
     let answer: (value: Answer) => void = () => {};
-    fetchResults.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
-    fetchResults.mockResolvedValueOnce(stored("run", range(0, 3)));
+    fetchResults.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    fetchResults.mockResolvedValueOnce(stored("run", range(3)));
     const state = makeState();
     state.handleStarted(event({ run_id: "run" }));
     state.handleProgress(event({ run_id: "run", results_total: 2, findings: [{ id: 1 }] }));
     // A batch while the fetch is answered waits for it.
     state.handleProgress(event({ run_id: "run", results_total: 3, findings: [{ id: 2 }] }));
 
-    answer(stored("run", range(0, 2)));
+    answer(stored("run", range(2)));
 
-    await vi.waitFor(() => expect(ids(state)).toEqual(range(0, 3)));
+    await vi.waitFor(() => expect(ids(state)).toEqual(range(3)));
     expect(fetchResults).toHaveBeenCalledTimes(2);
   });
 
@@ -118,7 +123,12 @@ describe("a collecting job's findings", () => {
 
   it("drops a late answer for a run that was replaced", async () => {
     let answerOld: (value: Answer) => void = () => {};
-    fetchResults.mockImplementationOnce(() => new Promise((resolve) => (answerOld = resolve)));
+    fetchResults.mockImplementationOnce(
+      async () =>
+        new Promise((resolve) => {
+          answerOld = resolve;
+        }),
+    );
     const state = makeState();
     state.handleCompleted(event({ run_id: "old", results_total: 1 }));
 

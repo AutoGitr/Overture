@@ -1,5 +1,6 @@
 """Shared public schema primitives."""
 
+lazy from datetime import datetime
 lazy from enum import StrEnum
 lazy from typing import Literal, Self
 
@@ -154,8 +155,8 @@ class JobEnvelope(StrictBaseModel):
         default=None,
         description="Targets the run has read so far while it plans its work.",
     )
-    started_at: str | None = None
-    finished_at: str | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
     log: JobLogEntry | None = Field(
         default=None, description="The entry this event adds to the job's log."
     )

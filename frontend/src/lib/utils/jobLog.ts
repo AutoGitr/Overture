@@ -1,4 +1,5 @@
 import type { JobLogEntry, JobOutcome } from "../../generated/ws";
+import { formatTimeOfDay } from "./popupFormat";
 import { keysOf } from "./records";
 
 export type LogTone = "info" | "success" | "warning" | "danger" | "muted";
@@ -30,14 +31,7 @@ export const OUTCOME_TONES: Record<JobOutcome, LogTone> = {
 /** Every outcome, in the order its filter is offered. */
 export const OUTCOMES = keysOf(OUTCOME_TONES);
 
-const TIME_FORMAT = new Intl.DateTimeFormat(undefined, {
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-});
-
-/** Return when the job wrote the entry, as the reader's local time of day. */
+/** Return when the job wrote the entry, as a time of day in the app's zone. */
 export function logEntryTime(entry: JobLogEntry): string {
-  return TIME_FORMAT.format(new Date(entry.at));
+  return formatTimeOfDay(entry.at);
 }

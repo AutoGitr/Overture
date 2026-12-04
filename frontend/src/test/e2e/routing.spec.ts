@@ -10,7 +10,7 @@ import {
 } from "../helpers/fixtures";
 
 test("default redirect opens shows when no movie libraries exist", async ({ page }) => {
-  await page.route("**/api/library/libraries{,?*}", (request) =>
+  await page.route("**/api/library/libraries{,?*}", async (request) =>
     request.fulfill({
       json: request.request().url().includes("media_type=show")
         ? [{ id: "shows", title: "Shows", count: 1 }]
@@ -78,7 +78,7 @@ test("an unavailable item retains its route and can be retried while live update
 }) => {
   await logIn(page);
   await page.routeWebSocket("**/ws", () => {});
-  await page.route("**/api/realtime/snapshot", (route) =>
+  await page.route("**/api/realtime/snapshot", async (route) =>
     route.fulfill({ status: 503, json: { detail: "Live updates unavailable" } }),
   );
   let available = false;
@@ -126,18 +126,18 @@ test.describe("path-based client routing", () => {
   test("cold deep links to items, art tabs, themes, and collections restore view and path", async ({
     page,
   }) => {
-    await page.route("**/api/settings", (route) =>
+    await page.route("**/api/settings", async (route) =>
       route.fulfill({
         json: appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
       }),
     );
-    await page.route("**/api/collections/1{,?*}", (route) =>
+    await page.route("**/api/collections/1{,?*}", async (route) =>
       route.fulfill({ json: collectionDetail({ id: 1, title: "Action" }) }),
     );
-    await page.route("**/api/collections{,?*}", (route) =>
+    await page.route("**/api/collections{,?*}", async (route) =>
       route.fulfill({ json: [collection({ id: 1, title: "Action" })] }),
     );
-    await page.route("**/api/themes/search?**", (route) =>
+    await page.route("**/api/themes/search?**", async (route) =>
       route.fulfill({ json: { results: [] } }),
     );
     await logIn(page);
@@ -225,7 +225,7 @@ test.describe("path-based client routing", () => {
   });
 
   test("browser refresh at a deep nested URL restores view and path", async ({ page }) => {
-    await page.route("**/api/themes/search?**", (route) =>
+    await page.route("**/api/themes/search?**", async (route) =>
       route.fulfill({ json: { results: [] } }),
     );
     await logIn(page);
@@ -245,7 +245,7 @@ test.describe("path-based client routing", () => {
     page,
     realtime,
   }) => {
-    await page.route("**/api/themes/search?**", (route) =>
+    await page.route("**/api/themes/search?**", async (route) =>
       route.fulfill({ json: { results: [] } }),
     );
     await logIn(page);
@@ -269,8 +269,8 @@ test.describe("path-based client routing", () => {
 test("catalog deep links restore movie, show, season and collection views on reload", async ({
   page,
 }) => {
-  await page.route("**/api/catalog/catalog?*", (request) => request.fulfill({ json: [] }));
-  await page.route("**/api/catalog/catalog/*/*", (request) => {
+  await page.route("**/api/catalog/catalog?*", async (request) => request.fulfill({ json: [] }));
+  await page.route("**/api/catalog/catalog/*/*", async (request) => {
     const path = new URL(request.request().url()).pathname;
     const collection = path.includes("/collection/");
     const show = path.includes("/show/");
@@ -282,7 +282,7 @@ test("catalog deep links restore movie, show, season and collection views on rel
           media_type: collection ? "collection" : show ? "show" : "movie",
           title: collection ? "Star Wars" : show ? "Twin Peaks" : "Alien",
           tmdb_id: collection ? 10 : show ? null : 348,
-          tvdb_id: show ? 81189 : null,
+          tvdb_id: show ? 81_189 : null,
           seasons: show
             ? [{ season_num: 0, poster_url: "https://image.tmdb.org/t/p/original/zero.jpg" }]
             : null,
@@ -325,21 +325,21 @@ test("collection member rows show posters, link to items and omit show matching 
     }),
   ];
   const requestedPosters: string[] = [];
-  await page.route("https://image.tmdb.org/**", (route) => {
+  await page.route("https://image.tmdb.org/**", async (route) => {
     requestedPosters.push(route.request().url());
     return route.fulfill({
       contentType: "image/svg+xml",
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>',
     });
   });
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({ json: appSettings({ collections_supported: true, tmdb_configured: true }) }),
   );
-  await page.route("**/api/collections{,?*}", (route) => route.fulfill({ json: [] }));
-  await page.route("**/api/library/items{,?*}", (route) =>
+  await page.route("**/api/collections{,?*}", async (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/library/items{,?*}", async (route) =>
     route.fulfill({ json: { items: members, total: members.length } }),
   );
-  await page.route("**/api/collections/1{,?*}", (route) =>
+  await page.route("**/api/collections/1{,?*}", async (route) =>
     route.fulfill({
       json: collectionDetail({
         id: 1,
@@ -348,7 +348,7 @@ test("collection member rows show posters, link to items and omit show matching 
       }),
     }),
   );
-  await page.route("**/api/collections/2{,?*}", (route) =>
+  await page.route("**/api/collections/2{,?*}", async (route) =>
     route.fulfill({
       json: collectionDetail({ id: 2, title: "TV Collection", media_types: ["show"] }),
     }),

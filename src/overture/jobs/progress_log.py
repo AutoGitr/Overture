@@ -14,13 +14,14 @@ entry as one line at the outcome's level.
 lazy import logging
 lazy from collections import Counter, defaultdict
 lazy from dataclasses import dataclass, field
+lazy from datetime import datetime
 lazy from typing import Any, Protocol
 
 lazy from pydantic import Field
 
 lazy from ..domain import JobOutcome
 lazy from ..schemas.base import PublicText, StrictBaseModel
-lazy from ..utils.time import utc_now_iso
+lazy from ..utils.time import utc_now
 
 #: Outcomes that changed something or found something to fix; a completed run
 #: with any of them has changes to announce.
@@ -66,7 +67,7 @@ class JobLogEntry(StrictBaseModel):
     outcome: JobOutcome
     target: str
     reason: PublicText
-    at: str = Field(description="When the job wrote the entry, as an ISO timestamp.")
+    at: datetime = Field(description="When the job wrote the entry.")
     server_id: int | None = Field(
         default=None,
         description="The database's number of the media server the entry is "
@@ -130,7 +131,7 @@ def log_entry(
     *server* is the media server the entry is about, if it is about one.
     """
     entry = JobLogEntry(
-        outcome=outcome, target=target, reason=reason, at=utc_now_iso(), count=count
+        outcome=outcome, target=target, reason=reason, at=utc_now(), count=count
     )
     return server.on(entry) if server is not None else entry
 
@@ -148,7 +149,9 @@ class Report(Protocol):
         count: int = 1,
         finished: bool = True,
         server: LogServer | None = None,
-    ) -> None: ...
+    ) -> None:
+        """Write *count* targets' *outcome*, with the media *server* it is about."""
+        ...
 
 
 @dataclass(slots=True)

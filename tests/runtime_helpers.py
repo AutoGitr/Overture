@@ -11,6 +11,7 @@ lazy from collections.abc import (
     Sequence,
 )
 lazy from contextlib import asynccontextmanager, contextmanager
+lazy from datetime import UTC, datetime
 lazy from pathlib import Path
 lazy from tempfile import mkdtemp
 lazy from typing import Any, Protocol, cast, override
@@ -505,7 +506,6 @@ class NoopCatalog(CatalogService):
             enabled=enabled,
             repo_url="https://example.invalid/repo",
             catalog_url="https://example.invalid/catalog",
-            timezone="UTC",
         )
 
     @override
@@ -904,6 +904,14 @@ def scan_issue(current: str, suggested: str) -> dict[str, Any]:
     ).model_dump(mode="json")
 
 
+#: When a test's job finished, as events and stored results write it.
+FINISHED_TEXT = "2026-01-01T01:00:00Z"
+#: The same moment, which a result's key names.
+FINISHED = datetime.fromisoformat(FINISHED_TEXT)
+#: A moment before FINISHED, naming a result that is no longer current.
+EARLIER = datetime(2025, 12, 31, tzinfo=UTC)
+
+
 def job_event(event: str, payload: dict[str, Any]) -> JobEnvelope:
     """Return *payload* as the model of the job event *event*."""
     return event_model(event, payload, JobEnvelope)
@@ -927,7 +935,7 @@ class JobProbe:
         self.resume_snapshots: list[JobSnapshot] = []
         self.context = JobContext(
             lifecycle=lifecycle,
-            started_at="2026-01-01T00:00:00+00:00",
+            started_at=datetime(2026, 1, 1, tzinfo=UTC),
             save_snapshot=self._save_snapshot,
             save_resume_snapshot=self._save_resume_snapshot,
             publisher=self.publisher,

@@ -44,11 +44,13 @@ function pump(): void {
     image.decoding = "async";
     // As every shown image: a remote artwork site never learns the page.
     image.referrerPolicy = "no-referrer";
-    image.onload = () => {
+    image.addEventListener("load", () => {
       loadedSources.add(src);
       settle(src);
-    };
-    image.onerror = () => settle(src);
+    });
+    image.addEventListener("error", () => {
+      settle(src);
+    });
     image.src = src;
   }
 }

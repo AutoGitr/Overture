@@ -14,12 +14,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class Label(TypedDict, closed=True):
+    """A repository label, as ``.github/labels.json`` lists it."""
+
     name: str
     color: str
     description: str
 
 
 def gh(*args: str, payload: dict[str, Any] | None = None) -> str:
+    """Run the GitHub CLI with *args*, sending *payload* as JSON input.
+
+    Raises:
+        OSError: The GitHub CLI is not installed.
+    """
     resolved = shutil.which("gh")
     if resolved is None:
         raise OSError("gh is required")
@@ -48,6 +55,7 @@ def api(
 
 
 def pages(path: str) -> list[dict[str, Any]]:
+    """Return every item of a paginated GitHub API listing."""
     result: list[list[dict[str, Any]]] = json.loads(
         gh("api", path, "--paginate", "--slurp")
     )
@@ -55,6 +63,11 @@ def pages(path: str) -> list[dict[str, Any]]:
 
 
 def load_labels(root: Path = ROOT) -> list[Label]:
+    """Return the labels ``.github/labels.json`` lists.
+
+    Raises:
+        ValueError: A label has an invalid colour or a repeated name.
+    """
     labels: list[Label] = json.loads((root / ".github/labels.json").read_text())
     names: set[str] = set()
     for label in labels:
@@ -72,6 +85,11 @@ def load_labels(root: Path = ROOT) -> list[Label]:
 
 
 def sync(repo: str, labels: list[Label], *, apply: bool) -> bool:
+    """Make *repo*'s labels match *labels*, applying the changes only with *apply*.
+
+    Returns:
+        Whether any label differed.
+    """
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
         raise ValueError("Repository must be OWNER/REPO")
     base = f"repos/{repo}"
@@ -114,6 +132,7 @@ def sync(repo: str, labels: list[Label], *, apply: bool) -> bool:
 
 
 def main() -> int:
+    """Check or apply the labels, returning the exit status."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default="AutoGitr/Overture")
     mode = parser.add_mutually_exclusive_group()

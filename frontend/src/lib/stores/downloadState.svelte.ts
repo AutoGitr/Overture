@@ -17,7 +17,7 @@ function downloadLane(jobType: DownloadJobType): DownloadLane {
   return jobType === "art" || jobType === "collection_art" ? "art" : "theme";
 }
 
-export interface DownloadJob {
+export type DownloadJob = {
   job_id: string;
   media_item_id: number | null;
   collection_id: number | null;
@@ -39,7 +39,7 @@ export interface DownloadJob {
    * the others; `-1` while it is not running.
    */
   slot: number;
-}
+};
 
 /** What a download's target names: its title or collection, and what it fetches. */
 function targetFields(
@@ -49,7 +49,7 @@ function targetFields(
     return {
       media_item_id: target.media_item_id,
       collection_id: null,
-      title: target.title ?? null,
+      title: target.title,
       job_type: target.job_type,
       season_id: target.season_id ?? null,
     };
@@ -57,7 +57,7 @@ function targetFields(
   return {
     media_item_id: null,
     collection_id: target.collection_id,
-    title: target.title ?? null,
+    title: target.title,
     job_type: target.job_type,
     season_id: null,
   };
@@ -84,7 +84,7 @@ export function downloadStageLabel(job: DownloadJob): string {
   // A failed download's stage is its error message.
   if (job.status === "failed") return job.stage;
   const stage = job.stage.charAt(0).toUpperCase() + job.stage.slice(1);
-  return job.step !== null && job.steps !== null ? `${stage} ${job.step}/${job.steps}` : stage;
+  return job.step === null || job.steps === null ? stage : `${stage} ${job.step}/${job.steps}`;
 }
 
 /** The item or collection a download belongs to, if any. */
@@ -132,9 +132,9 @@ class DownloadState {
 
   /** The lowest row no other running download of the job's lane holds. */
   private freeSlot(job: DownloadJob): number {
-    const taken = this.lane(downloadLane(job.job_type)).running.map((other) => other.slot);
+    const taken = new Set(this.lane(downloadLane(job.job_type)).running.map((other) => other.slot));
     let slot = 0;
-    while (taken.includes(slot)) slot++;
+    while (taken.has(slot)) slot++;
     return slot;
   }
 
@@ -148,7 +148,7 @@ class DownloadState {
   }
 
   clearTransientFailures() {
-    for (const job of [...this.jobs.values()]) {
+    for (const job of this.jobs.values()) {
       if (job.status === "failed") this.remove(job.job_id);
     }
   }
@@ -277,7 +277,7 @@ class DownloadState {
       if (job.status === "running") running.push(job);
       else if (job.status === "pending") waiting++;
     }
-    return { running: running.sort((a, b) => a.slot - b.slot), waiting };
+    return { running: running.toSorted((a, b) => a.slot - b.slot), waiting };
   }
 
   /** The collection's download, a running or pending one before a failed one. */

@@ -92,7 +92,7 @@
 <svelte:window onkeydown={focusSearchShortcut} />
 
 <div class="sidebar-controls">
-  {#if sortFields.length}
+  {#if sortFields.length > 0}
     <div class={["filters", { active: activeFilters > 0 }]}>
     <button
       type="button"
@@ -189,7 +189,7 @@
     {/if}
   </div>
 
-  {#if sortFields.length}
+  {#if sortFields.length > 0}
     <MenuButton
       label="Choose sort order"
       title="Sort order"

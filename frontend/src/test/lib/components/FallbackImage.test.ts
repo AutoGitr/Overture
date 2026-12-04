@@ -17,7 +17,7 @@ describe("FallbackImage", () => {
     const image = first.container.querySelector("img");
     expect(image).toHaveAttribute("src", "/poster-a.jpg");
     expect(image).toHaveAttribute("decoding", "async");
-    await fireEvent.load(image as HTMLImageElement);
+    await fireEvent.load(image!);
     first.unmount();
     expect(image).toHaveAttribute("src", "/poster-a.jpg");
 
@@ -43,7 +43,7 @@ describe("FallbackImage", () => {
     expect(waiting.container).toHaveTextContent("");
     vi.advanceTimersByTime(100);
     await tick();
-    const image = waiting.container.querySelector("img") as HTMLImageElement;
+    const image = waiting.container.querySelector("img")!;
     expect(waiting.container).not.toHaveTextContent("placeholder");
 
     await fireEvent.error(image);

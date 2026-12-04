@@ -14,16 +14,14 @@ const STORAGE_KEY = "sections_open_by_view";
  */
 export class SectionView {
   readonly #open: SvelteMap<string, boolean>;
+  /** Whether a section, by title, is open until someone opens or closes it. */
+  private readonly startsOpen: (title: string) => boolean;
+  /** The name the view keeps its choices under. */
+  private readonly remembered?: string;
 
-  /**
-   * @param startsOpen Whether a section, by title, is open until someone
-   *   opens or closes it.
-   * @param remembered The name the view keeps its choices under.
-   */
-  constructor(
-    private readonly startsOpen: (title: string) => boolean,
-    private readonly remembered?: string,
-  ) {
+  constructor(startsOpen: (title: string) => boolean, remembered?: string) {
+    this.startsOpen = startsOpen;
+    this.remembered = remembered;
     const prefix = `${remembered}/`;
     this.#open = new SvelteMap(
       remembered === undefined

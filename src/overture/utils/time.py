@@ -1,12 +1,12 @@
-"""Time helpers for UTC storage and app-local scheduling/display."""
+"""Time helpers: every moment is UTC, and the app's ``TZ`` is its own clock.
 
-lazy from datetime import UTC, datetime, tzinfo
-lazy from typing import Any
+Overture stores, compares and sends moments in UTC. ``TZ`` is the clock the
+server keeps for what it does by the clock: cron schedules, log lines, backup
+names and the dates date conditions compare. Browsers show moments on their
+own clock.
+"""
 
-
-def utc_now_iso() -> str:
-    """Return the current UTC timestamp as an ISO-8601 string."""
-    return utc_now().isoformat()
+lazy from datetime import UTC, date, datetime, tzinfo
 
 
 def utc_now() -> datetime:
@@ -20,20 +20,42 @@ def local_now(timezone: tzinfo) -> datetime:
 
 
 def format_duration(seconds: float) -> str:
-    """Return a short duration for people: ``0.4s``, ``12s``, ``3m 05s``, ``2h 01m``."""
-    if seconds < 10:
-        return f"{max(seconds, 0):.1f}s"
-    minutes, secs = divmod(round(seconds), 60)
+    """Return a length of time: ``250ms``, ``4.5s``, ``2m 3s`` or ``1h 2m 3s``.
+
+    The interface's ``formatDuration`` writes the same, so a log line and the
+    page beside it agree.
+    """
+    seconds = max(seconds, 0)
+    if 0 < seconds < 1:
+        return f"{round(seconds * 1000)}ms"
+    if seconds < 60:
+        return f"{seconds:.1f}".removesuffix(".0") + "s"
+    minutes, secs = divmod(int(seconds), 60)
     hours, minutes = divmod(minutes, 60)
-    if hours:
-        return f"{hours}h {minutes:02d}m"
-    if minutes:
-        return f"{minutes}m {secs:02d}s"
-    return f"{secs}s"
+    rest = f"{minutes}m {secs}s"
+    return f"{hours}h {rest}" if hours else rest
 
 
-def parse_utc_datetime(value: Any, *, naive_tz: tzinfo = UTC) -> datetime | None:
-    """Parse a timestamp and return an aware UTC datetime."""
+def parse_calendar_date(value: str | None) -> date | None:
+    """Parse a calendar day, as TMDB and Plex write it (``2010-07-16``).
+
+    Jellyfin and Emby write a release as midnight UTC of its day, so the day of
+    a timestamp is that day too.
+    """
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
+def parse_utc_datetime(value: str | float | None) -> datetime | None:
+    """Parse a timestamp and return an aware UTC datetime.
+
+    Epoch seconds, as Plex writes, and ISO-8601, as Jellyfin and Emby write
+    with a ``Z``, are UTC; so is ISO text without an offset.
+    """
     if value is None:
         return None
 
@@ -59,6 +81,6 @@ def parse_utc_datetime(value: Any, *, naive_tz: tzinfo = UTC) -> datetime | None
         return None
 
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=naive_tz)
+        parsed = parsed.replace(tzinfo=UTC)
 
     return parsed.astimezone(UTC)

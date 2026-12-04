@@ -168,14 +168,14 @@ describe("ThemePanel search", () => {
       const buttons = await screen.findAllByRole("button", { name: "Select" });
       expect(buttons).toHaveLength(choices.length);
       for (const id of choices) {
-        expect(document.querySelector(`iframe[src*="${id}"]`)).toBeInTheDocument();
+        expect(document.querySelector(`iframe[src*="${CSS.escape(id)}"]`)).toBeInTheDocument();
       }
       await fireEvent.click(buttons[choices.length - 1]!);
       await waitFor(() =>
         expect(selectTheme).toHaveBeenCalledWith(
           expect.objectContaining({
             path: { item_id: 7 },
-            body: { youtube_id: choices[choices.length - 1] },
+            body: { youtube_id: choices.at(-1) },
           }),
         ),
       );

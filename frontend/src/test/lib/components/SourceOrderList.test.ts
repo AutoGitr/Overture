@@ -24,9 +24,9 @@ const handle = (label: string) => row(label).querySelector<HTMLButtonElement>("b
 
 /** Lay the rows out 40px apart, as the browser would. */
 function layOutRows() {
-  screen.getAllByRole("listitem").forEach((element, index) => {
+  for (const [index, element] of screen.getAllByRole("listitem").entries()) {
     element.getBoundingClientRect = () => DOMRect.fromRect({ y: index * 40, height: 40 });
-  });
+  }
 }
 
 describe("SourceOrderList", () => {
@@ -42,7 +42,7 @@ describe("SourceOrderList", () => {
   it("lists the sources in order with their selection", async () => {
     const { ontoggle } = renderList();
 
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent?.trim())).toEqual([
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent.trim())).toEqual([
       "TMDB",
       "Fanart.tv",
       "OvertureDB",

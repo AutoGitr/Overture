@@ -3,10 +3,11 @@
 lazy import logging
 lazy from typing import Literal
 
+lazy from sqlmodel.ext.asyncio.session import AsyncSession
+
 lazy from ...db.models.collection_group import CollectionGroup
 lazy from ...db.models.media_collection import MediaCollection
 lazy from ...domain import (
-    SEPARATED_SORT_TITLE,
     SMART_CUSTOM_ORDER,
     CollectionKind,
     CollectionOrder,
@@ -25,6 +26,10 @@ lazy from ...schemas.collections import (
 )
 lazy from ...schemas.common import Status, StatusResponse
 lazy from ...utils.collection_fields import DIMENSIONS
+lazy from ...utils.collection_formats import (
+    GROUPED_SORT_TITLE,
+    separator_sort_title,
+)
 lazy from ...utils.errors import PublicServiceError
 lazy from ...utils.time import utc_now
 lazy from ..needs import apply_needs
@@ -160,6 +165,22 @@ class CollectionGroups:
             except Exception as exc:  # noqa: BLE001 -- one collection's failure is reported; the rest go on
                 result.errors[identity] = str(exc)
 
+    @staticmethod
+    async def _free_set_collections(
+        session: AsyncSession, group: CollectionGroup
+    ) -> None:
+        """Make the collections a group's set made its ordinary members.
+
+        Without its set nothing makes or updates them, so they become editable
+        and deletable as any collection the group holds.
+        """
+        for row in await CollectionRepository(session).group_members(group):
+            if row.generated_value is None:
+                continue
+            row.generated_value = None
+            row.updated_at = utc_now()
+            session.add(row)
+
     async def _drop(self, name: str, move_to: str | None) -> None:
         """Delete the group, first moving what it still holds into *move_to*."""
         async with self._access.database.write_session() as session:
@@ -231,6 +252,25 @@ class CollectionGroups:
             members = await repo.group_members(group) if group else []
             held = {media_type for row in members for media_type in row.media_types}
             libraries = {library for row in members for library in row.library_ids}
+            policy = await self._access.policy(session, body)
+        if (
+            body.separator
+            and separator_sort_title(policy.sort_title_format, name) is None
+        ):
+            saved_format = group.sort_title_format if group is not None else None
+            # Turning a separator on gives the group sort titles it can head.
+            # A sort title chosen in the same save is the user's, as is one
+            # edited beside a separator that is already on: those are refused.
+            if (group is not None and group.separator) or (
+                body.sort_title_format != saved_format
+            ):
+                raise PublicServiceError(
+                    422,
+                    "A separator needs sort titles that start with the group's "
+                    "name, such as {group} {title}; turn Separator off to sort "
+                    "each collection by its own name",
+                )
+            body = body.model_copy(update={"sort_title_format": GROUPED_SORT_TITLE})
         if body.generator is not None:
             held |= set(
                 (
@@ -270,19 +310,10 @@ class CollectionGroups:
                     f"{DIMENSIONS[current.dimension].label}; "
                     "edit that set in the group's settings, or name another group",
                 )
-            # A separator heads its group's collections only while they share
-            # its sort title's start, so turning one on gives the group the
-            # sort title that keeps them under it, where it can be changed.
-            if (
-                body.separator
-                and body.sort_title_format is None
-                and not (row is not None and row.separator)
-            ):
-                body = body.model_copy(
-                    update={"sort_title_format": SEPARATED_SORT_TITLE}
-                )
             if row is None:
                 row = CollectionGroup(name=name)
+            elif body.generator is None and row.generator is not None:
+                await self._free_set_collections(session, row)
             row.sqlmodel_update(body.model_dump(exclude={"generator"}))
             row.generator = (
                 body.generator.model_dump(mode="json")

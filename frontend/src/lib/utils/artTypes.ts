@@ -25,6 +25,7 @@ export function assetsInScope<T extends ServerAsset>(
   assets: readonly T[],
   scope: { hasSelection: boolean; hasShows: boolean },
 ): T[] {
-  if (!scope.hasSelection) return [];
-  return assets.filter((asset) => scope.hasShows || !isSeasonArtType(asset));
+  return scope.hasSelection
+    ? assets.filter((asset) => scope.hasShows || !isSeasonArtType(asset))
+    : [];
 }

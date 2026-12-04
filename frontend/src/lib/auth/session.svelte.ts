@@ -40,7 +40,7 @@ class Session {
     this.phase = "checking";
     this.error = "";
     try {
-      const signal = AbortSignal.timeout(15000);
+      const signal = AbortSignal.timeout(15_000);
       const [result, config] = await Promise.all([
         sdkData(me({ throwOnError: true, signal })),
         sdkData(authConfig({ throwOnError: true, signal })),
@@ -66,8 +66,7 @@ class Session {
   }
 
   async logout(): Promise<void> {
-    if (this.config.auth_mode === "none") return;
-    if (this.phase === "logging-out") return;
+    if (this.config.auth_mode === "none" || this.phase === "logging-out") return;
     const revision = ++this.revision;
     this.phase = "logging-out";
     this.clear();
@@ -77,7 +76,7 @@ class Session {
     window.history.replaceState(null, "", SIGNED_OUT_PATH);
     try {
       const result = await sdkData(
-        logout({ throwOnError: true, signal: AbortSignal.timeout(15000) }),
+        logout({ throwOnError: true, signal: AbortSignal.timeout(15_000) }),
       );
       if (revision !== this.revision) return;
       if (result.redirect_url === SIGNED_OUT_PATH) this.phase = "anonymous";
@@ -95,8 +94,12 @@ class Session {
   }
 
   expire(): void {
-    if (this.config.auth_mode === "none") return;
-    if (this.phase === "anonymous" || this.phase === "logging-out") return;
+    if (
+      this.config.auth_mode === "none" ||
+      this.phase === "anonymous" ||
+      this.phase === "logging-out"
+    )
+      return;
     this.revision++;
     this.phase = "anonymous";
     this.clear();

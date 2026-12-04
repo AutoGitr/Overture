@@ -55,6 +55,11 @@ def saved_options(
 def inherited_sort_title(
     options: CollectionOptions, policy: CollectionPolicy
 ) -> str | None:
+    """Return the sort title the collection takes from its options and *policy*.
+
+    Raises:
+        PublicServiceError: The sort-title template cannot be filled in.
+    """
     template = (
         options.sort_title_format
         if options.sort_title_format is not None
@@ -79,6 +84,7 @@ def inherited_summary(
     policy: CollectionPolicy,
     source_summary: str | None,
 ) -> str | None:
+    """Return the summary the collection takes from its options, *policy* and list."""
     template = (
         options.summary_format
         if options.summary_format is not None

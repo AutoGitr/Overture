@@ -31,7 +31,7 @@
   function heading(listing: PresetListing) {
     if (listing === draft.file) return "From file";
     const category = listing.preset?.category ?? "other";
-    return category[0]?.toUpperCase() + category.slice(1);
+    return category.charAt(0).toUpperCase() + category.slice(1);
   }
 
   /** The gallery comes ordered by category and title, a file read from disk first. */

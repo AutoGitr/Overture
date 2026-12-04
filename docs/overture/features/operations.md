@@ -172,7 +172,8 @@ keeps its lines and filters.
 
 ## Schedules
 
-**Schedules** use five-field cron in your time zone (`TZ`). One operation runs
+**Schedules** use five-field cron in the server's time zone (`TZ`), which the
+cron field names; the next run shows on your browser's clock. One operation runs
 at a time: Sync, Assets, Renamer and Server audit each wait for whichever is running,
 and a scheduled run waits its turn. Downloads, such as the art and themes you
 choose by hand, run beside any of them.

@@ -332,13 +332,7 @@ class SourceResolver:
                     raise PublicServiceError(
                         404, "TMDB collection not found; membership was kept"
                     )
-                return [
-                    part.tmdb_id
-                    for part in sorted(
-                        franchise.parts,
-                        key=lambda part: (part.release_date or "", part.tmdb_id),
-                    )
-                ]
+                return [part.tmdb_id for part in franchise.parts]
 
     async def franchise_name(self, collection_id: int) -> str | None:
         """The TMDB name of a franchise, which TMDB's client memoizes."""

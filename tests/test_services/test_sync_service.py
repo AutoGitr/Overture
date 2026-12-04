@@ -117,7 +117,6 @@ async def test_sync_schedules_save_register_and_delete(
     assert created.config.library_ids == ["1:1", "1:2"]
     assert created.config.download_themes == "overturedb_themerrdb"
     assert created.state.checkpoints == {}
-    assert created.timezone == app_config.TZ
     assert created.next_run is not None
 
     disabled = await schedules.update(created.id, _schedule_request(enabled=False))

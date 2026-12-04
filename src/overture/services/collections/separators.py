@@ -10,7 +10,7 @@ lazy from ...db.models.media_collection import MediaCollection
 lazy from ...domain import CollectionKind, MediaType
 lazy from ...repositories.collections import CollectionRepository
 lazy from ...schemas.collections import CollectionLibraryCriteria, FilterGroup
-lazy from ...utils.collection_formats import format_sort_title, literal_template
+lazy from ...utils.collection_formats import literal_template, separator_sort_title
 lazy from ...utils.errors import PublicServiceError
 lazy from ...utils.time import utc_now
 lazy from . import COLLECTIONS_LOCK
@@ -28,10 +28,11 @@ class CollectionSeparators:
     """Keep a group's separator as its setting and collections say.
 
     A separator is titled after its group, spans the libraries the group's
-    collections do, holds no members and gets generated art. Its sort title is
-    the group's template with an empty title, so a template that puts the
-    group first, such as ``{group} {title}``, sorts it right before them.
-    Only Plex keeps empty collections, so other servers have none.
+    collections do, holds no members and gets generated art. It is kept only
+    while the group's sort titles start with the group's own, as with
+    ``{group} {title}``, so its sort title, the template with an empty title,
+    puts it right before them. Only Plex keeps empty collections, so other
+    servers have none.
     """
 
     def __init__(
@@ -62,7 +63,12 @@ class CollectionSeparators:
                 (row for row in rows if row.kind is CollectionKind.SEPARATOR), None
             )
             libraries = self._plex_libraries(rows)
-            if group is None or not group.separator or not libraries:
+            head = (
+                separator_sort_title(policy.sort_title_format, group.name)
+                if group is not None
+                else None
+            )
+            if group is None or not group.separator or not libraries or head is None:
                 if separator is None:
                     return None
                 async with self._access.asset_locks.acquire(
@@ -76,15 +82,7 @@ class CollectionSeparators:
                 )
                 outcome.deleted(deleted, "its group has no separator to keep")
                 return outcome
-            sort_title_format = (
-                literal_template(
-                    format_sort_title(
-                        policy.sort_title_format, title="", group=group.name
-                    ).strip()
-                )
-                if policy.sort_title_format
-                else None
-            )
+            sort_title_format = literal_template(head)
             if separator is None:
                 collection_id = await self._save(
                     group, None, libraries, sort_title_format

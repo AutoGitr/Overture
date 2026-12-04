@@ -1,6 +1,7 @@
 """Managed job lifecycle and snapshot ownership."""
 
 lazy import asyncio
+lazy from datetime import datetime
 
 lazy from overture.domain import JobKind
 lazy from overture.jobs.kinds import LifecycleStatus
@@ -9,7 +10,13 @@ lazy from overture.jobs.registry import BackgroundJobRegistry
 lazy from overture.jobs.runner import JobContext
 lazy from overture.jobs.slot import JobSnapshot, ManagedBackgroundJob
 lazy from tests.publishers import NullEventPublisher
-lazy from tests.runtime_helpers import RecordingPublisher, job_event, scan_issue
+lazy from tests.runtime_helpers import (
+    EARLIER,
+    FINISHED,
+    RecordingPublisher,
+    job_event,
+    scan_issue,
+)
 
 SCAN_LIFECYCLE = ManagedJobLifecycle(JobKind.ASSET_SCAN)
 
@@ -21,21 +28,21 @@ class TestBackgroundJobState:
         slot.save_snapshot(
             "assets.scan.completed",
             job_event(
-                "assets.scan.completed", {"finished_at": "finish-1", "issues": [issue]}
+                "assets.scan.completed", {"finished_at": FINISHED, "issues": [issue]}
             ),
         )
 
-        assert slot.clear_final_snapshot("stale") == "stale"
+        assert slot.clear_final_snapshot(EARLIER) == "stale"
         patched = slot.patch_final_snapshot(
-            "finish-1",
+            FINISHED,
             lambda payload: {**payload, "issues": [{**issue, "renamed": True}]},
         )
         assert patched is not None
         event, payload = patched
         assert event == "assets.scan.completed"
         assert payload.model_dump(mode="json")["issues"] == [{**issue, "renamed": True}]
-        assert slot.clear_final_snapshot("finish-1") == "cleared"
-        assert slot.clear_final_snapshot("finish-1") == "empty"
+        assert slot.clear_final_snapshot(FINISHED) == "cleared"
+        assert slot.clear_final_snapshot(FINISHED) == "empty"
 
     async def test_slot_tracks_running_state_stop_requests_and_snapshots(self) -> None:
         slot = ManagedBackgroundJob(SCAN_LIFECYCLE, NullEventPublisher())
@@ -49,7 +56,7 @@ class TestBackgroundJobState:
         assert slot.running is True
 
         slot.request_stop()
-        completed = job_event("assets.scan.completed", {"finished_at": "finish-1"})
+        completed = job_event("assets.scan.completed", {"finished_at": FINISHED})
         slot.save_snapshot("assets.scan.completed", completed)
         assert slot.stop_requested is True
         assert slot.final_snapshot == JobSnapshot("assets.scan.completed", completed)
@@ -118,7 +125,8 @@ class TestBackgroundJobState:
             "target": {"library_ids": ["1:1"]},
             "error": None,
         }
-        assert (progress["done"], progress["total"], progress["started_at"]) == (
+        started_at = datetime.fromisoformat(progress["started_at"])
+        assert (progress["done"], progress["total"], started_at) == (
             1,
             2,
             slot.started_at,

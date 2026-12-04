@@ -11,7 +11,7 @@ lazy from pydantic_core import to_jsonable_python
 lazy from .. import protocols
 lazy from ..domain import JobKind, JobOutcome
 lazy from ..schemas.common import JobEnvelope
-lazy from ..utils.time import format_duration, parse_utc_datetime
+lazy from ..utils.time import format_duration
 lazy from ..utils.types import JsonValue
 lazy from ..ws.events import event_model
 lazy from .kinds import DownloadStatus, LifecycleStatus
@@ -67,8 +67,7 @@ def label(name: str) -> str:
 def _run_ending(status: LifecycleStatus, event: JobEnvelope) -> str:
     """Say how a run ended, how long it took, why it failed and what it counted."""
     text = status
-    started = parse_utc_datetime(event.started_at)
-    finished = parse_utc_datetime(event.finished_at)
+    started, finished = event.started_at, event.finished_at
     if started is not None and finished is not None:
         duration = format_duration((finished - started).total_seconds())
         text += (

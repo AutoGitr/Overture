@@ -47,6 +47,7 @@ function snapshot(sequence = 0, currentEpoch = epoch) {
         catalog_url: "https://example.invalid/catalog",
       },
       media_server: { state: "reachable", message: "" },
+      timezone: "UTC",
     },
   };
 }
@@ -61,9 +62,9 @@ async function loadTransport() {
   return module.realtimeTransport;
 }
 
-function openAndSync(socket: FakeWebSocket, sequence = 0) {
+function openAndSync(socket: FakeWebSocket) {
   socket.open();
-  socket.receive(snapshot(sequence));
+  socket.receive(snapshot(0));
 }
 
 describe("realtimeTransport", () => {
@@ -134,14 +135,14 @@ describe("realtimeTransport", () => {
   it("does not overlap snapshot requests and cancels them on disconnect", async () => {
     vi.useFakeTimers();
     bootstrap.loadRealtimeSnapshot.mockImplementationOnce(
-      (signal) =>
+      async (signal) =>
         new Promise((_, reject) => {
-          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+          signal.addEventListener("abort", () => reject(signal.reason as Error), { once: true });
         }),
     );
     const transport = await loadTransport();
     transport.connect();
-    await vi.advanceTimersByTimeAsync(10000);
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(bootstrap.loadRealtimeSnapshot).toHaveBeenCalledOnce();
     expect(realtimeConnectionState.refreshing).toBe(true);
     transport.disconnect();
@@ -158,7 +159,7 @@ describe("realtimeTransport", () => {
     const transport = await loadTransport();
     transport.connect();
     FakeWebSocket.instances[0]!.close(4001);
-    await vi.advanceTimersByTimeAsync(60000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(expired).toHaveBeenCalledOnce();
     expect(FakeWebSocket.instances).toHaveLength(1);
     expect(realtimeConnectionState.phase).toBe("disconnected");
@@ -175,7 +176,7 @@ describe("realtimeTransport", () => {
     openAndSync(current);
     previous.open();
     previous.receive(serverEvent(99, "sync.progress", { done: 99, total: 100 }));
-    previous.onclose?.(new CloseEvent("close", { code: 4001 }));
+    previous.dispatchEvent(new CloseEvent("close", { code: 4001 }));
     await vi.advanceTimersByTimeAsync(0);
     expect(syncState.done).toBe(0);
     expect(realtimeConnectionState.connected).toBe(true);
@@ -456,7 +457,7 @@ describe("realtimeTransport", () => {
     vi.useFakeTimers();
     const transport = await loadTransport();
     transport.connect();
-    await vi.advanceTimersByTimeAsync(21000);
+    await vi.advanceTimersByTimeAsync(21_000);
     expect(FakeWebSocket.instances).toHaveLength(2);
     expect(bootstrap.loadRealtimeSnapshot).toHaveBeenCalled();
     transport.disconnect();

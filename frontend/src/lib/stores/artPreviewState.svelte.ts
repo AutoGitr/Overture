@@ -24,7 +24,7 @@ function previewKey(itemId: number, artType: DetailArtType) {
  * download fails, is cancelled or finds the file already in place.
  */
 class ArtPreviewState {
-  private previews = new SvelteMap<string, ArtPreview>();
+  private readonly previews = new SvelteMap<string, ArtPreview>();
 
   show(item: MediaItemLike, artType: DetailArtType, previewUrl: string, jobId: string | null) {
     this.previews.set(previewKey(item.id, artType), {
@@ -37,10 +37,7 @@ class ArtPreviewState {
   /** The preview to show for the item's art, or null to show the item's own. */
   previewFor(item: MediaItemLike, artType: DetailArtType): string | null {
     const preview = this.previews.get(previewKey(item.id, artType));
-    if (!preview || preview.replacing !== itemArtDisplayUrl(item, artType)) {
-      return null;
-    }
-    return preview.previewUrl;
+    return preview?.replacing === itemArtDisplayUrl(item, artType) ? preview.previewUrl : null;
   }
 
   /** Fresh item data: a preview whose art has been replaced has done its job. */

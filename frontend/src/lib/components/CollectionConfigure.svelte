@@ -76,14 +76,14 @@
     error={editor.defaults.error}
     loading={editor.defaults.isFetching}
     hasData={editor.defaults.data !== undefined}
-    onretry={() => editor.defaults.refetch()}
+    onretry={async () => editor.defaults.refetch()}
   />
   <DataStatus
     label="collection options"
     error={editor.capabilities.error}
     loading={editor.capabilities.isFetching}
     hasData={editor.capabilities.data !== undefined}
-    onretry={() => editor.capabilities.refetch()}
+    onretry={async () => editor.capabilities.refetch()}
   />
   <form
     id={formId}
@@ -98,11 +98,11 @@
   >
     <section class="setup" id={`${formId}-setup`} aria-label={`${noun} setup`} tabindex="-1">
       {#if groupEditor}
-        <PresetUseNotice subject={{ group: groupEditor.name }} onreviewed={() => groupEditor.reload()} />
+        <PresetUseNotice subject={{ group: groupEditor.name }} onreviewed={async () => groupEditor.reload()} />
       {:else if collectionEditor instanceof CollectionEditor}
         <PresetUseNotice
           subject={{ collection_id: collectionEditor.collectionId }}
-          onreviewed={() => collectionEditor.reload()}
+          onreviewed={async () => collectionEditor.reload()}
         />
       {/if}
       {#if groupEditor}
@@ -112,31 +112,35 @@
       {/if}
     </section>
 
-    {#if group?.form.generator}
+    {#if group?.form.current.generator}
       {@const form = group.form}
+      {@const generator = group.form.current.generator}
       <section id={`${formId}-content`} aria-label={`${noun} content`} tabindex="-1">
         <DetailForm
           collapsible
           title="Content"
           description="What the set makes a collection for, and what every one needs."
           busy={editor.busy}
-          disabled={!form.libraryIds.length}
+          disabled={form.libraryIds.length === 0}
         >
           <CollectionSetEditor
-            bind:generator={form.current.generator!}
+            bind:generator={() => generator, (value) => (form.current.generator = value)}
             libraryIds={form.libraryIds}
             {libraries}
             capabilities={form.capabilities}
+            capabilitiesFor={(mediaType) => form.options.for(mediaType).data}
+            mediaTypes={form.mediaTypes}
             group={group.name}
             minimum={form.current.minimum_items ?? null}
+            onkindchange={(smart) => form.switchKind(smart)}
           />
           {#if groupEditor}
             <div class="actions-row">
               <button
                 type="button"
                 class="btn btn-secondary"
-                title="Its collections stay in the group; save to stop the set creating and updating them"
-                onclick={() => (form.generator = null)}>Stop creating collections</button
+                disabled={groupEditor.busy}
+                onclick={async () => groupEditor.stopSet()}>Stop the set...</button
               >
             </div>
           {/if}
@@ -182,7 +186,7 @@
           {#if settingsState.hasServerType("plex")}
             <FieldRow
               label="Separator"
-              hint="An empty collection titled after the group, with generated art, sorted right before the group's collections. Turning it on fills in an empty Sort title with {'{group} {title}'}, which keeps them together behind it; change it to any sort title that puts the group first."
+              hint="An empty collection titled after the group, with generated art, right before the group's collections. Turning it on sets the Sort title to {'{group} {title}'} when the group's sort titles do not start with its name, since a collection sorting by its own name, as Plex's letter bar does, leaves nothing to head."
             >
               <input type="checkbox" aria-label="Separator" bind:checked={form.current.separator} />
             </FieldRow>

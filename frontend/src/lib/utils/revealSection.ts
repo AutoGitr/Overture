@@ -47,7 +47,7 @@ export async function revealSection(id: string): Promise<void> {
   await tick();
   const container = section.parentElement;
   const scroller = scrollParent(section);
-  const margin = parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
+  const margin = Number.parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
 
   const place = () => {
     if (container) container.style.paddingBlockEnd = "";

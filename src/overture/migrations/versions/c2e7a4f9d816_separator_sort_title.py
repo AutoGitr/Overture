@@ -18,7 +18,7 @@ down_revision: str | Sequence[str] | None = "b9d4f2a7e135"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-#: The sort title, as ``SEPARATED_SORT_TITLE`` names it when this was written.
+#: The sort title the app gave a separated group when this was written.
 _SEPARATED = "{group} {title}"
 
 

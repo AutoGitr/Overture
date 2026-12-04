@@ -24,24 +24,24 @@ test("catalog seasons and sidebar use draft artwork and placeholders instead of 
     background_url: null,
     seasons: [{ season_num: 1, poster_url: chosen }],
   };
-  await page.route("https://image.tmdb.org/**", (route) =>
+  await page.route("https://image.tmdb.org/**", async (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>',
     }),
   );
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({ json: appSettings({ tmdb_configured: true }) }),
   );
-  await page.route("**/api/catalog/catalog?*", (route) =>
+  await page.route("**/api/catalog/catalog?*", async (route) =>
     route.fulfill({
       json: [catalogRow({ ...detail.entry, ...detail.draft, entry_key: detail.entry_key })],
     }),
   );
-  await page.route("**/api/catalog/catalog/show/tmdb-1396", (route) =>
+  await page.route("**/api/catalog/catalog/show/tmdb-1396", async (route) =>
     route.fulfill({ json: detail }),
   );
-  await page.route("**/api/catalog/catalog/show/tmdb-1396/draft", (route) => {
+  await page.route("**/api/catalog/catalog/show/tmdb-1396/draft", async (route) => {
     detail = {
       ...detail,
       draft:
@@ -51,7 +51,7 @@ test("catalog seasons and sidebar use draft artwork and placeholders instead of 
     };
     return route.fulfill({ json: detail });
   });
-  await page.route("**/api/tmdb/show/1396", (route) =>
+  await page.route("**/api/tmdb/show/1396", async (route) =>
     route.fulfill({
       json: {
         ...detail.entry,
@@ -101,17 +101,17 @@ test("catalog collections use catalog member artwork and open members in Overtur
   page,
 }) => {
   const poster = "https://image.tmdb.org/t/p/original/member-draft.jpg";
-  await page.route("https://image.tmdb.org/**", (route) =>
+  await page.route("https://image.tmdb.org/**", async (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>',
     }),
   );
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({ json: appSettings({ tmdb_configured: true }) }),
   );
-  await page.route("**/api/catalog/catalog?*", (route) => route.fulfill({ json: [] }));
-  await page.route("**/api/catalog/catalog/collection/tmdb-10", (route) =>
+  await page.route("**/api/catalog/catalog?*", async (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/catalog/catalog/collection/tmdb-10", async (route) =>
     route.fulfill({
       json: catalogDetail({
         entry_key: "tmdb-10",
@@ -119,10 +119,10 @@ test("catalog collections use catalog member artwork and open members in Overtur
       }),
     }),
   );
-  await page.route("**/api/tmdb/collection/10/art/poster/sources*", (route) =>
+  await page.route("**/api/tmdb/collection/10/art/poster/sources*", async (route) =>
     route.fulfill({ json: { sources: {} } }),
   );
-  await page.route("**/api/tmdb/collections/10?*", (route) => {
+  await page.route("**/api/tmdb/collections/10?*", async (route) => {
     expect(new URL(route.request().url()).searchParams.get("artwork_source")).toBe("overturedb");
     return route.fulfill({
       json: {
@@ -151,7 +151,7 @@ test("catalog collections use catalog member artwork and open members in Overtur
       },
     });
   });
-  await page.route("**/api/catalog/catalog/movie/tmdb-11", (route) =>
+  await page.route("**/api/catalog/catalog/movie/tmdb-11", async (route) =>
     route.fulfill({
       json: catalogDetail({
         entry_key: "tmdb-11",
@@ -160,7 +160,7 @@ test("catalog collections use catalog member artwork and open members in Overtur
       }),
     }),
   );
-  await page.route("**/api/tmdb/movie/11/art/poster/sources*", (route) =>
+  await page.route("**/api/tmdb/movie/11/art/poster/sources*", async (route) =>
     route.fulfill({ json: { sources: {} } }),
   );
   await logIn(page, "/overturedb/collections/tmdb-10/art/poster");

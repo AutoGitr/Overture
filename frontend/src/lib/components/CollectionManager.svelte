@@ -43,6 +43,7 @@
   import DetailPanelBase from "./DetailPanelBase.svelte";
   import DetailRecordActions from "./DetailRecordActions.svelte";
   import ExternalLinkBadges from "./ExternalLinkBadges.svelte";
+  import ServerLinkBadges from "./ServerLinkBadges.svelte";
   import IdBadge from "./IdBadge.svelte";
   import StatusTab from "./StatusTab.svelte";
   import AssetModeTabs from "./AssetModeTabs.svelte";
@@ -71,10 +72,8 @@
     libraries: LibrarySectionRead[];
   } = $props();
   setSectionView(configureSections());
-  const serverLinks = createServerLinks();
   // Copies come lead first; a withheld collection has none to open.
-  let leadCopy = $derived(collection?.copies[0]);
-  let serverLink = $derived(serverLinks.collection(leadCopy));
+  const serverLinks = createServerLinks("collection", () => collection?.copies ?? []);
 
   function current(): CollectionRead {
     if (!collection) throw new Error("The saved collection must remain mounted");
@@ -123,9 +122,9 @@
   posterUrl={collectionArtDisplayUrl(collection, "poster")}
   showPoster={!!collection}
   backgroundUrl={collectionArtDisplayUrl(collection, "background")}
-  posterHref={serverLink}
-  posterLinkTitle={serverLink && leadCopy
-    ? `Open in ${settingsState.server(leadCopy.server_id)?.title ?? "the media server"}`
+  posterHref={serverLinks.lead?.href ?? null}
+  posterLinkTitle={serverLinks.lead
+    ? `Open in ${settingsState.server(serverLinks.lead.serverId)?.title ?? "the media server"}`
     : null}
   tabs={collection && actions ? tabs : undefined}
 >
@@ -157,6 +156,7 @@
   {/snippet}
   {#snippet badges()}
     {#if collection}
+      <ServerLinkBadges links={serverLinks.others} />
       <ExternalLinkBadges
         subject={{
           title: collection.title,
@@ -273,7 +273,7 @@
           error={editor.request.error}
           loading={false}
           hasData={false}
-          onretry={() => editor.save()}
+          onretry={async () => editor.save()}
         />{/if}
       {#if editor instanceof CollectionDraft || detail}
         <CollectionConfigure

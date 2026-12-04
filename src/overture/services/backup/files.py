@@ -243,7 +243,7 @@ class BackupStore:
                     BackupFileInfo(
                         filename=backup.path.name,
                         size_bytes=backup.path.stat().st_size,
-                        created_at=backup.taken_at.isoformat(),
+                        created_at=backup.taken_at.astimezone(UTC),
                     )
                     for backup in self._dated_backups()
                 ]

@@ -7,8 +7,19 @@ import { ApiError } from "../../../lib/rest/transport";
 import { navigate, route } from "../../../lib/router/routes";
 import { artPreviewState } from "../../../lib/stores/artPreviewState.svelte";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
-import { getCatalogStatusOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
-import { assetFile, catalogStatus, mediaItem, season, withAsset } from "../../helpers/fixtures";
+import {
+  getCatalogStatusOptions,
+  getServerWebLinksQueryKey,
+} from "../../../generated/rest/@tanstack/svelte-query.gen";
+import {
+  appSettings,
+  assetFile,
+  catalogStatus,
+  mediaItem,
+  mediaServers,
+  season,
+  withAsset,
+} from "../../helpers/fixtures";
 import { renderWithQueryClient } from "../../helpers/render";
 
 const {
@@ -87,7 +98,7 @@ const preview = {
 
 // The title is the heading beside it, so the poster image has no name of its own.
 const posterImage = (container: HTMLElement) =>
-  container.querySelector<HTMLImageElement>(".detail-poster img");
+  container.querySelector<HTMLImageElement>(":scope .detail-poster img");
 
 describe("DetailPanel", () => {
   beforeEach(() => {
@@ -151,7 +162,7 @@ describe("DetailPanel", () => {
         },
       }),
     });
-    const tone = (el: HTMLElement) => el.querySelector(".status-icon")?.getAttribute("data-status");
+    const tone = (el: HTMLElement) => el.querySelector<HTMLElement>(".status-icon")?.dataset.status;
 
     // Something to forget: the icon is its own button.
     expect(tone(screen.getByRole("button", { name: "Clear all art" }))).toBe("warning");
@@ -161,6 +172,31 @@ describe("DetailPanel", () => {
     expect(tone(screen.getByRole("tab", { name: "Background" }))).toBe("danger");
     expect(screen.queryByRole("button", { name: "Clear theme" })).not.toBeInTheDocument();
     expect(tone(screen.getByRole("tab", { name: "Themes" }))).toBe("danger");
+  });
+
+  it("opens the lead server from the poster and every other server from its own badge", () => {
+    settingsState.load(appSettings({ media_servers: mediaServers("plex", "jellyfin") }));
+    queryClient.setQueryData(getServerWebLinksQueryKey(), [
+      { server_id: 1, item: "https://plex.test/item/{id}", collection: "https://plex.test/c/{id}" },
+      { server_id: 2, item: "https://jf.test/item/{id}", collection: "https://jf.test/c/{id}" },
+    ]);
+    renderWithQueryClient(DetailPanel, {
+      item: mediaItem({
+        id: 7,
+        copies: [
+          { server_id: 1, server_item_id: "p1", library_id: "1:movies" },
+          { server_id: 1, server_item_id: "p2", library_id: "1:4k" },
+          { server_id: 2, server_item_id: "j1", library_id: "2:movies" },
+        ],
+      }),
+    });
+
+    expect(screen.getByTitle("Open in Plex")).toHaveAttribute("href", "https://plex.test/item/p1");
+    expect(screen.getByRole("link", { name: "Open in Jellyfin" })).toHaveAttribute(
+      "href",
+      "https://jf.test/item/j1",
+    );
+    expect(screen.getAllByTitle(/^Open in /)).toHaveLength(2);
   });
 
   it("offers the record controls once the item is stored", () => {
@@ -276,7 +312,7 @@ describe("DetailPanel images", () => {
       "/api/library/items/7/local-image/poster?t=p1&size=display",
     );
     expect(poster).toHaveAttribute("fetchpriority", "high");
-    const background = container.querySelector(".detail-background img");
+    const background = container.querySelector(":scope .detail-background img");
     expect(background).toHaveAttribute(
       "src",
       "/api/library/items/7/local-image/background?t=b1&size=display",
@@ -305,7 +341,7 @@ describe("DetailPanel image changes", () => {
       item: local(7, "First", "a"),
     });
     const firstPoster = posterImage(container);
-    const firstBackground = container.querySelector(".detail-background img");
+    const firstBackground = container.querySelector(":scope .detail-background img");
 
     await rerender({ item: local(8, "Second", "b") });
 

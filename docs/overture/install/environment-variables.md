@@ -58,14 +58,14 @@ is the quickest start.
 
 ## Runtime
 
-| Variable                 | Required | Default                   | Description                                                                                                                 |
-| ------------------------ | -------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `TZ`                     | No       | `UTC`                     | IANA time zone for logs and schedules                                                                                       |
-| `LOG_LEVEL`              | No       | `info`                    | `debug`, `info`, `warning`, `error` or `critical`                                                                           |
-| `LOG_COLOUR`             | No       | `true` (service: `false`) | Colour log lines; set `false` for plain text                                                                                |
-| `IMAGE_WORKERS`          | No       | `1`                       | Processes that decode, hash and draw images (1-32); each holds up to about 60 MB, and more than the CPU count gains nothing |
-| `ART_DOWNLOAD_WORKERS`   | No       | `1`                       | Parallel artwork downloads (1-10); keep low to avoid rate limits and to be nice                                             |
-| `THEME_DOWNLOAD_WORKERS` | No       | `1`                       | Parallel theme downloads (1-4); YouTube blocks addresses that download too fast                                             |
+| Variable                 | Required | Default                   | Description                                                                                                                   |
+| ------------------------ | -------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `TZ`                     | No       | `UTC`                     | IANA time zone of the server's clock: cron schedules, log lines, backup names and dates in criteria; pages use your browser's |
+| `LOG_LEVEL`              | No       | `info`                    | `debug`, `info`, `warning`, `error` or `critical`                                                                             |
+| `LOG_COLOUR`             | No       | `true` (service: `false`) | Colour log lines; set `false` for plain text                                                                                  |
+| `IMAGE_WORKERS`          | No       | `1`                       | Processes that decode, hash and draw images (1-32); each holds up to about 60 MB, and more than the CPU count gains nothing   |
+| `ART_DOWNLOAD_WORKERS`   | No       | `1`                       | Parallel artwork downloads (1-10); keep low to avoid rate limits and to be nice                                               |
+| `THEME_DOWNLOAD_WORKERS` | No       | `1`                       | Parallel theme downloads (1-4); YouTube blocks addresses that download too fast                                               |
 
 The Linux service reads a few more, for its address and paths: see
 [Settings file](linux-service.md#settings-file).

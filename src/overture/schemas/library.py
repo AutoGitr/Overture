@@ -1,14 +1,21 @@
 """Library REST and WebSocket schemas."""
 
 lazy from collections.abc import Mapping, Sequence
+lazy from dataclasses import dataclass
 lazy from datetime import datetime
-lazy from typing import Literal
+lazy from typing import Any, Literal, Protocol
 
 lazy from pydantic import Field
 
-lazy from ..db.ledger import item_art_status, read_asset
+lazy from ..db.ledger import (
+    HoldsAssets,
+    art_source,
+    dimensions,
+    item_art_status,
+    read_asset,
+)
 lazy from ..db.models.media_item import MediaItem
-lazy from ..db.models.media_item_copy import MediaItemCopy, SeasonCopy
+lazy from ..db.models.media_item_copy import SeasonCopy
 lazy from ..db.models.season import Season
 lazy from ..domain import (
     ArtSource,
@@ -130,14 +137,6 @@ class MediaItemSummary(_MediaItemBase):
     #: Compact poster, background and theme state.
     assets: TitleAssetsSummary
 
-    @classmethod
-    def of(cls, read: MediaItemRead) -> MediaItemSummary:
-        """The list view of *read*: its shared fields, and its assets in brief."""
-        return cls.model_construct(
-            **{name: getattr(read, name) for name in _MediaItemBase.model_fields},
-            assets=TitleAssetsSummary.of(read.assets),
-        )
-
 
 class MediaItemListResponse(StrictBaseModel):
     """Library item list response."""
@@ -181,10 +180,39 @@ class FolderRootsResponse(StrictBaseModel):
     shows: list[str]
 
 
+class CopyFacts(Protocol):
+    """What a view of a title shows of a copy: the stored copy, or its columns."""
+
+    @property
+    def server_id(self) -> int:
+        """The server that holds the copy."""
+        ...
+
+    @property
+    def server_item_id(self) -> str:
+        """The server's ID for the copy."""
+        ...
+
+    @property
+    def library_id(self) -> str:
+        """The library the server lists the copy in."""
+        ...
+
+    @property
+    def poster_version(self) -> str | None:
+        """The server's current poster, as its link names it."""
+        ...
+
+    @property
+    def background_version(self) -> str | None:
+        """The server's current background, as its link names it."""
+        ...
+
+
 def item_metadata_issues(
     item: MediaItem,
     catalog_ids: IdAgreement | None,
-    copies: Sequence[MediaItemCopy],
+    copies: Sequence[CopyFacts],
 ) -> list[MetadataIssue]:
     """The gaps and conflicts in a title's metadata, in the enum's order."""
     found = {
@@ -200,74 +228,96 @@ def item_metadata_issues(
     return [issue for issue in MetadataIssue if found[issue]]
 
 
-def media_item_read_from_model(
-    item: MediaItem,
-    *,
-    catalog_complete: bool = False,
-    catalog_themerrdb: bool = False,
-    seasons: Sequence[Season],
-    directors: Sequence[str] = (),
-    has_incorrect_aspect_ratio: bool = False,
-    catalog_entry_key: str | None = None,
-    catalog_ids: IdAgreement | None = None,
-    catalog_selections: CatalogSelections | None = None,
-    library_collection_id: int | None = None,
-    copies: Sequence[MediaItemCopy] = (),
-) -> MediaItemRead:
-    """Map a persisted media item to the public library item response.
+@dataclass(frozen=True, slots=True)
+class ItemFacts:
+    """What a title's response reads beyond its own row; callers load it in bulk."""
 
-    *seasons* are the item's tracked seasons, which a show's artwork status
-    depends on, and *directors* a movie's; callers load both in bulk.
-    *copies* are its listed copies, the lead first.
-    """
-    lead = next(iter(copies), None)
-    art = item_art_status(item, seasons)
+    #: The title's own poster, background and theme: the loaded item itself,
+    #: or rows of their columns when many titles are read at once.
+    assets: HoldsAssets
+    #: The tracked seasons, which a show's artwork status depends on.
+    seasons: Sequence[Season]
+    catalog_complete: bool = False
+    catalog_themerrdb: bool = False
+    #: A movie's directors.
+    directors: Sequence[str] = ()
+    has_incorrect_aspect_ratio: bool = False
+    catalog_entry_key: str | None = None
+    catalog_ids: IdAgreement | None = None
+    catalog_selections: CatalogSelections | None = None
+    library_collection_id: int | None = None
+    #: The listed copies, the lead first.
+    copies: Sequence[CopyFacts] = ()
+
+
+def _shared_fields(item: MediaItem, facts: ItemFacts) -> dict[str, Any]:
+    """The fields a title's detail and its list view share."""
+    lead = next(iter(facts.copies), None)
+    art = item_art_status(item.media_type, facts.assets, facts.seasons)
     season_posters = [
-        asset_read(read_asset(season, ServerAsset.SEASON_POSTER)) for season in seasons
+        read_asset(season, ServerAsset.SEASON_POSTER) for season in facts.seasons
     ]
-    sources = {poster.source for poster in season_posters}
+    sources = {art_source(poster) for poster in season_posters}
+    return {
+        # Item metadata stays internal: it serves collection criteria only.
+        **item.model_dump(include=set(_MediaItemBase.model_fields)),
+        "has_folder": bool(item.folder_path),
+        "library_ids": list(dict.fromkeys(copy.library_id for copy in facts.copies)),
+        "directors": list(facts.directors),
+        "art_status": art.art,
+        "season_posters_status": art.season_posters,
+        "season_posters_sources": [source for source in ArtSource if source in sources],
+        "season_posters_width": min(
+            (
+                width
+                for poster in season_posters
+                if (width := dimensions(poster)[0]) is not None
+            ),
+            default=None,
+        ),
+        "catalog_complete": facts.catalog_complete,
+        "catalog_themerrdb": facts.catalog_themerrdb,
+        "catalog_selections": facts.catalog_selections,
+        "server_poster_version": lead.poster_version if lead else None,
+        "server_background_version": lead.background_version if lead else None,
+        "metadata_issues": item_metadata_issues(item, facts.catalog_ids, facts.copies),
+        "has_incorrect_aspect_ratio": facts.has_incorrect_aspect_ratio,
+    }
+
+
+def media_item_read_from_model(item: MediaItem, facts: ItemFacts) -> MediaItemRead:
+    """Map a persisted media item to the public library item response."""
     return MediaItemRead.model_validate(
         {
-            # Item metadata stays internal: it serves collection criteria only.
+            **_shared_fields(item, facts),
             **item.model_dump(include=set(MediaItemRead.model_fields)),
-            "has_folder": bool(item.folder_path),
-            "library_ids": list(dict.fromkeys(copy.library_id for copy in copies)),
-            "directors": list(directors),
             "assets": assets_read(item),
-            "art_status": art.art,
-            "season_posters_status": art.season_posters,
-            "season_posters_sources": [
-                source for source in ArtSource if source in sources
-            ],
-            "season_posters_width": min(
-                (poster.width for poster in season_posters if poster.width is not None),
-                default=None,
-            ),
-            "catalog_entry_key": catalog_entry_key,
-            "catalog_complete": catalog_complete,
-            "catalog_themerrdb": catalog_themerrdb,
-            "library_collection_id": library_collection_id,
-            "catalog_ids": catalog_ids,
-            "catalog_selections": catalog_selections,
+            "catalog_entry_key": facts.catalog_entry_key,
+            "library_collection_id": facts.library_collection_id,
+            "catalog_ids": facts.catalog_ids,
             "copies": [
                 ItemCopyRead(
                     server_id=copy.server_id,
                     server_item_id=copy.server_item_id,
                     library_id=copy.library_id,
                 )
-                for copy in copies
+                for copy in facts.copies
             ],
-            "server_poster_version": lead.poster_version if lead else None,
-            "server_background_version": lead.background_version if lead else None,
-            "metadata_issues": item_metadata_issues(item, catalog_ids, copies),
-            "has_incorrect_aspect_ratio": has_incorrect_aspect_ratio,
         }
     )
 
 
+def media_item_summary_from_model(
+    item: MediaItem, facts: ItemFacts
+) -> MediaItemSummary:
+    """Map a persisted media item to the library list's view of it."""
+    return MediaItemSummary.model_validate(
+        {**_shared_fields(item, facts), "assets": TitleAssetsSummary.of(facts.assets)}
+    )
+
+
 def season_read_from_model(season: Season, lead: SeasonCopy | None) -> SeasonRead:
-    """Map a persisted season, with its copy on the lead server, to the public
-    season response."""
+    """Map a persisted season, with its lead server copy, to its response."""
     return SeasonRead.model_validate(
         {
             **season.model_dump(include=set(SeasonRead.model_fields)),

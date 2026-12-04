@@ -37,12 +37,13 @@
     enabled: collectionId !== null,
     refetchOnMount: "always" as const,
   }));
-  let recordQuery = $derived(collectionId !== null ? collectionRecord : itemRecord);
+  let recordQuery = $derived(collectionId === null ? itemRecord : collectionRecord);
   let record = $derived(catalogEntry ? null : (recordQuery.data ?? null));
-  let subjectTitle = $derived(catalogEntry?.entry_key ?? record?.stored[0]?.values.title);
-  let recordTitle = $derived(
-    subjectTitle ? `Database record - ${String(subjectTitle)}` : "Database record",
+  let storedTitle = $derived(record?.stored[0]?.values.title);
+  let subjectTitle = $derived(
+    catalogEntry?.entry_key ?? (typeof storedTitle === "string" ? storedTitle : null),
   );
+  let recordTitle = $derived(subjectTitle ? `Database record - ${subjectTitle}` : "Database record");
   const feedback = createNotifier();
   let copiedField = $state<string | null>(null);
   // One OvertureDB record query per subject; only the open subject's runs.
@@ -71,9 +72,9 @@
   let catalogRecordQuery = $derived(
     catalogEntry
       ? catalogEntryRecordQuery
-      : collectionId !== null
-        ? collectionRecordQuery
-        : itemRecordQuery,
+      : collectionId === null
+        ? itemRecordQuery
+        : collectionRecordQuery,
   );
   let catalogRecord = $derived(
     catalogRecordQuery.data?.found ? catalogRecordQuery.data : null,
@@ -115,7 +116,7 @@
   <div class="db-table">
     {#each fields as field (field.key)}
       {@const key = `${scope}${field.key}`}
-      <button class="db-row" onclick={() => copyValue({ ...field, key })}>
+      <button type="button" class="db-row" onclick={async () => copyValue({ ...field, key })}>
         <span class="db-key">{field.key}</span>
         <span class="db-value truncate">{field.value}</span>
         {#if copiedField === key}
@@ -136,7 +137,7 @@
         error={recordQuery.error}
         loading={recordQuery.isFetching}
         hasData={record !== null}
-        onretry={() => recordQuery.refetch()}
+        onretry={async () => recordQuery.refetch()}
       />
     {/if}
     {#if record}
@@ -159,13 +160,13 @@
         {@render fieldTable(dbRecordFields(record.derived), "derived:")}
       </section>
     {/if}
-    {#if catalogEntry || record}
+    {#if catalogEntry ?? record}
       <DataStatus
         label="OvertureDB record"
         error={catalogRecordQuery.error}
         loading={catalogRecordQuery.isFetching}
         hasData={catalogRecordQuery.data !== undefined}
-        onretry={() => catalogRecordQuery.refetch()}
+        onretry={async () => catalogRecordQuery.refetch()}
       />
       {#if catalogRecordQuery.data && !catalogRecord}
         <p class="hint">OvertureDB has no entry for this.</p>

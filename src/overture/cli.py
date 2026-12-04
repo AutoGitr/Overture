@@ -282,7 +282,7 @@ def main(argv: list[str] | None = None) -> None:
             if args.password_stdin:
                 line = sys.stdin.readline()
                 if not line:
-                    raise ValueError("Password from stdin must not be empty.")
+                    sys.exit("Password from stdin must not be empty.")
                 encoded = hash_password(line.rstrip("\r\n"))
             else:
                 encoded = new_password()
@@ -294,9 +294,7 @@ def main(argv: list[str] | None = None) -> None:
             and args.command != "setup"
             and not path.is_file()
         ):
-            raise ValueError(
-                "The configuration file does not exist. Run overture setup."
-            )
+            sys.exit("The configuration file does not exist. Run overture setup.")
         if args.command == "setup":
             setup(path)
         elif args.command == "probe":

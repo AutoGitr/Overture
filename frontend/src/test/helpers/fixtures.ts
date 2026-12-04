@@ -56,7 +56,7 @@ import type {
 
 /** The lines a job log holds, in order. */
 export function loggedLines(feed: JobLogFeed): JobLogEntry[] {
-  return [...feed.lines.entries()].sort(([a], [b]) => a - b).map(([, entry]) => entry);
+  return [...feed.lines.entries()].toSorted(([a], [b]) => a - b).map(([, entry]) => entry);
 }
 
 export function logEntry(
@@ -119,7 +119,7 @@ export function asset(kind: ServerAsset, overrides: Partial<AssetRead> = {}): As
     ...recorded,
     selected: !!(recorded.url || recorded.upload_hash || recorded.youtube_id),
     deliveries:
-      file && !recorded.deliveries.length
+      file && recorded.deliveries.length === 0
         ? [
             {
               server_id: null,
@@ -638,7 +638,6 @@ export function catalogStatus(overrides: Partial<CatalogStatus> = {}): CatalogSt
     last_status: "never_synced",
     last_stats: null,
     next_run: null,
-    timezone: "UTC",
     ...overrides,
   };
 }
@@ -665,6 +664,7 @@ export function realtimeSnapshot(overrides: Partial<RealtimeSnapshot> = {}): Rea
     media_servers: [{ server_id: 1, title: "Plex", state: "reachable", message: "" }],
     // The version this build is, as Vite's define and Playwright both read it.
     app_version: packageJson.version,
+    timezone: "UTC",
     ...overrides,
   };
 }
@@ -673,7 +673,7 @@ export function realtimeSnapshot(overrides: Partial<RealtimeSnapshot> = {}): Rea
 export function itemDownload(
   id: string,
   mediaItemId: number,
-  status: DownloadStatus = "started",
+  status: DownloadStatus,
   overrides: Partial<DownloadJobEvent> = {},
 ): DownloadJobEvent {
   return {
@@ -760,7 +760,6 @@ export function bulkAssetsSchedule(
     name: "Nightly",
     enabled: true,
     cron_expression: "0 4 * * *",
-    timezone: "UTC",
     next_run: null,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",

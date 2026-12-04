@@ -1,10 +1,10 @@
 import { readJson, renameInStoredList, writeJson } from "../utils/storage";
 
 /** The groups and collections a shortcut opens the Sync tab with. */
-export interface SyncFocus {
+export type SyncFocus = {
   groups?: string[];
   collectionIds?: number[];
-}
+};
 
 /** What the Sync tab runs; a run or schedule saves it for the next visit. */
 class SyncSelection {

@@ -42,10 +42,10 @@
     filterSidebarItems,
   } from "../utils/sidebarDomain";
   import { inCollectionGroup } from "../utils/sidebarShared";
-  import { type FilterState } from "../stores/filterState.svelte";
+  import type { FilterState } from "../stores/filterState.svelte";
 
   /** A request the popup owns, so its other actions wait while one runs. */
-  interface Request<TBody, TResult> {
+  type Request<TBody, TResult> = {
     mutateAsync: (variables: { body: TBody }) => Promise<TResult>;
     isPending: boolean;
     variables: { body: TBody } | undefined;
@@ -194,7 +194,7 @@
         if (!removal) return;
       }
       const result = await itemsRequest.mutateAsync({
-        body: { item_ids: ids, operation, ...(removal ? { removal } : {}) },
+        body: { item_ids: ids, operation, ...(removal && { removal }) },
       });
       applyBulkItemOperation(result);
       const count = result.item_ids.length;
@@ -208,8 +208,8 @@
           : `Deleted ${count} ${noun} from Overture.`,
       );
       for (const [id, error] of Object.entries(result.errors)) feedback.error(`${id}: ${error}`);
-    } catch (err: unknown) {
-      feedback.error(errorMessage(err, "Bulk operation failed"));
+    } catch (error: unknown) {
+      feedback.error(errorMessage(error, "Bulk operation failed"));
     }
   }
 
@@ -245,7 +245,7 @@
             operation: "set_monitored",
             monitored,
           },
-          (body) => collectionsRequest.mutateAsync({ body }),
+          async (body) => collectionsRequest.mutateAsync({ body }),
         );
         bulkSetCollectionMonitoredInCache(result.collection_ids, monitored);
         feedback.success(
@@ -253,13 +253,13 @@
         );
         for (const [id, error] of Object.entries(result.errors)) feedback.error(`${id}: ${error}`);
       }
-    } catch (err: unknown) {
-      feedback.error(errorMessage(err, `Failed to ${actionWord.toLowerCase()}`));
+    } catch (error: unknown) {
+      feedback.error(errorMessage(error, `Failed to ${actionWord.toLowerCase()}`));
     }
   }
   /** Remove the art or themes of every matching collection. */
   async function removeCollectionAssets(operation: "remove_artwork" | "remove_themes") {
-    if (busy || !resultsReady || forItems || !collections.length) return;
+    if (busy || !resultsReady || forItems || collections.length === 0) return;
     const ids = collections.map((collection) => collection.id);
     const what = operation === "remove_artwork" ? "art" : "themes";
     feedback.clear();
@@ -271,7 +271,7 @@
       if (!removal) return;
       const result = await runBulkCollections(
         { collection_ids: ids, operation, removal },
-        (body) => collectionsRequest.mutateAsync({ body }),
+        async (body) => collectionsRequest.mutateAsync({ body }),
       );
       feedback.success(
         removedMessage(
@@ -318,26 +318,26 @@
   /** The operations, by label, each disabled while it has no collections to act on. */
   let collectionOperations = $derived.by(() => {
     const operations: SelectOption<CollectionOperation>[] = [
-        { value: "export", label: "Export as a file", disabled: !collections.length },
-        { value: "adopt", label: "Adopt unmanaged", disabled: !unmanagedCollections.length },
-        { value: "orphan", label: "Orphan managed", disabled: !collections.length },
-        { value: "set_group", label: "Assign group", disabled: !collections.length },
-        { value: "set_order", label: "Set sort", disabled: !collections.length },
+        { value: "export", label: "Export as a file", disabled: collections.length === 0 },
+        { value: "adopt", label: "Adopt unmanaged", disabled: unmanagedCollections.length === 0 },
+        { value: "orphan", label: "Orphan managed", disabled: collections.length === 0 },
+        { value: "set_group", label: "Assign group", disabled: collections.length === 0 },
+        { value: "set_order", label: "Set sort", disabled: collections.length === 0 },
         {
           value: "apply_sort_title_format",
           label: "Format sort titles",
-          disabled: !collections.length,
+          disabled: collections.length === 0,
         },
         ...(capabilities.data?.visibility
           ? [
               {
                 value: "set_visibility" as const,
                 label: "Set visibility",
-                disabled: !collections.length,
+                disabled: collections.length === 0,
               },
             ]
           : []),
-      { value: "delete", label: "Delete collections", disabled: !collections.length },
+      { value: "delete", label: "Delete collections", disabled: collections.length === 0 },
     ];
     return operations.toSorted((a, b) => a.label.localeCompare(b.label));
   });
@@ -389,7 +389,7 @@
   }
 
   async function runCollectionOperation() {
-    if (busy || !resultsReady || !operationTargets.length) return;
+    if (busy || !resultsReady || operationTargets.length === 0) return;
     const operation = collectionOperation;
     const ids = operationTargets.map((collection) => collection.id);
     if (operation === "export") return exporter.run({ collection_ids: ids }, "collections");
@@ -400,17 +400,32 @@
       collection_ids: ids,
       operation,
     };
-    if (operation === "set_group" || operation === "adopt") {
-      body.collection_group = targetGroup.trim();
-    }
-    if (operation === "apply_sort_title_format") body.sort_title_format = template;
-    if (operation === "set_order") body.order_type = order;
-    if (operation === "set_visibility") {
-      body.collection_mode = visibility;
-      body.visible_home = home;
+    switch (operation) {
+      case "set_group":
+      case "adopt": {
+        body.collection_group = targetGroup.trim();
+        break;
+      }
+      case "apply_sort_title_format": {
+        body.sort_title_format = template;
+        break;
+      }
+      case "set_order": {
+        body.order_type = order;
+        break;
+      }
+      case "set_visibility": {
+        body.collection_mode = visibility;
+        body.visible_home = home;
+        break;
+      }
+      default: {
+        // Every other operation takes only the collections it applies to.
+        break;
+      }
     }
     try {
-      const result = await runBulkCollections(body, (body) =>
+      const result = await runBulkCollections(body, async (body) =>
         collectionsRequest.mutateAsync({ body }),
       );
       feedback.success(`Updated ${result.collection_ids.length} collections.`);
@@ -431,7 +446,7 @@
     <button
       type="button"
       class="btn btn-secondary btn-sm"
-      onclick={() => setMonitored(true)}
+      onclick={async () => setMonitored(true)}
       disabled={unmonitoredCount === 0 || busy || !resultsReady}
     >
       {#if running?.operation === "monitor"}
@@ -443,7 +458,7 @@
     <button
       type="button"
       class="btn btn-secondary btn-sm"
-      onclick={() => setMonitored(false)}
+      onclick={async () => setMonitored(false)}
       disabled={monitoredCount === 0 || busy || !resultsReady}
     >
       {#if running?.operation === "unmonitor"}
@@ -457,7 +472,7 @@
         type="button"
         class="btn btn-secondary btn-sm"
         title="Season posters included"
-        onclick={() => runItemOperation("artwork")}
+        onclick={async () => runItemOperation("artwork")}
         disabled={matchCount === 0 || busy || !resultsReady}
       >
         Remove art <span class="operation-count">{matchCount}</span>
@@ -465,7 +480,7 @@
       <button
         type="button"
         class="btn btn-secondary btn-sm"
-        onclick={() => runItemOperation("themes")}
+        onclick={async () => runItemOperation("themes")}
         disabled={matchCount === 0 || busy || !resultsReady}
       >
         Remove themes <span class="operation-count">{matchCount}</span>
@@ -473,7 +488,7 @@
       <button
         type="button"
         class="btn btn-danger btn-sm"
-        onclick={() => runItemOperation("delete")}
+        onclick={async () => runItemOperation("delete")}
         disabled={matchCount === 0 || busy || !resultsReady}
       >
         Delete from Overture <span class="operation-count">{matchCount}</span>
@@ -518,7 +533,7 @@
     <FieldRow label="Operation" for={`${id}-operation`}>
       <Select
         id={`${id}-operation`}
-        disabled={busy || !resultsReady || !matchedCollections.length}
+        disabled={busy || !resultsReady || matchedCollections.length === 0}
         options={collectionOperations}
         bind:value={collectionOperation}
       />
@@ -538,7 +553,7 @@
         error={groupsQuery.error}
         loading={groupsQuery.isFetching}
         hasData={groupsQuery.data !== undefined}
-        onretry={() => groupsQuery.refetch()}
+        onretry={async () => groupsQuery.refetch()}
       />
     {:else if collectionOperation === "orphan"}
       <p class="hint">
@@ -582,7 +597,7 @@
     <button
       type="button"
       class={["btn btn-sm self-end", collectionOperation === "delete" ? "btn-danger" : "btn-secondary"]}
-      disabled={busy || !resultsReady || !operationTargets.length || needsGroup}
+      disabled={busy || !resultsReady || operationTargets.length === 0 || needsGroup}
       onclick={() => void runCollectionOperation()}
       >Apply to <span class="operation-count">{operationTargets.length}</span> collections</button
     >

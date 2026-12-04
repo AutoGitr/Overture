@@ -38,12 +38,12 @@ import { readJson, writeJson } from "./storage";
 import { filterState } from "../stores/filterState.svelte";
 
 /** The library titles the app has loaded, which the sidebar lists. */
-export interface SidebarLibrary {
+export type SidebarLibrary = {
   movies: MediaItemSummary[];
   shows: MediaItemSummary[];
   loading: boolean;
   error: string;
-}
+};
 
 const SORT_KEYS: Record<SortScope, string> = {
   library: "overture_sidebar_sort",
@@ -96,7 +96,7 @@ export class SidebarListing {
     uiState.sidebarMode === "items" ? filterState.current.collectionId : null,
   );
   /** Items, collections, groups and the catalog each remember their sort per tab. */
-  #sortByScope = $state<Record<SortScope, Record<SidebarTab, SidebarSortPreference>>>({
+  readonly #sortByScope = $state<Record<SortScope, Record<SidebarTab, SidebarSortPreference>>>({
     library: loadSortPreferences("library"),
     collections: loadSortPreferences("collections"),
     groups: loadSortPreferences("groups"),
@@ -104,7 +104,11 @@ export class SidebarListing {
     tmdb: loadSortPreferences("tmdb"),
   });
 
-  constructor(private readonly library: () => SidebarLibrary) {}
+  private readonly library: () => SidebarLibrary;
+
+  constructor(library: () => SidebarLibrary) {
+    this.library = library;
+  }
 
   readonly collections = $derived(this.collectionsQuery.data ?? []);
   readonly catalogQuery = $derived(
@@ -124,11 +128,11 @@ export class SidebarListing {
       ? "tmdb"
       : uiState.sidebarSource === "overturedb"
         ? "overturedb"
-        : uiState.sidebarMode !== "collections"
-          ? "library"
-          : this.groupView && this.currentGroup === null
+        : uiState.sidebarMode === "collections"
+          ? this.groupView && this.currentGroup === null
             ? "groups"
-            : "collections",
+            : "collections"
+          : "library",
   );
   readonly sortFields = $derived(
     sortMenu(this.sortScope, {

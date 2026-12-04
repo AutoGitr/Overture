@@ -28,7 +28,7 @@ export const SOURCE_ORDER_NOTE =
   "Top to bottom: sources above Current selection may replace what a slot holds; those below only fill empty slots.";
 
 /** The persisted assets-workflow configuration shared by the popup's panels. */
-export interface AssetsConfig {
+export type AssetsConfig = {
   selectedLibraries: string[];
   useSidebarItems: boolean;
   /** Every collection Overture manages joins the run. */
@@ -49,8 +49,8 @@ export interface AssetsConfig {
   skipRecentVal: number;
   skipRecentUnit: RecentUnit;
   scheduleCronExpression: string;
-  save(): void;
-}
+  save: () => void;
+};
 
 export const DEFAULT_ART_SOURCE_ORDER: ArtAssetSource[] = [...GENERATED_ART_SOURCE_ORDER];
 export const DEFAULT_THEME_SOURCE_ORDER: ThemeAssetSource[] = [...GENERATED_THEME_SOURCE_ORDER];
@@ -106,11 +106,13 @@ export function normaliseSourceOrder<T extends string>(
 ): T[] {
   const valid: ReadonlySet<string> = new Set(defaults);
   const ordered = value.filter((source): source is T => valid.has(source));
-  defaults.forEach((source, index) => {
-    if (ordered.includes(source)) return;
-    const previous = index === 0 ? -1 : ordered.indexOf(defaults[index - 1]!);
-    ordered.splice(previous + 1, 0, source);
-  });
+  let previous: T | undefined;
+  for (const source of defaults) {
+    if (!ordered.includes(source)) {
+      ordered.splice(previous === undefined ? 0 : ordered.indexOf(previous) + 1, 0, source);
+    }
+    previous = source;
+  }
   return ordered;
 }
 
@@ -146,7 +148,7 @@ export function moveOrderedSource<T extends string>(sourceOrder: T[], source: T,
   if (source === target) return sourceOrder;
   const targetIndex = sourceOrder.indexOf(target);
   const reordered = sourceOrder.filter((entry) => entry !== source);
-  reordered.splice(targetIndex < 0 ? reordered.length : targetIndex, 0, source);
+  reordered.splice(targetIndex === -1 ? reordered.length : targetIndex, 0, source);
   return reordered;
 }
 
@@ -160,7 +162,7 @@ export function disabledSources(catalogEnabled: boolean): readonly string[] {
   return catalogEnabled ? [] : CATALOG_SOURCES;
 }
 
-export interface BulkAssetsRequestParams {
+export type BulkAssetsRequestParams = {
   selectedLibraries: string[];
   /** The sidebar's items, which run alone. */
   itemIds?: number[];
@@ -180,7 +182,7 @@ export interface BulkAssetsRequestParams {
   threshold: number;
   enableThemes: boolean;
   activeThemeSources: ThemeAssetSource[];
-}
+};
 
 /** Build the bulk-assets start request from the current popup configuration. */
 export function buildBulkAssetsRequest(params: BulkAssetsRequestParams): BulkAssetsRequest {
@@ -195,10 +197,10 @@ export function buildBulkAssetsRequest(params: BulkAssetsRequestParams): BulkAss
       : params.collectionIds;
   return {
     library_ids: snapshot ? [] : params.selectedLibraries,
-    ...(params.itemIds === undefined ? {} : { item_ids: [...params.itemIds] }),
-    ...(collectionIds?.length ? { collection_ids: [...collectionIds] } : {}),
-    ...(!snapshot && params.allCollections ? { all_collections: true } : {}),
-    ...(groups.length ? { collection_groups: [...groups] } : {}),
+    ...(params.itemIds !== undefined && { item_ids: [...params.itemIds] }),
+    ...(collectionIds?.length && { collection_ids: [...collectionIds] }),
+    ...(!snapshot && params.allCollections && { all_collections: true }),
+    ...(groups.length > 0 && { collection_groups: [...groups] }),
     include_unmonitored: params.includeUnmonitored,
     skip_recent_val: params.skipRecentVal,
     skip_recent_unit: params.skipRecentUnit,
@@ -222,12 +224,12 @@ export function buildBulkAssetsStopRequest(
 }
 
 /** The parts of an art or theme job that decide its status label. */
-export interface WorkflowStatus {
+export type WorkflowStatus = {
   status: JobStatus;
   downloading: boolean;
   running: boolean;
   finished_at: string | null;
-}
+};
 
 /** Return the human-readable status label for an art/theme workflow with a run. */
 export function workflowStatusLabel(job: WorkflowStatus): string {
@@ -247,9 +249,9 @@ export function collectionSummary(
   if (all) return "All collections";
   const parts = [
     groups?.length ? `Groups: ${groups.join(", ")}` : "",
-    titles.length ? `Collections: ${titles.join(", ")}` : "",
+    titles.length > 0 ? `Collections: ${titles.join(", ")}` : "",
   ].filter(Boolean);
-  return parts.length ? parts.join("; ") : "None";
+  return parts.length > 0 ? parts.join("; ") : "None";
 }
 
 /** Render a comma-separated summary of sources using the given labels. */

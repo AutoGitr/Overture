@@ -74,7 +74,6 @@ class TestCatalogHelper:
                 cron_expression="0 3 * * *",
                 payload=CatalogPayload(),
                 updated_at=None,
-                timezone=app_config.TZ,
             )
 
         database = database_for(session_factory)
@@ -99,7 +98,9 @@ class TestCatalogHelper:
         monkeypatch.setattr(service, "_schedule_job", fake_schedule_job)
 
         def job_info(_job_id: str) -> ScheduledJobInfo:
-            return ScheduledJobInfo(enabled=True, next_run="2026-06-01T03:00:00+00:00")
+            return ScheduledJobInfo(
+                enabled=True, next_run=datetime(2026, 6, 1, 3, tzinfo=UTC)
+            )
 
         monkeypatch.setattr(service.scheduler, "job_info", job_info)
 
@@ -110,7 +111,7 @@ class TestCatalogHelper:
 
         status = await service.set_enabled(enabled=True)
 
-        assert status.next_run == "2026-06-01T03:00:00+00:00"
+        assert status.next_run == datetime(2026, 6, 1, 3, tzinfo=UTC)
 
     async def test_set_enabled_updates_asset_needs_and_broadcasts(
         self, tmp_path: Path, *, app_config: Settings, database: Database
@@ -218,7 +219,6 @@ class TestCatalogHelper:
                         last_stats=CatalogSyncStats(items=4),
                     ),
                     updated_at=None,
-                    timezone=app_config.TZ,
                 )
             )
         finally:

@@ -21,7 +21,7 @@
     label,
     initialQuery,
     videoIds = [],
-    present = (results) => results,
+    present = (results) => results.map((result) => ({ ...result, badges: [] })),
     currentYoutubeId = null,
     busyVideoId = null,
     busy = false,
@@ -81,7 +81,7 @@
   error={search.error}
   loading={search.isFetching}
   hasData={search.data !== undefined}
-  onretry={() => search.refetch()}
+  onretry={async () => search.refetch()}
 />
 
 <div class="theme-search-row">

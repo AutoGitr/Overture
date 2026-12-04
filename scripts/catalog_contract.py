@@ -7,6 +7,7 @@ DESTINATION = Path(__file__).resolve().parents[1] / "src/overture/catalog_contra
 
 
 def main() -> int:
+    """Copy OvertureDB's contract into Overture, or check the copy with ``--check``."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="OvertureDB checkout")
     parser.add_argument("--check", action="store_true")

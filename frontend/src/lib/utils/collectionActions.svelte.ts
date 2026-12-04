@@ -25,7 +25,11 @@ export class CollectionActions {
   private readonly setMonitoredRequest = createMutation(() => setCollectionMonitoredMutation());
   private chosen = $state<{ collectionId: number; videoId: string } | null>(null);
 
-  constructor(private readonly current: () => CollectionRead) {}
+  private readonly current: () => CollectionRead;
+
+  constructor(current: () => CollectionRead) {
+    this.current = current;
+  }
 
   private get themeJob() {
     return downloadState.getCollectionJob(this.current().id);

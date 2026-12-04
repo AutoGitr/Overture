@@ -43,6 +43,7 @@ lazy from overture.schemas.collections import (
     CollectionLibraryCriteria,
     CollectionOptions,
     CollectionRuleWrite,
+    CollectionUpdate,
     FilterGroup,
 )
 lazy from overture.services.catalog import issue as catalog_issue
@@ -88,6 +89,7 @@ def holidays(**changes: Any) -> CollectionPresetFile:
                     dimension=SetDimension.DECADE,
                     media_types=[MediaType.MOVIE],
                     title_format="{value}s",
+                    smart=True,
                 ),
             )
         ],
@@ -97,6 +99,7 @@ def holidays(**changes: Any) -> CollectionPresetFile:
                 collection_group="Holidays",
                 active_start_mmdd="12-01",
                 active_end_mmdd="12-26",
+                smart=True,
                 criteria={MediaType.MOVIE: ACTION},
                 art=PresetArt(
                     poster=PresetPoster(url=POSTER),
@@ -255,6 +258,7 @@ async def test_the_gallery_lists_presets_by_category_with_what_keeps_them_from_u
         collections=[
             PortableCollection(
                 title="Trending",
+                smart=True,
                 criteria={MediaType.MOVIE: ACTION},
             )
         ],
@@ -449,7 +453,7 @@ async def test_a_collection_from_a_preset_takes_only_what_overturedb_changed(
     # The person picks a sort title of their own, which OvertureDB never sets.
     await service.editor.update(
         collection.id,
-        CollectionOptions(
+        CollectionUpdate(
             title="Action Night",
             collection_group="Holidays",
             sort_title_format="~{title}",

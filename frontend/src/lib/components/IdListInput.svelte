@@ -31,7 +31,7 @@
   onchange={(event) => {
     const input = event.currentTarget;
     const { ids: parsed, invalid } = parseIds(input.value);
-    if (invalid.length) {
+    if (invalid.length > 0) {
       input.setCustomValidity(`Not a TMDB ID or link: ${invalid.join(", ")}`);
       input.reportValidity();
       return;

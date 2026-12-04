@@ -169,8 +169,7 @@ async def _safe_redirect_url(
 
 
 def is_valid_image_format(url: str) -> bool:
-    """
-    Check whether an image URL has a supported extension.
+    """Check whether an image URL has a supported extension.
 
     URLs without a recognizable extension are accepted so the caller can verify
     them later by sniffing the response bytes.

@@ -115,11 +115,11 @@
     config.useSidebarItems
       ? "A schedule runs over libraries or collections, not the sidebar's items"
       : (form.blocker ??
-          (!scheduleController.name.trim()
-            ? "Name the schedule"
-            : !config.scheduleCronExpression.trim()
-              ? "Choose when it runs"
-              : null)),
+          (scheduleController.name.trim()
+            ? config.scheduleCronExpression.trim()
+              ? null
+              : "Choose when it runs"
+            : "Name the schedule")),
   );
   let canSaveSchedule = $derived(scheduleBlocker === null);
 
@@ -144,7 +144,7 @@
     form.applySchedule(schedule);
   }
 
-  function startJob() {
+  async function startJob() {
     return run.start(async () => {
       config.save();
       const result = await startJobRequest.mutateAsync({ body: form.request() });
@@ -155,11 +155,11 @@
       if (result.themes !== "not_requested") themeJobState.markStartAccepted();
       if (result.art === "already_running") messages.push("Art is already running.");
       if (result.themes === "already_running") messages.push("Themes are already running.");
-      if (messages.length) feedback.info(messages.join(" "));
+      if (messages.length > 0) feedback.info(messages.join(" "));
     }, "Bulk assets failed");
   }
 
-  function stopJob() {
+  async function stopJob() {
     const body = buildBulkAssetsStopRequest(matchState.running, themeJobState.running);
     if (!body.art && !body.themes) return;
     return run.stop(async () => {

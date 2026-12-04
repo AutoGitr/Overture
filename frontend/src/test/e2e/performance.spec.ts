@@ -7,9 +7,10 @@ const TITLES = 10_000;
 const LOAD_BUDGET_MS = 500;
 const INTERACTION_BUDGET_MS = 300;
 /** How long the page may take to apply a burst of live updates in total. */
-const BURST_BUDGET_MS = 3_000;
+const BURST_BUDGET_MS = 3000;
 
 declare global {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- only an interface merges into Window
   interface Window {
     longestTask: number;
   }
@@ -26,11 +27,16 @@ async function watchLongTasks(page: Page) {
   });
 }
 
-const longestTask = (page: Page) => page.evaluate(() => window.longestTask);
-const resetLongestTask = (page: Page) => page.evaluate(() => (window.longestTask = 0));
+const longestTask = async (page: Page) => page.evaluate(() => window.longestTask);
+const resetLongestTask = async (page: Page) => page.evaluate(() => (window.longestTask = 0));
 /** Long tasks are reported after they end, so let the last one arrive. */
-const settle = (page: Page) =>
-  page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 250)));
+const settle = async (page: Page) =>
+  page.evaluate(
+    async () =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 250);
+      }),
+  );
 
 const items = Array.from({ length: TITLES }, (_, index) =>
   mediaSummary({ id: index + 1, title: `Movie ${String(index).padStart(5, "0")}` }),
@@ -38,10 +44,10 @@ const items = Array.from({ length: TITLES }, (_, index) =>
 
 test.beforeEach(async ({ page }) => {
   await watchLongTasks(page);
-  await page.route("**/api/library/items?*", (route) =>
+  await page.route("**/api/library/items?*", async (route) =>
     route.fulfill({ json: { items, total: items.length } }),
   );
-  await page.route("**/api/library/items/*/provider-**", (route) =>
+  await page.route("**/api/library/items/*/provider-**", async (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
       body: "<svg xmlns='http://www.w3.org/2000/svg'/>",

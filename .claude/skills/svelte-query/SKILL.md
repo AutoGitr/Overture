@@ -74,14 +74,15 @@ stores: `create*` functions take option thunks and return reactive objects.
 - A panel that stays mounted while hidden passes `enabled: isActive`. A disabled
   query keeps its cached data, so never latch "was shown once" in state.
 - Read the result as an object (`query.data`, `query.isPending`,
-  `query.error`) and derive from it with `$derived`. Never destructure it, which
-  loses reactivity, and never prefix it with `$`; it is not a store.
+  `query.error`) and derive from it with `$derived`; destructuring it loses
+  reactivity, and it is not a store to prefix with `$`.
 - Show a query's loading, failure and retry with `DataStatus`
   (`src/lib/components/DataStatus.svelte`) rather than hand-rolled states.
 - When a key changes, compare the result with what the route asked for before
   showing it (`itemQuery.data?.id === itemId`), so a previous entity never
-  flashes in. Seed an entity the list already holds with
-  `initialData: () => findCachedLibraryItem(id)` instead of waiting for it.
+  flashes in. While the detail loads, show the summary the list already holds,
+  as `ItemPage` does with `findCachedLibraryItem(id)`; it is not the detail, so
+  it never goes into the detail query's cache.
 
 ## Mutations
 
@@ -124,9 +125,10 @@ const result = await saveArtRequest.mutateAsync({ path: { item_id, art_type }, b
   other. Add a helper there rather than writing to several queries from a
   component; a mutation's response for its own query is written in place.
 - Outside a component, read a value with
-  `queryClient.fetchQuery(someOptions(args))`; it answers from the cache while
-  the value is fresh. Prefetch a popup's data on hover or focus with
-  `queryClient.prefetchQuery`, so it opens complete.
+  `queryClient.query(someOptions(args))`; it answers from the cache while the
+  value is fresh. Prefetch a popup's data on hover or focus with
+  `queryClient.query(someOptions()).catch(() => {})`, so it opens complete and
+  the popup shows a failure itself.
 
 ## Testing
 

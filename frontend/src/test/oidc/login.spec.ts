@@ -39,7 +39,7 @@ test("cross-site sign-in preserves the deep link and enforces cookies, CSRF, and
       document.cookie
         .split("; ")
         .find((cookie) => cookie.startsWith("overture_csrf="))
-        ?.split("=")[1] ?? "";
+        ?.split("=", 2)[1] ?? "";
     const logout = await fetch("/api/auth/logout", {
       method: "POST",
       headers: { "X-CSRF-Token": csrf },
@@ -76,7 +76,7 @@ test("installed service worker lets OIDC navigations reach the backend", async (
   });
   await page.reload();
   await expect
-    .poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null))
+    .poll(async () => page.evaluate(() => navigator.serviceWorker.controller !== null))
     .toBe(true);
   await signIn(page, "/movies");
   expect(await authenticated(page)).toBe(true);
@@ -89,11 +89,11 @@ test("an established WebSocket closes when the local session expires", async ({
   await request.get("/__test/reset?scenario=expiry");
   await signIn(page, "/movies");
   const code = await page.evaluate(
-    () =>
+    async () =>
       new Promise<number>((resolve, reject) => {
         const socket = new WebSocket(`ws://${window.location.host}/ws`);
-        socket.onclose = (event) => resolve(event.code);
-        socket.onerror = () => reject(new Error("WebSocket failed to open"));
+        socket.addEventListener("close", (event) => resolve(event.code));
+        socket.addEventListener("error", () => reject(new Error("WebSocket failed to open")));
       }),
   );
   expect(code).toBe(4001);
@@ -140,16 +140,16 @@ test("RP logout revokes a copied cookie and lands on the auto-login bypass", asy
   const closeCode = await page.evaluate(async () => {
     const socket = new WebSocket(`ws://${window.location.host}/ws`);
     const closed = new Promise<number>((resolve) => {
-      socket.onclose = (event) => resolve(event.code);
+      socket.addEventListener("close", (event) => resolve(event.code));
     });
     await new Promise<void>((resolve, reject) => {
-      socket.onopen = () => resolve();
-      socket.onerror = () => reject(new Error("WebSocket failed to open"));
+      socket.addEventListener("open", () => resolve());
+      socket.addEventListener("error", () => reject(new Error("WebSocket failed to open")));
     });
     const csrf = document.cookie
       .split("; ")
       .find((value) => value.startsWith("overture_csrf="))!
-      .split("=")[1]!;
+      .split("=", 2)[1]!;
     const response = await fetch("/api/auth/logout", {
       method: "POST",
       headers: { "X-CSRF-Token": csrf },

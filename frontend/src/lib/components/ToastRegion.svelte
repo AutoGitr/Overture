@@ -13,7 +13,7 @@
   let active = $derived(notificationState.activeHost === id);
 </script>
 
-{#if active && (notificationState.pinned.length || notificationState.toasts.length)}
+{#if active && (notificationState.pinned.length > 0 || notificationState.toasts.length > 0)}
   <section class="toast-region" aria-label="Notifications">
     {#each notificationState.pinned as content (content)}
       {@render content()}

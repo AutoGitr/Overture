@@ -10,7 +10,7 @@ import { goToItemArt, route } from "../../../lib/router/routes";
 import { artPreviewState } from "../../../lib/stores/artPreviewState.svelte";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
 import type { MediaItemRead, TmdbItemPreview } from "../../../generated/rest/types.gen";
-import { artCandidate, mediaItem, season } from "../../helpers/fixtures";
+import { artCandidate, artMatchResponse, mediaItem, season } from "../../helpers/fixtures";
 import { renderWithQueryClient } from "../../helpers/render";
 
 const {
@@ -38,6 +38,7 @@ const {
   invalidateSeasons: vi.fn(),
   trackQueuedItemJob: vi.fn(),
   openPersistedItem: vi.fn(),
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- widens the literal, as a test routes to no item
   routed: { itemId: 1 as number | null },
 }));
 
@@ -162,8 +163,8 @@ describe("ArtPanel request ownership", () => {
     expect(screen.getByRole("heading", { name: "MATCHED" })).toBeInTheDocument();
     expect(screen.getByText("7")).toHaveClass("badge-muted");
     expect(screen.getByText("1", { selector: "span.badge" })).toHaveClass("badge-success");
-    for (const card of view.getAllByRole("button", { name: /^Use artwork/ }))
-      expect(card.querySelector("img")).toHaveAttribute("loading", "lazy");
+    const cards = view.getAllByRole("button", { name: /^Use artwork/ });
+    for (const card of cards) expect(card.querySelector("img")).toHaveAttribute("loading", "lazy");
   });
 
   it("advances only after a successful artwork selection", async () => {
@@ -176,10 +177,9 @@ describe("ArtPanel request ownership", () => {
     renderArtTab();
     await pasteUrl("https://images.test/poster.jpg");
     await waitFor(() =>
-      expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ id: 1 }),
-        "background",
-      ),
+      expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 1 }), {
+        subtab: "background",
+      }),
     );
   });
 
@@ -215,15 +215,14 @@ describe("ArtPanel request ownership", () => {
       2,
       expect.objectContaining({ path: { item_id: 2, art_type: "poster" } }),
     );
-    second.resolve({ data: { matches: [], total_compared: 1, prefiltered: 0 } });
+    second.resolve({ data: artMatchResponse({ total_compared: 1 }) });
     expect(await screen.findByText(/No match - nothing within distance/)).toBeInTheDocument();
 
     first.resolve({
-      data: {
-        matches: [{ url: "https://images.test/first.jpg", source: "tmdb" }],
+      data: artMatchResponse({
+        matches: [artCandidate({ url: "https://images.test/first.jpg", source: "tmdb" })],
         total_compared: 1,
-        prefiltered: 0,
-      },
+      }),
     });
     await first.promise;
     await tick();
@@ -428,7 +427,7 @@ describe("ArtPanel request ownership", () => {
 
     const label = await screen.findByText(/Distance/);
     expect(label).toBeInTheDocument();
-    expect(label.textContent).toContain("\u2264");
+    expect(label.textContent).toContain("\u{2264}");
 
     const thresholdInput = screen.getByLabelText(/Distance/);
     expect(thresholdInput).toBeInTheDocument();

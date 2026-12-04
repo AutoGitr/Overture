@@ -79,34 +79,40 @@ class WindowsJob:
         if not self._handle:
             raise ctypes.WinError(ctypes.get_last_error())
         try:
-            limits = _ExtendedLimitInformation()
-            limits.BasicLimitInformation.LimitFlags = _KILL_ON_CLOSE
-            if not kernel.SetInformationJobObject(
-                self._handle,
-                _EXTENDED_LIMIT_INFORMATION,
-                ctypes.byref(limits),
-                ctypes.sizeof(limits),
-            ):
-                raise ctypes.WinError(ctypes.get_last_error())
-            process = kernel.OpenProcess(
-                _PROCESS_SET_QUOTA | _PROCESS_TERMINATE | _PROCESS_SUSPEND_RESUME,
-                _HANDLE_NOT_INHERITED,
-                pid,
-            )
-            if not process:
-                raise ctypes.WinError(ctypes.get_last_error())
-            try:
-                if not kernel.AssignProcessToJobObject(self._handle, process):
-                    raise ctypes.WinError(ctypes.get_last_error())
-                if ntdll.NtResumeProcess(process) != 0:
-                    raise OSError("Failed to resume owned subprocess")
-            finally:
-                kernel.CloseHandle(process)
+            self._assign(pid, ntdll)
         except BaseException:
             self.close()
             raise
 
+    def _assign(self, pid: int, ntdll: ctypes.WinDLL) -> None:
+        """Kill the job's processes on close, and resume *pid* inside the job."""
+        kernel = self._kernel
+        limits = _ExtendedLimitInformation()
+        limits.BasicLimitInformation.LimitFlags = _KILL_ON_CLOSE
+        if not kernel.SetInformationJobObject(
+            self._handle,
+            _EXTENDED_LIMIT_INFORMATION,
+            ctypes.byref(limits),
+            ctypes.sizeof(limits),
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        process = kernel.OpenProcess(
+            _PROCESS_SET_QUOTA | _PROCESS_TERMINATE | _PROCESS_SUSPEND_RESUME,
+            _HANDLE_NOT_INHERITED,
+            pid,
+        )
+        if not process:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            if not kernel.AssignProcessToJobObject(self._handle, process):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if ntdll.NtResumeProcess(process) != 0:
+                raise OSError("Failed to resume owned subprocess")
+        finally:
+            kernel.CloseHandle(process)
+
     def close(self) -> None:
+        """Close the job, which ends every process still in it."""
         if self._handle:
             self._kernel.CloseHandle(self._handle)
             self._handle = None

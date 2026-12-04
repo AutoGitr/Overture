@@ -45,7 +45,7 @@ export type NavigationTarget =
   | null;
 
 function getNavigableSeasons(seasons: SeasonRead[]): SeasonRead[] {
-  return [...seasons].sort((a, b) => a.season_num - b.season_num);
+  return seasons.toSorted((a, b) => a.season_num - b.season_num);
 }
 
 /**
@@ -62,10 +62,11 @@ export function computeNextArtworkTarget(options: {
 
   if (settings.auto_advance === "off" || settings.workflow === "themes") return null;
 
-  if (artType === "poster") {
-    if (!settings.auto_advance_skip_completed || item.assets.background.status !== "complete") {
-      return { type: "art", subtab: "background" };
-    }
+  if (
+    artType === "poster" &&
+    (!settings.auto_advance_skip_completed || item.assets.background.status !== "complete")
+  ) {
+    return { type: "art", subtab: "background" };
   }
 
   let remainingSeasons = item.media_type === "show" ? getNavigableSeasons(seasons) : [];
@@ -98,10 +99,9 @@ export type FirstSelection = { artType: ArtType; seasonNum: number | null } | { 
  */
 export function computeNextThemeTarget(settings: AutoAdvanceSettings): NavigationTarget {
   // The theme is an item's last slot, so only the item mode moves on from it.
-  if (settings.auto_advance === "slots_and_items" && settings.workflow !== "art") {
-    return { type: "next_item" };
-  }
-  return null;
+  return settings.auto_advance === "slots_and_items" && settings.workflow !== "art"
+    ? { type: "next_item" }
+    : null;
 }
 
 function executeAutoAdvanceTarget(
@@ -112,18 +112,22 @@ function executeAutoAdvanceTarget(
 ): void {
   if (!target) return;
   switch (target.type) {
-    case "art":
-      goToItemArt(currentItem, target.subtab);
+    case "art": {
+      goToItemArt(currentItem, { subtab: target.subtab });
       break;
-    case "season":
+    }
+    case "season": {
       goToSeason(currentItem, target.season);
       break;
-    case "theme":
+    }
+    case "theme": {
       goToItemThemes(currentItem);
       break;
-    case "next_item":
+    }
+    case "next_item": {
       advanceToNextItem(currentItem, settings, order);
       break;
+    }
   }
 }
 
@@ -144,7 +148,8 @@ function nextAdvanceEntry(
   if (currentIdx === -1) return null;
 
   const themesOnly = settings.workflow === "themes";
-  for (const entry of order.slice(currentIdx + 1)) {
+  const following = order.slice(currentIdx + 1);
+  for (const entry of following) {
     // A TMDB title not yet stored has nothing chosen, so it is never complete.
     if (entry.kind === "tmdb") return { entry, candidate: undefined };
     const candidate = findCachedLibraryItem(entry.id);
@@ -185,7 +190,7 @@ export function advanceToNextItem(
   const themesOnly = settings.workflow === "themes";
   if (entry.kind === "tmdb") {
     if (themesOnly) goToItemThemes(entry);
-    else goToItemArt(entry, "poster");
+    else goToItemArt(entry, { subtab: "poster" });
     return true;
   }
   const nextItem = candidate ?? {
@@ -196,17 +201,17 @@ export function advanceToNextItem(
   if (themesOnly) {
     goToItemThemes(nextItem);
   } else if (!candidate || !settings.auto_advance_skip_completed) {
-    goToItemArt(nextItem, "poster");
+    goToItemArt(nextItem, { subtab: "poster" });
   } else if (candidate.assets.poster.status !== "complete") {
-    goToItemArt(candidate, "poster");
+    goToItemArt(candidate, { subtab: "poster" });
   } else if (candidate.assets.background.status !== "complete") {
-    goToItemArt(candidate, "background");
+    goToItemArt(candidate, { subtab: "background" });
   } else if (candidate.media_type === "show" && candidate.season_posters_status !== "complete") {
-    goToItemArt(candidate, "seasons");
+    goToItemArt(candidate, { subtab: "seasons" });
   } else if (settings.workflow === "art_and_themes") {
     goToItemThemes(candidate);
   } else {
-    goToItemArt(candidate, "poster");
+    goToItemArt(candidate, { subtab: "poster" });
   }
   return true;
 }
@@ -337,7 +342,7 @@ export async function handleArtworkSelectionAdvance(options: {
   // An unfulfilled seasons query is not an empty show. Wait before resolving its next slot.
   const seasons =
     item.media_type === "show"
-      ? await queryClient.fetchQuery(getSeasonsOptions({ path: { item_id: item.id } }))
+      ? await queryClient.query(getSeasonsOptions({ path: { item_id: item.id } }))
       : [];
   const target = computeNextArtworkTarget({ ...options, seasons, settings });
   if (target) {
@@ -376,7 +381,7 @@ async function firstSelectionTarget(
   if (settings.auto_advance === "off" || settings.workflow === "themes") return null;
   const seasons =
     item.media_type === "show"
-      ? await queryClient.fetchQuery(getSeasonsOptions({ path: { item_id: item.id } }))
+      ? await queryClient.query(getSeasonsOptions({ path: { item_id: item.id } }))
       : [];
   return computeNextArtworkTarget({
     item,

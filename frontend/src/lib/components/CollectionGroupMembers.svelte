@@ -18,13 +18,13 @@
   collapsible
   title="Members"
   busy={false}
-  description={members.length
+  description={members.length > 0
     ? `${countOf(members.length, "collection")} in the group.`
     : set
       ? "None yet: sync the group to create its collections."
       : "None yet: choose this group in a collection's Setup."}
 >
-  {#if members.length}
+  {#if members.length > 0}
     <ul class="members" aria-label="Collections in the group">
       {#each members as row (row.id)}
         <li>

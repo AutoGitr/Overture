@@ -47,8 +47,8 @@
       queryClient.setQueryData(getNotificationsOptions().queryKey, saved);
       uiState.closePopup();
       feedback.success("Notification settings saved.");
-    } catch (err) {
-      feedback.error(errorMessage(err, "Failed to save the notification settings"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Failed to save the notification settings"));
     }
   }
 
@@ -58,8 +58,8 @@
     try {
       await testRequest.mutateAsync({});
       feedback.success(`Test notification sent to ${service}.`);
-    } catch (err) {
-      feedback.error(errorMessage(err, "Failed to send the test notification"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Failed to send the test notification"));
     }
   }
 </script>
@@ -73,7 +73,7 @@
     error={settingsQuery.error}
     loading={settingsQuery.isFetching}
     hasData={settingsQuery.data !== undefined}
-    onretry={() => settingsQuery.refetch()}
+    onretry={async () => settingsQuery.refetch()}
   />
   {#if settingsQuery.data}
     <p class="hint">
@@ -129,7 +129,7 @@
       disabled={busy || !service}
       onclick={sendTest}>Send test notification</PendingButton
     >
-    <button class="btn btn-secondary" onclick={() => uiState.closePopup()}>Cancel</button>
+    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}>Cancel</button>
     <PendingButton
       class="btn btn-primary"
       pending={saveRequest.isPending}

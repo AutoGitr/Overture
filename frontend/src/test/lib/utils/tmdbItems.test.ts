@@ -79,14 +79,14 @@ describe("persisting a TMDB preview", () => {
     vi.advanceTimersByTime(AUTO_ADVANCE_DELAY_MS);
 
     expect(goToItemView).toHaveBeenCalledWith(stored, sameView, { replace: true });
-    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(stored, "background");
+    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(stored, { subtab: "background" });
   });
 
   it("moves from a show's season poster to its next season", async () => {
     settingsState.load(appSettings({ auto_advance: "slots_and_items", workflow: "art" }));
     const show = mediaItem({ id: 8, media_type: "show" });
     const next = season({ id: 82, media_item_id: 8, season_num: 1 });
-    vi.spyOn(queryClient, "fetchQuery").mockResolvedValue([
+    vi.spyOn(queryClient, "query").mockResolvedValue([
       season({ id: 81, media_item_id: 8, season_num: 0 }),
       next,
     ]);

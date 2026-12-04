@@ -29,7 +29,11 @@ export class ItemRecordActions {
   readonly #setMonitored = createMutation(() => setMonitoredMutation());
   readonly #delete = createMutation(() => deleteItemMutation());
 
-  constructor(private readonly item: () => MediaItemRead | null) {}
+  private readonly item: () => MediaItemRead | null;
+
+  constructor(item: () => MediaItemRead | null) {
+    this.item = item;
+  }
 
   get clearingArt(): boolean {
     return this.#clearArt.isPending || this.#clearAllArt.isPending;
@@ -73,7 +77,7 @@ export class ItemRecordActions {
       if (!removal) return;
       await this.#clearArt.mutateAsync({
         path: { item_id: item.id, art_type: artType },
-        query: { ...removal, ...(seasonId === null ? {} : { season_id: seasonId }) },
+        query: { ...removal, ...(seasonId !== null && { season_id: seasonId }) },
       });
       this.#feedback.success(removedMessage(what, removal));
     });
@@ -117,7 +121,7 @@ export class ItemRecordActions {
     const item = this.item();
     if (!item) return;
     const confirmed = await confirmAction({
-      title: `Remove ${item.title ?? "this item"} from Overture?`,
+      title: `Remove ${item.title} from Overture?`,
       message: `Its saved record will be removed. Local files and ${settingsState.serverNames(item.copies.map((copy) => copy.server_id))}'s copy are kept, so it may return after a sync.`,
       confirmLabel: "Remove",
       destructive: true,
@@ -133,8 +137,8 @@ export class ItemRecordActions {
     this.#feedback.clear();
     try {
       await action();
-    } catch (err) {
-      this.#feedback.error(errorMessage(err, failure));
+    } catch (error) {
+      this.#feedback.error(errorMessage(error, failure));
     }
   }
 }

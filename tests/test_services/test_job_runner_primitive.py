@@ -180,7 +180,7 @@ async def test_a_failed_run_is_one_error_line(caplog: LogCaptureFixture) -> None
     [record] = caplog.records
     assert record.levelno == logging.ERROR
     assert record.getMessage() == (
-        "Library sync failed after 3.0s: Disk gone - 4/10 done, error 1"
+        "Library sync failed after 3s: Disk gone - 4/10 done, error 1"
     )
     assert record.exc_info is not None
     assert record.exc_info[1] is failure

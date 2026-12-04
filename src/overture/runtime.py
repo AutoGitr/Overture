@@ -179,6 +179,7 @@ class RuntimeServices:
             jobs=tuple(self.job_slots.values()),
             provider_registry=self.provider_registry,
             app_version=APP_VERSION,
+            timezone=self.app_settings.TZ,
             downloads=self.downloads,
             catalog=self.catalog,
         )

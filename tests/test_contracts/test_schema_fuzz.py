@@ -15,11 +15,14 @@ offline. ``FUZZ_EXAMPLES`` asks for more examples, as the weekly run does.
 
 lazy import json
 lazy from collections.abc import Iterator
+lazy from functools import partial
+lazy from pathlib import Path
 lazy from typing import Annotated, Any, cast
-lazy from urllib.parse import quote
 
+lazy import httpx2
 lazy import pytest
 lazy import schemathesis
+lazy from anyio.from_thread import BlockingPortal, start_blocking_portal
 lazy from fastapi import FastAPI, params
 lazy from fastapi.dependencies.utils import get_flat_params
 lazy from fastapi.routing import APIRoute, iter_route_contexts
@@ -35,7 +38,6 @@ lazy from schemathesis.specs.openapi.checks import (
     positive_data_acceptance,
     unsupported_method,
 )
-lazy from starlette.testclient import TestClient
 
 lazy from overture.utils.http_security import CSRF_COOKIE, SESSION_COOKIE
 
@@ -71,35 +73,57 @@ NOT_FUZZED = {
 #: The operation whose own answer to a wrong password is 401.
 SIGN_IN = "/api/auth/login"
 
-#: Every operation of the app's own schema.
-schema = schemathesis.pytest.from_fixture("api_schema").exclude(path=list(NOT_FUZZED))
-#: Sections fuzzed as tests of their own, so parallel workers share the run;
-#: every other section is fuzzed together.
-SECTIONS = {
-    "collections": r"^/api/collections(/|$)",
-    "library": r"^/api/(library|art|themes|media-server)(/|$)",
-    "catalog_and_sync": r"^/api/(catalog|tmdb|auth|sync)(/|$)",
-}
+#: Every operation of the schema the app serves, which the contracts check keeps
+#: equal to the app's own. Read as the tests are collected, so each operation is
+#: a test of its own and parallel workers share the run.
+schema = schemathesis.openapi.from_path(
+    Path(__file__).resolve().parents[2] / "openapi" / "overture.json"
+).exclude(path=list(NOT_FUZZED))
 
 
-@pytest.fixture
-def api_schema(test_app: FastAPI) -> Any:
-    """The schema of the app the tests run."""
-    return schemathesis.openapi.from_dict(test_app.openapi())
+class RunningClient:
+    """A client that sends each example to the app on the loop the app runs on.
+
+    Starlette's ``TestClient`` crosses to the app's thread several times a
+    request, which costs more than most requests do; this crosses once.
+    """
+
+    def __init__(self, portal: BlockingPortal, client: httpx2.AsyncClient) -> None:
+        self._portal = portal
+        self._client = client
+
+    @property
+    def cookies(self) -> httpx2.Cookies:
+        """The cookies the client sends."""
+        return self._client.cookies
+
+    def request(self, **request: Any) -> httpx2.Response:
+        """Send *request* and return the app's answer."""
+        return self._portal.call(partial(self._client.request, **request))
 
 
 @pytest.fixture
 def running_client(
     test_app: FastAPI, session_token: str, csrf_pair: tuple[str, str]
-) -> Iterator[TestClient]:
+) -> Iterator[RunningClient]:
     """A signed-in client of the app started as it runs, and stopped after.
 
-    Stopping it waits for the jobs the requests started, as a restart does.
+    The app runs on a loop of its own thread, so the jobs requests start go on
+    between examples. Stopping it waits for them, as a restart does.
     """
-    with TestClient(test_app) as client:
-        client.cookies.set(SESSION_COOKIE, session_token)
-        client.cookies.set(CSRF_COOKIE, csrf_pair[1])
-        yield client
+    with (
+        start_blocking_portal() as portal,
+        portal.wrap_async_context_manager(test_app.router.lifespan_context(test_app)),
+    ):
+        client = httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=test_app),
+            base_url="http://testserver",
+            cookies={SESSION_COOKIE: session_token, CSRF_COOKIE: csrf_pair[1]},
+        )
+        try:
+            yield RunningClient(portal, client)
+        finally:
+            portal.call(client.aclose)
 
 
 def _accepted_only_by_conversion(case: Any, app: FastAPI) -> bool:
@@ -166,22 +190,12 @@ def _read_otherwise(adapter: TypeAdapter[Any], raw: str) -> bool:
 def _answers_as_its_schema_says(
     case: Any,
     test_app: FastAPI,
-    running_client: TestClient,
+    running_client: RunningClient,
     auth_headers: dict[str, str],
 ) -> None:
     # Signed in as the web app is, with its CSRF header, so a refusal is the
     # route's own and not the CSRF check's.
     request = case.as_transport_kwargs(base_url="", headers=auth_headers)
-    # Each path value is sent percent-encoded, as a client sends it: written
-    # raw, a "?" or "#" would end the path, and a "%" or a dot segment would
-    # be read as something else.
-    if case.path_parameters:
-        request["url"] = case.operation.path.format_map(
-            {
-                name: quote(str(value), safe="")
-                for name, value in case.path_parameters.items()
-            }
-        )
     # A cookie the schema names is the client's to send, as a browser does,
     # except a generated session or CSRF token, which would sign it out.
     running_client.cookies.update(
@@ -220,41 +234,21 @@ def _answers_as_its_schema_says(
         assert {issue["type"] for issue in issues} <= {RULE}, issues
 
 
-def _fuzz(operations: Any) -> Any:
-    """A test fuzzing *operations*."""
-
-    def test(
-        case: Any,
-        test_app: FastAPI,
-        running_client: TestClient,
-        auth_headers: dict[str, str],
-    ) -> None:
-        _answers_as_its_schema_says(case, test_app, running_client, auth_headers)
-
-    return operations.parametrize()(
-        settings(
-            suppress_health_check=[
-                # The authenticated client is set up once per test; examples
-                # share it.
-                HealthCheck.function_scoped_fixture,
-                # A collection rule nests unions told apart by a tag, which
-                # generation meets by discarding the drafts that miss it.
-                HealthCheck.filter_too_much,
-                HealthCheck.too_slow,
-            ],
-        )(test)
-    )
-
-
-test_collections_answer_as_their_schema_says = _fuzz(
-    schema.include(path_regex=SECTIONS["collections"])
+@schema.parametrize()
+@settings(
+    suppress_health_check=[
+        # The authenticated client is set up once per test; examples share it.
+        HealthCheck.function_scoped_fixture,
+        # A collection rule nests unions told apart by a tag, which generation
+        # meets by discarding the drafts that miss it.
+        HealthCheck.filter_too_much,
+        HealthCheck.too_slow,
+    ],
 )
-test_library_answers_as_its_schema_says = _fuzz(
-    schema.include(path_regex=SECTIONS["library"])
-)
-test_catalog_and_sync_answer_as_their_schema_says = _fuzz(
-    schema.include(path_regex=SECTIONS["catalog_and_sync"])
-)
-test_every_other_operation_answers_as_its_schema_says = _fuzz(
-    schema.exclude(path_regex="|".join(SECTIONS.values()))
-)
+def test_the_operation_answers_as_its_schema_says(
+    case: Any,
+    test_app: FastAPI,
+    running_client: RunningClient,
+    auth_headers: dict[str, str],
+) -> None:
+    _answers_as_its_schema_says(case, test_app, running_client, auth_headers)

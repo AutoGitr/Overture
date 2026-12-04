@@ -52,8 +52,7 @@ class NamedSchedule[ConfigT: BaseModel]:
     name: str
     enabled: bool
     cron_expression: str
-    timezone: str
-    next_run: str | None
+    next_run: datetime | None
     config: ConfigT
     state: dict[str, Any]
     created_at: datetime
@@ -97,13 +96,7 @@ def job_run_summary(
     failed = any(snapshot.failed for snapshot in ran)
     starts = [start for snapshot in ran if (start := snapshot.payload.started_at)]
     ends = [end for snapshot in ran if (end := snapshot.payload.finished_at)]
-    duration = (
-        (
-            datetime.fromisoformat(max(ends)) - datetime.fromisoformat(min(starts))
-        ).total_seconds()
-        if starts and ends
-        else None
-    )
+    duration = (max(ends) - min(starts)).total_seconds() if starts and ends else None
     targets = [snapshot.payload.log_targets or {} for snapshot in ran]
     counts = {
         name: total
@@ -370,7 +363,7 @@ class NamedSchedules[ConfigT: BaseModel, ResponseT: BaseModel]:
             except Exception as exc:  # noqa: BLE001 -- one schedule's failure must not stop the others
                 # A failed run has logged its traceback already; this says
                 # which schedule it belonged to.
-                logger.error(
+                logger.error(  # noqa: TRY400 -- the traceback is logged once, by the run
                     "%s schedule %s failed: %s",
                     self.kind.capitalize(),
                     item.schedule_id,
@@ -423,7 +416,6 @@ class NamedSchedules[ConfigT: BaseModel, ResponseT: BaseModel]:
             name=record.name,
             enabled=bool(record.enabled),
             cron_expression=record.cron_expression,
-            timezone=self._app_config.TZ,
             next_run=self.scheduler.job_info(_job_id(schedule_id)).next_run,
             config=self._config_model.model_validate(record.payload),
             state=dict(record.state),

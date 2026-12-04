@@ -233,7 +233,11 @@ class CollectionSets:
             field = DIMENSIONS[generator.dimension].field
             criteria = [
                 generator.criteria,
-                *(value.criteria for value in generator.custom_values),
+                *(
+                    value.criteria[media_type]
+                    for value in generator.custom_values
+                    if media_type in value.criteria
+                ),
             ]
             items = await self._access.libraries.library_items(
                 library_id,
@@ -252,7 +256,7 @@ class CollectionSets:
                 items,
                 collection_id=None,
             )
-            counts = count_values(generator, items, context)
+            counts = count_values(generator, media_type, items, context)
         names: dict[str, str] = {}
         if generator.dimension is SetDimension.FRANCHISE:
             elsewhere = await self._franchises_elsewhere(group)
@@ -269,7 +273,7 @@ class CollectionSets:
                     names[value] = name
         return [
             (value, value.count < minimum)
-            for value in set_values(generator, counts, names)
+            for value in set_values(generator, media_type, counts, names)
         ]
 
     async def _plex_counts(
@@ -342,27 +346,29 @@ class CollectionSets:
         )
         title = collection.title.casefold()
         library_ids = [entry.library_id for entry in collection.libraries]
+        row = members.get(value)
         try:
-            row = members.get(value)
             if row is not None:
                 await self._refresh(row, rules.get(row.id or 0), collection, rule)
                 return
-            if any((library_id, title) in titles for library_id in library_ids):
-                raise PublicServiceError(409, title_taken(collection.title))
-            await self._editor.create(
-                CollectionCreate(
-                    title=collection.title, collection_group=group.name, rule=rule
-                ),
-                generated_value=value,
-            )
-            titles.update((library_id, title) for library_id in library_ids)
+            if not any((library_id, title) in titles for library_id in library_ids):
+                await self._editor.create(
+                    CollectionCreate(
+                        title=collection.title, collection_group=group.name, rule=rule
+                    ),
+                    generated_value=value,
+                )
+                titles.update((library_id, title) for library_id in library_ids)
+                return
+            reason = title_taken(collection.title)
         except Exception as exc:  # noqa: BLE001 -- one collection's failure is reported; the rest go on
-            await report(
-                JobOutcome.ERROR,
-                collection.title,
-                f"its group's set could not save it: {exc}",
-                finished=False,
-            )
+            reason = str(exc)
+        await report(
+            JobOutcome.ERROR,
+            collection.title,
+            f"its group's set could not save it: {reason}",
+            finished=False,
+        )
 
     async def _refresh(
         self,

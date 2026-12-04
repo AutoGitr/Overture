@@ -18,11 +18,12 @@ The functions work on rows loaded in a session the caller owns, and write
 nothing until it flushes.
 """
 
-lazy from collections.abc import Collection, Iterable
+lazy from collections.abc import Collection, Iterable, Sequence
 lazy from dataclasses import dataclass
 lazy from datetime import datetime
 lazy from enum import StrEnum
 lazy from functools import cache
+lazy from typing import Protocol
 
 lazy from sqlalchemy.orm import Session as OrmSession
 lazy from sqlmodel import inspect
@@ -30,6 +31,7 @@ lazy from sqlmodel import inspect
 lazy from ..domain import (
     ArtGeneration,
     ArtSource,
+    ArtStyle,
     AssetStatus,
     CollectionPosterStyle,
     DeliveryChannel,
@@ -45,6 +47,138 @@ lazy from .models.media_item import MediaItem
 lazy from .models.season import Season
 
 type Owner = MediaItem | Season | MediaCollection
+
+
+class DeliveryFacts(Protocol):
+    """What reading a delivery needs: an :class:`AssetDelivery`, or its columns."""
+
+    @property
+    def server_id(self) -> int | None:
+        """The server the content goes to; ``None`` for the title's own folder."""
+        ...
+
+    @property
+    def server_item_id(self) -> str | None:
+        """The server's copy the content goes to; ``None`` for the folder."""
+        ...
+
+    @property
+    def channel(self) -> DeliveryChannel:
+        """How the content reaches the destination."""
+        ...
+
+    @property
+    def observed_hash(self) -> str | None:
+        """The hash of the content last confirmed at the destination."""
+        ...
+
+    @property
+    def file_mtime_ns(self) -> int | None:
+        """The file's modification time when it was last hashed, in nanoseconds."""
+        ...
+
+    @property
+    def file_size(self) -> int | None:
+        """The file's size when it was last hashed, in bytes."""
+        ...
+
+    @property
+    def fingerprint(self) -> str | None:
+        """The file's perceptual fingerprint."""
+        ...
+
+    @property
+    def width(self) -> int | None:
+        """The delivered image's width in pixels."""
+        ...
+
+    @property
+    def height(self) -> int | None:
+        """The delivered image's height in pixels."""
+        ...
+
+    @property
+    def duration(self) -> int | None:
+        """Seconds of the delivered theme's audio."""
+        ...
+
+
+class AssetFacts[D: DeliveryFacts = DeliveryFacts](Protocol):
+    """What reading an asset needs: an :class:`Asset`, or its columns."""
+
+    @property
+    def kind(self) -> ServerAsset:
+        """Which of its owner's poster, background or theme the asset is."""
+        ...
+
+    @property
+    def status(self) -> AssetStatus:
+        """How far the asset is from complete."""
+        ...
+
+    @property
+    def url(self) -> PublicArtUrl | None:
+        """The link the selection was taken from."""
+        ...
+
+    @property
+    def upload_hash(self) -> str | None:
+        """The hash of the upload the selection is."""
+        ...
+
+    @property
+    def generated_style(self) -> ArtStyle | None:
+        """The style Overture generated the selected upload in."""
+        ...
+
+    @property
+    def width(self) -> int | None:
+        """The selection's width in pixels."""
+        ...
+
+    @property
+    def height(self) -> int | None:
+        """The selection's height in pixels."""
+        ...
+
+    @property
+    def duration(self) -> int | None:
+        """Seconds of the selected theme's audio."""
+        ...
+
+    @property
+    def youtube_id(self) -> str | None:
+        """The selected theme's YouTube video."""
+        ...
+
+    @property
+    def youtube_id_source(self) -> ThemeIdSource | None:
+        """How the selected video was established."""
+        ...
+
+    @property
+    def youtube_title(self) -> str | None:
+        """The selected video's title on YouTube."""
+        ...
+
+    @property
+    def youtube_duration(self) -> int | None:
+        """Seconds of the selected video, as YouTube gives its length."""
+        ...
+
+    @property
+    def deliveries(self) -> Sequence[D]:
+        """Where the asset's content has to be."""
+        ...
+
+
+class HoldsAssets[A: AssetFacts = AssetFacts](Protocol):
+    """An owner's assets to read: an :data:`Owner`, or rows of their columns."""
+
+    @property
+    def assets(self) -> Sequence[A]:
+        """The owner's poster, background and theme."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +232,7 @@ class Destination:
 
     @property
     def key(self) -> tuple[int | None, str | None]:
+        """The destination's server and server item, which identify it."""
         return self.server_id, self.server_item_id
 
 
@@ -128,7 +263,7 @@ class Selection:
 # --- Reading -----------------------------------------------------------------
 
 
-def find_asset(owner: Owner, kind: ServerAsset) -> Asset | None:
+def find_asset[A: AssetFacts](owner: HoldsAssets[A], kind: ServerAsset) -> A | None:
     """Return the owner's asset of *kind*, or ``None`` when it has none."""
     for asset in owner.assets:
         if asset.kind == kind:
@@ -142,7 +277,7 @@ def _blank(kind: ServerAsset) -> Asset:
     return Asset(kind=kind)
 
 
-def read_asset(owner: Owner, kind: ServerAsset) -> Asset:
+def read_asset[A: AssetFacts](owner: HoldsAssets[A], kind: ServerAsset) -> A | Asset:
     """Return the owner's asset of *kind*, or a shared blank one to read from."""
     return find_asset(owner, kind) or _blank(kind)
 
@@ -154,7 +289,7 @@ def selection(asset: Asset) -> Selection | None:
     return Selection(asset.url, asset.upload_hash, asset.youtube_id)
 
 
-def art_source(asset: Asset) -> ArtSource | None:
+def art_source(asset: AssetFacts) -> ArtSource | None:
     """Return where an artwork asset's selection comes from, if it has one."""
     if asset.generated_style:
         return ArtSource.GENERATED
@@ -177,7 +312,9 @@ def content(asset: Asset) -> ContentFacts | None:
     )
 
 
-def delivery(asset: Asset, destination: Destination = LOCAL) -> AssetDelivery | None:
+def delivery[D: DeliveryFacts](
+    asset: AssetFacts[D], destination: Destination = LOCAL
+) -> D | None:
     """Return the asset's delivery to *destination*, or ``None``."""
     for row in asset.deliveries:
         if _key(row) == destination.key:
@@ -185,11 +322,11 @@ def delivery(asset: Asset, destination: Destination = LOCAL) -> AssetDelivery | 
     return None
 
 
-def _key(row: AssetDelivery) -> tuple[int | None, str | None]:
+def _key(row: DeliveryFacts) -> tuple[int | None, str | None]:
     return row.server_id, row.server_item_id
 
 
-def file_facts(row: AssetDelivery | None) -> FileFacts | None:
+def file_facts(row: DeliveryFacts | None) -> FileFacts | None:
     """Return what the last inspection of a delivered file found, or ``None``."""
     if row is None or row.observed_hash is None or row.channel != DeliveryChannel.FILE:
         return None
@@ -204,12 +341,12 @@ def file_facts(row: AssetDelivery | None) -> FileFacts | None:
     )
 
 
-def local_file(asset: Asset) -> FileFacts | None:
+def local_file(asset: AssetFacts) -> FileFacts | None:
     """Return the facts of the file in the item's own folder, or ``None``."""
     return file_facts(delivery(asset))
 
 
-def dimensions(asset: Asset) -> tuple[int | None, int | None]:
+def dimensions(asset: AssetFacts) -> tuple[int | None, int | None]:
     """Return the size of the image in place: the local file's, else the content's.
 
     A collection keeps no local file, so what it shows is the content uploaded.
@@ -619,7 +756,9 @@ class ItemArtStatus:
     season_posters: AssetStatus | None
 
 
-def item_art_status(item: MediaItem, seasons: Iterable[Season]) -> ItemArtStatus:
+def item_art_status(
+    media_type: MediaType, item: HoldsAssets, seasons: Iterable[HoldsAssets]
+) -> ItemArtStatus:
     """Return the status of an item's artwork; *seasons* are its tracked seasons.
 
     A show's artwork is complete only with a complete poster for every
@@ -629,7 +768,7 @@ def item_art_status(item: MediaItem, seasons: Iterable[Season]) -> ItemArtStatus
         read_asset(item, ServerAsset.POSTER).status,
         read_asset(item, ServerAsset.BACKGROUND).status,
     ]
-    if item.media_type is not MediaType.SHOW:
+    if media_type is not MediaType.SHOW:
         return ItemArtStatus(combined_status(parts), None)
     season_posters = combined_status(
         read_asset(season, ServerAsset.SEASON_POSTER).status for season in seasons

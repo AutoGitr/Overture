@@ -7,11 +7,10 @@
   import { errorMessage } from "../utils/errors";
   import { inLibraryOrder, libraryScope } from "../utils/libraries.svelte";
   import DetailForm from "./DetailForm.svelte";
-  import FieldRow from "./FieldRow.svelte";
+  import CollectionKindField from "./CollectionKindField.svelte";
   import LibraryName from "./LibraryName.svelte";
   import Notice from "./Notice.svelte";
   import PendingButton from "./PendingButton.svelte";
-  import SegmentedControl from "./SegmentedControl.svelte";
   import CriteriaEditor from "./CriteriaEditor.svelte";
   import { settingsState } from "../stores/settingsState.svelte";
 
@@ -20,10 +19,6 @@
     libraries,
   }: { editor: CollectionEditor | CollectionDraft; libraries: LibrarySectionRead[] } = $props();
 
-  const KINDS = [
-    ["regular", "Regular"],
-    ["smart", "Smart"],
-  ] as const;
   let capabilities = $derived(editor.capabilities.data);
   // The editor owns its rule, so its criteria are bound here rather than through `editor`.
   let rule = $derived(editor.rule);
@@ -39,12 +34,13 @@
   }
   let entries = $derived(inLibraryOrder(libraries, rule.libraries, (entry) => entry.library_id));
   let recommendation = $derived(editor.preview.recommendation);
-  /** A kind the criteria need that the collection is not, which the preview found. */
-  let suggested = $derived(
-    recommendation && (recommendation.kind === "smart") !== !!editor.rule.smart
-      ? recommendation
-      : null,
-  );
+  /** A kind the criteria need that the collection is not, which the preview found;
+   * a generated collection's set decides its kind, so none is suggested for it. */
+  let suggested = $derived.by(() => {
+    if (editor.generated || !recommendation) return null;
+    const recommendsSmart = recommendation.kind === "smart";
+    return recommendsSmart === editor.rule.smart ? null : recommendation;
+  });
 </script>
 
 <DetailForm
@@ -56,30 +52,16 @@
       ? "Plex keeps the members current, with play state per user."
       : "Each sync adds what matches the criteria."}
   busy={editor.busy}
-  disabled={!editor.libraryIds.length}
+  disabled={editor.libraryIds.length === 0}
 >
   {#if capabilities?.smart}
-    <FieldRow
-      label="Collection type"
-      hint={editor.rule.smart
-        ? `Plex evaluates it live, per user, with every Plex filter. Conditions Plex has no filter for, such as lists, tags and TMDB facts, label the items they match so Plex can filter on the labels; Overture refreshes those labels on each sync.${
-            capabilities.server_types.some((server) => server !== "plex")
-              ? " Jellyfin and Emby have no smart collections, so in their libraries it stays regular."
-              : ""
-          }`
-        : "Overture evaluates it on each sync from the library metadata, TMDB facts and lists it stored, so play state is as of the last library sync."}
-    >
-      <SegmentedControl
-        label="Collection type"
-        options={KINDS}
-        bind:value={
-          () => (editor.rule.smart ? "smart" : "regular"),
-          (kind) => {
-            if (!editor.generated) switchKind(editor, kind === "smart");
-          }
-        }
-      />
-    </FieldRow>
+    <CollectionKindField
+      bind:smart={() => editor.rule.smart, (smart) => switchKind(editor, smart)}
+      mixedServers={capabilities.server_types.some((server) => server !== "plex")}
+      decidedBy={editor.generated
+        ? "Its group's set decides whether its collections are smart."
+        : null}
+    />
     {#if suggested}
       {@const smart = suggested.kind === "smart"}
       <Notice
@@ -93,7 +75,7 @@
       />
     {/if}
   {/if}
-  {#if !rule.libraries.length}
+  {#if rule.libraries.length === 0}
     <p class="hint">Choose a library in Setup, then what the collection holds from it.</p>
   {/if}
   {#each entries as entry (entry.library_id)}
@@ -122,7 +104,7 @@
       />
       {#if result}
         <p class="hint">
-          {countOf(result.member_count, "member")}{result.members.length
+          {countOf(result.member_count, "member")}{result.members.length > 0
             ? `: ${result.members.join(", ")}${result.member_count > result.members.length ? ", ..." : ""}`
             : ""}
         </p>
@@ -142,7 +124,7 @@
         class="btn btn-secondary"
         pending={editor.preview.pending}
         pendingLabel="Previewing..."
-        disabled={!editor.libraryIds.length}
+        disabled={editor.libraryIds.length === 0}
         onclick={() => editor.preview.run()}>Preview members</PendingButton
       >
     </div>

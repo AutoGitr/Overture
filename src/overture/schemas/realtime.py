@@ -1,5 +1,7 @@
 """Realtime snapshot REST and WebSocket schemas."""
 
+lazy from datetime import datetime
+
 lazy from pydantic import Field
 
 lazy from ..utils.types import JsonValue
@@ -22,12 +24,15 @@ class RealtimeSnapshot(StrictBaseModel):
     epoch: str
     sequence: int
     # When the server built this snapshot; browsers measure their clock offset from it.
-    server_time: str
+    server_time: datetime
     jobs: list[RealtimeJobSnapshot] = Field(default_factory=list[RealtimeJobSnapshot])
     #: Every queued and running download, in the order they were queued.
     downloads: list[DownloadJobEvent] = Field(default_factory=list[DownloadJobEvent])
     catalog_status: CatalogStatus
     #: The running server's version; a tab built for another reloads into it.
     app_version: str
+    #: The server's ``TZ``, which cron expressions are read in; the browser
+    #: shows moments on its own clock.
+    timezone: str
     #: Each configured media server's state, the lead first.
     media_servers: list[MediaServerStatus]

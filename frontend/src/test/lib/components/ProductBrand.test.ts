@@ -8,8 +8,8 @@ describe("ProductBrand", () => {
 
     expect(screen.getByRole("heading", { name: "Overture" })).toBeInTheDocument();
     expect(document.body).toHaveTextContent("Overture");
-    expect(document.body).not.toHaveTextContent("Over\u00e8ture");
-    expect(document.body).not.toHaveTextContent("\u00c3");
+    expect(document.body).not.toHaveTextContent("Over\u{E8}ture");
+    expect(document.body).not.toHaveTextContent("\u{C3}");
   });
 
   it("uses the shared icon without duplicating the accessible brand name", () => {

@@ -9,7 +9,7 @@ vi.mock("../../../generated/rest/sdk.gen", () => ({
 
 describe("jobSnapshots", () => {
   it("clears job result when finished_at is present and not stale", async () => {
-    const state = JOB_STATES["server_audit"];
+    const state = JOB_STATES.server_audit;
     state.finished_at = "2026-01-01T00:00:00Z";
     vi.mocked(sdk.clearJobSnapshot).mockResolvedValueOnce({
       data: { status: "cleared" },
@@ -24,7 +24,7 @@ describe("jobSnapshots", () => {
   });
 
   it("returns false when snapshot is stale", async () => {
-    const state = JOB_STATES["server_audit"];
+    const state = JOB_STATES.server_audit;
     state.finished_at = "2026-01-01T00:00:00Z";
     vi.mocked(sdk.clearJobSnapshot).mockResolvedValueOnce({
       data: { status: "stale" },
@@ -38,7 +38,7 @@ describe("jobSnapshots", () => {
   });
 
   it("resets state directly if finished_at is null", async () => {
-    const state = JOB_STATES["server_audit"];
+    const state = JOB_STATES.server_audit;
     state.finished_at = null;
     state.total = 10;
 

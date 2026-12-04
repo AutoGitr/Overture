@@ -4,6 +4,7 @@
     ROUTINE_CRON_PRESETS,
     type CronPreset,
   } from "../utils/cronPresets";
+  import { serverZone } from "../stores/serverZone.svelte";
   import FieldRow from "./FieldRow.svelte";
 
   let {
@@ -25,7 +26,13 @@
   const id = $props.id();
 </script>
 
-<FieldRow {label} for={id}>
+<FieldRow
+  {label}
+  for={id}
+  hint={serverZone.current
+    ? `Its times are in the server's time zone, ${serverZone.current} (TZ).`
+    : undefined}
+>
   <input
     {id}
     type="text"

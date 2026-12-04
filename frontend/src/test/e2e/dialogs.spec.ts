@@ -2,7 +2,7 @@ import { expect, logIn, test } from "./fixtures";
 import { appSettings, mediaSummary } from "../helpers/fixtures";
 
 test("the ID mismatch issue shows only items whose catalog IDs differ", async ({ page }) => {
-  await page.route("**/api/library/items?*", (request) =>
+  await page.route("**/api/library/items?*", async (request) =>
     request.fulfill({
       json: {
         items: [
@@ -49,7 +49,7 @@ test("filter range limits share a row without overflowing", async ({ page }) => 
   await page.getByRole("button", { name: "Open filters" }).click();
   const dialog = page.getByRole("dialog", { name: "Filters & operations" });
   await expect(dialog).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(async () => document.fonts.ready);
 
   for (const range of ["width (px)", "length (s)"]) {
     const min = dialog.getByRole("spinbutton", { name: `Min ${range}` });
@@ -89,7 +89,7 @@ test("dialogs isolate keyboard focus and restore the opener", async ({ page }) =
   await expect(close).toBeFocused();
   await opener.evaluate((button: HTMLButtonElement) => button.focus());
   await expect(close).toBeFocused();
-  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(async () => document.fonts.ready);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(opener).toBeFocused();
@@ -101,7 +101,7 @@ test("toolbar dialogs restore focus and stay inside the viewport", async ({ page
   await opener.click();
   const dialog = page.getByRole("dialog", { name: "Operations", exact: true });
   await expect(dialog).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(async () => document.fonts.ready);
   const box = await dialog.locator(".popup-content").boundingBox();
   const viewport = page.viewportSize()!;
   expect(box).not.toBeNull();
@@ -114,7 +114,7 @@ test("toolbar dialogs restore focus and stay inside the viewport", async ({ page
 });
 
 test("filters dialog stays inside the viewport and scrolls its body", async ({ page }) => {
-  await page.route("**/api/library/libraries{,?*}", (route) =>
+  await page.route("**/api/library/libraries{,?*}", async (route) =>
     route.fulfill({
       json: [
         { id: 1, title: "Movies", count: 3500 },
@@ -127,7 +127,7 @@ test("filters dialog stays inside the viewport and scrolls its body", async ({ p
   await opener.click();
   const dialog = page.getByRole("dialog", { name: "Filters & operations", exact: true });
   await expect(dialog).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(async () => document.fonts.ready);
 
   const viewport = page.viewportSize()!;
   const content = dialog.locator(".popup-content");
@@ -236,27 +236,25 @@ test("settings cannot be saved until their server values have loaded", async ({ 
 test("all popups stay strictly inside the viewport and prevent overlay scrolling", async ({
   page,
 }) => {
-  await page.route(/\/api\/backups/, (route) => {
+  await page.route(/\/api\/backups/, async (route) => {
     if (route.request().url().includes("/schedule")) {
       return route.fulfill({
         json: {
           enabled: false,
           cron_expression: "0 0 * * *",
           retention: { latest: 3, daily: 0, weekly: 0, monthly: 0 },
-          timezone: "UTC",
         },
       });
     }
     return route.fulfill({ json: { backups: [] } });
   });
   // The OvertureDB popup is offered only while OvertureDB is on.
-  await page.route(/\/api\/catalog\/status/, (route) =>
+  await page.route(/\/api\/catalog\/status/, async (route) =>
     route.fulfill({
       json: {
         enabled: true,
         last_sync: null,
         last_stats: null,
-        timezone: "UTC",
       },
     }),
   );
@@ -275,7 +273,7 @@ test("all popups stay strictly inside the viewport and prevent overlay scrolling
     await page.getByRole("button", { name: menuName, exact: true }).click();
     const dialog = page.getByRole("dialog", { name: dialogTitle, exact: true });
     await expect(dialog).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(async () => document.fonts.ready);
 
     const content = dialog.locator(".popup-content");
     const header = dialog.locator(".popup-header");

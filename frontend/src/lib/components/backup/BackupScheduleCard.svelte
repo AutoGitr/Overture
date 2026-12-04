@@ -10,7 +10,7 @@
   import { createNotifier } from "../../stores/notificationState.svelte";
   import { draftOf } from "../../utils/draft.svelte";
   import { errorMessage } from "../../utils/errors";
-  import { formatDateInTimezone } from "../../utils/popupFormat";
+  import { formatInstant } from "../../utils/popupFormat";
   import CronScheduleField from "../CronScheduleField.svelte";
   import DataStatus from "../DataStatus.svelte";
   import PendingButton from "../PendingButton.svelte";
@@ -36,7 +36,6 @@
   }
   let canEdit = $derived(draft.current !== null && !scheduleQuery.isError);
   let nextRun = $derived(scheduleQuery.data?.next_run);
-  let timezone = $derived(scheduleQuery.data?.timezone ?? "UTC");
 
   async function saveSchedule() {
     if (!canEdit || !draft.current) return;
@@ -50,8 +49,8 @@
       // Saving applies the retention to the existing backups at once.
       await invalidateTags(["backups"]);
       feedback.success("Backup schedule saved.");
-    } catch (e) {
-      feedback.error(errorMessage(e, "Failed to save backup schedule"));
+    } catch (error) {
+      feedback.error(errorMessage(error, "Failed to save backup schedule"));
     }
   }
 </script>
@@ -62,7 +61,7 @@
     error={scheduleQuery.error}
     loading={scheduleQuery.isFetching}
     hasData={scheduleQuery.data !== undefined}
-    onretry={() => scheduleQuery.refetch()}
+    onretry={async () => scheduleQuery.refetch()}
   />
   <fieldset
     class="schedule-form"
@@ -106,8 +105,7 @@
 
       <div class="next-run">
         {#if schedule.enabled && nextRun}
-          Next run: <strong>{formatDateInTimezone(nextRun, timezone)}</strong>
-          ({timezone})
+          Next run: <strong>{formatInstant(nextRun)}</strong>
         {:else if schedule.enabled}
           Next run will be shown after saving.
         {:else}

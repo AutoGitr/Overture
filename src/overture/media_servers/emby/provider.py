@@ -31,7 +31,7 @@ class EmbyProvider(MediaBrowserProvider[EmbyClient]):
             app_config=app_config,
         )
         self.collections = MediaBrowserCollections(
-            self.client, themes=NoCollectionThemes(), timezone=app_config.tzinfo
+            self.client, themes=NoCollectionThemes()
         )
 
     @override

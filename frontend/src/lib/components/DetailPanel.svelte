@@ -38,6 +38,7 @@
   import DetailPanelBase from "./DetailPanelBase.svelte";
   import IdBadge from "./IdBadge.svelte";
   import ExternalLinkBadges from "./ExternalLinkBadges.svelte";
+  import ServerLinkBadges from "./ServerLinkBadges.svelte";
   import PasteArtButton from "./PasteArtButton.svelte";
   import UploadArtButton from "./UploadArtButton.svelte";
   import SeasonGrid from "./SeasonGrid.svelte";
@@ -82,10 +83,8 @@
   let subject = $derived(artTarget ?? preview ?? catalogEntry ?? null);
   let artType = $derived(viewArtType(view));
   const seasonsQuery = createSeasonsQuery(() => item);
-  const serverLinks = createServerLinks();
   // Copies come lead first; one no server lists has none to open.
-  let leadCopy = $derived(item?.copies[0]);
-  let serverLink = $derived(serverLinks.item(leadCopy));
+  const serverLinks = createServerLinks("item", () => item?.copies ?? []);
   let seasons = $derived(seasonsQuery.data ?? []);
   let drillSeason = $derived(
     view.drillSeasonNum === null ? null : { season_num: view.drillSeasonNum },
@@ -161,7 +160,7 @@
     }
   }
 
-  function clearArt(tab: ArtSubTab | "all") {
+  async function clearArt(tab: ArtSubTab | "all") {
     if (!catalog)
       return tab === "all"
         ? actions.clearAllArt()
@@ -176,7 +175,7 @@
         ? {
             [catalog.posterField]: null,
             background_url: null,
-            ...(catalog.entry.media_type === "show" ? { seasons: [] } : {}),
+            ...((catalog.entry.media_type === "show") && { seasons: [] }),
           }
         : tab === "seasons"
           ? {
@@ -214,9 +213,9 @@
   {subjectKey}
   recordActions={item || catalog ? recordActions : undefined}
   {backgroundUrl}
-  posterHref={serverLink}
-  posterLinkTitle={serverLink && leadCopy
-    ? `Open in ${settingsState.server(leadCopy.server_id)?.title ?? "the media server"}`
+  posterHref={serverLinks.lead?.href ?? null}
+  posterLinkTitle={serverLinks.lead
+    ? `Open in ${settingsState.server(serverLinks.lead.serverId)?.title ?? "the media server"}`
     : null}
   emptyMessage={emptyMessage ??
     `Select a ${
@@ -248,6 +247,7 @@
   {/snippet}
 
   {#snippet badges()}
+    <ServerLinkBadges links={serverLinks.others} />
     <ExternalLinkBadges {subject} mode={view.mode} {artType} season={drillSeason} />
     {#if item?.catalog_entry_key && catalogBrowsing.browsable}
       {@const entryKey = item.catalog_entry_key}
@@ -258,7 +258,7 @@
         onselect={() => goToCatalogEntry({ media_type: item.media_type, entry_key: entryKey }, view)}
       />
     {/if}
-    {#if detail?.library_item_id || detail?.library_collection_id}
+    {#if detail?.library_item_id ?? detail?.library_collection_id}
       <IdBadge
         title="Open in library"
         icon="/brand/overture-logo.svg"
@@ -274,10 +274,10 @@
       />
     {/if}
     <ContributeIssueLink issue={detail ? detail.draft_issue : item ? itemIssue.data : null} />
-    {#if detail?.draft}<button
+    {#if detail?.draft}<button type="button"
         class="btn btn-ghost btn-sm"
         disabled={catalog?.draft.busy}
-        onclick={() => catalog?.draft.discard()}>Discard draft</button
+        onclick={async () => catalog?.draft.discard()}>Discard draft</button
       >{/if}
   {/snippet}
 
@@ -296,7 +296,7 @@
         )}
       onart={() => selectView({ mode: "art", artSubTab: "poster", drillSeasonNum: null })}
       onthemes={() => selectView({ mode: "themes", artSubTab: "poster", drillSeasonNum: null })}
-      onclearart={Object.values(savedArt).some(Boolean) ? () => clearArt("all") : null}
+      onclearart={Object.values(savedArt).some(Boolean) ? async () => clearArt("all") : null}
       oncleartheme={catalogEntry?.youtube_id_overturedb
         ? () => {
             void catalog?.draft.save({ youtube_id_overturedb: null });

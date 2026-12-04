@@ -217,7 +217,9 @@ describe("next item navigation", () => {
       if (workflow === "themes") {
         expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next));
       } else {
-        expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), "poster");
+        expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), {
+          subtab: "poster",
+        });
       }
     },
   );
@@ -230,7 +232,9 @@ describe("next item navigation", () => {
       workflow: "art",
       auto_advance_skip_completed: true,
     });
-    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), "poster");
+    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), {
+      subtab: "poster",
+    });
     expect(goToItemThemes).not.toHaveBeenCalled();
   });
 
@@ -250,7 +254,9 @@ describe("next item navigation", () => {
     expect(advanceToNextItem(current, { ...baseSettings, auto_advance_skip_completed: true })).toBe(
       true,
     );
-    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), "background");
+    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), {
+      subtab: "background",
+    });
   });
 
   it("opens Themes for an item whose art is complete", () => {
@@ -313,10 +319,9 @@ describe("the walk through the sidebar", () => {
     handleThemeSelectionAdvance(current, beginAutoAdvance());
     vi.advanceTimersByTime(300);
 
-    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ id: 200 }),
-      "poster",
-    );
+    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 200 }), {
+      subtab: "poster",
+    });
   });
 
   it("goes on from the item it advanced to in the same order", () => {
@@ -409,8 +414,8 @@ describe("asynchronous navigation safety", () => {
     vi.useFakeTimers();
     settingsState.load(appSettings(baseSettings));
     let resolveSeasons!: (seasons: ReturnType<typeof season>[]) => void;
-    vi.spyOn(queryClient, "fetchQuery").mockImplementationOnce(
-      () =>
+    vi.spyOn(queryClient, "query").mockImplementationOnce(
+      async () =>
         new Promise((resolve) => {
           resolveSeasons = resolve;
         }),
@@ -433,8 +438,8 @@ describe("asynchronous navigation safety", () => {
     vi.useFakeTimers();
     settingsState.load(appSettings(baseSettings));
     let resolveSeasons!: (seasons: ReturnType<typeof season>[]) => void;
-    vi.spyOn(queryClient, "fetchQuery").mockImplementationOnce(
-      () =>
+    vi.spyOn(queryClient, "query").mockImplementationOnce(
+      async () =>
         new Promise((resolve) => {
           resolveSeasons = resolve;
         }),

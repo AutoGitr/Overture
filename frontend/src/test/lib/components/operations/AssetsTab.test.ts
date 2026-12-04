@@ -31,18 +31,16 @@ const SAVED_SCHEDULE = bulkAssetsSchedule();
 const schedules = vi.hoisted(() => ({ value: [] as unknown[] }));
 
 const reads = vi.hoisted(() => ({
-  listBulkAssetsSchedules: vi.fn(() => Promise.resolve({ data: schedules.value })),
-  getLibraries: vi.fn((options: { query?: { media_type?: string } }) =>
-    Promise.resolve({
-      data:
-        options.query?.media_type === "movie"
-          ? [{ id: "1", title: "Movies", media_type: "movie", server_id: 1, count: 1 }]
-          : [],
-    }),
-  ),
-  getCatalogStatus: vi.fn(() => Promise.resolve({ data: { enabled: true } })),
-  clearJobSnapshot: vi.fn(() => Promise.resolve({ data: { status: "cleared" } })),
-  listCollectionGroups: vi.fn(() => Promise.resolve({ data: [{ name: "Sagas", set: null }] })),
+  listBulkAssetsSchedules: vi.fn(async () => ({ data: schedules.value })),
+  getLibraries: vi.fn(async (options: { query?: { media_type?: string } }) => ({
+    data:
+      options.query?.media_type === "movie"
+        ? [{ id: "1", title: "Movies", media_type: "movie", server_id: 1, count: 1 }]
+        : [],
+  })),
+  getCatalogStatus: vi.fn(async () => ({ data: { enabled: true } })),
+  clearJobSnapshot: vi.fn(async () => ({ data: { status: "cleared" } })),
+  listCollectionGroups: vi.fn(async () => ({ data: [{ name: "Sagas", set: null }] })),
 }));
 
 vi.mock("../../../../generated/rest/sdk.gen", async (importOriginal) => ({
@@ -524,7 +522,7 @@ describe("AssetsPopup", () => {
     startBulkAssets.mockRejectedValueOnce(new ApiError("Wait for full sync to finish", 409));
     renderWithQueryClient(OperationsPopup);
     const library = await screen.findByRole("checkbox", { name: /Movies/ });
-    const body = document.querySelector(".popup-body") as HTMLElement;
+    const body = document.querySelector(".popup-body")!;
 
     // Record every frame-visible change the start attempt makes to the popup.
     const changes: string[] = [];
@@ -576,7 +574,9 @@ describe("AssetsPopup", () => {
     const stopping = await screen.findByRole("button", { name: "Stopping..." });
     // The stop request has settled; only the end of the run clears "Stopping".
     await waitFor(() => expect(queryClient.isMutating()).toBe(0));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
     expect(stopping).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
 
@@ -590,7 +590,7 @@ describe("AssetsPopup", () => {
     opener.focus();
     const view = renderWithQueryClient(OperationsPopup);
     await screen.findByRole("checkbox", { name: /Movies/ });
-    await view.unmount();
+    view.unmount();
     expect(opener).toHaveFocus();
     opener.remove();
   });

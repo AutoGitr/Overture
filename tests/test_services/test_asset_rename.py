@@ -20,6 +20,7 @@ lazy from overture.utils.errors import PublicServiceError
 lazy from tests.media_servers import served_item
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import (
+    FINISHED,
     NoopProviderRegistry,
     job_event,
     make_local_assets,
@@ -68,7 +69,7 @@ async def _rename(
         job_event(
             "assets.scan.completed",
             {
-                "finished_at": "scan-1",
+                "finished_at": FINISHED,
                 "issues": [
                     scan_issue(item.current_path, item.suggested_path) for item in items
                 ],
@@ -76,7 +77,7 @@ async def _rename(
         ),
     )
     response = await asset_service.rename_assets(
-        RenameRequest(snapshot_finished_at="scan-1", renames=items)
+        RenameRequest(snapshot_finished_at=FINISHED, renames=items)
     )
     return [result.status for result in response.results]
 
@@ -122,7 +123,7 @@ async def test_rename_batch_preserves_conflicts_and_records_success(
         job_event(
             "assets.scan.completed",
             {
-                "finished_at": "scan-1",
+                "finished_at": FINISHED,
                 "issues": [
                     scan_issue(str(source), str(target)),
                     scan_issue(str(conflict), str(background)),
@@ -140,7 +141,7 @@ async def test_rename_batch_preserves_conflicts_and_records_success(
     )
     response = await asset_service.rename_assets(
         RenameRequest(
-            snapshot_finished_at="scan-1",
+            snapshot_finished_at=FINISHED,
             renames=[
                 RenameItem(current_path=str(source), suggested_path=str(target)),
                 RenameItem(current_path=str(conflict), suggested_path=str(background)),
@@ -205,7 +206,7 @@ async def test_invalid_renames_leave_files_untouched(
         job_event(
             "assets.scan.completed",
             {
-                "finished_at": "scan-1",
+                "finished_at": FINISHED,
                 "issues": [scan_issue(rename.current_path, rename.suggested_path)],
             },
         ),
@@ -219,7 +220,7 @@ async def test_invalid_renames_leave_files_untouched(
     )
     response = await asset_service.rename_assets(
         RenameRequest(
-            snapshot_finished_at="scan-1",
+            snapshot_finished_at=FINISHED,
             renames=[rename],
         ),
     )
@@ -259,7 +260,7 @@ async def test_rename_reports_filesystem_failure_without_changing_source(
         job_event(
             "assets.scan.completed",
             {
-                "finished_at": "scan-1",
+                "finished_at": FINISHED,
                 "issues": [scan_issue(rename.current_path, rename.suggested_path)],
             },
         ),
@@ -273,7 +274,7 @@ async def test_rename_reports_filesystem_failure_without_changing_source(
     )
     response = await asset_service.rename_assets(
         RenameRequest(
-            snapshot_finished_at="scan-1",
+            snapshot_finished_at=FINISHED,
             renames=[rename],
         ),
     )
@@ -316,7 +317,7 @@ async def test_rename_does_not_follow_source_or_destination_symlinks(
         job_event(
             "assets.scan.completed",
             {
-                "finished_at": "scan-1",
+                "finished_at": FINISHED,
                 "issues": [scan_issue(rename.current_path, rename.suggested_path)],
             },
         ),
@@ -330,7 +331,7 @@ async def test_rename_does_not_follow_source_or_destination_symlinks(
     )
     response = await asset_service.rename_assets(
         RenameRequest(
-            snapshot_finished_at="scan-1",
+            snapshot_finished_at=FINISHED,
             renames=[rename],
         ),
     )
@@ -360,7 +361,7 @@ async def test_rename_rejects_paths_not_returned_by_the_scan(
         job_event(
             "assets.scan.completed",
             {
-                "finished_at": "scan-1",
+                "finished_at": FINISHED,
                 "issues": [scan_issue(str(authorised), str(target))],
             },
         ),
@@ -376,7 +377,7 @@ async def test_rename_rejects_paths_not_returned_by_the_scan(
     with pytest.raises(PublicServiceError) as exc_info:
         await asset_service.rename_assets(
             RenameRequest(
-                snapshot_finished_at="scan-1",
+                snapshot_finished_at=FINISHED,
                 renames=[
                     RenameItem(current_path=str(forged), suggested_path=str(target))
                 ],

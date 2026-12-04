@@ -33,8 +33,10 @@ Below the choice, Overture names anything the preset needs that is not set up,
 such as **Set TMDB_READ_ACCESS_TOKEN to use TMDB**. A preset that needs a newer
 Overture is not listed.
 
-A preset says what its collections are: their criteria, titles, order, minimum
-and active dates. How they are shown, their art and themes, and what they
+A preset says what its collections are: their criteria, titles, order, minimum,
+active dates and whether they are smart. OvertureDB's presets are smart
+wherever Plex tests all they select by itself; on Jellyfin and Emby they are
+regular. How they are shown, their art and themes, and what they
 request or label follow your own defaults and the group's, as for any
 collection you make. Some presets give the group their collections join
 defaults of its own, such as Holidays' active dates; saving such a collection
@@ -63,7 +65,9 @@ saves every collection the filters, search and open group match. A group brings
 its set and the collections it holds that its set does not make. The file names
 media types instead of libraries, so another install can use it: **Load file**
 beside **Presets** adds the file's collections and sets to the list, under
-**From file**, and each fills in the form as a preset does. A collection's art
+**From file**, and each fills in the form as a preset does. A file is read by
+the Overture versions that write its format: export again from an install
+that has been updated to load it into another. A collection's art
 links come with it and are chosen once it is saved.
 
 The file is written as a preset is: only what each collection and set is,

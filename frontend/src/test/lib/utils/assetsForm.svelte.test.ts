@@ -11,11 +11,11 @@ const shows: LibrarySectionRead[] = [
   { id: "2", title: "Shows", media_type: "movie", server_id: 1, count: 4 },
 ];
 
-function form({ catalog = true, loaded = true } = {}) {
+function form({ catalog = true } = {}) {
   return new AssetsForm({
     movieLibraries: () => movies,
     showLibraries: () => shows,
-    librariesLoaded: () => loaded,
+    librariesLoaded: () => true,
     catalogEnabled: () => catalog,
     collectionGroups: () => ["Sagas", "Studios"],
     collections: () => [

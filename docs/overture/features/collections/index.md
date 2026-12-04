@@ -115,8 +115,8 @@ field it has no value for, such as a sort title no template or group sets, is
 handed back to the server: cleared and unlocked, so the server fills it in as it
 would for any collection. Whether a field is locked therefore follows only from
 whether a template, the group or the collection gives it a value; a group with
-a separator, for example, gives its collections a sort title, and a group
-without one leaves the sort title to the server.
+a sort title template, for example, gives its collections a sort title, and a
+group without one leaves the sort title to the server.
 
 ## Minimum members and active dates
 

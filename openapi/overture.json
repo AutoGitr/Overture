@@ -1993,6 +1993,7 @@
         "description": "One backup file entry.",
         "properties": {
           "created_at": {
+            "format": "date-time",
             "title": "Created At",
             "type": "string"
           },
@@ -2129,6 +2130,7 @@
           "next_run": {
             "anyOf": [
               {
+                "format": "date-time",
                 "type": "string"
               },
               {
@@ -2139,10 +2141,6 @@
           },
           "retention": {
             "$ref": "#/components/schemas/BackupRetention-Output"
-          },
-          "timezone": {
-            "title": "Timezone",
-            "type": "string"
           },
           "updated_at": {
             "anyOf": [
@@ -2162,7 +2160,6 @@
           "cron_expression",
           "retention",
           "next_run",
-          "timezone",
           "updated_at"
         ],
         "title": "BackupScheduleResponse",
@@ -2214,6 +2211,7 @@
           "latest_backup_at": {
             "anyOf": [
               {
+                "format": "date-time",
                 "type": "string"
               },
               {
@@ -2593,6 +2591,7 @@
           "next_run": {
             "anyOf": [
               {
+                "format": "date-time",
                 "type": "string"
               },
               {
@@ -2604,10 +2603,6 @@
           "run_status": {
             "$ref": "#/components/schemas/ScheduleRunStatus",
             "default": "idle"
-          },
-          "timezone": {
-            "title": "Timezone",
-            "type": "string"
           },
           "updated_at": {
             "format": "date-time",
@@ -2632,7 +2627,6 @@
           "name",
           "enabled",
           "cron_expression",
-          "timezone",
           "next_run",
           "created_at",
           "updated_at",
@@ -4244,6 +4238,7 @@
           "next_run": {
             "anyOf": [
               {
+                "format": "date-time",
                 "type": "string"
               },
               {
@@ -4255,10 +4250,6 @@
           "repo_url": {
             "title": "Repo Url",
             "type": "string"
-          },
-          "timezone": {
-            "title": "Timezone",
-            "type": "string"
           }
         },
         "required": [
@@ -4268,8 +4259,7 @@
           "last_synced_at",
           "last_status",
           "last_stats",
-          "next_run",
-          "timezone"
+          "next_run"
         ],
         "title": "CatalogStatus",
         "type": "object"
@@ -5288,6 +5278,7 @@
           "server_added_at": {
             "anyOf": [
               {
+                "format": "date-time",
                 "type": "string"
               },
               {
@@ -6882,166 +6873,6 @@
         "title": "CollectionMode",
         "type": "string"
       },
-      "CollectionOptions": {
-        "additionalProperties": false,
-        "description": "Editable collection metadata and server display options.",
-        "properties": {
-          "active_end_mmdd": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SeasonalDate"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "active_start_mmdd": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SeasonalDate"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "collection_filtering": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CollectionFiltering"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "collection_group": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GroupName"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "collection_mode": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CollectionMode"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "delete_when_inactive": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Delete When Inactive"
-          },
-          "order_type": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CollectionOrder"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "sort_title": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sort Title"
-          },
-          "sort_title_format": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SortTitleFormat"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "summary": {
-            "anyOf": [
-              {
-                "maxLength": 10000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Summary"
-          },
-          "summary_format": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SummaryFormat"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "title": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Title",
-            "type": "string"
-          },
-          "tmdb_collection_id": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "maximum": 9007199254740991.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tmdb Collection Id"
-          },
-          "visible_home": {
-            "default": false,
-            "title": "Visible Home",
-            "type": "boolean"
-          },
-          "visible_library": {
-            "default": false,
-            "title": "Visible Library",
-            "type": "boolean"
-          },
-          "visible_shared": {
-            "default": false,
-            "title": "Visible Shared",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "title"
-        ],
-        "title": "CollectionOptions",
-        "type": "object"
-      },
       "CollectionOrder": {
         "description": "How a collection orders its members: a field and direction, or ``custom``.\n\n``custom`` keeps the manual order, or the order of the collection's first\nordered source. Plex sorts smart collections itself; Overture orders the\nmembers of other collections and stores the result as a custom order.",
         "enum": [
@@ -7114,9 +6945,9 @@
             ]
           },
           "preset_version": {
-            "default": 1,
-            "maximum": 1.0,
-            "minimum": 1.0,
+            "default": 2,
+            "maximum": 2.0,
+            "minimum": 2.0,
             "title": "Preset Version",
             "type": "integer"
           }
@@ -7155,9 +6986,9 @@
             ]
           },
           "preset_version": {
-            "default": 1,
-            "maximum": 1.0,
-            "minimum": 1.0,
+            "default": 2,
+            "maximum": 2.0,
+            "minimum": 2.0,
             "title": "Preset Version",
             "type": "integer"
           }
@@ -7417,6 +7248,7 @@
           "server_added_at": {
             "anyOf": [
               {
+                "format": "date-time",
                 "type": "string"
               },
               {
@@ -8886,6 +8718,176 @@
         "title": "CollectionSourceRead",
         "type": "object"
       },
+      "CollectionUpdate": {
+        "additionalProperties": false,
+        "description": "Save a collection's options and what it selects, together.",
+        "properties": {
+          "active_end_mmdd": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeasonalDate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active_start_mmdd": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeasonalDate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collection_filtering": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionFiltering"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collection_group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GroupName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collection_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "delete_when_inactive": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete When Inactive"
+          },
+          "order_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionOrder"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionRuleWrite-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sort_title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort Title"
+          },
+          "sort_title_format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SortTitleFormat"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "maxLength": 10000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "summary_format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryFormat"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_collection_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9007199254740991.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tmdb Collection Id"
+          },
+          "visible_home": {
+            "default": false,
+            "title": "Visible Home",
+            "type": "boolean"
+          },
+          "visible_library": {
+            "default": false,
+            "title": "Visible Library",
+            "type": "boolean"
+          },
+          "visible_shared": {
+            "default": false,
+            "title": "Visible Shared",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "CollectionUpdate",
+        "type": "object"
+      },
       "Condition-Input": {
         "discriminator": {
           "mapping": {
@@ -9045,10 +9047,18 @@
       },
       "CustomSetValue-Input": {
         "additionalProperties": false,
-        "description": "One collection of a custom set.",
+        "description": "One collection of a custom set, with criteria for each media type it holds.\n\nIt is made in the set's libraries of the media types it has criteria for,\nand in no other: a universe can name movie franchises for movies and\nshows for shows under one name.",
         "properties": {
           "criteria": {
-            "$ref": "#/components/schemas/FilterGroup-Input"
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FilterGroup-Input"
+            },
+            "minProperties": 1,
+            "propertyNames": {
+              "$ref": "#/components/schemas/MediaType"
+            },
+            "title": "Criteria",
+            "type": "object"
           },
           "name": {
             "maxLength": 200,
@@ -9066,10 +9076,18 @@
       },
       "CustomSetValue-Output": {
         "additionalProperties": false,
-        "description": "One collection of a custom set.",
+        "description": "One collection of a custom set, with criteria for each media type it holds.\n\nIt is made in the set's libraries of the media types it has criteria for,\nand in no other: a universe can name movie franchises for movies and\nshows for shows under one name.",
         "properties": {
           "criteria": {
-            "$ref": "#/components/schemas/FilterGroup-Output"
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FilterGroup-Output"
+            },
+            "minProperties": 1,
+            "propertyNames": {
+              "$ref": "#/components/schemas/MediaType"
+            },
+            "title": "Criteria",
+            "type": "object"
           },
           "name": {
             "maxLength": 200,
@@ -9700,6 +9718,7 @@
         "description": "Findings selected from one server audit's results, to fix in one run.\n\nItem images are unlocked and refreshed, collection images uploaded again;\nthemes have their server theme deleted first, then their item is refreshed.",
         "properties": {
           "snapshot_finished_at": {
+            "format": "date-time",
             "title": "Snapshot Finished At",
             "type": "string"
           },
@@ -10037,7 +10056,8 @@
         "description": "One entry of a job's progress log: what happened to a target, and why.",
         "properties": {
           "at": {
-            "description": "When the job wrote the entry, as an ISO timestamp.",
+            "description": "When the job wrote the entry.",
+            "format": "date-time",
             "title": "At",
             "type": "string"
           },
@@ -10181,6 +10201,7 @@
         "description": "Describe the outcome of a guarded snapshot clear request.",
         "properties": {
           "finished_at": {
+            "format": "date-time",
             "title": "Finished At",
             "type": "string"
           },
@@ -13132,7 +13153,12 @@
             "type": "integer"
           },
           "server_time": {
+            "format": "date-time",
             "title": "Server Time",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
             "type": "string"
           }
         },
@@ -13144,6 +13170,7 @@
           "downloads",
           "catalog_status",
           "app_version",
+          "timezone",
           "media_servers"
         ],
         "title": "RealtimeSnapshot",
@@ -13293,6 +13320,7 @@
             "type": "array"
           },
           "snapshot_finished_at": {
+            "format": "date-time",
             "title": "Snapshot Finished At",
             "type": "string"
           }
@@ -14290,6 +14318,7 @@
             "$ref": "#/components/schemas/DatabaseStats"
           },
           "generated_at": {
+            "format": "date-time",
             "title": "Generated At",
             "type": "string"
           },
@@ -14694,6 +14723,7 @@
           "next_run": {
             "anyOf": [
               {
+                "format": "date-time",
                 "type": "string"
               },
               {
@@ -14708,10 +14738,6 @@
           },
           "state": {
             "$ref": "#/components/schemas/IncrementalSyncState"
-          },
-          "timezone": {
-            "title": "Timezone",
-            "type": "string"
           },
           "updated_at": {
             "format": "date-time",
@@ -14736,7 +14762,6 @@
           "name",
           "enabled",
           "cron_expression",
-          "timezone",
           "next_run",
           "created_at",
           "updated_at",
@@ -20912,7 +20937,7 @@
     },
     "/api/collections/field-values": {
       "get": {
-        "description": "List a criteria field's values in a library, or in every library of the\nmedia type, most common first.",
+        "description": "List a criteria field's values, most common first.\n\nThe values are those of one library, or of every library of the media type.",
         "operationId": "list_collection_field_values",
         "parameters": [
           {
@@ -22874,7 +22899,7 @@
         ]
       },
       "put": {
-        "description": "Save collection metadata and display options; a sync sends them.",
+        "description": "Save the collection's options and criteria; a sync sends them.",
         "operationId": "update_collection",
         "parameters": [
           {
@@ -22895,7 +22920,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CollectionOptions"
+                "$ref": "#/components/schemas/CollectionUpdate"
               }
             }
           },
@@ -25366,163 +25391,6 @@
         ]
       }
     },
-    "/api/collections/{collection_id}/rule": {
-      "put": {
-        "description": "Save a collection's criteria and inheritance overrides.",
-        "operationId": "save_collection_rule",
-        "parameters": [
-          {
-            "description": "Collection ID",
-            "in": "path",
-            "name": "collection_id",
-            "required": true,
-            "schema": {
-              "description": "Collection ID",
-              "exclusiveMinimum": 0,
-              "maximum": 9007199254740991,
-              "title": "Collection Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CollectionRuleWrite-Input"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CollectionRuleRead"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The body is not text in the declared encoding"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the API key is not valid"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "An API key asked for a change, or the CSRF token is missing"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Nothing has the ID or key the path names"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No media server is configured"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The body is larger than the route accepts"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ValidationErrorResponse"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "The request breaks the schema or a rule"
-          },
-          "502": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A media server failed the request"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A media server is unavailable"
-          }
-        },
-        "security": [
-          {
-            "Session": []
-          },
-          {
-            "ApiKey": []
-          }
-        ],
-        "summary": "Save Collection Rule",
-        "tags": [
-          "collections"
-        ]
-      }
-    },
     "/api/collections/{collection_id}/theme": {
       "delete": {
         "description": "Forget a collection's theme, delete the server's copy or its file.",
@@ -26241,7 +26109,7 @@
             "name": "finished_at",
             "required": true,
             "schema": {
-              "minLength": 1,
+              "format": "date-time",
               "title": "Finished At",
               "type": "string"
             }

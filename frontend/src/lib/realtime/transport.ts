@@ -14,14 +14,14 @@ import { realtimeStream } from "./stream";
 const MAX_BUFFERED_EVENTS = 500;
 /** The shortest gap between two snapshot requests on one connection. */
 const RESYNC_INTERVAL = 2000;
-const IDLE_TIMEOUT = 45000;
+const IDLE_TIMEOUT = 45_000;
 const FALLBACK_INTERVAL = 5000;
-const SNAPSHOT_TIMEOUT = 15000;
+const SNAPSHOT_TIMEOUT = 15_000;
 
 class RealtimeTransport {
   private socket: WebSocket | null = null;
   private reconnectDelay = 1000;
-  private readonly maxDelay = 60000;
+  private readonly maxDelay = 60_000;
   private timeoutId: ReturnType<typeof setInterval> | null = null;
   private fallbackId: ReturnType<typeof setInterval> | null = null;
   private reconnectId: ReturnType<typeof setTimeout> | null = null;
@@ -59,7 +59,7 @@ class RealtimeTransport {
       return;
     }
 
-    socket.onopen = () => {
+    socket.addEventListener("open", () => {
       if (this.socket !== socket) return;
       this.reconnectDelay = 1000;
       this.lastMessage = Date.now();
@@ -67,9 +67,9 @@ class RealtimeTransport {
       this.resetStream();
       realtimeConnectionState.setPhase("syncing");
       this.requestResync();
-    };
+    });
 
-    socket.onmessage = (event: MessageEvent) => {
+    socket.addEventListener("message", (event: MessageEvent<string>) => {
       if (this.socket !== socket) return;
       try {
         const message: unknown = JSON.parse(event.data);
@@ -81,9 +81,9 @@ class RealtimeTransport {
         realtimeConnectionState.error = "Could not read a live update. Reconnecting...";
         socket.close();
       }
-    };
+    });
 
-    socket.onclose = (event: CloseEvent) => {
+    socket.addEventListener("close", (event: CloseEvent) => {
       if (this.socket !== socket) return;
       this.socket = null;
       this.resetStream();
@@ -95,11 +95,11 @@ class RealtimeTransport {
         return;
       }
       if (this.running) this.scheduleReconnect();
-    };
+    });
 
-    socket.onerror = () => {
+    socket.addEventListener("error", () => {
       if (this.socket === socket) socket.close();
-    };
+    });
   }
 
   disconnect(): void {
@@ -184,24 +184,23 @@ class RealtimeTransport {
     snapshot: Extract<ServerWebSocketDataMessage, { event: "realtime.snapshot" }>["data"],
   ): void {
     realtimeStream.applySnapshot(snapshot);
-    const buffered = this.buffered.sort((left, right) => left.sequence - right.sequence);
+    const buffered = this.buffered.toSorted((left, right) => left.sequence - right.sequence);
     this.buffered = [];
     // The stream discards whatever the snapshot already covers.
     for (const message of buffered) realtimeStream.applyEvent(message);
     realtimeConnectionState.setPhase("connected");
     const socket = this.socket;
-    void invalidateReconnectData().then(
-      () => {
+    void invalidateReconnectData()
+      .then(() => {
         if (this.socket === socket) realtimeConnectionState.synced();
-      },
-      (error: unknown) => {
+      })
+      .catch((error: unknown) => {
         if (this.socket === socket)
           realtimeConnectionState.error = errorMessage(
             error,
             "Could not refresh live data. Please retry.",
           );
-      },
-    );
+      });
   }
 
   private resetStream(): void {

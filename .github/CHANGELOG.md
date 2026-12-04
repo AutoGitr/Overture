@@ -6,6 +6,8 @@
 
 - **API:** `GET /api/library/items` returns compact `MediaItemSummary` items (with `has_folder` and `library_ids` in place of `folder_path`, `copies`, `deliveries` and candidate detail) so large libraries load quickly; fetch `GET /api/items/{id}` for full item detail, which carries `has_folder` and `library_ids` too. A movie's `season_posters_status` is `null`, and `/api/ready` reports `image_workers` in place of `phash`.
 - **API:** collection groups are one resource: `GET /api/collection-groups` lists each group with its set, and `GET`, `PUT`, `PATCH` and `DELETE /api/collection-groups/{name}` read, save, rename and delete one. `/api/collections/group-policy` and `GET /api/collections/sets` are gone, and the group's name moves from the query to the path.
+- **API:** A custom set value's `criteria` maps each media type to its criteria, and the value makes collections only of the media types it names. Schedule, backup schedule and OvertureDB status responses drop `timezone`; the realtime snapshot's `timezone` names the zone cron expressions are read in. Every time the API and WebSocket send is UTC (`…Z`), including `next_run`, which carried `TZ`'s offset, and the backup list's `created_at`.
+- **API:** `PUT /api/collections/{id}` saves a collection's criteria with its options, in `rule`, which a set's collection leaves out; `PUT /api/collections/{id}/rule` is gone.
 - **API:** the OpenAPI schema declares the session cookie and the API key as the `Session` and `ApiKey` security schemes, which every operation that needs signing in names, instead of listing them as a cookie and a header parameter on each; a client generated from the schema sends the key through its authentication option.
 - **Backups:** a backup taken before a database upgrade is named after the version the copy is at, as `overture_<time>_at_<version>.db`. Backups named `overture_<time>_before_<version>.db` hold the same thing but are no longer listed, kept by retention or removed; rename `_before_` to `_at_` to keep managing one, or delete it.
 - **Collections:** Every collection Overture manages names a group, chosen or typed when you create, adopt or assign it; there is no reserved **Ungrouped** group. An existing Ungrouped group stays as an ordinary group of that name, which you can rename, delete or make a set. The API refuses a collection, adoption or Assign group without a group, and deleting a group that holds collections needs `move`, `orphan` or `both`; `keep` is gone.
@@ -23,16 +25,23 @@
 - **Collections:** Choosing several in **Presets** adds them all at once with **Add**, each as choosing it alone and saving would.
 - **Collections:** **Export**, on a group's or a collection's page and among the collection operations for everything the filters match, saves them as a file another install loads beside **Presets**. It holds only what you set, without the settings each collection inherits.
 - **Collections:** The GitHub badge on a group's page and a collection's **Configure** tab opens OvertureDB's preset form filled in with its title and exported file, and names the preset it was saved from.
+- **Collections:** A custom set's collection has criteria per media type, so a universe can name its movies by TMDB franchise and its shows by TMDB ID, and makes collections only of the media types it is ticked for.
+- **Collections:** With several media servers, an item's and a collection's badges link to their page on each server; the poster still opens it on the first.
 - **Interface:** Choosing a saved **Custom filter** shows its conditions at once, ready to change and save.
+- **OvertureDB:** Presets are smart wherever Plex tests all they select by itself, such as Decades, Genres and Studios. Universes adds shows and twelve more universes, such as Arrowverse, Batman, Spider-Man and Godzilla, and Rocky / Creed now holds the Creed films; the new Show Franchises preset gathers shows with their spin-offs, such as NCIS and Doctor Who; TMDB charts adds Now Playing, Upcoming, Airing Today and On the Air; US TV ratings adds TV-Y7.
 - **Packaging:** native Linux releases add `arm64` archives (`overture-<version>-linux-arm64.tar.gz`) tested on Ubuntu and Debian alongside `x86_64`.
 
 ### 🌟 Enhancements
 
+- **Collections:** **Save** on a collection sends its criteria and settings in one request, so they are saved together.
 - **Docker:** `yt-dlp` and Deno caches persist under `/config/cache` instead of temporary `/tmp` storage.
 - **Interface:** The top-right menu opens and closes on click rather than hovering, and popups load separately from the initial page so Overture opens with less JavaScript upfront.
 - **Library:** library listing chunks large libraries into bounded database batches and compresses API responses with gzip.
+- **Library:** The library list builds about five times as fast with a fraction of the memory, from the stored titles directly: about 1.3 s instead of 5–7 s for 10,000 titles.
+- **Logs:** Durations read as the pages write them, such as `2m 3s` or `250ms`.
 - **OvertureDB:** catalog downloads target `/v<schema_version>/` on GitHub Pages so schema updates never break older Overture releases.
 - **OvertureDB:** Catalog and preset downloads verify OvertureDB's `SHA256SUMS`, and scheduled catalog syncs skip re-importing a catalog this version of Overture already imported.
+- **Performance:** Overture shows the movies as soon as they load, without waiting for the shows or OvertureDB's status, and saving a collection refreshes only the collection lists and the links it changes.
 - **Performance:** Thumbnails and generated art are drawn in the image worker processes, which are replaced as they age.
 - **Sync:** The log notes TMDB's progress once per hundred titles rather than for every four.
 
@@ -45,8 +54,14 @@
 - **Collections:** A sync writes a managed collection's sort title and summary on every server alike: a value is locked, and none hands the field back to the server unlocked, instead of leaving a sort title Overture no longer sets locked at its old value. Jellyfin and Emby no longer lock an empty summary.
 - **Collections:** A collection's or group's page opens with only Setup and Content expanded every time, including a group's Members.
 - **Collections:** Reading a group's defaults with Automatic art or OvertureDB poster styles set no longer logs a Pydantic serializer warning.
-- **Collections:** A separator no longer prepends its group to sort titles unseen: turning **Separator** on fills an empty group **Sort title** with `{group} {title}`, which you can change or clear, and groups that relied on the hidden default now show it there.
+- **Collections:** A separator no longer prepends its group to sort titles unseen: its collections sort by the group's **Sort title**, which shows `{group} {title}` for groups that relied on the hidden default. Turning **Separator** on for a group whose sort titles do not start with its name sets that **Sort title**, so the separator has its collections to head; a group whose collections sort by their own names, for Plex's letter bar, has none.
+- **Collections:** Saving an append collection's title or settings no longer brings back, at its next sync, members removed from it on the server; only members chosen in Overture replace the server's.
+- **Collections:** Clicking **Smart** or **Regular** in **Collection type** switches the kind, as the switch does; a set's collection shows the kind its set decides.
+- **Collections:** **Stop the set...** on a group's page asks first, then keeps the set's collections as ordinary members of the group, instead of the set returning on the next refresh.
+- **Collections:** A TMDB franchise collection lists the films TMDB has not dated yet after the released ones, instead of first.
+- **Collections:** Date conditions compare dates on the server's `TZ` clock, as Plex does, so a title added just after midnight counts for that day rather than the day before in UTC.
 - **Docker:** Every image build applies Debian's latest security updates, instead of reusing an earlier build's.
+- **Interface:** Times show on your browser's clock, such as Statistics' **Updated**, instead of UTC where a page left the zone out; cron fields name the server's `TZ` they run in.
 - **Interface:** Clear buttons on tabs show their cross icon on keyboard focus and appear on touch screens only on the active tab, and **Art** category tabs stay reachable by keyboard from **Themes** and **Configure**.
 - **Library:** Removing a title's art or theme from both its folder and the server deletes Overture's file first, so Jellyfin and Emby no longer fail with a 502 when they may only read the media folder.
 - **Logs:** A failed Plex request logs its path, hiding only the plex.direct address.
@@ -135,6 +150,7 @@
 - **Settings:** the global sort title and summary formats take as many characters as a group's or collection's.
 - **Sync:** a season the media server could not number, such as Jellyfin's "Season Unknown", is left out instead of being taken for Specials, so a show holding both syncs instead of failing with `UNIQUE constraint failed: seasons.media_item_id, seasons.season_num`.
 - **Themes:** searching by YouTube link or video ID finds the video; the IDs were always refused. A link whose ID is longer than 11 characters names no video, instead of the first 11 characters of it.
+- **Themes:** a title with `$` in it, such as "Ca$$h", is searched for as it is written.
 
 ### 📚 Documentation
 

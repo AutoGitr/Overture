@@ -53,6 +53,7 @@ def _parse_semver(value: object, *, label: str = "version") -> str:
 
 
 def project_version(root: Path = ROOT) -> str:
+    """Return the version ``pyproject.toml`` gives."""
     with (root / "pyproject.toml").open("rb") as project_file:
         version = tomllib.load(project_file)["project"]["version"]
     return _parse_semver(version, label="project.version")
@@ -176,6 +177,11 @@ def require_api_entry(root: Path = ROOT) -> None:
 
 
 def release_notes(version: str, root: Path = ROOT) -> str:
+    """Return the changelog's notes for *version*.
+
+    Raises:
+        ValueError: The changelog has no entries for *version*.
+    """
     notes = _changelog_sections(root).get(version, "")
     if not _CHANGELOG_ENTRY.search(notes):
         raise ValueError(f"{CHANGELOG} has no entries for {version}")
@@ -183,6 +189,11 @@ def release_notes(version: str, root: Path = ROOT) -> str:
 
 
 def validate_release(root: Path = ROOT, *, tag: str | None = None) -> str:
+    """Return the version, once the release's files and *tag* agree on it.
+
+    Raises:
+        ValueError: They disagree.
+    """
     version = project_version(root)
     if tag is not None and tag != f"v{version}":
         raise ValueError(f"tag {tag!r} does not match project version v{version}")
@@ -263,6 +274,7 @@ def prepare_release(raw_version: str, root: Path = ROOT, *, today: date) -> str:
 
 
 def main() -> int:
+    """Prepare, check or describe a release, returning the exit status."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--prepare",

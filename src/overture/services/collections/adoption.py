@@ -170,7 +170,7 @@ class CollectionAdoption:
                 session.add(part)
             row.group = None
             row.generated_value = None
-            row.unsynced = False
+            row.unsynced = row.unsynced_members = False
             row.active_start_mmdd = None
             row.active_end_mmdd = None
             row.delete_when_inactive = None

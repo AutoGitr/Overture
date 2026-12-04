@@ -53,8 +53,8 @@ async function addSource(sourceLabel: string, input: string, value: string) {
   await fireEvent.change(screen.getByLabelText(input), { target: { value } });
 }
 
-function addTmdbTitles(ids: string) {
-  return addSource("TMDB title list", "Criteria condition 1 TMDB IDs", ids);
+async function addTmdbTitles() {
+  return addSource("TMDB title list", "Criteria condition 1 TMDB IDs", "11");
 }
 
 /** Choose exactly one library in Setup's Libraries. */
@@ -80,7 +80,6 @@ describe("collection management", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [],
       "/api/collections/12": { ...detail, withheld: true },
     });
@@ -95,7 +94,6 @@ describe("collection management", () => {
     const { calls } = mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [],
       "/api/collections/12": detail,
       "/api/library/items": { items: members, total: 2 },
@@ -121,7 +119,6 @@ describe("collection management", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [],
       "/api/collections/12": ({ init }: { init: RequestInit }) => {
         if (init.method === "PUT") {
@@ -145,30 +142,18 @@ describe("collection management", () => {
       "/api/collections/capabilities": capabilities,
       "/api/collection-groups": [],
       "/api/collections/12": { ...detail, rule },
-      "/api/collections/12/rule": rule,
     });
     goToCollectionView(detail, "configure");
     renderWithQueryClient(CollectionPage);
     await fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     await chooseOption(await screen.findByLabelText("Sync mode"), "Append");
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(calls.some((call) => call.init.method === "PUT" && !call.url.includes("/rule"))).toBe(
-        true,
-      ),
-    );
-    await waitFor(() =>
-      expect(calls.some((call) => call.url.includes("/rule") && call.init.method === "PUT")).toBe(
-        true,
-      ),
-    );
-    const body = JSON.parse(
-      String(
-        calls.find((call) => call.url.includes("/rule") && call.init.method === "PUT")?.init.body,
-      ),
-    );
-    expect(body.sync_mode).toBe("append");
-    expect(body.minimum_items).toBeNull();
+    await waitFor(() => expect(calls.some((call) => call.init.method === "PUT")).toBe(true));
+    const puts = calls.filter((call) => call.init.method === "PUT");
+    expect(puts).toHaveLength(1);
+    const { rule: saved } = JSON.parse(String(puts[0]?.init.body));
+    expect(saved.sync_mode).toBe("append");
+    expect(saved.minimum_items).toBeNull();
     await fireEvent.click(screen.getByRole("button", { name: "Save and Sync" }));
     await waitFor(() => expect(uiState.openPopup).toBe("operations"));
     expect(uiState.operationsTab).toBe("sync");
@@ -182,7 +167,6 @@ describe("collection management", () => {
     const { calls } = mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [
         { name: "default-decades", set: null },
         { name: "Weekend", set: null },
@@ -194,18 +178,9 @@ describe("collection management", () => {
     const group = await screen.findByLabelText("Group");
     await chooseOption(group, "Weekend");
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(calls.some((call) => call.init.method === "PUT" && !call.url.includes("/rule"))).toBe(
-        true,
-      ),
-    );
+    await waitFor(() => expect(calls.some((call) => call.init.method === "PUT")).toBe(true));
     expect(
-      JSON.parse(
-        String(
-          calls.find((call) => call.init.method === "PUT" && !call.url.includes("/rule"))?.init
-            .body,
-        ),
-      ),
+      JSON.parse(String(calls.find((call) => call.init.method === "PUT")?.init.body)),
     ).toMatchObject({ collection_group: "Weekend" });
   });
 
@@ -213,7 +188,6 @@ describe("collection management", () => {
     const { calls } = mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [{ name: "Weekend", set: null }],
       "/api/collections/12": ({ init }: { init: RequestInit }) =>
         Response.json(init.method === "PUT" ? { ...detail, collection_group: "Fresh" } : detail),
@@ -222,18 +196,9 @@ describe("collection management", () => {
     const group = await screen.findByRole("combobox", { name: "Group" });
     await fireEvent.input(group, { target: { value: "Fresh" } });
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(calls.some((call) => call.init.method === "PUT" && !call.url.includes("/rule"))).toBe(
-        true,
-      ),
-    );
+    await waitFor(() => expect(calls.some((call) => call.init.method === "PUT")).toBe(true));
     expect(
-      JSON.parse(
-        String(
-          calls.find((call) => call.init.method === "PUT" && !call.url.includes("/rule"))?.init
-            .body,
-        ),
-      ),
+      JSON.parse(String(calls.find((call) => call.init.method === "PUT")?.init.body)),
     ).toMatchObject({ collection_group: "Fresh" });
     expect(screen.queryByRole("button", { name: "Collection groups" })).toBeNull();
   });
@@ -242,7 +207,6 @@ describe("collection management", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collections/12": { ...detail, rule: { ...rule, sync_mode: "sync" } },
     });
     renderWithQueryClient(CollectionPage);
@@ -256,7 +220,6 @@ describe("collection management", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [],
       "/api/collections/12": detail,
       "/api/collections/12/art/poster/sources": { sources: {}, current_url: null },
@@ -265,7 +228,7 @@ describe("collection management", () => {
     const configure = await screen.findByRole("tab", { name: "Configure" });
     await fireEvent.keyDown(configure, { key: "ArrowRight" });
     expect(await screen.findByRole("tab", { name: "Art", selected: true })).toHaveFocus();
-    const rows = container.querySelectorAll(".detail-sections > .detail-tab-row");
+    const rows = container.querySelectorAll(":scope .detail-sections > .detail-tab-row");
     expect(rows).toHaveLength(2);
     // A row wraps between its bars, so the record actions are a bar beside the modes.
     expect(screen.getByRole("group", { name: "Record actions" })).toHaveClass("tab-bar");
@@ -277,7 +240,6 @@ describe("collection management", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/library/libraries": [
         { id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 2 },
       ],
@@ -293,7 +255,6 @@ describe("collection management", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/library/libraries": [
         { id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 2 },
         { id: "other", title: "Other", media_type: "movie", server_id: 1, count: 1 },
@@ -311,7 +272,6 @@ describe("collection management", () => {
     const { calls } = mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collections/12": { ...detail, tmdb_collection_id: 10 },
       "/api/collection-groups": [],
     });
@@ -321,18 +281,9 @@ describe("collection management", () => {
     expect(screen.queryByRole("button", { name: "Reset to auto" })).toBeNull();
     await fireEvent.input(input, { target: { value: "99" } });
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(calls.some((call) => call.init.method === "PUT" && !call.url.includes("/rule"))).toBe(
-        true,
-      ),
-    );
+    await waitFor(() => expect(calls.some((call) => call.init.method === "PUT")).toBe(true));
     expect(
-      JSON.parse(
-        String(
-          calls.find((call) => call.init.method === "PUT" && !call.url.includes("/rule"))?.init
-            .body,
-        ),
-      ),
+      JSON.parse(String(calls.find((call) => call.init.method === "PUT")?.init.body)),
     ).toMatchObject({ tmdb_collection_id: 99 });
   });
 
@@ -348,7 +299,6 @@ describe("collection management", () => {
     const { calls } = mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collections/12": selected,
       "/api/collections/12/art/poster/sources": {
         sources: {
@@ -399,7 +349,6 @@ describe("collection management", () => {
     const { calls } = mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collections/12": {
         ...detail,
         tmdb_collection_id: 10,
@@ -445,7 +394,6 @@ describe("collection management", () => {
     const { calls } = mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [],
       "/api/library/libraries": [
         { id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 2 },
@@ -461,14 +409,15 @@ describe("collection management", () => {
     });
     await screen.findByRole("checkbox", { name: "Movies" });
     await onlyLibrary(screen, "Movies");
-    await addTmdbTitles("11");
+    await addTmdbTitles();
     await fireEvent.click(screen.getByRole("button", { name: "Save and Sync" }));
     await waitFor(() => expect(route.pathname).toBe("/collections/12-saga"));
     expect(
       JSON.parse(
         String(
           calls.find(
-            (call) => call.init.method === "POST" && call.url.split("?")[0] === "/api/collections",
+            (call) =>
+              call.init.method === "POST" && call.url.split("?", 1)[0] === "/api/collections",
           )?.init.body,
         ),
       ),
@@ -497,7 +446,6 @@ describe("collection management", () => {
     const { calls } = mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [],
       "/api/collections/12": detail,
       "/api/library/libraries": [movieLibrary],
@@ -513,11 +461,7 @@ describe("collection management", () => {
     expect(await screen.findByRole("button", { name: "Move First up" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Move Second down" })).toBeDisabled();
     await fireEvent.click(screen.getByRole("button", { name: button }));
-    await waitFor(() =>
-      expect(calls.some((call) => call.init.method === "PUT" && !call.url.includes("/rule"))).toBe(
-        true,
-      ),
-    );
+    await waitFor(() => expect(calls.some((call) => call.init.method === "PUT")).toBe(true));
     expect(JSON.parse(String(calls.find((call) => call.init.method === "PUT")?.init.body))).toEqual(
       { member_ids: expected, order_type: "custom" },
     );
@@ -529,7 +473,6 @@ describe("collection management", () => {
     const { calls } = mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [],
       "/api/collections/12": { ...detail, member_ids: all.map((member) => member.id) },
       "/api/library/libraries": [movieLibrary],
@@ -548,11 +491,7 @@ describe("collection management", () => {
       .find((row) => within(row).queryByRole("button", { name: "Remove Third from collection" }));
     if (!target) throw new Error("Third collection member is missing");
     await fireEvent.drop(target);
-    await waitFor(() =>
-      expect(calls.some((call) => call.init.method === "PUT" && !call.url.includes("/rule"))).toBe(
-        true,
-      ),
-    );
+    await waitFor(() => expect(calls.some((call) => call.init.method === "PUT")).toBe(true));
     expect(JSON.parse(String(calls.find((call) => call.init.method === "PUT")?.init.body))).toEqual(
       { member_ids: [2, 3, 1], order_type: "custom" },
     );
@@ -568,7 +507,6 @@ describe("collection management", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [],
       "/api/collections/12": both,
       "/api/library/items": { items: held, total: 3 },
@@ -591,7 +529,6 @@ describe("collection management", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [],
       "/api/collections/12": { ...detail, member_ids: [1] },
       "/api/library/items": ({ url }: { url: string }) =>
@@ -602,7 +539,7 @@ describe("collection management", () => {
     renderWithQueryClient(CollectionPage);
     await fireEvent.click(await screen.findByRole("button", { name: "Members" }));
     const search = await screen.findByLabelText("Add item");
-    await fireEvent.input(search, { target: { value: "   " } });
+    await fireEvent.input(search, { target: { value: " ".repeat(3) } });
     expect(screen.queryByText("No matching library items.")).not.toBeInTheDocument();
     await fireEvent.input(search, { target: { value: "  SECOND  " } });
     expect(await screen.findByRole("button", { name: "Add Second" })).toBeInTheDocument();
@@ -614,7 +551,6 @@ describe("collection management", () => {
     const { calls } = mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [],
       "/api/library/libraries": [
         { id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 2 },
@@ -628,7 +564,7 @@ describe("collection management", () => {
     expect(screen.queryByLabelText("Search members")).toBeNull();
     await screen.findByRole("checkbox", { name: "Movies" });
     await onlyLibrary(screen, "Movies");
-    await addTmdbTitles("11");
+    await addTmdbTitles();
     await fireEvent.input(screen.getByRole("combobox", { name: "Group" }), {
       target: { value: "Films" },
     });
@@ -643,7 +579,7 @@ describe("collection management", () => {
     await waitFor(() =>
       expect(
         calls.some(
-          (call) => call.init.method === "POST" && call.url.split("?")[0] === "/api/collections",
+          (call) => call.init.method === "POST" && call.url.split("?", 1)[0] === "/api/collections",
         ),
       ).toBe(true),
     );
@@ -651,7 +587,8 @@ describe("collection management", () => {
       JSON.parse(
         String(
           calls.find(
-            (call) => call.init.method === "POST" && call.url.split("?")[0] === "/api/collections",
+            (call) =>
+              call.init.method === "POST" && call.url.split("?", 1)[0] === "/api/collections",
           )?.init.body,
         ),
       ),
@@ -678,7 +615,6 @@ describe("collection management", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [],
       "/api/library/libraries": [
         { id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 2 },
@@ -697,7 +633,7 @@ describe("collection management", () => {
     });
     await screen.findByRole("checkbox", { name: "Movies" });
     await onlyLibrary(screen, "Movies");
-    await addTmdbTitles("11");
+    await addTmdbTitles();
     await fireEvent.click(screen.getByRole("button", { name: "Save and Sync" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Create refused");
     await fireEvent.click(await screen.findByRole("button", { name: "Retry collection creation" }));
@@ -715,7 +651,6 @@ describe("collection management", () => {
       ],
       "/api/library/items": { items: members, total: 2 },
       "/api/collections/12": detail,
-      "/api/collections/12/rule": rule,
     });
     goToCollectionView(detail, "configure");
     renderWithQueryClient(CollectionPage);
@@ -733,7 +668,6 @@ describe("collection management", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [],
       "/api/collections/12": { ...detail, tmdb_collection_id: 10 },
       "/api/collections/12/art/background/sources": { sources: {}, current_url: null },
@@ -753,7 +687,6 @@ describe("collection management", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [],
       "/api/collections/12": detail,
       "/api/library/items": { items: members, total: members.length },
@@ -824,7 +757,6 @@ describe("collection management", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collection-groups": [],
       "/api/library/libraries": [
         { id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 2 },
@@ -855,7 +787,6 @@ describe("collection management", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collections/12": detail,
       "/api/collection-groups": [],
       "/api/library/libraries": [],
@@ -900,7 +831,6 @@ describe("collection management", () => {
       "/api/collections/capabilities": capabilities,
       "/api/collection-groups": [{ name: "Ungrouped", set: null }],
       "/api/collections/12": detail,
-      "/api/collections/12/rule": rule,
     });
     renderWithQueryClient(CollectionPage);
     await screen.findByLabelText("Title");
@@ -926,8 +856,8 @@ describe("collection management", () => {
     }
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
-      const saved = calls.find((call) => call.init.method === "PUT" && call.url.includes("/rule"));
-      expect(JSON.parse(String(saved?.init.body))).toMatchObject({
+      const saved = calls.find((call) => call.init.method === "PUT");
+      expect(JSON.parse(String(saved?.init.body)).rule).toMatchObject({
         order_type: null,
         collection_mode: null,
         visible_library: null,
@@ -944,7 +874,6 @@ describe("collection management", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collections/12": { ...detail, rule, lists_missing: true },
       "/api/collection-groups": [],
       "/api/library/libraries": [],
@@ -1004,7 +933,6 @@ describe("collection management", () => {
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12/rule": rule,
       "/api/collections/12": { ...detail, rule, lists_missing: true },
       "/api/collection-groups": [],
       "/api/library/libraries": [],

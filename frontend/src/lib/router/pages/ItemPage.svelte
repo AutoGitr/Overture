@@ -83,6 +83,6 @@
   error={activeQuery.error}
   loading={activeQuery.isFetching}
   hasData={!!(item ?? summary ?? checkedPreview)}
-  onretry={() => activeQuery.refetch()}
+  onretry={async () => activeQuery.refetch()}
 />
 <DetailPanel {item} {summary} {preview} {view} />

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, vi } from "vitest";
 import NotificationHost from "../lib/components/NotificationHost.svelte";
 import { notificationState } from "../lib/stores/notificationState.svelte";
 import { criteriaClipboard } from "../lib/stores/criteriaClipboard.svelte";
+import { serverZone } from "../lib/stores/serverZone.svelte";
 import { sidebarState } from "../lib/stores/sidebarState.svelte";
 
 // jsdom doesn't implement IntersectionObserver. sv-router uses it internally
@@ -14,7 +15,7 @@ class MockIntersectionObserver implements IntersectionObserver {
   readonly root: Element | Document | null = null;
   readonly rootMargin: string = "";
   readonly scrollMargin: string = "";
-  readonly thresholds: ReadonlyArray<number> = [];
+  readonly thresholds: readonly number[] = [];
   observe(): void {}
   unobserve(): void {}
   disconnect(): void {}
@@ -43,16 +44,17 @@ Element.prototype.scrollIntoView = () => {};
 // jsdom doesn't implement matchMedia, which the "system" theme and Svelte's
 // MediaQuery read. Tests run as a device that prefers dark mode and matches
 // no other query.
-window.matchMedia = (query: string): MediaQueryList => ({
-  matches: query === "(prefers-color-scheme: dark)",
-  media: query,
-  onchange: null,
-  addEventListener: () => {},
-  removeEventListener: () => {},
-  addListener: () => {},
-  removeListener: () => {},
-  dispatchEvent: () => false,
-});
+// The mock leaves out the deprecated addListener and removeListener, so code
+// that calls them fails here.
+window.matchMedia = (query: string) =>
+  ({
+    matches: query === "(prefers-color-scheme: dark)",
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  }) satisfies Omit<MediaQueryList, "addListener" | "removeListener"> as unknown as MediaQueryList;
 
 // jsdom exposes dialog elements but not their modal lifecycle. Browser tests
 // cover native focus containment, background inertness, and Escape handling.
@@ -62,6 +64,11 @@ HTMLDialogElement.prototype.showModal = function () {
 HTMLDialogElement.prototype.close = function () {
   this.removeAttribute("open");
 };
+
+// The app's zone, as the first realtime snapshot names it.
+beforeEach(() => {
+  serverZone.current = "UTC";
+});
 
 // The app root hosts toasts and confirmations; components under test raise
 // them through the shared notification state, so every test gets a host too.
@@ -109,11 +116,11 @@ afterEach(() => {
   for (const toast of notificationState.toasts) notificationState.dismiss(toast.id);
   localStorage.clear();
   sessionStorage.clear();
-  document.cookie.split(";").forEach((cookie) => {
-    const name = cookie.split("=")[0]?.trim();
+  for (const cookie of document.cookie.split(";")) {
+    const name = cookie.split("=", 1)[0]?.trim();
     if (name) {
       document.cookie = `${name}=; Max-Age=0; path=/`;
     }
-  });
+  }
   vi.useRealTimers();
 });

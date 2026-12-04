@@ -20,7 +20,7 @@ import {
 type Matcher<T> = (query: string) => (row: T) => boolean;
 
 /** One search-by field, by the list it applies to; a list without a matcher lacks it. */
-interface SearchDef {
+type SearchDef = {
   label: string;
   /** What the field is called in the collection list, where it differs. */
   collectionsLabel?: string;
@@ -31,7 +31,7 @@ interface SearchDef {
   overturedb?: Matcher<CatalogEntryRow>;
   /** Searches TMDB on the server, for this, instead of filtering the library. */
   tmdb?: TmdbSearchBy;
-}
+};
 
 function textMatcher<T>(text: (row: T) => string | null): Matcher<T> {
   return (query) => {
@@ -160,10 +160,10 @@ export function searchDef(field: string): SearchDef | undefined {
   return hasKey(SEARCHES, field) ? SEARCHES[field] : undefined;
 }
 
-export interface SearchFieldGroup {
+export type SearchFieldGroup = {
   label: "Library" | "TMDB" | "OvertureDB" | "Collections";
   fields: MenuEntry<SidebarSearchField>[];
-}
+};
 
 function searchEntries(
   fields: readonly SidebarSearchField[],

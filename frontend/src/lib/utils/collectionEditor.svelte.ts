@@ -4,7 +4,6 @@ import {
   deleteCollectionMutation,
   getCollectionOptions,
   orphanCollectionMutation,
-  saveCollectionRuleMutation,
   setCollectionMembersMutation,
   updateCollectionMutation,
 } from "../../generated/rest/@tanstack/svelte-query.gen";
@@ -19,7 +18,7 @@ import type {
   MediaItemSummary,
   MediaType,
 } from "../../generated/rest/types.gen";
-import { patchCollectionRule, storeCollectionDetail } from "../rest/cache";
+import { storeCollectionDetail } from "../rest/cache";
 import { queryClient } from "../rest/queryClient";
 import { closeCollection } from "../router/routes";
 import { chooseAction, confirmAction, createNotifier } from "../stores/notificationState.svelte";
@@ -58,40 +57,46 @@ export class CollectionEditor extends CollectionRuleForm {
   readonly lastCriteria = new SvelteMap<MediaType, FilterGroupOutput>();
   readonly creating = false;
   // Drafts reset when saved fields change, not when unrelated collection data changes.
-  private savedTitle = $derived.by(() => this.current().title);
+  private readonly savedTitle = $derived.by(() => this.current().title);
   title = $derived(this.savedTitle);
-  private savedSortExpression = $derived.by(
+  private readonly savedSortExpression = $derived.by(
     () => this.current().sort_title_format ?? this.saved()?.rule?.sort_title_format ?? "",
   );
   sortTitleFormat = $derived(this.savedSortExpression);
-  private savedGroup = $derived.by(() => this.current().collection_group);
+  private readonly savedGroup = $derived.by(() => this.current().collection_group);
   // Only a collection Overture manages has an editor, and every one names a group.
   collectionGroup = $derived(this.savedGroup ?? "");
-  private savedCollectionMode = $derived.by(() => this.saved()?.rule?.collection_mode ?? null);
+  private readonly savedCollectionMode = $derived.by(
+    () => this.saved()?.rule?.collection_mode ?? null,
+  );
   collectionMode = $derived(this.savedCollectionMode);
-  private savedVisibleHome = $derived.by(() => this.saved()?.rule?.visible_home ?? null);
+  private readonly savedVisibleHome = $derived.by(() => this.saved()?.rule?.visible_home ?? null);
   visibleHome = $derived<boolean | null>(this.savedVisibleHome);
-  private savedSummaryExpression = $derived.by(
+  private readonly savedSummaryExpression = $derived.by(
     () => this.current().summary_format ?? this.saved()?.rule?.summary_format ?? "",
   );
   summaryFormat = $derived(this.savedSummaryExpression);
-  private savedActiveStart = $derived.by(() => this.current().active_start_mmdd);
+  private readonly savedActiveStart = $derived.by(() => this.current().active_start_mmdd);
   activeStartMmdd = $derived(this.savedActiveStart ?? "");
-  private savedActiveEnd = $derived.by(() => this.current().active_end_mmdd);
+  private readonly savedActiveEnd = $derived.by(() => this.current().active_end_mmdd);
   activeEndMmdd = $derived(this.savedActiveEnd ?? "");
-  private savedDeleteWhenInactive = $derived.by(() => this.current().delete_when_inactive);
+  private readonly savedDeleteWhenInactive = $derived.by(() => this.current().delete_when_inactive);
   deleteWhenInactive = $derived(this.savedDeleteWhenInactive);
-  private savedCollectionFiltering = $derived.by(
+  private readonly savedCollectionFiltering = $derived.by(
     () => this.saved()?.rule?.collection_filtering ?? null,
   );
   collectionFiltering = $derived(this.savedCollectionFiltering);
-  private savedVisibleShared = $derived.by(() => this.saved()?.rule?.visible_shared ?? null);
+  private readonly savedVisibleShared = $derived.by(
+    () => this.saved()?.rule?.visible_shared ?? null,
+  );
   visibleShared = $derived<boolean | null>(this.savedVisibleShared);
-  private savedVisibleLibrary = $derived.by(() => this.saved()?.rule?.visible_library ?? null);
+  private readonly savedVisibleLibrary = $derived.by(
+    () => this.saved()?.rule?.visible_library ?? null,
+  );
   visibleLibrary = $derived<boolean | null>(this.savedVisibleLibrary);
-  private savedTmdbId = $derived.by(() => this.current().tmdb_collection_id);
+  private readonly savedTmdbId = $derived.by(() => this.current().tmdb_collection_id);
   tmdbCollectionId = $derived(this.savedTmdbId ?? undefined);
-  private savedOrder = $derived.by(() => this.saved()?.rule?.order_type ?? null);
+  private readonly savedOrder = $derived.by(() => this.saved()?.rule?.order_type ?? null);
   orderType = $derived<CollectionOrder | null>(this.savedOrder);
   /** The saved rule's editable part, taken once its details load. */
   readonly #rule = draftOf(() => editableRule(this.saved()), defaultRule());
@@ -108,20 +113,28 @@ export class CollectionEditor extends CollectionRuleForm {
 
   private readonly updateRequest = createMutation(() => updateCollectionMutation());
   private readonly membersRequest = createMutation(() => setCollectionMembersMutation());
-  private readonly ruleRequest = createMutation(() => saveCollectionRuleMutation());
   private readonly deleteRequest = createMutation(() => deleteCollectionMutation());
   private readonly orphanRequest = createMutation(() => orphanCollectionMutation());
   private readonly feedback = createNotifier();
 
+  private readonly current: () => CollectionRead;
+  /** Its rule and members, null while they load. */
+  private readonly saved: () => CollectionDetail | null;
+  protected readonly libraries: () => LibrarySectionRead[];
+
   /** Edits a collection Overture manages; an unmanaged one is only adopted. */
   constructor(
-    private readonly current: () => CollectionRead,
-    /** Its rule and members, null while they load. */
-    private readonly saved: () => CollectionDetail | null,
-    private readonly libraries: () => LibrarySectionRead[],
+    current: () => CollectionRead,
+    saved: () => CollectionDetail | null,
+    libraries: () => LibrarySectionRead[],
   ) {
     super();
-    ({ defaults: this.defaults, options: this.options } = this.formQueries());
+    this.current = current;
+    this.saved = saved;
+    this.libraries = libraries;
+    const queries = this.formQueries();
+    this.defaults = queries.defaults;
+    this.options = queries.options;
     this.preview = new CriteriaPreview(
       () => this,
       () => this.collectionId,
@@ -181,7 +194,6 @@ export class CollectionEditor extends CollectionRuleForm {
     return (
       this.updateRequest.isPending ||
       this.membersRequest.isPending ||
-      this.ruleRequest.isPending ||
       this.deleteRequest.isPending ||
       this.orphanRequest.isPending
     );
@@ -209,7 +221,7 @@ export class CollectionEditor extends CollectionRuleForm {
 
   /** Start the form over from the saved collection, as after a change saved elsewhere. */
   async reload() {
-    const saved = await queryClient.fetchQuery({
+    const saved = await queryClient.query({
       ...getCollectionOptions(this.target),
       staleTime: 0,
     });
@@ -219,26 +231,20 @@ export class CollectionEditor extends CollectionRuleForm {
   }
 
   /** Save in Overture; with `sync`, then open Sync with only this collection chosen. */
-  save(sync = false) {
-    // Snapshot options before persistRule resets drafts or remounts the view.
-    const options = { ...this.target, body: optionsBody(this) };
+  async save(sync = false) {
+    // Its set decides a generated collection's criteria, so those are left out.
+    const body = this.generated
+      ? optionsBody(this)
+      : { ...optionsBody(this), rule: ruleBody(this) };
     return this.perform(async () => {
-      const rule = await this.persistRule();
-      const saved = await this.updateRequest.mutateAsync(options);
+      const saved = await this.updateRequest.mutateAsync({ ...this.target, body });
       storeCollectionDetail(saved);
-      if (rule !== undefined) patchCollectionRule(saved.id, rule);
       if (sync) await openSync({ collectionIds: [saved.id] });
       else this.feedback.success("Saved. Its next sync sends the changes to the server.");
     });
   }
 
-  /** Save the rule; its set decides a generated collection's, so that one is kept. */
-  private async persistRule() {
-    if (this.generated) return undefined;
-    return this.ruleRequest.mutateAsync({ ...this.target, body: ruleBody(this) });
-  }
-
-  setMembers(memberIds: number[], order: CollectionOrder = this.collection.order_type) {
+  async setMembers(memberIds: number[], order: CollectionOrder = this.collection.order_type) {
     return this.perform(async () => {
       storeCollectionDetail(
         await this.membersRequest.mutateAsync({
@@ -249,16 +255,17 @@ export class CollectionEditor extends CollectionRuleForm {
     });
   }
 
-  removeMember(id: number) {
+  async removeMember(id: number) {
     return this.setMembers(this.memberIds.filter((member) => member !== id));
   }
 
-  addMember(id: number) {
-    if (this.memberIds.includes(id)) return Promise.resolve(false);
-    return this.setMembers([...this.memberIds, id]);
+  async addMember(id: number) {
+    return this.memberIds.includes(id)
+      ? Promise.resolve(false)
+      : this.setMembers([...this.memberIds, id]);
   }
 
-  moveMember(id: number, targetIndex: number) {
+  async moveMember(id: number, targetIndex: number) {
     const ids = [...this.memberIds];
     const fromIndex = ids.indexOf(id);
     if (
@@ -267,7 +274,7 @@ export class CollectionEditor extends CollectionRuleForm {
       targetIndex >= ids.length ||
       fromIndex === targetIndex
     ) {
-      return Promise.resolve(false);
+      return false;
     }
     ids.splice(fromIndex, 1);
     ids.splice(targetIndex, 0, id);
@@ -282,16 +289,16 @@ export class CollectionEditor extends CollectionRuleForm {
   /** The servers holding a copy of it, or that a sync puts it on, as users know them. */
   get holders(): string {
     const { copies } = this.collection;
-    return copies.length
+    return copies.length > 0
       ? settingsState.serverNames(copies.map((copy) => copy.server_id))
       : settingsState.media_server_name;
   }
 
   /** Why Overture cannot stop managing it, or null when it can. */
   get orphanBlocker(): string | null {
-    if (this.collection.withheld)
-      return `It is not on ${settingsState.media_server_name}; delete it instead`;
-    return this.deleteBlocker;
+    return this.collection.withheld
+      ? `It is not on ${settingsState.media_server_name}; delete it instead`
+      : this.deleteBlocker;
   }
 
   /** Stop managing it; the server keeps it, and it moves to Unmanaged. */

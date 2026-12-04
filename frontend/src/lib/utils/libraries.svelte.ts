@@ -33,12 +33,12 @@ export function inLibraryOrder<T>(
 }
 
 /** The libraries of one media server, in the order it lists them. */
-export interface ServerLibraries<T> {
+export type ServerLibraries<T> = {
   server: MediaServerRead;
   /** What names the group: the server's title when several are configured, else empty. */
   label: string;
   libraries: T[];
-}
+};
 
 /** *libraries* grouped by their server, in the order MEDIA_SERVERS lists the servers. */
 export function librariesByServer<T extends { server_id: number }>(
@@ -54,6 +54,17 @@ export function librariesByServer<T extends { server_id: number }>(
 }
 
 /** Name a library with its server, as a message says what it tests: "Movies on Plex". */
+/** Whether any of *ids* is a Plex library, the one server with smart collections. */
+export function spansPlex(
+  libraries: readonly LibrarySectionRead[],
+  ids: readonly string[],
+): boolean {
+  return libraries.some(
+    (library) =>
+      ids.includes(library.id) && settingsState.server(library.server_id)?.type === "plex",
+  );
+}
+
 export function libraryScope(library: { title: string; server_id: number }): string {
   const server = settingsState.server(library.server_id);
   return server ? `${library.title} on ${server.title}` : library.title;
@@ -73,10 +84,10 @@ export function librarySummary(
 }
 
 /** A library a collection spans, by Overture's ID, and what it holds. */
-export interface ChosenLibrary {
+export type ChosenLibrary = {
   id: string;
   media_type: MediaType;
-}
+};
 
 /**
  * What collections can do, by media type, on the servers of the libraries
@@ -110,7 +121,7 @@ export class CollectionOptions {
         .map((library) => library.id);
       return {
         ...getCollectionCapabilitiesOptions({
-          query: { media_type, library_ids: ids.length ? ids : undefined },
+          query: { media_type, library_ids: ids.length > 0 ? ids : undefined },
         }),
         // Choosing a library asks again; the form keeps its fields meanwhile.
         placeholderData: keepPreviousData,
@@ -132,11 +143,12 @@ export class CollectionOptions {
   /** What collections holding all of *mediaTypes* can do; movies when there are none. */
   shared(mediaTypes: readonly MediaType[]): CollectionCapabilities | undefined {
     const [first = "movie", ...rest] = mediaTypes;
-    const base = this.for(first).data;
-    return rest.reduce((shared, mediaType) => {
+    let shared = this.for(first).data;
+    for (const mediaType of rest) {
       const other = this.for(mediaType).data;
-      return shared && other ? commonCapabilities(shared, other) : undefined;
-    }, base);
+      shared = shared && other ? commonCapabilities(shared, other) : undefined;
+    }
+    return shared;
   }
 }
 

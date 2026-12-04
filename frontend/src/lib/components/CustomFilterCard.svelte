@@ -33,7 +33,7 @@
     mediaType: MediaType;
   } = $props();
 
-  interface Draft {
+  type Draft = {
     /** The saved filter being edited; null for a new one. */
     id: number | null;
     name: string;
@@ -190,14 +190,14 @@
           <button
             type="button"
             class="btn btn-secondary btn-sm"
-            onclick={() => save(true)}
+            onclick={async () => save(true)}
             disabled={busy || !draft.name.trim()}>Save as new</button
           >
         {/if}
         <button
           type="button"
           class="btn btn-primary btn-sm"
-          onclick={() => save(false)}
+          onclick={async () => save(false)}
           disabled={busy || !changed || !draft.name.trim()}>Save filter</button
         >
       </div>

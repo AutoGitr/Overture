@@ -2,62 +2,62 @@ import type { Snippet } from "svelte";
 
 export type NoticeTone = "success" | "info" | "warning" | "error";
 
-export interface NoticeAction {
+export type NoticeAction = {
   label: string;
   run: () => unknown;
   /** The action's work is in flight; shown as `pendingLabel` only if it lasts. */
   pending?: boolean;
   pendingLabel?: string;
-}
+};
 
-export interface ToastOptions {
+export type ToastOptions = {
   title?: string;
   action?: NoticeAction;
-}
+};
 
-export interface Toast {
+export type Toast = {
   id: number;
   tone: NoticeTone;
   message: string;
   title?: string;
   action?: NoticeAction;
-}
+};
 
-export interface ConfirmOptions {
+export type ConfirmOptions = {
   title: string;
   message: string;
   confirmLabel?: string;
   /** Destructive confirmations get a danger button and start focused on Cancel. */
   destructive?: boolean;
-}
+};
 
 /** One way to carry out an action, picked in the confirmation dialog. */
-export interface ConfirmChoice<T extends string = string> {
+export type ConfirmChoice<T extends string = string> = {
   value: T;
   label: string;
   description?: string;
   /** Why the choice is unavailable, shown instead of offering it. */
   unavailable?: string;
-}
+};
 
-export interface ChooseOptions<T extends string> extends ConfirmOptions {
+export type ChooseOptions<T extends string> = {
   choices: ConfirmChoice<T>[];
-}
+} & ConfirmOptions;
 
 /** Choices to tick in any combination, at least one. */
-export interface SelectOptions<T extends string> extends ChooseOptions<T> {
+export type SelectOptions<T extends string> = {
   /** Ticked when the dialog opens. */
   initial?: T[];
-}
+} & ChooseOptions<T>;
 
-export interface ConfirmRequest extends ConfirmOptions {
+export type ConfirmRequest = {
   choices?: ConfirmChoice[];
   /** The choices combine: each is ticked or not, instead of one being picked. */
   multiple?: boolean;
   initial?: string[];
   /** Settles with the confirmed choices, `["confirm"]` without any, or `null` on cancel. */
   resolve: (chosen: string[] | null) => void;
-}
+} & ConfirmOptions;
 
 /**
  * Every toast closes itself after the same time, so none needs closing by hand.
@@ -77,7 +77,7 @@ class ToastClock {
   private startedAt = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private stopped = false;
-  private expire: () => void;
+  private readonly expire: () => void;
 
   constructor(expire: () => void) {
     this.expire = expire;
@@ -123,7 +123,7 @@ class NotificationState {
    */
   private hosts = $state<symbol[]>([]);
   private nextId = 1;
-  private clocks = new Map<number, ToastClock>();
+  private readonly clocks = new Map<number, ToastClock>();
 
   get activeHost(): symbol | undefined {
     return this.hosts.at(-1);
@@ -184,7 +184,7 @@ class NotificationState {
     };
   }
 
-  confirm(
+  async confirm(
     options: ConfirmOptions | ChooseOptions<string> | (SelectOptions<string> & { multiple: true }),
   ): Promise<string[] | null> {
     this.settleConfirm(null);

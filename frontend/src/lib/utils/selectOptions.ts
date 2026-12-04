@@ -1,7 +1,7 @@
 import { keysOf } from "./records";
 
 /** One choice a `Select` offers. */
-export interface SelectOption<V = string> {
+export type SelectOption<V = string> = {
   value: V;
   label: string;
   /** A note beside the label, such as how many titles hold it. */
@@ -9,7 +9,7 @@ export interface SelectOption<V = string> {
   disabled?: boolean;
   /** The heading it is listed under; options sharing one sit together. */
   group?: string;
-}
+};
 
 /** Options for values that are their own labels. */
 export function toOptions<V extends string>(values: readonly V[]): SelectOption<V>[] {

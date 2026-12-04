@@ -1,10 +1,10 @@
 /** A managed collection a run can choose by itself. */
-export interface ChoosableCollection {
+export type ChoosableCollection = {
   id: number;
   title: string;
   /** The group it belongs to. */
   group: string;
-}
+};
 
 export function toggleSelectedValue<T extends string>(values: T[], value: T): T[] {
   return values.includes(value)
@@ -32,10 +32,10 @@ export function allValuesSelected(selectedValues: string[], availableValues: str
 }
 
 /** The collections a run covers: every one, or only the chosen groups. */
-export interface CollectionChoice {
+export type CollectionChoice = {
   all: boolean;
   groups: string[];
-}
+};
 
 /**
  * Toggle one of the *available* groups. Every collection includes every group,

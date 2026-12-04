@@ -2,7 +2,7 @@
 
 lazy from collections.abc import Callable
 lazy from dataclasses import dataclass, field
-lazy from datetime import datetime
+lazy from datetime import date, datetime
 lazy from pathlib import PurePath, PurePosixPath, PureWindowsPath
 lazy from typing import Protocol
 
@@ -21,19 +21,29 @@ class ItemIdentity(Protocol):
     """What a server needs to find its copy of a library item."""
 
     @property
-    def media_type(self) -> MediaType: ...
+    def media_type(self) -> MediaType:
+        """Whether the item is a movie or a show."""
+        ...
 
     @property
-    def title(self) -> str: ...
+    def title(self) -> str:
+        """The item's title."""
+        ...
 
     @property
-    def tmdb_id(self) -> int | None: ...
+    def tmdb_id(self) -> int | None:
+        """The item's TMDB ID, if known."""
+        ...
 
     @property
-    def tvdb_id(self) -> int | None: ...
+    def tvdb_id(self) -> int | None:
+        """The item's TVDB ID, if known."""
+        ...
 
     @property
-    def imdb_id(self) -> str | None: ...
+    def imdb_id(self) -> str | None:
+        """The item's IMDb ID, if known."""
+        ...
 
 
 def server_path(path: str) -> PurePath:
@@ -451,7 +461,7 @@ class ServerItem:
     last_played_at: datetime | None = None
     unplayed: bool | None = None
     in_progress: bool | None = None
-    release_date: str | None = None
+    release_date: date | None = None
     #: How many versions (files) of a movie the server holds, where it says.
     versions: int | None = None
     server_added_at: datetime | None = None

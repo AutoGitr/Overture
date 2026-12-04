@@ -61,7 +61,7 @@
     {/if}
   </MetricGrid>
 
-  {#if breakdown.length}
+  {#if breakdown.length > 0}
     <div class="sub-breakdown">
       {#each breakdown as part (part.label)}
         <div class="sub-item">

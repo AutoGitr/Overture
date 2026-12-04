@@ -66,6 +66,30 @@ def format_sort_title(template: str, *, title: str, group: str | None) -> str:
     return result
 
 
+#: The sort title a group takes when its separator is turned on without one
+#: that starts with the group's name.
+GROUPED_SORT_TITLE = "{group} {title}"
+
+
+def separator_sort_title(template: str | None, group: str) -> str | None:
+    """The sort title that heads *group*'s collections, as a separator's.
+
+    It is what *template* puts before the title, which each of their sort
+    titles starts with; ``None`` when that is blank, as without a template or
+    with ``{title}``, where each sorts by its own name.
+    """
+    if not template:
+        return None
+    head = ""
+    for literal, name, _, _ in Formatter().parse(validate_sort_title_format(template)):
+        head += literal
+        if name == "title":
+            break
+        if name == "group":
+            head += sortable(group)
+    return head.strip() or None
+
+
 #: A label or Radarr/Sonarr tag given to a collection's members.
 type MemberTagFormat = Annotated[
     str, Field(min_length=1, max_length=200), AfterValidator(validate_sort_title_format)

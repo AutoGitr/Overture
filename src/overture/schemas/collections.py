@@ -391,7 +391,7 @@ class CollectionRead(StrictBaseModel):
     #: What its libraries hold, movies first.
     media_types: list[MediaType]
     library_ids: list[str]
-    server_added_at: str | None = None
+    server_added_at: datetime | None = None
     #: Its collections on the configured servers, the lead first: the one
     #: whose images and link stand for it. None while it is withheld.
     copies: list[CollectionCopyRead] = Field(default_factory=list[CollectionCopyRead])
@@ -531,9 +531,7 @@ def collection_read(
         child_count=row.child_count,
         media_types=row.media_types,
         library_ids=row.library_ids,
-        server_added_at=row.server_added_at.isoformat()
-        if row.server_added_at
-        else None,
+        server_added_at=row.server_added_at,
         copies=[
             CollectionCopyRead(
                 server_id=copy.server_id,
@@ -698,6 +696,14 @@ class CollectionCreate(CollectionOptions):
     rule: CollectionRuleWrite
 
 
+class CollectionUpdate(CollectionOptions):
+    """Save a collection's options and what it selects, together."""
+
+    #: Its criteria, left out to keep those saved; a collection its group's set
+    #: makes always leaves them out, as the set decides them.
+    rule: CollectionRuleWrite | None = None
+
+
 class CollectionMembersUpdate(StrictBaseModel):
     """Replace membership and optionally set its display order."""
 
@@ -747,15 +753,20 @@ class CollectionRuleRead(CollectionRuleWrite):
 
 
 class CustomSetValue(StrictBaseModel):
-    """One collection of a custom set."""
+    """One collection of a custom set, with criteria for each media type it holds.
+
+    It is made in the set's libraries of the media types it has criteria for,
+    and in no other: a universe can name movie franchises for movies and
+    shows for shows under one name.
+    """
 
     name: Annotated[str, Field(min_length=1, max_length=200)]
-    criteria: FilterGroup
+    criteria: Annotated[dict[MediaType, FilterGroup], Field(min_length=1)]
 
     @model_validator(mode="after")
     def validate_criteria(self) -> Self:
-        """Each collection needs a condition of its own."""
-        if self.criteria.is_empty():
+        """Each collection needs a condition of its own for each media type."""
+        if any(criteria.is_empty() for criteria in self.criteria.values()):
             raise ValueError(f"Add a condition to {self.name}")
         return self
 

@@ -9,7 +9,7 @@ import {
 } from "../../../lib/utils/externalLinks";
 import { mediaItem, season as fixtureSeason } from "../../helpers/fixtures";
 
-const item = mediaItem({ id: 1, title: "Show", media_type: "show", tmdb_id: 117648 });
+const item = mediaItem({ id: 1, title: "Show", media_type: "show", tmdb_id: 117_648 });
 const season = fixtureSeason({ id: 10, media_item_id: 1, season_num: 2 });
 
 describe("buildTmdbUrl", () => {
@@ -57,7 +57,7 @@ describe("site links", () => {
 
   it("names movies and shows the way each site does", () => {
     expect(buildTvdbUrl(movie)).toBe("https://thetvdb.com/dereferrer/movie/169");
-    expect(buildTvdbUrl({ ...item, title: "MasterClass: Annie Leibovitz", tvdb_id: 343797 })).toBe(
+    expect(buildTvdbUrl({ ...item, title: "MasterClass: Annie Leibovitz", tvdb_id: 343_797 })).toBe(
       "https://thetvdb.com/dereferrer/series/343797",
     );
     expect(buildPosterDbUrl(item)).toBe("https://theposterdb.com/search?term=Show&section=shows");

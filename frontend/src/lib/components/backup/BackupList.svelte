@@ -1,19 +1,13 @@
 <script lang="ts">
   import HardDrive from "@lucide/svelte/icons/hard-drive";
   import { createQuery } from "@tanstack/svelte-query";
-  import {
-    getBackupScheduleOptions,
-    listBackupsOptions,
-  } from "../../../generated/rest/@tanstack/svelte-query.gen";
-  import { formatBytes, formatDateInTimezone } from "../../utils/popupFormat";
+  import { listBackupsOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
+  import { formatBytes, formatInstant } from "../../utils/popupFormat";
   import DataStatus from "../DataStatus.svelte";
   import BackupSection from "./BackupSection.svelte";
 
   const backupsQuery = createQuery(() => listBackupsOptions());
-  // Dates read in the schedule's timezone, as its next run does.
-  const scheduleQuery = createQuery(() => getBackupScheduleOptions());
   let backups = $derived(backupsQuery.data?.backups ?? []);
-  let timezone = $derived(scheduleQuery.data?.timezone ?? "UTC");
 </script>
 
 <BackupSection icon={HardDrive} title="Existing backups" count={backups.length}>
@@ -22,7 +16,7 @@
     error={backupsQuery.error}
     loading={backupsQuery.isFetching}
     hasData={backupsQuery.data !== undefined}
-    onretry={() => backupsQuery.refetch()}
+    onretry={async () => backupsQuery.refetch()}
   />
   {#if backupsQuery.data}
     <p class="hint">Saved in <code>{backupsQuery.data.directory}</code>.</p>
@@ -36,7 +30,7 @@
           <span class="backup-name">{backup.filename}</span>
           <span class="backup-meta">
             <span class="backup-size">{formatBytes(backup.size_bytes)}</span>
-            <span>{formatDateInTimezone(backup.created_at, timezone)}</span>
+            <span>{formatInstant(backup.created_at)}</span>
           </span>
         </li>
       {/each}

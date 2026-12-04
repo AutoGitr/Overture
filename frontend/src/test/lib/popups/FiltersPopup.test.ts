@@ -484,13 +484,13 @@ describe("FiltersPopup edits one draft of the filter set", () => {
     );
     if (operation === "set_group")
       await chooseOption(view.getByLabelText("Target group"), "Weekend");
-    if (operation === "set_order" && "order_type" in expected && expected.order_type)
+    else if (operation === "set_order" && "order_type" in expected && expected.order_type)
       await chooseOption(await view.findByLabelText(/^Sort/), "Title (A to Z)");
-    if (operation === "apply_sort_title_format")
+    else if (operation === "apply_sort_title_format")
       await fireEvent.input(view.getByRole("textbox", { name: /^Sort title template/ }), {
         target: { value: "+{title}" },
       });
-    if (operation === "set_visibility") {
+    else if (operation === "set_visibility") {
       await chooseOption(view.getByLabelText("Visibility"), "Hide collection");
       await fireEvent.click(view.getByLabelText("Visible on home"));
     }
@@ -559,7 +559,7 @@ describe("FiltersPopup edits one draft of the filter set", () => {
     await fireEvent.click(view.getByLabelText("Operation"));
     const operations = within(view.getByRole("listbox"))
       .getAllByRole("option")
-      .map((option) => option.textContent?.trim());
+      .map((option) => option.textContent.trim());
     expect(operations).toEqual([
       "Adopt unmanaged",
       "Assign group",

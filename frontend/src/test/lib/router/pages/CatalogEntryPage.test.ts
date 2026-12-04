@@ -65,7 +65,7 @@ describe("catalog detail drafts", () => {
         media_type: "show",
         title: "Breaking Bad",
         tmdb_id: 1396,
-        tvdb_id: 81189,
+        tvdb_id: 81_189,
         poster_url: "https://image.tmdb.org/t/p/original/catalog.jpg",
       }),
     });
@@ -227,7 +227,7 @@ describe("catalog detail drafts", () => {
     expect(screen.getByText("ThemerrDB", { selector: ".badge" })).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Clear theme" }));
     await waitFor(() =>
-      expect(calls.filter((call) => call.init.method === "PUT").at(-1)?.init.body).toBe(
+      expect(calls.findLast((call) => call.init.method === "PUT")?.init.body).toBe(
         JSON.stringify({ youtube_id_overturedb: null }),
       ),
     );
@@ -269,7 +269,7 @@ describe("catalog detail drafts", () => {
       entry: catalogEntry({
         media_type: "show",
         tmdb_id: null,
-        tvdb_id: 81189,
+        tvdb_id: 81_189,
         seasons: [{ season_num: 1, poster_url: poster }],
       }),
     });
@@ -366,7 +366,7 @@ describe("catalog detail drafts", () => {
       "/api/tmdb/movie/348/art/poster/sources": {
         sources: { tmdb: [artCandidate({ url: poster })] },
       },
-      "/api/catalog/catalog/movie/tmdb-348/draft": () =>
+      "/api/catalog/catalog/movie/tmdb-348/draft": async () =>
         new Promise<Response>((resolve) => {
           finish = resolve;
         }),

@@ -23,10 +23,10 @@ test("sidebar row hit areas preserve selection, poster links, and badge actions"
       server_poster_version: "v1",
     }),
   );
-  await page.route("**/api/library/items?*", (route) =>
+  await page.route("**/api/library/items?*", async (route) =>
     route.fulfill({ json: { items, total: items.length } }),
   );
-  await page.route("**/api/library/items/100", (route) =>
+  await page.route("**/api/library/items/100", async (route) =>
     route.fulfill({
       json: mediaItem({
         id: 100,
@@ -36,14 +36,16 @@ test("sidebar row hit areas preserve selection, poster links, and badge actions"
       }),
     }),
   );
-  await context.route("**/api/library/items/*/provider-**", (route) =>
+  await context.route("**/api/library/items/*/provider-**", async (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
       body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
     }),
   );
-  await page.route("**/api/themes/search?**", (route) => route.fulfill({ json: { results: [] } }));
-  await page.route("**/api/catalog/items/*/sources", (route) =>
+  await page.route("**/api/themes/search?**", async (route) =>
+    route.fulfill({ json: { results: [] } }),
+  );
+  await page.route("**/api/catalog/items/*/sources", async (route) =>
     route.fulfill({ json: { found: false, item: null, seasons: [] } }),
   );
   await logIn(page);
@@ -78,15 +80,17 @@ test("sidebar row hit areas preserve selection, poster links, and badge actions"
 });
 
 test("a collection theme badge opens its theme view", async ({ page }) => {
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({
       json: appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
     }),
   );
-  await page.route("**/api/collections{,?*}", (route) =>
+  await page.route("**/api/collections{,?*}", async (route) =>
     route.fulfill({ json: [collection({ id: 1, title: "Action" })] }),
   );
-  await page.route("**/api/themes/search?**", (route) => route.fulfill({ json: { results: [] } }));
+  await page.route("**/api/themes/search?**", async (route) =>
+    route.fulfill({ json: { results: [] } }),
+  );
   await logIn(page);
   // Every collection is in a group; the second click lists them all at once.
   await page.getByRole("button", { name: /^(Collections|Groups) \(/ }).click();
@@ -114,10 +118,10 @@ test("a ten-thousand-item library stays virtualized and interactive", async ({ p
     if (mediaType !== "movie") return route.fallback();
     await route.fulfill({ json: { items, total: items.length } });
   });
-  await page.route("**/api/library/items/10000", (route) =>
+  await page.route("**/api/library/items/10000", async (route) =>
     route.fulfill({
       json: mediaItem({
-        id: 10000,
+        id: 10_000,
         title: "Movie 09999",
         year: 2024,
       }),
@@ -127,7 +131,7 @@ test("a ten-thousand-item library stays virtualized and interactive", async ({ p
   const loadStarted = Date.now();
   await logIn(page);
   await expect(page.getByRole("button", { name: "Select Movie 00000" })).toBeVisible();
-  expect(Date.now() - loadStarted).toBeLessThan(8_000);
+  expect(Date.now() - loadStarted).toBeLessThan(8000);
   expect(await page.locator('button[aria-label^="Select Movie "]').count()).toBeLessThan(100);
 
   const interactionStarted = Date.now();
@@ -136,7 +140,7 @@ test("a ten-thousand-item library stays virtualized and interactive", async ({ p
   await expect(last).toBeVisible();
   await last.click();
   await expect(page.getByRole("heading", { name: "Movie 09999", exact: true })).toBeVisible();
-  expect(Date.now() - interactionStarted).toBeLessThan(2_000);
+  expect(Date.now() - interactionStarted).toBeLessThan(2000);
 });
 
 test("catalog browsing filters drafts and saves and discards artwork on desktop and mobile", async ({
@@ -147,31 +151,31 @@ test("catalog browsing filters drafts and saves and discards artwork on desktop 
     entry: catalogEntry({ poster_url: "https://image.tmdb.org/t/p/original/catalog.jpg" }),
     library_item_id: 1,
   });
-  await page.route("https://image.tmdb.org/**", (route) =>
+  await page.route("https://image.tmdb.org/**", async (route) =>
     route.fulfill({
       contentType: "image/svg+xml",
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>',
     }),
   );
-  await page.route("**/api/settings", (route) =>
+  await page.route("**/api/settings", async (route) =>
     route.fulfill({ json: appSettings({ tmdb_configured: true, auto_match_art: false }) }),
   );
-  await page.route("**/api/catalog/catalog?*", (route) => {
+  await page.route("**/api/catalog/catalog?*", async (route) => {
     const type = new URL(route.request().url()).searchParams.get("media_type");
     return route.fulfill({
       json:
         type === "movie"
           ? [
               catalogRow({ ...(detail.draft ?? detail.entry), has_draft: !!detail.draft }),
-              catalogRow({ entry_key: "tmdb-329865", title: "Arrival", tmdb_id: 329865 }),
+              catalogRow({ entry_key: "tmdb-329865", title: "Arrival", tmdb_id: 329_865 }),
             ]
           : [],
     });
   });
-  await page.route("**/api/catalog/catalog/movie/tmdb-348", (route) =>
+  await page.route("**/api/catalog/catalog/movie/tmdb-348", async (route) =>
     route.fulfill({ json: detail }),
   );
-  await page.route("**/api/catalog/catalog/movie/tmdb-348/draft", (route) => {
+  await page.route("**/api/catalog/catalog/movie/tmdb-348/draft", async (route) => {
     detail = {
       ...detail,
       draft:
@@ -181,7 +185,7 @@ test("catalog browsing filters drafts and saves and discards artwork on desktop 
     };
     return route.fulfill({ json: detail });
   });
-  await page.route("**/api/tmdb/movie/348/art/poster/sources*", (route) =>
+  await page.route("**/api/tmdb/movie/348/art/poster/sources*", async (route) =>
     route.fulfill({
       json: {
         sources: {

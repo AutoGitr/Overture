@@ -8,13 +8,13 @@ import type {
 } from "../../generated/rest/types.gen";
 import { confirmAction, createNotifier } from "../stores/notificationState.svelte";
 import { errorMessage } from "./errors";
-import { formatDateInTimezone, formatDuration } from "./popupFormat";
+import { formatDuration, formatInstant } from "./popupFormat";
 
 /** One mutation handle, as returned by `createMutation`. */
-interface Mutation<TVariables> {
+type Mutation<TVariables> = {
   mutateAsync: (variables: TVariables) => Promise<unknown>;
   isPending: boolean;
-}
+};
 
 /** The request body every saved-schedule create and update shares. */
 export type ScheduleWrite<TConfig> = Omit<SyncScheduleWrite | BulkAssetsScheduleWrite, "config"> & {
@@ -28,22 +28,22 @@ export type SavedSchedule<TConfig> = Omit<
 > & { config: TConfig };
 
 /** The schedule list, as `createQuery` returns it. */
-interface ScheduleList<TSchedule> {
+type ScheduleList<TSchedule> = {
   data: TSchedule[] | undefined;
   isPending: boolean;
   isFetching: boolean;
   error: unknown;
   refetch: () => Promise<unknown>;
-}
+};
 
-export interface ScheduleControllerOptions<TConfig, TSchedule extends SavedSchedule<TConfig>> {
+export type ScheduleControllerOptions<TConfig, TSchedule extends SavedSchedule<TConfig>> = {
   /** The saved schedules; realtime announcements invalidate it. */
   list: ScheduleList<TSchedule>;
   create: Mutation<{ body: ScheduleWrite<TConfig> }>;
   update: Mutation<{ body: ScheduleWrite<TConfig>; path: { schedule_id: number } }>;
   remove: Mutation<{ path: { schedule_id: number } }>;
   run: Mutation<{ path: { schedule_id: number } }>;
-}
+};
 
 /** Build the request body used to create or update a saved schedule. */
 export function buildScheduleWrite<TConfig>(params: {
@@ -60,15 +60,15 @@ export function buildScheduleWrite<TConfig>(params: {
   };
 }
 
-/** Format a schedule date in the given timezone, or a placeholder when unset. */
-export function formatScheduleDate(value: string | null | undefined, timezone: string): string {
-  return value ? formatDateInTimezone(value, timezone) : "Not scheduled";
+/** Format a schedule date in the app's zone, or a placeholder when unset. */
+export function formatScheduleDate(value: string | null | undefined): string {
+  return value ? formatInstant(value) : "Not scheduled";
 }
 
 /** What a schedule's last run did: "41s, 12 queued, 1 failed" or "Failed after 3s". */
 export function formatRunSummary(summary: ScheduleRunSummary): string {
   const duration = formatDuration(summary.duration_seconds);
-  const counts = Object.entries(summary.counts ?? {}).map(([name, count]) => `${count} ${name}`);
+  const counts = Object.entries(summary.counts).map(([name, count]) => `${count} ${name}`);
   const parts = [
     summary.failed ? `failed${duration && ` after ${duration}`}` : duration,
     ...counts,
@@ -92,8 +92,8 @@ export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig
     return this.expandedIds.has(id);
   }
 
-  private options: ScheduleControllerOptions<TConfig, TSchedule>;
-  private feedback = createNotifier();
+  private readonly options: ScheduleControllerOptions<TConfig, TSchedule>;
+  private readonly feedback = createNotifier();
 
   constructor(options: ScheduleControllerOptions<TConfig, TSchedule>) {
     this.options = options;
@@ -152,20 +152,20 @@ export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig
         cronExpression,
         config,
       });
-      if (this.editingId !== null) {
+      if (this.editingId === null) {
+        await this.options.create.mutateAsync({ body });
+        this.feedback.success("Schedule saved.");
+      } else {
         await this.options.update.mutateAsync({
           body,
           path: { schedule_id: this.editingId },
         });
         this.feedback.success("Schedule updated.");
-      } else {
-        await this.options.create.mutateAsync({ body });
-        this.feedback.success("Schedule saved.");
       }
       this.clearEdit();
       await this.reload();
-    } catch (err) {
-      this.feedback.error(errorMessage(err, "Failed to save schedule"));
+    } catch (error) {
+      this.feedback.error(errorMessage(error, "Failed to save schedule"));
     }
   }
 
@@ -194,8 +194,8 @@ export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig
         path: { schedule_id: schedule.id },
       });
       await this.reload();
-    } catch (err) {
-      this.feedback.error(errorMessage(err, "Failed to update schedule"));
+    } catch (error) {
+      this.feedback.error(errorMessage(error, "Failed to update schedule"));
     }
   }
 
@@ -213,8 +213,8 @@ export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig
       this.expandedIds.delete(schedule.id);
       if (this.editingId === schedule.id) this.clearEdit();
       await this.reload();
-    } catch (err) {
-      this.feedback.error(errorMessage(err, "Failed to remove schedule"));
+    } catch (error) {
+      this.feedback.error(errorMessage(error, "Failed to remove schedule"));
     }
   }
 
@@ -224,8 +224,8 @@ export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig
       await this.options.run.mutateAsync({ path: { schedule_id: schedule.id } });
       this.feedback.success(`"${schedule.name}" queued.`);
       await this.reload();
-    } catch (err) {
-      this.feedback.error(errorMessage(err, "Failed to run schedule"));
+    } catch (error) {
+      this.feedback.error(errorMessage(error, "Failed to run schedule"));
     }
   }
 

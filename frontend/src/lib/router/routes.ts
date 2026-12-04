@@ -48,11 +48,11 @@ type SelectableItem = { title: string; media_type: SidebarTab } & (
 type SelectableCollection = { id: number; title: string };
 type SelectableSeason = { season_num: number };
 
-const loadLibraryPage = () => import("./pages/LibraryPage.svelte");
-const loadCollectionPage = () => import("./pages/CollectionPage.svelte");
-const loadCollectionGroupPage = () => import("./pages/CollectionGroupPage.svelte");
-const loadItemPage = () => import("./pages/ItemPage.svelte");
-const loadRedirectToLibrary = () => import("./pages/RedirectToLibrary.svelte");
+const loadLibraryPage = async () => import("./pages/LibraryPage.svelte");
+const loadCollectionPage = async () => import("./pages/CollectionPage.svelte");
+const loadCollectionGroupPage = async () => import("./pages/CollectionGroupPage.svelte");
+const loadItemPage = async () => import("./pages/ItemPage.svelte");
+const loadRedirectToLibrary = async () => import("./pages/RedirectToLibrary.svelte");
 
 const itemSubroutes = {
   "/": loadItemPage,
@@ -79,8 +79,8 @@ const mediaTypeRoutes = {
   "/:itemSlug": itemSubroutes,
 };
 
-const loadCatalogPage = () => import("./pages/CatalogPage.svelte");
-const loadCatalogEntryPage = () => import("./pages/CatalogEntryPage.svelte");
+const loadCatalogPage = async () => import("./pages/CatalogPage.svelte");
+const loadCatalogEntryPage = async () => import("./pages/CatalogEntryPage.svelte");
 
 // A catalog collection has no seasons; library collections also have a rule and
 // settings, which OvertureDB has no part in.
@@ -114,7 +114,7 @@ const router = createRouter({
   "/shows": mediaTypeRoutes,
   "/collections": collectionSubroutes,
   "/overturedb": {
-    layout: () => import("./pages/CatalogLayout.svelte"),
+    layout: async () => import("./pages/CatalogLayout.svelte"),
     "/movies": catalogTypeRoutes(catalogEntrySubroutes),
     "/shows": catalogTypeRoutes(catalogEntrySubroutes),
     "/collections": catalogTypeRoutes(catalogCollectionSubroutes),
@@ -123,7 +123,11 @@ const router = createRouter({
   "*": loadRedirectToLibrary,
 });
 
+// sv-router returns plain functions, which its types declare as methods; its
+// own documentation destructures them.
+// eslint-disable-next-line @typescript-eslint/unbound-method -- see above
 export const { navigate, route } = router;
+// eslint-disable-next-line @typescript-eslint/unbound-method -- see above
 const { p } = router;
 
 /** Whether a navigation replaces the current history entry. */
@@ -340,8 +344,6 @@ function sidebarSearch(): Record<string, string | number | boolean> {
   return search;
 }
 
-export { searchParams };
-
 /** Navigate to a specific collection. */
 export function goToCollection(collection: SelectableCollection): void {
   void navigate("/collections/:collectionSlug", {
@@ -351,7 +353,7 @@ export function goToCollection(collection: SelectableCollection): void {
 }
 
 /** Open *item*'s detail view; resolves once its route, loaded lazily, is shown. */
-export function goToItem(
+export async function goToItem(
   item: SelectableItem,
   { replace }: NavigateOptions = {},
 ): Promise<unknown> {
@@ -362,11 +364,10 @@ export function goToItem(
   });
 }
 
-/** Navigate to an item's Art tab, optionally on a specific sub-tab. */
+/** Navigate to an item's Art tab, on its poster unless another sub-tab is named. */
 export function goToItemArt(
   item: SelectableItem,
-  subtab: ArtSubTab = "poster",
-  { replace }: NavigateOptions = {},
+  { subtab = "poster", replace }: NavigateOptions & { subtab?: ArtSubTab } = {},
 ): void {
   void navigate(`${tabBase(item.media_type)}/:itemSlug/art/:subtab`, {
     params: { itemSlug: itemSlug(item), subtab },
@@ -404,12 +405,16 @@ export function goToItemView(
   options?: NavigateOptions,
 ): void {
   if (view.mode === "themes") goToItemThemes(item, options);
-  else if (view.drillSeasonNum !== null) {
+  else if (view.drillSeasonNum === null) {
+    goToItemArt(item, { ...options, subtab: view.artSubTab });
+  } else {
     goToSeason(item, { season_num: view.drillSeasonNum }, options);
-  } else goToItemArt(item, view.artSubTab, options);
+  }
 }
 
 /** Back out of a season drill-in to the season grid. */
 export function goToSeasonsList(item: SelectableItem): void {
-  goToItemArt(item, "seasons");
+  goToItemArt(item, { subtab: "seasons" });
 }
+
+export { searchParams } from "sv-router";

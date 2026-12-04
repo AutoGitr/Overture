@@ -41,7 +41,7 @@
     onchange={(event) => onchange(event.currentTarget.checked)}
   />
   <span>Current sidebar items</span>
-  {#if sidebarItems || collectionIds}
+  {#if sidebarItems ?? collectionIds}
     <span class="item-count">{count.toLocaleString()} {noun}</span>
   {:else}
     <span class="hint">Show movies or shows in the sidebar to use this.</span>

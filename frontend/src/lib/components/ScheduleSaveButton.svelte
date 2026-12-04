@@ -13,7 +13,7 @@
   } = $props();
 </script>
 
-<button
+<button type="button"
   class="btn btn-secondary"
   onclick={onsave}
   title={blocker ?? undefined}

@@ -39,7 +39,7 @@
     try {
       const result = await request.mutateAsync({ ...target, body: { titles } });
       const summary = `${result.requested} requested, ${result.present} already held`;
-      if (result.errors.length) feedback.error(`${summary}. ${result.errors.join("; ")}`);
+      if (result.errors.length > 0) feedback.error(`${summary}. ${result.errors.join("; ")}`);
       else feedback.success(`${summary}.`);
       await missing.refetch();
     } catch (error) {
@@ -58,11 +58,11 @@
     error={missing.error}
     loading={missing.isFetching}
     hasData={missing.data !== undefined}
-    onretry={() => missing.refetch()}
+    onretry={async () => missing.refetch()}
   />
   {#if missing.data}
     {@const data = missing.data}
-    {#if data.titles.length}
+    {#if data.titles.length > 0}
       <ul class="missing">
         {#each data.titles as title (`${title.media_type}:${title.tmdb_id}`)}
           <li>

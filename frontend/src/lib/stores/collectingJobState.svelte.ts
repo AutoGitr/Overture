@@ -19,7 +19,7 @@ type ResultGroupsOf<TItem> = (
 ) => (readonly [key: string, label: string, server?: ServerType])[];
 
 /** How one collecting job names and selects its findings. */
-export interface CollectingJobConfig<TEvent, TItem> extends JobLifecycleConfig {
+export type CollectingJobConfig<TEvent, TItem> = {
   /** Selector for the collected batch from an event. */
   items: (event: TEvent) => TItem[] | null | undefined;
   /** Selector for the running total from an event. */
@@ -35,12 +35,12 @@ export interface CollectingJobConfig<TEvent, TItem> extends JobLifecycleConfig {
    * by default. Settled findings stay listed but never count as selected.
    */
   actionable?: (item: TItem) => boolean;
-}
+} & JobLifecycleConfig;
 
 /** A collecting job's events also say how many findings its run has stored. */
-export interface CollectingJobEvent extends JobEnvelope {
+export type CollectingJobEvent = {
   results_total: number | null;
-}
+} & JobEnvelope;
 
 /**
  * Shared state for jobs that stream a list of findings.
@@ -111,7 +111,7 @@ export class CollectingJobState<
 
   /** Whether no hidden group holds the finding. */
   isShown(item: TItem): boolean {
-    return !this.collecting.groupsOf(item).some(([key]) => this.hidden.has(key));
+    return this.collecting.groupsOf(item).every(([key]) => !this.hidden.has(key));
   }
 
   /** Shown findings that can still be acted on. */

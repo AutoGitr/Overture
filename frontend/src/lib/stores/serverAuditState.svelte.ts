@@ -22,7 +22,7 @@ class ServerAuditState extends CollectingJobState<ServerAuditProgressEvent, Serv
       groupsOf: (result) => [
         [`type:${result.art_type}`, ASSET_LABELS[result.art_type]],
         [`status:${result.status}`, AUDIT_STATUS_LABELS[result.status]],
-        ...(result.server_id != null ? [serverGroup(result.server_id, result.server)] : []),
+        ...(result.server_id == null ? [] : [serverGroup(result.server_id, result.server)]),
       ],
       groupOrder: [
         ...Object.keys(ASSET_LABELS).map((type) => `type:${type}`),

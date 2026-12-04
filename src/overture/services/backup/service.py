@@ -3,6 +3,7 @@
 lazy import asyncio
 lazy import logging
 lazy import sqlite3
+lazy from datetime import datetime
 
 lazy from sqlalchemy.exc import SQLAlchemyError
 
@@ -16,7 +17,7 @@ lazy from ...schemas.backup import (
     BackupScheduleUpdate,
 )
 lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.time import utc_now_iso
+lazy from ...utils.time import utc_now
 lazy from ..retention import run_retention_pass
 lazy from ..schedule_store import (
     BACKUP_SCHEDULE,
@@ -41,7 +42,7 @@ _BACKUP_ERRORS = (SQLAlchemyError, OSError, RuntimeError, sqlite3.Error, ValueEr
 def backup_schedule_response(
     schedule: Schedule[BackupPayload],
     *,
-    next_run: str | None,
+    next_run: datetime | None,
 ) -> BackupScheduleResponse:
     """Map stored schedule data plus runtime state to the public response."""
     return BackupScheduleResponse.model_validate(
@@ -49,7 +50,6 @@ def backup_schedule_response(
             "enabled": schedule.enabled,
             "cron_expression": schedule.cron_expression,
             "retention": schedule.payload.retention,
-            "timezone": schedule.timezone,
             "next_run": next_run,
         }
     )
@@ -89,13 +89,11 @@ class BackupService:
 
     async def _create_backup(self, *, scheduled: bool) -> BackupCreatedResponse:
         context = self.events.context(
-            scheduled=scheduled, started_at=utc_now_iso(), database=self._database
+            scheduled=scheduled, started_at=utc_now(), database=self._database
         )
         try:
             async with self._database.read_session() as session:
-                schedule = await load_schedule(
-                    session, BACKUP_SCHEDULE, timezone=self._app_config.TZ
-                )
+                schedule = await load_schedule(session, BACKUP_SCHEDULE)
             await context.publish_lifecycle(
                 LifecycleStatus.STARTED, scheduled=scheduled
             )
@@ -107,7 +105,7 @@ class BackupService:
             await context.publish_lifecycle(
                 LifecycleStatus.STOPPED,
                 scheduled=scheduled,
-                finished_at=utc_now_iso(),
+                finished_at=utc_now(),
                 snapshot=True,
             )
             raise
@@ -115,7 +113,7 @@ class BackupService:
             await context.publish_lifecycle(
                 LifecycleStatus.FAILED,
                 scheduled=scheduled,
-                finished_at=utc_now_iso(),
+                finished_at=utc_now(),
                 error=str(exc),
                 snapshot=True,
             )
@@ -123,7 +121,7 @@ class BackupService:
         await context.publish_lifecycle(
             LifecycleStatus.COMPLETED,
             scheduled=scheduled,
-            finished_at=utc_now_iso(),
+            finished_at=utc_now(),
             filename=created.filename,
             snapshot=True,
         )
@@ -155,9 +153,7 @@ class BackupService:
     async def get_schedule(self) -> BackupScheduleResponse:
         """Return the current backup schedule configuration."""
         async with self._database.read_session() as session:
-            schedule = await load_schedule(
-                session, BACKUP_SCHEDULE, timezone=self._app_config.TZ
-            )
+            schedule = await load_schedule(session, BACKUP_SCHEDULE)
         runtime = self.get_schedule_info()
         return backup_schedule_response(schedule, next_run=runtime.next_run)
 
@@ -177,7 +173,6 @@ class BackupService:
                     if body.retention is not None
                     else None
                 ),
-                timezone=self._app_config.TZ,
             )
         self._schedule_job(
             enabled=updated.enabled, cron_expression=updated.cron_expression
@@ -191,9 +186,7 @@ class BackupService:
         """Start the backup scheduler."""
         await self.store.clean_abandoned()
         async with self._database.read_session() as session:
-            schedule = await load_schedule(
-                session, BACKUP_SCHEDULE, timezone=self._app_config.TZ
-            )
+            schedule = await load_schedule(session, BACKUP_SCHEDULE)
 
         self._schedule_job(
             enabled=schedule.enabled,

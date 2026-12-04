@@ -22,8 +22,6 @@ import {
   realtimeSnapshot as snapshotFixture,
 } from "../helpers/fixtures";
 
-export { expect };
-
 export const epoch = "e2e";
 export const realtimeSnapshot = snapshotFixture({
   epoch,
@@ -32,16 +30,17 @@ export const realtimeSnapshot = snapshotFixture({
 const catalogStatus = realtimeSnapshot.catalog_status;
 
 /** The app's live connection, driven from the test. */
-export interface Realtime {
-  emit(message: unknown): void;
-  setSnapshot(snapshot: unknown): void;
-  close(options: { code: number; reason: string }): Promise<void>;
-}
+export type Realtime = {
+  emit: (message: unknown) => void;
+  setSnapshot: (snapshot: unknown) => void;
+  close: (options: { code: number; reason: string }) => Promise<void>;
+};
 
 /**
  * A signed-out backend holding one movie and one show. Every test starts with
  * it; a test overrides a route by registering its own, which takes precedence.
  */
+// eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- Playwright types a fixture that gives no value as void, so `use()` takes no argument
 export const test = base.extend<{ backend: void; realtime: Realtime }>({
   realtime: [
     async ({ page }, use) => {
@@ -99,10 +98,10 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
       // Page routes take precedence, so this answers only what no other route
       // does. On the context it also catches the service worker's requests, so
       // the preview server never proxies one to a backend that may be running.
-      await context.route("**/api/**", (route) =>
+      await context.route("**/api/**", async (route) =>
         route.fulfill({ status: 404, json: { detail: "Not mocked" } }),
       );
-      await page.route("**/api/auth/config", (route) =>
+      await page.route("**/api/auth/config", async (route) =>
         route.fulfill({
           json: {
             auth_mode: "password",
@@ -112,102 +111,121 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
           },
         }),
       );
-      await page.route("**/api/auth/me", (route) => route.fulfill({ json: { authenticated } }));
-      await page.route("**/api/auth/login", (route) => {
+      await page.route("**/api/auth/me", async (route) =>
+        route.fulfill({ json: { authenticated } }),
+      );
+      await page.route("**/api/auth/login", async (route) => {
         authenticated = true;
         return route.fulfill({ json: { authenticated: true } });
       });
-      await page.route("**/api/auth/logout", (route) => {
+      await page.route("**/api/auth/logout", async (route) => {
         authenticated = false;
         return route.fulfill({ json: { status: "ok", redirect_url: "/login?autologin=0" } });
       });
-      await page.route("**/api/library/items{,?*}", (route) => {
+      await page.route("**/api/library/items{,?*}", async (route) => {
         const movies = new URL(route.request().url()).searchParams.get("media_type") === "movie";
         return route.fulfill({
           json: {
             items: [
-              movies
-                ? mediaSummary({ id: 1, title: "Alien", media_type: "movie", year: 1979 })
-                : mediaSummary({ id: 2, title: "Twin Peaks", media_type: "show", year: 1990 }),
+              mediaSummary(
+                movies
+                  ? { id: 1, title: "Alien", media_type: "movie", year: 1979 }
+                  : { id: 2, title: "Twin Peaks", media_type: "show", year: 1990 },
+              ),
             ],
             total: 1,
           },
         });
       });
       // A reload empties the query cache, so the open item is fetched on its own.
-      await page.route(/\/api\/library\/items\/\d+$/, (route) => {
+      await page.route(/\/api\/library\/items\/\d+$/, async (route) => {
         const id = Number(new URL(route.request().url()).pathname.split("/").pop());
         return route.fulfill({
-          json:
+          json: mediaItem(
             id === 2
-              ? mediaItem({ id: 2, title: "Twin Peaks", media_type: "show", year: 1990 })
-              : mediaItem({
+              ? { id: 2, title: "Twin Peaks", media_type: "show", year: 1990 }
+              : {
                   id,
                   title: id === 1 ? "Alien" : `Item ${id}`,
                   media_type: "movie",
                   year: 1979,
-                }),
+                },
+          ),
         });
       });
-      await page.route("**/api/settings", (route) =>
+      await page.route("**/api/settings", async (route) =>
         route.fulfill({ json: appSettings({ workflow: "art", auto_match_art: false }) }),
       );
-      await page.route("**/api/collections/defaults{,?*}", (route) => route.fulfill({ json: {} }));
-      await page.route("**/api/collection-groups{,?*}", (route) => route.fulfill({ json: [] }));
-      await page.route("**/api/collection-groups/*", (route) => route.fulfill({ json: {} }));
-      await page.route("**/api/collections/capabilities{,?*}", (route) =>
+      await page.route("**/api/collections/defaults{,?*}", async (route) =>
+        route.fulfill({ json: {} }),
+      );
+      await page.route("**/api/collection-groups{,?*}", async (route) =>
+        route.fulfill({ json: [] }),
+      );
+      await page.route("**/api/collection-groups/*", async (route) => route.fulfill({ json: {} }));
+      await page.route("**/api/collections/capabilities{,?*}", async (route) =>
         route.fulfill({ json: collectionCapabilities() }),
       );
-      await page.route("**/api/library/libraries{,?*}", (route) => route.fulfill({ json: [] }));
-      await page.route("**/api/bulk/assets/schedules", (route) => route.fulfill({ json: [] }));
-      await page.route("**/api/media-server/libraries", (route) => route.fulfill({ json: [] }));
-      await page.route("**/api/media-server/links", (route) => route.fulfill({ json: [] }));
-      await page.route("**/api/collections/field-values?*", (route) => route.fulfill({ json: [] }));
-      await page.route("**/api/sync/schedules", (route) => route.fulfill({ json: [] }));
-      await page.route("**/api/library/items/*/art/*/sources**", (route) =>
+      await page.route("**/api/library/libraries{,?*}", async (route) =>
+        route.fulfill({ json: [] }),
+      );
+      await page.route("**/api/bulk/assets/schedules", async (route) =>
+        route.fulfill({ json: [] }),
+      );
+      await page.route("**/api/media-server/libraries", async (route) =>
+        route.fulfill({ json: [] }),
+      );
+      await page.route("**/api/media-server/links", async (route) => route.fulfill({ json: [] }));
+      await page.route("**/api/collections/field-values?*", async (route) =>
+        route.fulfill({ json: [] }),
+      );
+      await page.route("**/api/sync/schedules", async (route) => route.fulfill({ json: [] }));
+      await page.route("**/api/library/items/*/art/*/sources**", async (route) =>
         route.fulfill({ json: { current_url: null, sources: {} } }),
       );
-      await page.route("**/api/catalog/status", (route) => route.fulfill({ json: catalogStatus }));
-      await page.route("**/api/catalog/items/*/record", (route) =>
+      await page.route("**/api/catalog/status", async (route) =>
+        route.fulfill({ json: catalogStatus }),
+      );
+      await page.route("**/api/catalog/items/*/record", async (route) =>
         route.fulfill({ json: { found: false } }),
       );
-      await page.route("**/api/catalog/items/*/sources", (route) =>
+      await page.route("**/api/catalog/items/*/sources", async (route) =>
         route.fulfill({ json: { found: false, item: null, seasons: [] } }),
       );
-      await page.route("**/api/catalog/sync", (route) =>
+      await page.route("**/api/catalog/sync", async (route) =>
         route.fulfill({ json: { status: "started" } }),
       );
-      await page.route("**/api/realtime/snapshot", (route) =>
+      await page.route("**/api/realtime/snapshot", async (route) =>
         route.fulfill({ json: realtimeSnapshot }),
       );
-      await page.route("**/api/library/folder-roots", (route) =>
+      await page.route("**/api/library/folder-roots", async (route) =>
         route.fulfill({ json: { movies: [], shows: [] } satisfies FolderRootsResponse }),
       );
-      await page.route("**/api/job-snapshots/log/*", (route) => {
+      await page.route("**/api/job-snapshots/log/*", async (route) => {
         const runId = new URL(route.request().url()).pathname.split("/").at(-1) ?? "";
         return route.fulfill({
           json: { items: [], offset: 0, run_id: runId, total: 0 } satisfies JobLogPage,
         });
       });
-      await page.route("**/api/themes/search?**", (route) =>
+      await page.route("**/api/themes/search?**", async (route) =>
         route.fulfill({ json: { results: [] } satisfies ThemeSearchResponse }),
       );
       // The collection editor reads these. A live-data resync refetches every
       // active query, so a 404 here reports "Live updates failed" over the page.
-      await page.route("**/api/collections/presets{,?*}", (route) =>
+      await page.route("**/api/collections/presets{,?*}", async (route) =>
         route.fulfill({
           json: { error: null, generated_at: null, presets: [] } satisfies PresetGallery,
         }),
       );
-      await page.route("**/api/collections/presets/uses{,?*}", (route) =>
+      await page.route("**/api/collections/presets/uses{,?*}", async (route) =>
         route.fulfill({ json: { error: null, uses: [] } satisfies PresetUses }),
       );
-      await page.route("**/api/collections/presets/issue{,?*}", (route) =>
+      await page.route("**/api/collections/presets/issue{,?*}", async (route) =>
         route.fulfill({
           json: { notes: [], reason: null, url: null } satisfies ContributionIssue,
         }),
       );
-      await page.route("**/api/library/filters/saved{,?*}", (route) =>
+      await page.route("**/api/library/filters/saved{,?*}", async (route) =>
         route.fulfill({ json: [] satisfies SavedFilterRead[] }),
       );
       await use();
@@ -239,8 +257,10 @@ export async function chooseOption(control: Locator, option: string | RegExp) {
 /** Assert the exact path, with no hash, once the app has navigated there. */
 export async function assertRoute(page: Page, expectedPath: string) {
   await expect(page).toHaveURL(
-    new RegExp(`${expectedPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\?[^#]*)?$`),
+    new RegExp(String.raw`${expectedPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\?[^#]*)?$`),
   );
   expect(new URL(page.url()).pathname).toBe(expectedPath);
   expect(new URL(page.url()).hash).toBe("");
 }
+
+export { expect } from "@playwright/test";

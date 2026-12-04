@@ -7,6 +7,7 @@ import { queryClient } from "../../../lib/rest/queryClient";
 import { downloadState } from "../../../lib/stores/downloadState.svelte";
 import { appUpdate } from "../../../lib/stores/appUpdate.svelte";
 import { mediaServerState } from "../../../lib/stores/mediaServerState.svelte";
+import { serverZone } from "../../../lib/stores/serverZone.svelte";
 import { syncState } from "../../../lib/stores/jobStates.svelte";
 import {
   catalogStatus,
@@ -120,6 +121,12 @@ describe("realtime stream reconciliation", () => {
 
     realtimeStream.applySnapshot(snapshot(3));
     expect(mediaServerState.down).toEqual([]);
+  });
+
+  it("keeps the server's zone the snapshot names, for cron expressions", () => {
+    realtimeStream.applySnapshot({ ...snapshot(1), timezone: "Europe/Stockholm" });
+
+    expect(serverZone.current).toBe("Europe/Stockholm");
   });
 
   it("rejects a snapshot that is strictly behind the applied sequence", () => {

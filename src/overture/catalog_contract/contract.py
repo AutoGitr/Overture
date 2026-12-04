@@ -479,6 +479,11 @@ def _validate(value: object, *, catalog: bool) -> None:
 
 
 def validate_entry(value: object) -> dict[str, Any]:
+    """Return *value* once it is a valid catalog entry.
+
+    Raises:
+        ValueError: The entry breaks the contract.
+    """
     _validate(value, catalog=False)
     entry = cast("dict[str, Any]", value)
     _seasons(entry)
@@ -526,6 +531,11 @@ def _seasons(entry: dict[str, Any]) -> None:
 
 
 def validate_entries(values: list[object]) -> list[dict[str, Any]]:
+    """Return *values* once each is a valid entry and no two name the same title.
+
+    Raises:
+        ValueError: An entry breaks the contract, or two name the same title.
+    """
     entries = [validate_entry(value) for value in values]
     _identities(entries)
     return entries
@@ -541,6 +551,11 @@ def _identities(entries: list[dict[str, Any]]) -> None:
 
 
 def validate_header(value: object) -> dict[str, Any]:
+    """Return *value* once it is a valid catalog header of this schema version.
+
+    Raises:
+        ValueError: The header breaks the contract or has another schema version.
+    """
     # Check the version first so unsupported catalogs have a clear error.
     if not isinstance(value, dict):
         raise ValueError("Payload is not a OvertureDB catalog")
@@ -594,7 +609,7 @@ def _unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 #: The version of the preset file format and of the published presets bundle.
 #: It increases only when Overture could not read a preset as it stands.
-PRESET_VERSION = 1
+PRESET_VERSION = 2
 #: A preset's ID, which names its file and the folder of its images.
 PRESET_ID_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 #: The repository folder preset files and their image folders live in.
@@ -654,17 +669,16 @@ def _criteria(preset: dict[str, Any]) -> Iterator[tuple[str, str, dict[str, Any]
         if generator is None:
             continue
         path = f"groups.{index}.generator"
-        groups = [
-            (f"{path}.criteria", generator.get("criteria")),
-            *(
-                (f"{path}.custom_values.{number}.criteria", value["criteria"])
-                for number, value in enumerate(generator.get("custom_values", []))
-            ),
-        ]
         for media_type in generator["media_types"]:
-            for where, criteria in groups:
-                if criteria is not None:
-                    yield where, media_type, criteria
+            if (shared := generator.get("criteria")) is not None:
+                yield f"{path}.criteria", media_type, shared
+            for number, value in enumerate(generator.get("custom_values", [])):
+                if (criteria := value["criteria"].get(media_type)) is not None:
+                    yield (
+                        f"{path}.custom_values.{number}.criteria.{media_type}",
+                        media_type,
+                        criteria,
+                    )
 
 
 def _conditions(group: dict[str, Any]) -> Iterator[dict[str, Any]]:
@@ -768,6 +782,75 @@ def _set_dimensions(preset: dict[str, Any]) -> None:
                     f"Preset contract violation at groups.{index}.generator: "
                     f"{generator['dimension']} sets cannot hold {media_type}s"
                 )
+        for number, value in enumerate(generator.get("custom_values", [])):
+            if extra := set(value["criteria"]) - set(generator["media_types"]):
+                raise ValueError(
+                    "Preset contract violation at "
+                    f"groups.{index}.generator.custom_values.{number}.criteria: "
+                    f"the set holds no {', '.join(sorted(extra))}s"
+                )
+
+
+def _plex_tests(criteria: dict[str, Any], media_type: str) -> bool:
+    """Whether Plex tests every condition of *criteria* on *media_type* itself."""
+    return all(
+        condition["kind"] == "field"
+        and media_type in PRESET_VOCABULARY["fields"][condition["field"]]["plex"]
+        for condition in _conditions(criteria)
+    )
+
+
+def preset_smart(item: dict[str, Any], *, generator: bool) -> bool:
+    """Whether a preset's collection, or a set (*generator*), is smart.
+
+    It is smart exactly when Plex tests all it selects by, for every media type
+    it holds: Plex then keeps it current and per user without the labels
+    Overture would otherwise keep on the titles. A list, or a fact only TMDB
+    has, keeps it regular.
+    """
+    if not generator:
+        return all(
+            _plex_tests(criteria, media_type)
+            for media_type, criteria in item["criteria"].items()
+        )
+    dimension = PRESET_VOCABULARY["dimensions"][item["dimension"]]
+    return all(
+        media_type in dimension["plex"]
+        and _plex_tests(item.get("criteria") or {}, media_type)
+        and all(
+            _plex_tests(value["criteria"][media_type], media_type)
+            for value in item.get("custom_values", [])
+            if media_type in value["criteria"]
+        )
+        for media_type in item["media_types"]
+    )
+
+
+def _smart(preset: dict[str, Any]) -> None:
+    """Require each collection and set to be smart as :func:`preset_smart` says."""
+    items = [
+        *(
+            (f"collections.{index}", collection, False)
+            for index, collection in enumerate(preset.get("collections", []))
+        ),
+        *(
+            (f"groups.{index}.generator", group["generator"], True)
+            for index, group in enumerate(preset.get("groups", []))
+            if group.get("generator") is not None
+        ),
+    ]
+    for path, item, generator in items:
+        smart = preset_smart(item, generator=generator)
+        if item.get("smart", False) != smart:
+            raise ValueError(
+                f"Preset contract violation at {path}.smart: set it to "
+                f"{str(smart).lower()}, as "
+                + (
+                    "Plex tests all it selects by"
+                    if smart
+                    else "it selects by a list or a fact Plex lacks"
+                )
+            )
 
 
 def _published_preset(preset: dict[str, Any]) -> None:
@@ -779,6 +862,7 @@ def _published_preset(preset: dict[str, Any]) -> None:
             "Preset contract violation at preset.media_types: add "
             + ", ".join(sorted(unlisted))
         )
+    _smart(preset)
     for path, url in preset_art_urls(preset):
         try:
             canonical = canonical_art_url(url)

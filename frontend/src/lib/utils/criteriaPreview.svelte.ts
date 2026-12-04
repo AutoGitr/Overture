@@ -13,10 +13,12 @@ export class CriteriaPreview {
   private readonly request = createMutation(() => previewCollectionMutation());
   private readonly kind;
 
-  constructor(
-    private readonly form: () => CollectionFormLike,
-    private readonly collectionId: () => number | null = () => null,
-  ) {
+  private readonly form: () => CollectionFormLike;
+  private readonly collectionId: () => number | null;
+
+  constructor(form: () => CollectionFormLike, collectionId: () => number | null = () => null) {
+    this.form = form;
+    this.collectionId = collectionId;
     this.kind = createQuery(() => {
       const { libraries } = form().rule;
       return {

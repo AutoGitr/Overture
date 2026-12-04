@@ -113,7 +113,7 @@
             error={options.error}
             loading={options.isFetching}
             hasData={options.data !== undefined}
-            onretry={() => options.refetch()}
+            onretry={async () => options.refetch()}
           />
           <div class="options-col">
             <FieldRow label={`${name} root folder`} for={`${id}-${key}-folder`}>

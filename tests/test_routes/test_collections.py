@@ -35,12 +35,10 @@ lazy from overture.schemas.collections import (
     CollectionGroupPolicy,
     CollectionGroupRead,
     CollectionGroupRename,
-    CollectionLibraryCriteria,
     CollectionMembersUpdate,
-    CollectionOptions,
     CollectionRead,
-    CollectionRuleRead,
     CollectionSetPreview,
+    CollectionUpdate,
     DeleteCollectionThemeResponse,
     FilterGroup,
     SetCollectionThemeRequest,
@@ -123,22 +121,6 @@ async def test_collection_routes_delegate_to_service() -> None:
     service.editor.update = AsyncMock(return_value=detail_item)
     service.editor.delete = AsyncMock(return_value=StatusResponse(status=Status.OK))
     service.editor.set_members = AsyncMock(return_value=detail_item)
-    service.editor.save_rule = AsyncMock(
-        return_value=CollectionRuleRead(
-            libraries=[
-                CollectionLibraryCriteria(
-                    library_id="1:lib1",
-                    criteria=FilterGroup(
-                        conditions=[
-                            SourceCondition(
-                                source=TmdbCollectionSource(collection_id=10)
-                            )
-                        ]
-                    ),
-                )
-            ]
-        )
-    )
 
     art_service = MagicMock()
     art_service.remove = AsyncMock(return_value=StatusResponse(status=Status.OK))
@@ -270,7 +252,7 @@ async def test_collection_routes_delegate_to_service() -> None:
         rule=rule_write,
     )
     assert (await collections_router.create_collection(create, service.editor)).id == 1
-    options = CollectionOptions(title="Star Wars Updated")
+    options = CollectionUpdate(title="Star Wars Updated")
     updated = await collections_router.update_collection(1, options, service.editor)
     assert updated.id == 1
     deleted = await collections_router.delete_collection(1, service.editor)
@@ -287,15 +269,6 @@ async def test_collection_routes_delegate_to_service() -> None:
         1, members, service.editor
     )
     assert set_mem.id == 1
-
-    # Rules
-    saved_rule = await collections_router.save_collection_rule(
-        1, rule_write, service.editor
-    )
-    assert (
-        saved_rule.libraries[0].criteria.source_conditions()[0].source.type
-        == "tmdb_collection"
-    )
 
     # Art endpoints
     removal = AssetRemoval(delete_from_server=True)

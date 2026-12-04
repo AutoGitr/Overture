@@ -73,15 +73,13 @@ export function resetRealtimeProjection(): void {
  */
 export function projectRealtimeSnapshot(snapshot: RealtimeSnapshot, continuing: boolean): void {
   if (continuing) {
-    resetJobStates(
-      new Set((snapshot.jobs ?? []).map((job) => jobLifecycleOf(job.event)?.kind ?? null)),
-    );
+    resetJobStates(new Set(snapshot.jobs.map((job) => jobLifecycleOf(job.event)?.kind ?? null)));
   } else {
     resetRealtimeProjection();
   }
-  downloadState.replaceSnapshot(snapshot.downloads ?? []);
+  downloadState.replaceSnapshot(snapshot.downloads);
 
-  for (const job of snapshot.jobs ?? []) {
+  for (const job of snapshot.jobs) {
     if (
       !isWebSocketEventName(job.event) ||
       job.event === "ping" ||

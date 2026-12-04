@@ -17,6 +17,7 @@ lazy from .writes import WriteCheck, compare_writes
 
 
 async def run(args: argparse.Namespace) -> int:
+    """Verify Overture and the servers the arguments name, returning the exit status."""
     extra: list[dict[str, Any]] = (
         json.loads(args.sources.read_text()) if args.sources else []
     )
@@ -50,6 +51,7 @@ async def run(args: argparse.Namespace) -> int:
 
 
 def main() -> None:
+    """Verify Overture against the real services the arguments name."""
     parser = argparse.ArgumentParser(description=verify_doc)
     parser.add_argument("url", help="Overture's address, such as http://localhost:5885")
     parser.add_argument("--report", type=Path, help="Write the Markdown report here")

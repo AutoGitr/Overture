@@ -308,7 +308,6 @@ class ArtMatcher:
         the saved URL, is used instead. A caller that has just refreshed the
         item passes ``refresh=False``.
         """
-
         if refresh:
             await self._local_assets.refresh_locked(
                 item_id, source="art.match", themes=False

@@ -5,6 +5,9 @@ lazy from datetime import datetime
 lazy from pydantic import Field
 
 lazy from ..db.ledger import (
+    AssetFacts,
+    FileFacts,
+    HoldsAssets,
     art_source,
     dimensions,
     holds_content,
@@ -104,10 +107,23 @@ def _delivery_read(row: AssetDelivery, asset: Asset) -> AssetDeliveryRead:
     )
 
 
+def _preview_url(asset: AssetFacts) -> str | None:
+    """A smaller rendition of the asset's artwork link, for lists."""
+    art_type = asset.kind.art_type
+    return art_preview_url(asset.url, art_type) if asset.url and art_type else None
+
+
+def _plays_for(asset: AssetFacts, file: FileFacts | None) -> int | None:
+    """Seconds a theme plays.
+
+    That is the audio Overture holds, else the local file's, else the video's.
+    """
+    return asset.duration or (file.duration if file else None) or asset.youtube_duration
+
+
 def asset_read(asset: Asset) -> AssetRead:
     """Map one asset row, or a blank one, to its public shape."""
     art = asset.kind is not ServerAsset.THEME
-    art_type = asset.kind.art_type
     file = local_file(asset)
     width, height = dimensions(asset)
     return AssetRead(
@@ -116,9 +132,7 @@ def asset_read(asset: Asset) -> AssetRead:
         needed=asset.needed,
         selected=selection(asset) is not None,
         url=asset.url,
-        preview_url=art_preview_url(asset.url, art_type)
-        if asset.url and art_type
-        else None,
+        preview_url=_preview_url(asset),
         upload_hash=asset.upload_hash,
         source=art_source(asset) if art else None,
         poster_style=asset.poster_style,
@@ -131,9 +145,7 @@ def asset_read(asset: Asset) -> AssetRead:
         content_hash=asset.content_hash,
         width=width,
         height=height,
-        duration=asset.duration
-        or (file.duration if file else None)
-        or asset.youtube_duration,
+        duration=_plays_for(asset, file),
         file=AssetFileRead(
             hash=file.file_hash,
             fingerprint=file.fingerprint,
@@ -176,16 +188,18 @@ class ArtAssetSummary(StrictBaseModel):
     preview_url: str | None = None
 
     @classmethod
-    def of(cls, read: AssetRead) -> ArtAssetSummary:
-        """The list view of the artwork *read*."""
+    def of(cls, asset: AssetFacts) -> ArtAssetSummary:
+        """The list view of the artwork *asset*, as :func:`asset_read` reads it."""
+        file = local_file(asset)
+        width, height = dimensions(asset)
         return cls(
-            status=read.status,
-            source=read.source,
-            width=read.width,
-            height=read.height,
-            file_hash=read.file.hash if read.file else None,
-            url=read.url,
-            preview_url=read.preview_url,
+            status=asset.status,
+            source=art_source(asset),
+            width=width,
+            height=height,
+            file_hash=file.file_hash if file else None,
+            url=asset.url,
+            preview_url=_preview_url(asset),
         )
 
 
@@ -199,14 +213,14 @@ class ThemeAssetSummary(StrictBaseModel):
     duration: int | None = None
 
     @classmethod
-    def of(cls, read: AssetRead) -> ThemeAssetSummary:
-        """The list view of the theme *read*."""
+    def of(cls, asset: AssetFacts) -> ThemeAssetSummary:
+        """The list view of the theme *asset*, as :func:`asset_read` reads it."""
         return cls(
-            status=read.status,
-            youtube_id=read.youtube_id,
-            youtube_id_source=read.youtube_id_source,
-            youtube_title=read.youtube_title,
-            duration=read.duration,
+            status=asset.status,
+            youtube_id=asset.youtube_id,
+            youtube_id_source=asset.youtube_id_source,
+            youtube_title=asset.youtube_title,
+            duration=_plays_for(asset, local_file(asset)),
         )
 
 
@@ -218,10 +232,10 @@ class TitleAssetsSummary(StrictBaseModel):
     theme: ThemeAssetSummary
 
     @classmethod
-    def of(cls, assets: TitleAssets) -> TitleAssetsSummary:
-        """The list view of a title's *assets*."""
+    def of(cls, owner: HoldsAssets) -> TitleAssetsSummary:
+        """The list view of a title's poster, background and theme."""
         return cls(
-            poster=ArtAssetSummary.of(assets.poster),
-            background=ArtAssetSummary.of(assets.background),
-            theme=ThemeAssetSummary.of(assets.theme),
+            poster=ArtAssetSummary.of(read_asset(owner, ServerAsset.POSTER)),
+            background=ArtAssetSummary.of(read_asset(owner, ServerAsset.BACKGROUND)),
+            theme=ThemeAssetSummary.of(read_asset(owner, ServerAsset.THEME)),
         )

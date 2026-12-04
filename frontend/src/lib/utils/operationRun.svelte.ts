@@ -6,6 +6,16 @@ import type { OperationsTab } from "../stores/uiState.svelte";
 import { errorMessage } from "./errors";
 import { createClearResults } from "./jobSnapshots";
 
+/** What an operation's tab tells its run. */
+type RunOptions = {
+  /** Why the tab's form cannot start a run, or null when it can. */
+  blocker: () => string | null;
+  /** The results Clear results removes. */
+  results: () => ClearableJobKind[];
+  /** Whether one of its jobs is stopping. */
+  stopping: () => boolean;
+};
+
 /** What an operation's tab says about a run of it, and how it starts, stops and clears one. */
 export class OperationRun {
   readonly feedback = createNotifier();
@@ -14,17 +24,12 @@ export class OperationRun {
   starting = $state(false);
   #stopRequested = $state(false);
 
-  constructor(
-    private readonly tab: OperationsTab,
-    private readonly options: {
-      /** Why the tab's form cannot start a run, or null when it can. */
-      blocker: () => string | null;
-      /** The results Clear results removes. */
-      results: () => ClearableJobKind[];
-      /** Whether one of its jobs is stopping. */
-      stopping: () => boolean;
-    },
-  ) {
+  private readonly tab: OperationsTab;
+  private readonly options: RunOptions;
+
+  constructor(tab: OperationsTab, options: RunOptions) {
+    this.tab = tab;
+    this.options = options;
     this.clearResults = createClearResults(options.results, this.feedback);
   }
 

@@ -30,7 +30,7 @@ lazy from ...schemas.catalog import (
 )
 lazy from ...schemas.common import Status, StatusResponse
 lazy from ...utils.temporary import operation_directory
-lazy from ...utils.time import utc_now, utc_now_iso
+lazy from ...utils.time import utc_now
 lazy from ..needs import AssetNeeds
 lazy from ..schedule_store import (
     CATALOG_SCHEDULE,
@@ -102,9 +102,7 @@ class CatalogService:
         waiting for the schedule.
         """
         async with self._database.read_session() as session:
-            schedule = await load_schedule(
-                session, CATALOG_SCHEDULE, timezone=self._app_config.TZ
-            )
+            schedule = await load_schedule(session, CATALOG_SCHEDULE)
         self._schedule_job(schedule)
         if schedule.enabled and schedule.payload.last_synced_at is None:
             self.start_background_sync()
@@ -122,7 +120,6 @@ class CatalogService:
                 session,
                 CATALOG_SCHEDULE,
                 enabled=enabled,
-                timezone=self._app_config.TZ,
             )
         self._schedule_job(schedule)
         await self._needs.apply_all()
@@ -133,9 +130,7 @@ class CatalogService:
     async def get_status(self) -> CatalogStatus:
         """Return the catalog's state and its last sync."""
         async with self._database.read_session() as session:
-            schedule = await load_schedule(
-                session, CATALOG_SCHEDULE, timezone=self._app_config.TZ
-            )
+            schedule = await load_schedule(session, CATALOG_SCHEDULE)
         return self.status_from_schedule(schedule)
 
     def status_from_schedule(self, schedule: Schedule[CatalogPayload]) -> CatalogStatus:
@@ -147,7 +142,6 @@ class CatalogService:
             last_synced_at=schedule.payload.last_synced_at,
             last_status=schedule.payload.last_status,
             last_stats=schedule.payload.last_stats,
-            timezone=schedule.timezone,
             next_run=self.scheduler.job_info(_SCHEDULED_SYNC_JOB).next_run,
         )
 
@@ -184,7 +178,7 @@ class CatalogService:
     ) -> None:
         await context.publish_lifecycle(
             status,
-            finished_at=utc_now_iso()
+            finished_at=utc_now()
             if status in {LifecycleStatus.COMPLETED, LifecycleStatus.FAILED}
             else None,
             stats=stats.model_dump(),
@@ -196,9 +190,7 @@ class CatalogService:
     async def _imported_sha256(self) -> str | None:
         """Return the SHA-256 of the catalog this release last imported whole."""
         async with self._database.read_session() as session:
-            schedule = await load_schedule(
-                session, CATALOG_SCHEDULE, timezone=self._app_config.TZ
-            )
+            schedule = await load_schedule(session, CATALOG_SCHEDULE)
         payload = schedule.payload
         imported = payload.last_import
         if (
@@ -214,9 +206,7 @@ class CatalogService:
     async def _record_unchanged(self, context: JobContext, synced_at: datetime) -> None:
         """Record a scheduled check that found the published catalog unchanged."""
         async with self._database.write_session() as session:
-            schedule = await load_schedule(
-                session, CATALOG_SCHEDULE, timezone=self._app_config.TZ
-            )
+            schedule = await load_schedule(session, CATALOG_SCHEDULE)
             stats = schedule.payload.last_stats or CatalogSyncStats()
             await patch_payload(
                 session,

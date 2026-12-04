@@ -12,13 +12,13 @@ export function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === "AbortError";
 }
 
-export interface JobEventErrorLike {
+export type JobEventErrorLike = {
   job?: {
     error?: {
       message?: string | null;
     } | null;
   } | null;
-}
+};
 
 export function jobEventErrorMessage(event: JobEventErrorLike, fallback: string): string {
   return errorMessage(event.job?.error?.message, fallback);

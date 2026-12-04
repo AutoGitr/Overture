@@ -57,6 +57,11 @@ def library_criteria(row: MediaCollection) -> list[CollectionLibraryCriteria]:
 
 
 def criteria_of(part: CollectionLibrary) -> FilterGroup:
+    """Return the criteria the collection tests in *part*.
+
+    Raises:
+        RuntimeError: *part* holds no criteria.
+    """
     if part.criteria is None:
         raise RuntimeError("A library leaving its collection has no criteria")
     return FilterGroup.model_validate(part.criteria)
@@ -96,6 +101,7 @@ def apply_libraries(
 def rule_read(
     rule: CollectionRule | None, row: MediaCollection
 ) -> CollectionRuleRead | None:
+    """Return *rule* as the API reads it, with *row*'s libraries."""
     if rule is None:
         return None
     return CollectionRuleRead(
@@ -107,6 +113,7 @@ def rule_read(
 
 
 def rule_row(collection_id: int, body: CollectionRuleWrite) -> CollectionRule:
+    """Return the rule *body* writes for the collection."""
     return CollectionRule(
         collection_id=collection_id,
         item_limit=body.limit,
@@ -197,6 +204,7 @@ def group_name(name: str) -> str:
 
 
 def generator(group: CollectionGroup | None) -> CollectionGenerator | None:
+    """Return the generator *group* makes its collections with, if any."""
     if group is None or group.generator is None:
         return None
     return CollectionGenerator.model_validate(group.generator)

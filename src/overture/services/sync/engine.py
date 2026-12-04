@@ -221,7 +221,7 @@ class SyncEngine:
                 LifecycleStatus.COMPLETED,
                 snapshot=True,
                 quiet=True,
-                finished_at=utc_now().isoformat(),
+                finished_at=utc_now(),
             )
 
         if self.job.running:

@@ -90,7 +90,7 @@ describe("session", () => {
     });
     vi.stubGlobal(
       "fetch",
-      vi.fn(() => response),
+      vi.fn(async () => response),
     );
     stop = session.start();
     session.signedIn();
@@ -103,7 +103,9 @@ describe("session", () => {
         auto_login: false,
       }),
     );
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
     expect(session.phase).toBe("authenticated");
   });
 
@@ -122,7 +124,7 @@ describe("session", () => {
     queryClient.setQueryData(["private"], "private data");
     let respond!: (response: Response) => void;
     const fetchMock = vi.fn(
-      () =>
+      async () =>
         new Promise<Response>((resolve) => {
           respond = resolve;
         }),

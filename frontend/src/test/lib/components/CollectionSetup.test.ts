@@ -9,7 +9,6 @@ import {
   appSettings,
   collectionCapabilities,
   collectionDetail,
-  collectionRule,
   mediaSummary as mediaItem,
   mediaServers,
 } from "../../helpers/fixtures";
@@ -43,7 +42,6 @@ function mockPage(overrides: Record<string, unknown> = {}) {
     "/api/collections/12": detail,
     "/api/collections": ({ init }: { init: RequestInit }) =>
       Response.json(init.method === "POST" ? detail : []),
-    "/api/collections/12/rule": collectionRule(),
     "/api/collections/presets": { generated_at: null, presets: [], error: null },
     ...overrides,
   });
@@ -57,7 +55,7 @@ async function createPage() {
 
 function postedBody(calls: { url: string; init: RequestInit }[], path: string) {
   const call = calls.find(
-    (entry) => entry.url.split("?")[0] === path.split("?")[0] && entry.init.method !== "GET",
+    (entry) => entry.url.split("?", 1)[0] === path.split("?", 1)[0] && entry.init.method !== "GET",
   );
   return JSON.parse(String(call?.init.body));
 }
@@ -205,6 +203,40 @@ describe("collection setup flow", () => {
         group: "Decades",
         preset_id: "holidays",
         item: "Decades",
+      }),
+    );
+  });
+
+  it.each([
+    ["plex", true],
+    ["jellyfin", false],
+  ] as const)("fills a smart preset's set on %s as smart: %s", async (server, smart) => {
+    settingsState.load(
+      appSettings({ media_servers: mediaServers(server), collections_supported: true }),
+    );
+    const smartDecades = {
+      ...SEASONAL,
+      file: {
+        ...SEASONAL.file,
+        groups: SEASONAL.file!.groups.map((group) =>
+          group.generator ? { ...group, generator: { ...group.generator, smart: true } } : group,
+        ),
+      },
+    } as PresetListing;
+    const { calls } = mockPage({
+      "/api/collections/presets": { generated_at: null, presets: [smartDecades], error: null },
+      "/api/collection-groups/Decades": ({ init }: { init: RequestInit }) =>
+        Response.json(init.method === "PUT" ? JSON.parse(String(init.body)) : {}),
+    });
+    await navigate("/collections/new");
+    renderWithQueryClient(CollectionPage);
+    const setup = within(screen.getByRole("region", { name: "Collection setup" }));
+    await chooseOption(await setup.findByLabelText("Presets"), /^Decades/);
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(postedBody(calls, "/api/collection-groups/Decades")).toMatchObject({
+        generator: { dimension: "decade", smart },
       }),
     );
   });
@@ -373,7 +405,7 @@ describe("collection setup flow", () => {
     await waitFor(() =>
       expect(
         calls.some(
-          (call) => call.init.method === "POST" && call.url.split("?")[0] === "/api/collections",
+          (call) => call.init.method === "POST" && call.url.split("?", 1)[0] === "/api/collections",
         ),
       ).toBe(true),
     );
@@ -401,7 +433,7 @@ describe("collection setup flow", () => {
     await waitFor(() =>
       expect(
         calls.some(
-          (call) => call.init.method === "POST" && call.url.split("?")[0] === "/api/collections",
+          (call) => call.init.method === "POST" && call.url.split("?", 1)[0] === "/api/collections",
         ),
       ).toBe(true),
     );
@@ -578,12 +610,12 @@ describe("collection setup flow", () => {
       target: { value: "Films" },
     });
     const boxes = screen.getAllByRole("button", { name: "Condition" });
-    await fireEvent.click(boxes[1] as HTMLElement);
+    await fireEvent.click(boxes[1]!);
     await chooseOption(screen.getByLabelText("Other movies criteria condition 1 field"), "Year");
     await fireEvent.input(screen.getByLabelText("Other movies criteria condition 1 value"), {
       target: { value: "1990" },
     });
-    await fireEvent.click(boxes[0] as HTMLElement);
+    await fireEvent.click(boxes[0]!);
     await chooseOption(screen.getByLabelText("Movies criteria condition 1 field"), "Year");
     await fireEvent.input(screen.getByLabelText("Movies criteria condition 1 value"), {
       target: { value: "2000" },

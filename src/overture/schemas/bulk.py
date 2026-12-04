@@ -66,6 +66,7 @@ class SourcePrecedence:
 
     @classmethod
     def of(cls, order: Sequence[ArtSourceStep | ThemeSourceStep]) -> Self:
+        """Return what *order* makes of a slot."""
         place = order.index(CURRENT_SELECTION)
         sources = tuple(
             step for step in order if isinstance(step, ArtBulkSource | ThemeBulkSource)
@@ -102,6 +103,7 @@ class BulkAssetsArtConfig(StrictBaseModel):
 
     @cached_property
     def precedence(self) -> SourcePrecedence:
+        """What the source order makes of a slot."""
         return SourcePrecedence.of(self.source_order)
 
 
@@ -115,6 +117,7 @@ class BulkAssetsThemeConfig(StrictBaseModel):
 
     @cached_property
     def precedence(self) -> SourcePrecedence:
+        """What the source order makes of a slot."""
         return SourcePrecedence.of(self.source_order)
 
 

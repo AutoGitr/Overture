@@ -49,7 +49,7 @@
       {#snippet row(index: number, style: string)}
         {@const entry = feed.lines.get(index)}
         {#if entry}
-          <div class="job-log-row" {style} title="{entry.server_id != null ? `${settingsState.serverTitle(entry.server_id, entry.server)}: ` : ""}{entry.target} - {entry.reason}">
+          <div class="job-log-row" {style} title="{entry.server_id == null ? "" : `${settingsState.serverTitle(entry.server_id, entry.server)}: `}{entry.target} - {entry.reason}">
             <time class="log-time" datetime={entry.at}>{logEntryTime(entry)}</time>
             <span class="log-outcome {OUTCOME_TONES[entry.outcome]}">{entry.outcome}</span>
             {#if entry.server_id != null}

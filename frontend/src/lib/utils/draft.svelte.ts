@@ -1,7 +1,7 @@
 /** A form draft; assigning `current` replaces it with a copy of what is assigned. */
-interface Draft<T> {
+type Draft<T> = {
   current: T;
-}
+};
 
 /**
  * An editable, deeply reactive copy of saved data, taken the first time

@@ -61,6 +61,7 @@ class MediaBrowserServer(Server):
         self._administrator: dict[str, Any] | None = None
 
     async def libraries(self, media_type: str) -> dict[str, str]:
+        """Return the server's libraries of *media_type*, titled by ID."""
         wanted = {"movie": "movies", "show": "tvshows"}[media_type]
         found = await self.get(
             "/Library/VirtualFolders/Query"
@@ -75,6 +76,7 @@ class MediaBrowserServer(Server):
         }
 
     async def items(self, library_id: str, media_type: str, **params: Any) -> Any:
+        """Return the server's items of *media_type* in a library."""
         return await self.get(
             "/Items",
             ParentId=library_id,
@@ -359,6 +361,7 @@ class MediaBrowserServer(Server):
         )
 
     async def collection_ids(self) -> dict[str, dict[str, Any]]:
+        """Return the server's collections by ID."""
         found = await self.get(
             "/Items", IncludeItemTypes="BoxSet", Recursive="true", Fields="ChildCount"
         )

@@ -1,5 +1,6 @@
 """Asset manager REST and WebSocket schemas."""
 
+lazy from datetime import datetime
 lazy from enum import StrEnum
 
 lazy from pydantic import Field
@@ -29,7 +30,7 @@ class RenameRequest(StrictBaseModel):
     """Validate the asset rename request payload."""
 
     renames: list[RenameItem]
-    snapshot_finished_at: str
+    snapshot_finished_at: datetime
 
 
 class AssetIssue(StrictBaseModel):

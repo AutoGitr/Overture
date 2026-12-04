@@ -35,7 +35,7 @@
   let shown = $derived(rows.length > 0 || queue.waiting > 0);
 
   function isAsset(value: string | null): value is ServerAsset {
-    return value !== null && value in ASSET_LABELS;
+    return value !== null && Object.hasOwn(ASSET_LABELS, value);
   }
 
   /** What a download fetches, so art and theme rows read apart at a glance. */

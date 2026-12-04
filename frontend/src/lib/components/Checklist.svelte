@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export interface ChecklistOption<T extends string = string> {
+  export type ChecklistOption<T extends string = string> = {
     id: T;
     label: string;
     count?: number | null;
@@ -9,7 +9,7 @@
     title?: string;
   }
 
-  export interface ChecklistGroup<T extends string = string> {
+  export type ChecklistGroup<T extends string = string> = {
     key: string;
     /** Names the group; empty for a list of one group that needs no name. */
     label: string;

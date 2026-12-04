@@ -6,7 +6,7 @@ step is a new :class:`PostSyncStep`, not a change to the sync itself.
 
 lazy from collections.abc import Sequence
 lazy from dataclasses import dataclass
-lazy from typing import Protocol
+lazy from typing import ClassVar, Protocol, override
 
 lazy from ...db.ledger import missing_deliveries, read_asset, selection
 lazy from ...db.models.collection_rule import CollectionRule
@@ -58,10 +58,12 @@ class SyncedCollection:
 
     @property
     def collection_id(self) -> int:
+        """The collection's ID."""
         return self.row.id or 0
 
     @property
     def on_server(self) -> bool:
+        """Whether a media server holds a copy of the collection."""
         return bool(self.row.copies)
 
     @property
@@ -70,21 +72,26 @@ class SyncedCollection:
         return bool(self.plex_libraries)
 
     def members_of(self, media_type: MediaType) -> list[CollectionItem]:
+        """Return the members of *media_type*."""
         return [item for item in self.members if item.media_type is media_type]
 
 
 class PostSyncStep(Protocol):
     """One thing a sync does after membership, whatever the other steps do."""
 
-    @property
-    def name(self) -> str: ...
+    #: What the sync names the step by when it fails.
+    name: ClassVar[str]
 
-    def applies(self, synced: SyncedCollection) -> bool: ...
+    def applies(self, synced: SyncedCollection) -> bool:
+        """Return whether the step has anything to do for *synced*."""
+        ...
 
-    async def run(self, synced: SyncedCollection) -> None: ...
+    async def run(self, synced: SyncedCollection) -> None:
+        """Do the step for *synced*."""
+        ...
 
 
-class AutoAssets:
+class AutoAssets(PostSyncStep):
     """Match or generate art, and match the catalog's theme.
 
     A slot with no art chosen gets what the policy's Automatic art says: the
@@ -110,10 +117,11 @@ class AutoAssets:
         self._art = art
         self._themes = themes
 
-    @staticmethod
-    def applies(synced: SyncedCollection) -> bool:
+    @override
+    def applies(self, synced: SyncedCollection) -> bool:
         return synced.on_server
 
+    @override
     async def run(self, synced: SyncedCollection) -> None:
         row, policy = synced.row, synced.policy
         collection_id = synced.collection_id
@@ -213,7 +221,7 @@ class AutoAssets:
             )
 
 
-class MemberLabel:
+class MemberLabel(PostSyncStep):
     """Label the members on Plex, so smart filters and users can find them."""
 
     name = "Member label"
@@ -222,10 +230,11 @@ class MemberLabel:
         self._access = access
         self._membership = membership
 
-    @staticmethod
-    def applies(synced: SyncedCollection) -> bool:
+    @override
+    def applies(self, synced: SyncedCollection) -> bool:
         return bool(synced.policy.member_label) and synced.plex and synced.on_server
 
+    @override
     async def run(self, synced: SyncedCollection) -> None:
         label = format_member_tag(
             synced.policy.member_label or "",
@@ -250,7 +259,7 @@ class MemberLabel:
             )
 
 
-class MemberTag:
+class MemberTag(PostSyncStep):
     """Tag the members in Radarr or Sonarr.
 
     Collections whose tags render alike share the tag, so it marks the members
@@ -270,12 +279,14 @@ class MemberTag:
         self._sources = sources
         self._effects = effects
 
+    @override
     def applies(self, synced: SyncedCollection) -> bool:
         return bool(synced.policy.arr_tag) and any(
             self._sources.arr(media_type).configured
             for media_type in synced.row.media_types
         )
 
+    @override
     async def run(self, synced: SyncedCollection) -> None:
         tag = _arr_tag(synced.row, synced.policy.arr_tag or "")
         sharing = await self._sharing_members(synced.collection_id, tag)
@@ -312,7 +323,7 @@ def _arr_tag(row: MediaCollection, template: str) -> str:
     return format_arr_tag(template, title=row.title, group=row.group_name)
 
 
-class RequestMissing:
+class RequestMissing(PostSyncStep):
     """Ask Radarr or Sonarr for the titles the collection's lists hold."""
 
     name = "Request missing"
@@ -328,6 +339,7 @@ class RequestMissing:
         self._sources = sources
         self._arr = arr
 
+    @override
     def applies(self, synced: SyncedCollection) -> bool:
         return (
             synced.policy.request_missing
@@ -338,6 +350,7 @@ class RequestMissing:
             )
         )
 
+    @override
     async def run(self, synced: SyncedCollection) -> None:
         for part in synced.row.libraries:
             if self._sources.arr(part.media_type).configured:
@@ -349,7 +362,7 @@ class RequestMissing:
                 )
 
 
-class HomeOrder:
+class HomeOrder(PostSyncStep):
     """Order the library's promoted collections on Plex's Home by Home order."""
 
     name = "Home order"
@@ -357,10 +370,11 @@ class HomeOrder:
     def __init__(self, *, access: CollectionAccess) -> None:
         self._access = access
 
-    @staticmethod
-    def applies(synced: SyncedCollection) -> bool:
+    @override
+    def applies(self, synced: SyncedCollection) -> bool:
         return synced.plex and synced.policy.home_order is not None and synced.on_server
 
+    @override
     async def run(self, synced: SyncedCollection) -> None:
         for library_id in synced.plex_libraries:
             await self._order_library(library_id)

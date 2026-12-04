@@ -105,13 +105,15 @@ describe("Select", () => {
       configurable: true,
       value: showPopover,
     });
-    Object.defineProperty(document.documentElement, "clientWidth", {
-      configurable: true,
-      value: 800,
-    });
-    Object.defineProperty(document.documentElement, "clientHeight", {
-      configurable: true,
-      value: 600,
+    Object.defineProperties(document.documentElement, {
+      clientWidth: {
+        configurable: true,
+        value: 800,
+      },
+      clientHeight: {
+        configurable: true,
+        value: 600,
+      },
     });
 
     try {

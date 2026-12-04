@@ -21,6 +21,7 @@ class CollectionCopy:
 
     @property
     def server_item_id(self) -> str | None:
+        """The server's ID for the collection, once a library has it."""
         return next(
             (part.server_item_id for part in self.libraries if part.server_item_id),
             None,
@@ -28,6 +29,7 @@ class CollectionCopy:
 
     @property
     def library_ids(self) -> set[str]:
+        """The IDs of the libraries whose members the collection holds."""
         return {part.library_id for part in self.libraries}
 
     @property

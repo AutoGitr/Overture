@@ -1,8 +1,8 @@
 /** A named cron expression a schedule form offers as a shortcut. */
-export interface CronPreset {
+export type CronPreset = {
   label: string;
   value: string;
-}
+};
 
 const PRESET = {
   quarterHourly: { label: "Every 15 min", value: "*/15 * * * *" },

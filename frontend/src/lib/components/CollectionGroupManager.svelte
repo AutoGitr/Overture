@@ -104,7 +104,7 @@
       error={editor.saved.error}
       loading={editor.saved.isFetching}
       hasData={editor.saved.data !== undefined}
-      onretry={() => editor.saved.refetch()}
+      onretry={async () => editor.saved.refetch()}
     />
     {#if editor.saved.data}
       <CollectionConfigure {editor} {formId} {libraries} />

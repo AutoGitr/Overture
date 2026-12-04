@@ -2,23 +2,23 @@ import { expect, it } from "vitest";
 import { DEFAULT_APP_SETTINGS, POLICY_SETTINGS } from "../../../generated/settings";
 
 /** Where settings are edited: the Settings popup with the components it renders its fields with. */
-const SOURCES = import.meta.glob(
+const SOURCES = import.meta.glob<string>(
   [
     "../../../lib/popups/SettingsPopup.svelte",
     "../../../lib/components/GlobalCollectionDefaults.svelte",
     "../../../lib/components/OvertureDbSettings.svelte",
   ],
   { query: "?raw", import: "default", eager: true },
-) as Record<string, string>;
+);
 
 /** The fields of a collection's settings, which the global defaults edit through `POLICY_SETTINGS`. */
-const POLICY_SOURCES = import.meta.glob(
+const POLICY_SOURCES = import.meta.glob<string>(
   [
     "../../../lib/components/CollectionPolicyFields.svelte",
     "../../../lib/components/CollectionScheduleFields.svelte",
   ],
   { query: "?raw", import: "default", eager: true },
-) as Record<string, string>;
+);
 const policySource = Object.values(POLICY_SOURCES).join("\n");
 /** The global settings a policy field edits, by their policy name. */
 const POLICY_FIELDS = new Map(
@@ -33,7 +33,7 @@ function bound(key: string, source: string): boolean {
   const policy = POLICY_FIELDS.get(key);
   return (
     (policy !== undefined && policySource.includes(`policy.${policy}`)) ||
-    new RegExp(`\\bdraft(?:\\.current)?\\.${key}\\b`).test(source) ||
+    new RegExp(String.raw`\bdraft(?:\.current)?\.${key}\b`).test(source) ||
     source.includes(`${key}: `) ||
     source.includes(`"${key}"`) ||
     (arr !== null && source.includes(`\${key}_${arr[2]}`))

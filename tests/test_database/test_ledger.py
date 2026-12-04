@@ -230,12 +230,14 @@ def test_a_shows_art_needs_a_complete_poster_for_every_tracked_season() -> None:
     seasons = [Season(id=n, media_item_id=1, season_num=n) for n in (1, 2)]
     select_art(seasons[0], ServerAsset.SEASON_POSTER, URL)
 
-    art = item_art_status(show, seasons)
+    art = item_art_status(show.media_type, show, seasons)
     assert (art.art, art.season_posters) == (AssetStatus.PARTIAL, AssetStatus.PARTIAL)
 
     select_art(seasons[1], ServerAsset.SEASON_POSTER, URL)
-    assert item_art_status(show, seasons).art is AssetStatus.COMPLETE
-    assert item_art_status(show, []).season_posters is AssetStatus.MISSING
+    assert item_art_status(show.media_type, show, seasons).art is AssetStatus.COMPLETE
+    assert (
+        item_art_status(show.media_type, show, []).season_posters is AssetStatus.MISSING
+    )
 
 
 def test_statuses_combine_to_complete_only_when_all_are() -> None:

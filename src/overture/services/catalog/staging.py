@@ -83,10 +83,10 @@ async def download(
             if previous_sha256 is not None and expected == previous_sha256:
                 return None
             compressed, expanded, digest = await _stream_gzip(client, url, path)
-            if digest != expected:
-                raise ValueError("Catalog failed SHA256SUMS verification")
     except (httpx2.HTTPError, OSError, ValueError, zlib.error) as exc:
         raise ValueError("catalog download failed") from exc
+    if digest != expected:
+        raise ValueError("Catalog failed SHA256SUMS verification")
     stats.catalog_url = url
     stats.catalog_bytes = compressed
     stats.catalog_uncompressed_bytes = expanded

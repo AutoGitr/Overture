@@ -377,8 +377,7 @@ class AssetStorage:
         *,
         file_hash: str | None = None,
     ) -> StoredFile:
-        """
-        Atomically replace *target_path* beneath *trusted_root*.
+        """Atomically replace *target_path* beneath *trusted_root*.
 
         Raises:
             TargetDirectoryMissingError: When the target directory is missing.

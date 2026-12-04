@@ -1,7 +1,7 @@
 """Jellyfin media-server adapter and the MediaBrowser behaviour Emby shares."""
 
 lazy from collections.abc import AsyncIterator, Collection
-lazy from datetime import datetime, tzinfo
+lazy from datetime import datetime
 lazy from typing import ClassVar, override
 
 lazy from ...config import MediaServerConfig, Settings
@@ -13,7 +13,7 @@ lazy from ...domain import (
     ServerAsset,
     ServerType,
 )
-lazy from ...utils.time import parse_utc_datetime
+lazy from ...utils.time import parse_calendar_date, parse_utc_datetime
 lazy from ..adapters import (
     MAX_SEASONS_PER_SHOW,
     CollectionDetails,
@@ -224,13 +224,10 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
             duration_seconds=int(runtime_ticks // 10_000_000)
             if isinstance(runtime_ticks, int) and runtime_ticks > 0
             else None,
-            release_date=(metadata.get("PremiereDate") or "")[:10] or None,
-            server_added_at=parse_utc_datetime(
-                metadata.get("DateCreated"), naive_tz=self._app_config.tzinfo
-            ),
+            release_date=parse_calendar_date(metadata.get("PremiereDate")),
+            server_added_at=parse_utc_datetime(metadata.get("DateCreated")),
             server_updated_at=parse_utc_datetime(
-                metadata.get("DateLastMediaAdded") or metadata.get("DateModified"),
-                naive_tz=self._app_config.tzinfo,
+                metadata.get("DateLastMediaAdded") or metadata.get("DateModified")
             ),
         )
         if movie:
@@ -384,12 +381,9 @@ class MediaBrowserCollections(ServerCollections):
         client: JellyfinClient,
         *,
         themes: FolderThemes | NoCollectionThemes,
-        timezone: tzinfo,
     ) -> None:
         super().__init__(themes=themes)
         self._client = client
-        #: The zone the server's naive timestamps are in.
-        self._timezone = timezone
 
     @override
     async def list_all(self) -> list[ServerCollection]:
@@ -437,9 +431,7 @@ class MediaBrowserCollections(ServerCollections):
             ),
             tmdb_id=int(tmdb_id) if tmdb_id.isdigit() else None,
             path=boxset.get("Path"),
-            added_at=parse_utc_datetime(
-                boxset.get("DateCreated"), naive_tz=self._timezone
-            ),
+            added_at=parse_utc_datetime(boxset.get("DateCreated")),
         )
 
     @override
@@ -523,6 +515,4 @@ class JellyfinProvider(MediaBrowserProvider[JellyfinClient]):
             server_id=server_id,
             app_config=app_config,
         )
-        self.collections = MediaBrowserCollections(
-            self.client, themes=FolderThemes(), timezone=app_config.tzinfo
-        )
+        self.collections = MediaBrowserCollections(self.client, themes=FolderThemes())
