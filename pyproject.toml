@@ -66,7 +66,7 @@ dev = [
 script_location = "%(here)s/src/overture/migrations"
 
 [tool.uv]
-required-version = "0.13.10"
+required-version = "0.13.12"
 
 [tool.pytest]
 minversion = "9.1"
