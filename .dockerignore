@@ -35,7 +35,6 @@ scripts/
 !LICENSE
 compose.*
 openapi/
-redocly.yaml
 docs/
 
 config/

@@ -35,7 +35,7 @@
     "ci:e2e": "bun run test:e2e",
     "lint:duplication": "jscpd --config ../.jscpd.json",
     "lint:unused": "knip --no-progress",
-    "lint:openapi": "redocly lint ../openapi/overture.json --config ../redocly.yaml"
+    "lint:openapi": "redocly lint ../openapi/overture.json --config ../openapi/redocly.yaml"
   },
   "dependencies": {
     "@tanstack/svelte-query": "6.4.4",

@@ -54,8 +54,8 @@ SOURCES = (
         name="plex",
         url="https://developer.plex.tv/pms/",
         host="developer.plex.tv",
-        version="1.2.3",
-        sha256="7e51d7d0cfc424e790eff9a5b9062791fca8dd3b1093b774432a6c6f2c9ec0c0",
+        version="1.2.5",
+        sha256="85e982cdae3ff7a0935a6c1f768035a5a556fb2310ae8ec5a878cfc10c7f08f7",
         redoc=True,
     ),
 )
