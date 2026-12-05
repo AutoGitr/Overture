@@ -22,6 +22,9 @@
   import SidebarAssetBadges from "./SidebarAssetBadges.svelte";
   import FallbackImage from "./FallbackImage.svelte";
 
+  /** How long the pointer rests on a row before its page is fetched: sweeping across rows fetches none. */
+  const HOVER_INTENT_MS = 80;
+
   let {
     style,
     index,
@@ -36,6 +39,7 @@
     onSelect,
     onOpenArt = () => {},
     onOpenThemes = () => {},
+    onPrefetch = () => {},
   }: {
     style: string;
     index: number;
@@ -51,7 +55,11 @@
     onSelect: () => void | Promise<void>;
     onOpenArt?: () => void | Promise<void>;
     onOpenThemes?: () => void | Promise<void>;
+    /** Fetch what the row's page shows, as the pointer or focus suggests it opens next. */
+    onPrefetch?: () => void;
   } = $props();
+
+  let hoverIntent: ReturnType<typeof setTimeout> | undefined;
 
   let catalogTones = $derived(catalogEntry ? catalogStatus(catalogEntry) : null);
 
@@ -132,7 +140,14 @@
 </script>
 
 {#if row}
-  <div {style} class={["sidebar-item", { active, alt: index % 2 !== 0 }]}>
+  <div
+    {style}
+    class={["sidebar-item", { active, alt: index % 2 !== 0 }]}
+    role="presentation"
+    onpointerenter={() => (hoverIntent = setTimeout(onPrefetch, HOVER_INTENT_MS))}
+    onpointerleave={() => clearTimeout(hoverIntent)}
+    onfocusin={onPrefetch}
+  >
     {#snippet placeholder()}
       <div class="item-poster-placeholder">
         <row.icon size={16} />

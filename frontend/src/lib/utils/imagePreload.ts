@@ -10,12 +10,13 @@ const loadedSources = new SvelteSet<string>();
 const MAX_PRELOADS = 3;
 
 /**
- * Who wants images fetched ahead: the item auto-advance opens next goes before
- * the sidebar's rows around its viewport.
+ * Who wants images fetched ahead, most likely shown first: the sidebar row the
+ * pointer rests on, then the item auto-advance opens next, then the sidebar's
+ * rows around its viewport.
  */
-type Purpose = "next" | "sidebar";
+type Purpose = "hover" | "next" | "sidebar";
 
-const queues: Record<Purpose, string[]> = { next: [], sidebar: [] };
+const queues: Record<Purpose, string[]> = { hover: [], next: [], sidebar: [] };
 const inFlight = new Set<string>();
 
 export function isImageLoaded(src: string): boolean {
@@ -35,7 +36,7 @@ function savingData(): boolean {
 
 function pump(): void {
   while (inFlight.size < MAX_PRELOADS) {
-    const src = queues.next.shift() ?? queues.sidebar.shift();
+    const src = queues.hover.shift() ?? queues.next.shift() ?? queues.sidebar.shift();
     if (src === undefined) return;
     if (loadedSources.has(src) || inFlight.has(src)) continue;
     inFlight.add(src);

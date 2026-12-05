@@ -1,5 +1,9 @@
 <script lang="ts">
   import LayersPlus from "@lucide/svelte/icons/layers-plus";
+  import {
+    getCatalogEntryOptions,
+    getCollectionOptions,
+  } from "../../generated/rest/@tanstack/svelte-query.gen";
   import type {
     CatalogEntryRow,
     CollectionRead,
@@ -26,7 +30,16 @@
   import { sidebarState } from "../stores/sidebarState.svelte";
   import { settingsState } from "../stores/settingsState.svelte";
   import { uiState } from "../stores/uiState.svelte";
-  import { collectionArtDisplayUrl, itemArtDisplayUrl, remotePosterUrl } from "../utils/artDisplay";
+  import {
+    collectionArtDisplayUrl,
+    collectionDetailImageUrls,
+    itemArtDisplayUrl,
+    itemDetailImageUrls,
+    remotePosterUrl,
+  } from "../utils/artDisplay";
+  import { queryClient } from "../rest/queryClient";
+  import { preloadImages } from "../utils/imagePreload";
+  import { prefetchItemPage } from "../utils/itemPrefetch";
   import {
     activeFilterCount,
     catalogFilterCount,
@@ -63,6 +76,25 @@
     totalShows?: number;
     shows?: MediaItemSummary[];
   } = $props();
+
+  // A row's page opens with its details and images in place when they are
+  // fetched as the pointer rests on it; the page reports a failure itself.
+  function prefetchItem(item: MediaItemSummary) {
+    prefetchItemPage(item.id, settingsState.initial_tab === "themes" ? "themes" : "poster");
+    preloadImages(itemDetailImageUrls(item, settingsState.show_background_image), "hover");
+  }
+
+  function prefetchCollection(collection: CollectionRead) {
+    queryClient
+      .query(getCollectionOptions({ path: { collection_id: collection.id } }))
+      .catch(() => {});
+    preloadImages(collectionDetailImageUrls(collection, settingsState.show_background_image), "hover");
+  }
+
+  function prefetchCatalogEntry(entry: CatalogEntryRow) {
+    const path = { media_type: entry.media_type, entry_key: entry.entry_key };
+    queryClient.query(getCatalogEntryOptions({ path })).catch(() => {});
+  }
 
   const listing = new SidebarListing(() => ({ movies, shows, loading, error }));
   $effect(() => sidebarState.show(listing));
@@ -146,6 +178,7 @@
     onSelect={() => openDetail(() => void goToItem(item))}
     onOpenArt={() => openDetail(() => goToItemArt(item, { subtab: "poster" }))}
     onOpenThemes={() => openDetail(() => goToItemThemes(item))}
+    onPrefetch={() => prefetchItem(item)}
   />
 {/snippet}
 
@@ -163,6 +196,7 @@
     onSelect={() => openDetail(() => goToCollection(collection))}
     onOpenArt={() => openDetail(() => goToCollectionView(collection, "art"))}
     onOpenThemes={() => openDetail(() => goToCollectionView(collection, "themes"))}
+    onPrefetch={() => prefetchCollection(collection)}
   />
 {/snippet}
 
@@ -181,6 +215,7 @@
       openDetail(() =>
         goToCatalogEntry(entry, { mode: "themes", artSubTab: "poster", drillSeasonNum: null }),
       )}
+    onPrefetch={() => prefetchCatalogEntry(entry)}
   />
 {/snippet}
 

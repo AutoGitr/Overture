@@ -4,6 +4,7 @@ import { SIGNED_OUT_PATH } from "../../generated/settings";
 import type { AuthConfig } from "../../generated/rest/types.gen";
 import { resetRealtimeProjection } from "../realtime/projector";
 import { realtimeTransport } from "../realtime/transport";
+import { forgetCache, restoreCache } from "../rest/persistedCache";
 import { clearRestCache } from "../rest/queryClient";
 import { sdkData } from "../rest/sdk";
 import { resetTransportSession, setUnauthorizedHandler } from "../rest/transport";
@@ -44,6 +45,7 @@ class Session {
       const [result, config] = await Promise.all([
         sdkData(me({ throwOnError: true, signal })),
         sdkData(authConfig({ throwOnError: true, signal })),
+        restoreCache(),
       ]);
       if (revision !== this.revision) return;
       this.config = config;
@@ -109,6 +111,7 @@ class Session {
     resetTransportSession();
     realtimeTransport.disconnect();
     clearRestCache();
+    forgetCache();
     resetRealtimeProjection();
     settingsState.reset();
     uiState.closePopup();

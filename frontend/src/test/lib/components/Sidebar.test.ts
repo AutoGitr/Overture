@@ -3,11 +3,14 @@ import { QueryClient } from "@tanstack/svelte-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  getArtSourcesOptions,
+  getItemOptions,
   getTmdbCollectionOptions,
   listCollectionGroupsOptions,
   listCollectionsOptions,
   searchTmdbOptions,
 } from "../../../generated/rest/@tanstack/svelte-query.gen";
+import { queryClient } from "../../../lib/rest/queryClient";
 import { navigate, route } from "../../../lib/router/routes";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
 import { sidebarState } from "../../../lib/stores/sidebarState.svelte";
@@ -315,6 +318,40 @@ describe("Sidebar", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Select Alien" }));
 
     expect(uiState.mobileShowDetail).toBe(true);
+  });
+
+  it("fetches a row's item once the pointer rests on it or focus reaches it", async () => {
+    render(SidebarHarness, { props: { client, movies: [movie], totalMovies: 1 } });
+    const button = await screen.findByRole("button", { name: "Select Alien" });
+    const row = button.closest(".sidebar-item");
+    if (!row) throw new Error("The row has no sidebar-item element");
+    const query = vi.spyOn(queryClient, "query").mockResolvedValue(movie);
+    const itemKey = getItemOptions({ path: { item_id: 1 } }).queryKey;
+    const posterSourcesKey = getArtSourcesOptions({
+      path: { item_id: 1, art_type: "poster" },
+      query: { season_id: null },
+    }).queryKey;
+    vi.useFakeTimers();
+    try {
+      // Sweeping across the row fetches nothing.
+      await fireEvent.pointerEnter(row);
+      await fireEvent.pointerLeave(row);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(query).not.toHaveBeenCalled();
+
+      await fireEvent.pointerEnter(row);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(query).toHaveBeenCalledWith(expect.objectContaining({ queryKey: itemKey }));
+      // The art workflow opens an item on its poster, whose candidates load slowest.
+      expect(query).toHaveBeenCalledWith(expect.objectContaining({ queryKey: posterSourcesKey }));
+
+      query.mockClear();
+      await fireEvent.focusIn(button);
+      expect(query).toHaveBeenCalledWith(expect.objectContaining({ queryKey: itemKey }));
+    } finally {
+      vi.useRealTimers();
+      query.mockRestore();
+    }
   });
 
   it("opens art when clicking the art badge", async () => {

@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { epoch, expect, logIn, realtimeSnapshot, test } from "./fixtures";
 
 for (const hidden of [false, true]) {
@@ -96,4 +97,46 @@ test("failed logout checks the server before restoring the session and allows re
   await page.getByLabel("Open menu").click();
   await page.getByRole("button", { name: "Logout", exact: true }).click();
   await expect(page.getByLabel("Password")).toBeVisible();
+});
+
+/** Whether the browser holds a saved copy of the REST cache. */
+async function savedCache(page: Page): Promise<boolean> {
+  return page.evaluate(
+    async () =>
+      new Promise<boolean>((resolve, reject) => {
+        const fail = () => reject(new Error("IndexedDB failed"));
+        const open = indexedDB.open("overture", 1);
+        open.addEventListener("upgradeneeded", () => open.result.createObjectStore("query-cache"));
+        open.addEventListener("error", fail);
+        open.addEventListener("success", () => {
+          const count = open.result
+            .transaction("query-cache")
+            .objectStore("query-cache")
+            .count("rest");
+          count.addEventListener("error", fail);
+          count.addEventListener("success", () => {
+            open.result.close();
+            resolve(count.result > 0);
+          });
+        });
+      }),
+  );
+}
+
+test("a reload draws the saved library before the server answers, and logout forgets it", async ({
+  page,
+}) => {
+  await logIn(page);
+  await expect.poll(async () => savedCache(page)).toBe(true);
+
+  await page.route("**/api/library/items{,?*}", async () => {
+    // The server never answers, so only the saved copy can draw the list.
+  });
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Select Alien", exact: true })).toBeVisible();
+
+  await page.getByLabel("Open menu").click();
+  await page.getByRole("button", { name: "Logout", exact: true }).click();
+  await expect(page.getByLabel("Password")).toBeVisible();
+  await expect.poll(async () => savedCache(page)).toBe(false);
 });

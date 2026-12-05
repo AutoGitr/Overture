@@ -12,6 +12,11 @@ const STATUS_STALE_TIME = 5000;
 const ENTITY_STALE_TIME = 15_000;
 const LIST_STALE_TIME = 60_000;
 const EXPENSIVE_STALE_TIME = 5 * 60_000;
+/**
+ * Realtime events patch these in place and every connection refetches them,
+ * so refetching on a timer would only redraw the whole library.
+ */
+const REALTIME_STALE_TIME = Infinity;
 
 /**
  * How long each operation's data stays fresh.
@@ -34,10 +39,10 @@ const STALE_TIME_BY_OPERATION: Readonly<Record<string, number>> = {
   getCatalogRecord: LIST_STALE_TIME,
   listBackups: LIST_STALE_TIME,
   listBulkAssetsSchedules: LIST_STALE_TIME,
-  listCollections: LIST_STALE_TIME,
+  listCollections: REALTIME_STALE_TIME,
   listCatalogEntries: LIST_STALE_TIME,
   getCatalogEntry: LIST_STALE_TIME,
-  listItems: LIST_STALE_TIME,
+  listItems: REALTIME_STALE_TIME,
   listSyncSchedules: LIST_STALE_TIME,
   searchYoutube: EXPENSIVE_STALE_TIME,
 };
@@ -95,7 +100,11 @@ export function followQuery<T>(
   const current = queryClient.getQueryData(queryKey);
   if (current !== undefined) onData(current);
   return queryClient.getQueryCache().subscribe((event) => {
-    if (event.query.queryHash !== hash || event.type !== "updated") return;
+    if (event.query.queryHash !== hash) return;
+    // A query restored from the saved cache arrives with its data.
+    if (event.type === "added" && event.query.state.data !== undefined)
+      onData(event.query.state.data as T);
+    if (event.type !== "updated") return;
     if (event.action.type === "success") onData(event.query.state.data as T);
     else if (event.action.type === "error") onError(event.action.error);
   });

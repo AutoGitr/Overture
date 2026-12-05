@@ -35,6 +35,9 @@
 
 - **Collections:** **Save** on a collection sends its criteria and settings in one request, so they are saved together.
 - **Docker:** `yt-dlp` and Deno caches persist under `/config/cache` instead of temporary `/tmp` storage.
+- **Interface:** Reloading shows your library, collections and settings at once from a copy the browser keeps, while Overture refreshes them; signing out removes the copy.
+- **Interface:** Resting the pointer on a sidebar row fetches its page, images and the art or theme candidates it opens on, so it opens complete, and the library is no longer downloaded again every minute while live updates keep it current.
+- **Interface:** Auto-advance fetches the next title's details and the candidates of the slot it opens on ahead, as well as its images, so moving on never waits.
 - **Interface:** Pages and popups no longer show "Loading …" lines that push the page down while data arrives; only a failed load shows a message, with **Retry**.
 - **Interface:** The top-right menu opens and closes on click rather than hovering, and popups load separately from the initial page so Overture opens with less JavaScript upfront.
 - **Library:** library listing chunks large libraries into bounded database batches and compresses API responses with gzip.

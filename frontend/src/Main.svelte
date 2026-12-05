@@ -133,10 +133,16 @@
    */
   async function revealWhenInitialLayoutSettles(isCancelled: () => boolean): Promise<void> {
     // Query observers retain each failure so the UI can show it after startup.
+    // A list restored from the saved cache draws at once; its observer refetches it.
     await Promise.allSettled([
-      queryClient.query(settingsOptions),
+      queryClient.query({ ...settingsOptions, staleTime: "static" }),
       ...(uiState.sidebarMode === "items"
-        ? [queryClient.query(uiState.sidebarTab === "movie" ? moviesOptions : showOptions)]
+        ? [
+            queryClient.query({
+              ...(uiState.sidebarTab === "movie" ? moviesOptions : showOptions),
+              staleTime: "static",
+            }),
+          ]
         : []),
     ]);
     await tick();

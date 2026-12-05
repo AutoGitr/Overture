@@ -31,6 +31,7 @@ import {
 } from "../stores/sidebarState.svelte";
 import { itemDetailImageUrls, type MediaItemLike } from "./artDisplay";
 import { preloadImages } from "./imagePreload";
+import { prefetchItemPage, type ItemLanding } from "./itemPrefetch";
 
 export type AutoAdvanceSettings = Pick<
   AppSettingsRead,
@@ -166,13 +167,36 @@ function nextAdvanceEntry(
 }
 
 /**
- * Fetch the detail images of the item auto-advance would open next, so they
- * show at once when it does.
+ * The tab auto-advance opens *candidate* on: its first slot still to choose,
+ * or its poster when that is unknown or nothing is skipped.
+ */
+function nextItemLanding(
+  candidate: MediaItemSummary | undefined,
+  settings: AutoAdvanceSettings,
+): ItemLanding {
+  if (settings.workflow === "themes") return "themes";
+  if (
+    !candidate ||
+    !settings.auto_advance_skip_completed ||
+    candidate.assets.poster.status !== "complete"
+  )
+    return "poster";
+  if (candidate.assets.background.status !== "complete") return "background";
+  if (candidate.media_type === "show" && candidate.season_posters_status !== "complete")
+    return "seasons";
+  return settings.workflow === "art_and_themes" ? "themes" : "poster";
+}
+
+/**
+ * Fetch the page of the item auto-advance would open next, its images and
+ * the candidates of the tab it lands on, so it shows at once when it does.
  */
 export function preloadNextItem(currentItem: MediaItemLike, settings: AutoAdvanceSettings): void {
   if (settings.auto_advance !== "slots_and_items") return;
   const next = nextAdvanceEntry(currentItem, settings, ongoingWalk()?.items ?? advanceOrder());
-  if (next?.candidate) {
+  if (next?.entry.kind !== "item") return;
+  prefetchItemPage(next.entry.id, nextItemLanding(next.candidate, settings));
+  if (next.candidate) {
     preloadImages(itemDetailImageUrls(next.candidate, settingsState.show_background_image), "next");
   }
 }
@@ -187,32 +211,13 @@ export function advanceToNextItem(
   if (!next) return false;
   const { entry, candidate } = next;
   continueWalk(entryKey(entry));
-  const themesOnly = settings.workflow === "themes";
-  if (entry.kind === "tmdb") {
-    if (themesOnly) goToItemThemes(entry);
-    else goToItemArt(entry, { subtab: "poster" });
-    return true;
-  }
-  const nextItem = candidate ?? {
-    id: entry.id,
-    title: "",
-    media_type: currentItem.media_type,
-  };
-  if (themesOnly) {
-    goToItemThemes(nextItem);
-  } else if (!candidate || !settings.auto_advance_skip_completed) {
-    goToItemArt(nextItem, { subtab: "poster" });
-  } else if (candidate.assets.poster.status !== "complete") {
-    goToItemArt(candidate, { subtab: "poster" });
-  } else if (candidate.assets.background.status !== "complete") {
-    goToItemArt(candidate, { subtab: "background" });
-  } else if (candidate.media_type === "show" && candidate.season_posters_status !== "complete") {
-    goToItemArt(candidate, { subtab: "seasons" });
-  } else if (settings.workflow === "art_and_themes") {
-    goToItemThemes(candidate);
-  } else {
-    goToItemArt(candidate, { subtab: "poster" });
-  }
+  const landing = nextItemLanding(candidate, settings);
+  const nextItem =
+    entry.kind === "tmdb"
+      ? entry
+      : (candidate ?? { id: entry.id, title: "", media_type: currentItem.media_type });
+  if (landing === "themes") goToItemThemes(nextItem);
+  else goToItemArt(nextItem, { subtab: landing });
   return true;
 }
 

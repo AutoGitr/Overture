@@ -1,11 +1,24 @@
 import { appSettings, mediaServers } from "../../helpers/fixtures";
+import { dehydrate, hydrate, QueryClient } from "@tanstack/svelte-query";
 import { afterEach, describe, expect, it } from "vitest";
+import { getSettingsOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import { DEFAULT_APP_SETTINGS } from "../../../generated/settings";
+import { queryClient } from "../../../lib/rest/queryClient";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
 
 describe("settingsState", () => {
   afterEach(() => {
+    queryClient.clear();
     settingsState.reset();
+  });
+
+  it("takes settings restored from a saved cache", () => {
+    const saved = new QueryClient();
+    saved.setQueryData(getSettingsOptions().queryKey, appSettings({ workflow: "themes" }));
+
+    hydrate(queryClient, dehydrate(saved));
+
+    expect(settingsState.current.workflow).toBe("themes");
   });
 
   it("starts from the backend's generated defaults", () => {

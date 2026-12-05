@@ -23,6 +23,8 @@ import { showInSidebar } from "../../helpers/sidebar";
 
 const { preloadImages } = vi.hoisted(() => ({ preloadImages: vi.fn() }));
 vi.mock("../../../lib/utils/imagePreload", () => ({ preloadImages }));
+const { prefetchItemPage } = vi.hoisted(() => ({ prefetchItemPage: vi.fn() }));
+vi.mock("../../../lib/utils/itemPrefetch", () => ({ prefetchItemPage }));
 
 vi.mock("../../../lib/router/routes", () => {
   const route = { pathname: "/movies/100-current/art/poster" };
@@ -479,6 +481,21 @@ describe("next item preloading", () => {
     );
   });
 
+  it("fetches the next item's page on the tab auto-advance opens it on", () => {
+    const next = mediaItem({ id: 300, assets: { poster: { status: "complete" } } });
+    setLibrary([next]);
+
+    preloadNextItem(current, { ...baseSettings, auto_advance_skip_completed: true });
+    preloadNextItem(current, baseSettings);
+    preloadNextItem(current, { ...baseSettings, workflow: "themes" });
+
+    expect(prefetchItemPage.mock.calls).toEqual([
+      [300, "background"],
+      [300, "poster"],
+      [300, "themes"],
+    ]);
+  });
+
   it("fetches nothing when auto-advance is off or there is no next item", () => {
     setLibrary([mediaItem({ id: 300 })]);
     preloadNextItem(current, { ...baseSettings, auto_advance: "off" });
@@ -486,5 +503,6 @@ describe("next item preloading", () => {
     preloadNextItem(current, baseSettings);
 
     expect(preloadImages).not.toHaveBeenCalled();
+    expect(prefetchItemPage).not.toHaveBeenCalled();
   });
 });

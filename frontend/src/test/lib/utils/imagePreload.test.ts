@@ -30,6 +30,7 @@ describe("image preloading", () => {
   // The queues are module state: drain them so the next test starts idle.
   afterEach(() => {
     vi.unstubAllGlobals();
+    preloadImages([], "hover");
     preloadImages([], "next");
     preloadImages([], "sidebar");
     for (const image of FakeImage.started) image.dispatchEvent(new Event("error"));
@@ -49,18 +50,26 @@ describe("image preloading", () => {
     expect(startedSources()).toEqual(["/a", "/b", "/c", "/d"]);
   });
 
-  it("puts the next item first and fetches only the latest sources of each purpose", () => {
+  it("puts the hovered row, then the next item first, and fetches only the latest sources of each purpose", () => {
     preloadImages(["/busy-1", "/busy-2", "/busy-3"], "sidebar");
     preloadImages(["/old-window"], "sidebar");
     preloadImages(["/old-next"], "next");
     preloadImages(["/next"], "next");
+    preloadImages(["/hovered"], "hover");
     // The window moved: the old one is no longer wanted.
     preloadImages(["/new-window"], "sidebar");
     // Each failure starts the next image, which this loop must not reach.
     // eslint-disable-next-line unicorn/no-useless-spread
     for (const image of [...FakeImage.started]) image.dispatchEvent(new Event("error"));
 
-    expect(startedSources()).toEqual(["/busy-1", "/busy-2", "/busy-3", "/next", "/new-window"]);
+    expect(startedSources()).toEqual([
+      "/busy-1",
+      "/busy-2",
+      "/busy-3",
+      "/hovered",
+      "/next",
+      "/new-window",
+    ]);
   });
 
   it("fetches a source both purposes want once", () => {

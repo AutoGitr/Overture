@@ -1,4 +1,6 @@
 import "@testing-library/jest-dom/vitest";
+// jsdom has no IndexedDB, which keeps the saved REST cache.
+import "fake-indexeddb/auto";
 import { cleanup, render, setup } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import NotificationHost from "../lib/components/NotificationHost.svelte";
