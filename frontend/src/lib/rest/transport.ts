@@ -43,12 +43,8 @@ function cookieValue(name: string): string {
     .split(";")
     .map((part) => part.trim())
     .find((part) => part.startsWith(prefix));
-  if (!cookie) return "";
-  try {
-    return decodeURIComponent(cookie.slice(prefix.length));
-  } catch {
-    return cookie.slice(prefix.length);
-  }
+  // The server sets URL-safe tokens, which need no decoding.
+  return cookie ? cookie.slice(prefix.length) : "";
 }
 
 function validationDetailToMessage(detail: unknown): string {

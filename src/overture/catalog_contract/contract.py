@@ -1,4 +1,4 @@
-"""The version 1 catalog contract, shared with Overture by catalog_contract.py."""
+"""The catalog contract, shared with Overture by catalog_contract.py."""
 
 lazy import json
 lazy import re
@@ -930,7 +930,7 @@ def preset_text(preset: dict[str, Any]) -> str:
 def dump_presets(header: dict[str, Any], presets: Iterable[dict[str, Any]]) -> bytes:
     """Serialize the published presets bundle: the header with every preset."""
     return json.dumps(
-        {**header, "preset_version": PRESET_VERSION, "presets": list(presets)},
+        {**header, "presets": list(presets)},
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
@@ -940,8 +940,9 @@ def dump_presets(header: dict[str, Any], presets: Iterable[dict[str, Any]]) -> b
 def read_presets(data: bytes) -> tuple[dict[str, Any], list[object]]:
     """Return a presets bundle's header and its presets, each still unchecked.
 
-    Each preset is validated on its own, so one an older reader cannot use
-    leaves the others usable.
+    The bundle has no version of its own: each preset names its
+    ``preset_version`` and is validated on its own, so one an older reader
+    cannot use leaves the others usable.
 
     Raises:
         ValueError: When the bundle is not one this contract reads.
@@ -950,8 +951,6 @@ def read_presets(data: bytes) -> tuple[dict[str, Any], list[object]]:
     if not isinstance(bundle, dict):
         raise ValueError("Payload is not an OvertureDB presets bundle")
     record = cast("dict[str, Any]", bundle)
-    if record.get("preset_version") != PRESET_VERSION:
-        raise ValueError("Unsupported presets preset_version")
     presets = record.get("presets")
     if not isinstance(presets, list):
         raise ValueError("Presets bundle has no presets list")
