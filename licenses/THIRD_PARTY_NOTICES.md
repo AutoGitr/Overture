@@ -48,21 +48,25 @@ the SIL Open Font License 1.1 in `src/overture/utils/fonts/OFL.txt`.
 
 ## Service marks and logos
 
-The TMDB, TVDB, IMDb, Letterboxd, The Poster Database, Fanart.tv, YouTube, and
-GitHub marks are used only to identify links to those services. They remain the
-property of their respective owners. Source and brand-guideline links are
-recorded below. Overture is not endorsed by or affiliated with those services.
+The TMDB, TVDB, IMDb, Letterboxd, The Poster Database, Fanart.tv, YouTube,
+GitHub, Plex, Jellyfin, and Emby marks are used only to identify links to those
+services. They remain the property of their respective owners. Source and
+brand-guideline links are recorded below. Overture is not endorsed by or
+affiliated with those services.
 
 | Owner | Brand guidelines | Source |
 | :--- | :--- | :--- |
 | TMDB | https://www.themoviedb.org/about/logos-attribution | https://www.themoviedb.org/assets/2/v4/logos/v2/blue_square_2-d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b.svg |
-| TVDB | None found | https://thetvdb.com/images/logo.svg |
+| TVDB | None found | https://thetvdb.com/apple-touch-icon-180x180.png |
 | IMDb | https://brand.imdb.com/ | No SVG url found, `IMDb_Square_GoldBKG.svg` from brand page download used. |
 | Letterboxd | https://letterboxd.com/about/brand/ | https://a.ltrbxd.com/logos/letterboxd-decal-dots-pos-rgb.svg |
 | TPDb | https://theposterdb.com/branding | https://theposterdb.com/assets/logos/icon/color.svg |
 | Fanart | None found | https://fanart.tv/icon.svg |
 | YouTube | https://brand.youtube/ | No SVG url or icon download found, `yt_icon_red_digital.png` from brand page download used. |
 | GitHub | https://brand.github.com/foundations/logo | No SVG url found, `GitHub_Invertocat_White.svg` from brand page download used. |
+| Plex | https://www.plex.tv/press/brand/ | https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/plex.svg |
+| Jellyfin | https://jellyfin.org/docs/general/contributing/branding/ (CC BY-SA 4.0, © Jellyfin contributors) | https://raw.githubusercontent.com/jellyfin/jellyfin-ux/master/branding/SVG/icon-transparent.svg |
+| Emby | None found | https://github.com/MediaBrowser/Emby.Resources/blob/master/images/svg_logos/out/EmbyLogo_Outset_15.svg |
 
 ## Downloaded catalog data
 

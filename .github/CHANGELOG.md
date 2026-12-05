@@ -26,7 +26,7 @@
 - **Collections:** **Export**, on a group's or a collection's page and among the collection operations for everything the filters match, saves them as a file another install loads beside **Presets**. It holds only what you set, without the settings each collection inherits.
 - **Collections:** The GitHub badge on a group's page and a collection's **Configure** tab opens OvertureDB's preset form filled in with its title and exported file, and names the preset it was saved from.
 - **Collections:** A custom set's collection has criteria per media type, so a universe can name its movies by TMDB franchise and its shows by TMDB ID, and makes collections only of the media types it is ticked for.
-- **Collections:** With several media servers, an item's and a collection's badges link to their page on each server; the poster still opens it on the first.
+- **Collections:** With several media servers, an item's and a collection's badges, shown with each server's Plex, Jellyfin or Emby logo, link to their page on each server; the poster still opens it on the first.
 - **Interface:** Choosing a saved **Custom filter** shows its conditions at once, ready to change and save.
 - **OvertureDB:** Presets are smart wherever Plex tests all they select by itself, such as Decades, Genres and Studios. Universes adds shows and twelve more universes, such as Arrowverse, Batman, Spider-Man and Godzilla, and Rocky / Creed now holds the Creed films; the new Show Franchises preset gathers shows with their spin-offs, such as NCIS and Doctor Who; TMDB charts adds Now Playing, Upcoming, Airing Today and On the Air; US TV ratings adds TV-Y7.
 - **Packaging:** native Linux releases add `arm64` archives (`overture-<version>-linux-arm64.tar.gz`) tested on Ubuntu and Debian alongside `x86_64`.
@@ -67,6 +67,7 @@
 - **Docker:** Every image build applies Debian's latest security updates, instead of reusing an earlier build's.
 - **Interface:** Times show on your browser's clock, such as Statistics' **Updated**, instead of UTC where a page left the zone out; cron fields name the server's `TZ` they run in.
 - **Interface:** Clear buttons on tabs show their cross icon on keyboard focus and appear on touch screens only on the active tab, and **Art** category tabs stay reachable by keyboard from **Themes** and **Configure**.
+- **Interface:** The TVDB badge shows its whole logo in light mode, where the white `db` disappeared against the badge.
 - **Library:** Removing a title's art or theme from both its folder and the server deletes Overture's file first, so Jellyfin and Emby no longer fail with a 502 when they may only read the media folder.
 - **Logs:** A failed Plex request logs its path, hiding only the plex.direct address.
 - **Media servers:** An error from a media server says what the server answered, such as Jellyfin's reason for refusing a request, instead of the HTTP status alone.

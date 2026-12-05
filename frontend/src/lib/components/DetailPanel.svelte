@@ -38,7 +38,7 @@
   import DetailPanelBase from "./DetailPanelBase.svelte";
   import IdBadge from "./IdBadge.svelte";
   import ExternalLinkBadges from "./ExternalLinkBadges.svelte";
-  import ServerLinkBadges from "./ServerLinkBadges.svelte";
+  import ServerLinkBadges, { serverLinkTitle } from "./ServerLinkBadges.svelte";
   import PasteArtButton from "./PasteArtButton.svelte";
   import UploadArtButton from "./UploadArtButton.svelte";
   import SeasonGrid from "./SeasonGrid.svelte";
@@ -215,7 +215,7 @@
   {backgroundUrl}
   posterHref={serverLinks.lead?.href ?? null}
   posterLinkTitle={serverLinks.lead
-    ? `Open in ${settingsState.server(serverLinks.lead.serverId)?.title ?? "the media server"}`
+    ? serverLinkTitle(serverLinks.lead.serverId)
     : null}
   emptyMessage={emptyMessage ??
     `Select a ${

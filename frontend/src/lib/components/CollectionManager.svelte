@@ -43,7 +43,7 @@
   import DetailPanelBase from "./DetailPanelBase.svelte";
   import DetailRecordActions from "./DetailRecordActions.svelte";
   import ExternalLinkBadges from "./ExternalLinkBadges.svelte";
-  import ServerLinkBadges from "./ServerLinkBadges.svelte";
+  import ServerLinkBadges, { serverLinkTitle } from "./ServerLinkBadges.svelte";
   import IdBadge from "./IdBadge.svelte";
   import StatusTab from "./StatusTab.svelte";
   import AssetModeTabs from "./AssetModeTabs.svelte";
@@ -124,7 +124,7 @@
   backgroundUrl={collectionArtDisplayUrl(collection, "background")}
   posterHref={serverLinks.lead?.href ?? null}
   posterLinkTitle={serverLinks.lead
-    ? `Open in ${settingsState.server(serverLinks.lead.serverId)?.title ?? "the media server"}`
+    ? serverLinkTitle(serverLinks.lead.serverId)
     : null}
   tabs={collection && actions ? tabs : undefined}
 >

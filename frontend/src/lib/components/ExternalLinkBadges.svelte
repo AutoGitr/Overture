@@ -2,7 +2,7 @@
   import imdbIcon from "../../assets/icons/imdb.svg";
   import tmdbIcon from "../../assets/icons/tmdb.svg";
   import tpdbIcon from "../../assets/icons/tpdb.svg";
-  import tvdbIcon from "../../assets/icons/tvdb.svg";
+  import tvdbIcon from "../../assets/icons/tvdb.png";
   import youtubeIcon from "../../assets/icons/youtube.svg";
   import type { ArtType } from "../../generated/rest/types.gen";
   import type { ItemView } from "../router/routes";
