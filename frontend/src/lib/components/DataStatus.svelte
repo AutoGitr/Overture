@@ -16,8 +16,6 @@
     onretry: () => unknown;
   } = $props();
 
-  // A load that answers quickly never shows its placeholder at all.
-  const showLoading = delayedFlag(() => loading && !hasData);
   const showRetrying = delayedFlag(() => loading);
 </script>
 
@@ -38,8 +36,6 @@
       {showRetrying.current ? "Retrying..." : `Retry ${label}`}
     </button>
   </div>
-{:else if showLoading.current}
-  <p class="data-loading" role="status">Loading {label.toLowerCase()}...</p>
 {/if}
 
 <style>
@@ -62,8 +58,4 @@
     min-width: min(200px, 100%);
   }
 
-  .data-loading {
-    padding: var(--space-4);
-    color: var(--text-secondary);
-  }
 </style>

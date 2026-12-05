@@ -35,6 +35,7 @@
 
 - **Collections:** **Save** on a collection sends its criteria and settings in one request, so they are saved together.
 - **Docker:** `yt-dlp` and Deno caches persist under `/config/cache` instead of temporary `/tmp` storage.
+- **Interface:** Pages and popups no longer show "Loading …" lines that push the page down while data arrives; only a failed load shows a message, with **Retry**.
 - **Interface:** The top-right menu opens and closes on click rather than hovering, and popups load separately from the initial page so Overture opens with less JavaScript upfront.
 - **Library:** library listing chunks large libraries into bounded database batches and compresses API responses with gzip.
 - **Library:** The library list builds about five times as fast with a fraction of the memory, from the stored titles directly: about 1.3 s instead of 5–7 s for 10,000 titles.
