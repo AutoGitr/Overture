@@ -23,11 +23,11 @@ dependencies = [
     "aiosqlite==0.22.1",
     "alembic==1.20.1",
     "argon2-cffi==25.1.0",
-    "authlib==1.9.10",
+    "authlib==1.9.11",
     "blake3==1.0.11",
     "fastapi==0.165.0",
-    "fonttools==4.68.0",
-    "httpx2==2.16.2",
+    "fonttools==4.69.1",
+    "httpx2==2.17.0",
     "joserfc==1.8.0",
     "jsonschema==4.26.0",
     "pillow==13.0.0",
@@ -39,10 +39,10 @@ dependencies = [
     # uvicorn's "standard" extra without PyYAML and watchfiles, which only
     # YAML log configs and --reload use.
     "httptools==0.9.0",
-    "uvicorn==0.54.0",
+    "uvicorn==0.55.0",
     "uvloop==0.23.0; sys_platform != 'win32' and sys_platform != 'cygwin' and platform_python_implementation != 'PyPy'",
     "websockets==17.4",
-    "yt-dlp[default]==2026.10.26",
+    "yt-dlp[default]==2026.11.23",
 ]
 
 [dependency-groups]
@@ -56,7 +56,7 @@ dev = [
     # The release tests read the GitHub workflow files.
     "pyyaml==6.0.4",
     "ruff==0.17.6",
-    "schemathesis==4.33.4",
+    "schemathesis==4.34.4",
     "types-jsonschema==4.26.0.20261006",
     "vulture==2.16",
     "zizmor==1.33.1",
