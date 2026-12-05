@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-05
+
 ### 🚨 Breaking Changes
 
 - **API:** `GET /api/library/items` returns compact `MediaItemSummary` items (with `has_folder` and `library_ids` in place of `folder_path`, `copies`, `deliveries` and candidate detail) so large libraries load quickly; fetch `GET /api/items/{id}` for full item detail, which carries `has_folder` and `library_ids` too. A movie's `season_posters_status` is `null`, and `/api/ready` reports `image_workers` in place of `phash`.
