@@ -26432,7 +26432,6 @@
         ],
         "summary": "Match Library Filter",
         "tags": [
-          "library-filters",
           "library"
         ],
         "x-reads-only": true

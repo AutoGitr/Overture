@@ -15,10 +15,10 @@ lazy from ..schemas.library_filters import (
 lazy from .auth import READS_ONLY, media_server_router
 lazy from .parameters import MediaTypeQuery, SavedFilterIdPath
 
-router = media_server_router(prefix="/library/filters", tags=["library-filters"])
+router = media_server_router(prefix="/library/filters", tags=[])
 
 
-@router.get("/capabilities")
+@router.get("/capabilities", tags=["library-filters"])
 async def get_library_filter_capabilities(
     filters: LibraryFiltersDep, media_type: MediaTypeQuery
 ) -> LibraryFilterCapabilities:
@@ -35,13 +35,13 @@ async def match_library_filter(
     return await filters.match(body)
 
 
-@router.get("/saved")
+@router.get("/saved", tags=["library-filters"])
 async def list_saved_filters(saved: SavedFiltersDep) -> list[SavedFilterRead]:
     """List every saved filter by name, with the media types it applies to."""
     return await saved.list()
 
 
-@router.post("/saved")
+@router.post("/saved", tags=["library-filters"])
 async def create_saved_filter(
     body: SavedFilterWrite, saved: SavedFiltersDep
 ) -> SavedFilterRead:
@@ -49,7 +49,7 @@ async def create_saved_filter(
     return await saved.create(body)
 
 
-@router.put("/saved/{filter_id}")
+@router.put("/saved/{filter_id}", tags=["library-filters"])
 async def update_saved_filter(
     filter_id: SavedFilterIdPath, body: SavedFilterWrite, saved: SavedFiltersDep
 ) -> SavedFilterRead:
@@ -57,7 +57,7 @@ async def update_saved_filter(
     return await saved.update(filter_id, body)
 
 
-@router.delete("/saved/{filter_id}")
+@router.delete("/saved/{filter_id}", tags=["library-filters"])
 async def delete_saved_filter(
     filter_id: SavedFilterIdPath, saved: SavedFiltersDep
 ) -> StatusResponse:

@@ -48,6 +48,7 @@ FROM backend-deps AS application
 COPY src/ ./src
 COPY .github/README.md ./.github/README.md
 COPY LICENSE ./
+COPY licenses/ ./licenses/
 COPY --from=frontend /src/overture/frontend ./src/overture/frontend
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \

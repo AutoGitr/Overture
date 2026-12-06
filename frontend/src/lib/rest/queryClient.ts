@@ -17,6 +17,11 @@ const EXPENSIVE_STALE_TIME = 5 * 60_000;
  * so refetching on a timer would only redraw the whole library.
  */
 const REALTIME_STALE_TIME = Infinity;
+/**
+ * Library events and collection changes invalidate these by tag, so they hold
+ * until what they read changes.
+ */
+const INVALIDATED_STALE_TIME = Infinity;
 
 /**
  * How long each operation's data stays fresh.
@@ -44,7 +49,7 @@ const STALE_TIME_BY_OPERATION: Readonly<Record<string, number>> = {
   getCatalogEntry: LIST_STALE_TIME,
   listItems: REALTIME_STALE_TIME,
   listSyncSchedules: LIST_STALE_TIME,
-  matchLibraryFilter: REALTIME_STALE_TIME,
+  matchLibraryFilter: INVALIDATED_STALE_TIME,
   searchYoutube: EXPENSIVE_STALE_TIME,
 };
 

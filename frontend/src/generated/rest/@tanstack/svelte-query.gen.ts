@@ -1940,7 +1940,7 @@ export const getLibraryFilterCapabilitiesOptions = (options: Options<GetLibraryF
     queryKey: getLibraryFilterCapabilitiesQueryKey(options)
 });
 
-export const matchLibraryFilterQueryKey = (options: Options<MatchLibraryFilterData>) => createQueryKey('matchLibraryFilter', options, false, ['library-filters', 'library']);
+export const matchLibraryFilterQueryKey = (options: Options<MatchLibraryFilterData>) => createQueryKey('matchLibraryFilter', options, false, ['library']);
 
 /**
  * Match Library Filter
