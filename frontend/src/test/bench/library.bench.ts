@@ -25,19 +25,13 @@ const body = JSON.stringify(response);
 const listKey = listItemsOptions({ query: { media_type: "movie" } }).queryKey;
 
 test("parse the library response", async ({ bench }) => {
-  await bench("parse", () => {
-    JSON.parse(body);
-  }).run();
+  await bench("parse", () => JSON.parse(body) as unknown).run();
 });
 
 test("sort the library", async ({ bench }) => {
   await bench.compare(
-    bench("by title", () => {
-      sortBy([...summaries], "library", "title", "asc");
-    }),
-    bench("by date added", () => {
-      sortBy([...summaries], "library", "server_added_at", "desc");
-    }),
+    bench("by title", () => sortBy([...summaries], "library", "title", "asc")),
+    bench("by date added", () => sortBy([...summaries], "library", "server_added_at", "desc")),
   );
 });
 
@@ -57,8 +51,10 @@ test("apply one realtime item update", async ({ bench }) => {
 
 test("format every added time", async ({ bench }) => {
   await bench("format", () => {
+    let length = 0;
     for (const summary of summaries) {
-      if (summary.server_added_at) formatInstant(summary.server_added_at);
+      if (summary.server_added_at) length += formatInstant(summary.server_added_at).length;
     }
+    return length;
   }).run();
 });

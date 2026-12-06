@@ -1940,24 +1940,25 @@ export const getLibraryFilterCapabilitiesOptions = (options: Options<GetLibraryF
     queryKey: getLibraryFilterCapabilitiesQueryKey(options)
 });
 
+export const matchLibraryFilterQueryKey = (options: Options<MatchLibraryFilterData>) => createQueryKey('matchLibraryFilter', options, false, ['library-filters', 'library']);
+
 /**
  * Match Library Filter
  *
  * Return the titles each of a custom filter's conditions selects.
  */
-export const matchLibraryFilterMutation = (options?: Partial<Options<MatchLibraryFilterData>>): MutationOptions<MatchLibraryFilterResponse, MatchLibraryFilterError, Options<MatchLibraryFilterData>> => {
-    const mutationOptions: MutationOptions<MatchLibraryFilterResponse, MatchLibraryFilterError, Options<MatchLibraryFilterData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await matchLibraryFilter({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
+export const matchLibraryFilterOptions = (options: Options<MatchLibraryFilterData>) => queryOptions<MatchLibraryFilterResponse, MatchLibraryFilterError, MatchLibraryFilterResponse, ReturnType<typeof matchLibraryFilterQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await matchLibraryFilter({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: matchLibraryFilterQueryKey(options)
+});
 
 export const listSavedFiltersQueryKey = (options?: Options<ListSavedFiltersData>) => createQueryKey('listSavedFilters', options, false, ['library-filters']);
 

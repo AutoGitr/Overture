@@ -26,7 +26,8 @@ async def get_library_filter_capabilities(
     return filters.capabilities(media_type)
 
 
-@router.post("/match", openapi_extra=READS_ONLY)
+# What a filter matches changes with the library, so it refreshes with it.
+@router.post("/match", openapi_extra=READS_ONLY, tags=["library"])
 async def match_library_filter(
     body: LibraryFilterMatchRequest, filters: LibraryFiltersDep
 ) -> LibraryFilterMatch:

@@ -7,7 +7,7 @@ lazy from datetime import date, datetime
 lazy from itertools import batched
 lazy from typing import Any, NamedTuple, cast
 
-lazy from sqlalchemy.sql.elements import ColumnElement
+lazy from sqlalchemy import ColumnElement
 lazy from sqlmodel import and_, col, func, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from sqlmodel.sql.expression import Select

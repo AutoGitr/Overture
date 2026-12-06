@@ -63,7 +63,7 @@ export class CollectingJobState<
   TItem,
 > extends JobLifecycleState<TEvent> {
   /** Every finding of the run, in the order found. */
-  items = $state<Selectable<TItem>[]>([]);
+  items = $state.raw<Selectable<TItem>[]>([]);
   /** Server-reported total, which can exceed `items` while a run is streaming. */
   found = $state(0);
   /** The stored findings are being fetched. */

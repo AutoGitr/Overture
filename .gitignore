@@ -13,11 +13,13 @@ __pycache__/
 pyrightconfig.json
 
 # ── Testing
+.hypothesis/
 .pytest_cache/
 .pytest-run-tmp/
 .pytest-tmp/
 .coverage
 htmlcov/
+frontend/.vitest/
 frontend/coverage/
 frontend/test-results/
 frontend/playwright-report/

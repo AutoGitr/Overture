@@ -36,7 +36,7 @@ else
     CHANGED_FILES="$(git diff --name-only HEAD; git ls-files --others --exclude-standard)"
 fi
 
-if echo "$CHANGED_FILES" | grep -Eq '^(src/|tests/|scripts/[^/]+\.py$|packaging/.+\.py$|pyproject\.toml$|uv\.lock$)'; then BACKEND_CHANGED=true; fi
+if echo "$CHANGED_FILES" | grep -Eq '^(src/|tests/|scripts/.+\.py$|packaging/.+\.py$|typings/|\.python-version$|pyproject\.toml$|uv\.lock$)'; then BACKEND_CHANGED=true; fi
 if echo "$CHANGED_FILES" | grep -Eq '^(frontend/|openapi/\.?redocly\.)'; then FRONTEND_CHANGED=true; fi
 if echo "$CHANGED_FILES" | grep -Eq '^(src/|frontend/src/|scripts/|docs/overture/|\.jscpd\.json$)'; then DUPLICATION_CHANGED=true; fi
 if echo "$CHANGED_FILES" | grep -Eq "^(src/|frontend/|scripts/(contracts|generate_ws_types|generate_settings_defaults|catalog_contract|preset_contract|sync_skills)\.py|openapi/(overture\.json|\.?redocly\..*)$|pyproject\.toml$)"; then CONTRACTS_CHANGED=true; fi
@@ -85,9 +85,11 @@ fi
 if [ "$BACKEND_CHANGED" = true ]; then
     echo "=== Running Backend Static Checks ==="
     if [ "$FIX" = true ]; then
-        # Formatting first, so the check sees the lines the formatter wraps.
+        # Lint fixes first so the formatter cleans up rewritten code; check runs
+        # again after formatting so lines the formatter wraps are seen wrapped.
+        uv run ruff check --fix-only
         uv run ruff format
-        uv run ruff check --fix
+        uv run ruff check
     else
         uv run ruff format --check
         uv run ruff check
@@ -122,11 +124,13 @@ if [ "$FRONTEND_CHANGED" = true ]; then
     echo "=== Running Frontend Static Checks ==="
     cd "$ROOT_DIR/frontend"
     if [ "$FIX" = true ]; then
+        bun run lint:fix
         bun run format:fix
+    else
+        bun run lint
     fi
     bun run format:check
     bun run lint:deps
-    bun run lint
     bun run lint:openapi
     bun run lint:unused
     bun run typecheck

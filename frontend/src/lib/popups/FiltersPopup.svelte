@@ -458,7 +458,7 @@
             <!-- Status holds one-line choices only, evenly spaced as one run;
                  art and theme filters span rows, so a rule ends each run. -->
             {#each group === "status" ? [keys] : choiceRuns(keys) as run (run[0])}
-              <div class="choice-run" class:ruled={group !== "status"}>
+              <div class={["choice-run", { ruled: group !== "status" }]}>
                 {#each run as key (key)}
                   {@render filter(key)}
                 {/each}

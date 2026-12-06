@@ -22,6 +22,10 @@
 .uv-cache
 .uv-python
 .bun-cache
+.benchmarks/
+.hypothesis/
+.gitattributes
+.jscpd.json
 .pytest-run-tmp
 .pytest-tmp
 htmlcov/
@@ -36,6 +40,8 @@ scripts/
 compose.*
 openapi/
 docs/
+typings/
+verify.md
 
 config/
 coverage*
@@ -47,8 +53,10 @@ __pycache__/
 
 node_modules/
 **/node_modules/
+frontend/.vitest/
 frontend/coverage/
 frontend/design/
+frontend/tsconfig.tsbuildinfo
 src/overture/frontend/
 frontend/playwright-report/
 frontend/test-results/

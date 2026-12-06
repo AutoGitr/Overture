@@ -1,1 +1,1 @@
-"""Repository tooling, run from the repository root as ``python -m scripts.<name>``."""
+"""Repository tooling, run as ``uv run python -m scripts.<name>``."""

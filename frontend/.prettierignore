@@ -1,4 +1,5 @@
 src/generated/
+.vitest/
 dist/
 coverage/
 test-results/

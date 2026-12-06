@@ -149,7 +149,7 @@
           {#if Object.keys(record.values).length > 0}
             {@render rows("values", "Values, such as genres and people", dbRecordFields(record.values))}
           {/if}
-          {#each related as row, index (index)}
+          {#each related as row, index (row)}
             {@render rows(`related-${index}`, row.title, dbRecordFields(row.values))}
           {/each}
         </section>

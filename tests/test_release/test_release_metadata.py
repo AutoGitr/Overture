@@ -187,16 +187,18 @@ def test_unreleased_entries_are_ordered_by_change_type_then_area(
     )
     (tmp_path / CHANGELOG).write_text(
         "# Changelog\n\n## Unreleased\n\n### 🐛 Bug fixes\n\n- **Themes:** t.\n\n"
-        "### 🚀 Features\n\n"
+        "### 🚀 Features\n\n- **API:** api.\n"
         "- **Themes:** first.\n- **Art:** a.\n- **Themes:** second.\n\n" + released
     )
 
     format_changelog(tmp_path)
 
-    # Within an area, the order written stays; released sections stay as written.
+    # Within an area, the order written stays; API entries come last; released
+    # sections stay as written.
     assert (tmp_path / CHANGELOG).read_text() == (
         "# Changelog\n\n## Unreleased\n\n### 🚀 Features\n\n- **Art:** a.\n"
-        "- **Themes:** first.\n- **Themes:** second.\n\n### 🐛 Bug fixes\n\n"
+        "- **Themes:** first.\n- **Themes:** second.\n- **API:** api.\n\n"
+        "### 🐛 Bug fixes\n\n"
         "- **Themes:** t.\n\n" + released
     )
     assert validate_release(tmp_path) == "1.0.0"

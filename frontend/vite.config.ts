@@ -116,11 +116,14 @@ export default defineConfig(({ mode }) => ({
   // Tests resolve Svelte's client build, as the browser does, in dev mode.
   resolve: mode === "test" ? { conditions: ["browser", "development"] } : undefined,
   test: {
+    dir: "./src/test",
     environment: "jsdom",
-    include: ["src/test/**/*.test.ts"],
+    include: ["**/*.test.ts"],
     setupFiles: ["./src/test/setup.ts"],
     // Times show in the browser's zone; tests run in one, whatever the machine's.
     env: { TZ: "UTC" },
+    fsModuleCache: true,
+    injectCjsGlobals: false,
     restoreMocks: true,
     unstubGlobals: true,
     unstubEnvs: true,

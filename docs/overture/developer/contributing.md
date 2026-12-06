@@ -203,8 +203,9 @@ that its license fits, and add it to `licenses/THIRD_PARTY_NOTICES.md`.
   🚨 Breaking Changes, 🫥 Deprecated Changes, 🔒 Security, 🚀 Features,
   🌟 Enhancements, 🐛 Bug fixes or 📚 Documentation, as
   [Immich's releases](https://github.com/immich-app/immich/releases) group
-  theirs. `scripts/pre-commit-check.sh --fix` orders the entries, and an
-  incompatible API change needs an `**API:**` line under 🚨 Breaking Changes.
+  theirs. `scripts/pre-commit-check.sh --fix` orders the entries, `**API:**`
+  last, and an incompatible API change needs an `**API:**` line under
+  🚨 Breaking Changes that says what a script or client must change.
   The section becomes the release notes.
 - Leave out credentials and private media details. Report vulnerabilities as
   described under [Support](../support.md#security).

@@ -17,7 +17,7 @@ type SessionPhase = "checking" | "authenticated" | "anonymous" | "unavailable" |
 class Session {
   phase = $state<SessionPhase>("checking");
   error = $state("");
-  config = $state<AuthConfig>({
+  config = $state.raw<AuthConfig>({
     auth_mode: "password",
     oidc_enabled: false,
     display_name: "Sign in with SSO",

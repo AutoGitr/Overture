@@ -92,7 +92,7 @@
       hasData={libraries.data !== undefined}
       onretry={async () => libraries.refetch()}
     />
-    {#each [movieItems, showItems] as items, index (index)}
+    {#each [movieItems, showItems] as items (items)}
       <DataStatus
         label="library items"
         error={items.error}

@@ -20951,11 +20951,13 @@
             }
           },
           {
+            "description": "Criteria field",
             "in": "query",
             "name": "field",
             "required": true,
             "schema": {
-              "$ref": "#/components/schemas/FilterField"
+              "$ref": "#/components/schemas/FilterField",
+              "description": "Criteria field"
             }
           },
           {
@@ -22662,17 +22664,14 @@
             }
           },
           {
+            "description": "Where to delete the collection",
             "in": "query",
             "name": "target",
             "required": false,
             "schema": {
+              "$ref": "#/components/schemas/CollectionDeleteTarget",
               "default": "both",
-              "enum": [
-                "server",
-                "both"
-              ],
-              "title": "Target",
-              "type": "string"
+              "description": "Where to delete the collection"
             }
           }
         ],
@@ -23839,19 +23838,23 @@
             }
           },
           {
+            "description": "Generated artwork style",
             "in": "path",
             "name": "style",
             "required": true,
             "schema": {
-              "$ref": "#/components/schemas/ArtStyle"
+              "$ref": "#/components/schemas/ArtStyle",
+              "description": "Generated artwork style"
             }
           },
           {
+            "description": "Generate title-only artwork",
             "in": "query",
             "name": "title_only",
             "required": false,
             "schema": {
               "default": false,
+              "description": "Generate title-only artwork",
               "title": "Title Only",
               "type": "boolean"
             }
@@ -25847,10 +25850,12 @@
         "operationId": "get_job_log",
         "parameters": [
           {
+            "description": "Job run ID",
             "in": "path",
             "name": "run_id",
             "required": true,
             "schema": {
+              "description": "Job run ID",
               "title": "Run Id",
               "type": "string"
             }
@@ -26000,10 +26005,12 @@
         "operationId": "get_job_results",
         "parameters": [
           {
+            "description": "Job run ID",
             "in": "path",
             "name": "run_id",
             "required": true,
             "schema": {
+              "description": "Job run ID",
               "title": "Run Id",
               "type": "string"
             }
@@ -26425,7 +26432,8 @@
         ],
         "summary": "Match Library Filter",
         "tags": [
-          "library-filters"
+          "library-filters",
+          "library"
         ],
         "x-reads-only": true
       }
@@ -31607,12 +31615,14 @@
             }
           },
           {
+            "description": "What the query searches",
             "in": "query",
             "name": "by",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/TmdbSearchBy",
-              "default": "title"
+              "default": "title",
+              "description": "What the query searches"
             }
           }
         ],

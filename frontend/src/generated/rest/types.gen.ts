@@ -9650,6 +9650,9 @@ export type ListCollectionFieldValuesData = {
          * Media type ('movie' or 'show')
          */
         media_type: MediaType;
+        /**
+         * Criteria field
+         */
         field: FilterField;
         /**
          * Library Id
@@ -10378,9 +10381,9 @@ export type DeleteCollectionData = {
     };
     query?: {
         /**
-         * Target
+         * Where to delete the collection
          */
-        target?: 'server' | 'both';
+        target?: CollectionDeleteTarget;
     };
     url: '/api/collections/{collection_id}';
 };
@@ -10890,11 +10893,16 @@ export type GetGeneratedCollectionArtData = {
          * Which artwork slot
          */
         art_type: ArtType;
+        /**
+         * Generated artwork style
+         */
         style: ArtStyle;
     };
     query?: {
         /**
          * Title Only
+         *
+         * Generate title-only artwork
          */
         title_only?: boolean;
     };
@@ -11778,6 +11786,8 @@ export type GetJobLogData = {
     path: {
         /**
          * Run Id
+         *
+         * Job run ID
          */
         run_id: string;
     };
@@ -11841,6 +11851,8 @@ export type GetJobResultsData = {
     path: {
         /**
          * Run Id
+         *
+         * Job run ID
          */
         run_id: string;
     };
@@ -14401,6 +14413,9 @@ export type SearchTmdbData = {
          * Query
          */
         query: string;
+        /**
+         * What the query searches
+         */
         by?: TmdbSearchBy;
     };
     url: '/api/tmdb/search';

@@ -2,7 +2,7 @@
   import Copy from "@lucide/svelte/icons/copy";
   import CopyPlus from "@lucide/svelte/icons/copy-plus";
   import X from "@lucide/svelte/icons/x";
-  import { createQuery } from "@tanstack/svelte-query";
+  import { createQuery, keepPreviousData } from "@tanstack/svelte-query";
   import { listCollectionFieldValuesOptions } from "../../generated/rest/@tanstack/svelte-query.gen";
   import type {
     CollectionFieldRead,
@@ -90,7 +90,7 @@
       },
     }),
     enabled: suggested,
-    placeholderData: (previous) => previous,
+    placeholderData: keepPreviousData,
   }));
   /** The fixed value the condition holds, as its field's criteria match it. */
   let chosenFixed = $derived.by(() => {

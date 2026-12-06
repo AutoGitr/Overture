@@ -16,7 +16,7 @@ export default defineConfig({
         // other operation keeps the kind its method gives it.
         getKind: (operation) =>
           operation.method === "post" &&
-          ["/api/themes/search", "/api/collections/recommend-kind"].includes(operation.path)
+          ["/api/collections/recommend-kind", "/api/library/filters/match"].includes(operation.path)
             ? ["query"]
             : undefined,
       },

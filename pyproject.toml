@@ -16,6 +16,7 @@ version = "0.6.0"
 description = "Artwork, collections & themes for Plex, Jellyfin and Emby"
 readme = ".github/README.md"
 license = "AGPL-3.0-only"
+license-files = ["LICENSE", "licenses/*"]
 authors = [{name = "Overture"}]
 requires-python = "==3.15.2"
 
@@ -44,6 +45,13 @@ dependencies = [
     "websockets==17.4",
     "yt-dlp[default]==2026.11.23",
 ]
+
+[project.urls]
+Homepage = "https://github.com/AutoGitr/Overture"
+Documentation = "https://autogitr.github.io/Overture/overture"
+Repository = "https://github.com/AutoGitr/Overture"
+Issues = "https://github.com/AutoGitr/Overture/issues"
+Changelog = "https://github.com/AutoGitr/Overture/blob/main/.github/CHANGELOG.md"
 
 [dependency-groups]
 dev = [
@@ -117,7 +125,7 @@ exclude_also = ['^\s*\.\.\.\s*$']
 directory = "htmlcov"
 
 [tool.pyright]
-include = ["src", "scripts", "tests"]
+include = ["src", "scripts", "packaging", "tests"]
 exclude = [
     "**/.*",
     "**/__pycache__",
@@ -278,6 +286,8 @@ require-lazy = "all"
 "sqlalchemy.CheckConstraint".msg = "Import it from sqlmodel, which re-exports it."
 "sqlalchemy.UniqueConstraint".msg = "Import it from sqlmodel, which re-exports it."
 "sqlalchemy.ForeignKey".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.ForeignKeyConstraint".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.PrimaryKeyConstraint".msg = "Import it from sqlmodel, which re-exports it."
 "sqlalchemy.Table".msg = "Import it from sqlmodel, which re-exports it."
 "sqlalchemy.Column".msg = "Import it from sqlmodel, which re-exports it."
 "sqlalchemy.inspect".msg = "Import it from sqlmodel, which re-exports it."
@@ -316,11 +326,33 @@ require-lazy = "all"
 "sqlalchemy.Float".msg = "Import it from sqlmodel, which re-exports it."
 "sqlalchemy.Numeric".msg = "Import it from sqlmodel, which re-exports it."
 "sqlalchemy.Boolean".msg = "Import it from sqlmodel, which re-exports it."
-"sqlalchemy.DateTime".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.DateTime".msg = "Use datetime annotations (which select UTCDateTime) or sqlmodel.UTCDateTime."
 "sqlalchemy.Date".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.Time".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.Interval".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.Double".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.Uuid".msg = "Import it from sqlmodel, which re-exports it."
 "sqlalchemy.LargeBinary".msg = "Import it from sqlmodel, which re-exports it."
 "sqlalchemy.Enum".msg = "Import it from sqlmodel, which re-exports it."
 "sqlalchemy.MetaData".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.between".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.bindparam".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.collate".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.column".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.extract".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.literal_column".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.nulls_first".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.nulls_last".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.type_coerce".msg = "Import it from sqlmodel, which re-exports it."
+"sqlalchemy.sql.elements.ColumnElement".msg = "Import ColumnElement from sqlalchemy directly."
+"sqlalchemy.orm.declarative_base".msg = "Define table models with SQLModel, table=True."
+"sqlalchemy.orm.DeclarativeBase".msg = "Define table models with SQLModel, table=True."
+"sqlalchemy.orm.Mapped".msg = "Declare columns with sqlmodel.Field()."
+"sqlalchemy.orm.mapped_column".msg = "Declare columns with sqlmodel.Field()."
+"sqlalchemy.orm.relationship".msg = "Declare relationships with sqlmodel.Relationship()."
+"sqlalchemy.orm.sessionmaker".msg = "Open sessions directly with Session(engine)."
+"sqlmodel.DateTime".msg = "Use datetime annotations (which select UTCDateTime) or sqlmodel.UTCDateTime."
+"sqlmodel.sql.sqltypes.AutoString".msg = "Import AutoString from sqlmodel directly."
 
 [tool.ruff.format]
 quote-style = "double"

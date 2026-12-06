@@ -6,9 +6,9 @@ lazy from itertools import batched
 lazy from pathlib import Path
 lazy from typing import Any, NamedTuple, cast
 
+lazy from sqlalchemy import ColumnElement
 lazy from sqlalchemy.orm import QueryableAttribute, raiseload
 lazy from sqlalchemy.sql.base import ExecutableOption
-lazy from sqlalchemy.sql.elements import ColumnElement
 lazy from sqlmodel import and_, case, col, delete, exists, or_, select, update
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from sqlmodel.sql.expression import Select, SelectOfScalar

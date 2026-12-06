@@ -136,13 +136,15 @@ def _ordered_unreleased(body: str) -> str:
 
     Change types follow :data:`CHANGE_TYPES`, and each one's entries are
     grouped by area alphabetically, keeping the order written within an area,
-    which puts what matters most first.
+    which puts what matters most first. API entries come last, after what
+    everyone running Overture notices.
     """
     groups = _unreleased_groups(body)
 
-    def area(entry: str) -> str:
+    def area(entry: str) -> tuple[bool, str]:
         match = _UNRELEASED_ENTRY.fullmatch(entry)
-        return match.group("area").casefold() if match else ""
+        name = match.group("area").casefold() if match else ""
+        return name == "api", name
 
     return "\n\n".join(
         f"### {name}\n\n" + "\n".join(sorted(groups[name], key=area))

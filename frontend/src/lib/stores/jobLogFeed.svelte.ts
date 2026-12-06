@@ -43,11 +43,11 @@ export class JobLogFeed {
   /** Media servers whose lines are hidden, by number. */
   readonly hiddenServers = new SvelteSet<number>();
   /** The run's lines per outcome, as its latest event counts them. */
-  counts = $state<Partial<Record<JobOutcome, number>>>({});
+  counts = $state.raw<Partial<Record<JobOutcome, number>>>({});
   /** The targets the run's lines name per outcome; one line can sum up several. */
-  targets = $state<Partial<Record<JobOutcome, number>>>({});
+  targets = $state.raw<Partial<Record<JobOutcome, number>>>({});
   /** The run's lines about each media server, by its number, per outcome. */
-  serverCounts = $state<Record<string, Partial<Record<JobOutcome, number>>>>({});
+  serverCounts = $state.raw<Record<string, Partial<Record<JobOutcome, number>>>>({});
   private view: readonly [number, number] = [0, 0];
   /** The requests in flight, by page. */
   private readonly loading = new SvelteMap<number, AbortController>();

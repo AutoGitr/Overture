@@ -38,6 +38,10 @@ ClearableJobKindPath = Annotated[
 ]
 
 
+#: A retained job run's identifier.
+RunIdPath = Annotated[str, Path(description="Job run ID")]
+
+
 @router.delete("/{kind}")
 async def clear_job_snapshot(
     kind: ClearableJobKindPath,
@@ -49,14 +53,14 @@ async def clear_job_snapshot(
 
 
 @router.get("/results/{run_id}")
-async def get_job_results(run_id: str, database: DatabaseDep) -> JobResults:
+async def get_job_results(run_id: RunIdPath, database: DatabaseDep) -> JobResults:
     """Return every retained finding of a run, in the order found."""
     return await job_results.results(database, run_id)
 
 
 @router.get("/log/{run_id}")
 async def get_job_log(
-    run_id: str,
+    run_id: RunIdPath,
     database: DatabaseDep,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 200,

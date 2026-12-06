@@ -7,13 +7,14 @@ describe("draftOf", () => {
     const draft = draftOf(() => saved);
     expect(draft.current).toBeNull();
 
-    saved = { name: "Loaded" };
+    const loaded = { name: "Loaded" };
+    saved = loaded;
     expect(draft.current).toEqual({ name: "Loaded" });
     draft.current!.name = "Edited";
     saved = { name: "Refetched" };
     expect(draft.current).toEqual({ name: "Edited" });
     // The draft is a copy: editing it leaves the saved data alone.
-    expect(saved).toEqual({ name: "Refetched" });
+    expect(loaded).toEqual({ name: "Loaded" });
   });
 
   it("starts from its initial value and can be replaced", () => {

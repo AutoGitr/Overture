@@ -1,7 +1,9 @@
 import { createQuery } from "@tanstack/svelte-query";
-import { listSavedFiltersOptions } from "../../generated/rest/@tanstack/svelte-query.gen";
+import {
+  listSavedFiltersOptions,
+  matchLibraryFilterOptions,
+} from "../../generated/rest/@tanstack/svelte-query.gen";
 import type { MediaItemSummary, MediaType } from "../../generated/rest/types.gen";
-import { libraryFilterMatchOptions } from "../rest/queries";
 import { criteriaPredicate, isEmptyCriteria, serverConditions } from "./libraryCriteria";
 
 /** The saved custom filter a list applies, by media type. */
@@ -47,9 +49,11 @@ export class CustomFilterMatch {
       };
     });
     this.#match = createQuery(() => ({
-      ...libraryFilterMatchOptions({
-        media_type: this.#target()?.mediaType ?? "movie",
-        conditions: this.#conditions,
+      ...matchLibraryFilterOptions({
+        body: {
+          media_type: this.#target()?.mediaType ?? "movie",
+          conditions: this.#conditions,
+        },
       }),
       enabled: this.#conditions.length > 0,
     }));

@@ -2,10 +2,6 @@ import { mediaItem, season } from "../helpers/fixtures";
 import { expect, logIn, test } from "./fixtures";
 
 test("a show's seasons open, step through and close without an error", async ({ page }) => {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => {
-    errors.push(error.message);
-  });
   const show = mediaItem({ id: 2, title: "Twin Peaks", media_type: "show", year: 1990 });
   await page.route("**/api/library/items/2", async (route) => route.fulfill({ json: show }));
   await page.route("**/api/library/items/2/seasons", async (route) =>
@@ -30,6 +26,4 @@ test("a show's seasons open, step through and close without an error", async ({ 
   await expect(page.getByRole("button", { name: /Paste URL/ })).toHaveCount(0);
   await page.getByRole("tab", { name: "Poster" }).click();
   await expect(paste("poster")).toBeVisible();
-
-  expect(errors).toEqual([]);
 });

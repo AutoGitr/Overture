@@ -68,15 +68,6 @@
     if (title && seasonsLoaded && !drillSeason) goToSeasonsList(title);
   });
 
-  let breadcrumbs = $derived(
-    subject
-      ? [
-          subject.title,
-          ...(drillSeason ? [drillSeason.title || `Season ${drillSeason.season_num}`] : []),
-        ]
-      : [],
-  );
-
   let seasonIndex = $derived(
     drillSeason && artType === "season_poster"
       ? seasons.findIndex((season) => season.season_num === drillSeason.season_num)
@@ -118,19 +109,14 @@
       onretry={async () => seasonsQuery.refetch()}
     />
   {/if}
-  {#if breadcrumbs.length > 1}
+  {#if subject && drillSeason}
     <div class="header-row">
       <nav class="breadcrumbs">
-        {#each breadcrumbs as label, idx (idx)}
-          {#if idx > 0}
-            <ChevronRight size={12} />
-          {/if}
-          {#if idx < breadcrumbs.length - 1}
-            <button type="button" class="breadcrumb-link" onclick={() => openSeasons()}>{label}</button>
-          {:else}
-            <span class="breadcrumb-current">{label}</span>
-          {/if}
-        {/each}
+        <button type="button" class="breadcrumb-link" onclick={() => openSeasons()}
+          >{subject.title}</button
+        >
+        <ChevronRight size={12} />
+        <span class="breadcrumb-current">{drillSeason.title || `Season ${drillSeason.season_num}`}</span>
       </nav>
       {#if artType === "season_poster"}
         <div class="nav-buttons">

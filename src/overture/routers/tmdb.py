@@ -44,7 +44,9 @@ async def search_tmdb(
     media_type: MediaTypeQuery,
     query: Annotated[str, Query(min_length=1, max_length=200)],
     tmdb_items: TmdbItemsDep,
-    by: TmdbSearchBy = TmdbSearchBy.TITLE,
+    by: Annotated[
+        TmdbSearchBy, Query(description="What the query searches")
+    ] = TmdbSearchBy.TITLE,
 ) -> TmdbSearchResponse:
     """Search TMDB by title, or for the titles of a person, company or list."""
     return await tmdb_items.search(media_type, query, by)

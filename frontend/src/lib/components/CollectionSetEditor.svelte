@@ -165,7 +165,7 @@
 {#if custom}
   <div class="custom-values">
     <span class="form-label">Collections</span>
-    {#each generator.custom_values as value, index (index)}
+    {#each generator.custom_values as value, index (value)}
       <fieldset class="custom-value">
         <legend class="sr-only">Collection {index + 1}</legend>
         <div class="custom-head">
@@ -227,7 +227,7 @@
 {:else}
   <div class="aliases">
     <span class="form-label">Rename or merge values</span>
-    {#each generator.aliases as alias, index (index)}
+    {#each generator.aliases as alias, index (alias)}
       <div class="pair">
         <input
           aria-label={`Alias ${index + 1} values`}

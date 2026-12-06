@@ -62,7 +62,7 @@ const config: Config = {
     hooks: { onBrokenMarkdownLinks: "throw" },
     mermaid: true,
   },
-  future: { v4: true },
+  future: { v4: true, faster: true },
 
   // Brand assets come from the web app, so the site and the app never carry
   // two copies; the stylesheet bundles its fonts from there too.

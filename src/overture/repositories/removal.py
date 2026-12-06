@@ -4,7 +4,7 @@ lazy from collections.abc import Sequence
 lazy from dataclasses import dataclass
 lazy from itertools import batched
 
-lazy from sqlalchemy.sql.elements import ColumnElement
+lazy from sqlalchemy import ColumnElement
 lazy from sqlmodel import col, exists, func, or_, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from sqlmodel.sql.expression import SelectOfScalar

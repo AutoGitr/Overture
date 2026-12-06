@@ -15,6 +15,33 @@ const ICON_IMPORTS = {
   message: 'Import each icon from "@lucide/svelte/icons/<name>".',
 };
 
+const API_PATH_SELECTORS = [
+  {
+    // esquery ends a pattern at its first slash, so "/" is written \x2F.
+    selector: String.raw`Literal[value=/^\x2Fapi(\x2F|$)/]`,
+    message: "Build API paths in src/lib/rest from the generated types.",
+  },
+  {
+    selector: String.raw`TemplateElement[value.raw=/^\x2Fapi(\x2F|$)/]`,
+    message: "Build API paths in src/lib/rest from the generated types.",
+  },
+];
+
+const SVELTE_LEGACY_DIRECTIVES = [
+  {
+    selector: 'SvelteDirective[kind="Class"]',
+    message: "Use clsx-style arrays or objects in class={...} instead of class: directives.",
+  },
+  {
+    selector: 'SvelteDirective[kind="Action"]',
+    message: "Use {@attach ...} instead of use: actions.",
+  },
+  {
+    selector: 'SvelteDirective[kind="EventHandler"]',
+    message: "Use onclick={...} attributes instead of on: directives.",
+  },
+];
+
 /** @type {import('eslint').Linter.Config[]} */
 export default [
   js.configs.recommended,
@@ -83,7 +110,7 @@ export default [
     languageOptions: {
       globals: {
         ...globals.browser,
-        ...globals.es2023,
+        ...globals.es2024,
       },
       parserOptions: {
         projectService: {
@@ -157,21 +184,23 @@ export default [
   // An API path written by hand drifts from the routes it names; the REST
   // layer builds every one from the generated types.
   {
-    files: ["src/**/*.ts", "src/**/*.svelte"],
+    files: ["src/**/*.ts"],
     ignores: ["src/lib/rest/**", "src/test/**"],
     rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          // esquery ends a pattern at its first slash, so "/" is written \x2F.
-          selector: String.raw`Literal[value=/^\x2Fapi(\x2F|$)/]`,
-          message: "Build API paths in src/lib/rest from the generated types.",
-        },
-        {
-          selector: String.raw`TemplateElement[value.raw=/^\x2Fapi(\x2F|$)/]`,
-          message: "Build API paths in src/lib/rest from the generated types.",
-        },
-      ],
+      "no-restricted-syntax": ["error", ...API_PATH_SELECTORS],
+    },
+  },
+  {
+    files: ["src/**/*.svelte"],
+    ignores: ["src/test/**"],
+    rules: {
+      "no-restricted-syntax": ["error", ...API_PATH_SELECTORS, ...SVELTE_LEGACY_DIRECTIVES],
+    },
+  },
+  {
+    files: ["src/test/**/*.svelte"],
+    rules: {
+      "no-restricted-syntax": ["error", ...SVELTE_LEGACY_DIRECTIVES],
     },
   },
 
@@ -251,6 +280,9 @@ export default [
       "@typescript-eslint/no-duplicate-type-constituents": "off",
       // It crashes on markup expressions, which have no function scope.
       "unicorn/no-useless-coercion": "off",
+      // Class fields in .svelte.ts need $derived.by(() => this.x) so TypeScript
+      // does not flag reading fields initialized later (TS2729); components use $derived(x).
+      "svelte/prefer-derived-over-derived-by": "error",
     },
   },
 
@@ -274,7 +306,6 @@ export default [
       "svelte/prefer-writable-derived": "error",
       "svelte/prefer-svelte-reactivity": "error",
       "svelte/prefer-const": "error",
-      "svelte/prefer-class-directive": "error",
       "svelte/prefer-style-directive": "error",
       "svelte/shorthand-attribute": "error",
       "svelte/shorthand-directive": "error",
@@ -282,6 +313,8 @@ export default [
       "svelte/no-dom-manipulating": "error",
       "svelte/no-inspect": "error",
       "svelte/no-at-debug-tags": "error",
+      "svelte/no-svelte-internal": "error",
+      "svelte/infinite-reactive-loop": "error",
       "svelte/no-unused-props": "error",
       "svelte/no-unused-svelte-ignore": "error",
       "svelte/require-event-prefix": "error",
@@ -340,6 +373,7 @@ export default [
   {
     ignores: [
       "src/generated/**",
+      ".vitest/**",
       "coverage/**",
       "node_modules/**",
       "test-results/**",

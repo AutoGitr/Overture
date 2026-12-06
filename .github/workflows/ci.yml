@@ -184,7 +184,7 @@ jobs:
         run: uv run --locked python -m pyright
 
       - name: Audit locked backend dependencies
-        run: uv audit --locked --preview-features audit-command
+        run: uv audit --locked
 
       - name: Cache pinned provider specifications
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

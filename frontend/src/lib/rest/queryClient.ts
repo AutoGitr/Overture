@@ -44,6 +44,7 @@ const STALE_TIME_BY_OPERATION: Readonly<Record<string, number>> = {
   getCatalogEntry: LIST_STALE_TIME,
   listItems: REALTIME_STALE_TIME,
   listSyncSchedules: LIST_STALE_TIME,
+  matchLibraryFilter: REALTIME_STALE_TIME,
   searchYoutube: EXPENSIVE_STALE_TIME,
 };
 

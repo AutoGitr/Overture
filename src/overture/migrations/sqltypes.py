@@ -9,7 +9,7 @@ a single place instead of in every revision that mentions a text column.
 lazy from typing import cast
 
 lazy from sqlalchemy.types import TypeEngine
-lazy from sqlmodel.sql.sqltypes import AutoString
+lazy from sqlmodel import AutoString
 
 
 def auto_string(length: int | None = None) -> TypeEngine[str]:

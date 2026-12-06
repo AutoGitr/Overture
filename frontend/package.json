@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "generate:brand": "bun scripts/generate-brand.ts",
     "lint": "eslint . --max-warnings=0",
-    "lint:fix": "eslint . --fix",
+    "lint:fix": "eslint . --fix --max-warnings=0",
     "format:check": "bun fmt --check .",
     "format:fix": "bun fmt .",
     "typecheck": "svelte-check --tsconfig ./tsconfig.app.json && tsc --build tsconfig.node.json",

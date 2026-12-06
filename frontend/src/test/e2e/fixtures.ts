@@ -94,6 +94,10 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
   ],
   backend: [
     async ({ page, context }, use) => {
+      const pageErrors: string[] = [];
+      page.on("pageerror", (error) => {
+        pageErrors.push(error.message);
+      });
       let authenticated = false;
       // Page routes take precedence, so this answers only what no other route
       // does. On the context it also catches the service worker's requests, so
@@ -229,6 +233,7 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
         route.fulfill({ json: [] satisfies SavedFilterRead[] }),
       );
       await use();
+      expect(pageErrors, "Uncaught browser exceptions").toEqual([]);
     },
     { auto: true },
   ],

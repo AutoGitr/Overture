@@ -5,7 +5,7 @@ import { sdkData } from "../rest/sdk";
 /** Whether each media server answered Overture's last request, as the server reports it. */
 class MediaServerState {
   /** Each configured server's state, the lead first. */
-  statuses = $state<MediaServerStatus[]>([]);
+  statuses = $state.raw<MediaServerStatus[]>([]);
   checking = $state(false);
 
   /** The servers that are down or refuse their credentials. */

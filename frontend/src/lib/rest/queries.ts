@@ -1,18 +1,15 @@
-import { createQuery, queryOptions } from "@tanstack/svelte-query";
+import { createQuery } from "@tanstack/svelte-query";
 import {
   getSeasonsOptions,
   getServerWebLinksOptions,
 } from "../../generated/rest/@tanstack/svelte-query.gen";
-import { matchLibraryFilter } from "../../generated/rest/sdk.gen";
 import type {
-  LibraryFilterMatchRequest,
   MediaItemRead,
   SeasonRead,
   TmdbItemPreview,
   TmdbSeasonPreview,
 } from "../../generated/rest/types.gen";
 import type { CatalogContext } from "../utils/catalogDraft";
-import { sdkData } from "./sdk";
 
 /**
  * Observe an item's seasons.
@@ -101,19 +98,4 @@ export function createServerLinks(
       return all().filter((link) => link.serverId !== lead);
     },
   };
-}
-
-/**
- * The titles each of a custom filter's metadata and source conditions selects.
- *
- * Tagged with the library, so a sync or a collection change, which can change
- * what they select, asks again; nothing else does.
- */
-export function libraryFilterMatchOptions(body: LibraryFilterMatchRequest) {
-  return queryOptions({
-    queryKey: [{ _id: "matchLibraryFilter", tags: ["library"], body }] as const,
-    queryFn: async ({ signal }) =>
-      sdkData(matchLibraryFilter({ body, signal, throwOnError: true })),
-    staleTime: Infinity,
-  });
 }

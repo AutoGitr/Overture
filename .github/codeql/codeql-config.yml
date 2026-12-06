@@ -6,5 +6,8 @@ paths-ignore:
   - src/overture/frontend/**
   - frontend/node_modules/**
   - frontend/src/generated/**
+  - docs/node_modules/**
+  - docs/build/**
+  - docs/.docusaurus/**
   - "**/*.gen.ts"
   - .venv/**

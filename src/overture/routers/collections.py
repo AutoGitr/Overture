@@ -187,7 +187,7 @@ async def get_collection_arr_options(
 async def list_collection_field_values(
     discovery: CollectionDiscoveryDep,
     media_type: MediaTypeQuery,
-    field: FilterField,
+    field: Annotated[FilterField, Query(description="Criteria field")],
     library_id: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
     query: Annotated[str | None, Query(max_length=200)] = None,
 ) -> list[CollectionFieldValue]:
@@ -470,7 +470,9 @@ async def update_collection(
 async def delete_collection(
     collection_id: CollectionIdPath,
     editor: CollectionEditorDep,
-    target: CollectionDeleteTarget = "both",
+    target: Annotated[
+        CollectionDeleteTarget, Query(description="Where to delete the collection")
+    ] = "both",
 ) -> StatusResponse:
     """Delete the collection while preserving its media."""
     return await editor.delete(collection_id, target=target)
@@ -553,10 +555,12 @@ async def get_collection_art_sources(
 async def get_generated_collection_art(
     collection_id: CollectionIdPath,
     art_type: ArtTypePath,
-    style: ArtStyle,
+    style: Annotated[ArtStyle, Path(description="Generated artwork style")],
     art: CollectionArtDep,
     *,
-    title_only: bool = False,
+    title_only: Annotated[
+        bool, Query(description="Generate title-only artwork")
+    ] = False,
 ) -> Response:
     """Return the art Overture would generate for the collection in *style*."""
     return Response(
