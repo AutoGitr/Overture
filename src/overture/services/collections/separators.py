@@ -126,20 +126,16 @@ class CollectionSeparators:
         ):
             raise PublicServiceError(409, title_taken(group.name))
 
-    async def discard(self, rows: Sequence[MediaCollection]) -> list[MediaCollection]:
-        """Delete the separator among a group's *rows*; return the others.
+    async def discard(self, rows: Sequence[MediaCollection]) -> None:
+        """Delete the separator among a group's *rows*.
 
         A separator heads its own group only, so it never moves to another.
         The caller holds the listing lock.
         """
-        kept: list[MediaCollection] = []
         for row in rows:
             if row.kind is CollectionKind.SEPARATOR:
                 async with self._access.asset_locks.acquire(f"collection:{row.id}"):
                     await self._editor.delete_locked(row)
-            else:
-                kept.append(row)
-        return kept
 
     async def _save(
         self,

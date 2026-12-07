@@ -90,16 +90,18 @@ def tag_keys(
 
 
 def choice_keys(choices: list[tuple[str, str]]) -> dict[str, tuple[str, ...]]:
-    """Index a field's listed values by key and by name, ignoring case.
+    """Index a field's listed values by name and by key, ignoring case.
 
     Plex lists one name under several keys (English as ``en`` and ``en-US``),
-    so a name stands for all of them.
+    so a name stands for all of them. A name wins over another value's key:
+    collections are named by Overture's IDs and keyed by Plex's indexes, both
+    small numbers.
     """
     index: dict[str, tuple[str, ...]] = {}
     for key, title in choices:
         index[title.casefold()] = (*index.get(title.casefold(), ()), key)
     for key, _ in choices:
-        index[key.casefold()] = (key,)
+        index.setdefault(key.casefold(), (key,))
     return index
 
 
@@ -547,7 +549,7 @@ def decompile_plex_query(
                 decompiler.unmappable.append(f"sort={value}")
             else:
                 order = found
-        elif name == "limit" and value.isdigit():
+        elif name == "limit" and value.isdecimal():
             limit = int(value)
         else:
             terms.append((name, value))

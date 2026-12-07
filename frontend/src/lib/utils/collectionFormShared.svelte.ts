@@ -23,6 +23,12 @@ import type {
 import { availableFields, availableOrders, emptyGroup } from "./collectionCriteria";
 import { CollectionOptions as Capabilities, spansPlex } from "./libraries.svelte";
 
+/** What takes requests and tags for each media type's titles. */
+export const ARR_NAMES = { movie: "Radarr", show: "Sonarr" } as const satisfies Record<
+  MediaType,
+  string
+>;
+
 /** Collection policy as a collection, a group and the global defaults hold it. */
 export type PolicyData = {
   sync_mode?: SyncMode | null;
@@ -145,9 +151,8 @@ export abstract class CollectionRuleForm {
   }
   /** What takes requests and tags for the chosen libraries. */
   get arr() {
-    const names = { movie: "Radarr", show: "Sonarr" } as const;
     const usable = this.mediaTypes.filter((mediaType) => this.options.for(mediaType).data?.arr);
-    return usable.map((mediaType) => names[mediaType]).join(" and ") || null;
+    return usable.map((mediaType) => ARR_NAMES[mediaType]).join(" and ") || null;
   }
   fieldsFor(libraryId: string) {
     return availableFields(this.options.forLibrary(libraryId, this.typeOf(libraryId)), this.smart);

@@ -62,6 +62,8 @@ class AsyncMemoizer[KeyT: Hashable]:
         """Initialize instance state."""
         self._cache: LRUCache[KeyT, _Entry] = LRUCache(maxsize)
         self._inflight: dict[KeyT, asyncio.Task[Any]] = {}
+        #: Every computation still running, joinable or not, for ``close``.
+        self._running: set[asyncio.Task[Any]] = set()
         self._admission = asyncio.Semaphore(32)
         self._ttl = ttl_seconds
         self._closed = False
@@ -104,11 +106,14 @@ class AsyncMemoizer[KeyT: Hashable]:
                     self._cache.set(key, _Entry(time.monotonic() + self._ttl, data))
                 return data
             finally:
-                self._inflight.pop(key, None)
+                if self._inflight.get(key) is asyncio.current_task():
+                    del self._inflight[key]
                 self._admission.release()
 
         task = asyncio.create_task(fetch())
         task.add_done_callback(self._observe)
+        task.add_done_callback(self._running.discard)
+        self._running.add(task)
         self._inflight[key] = task
         return await asyncio.shield(task)
 
@@ -120,15 +125,20 @@ class AsyncMemoizer[KeyT: Hashable]:
             )
 
     def invalidate(self) -> None:
-        """Invalidate cached and still-computing pre-mutation values."""
+        """Invalidate cached and still-computing pre-mutation values.
+
+        A computation already running finishes for those awaiting it, but a
+        later call starts its own.
+        """
         self._generation += 1
         self._cache.clear()
+        self._inflight.clear()
 
     async def close(self) -> None:
         """Cancel and await shared computations before their client closes."""
         self._closed = True
         self.invalidate()
-        tasks = tuple(self._inflight.values())
+        tasks = tuple(self._running)
         for task in tasks:
             task.cancel()
         for task in tasks:

@@ -129,14 +129,20 @@ async def test_bulk_theme_source_order_falls_back_to_youtube_search(
     queued: list[str] = []
 
     async def fake_search(_query: str, *, limit: int) -> list[ThemeSearchResult]:
-        assert limit == 1
-        return [ThemeSearchResult(id="abcDEF12345", title="Movie Theme")]
+        assert limit > 1
+        # The full score tops the results but is longer than a theme may be.
+        return [
+            ThemeSearchResult(id="longSCORE12", title="Full Score", duration=4000),
+            ThemeSearchResult(id="abcDEF12345", title="Movie Theme", duration=90),
+        ]
 
     async def fake_queue(target: JobTarget, **_kwargs: Any) -> bool:
         queued.append(f"{target.media_item_id}:{target.target_url}")
         return True
 
-    use_theme_work(monkeypatch, BulkThemeWork([item], "{title} theme"))
+    use_theme_work(
+        monkeypatch, BulkThemeWork([item], "{title} theme", durations=(20, 600))
+    )
     monkeypatch.setattr(asset_run, "queue_download", fake_queue)
     stamper = bind_stamper(monkeypatch)
 

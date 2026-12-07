@@ -87,8 +87,13 @@
   const catalogQuery = createQuery(() => getCatalogStatusOptions());
   const saveCatalogEnabledRequest = createMutation(() => setCatalogEnabledMutation());
   /** The OvertureDB switch, which its schedule holds rather than the app settings. */
-  let catalogEnabled = $derived(catalogQuery.data?.enabled ?? false);
-  let catalogEnabledDirty = $derived(catalogEnabled !== (catalogQuery.data?.enabled ?? false));
+  const catalogDraft = draftOf(
+    () => catalogQuery.data && { enabled: catalogQuery.data.enabled },
+    { enabled: false },
+  );
+  let catalogEnabledDirty = $derived(
+    catalogDraft.current.enabled !== (catalogQuery.data?.enabled ?? false),
+  );
 
   let appearance = $state<AppearancePreferences>({
     ...loadAppearancePreferences(),
@@ -104,10 +109,18 @@
       const fresh = await updateSettingsRequest.mutateAsync({ body: draft.current });
       queryClient.setQueryData(getSettingsOptions().queryKey, fresh);
       if (catalogEnabledDirty) {
-        const status = await saveCatalogEnabledRequest.mutateAsync({
-          body: { enabled: catalogEnabled },
-        });
-        queryClient.setQueryData(getCatalogStatusOptions().queryKey, status);
+        const enabled = catalogDraft.current.enabled;
+        try {
+          const status = await saveCatalogEnabledRequest.mutateAsync({ body: { enabled } });
+          queryClient.setQueryData(getCatalogStatusOptions().queryKey, status);
+        } catch (error) {
+          // The settings are saved; only the switch is not.
+          feedback.error(
+            `Settings saved, but OvertureDB could not be turned ${enabled ? "on" : "off"}: ${errorMessage(error, "the request failed")}`,
+          );
+          saving = false;
+          return;
+        }
       }
       // Refetch in the background: art candidates come from remote sources, and
       // waiting for them made saving slow. Library items carry
@@ -309,7 +322,7 @@
         {#if catalogQuery.data}
           <OvertureDbSettings
             bind:draft={draft.current}
-            bind:enabled={catalogEnabled}
+            bind:enabled={catalogDraft.current.enabled}
             disabled={catalogSyncState.running}
           />
         {/if}

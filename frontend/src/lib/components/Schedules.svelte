@@ -139,8 +139,12 @@
                   <input
                     type="checkbox"
                     checked={schedule.enabled}
-                    onchange={(event) =>
-                      void controller.setEnabled(schedule, checkedFromEvent(event))}
+                    onchange={async (event) => {
+                      const box = event.currentTarget;
+                      // A refused change leaves the box as the schedule is.
+                      if (!(await controller.setEnabled(schedule, checkedFromEvent(event))))
+                        box.checked = schedule.enabled;
+                    }}
                   />
                   <span>{schedule.name}</span>
                 </label>
@@ -192,7 +196,7 @@
                 title={running ? "Schedule is running" : "Run now with its saved options"}
                 aria-label="Run schedule"
                 onclick={() => void controller.runNow(schedule)}
-                disabled={controller.runPending}
+                disabled={controller.runPending || running}
               >
                 {#if running}
                   <LoaderCircle size={15} class="animate-spin" />

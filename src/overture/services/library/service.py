@@ -1,6 +1,7 @@
 """Library service operations."""
 
 lazy import logging
+lazy from contextlib import AsyncExitStack
 lazy from pathlib import Path
 
 lazy from fastapi.responses import Response
@@ -230,18 +231,29 @@ class LibraryService:
     ) -> BulkItemOperationResult:
         """Commit the complete target set before publishing one cache update.
 
-        Deleting cancels the affected downloads. Removing artwork or themes
-        goes item by item, under each item's lock, as removing one item's does.
+        Deleting cancels the affected downloads, under every item's lock as
+        deleting one item is, so no download saving meanwhile records into a
+        deleted item. Removing artwork or themes goes item by item, under each
+        item's lock, as removing one item's does.
         """
         operation = body.operation
         if operation in ("artwork", "themes"):
             return await self._remove_each(body)
-        async with self._database.write_session() as db:
+        async with AsyncExitStack() as locks:
             if operation == "delete":
-                await self._downloads.cancel_items(
-                    db, body.item_ids, (JobType.ART, JobType.THEME)
+                # One order for every caller holding several, so none deadlock.
+                for item_id in sorted(set(body.item_ids)):
+                    await locks.enter_async_context(
+                        self._storage.asset_locks.acquire(item_id)
+                    )
+            async with self._database.write_session() as db:
+                if operation == "delete":
+                    await self._downloads.cancel_items(
+                        db, body.item_ids, (JobType.ART, JobType.THEME)
+                    )
+                ids = await MediaItemRepository(db).bulk_operate(
+                    body.item_ids, operation
                 )
-            ids = await MediaItemRepository(db).bulk_operate(body.item_ids, operation)
         await self._downloads.committed(db)
         result = BulkItemOperationResult(item_ids=ids, operation=body.operation)
         if ids:

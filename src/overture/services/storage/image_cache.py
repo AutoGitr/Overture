@@ -56,6 +56,15 @@ def _regular_stat(path: Path) -> os.stat_result | None:
     return file_stat if stat.S_ISREG(file_stat.st_mode) else None
 
 
+def _touch(path: Path) -> bool:
+    """Mark a kept entry as just used, so pruning spares it; whether it is there."""
+    try:
+        os.utime(path)
+    except FileNotFoundError:
+        return False
+    return True
+
+
 @dataclass(frozen=True, slots=True)
 class CachedOriginal:
     """An image kept exactly as it was read, and the hash it is kept under."""
@@ -164,7 +173,7 @@ class ImageCache:
             destination = self._entry(_ORIGINALS, file_hash, image.extension)
             # An entry is named by the hash of its bytes, so one already
             # there holds these.
-            if not destination.is_file():
+            if not _touch(destination):
                 staged.place(destination)
         return CachedOriginal(
             file_hash, destination, width=image.width, height=image.height
@@ -196,7 +205,7 @@ class ImageCache:
         if (
             compute_file_hash(destination) != file_hash
             if upload
-            else not destination.is_file()
+            else not _touch(destination)
         ):
             with staged_file(staging) as staged:
                 staged.stream.write(data)
@@ -342,8 +351,9 @@ class ImageCache:
         The uploads are never deleted.
 
         *older_than* is a time in seconds since the epoch. The age spares an
-        image being kept for a slot that is not recorded yet, and a leftover
-        of a write that was interrupted is removed with the rest.
+        image being kept for a slot that is not recorded yet, as keeping one
+        that is already there marks it used, and a leftover of a write that
+        was interrupted is removed with the rest.
 
         Returns:
             How many files were deleted.

@@ -136,9 +136,16 @@ def contribution_issue(
         )
     if entry.get("no_theme"):
         notes.append("Tick No theme on the form")
-    return ContributionIssue(
-        url=f"{OVERTUREDB_REPO_URL}/issues/new?{urlencode(query)}", notes=notes
-    )
+    url = f"{OVERTUREDB_REPO_URL}/issues/new?{urlencode(query)}"
+    if len(url) > MAX_ISSUE_URL_LENGTH and query.pop(
+        ISSUE_FORM_FIELDS["seasons"], None
+    ):
+        url = f"{OVERTUREDB_REPO_URL}/issues/new?{urlencode(query)}"
+        notes.append(
+            "Add the season posters under Season posters, as the exported "
+            "catalog file lists them: the link cannot carry so many"
+        )
+    return ContributionIssue(url=url, notes=notes)
 
 
 async def item_issue(item_id: int, *, database: Database) -> ContributionIssue:

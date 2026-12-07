@@ -9,6 +9,7 @@ import { artPreviewState } from "../../../lib/stores/artPreviewState.svelte";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
 import {
   getCatalogStatusOptions,
+  getItemOptions,
   getServerWebLinksQueryKey,
 } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import {
@@ -17,6 +18,7 @@ import {
   catalogStatus,
   mediaItem,
   mediaServers,
+  mediaSummary,
   season,
   withAsset,
 } from "../../helpers/fixtures";
@@ -441,6 +443,34 @@ describe("DetailPanel record actions", () => {
     );
   });
 
+  it("offers no clearing on a season that has no poster of its own", async () => {
+    getSeasons.mockResolvedValue({
+      data: [
+        season({ id: 1, season_num: 1, poster: { url: "https://x/1.jpg", source: "tmdb" } }),
+        season({ id: 2, season_num: 2 }),
+      ],
+    });
+    renderWithQueryClient(DetailPanel, {
+      item: firefly,
+      view: { mode: "art", artSubTab: "seasons", drillSeasonNum: 2 },
+    });
+
+    await waitFor(() => expect(getSeasons).toHaveBeenCalled());
+    await tick();
+    expect(screen.queryByRole("button", { name: "Clear season poster" })).toBeNull();
+  });
+
+  it("opens another tab while only the title's summary has loaded", async () => {
+    renderWithQueryClient(DetailPanel, {
+      item: null,
+      summary: mediaSummary({ id: 8, title: "Alien" }),
+    });
+
+    await fireEvent.click(screen.getByRole("tab", { name: "Themes" }));
+
+    await waitFor(() => expect(route.pathname).toBe("/movies/8-alien/themes"));
+  });
+
   it("offers to clear an uploaded poster, which has no link", async () => {
     renderWithQueryClient(DetailPanel, {
       item: withAsset(alien, "poster", {
@@ -548,14 +578,20 @@ describe("DetailPanel record actions", () => {
     expect(await screen.findByText("Theme is being downloaded")).toBeInTheDocument();
   });
 
-  it("toggles monitoring with the server's answer", async () => {
-    setMonitored.mockResolvedValue({ data: { monitored: false } });
+  it("toggles monitoring with the server's answer, keeping what changed meanwhile", async () => {
+    const key = getItemOptions({ path: { item_id: alien.id } }).queryKey;
+    const newer = { ...alien, title: "Alien (Director's Cut)" };
+    setMonitored.mockImplementation(async () => {
+      // A live update lands while the request runs.
+      queryClient.setQueryData(key, newer);
+      return { data: { monitored: false } };
+    });
     renderWithQueryClient(DetailPanel, { item: alien });
 
     await fireEvent.click(screen.getByTitle("Monitored - click to unmonitor"));
 
     await waitFor(() =>
-      expect(upsertLibraryItem).toHaveBeenCalledWith({ ...alien, monitored: false }),
+      expect(queryClient.getQueryData(key)).toEqual({ ...newer, monitored: false }),
     );
     expect(setMonitored).toHaveBeenCalledWith(
       expect.objectContaining({ path: { item_id: 8 }, body: { monitored: false } }),

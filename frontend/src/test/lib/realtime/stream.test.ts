@@ -34,6 +34,15 @@ describe("realtime stream reconciliation", () => {
     syncState.reset();
   });
 
+  it("covers a snapshot only once it holds no event not applied yet", () => {
+    expect(realtimeStream.covers(snapshot(3))).toBe(false);
+    realtimeStream.applySnapshot(snapshot(3));
+
+    expect(realtimeStream.covers(snapshot(3))).toBe(true);
+    expect(realtimeStream.covers(snapshot(4))).toBe(false);
+    expect(realtimeStream.covers({ ...snapshot(3), epoch: "restarted" })).toBe(false);
+  });
+
   it("reconciles a job the server does not know about from a same-sequence snapshot", () => {
     // A same-sequence snapshot must reconcile optimistic jobs too.
     realtimeStream.applySnapshot(snapshot(7));

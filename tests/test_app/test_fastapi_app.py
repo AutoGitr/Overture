@@ -214,6 +214,51 @@ def test_csrf_runs_before_authenticated_mutating_routes(client: TestClient) -> N
     assert response.json() == {"detail": "Invalid CSRF token"}
 
 
+def test_without_sign_in_another_sites_page_cannot_change_anything(
+    app_config: Settings, database: Database, tmp_path: Path
+) -> None:
+    open_config = app_config.model_copy(update={"AUTH_MODE": "none"})
+    runtime = make_runtime(
+        config_dir=tmp_path, app_config=open_config, database=database
+    )
+    open_client = TestClient(create_app(runtime))
+    try:
+        refused = open_client.post(
+            "/api/auth/logout", headers={"Origin": "http://elsewhere.example"}
+        )
+        own = open_client.post(
+            "/api/auth/logout", headers={"Origin": "http://testserver"}
+        )
+        scripted = open_client.post("/api/auth/logout")
+    finally:
+        open_client.close()
+
+    assert (refused.status_code, refused.json()) == (
+        403,
+        {"detail": "Cross-site request refused"},
+    )
+    assert own.status_code < 400
+    assert scripted.status_code < 400
+
+
+def test_without_sign_in_a_stale_api_key_is_no_reason_to_refuse(
+    app_config: Settings, database: Database, tmp_path: Path
+) -> None:
+    open_config = app_config.model_copy(update={"AUTH_MODE": "none"})
+    runtime = make_runtime(
+        config_dir=tmp_path, app_config=open_config, database=database
+    )
+    open_client = TestClient(create_app(runtime))
+    try:
+        response = open_client.get(
+            "/api/settings", headers={"X-Api-Key": "deleted-key"}
+        )
+    finally:
+        open_client.close()
+
+    assert response.status_code == 200
+
+
 def test_mutating_route_with_valid_csrf_still_requires_auth(
     client: TestClient,
 ) -> None:

@@ -463,8 +463,9 @@ async def test_jellyfin_reads_seasons_and_episode_counts_once_per_library(
     assert items[0].poster_url == (
         "http://jellyfin.test/Items/movie1/Images/Primary?tag=poster-tag"
     )
+    # The tag names the backdrop shown, so a replaced one gets a new version.
     assert items[0].background_url == (
-        "http://jellyfin.test/Items/movie1/Images/Backdrop"
+        "http://jellyfin.test/Items/movie1/Images/Backdrop?tag=background-tag"
     )
     assert items[0].directors == ()
     assert items[0].director_etag == "movie-etag"
@@ -679,12 +680,12 @@ async def test_emby_uses_prefixed_api_and_real_episode_counts(
             if include_types == "Movie":
                 assert params.get("Fields") == (
                     "ProviderIds,Path,Studios,Genres,DateCreated,ProductionYear,Tags,"
-                    "SortName,MediaSources,Etag"
+                    "ProductionLocations,Width,SortName,MediaSources,Etag"
                 )
             else:
                 assert params.get("Fields") == (
                     "ProviderIds,Path,Studios,Genres,DateCreated,ProductionYear,Tags,"
-                    "SortName,MediaSources"
+                    "ProductionLocations,Width,SortName,MediaSources"
                 )
             assert params.get("EnableUserData") == "false"
             assert params.get("EnableImages") == "true"
@@ -703,6 +704,8 @@ async def test_emby_uses_prefixed_api_and_real_episode_counts(
                                 "Path": "/media/movies/Movie/Movie.mkv",
                                 "IsFolder": False,
                                 "Etag": "movie-etag",
+                                "Width": 3840,
+                                "ProductionLocations": ["United States of America"],
                             }
                         ]
                     },
@@ -755,11 +758,14 @@ async def test_emby_uses_prefixed_api_and_real_episode_counts(
         "http://emby.test:8096/emby/Items/show1/Images/Primary?Tag=poster-tag"
     )
     assert show.background_url == (
-        "http://emby.test:8096/emby/Items/show1/Images/Backdrop"
+        "http://emby.test:8096/emby/Items/show1/Images/Backdrop?Tag=background-tag"
     )
     assert show.seasons[0].file_count == 1
     assert movie.year == 1982
     assert movie.folder_path == "/media/movies/Movie"
+    # Emby sends a movie's frame width and countries only when asked for them.
+    assert movie.resolutions == ("4k",)
+    assert movie.countries == ("United States of America",)
     assert movie.directors == ()
     assert movie.director_etag == "movie-etag"
     assert show.director_etag is None

@@ -89,19 +89,30 @@
   let drillSeason = $derived(
     view.drillSeasonNum === null ? null : { season_num: view.drillSeasonNum },
   );
-  /** Which art tabs hold something to remove: a selection, or a library title's local file. */
+  /** Whether a season is the one drilled into, or any season while none is. */
+  function inDrill(seasonNum: number) {
+    return view.drillSeasonNum === null || view.drillSeasonNum === seasonNum;
+  }
+  /**
+   * Which art tabs hold something to remove: a selection, or a library title's
+   * local file. On a drilled season, only that season's poster counts.
+   */
   // A library selection is a link or an upload; a catalog entry's is always a link.
   let savedArt = $derived(
     catalogEntry
       ? {
           poster: !!catalogPoster,
           background: !!catalogEntry.background_url,
-          seasons: (catalogEntry.seasons ?? []).some((season) => !!season.poster_url),
+          seasons: (catalogEntry.seasons ?? []).some(
+            (season) => inDrill(season.season_num) && !!season.poster_url,
+          ),
         }
       : {
           poster: !!item && holdsSomething(item.assets.poster),
           background: !!item && holdsSomething(item.assets.background),
-          seasons: seasons.some((season) => holdsSomething(season.poster)),
+          seasons: seasons.some(
+            (season) => inDrill(season.season_num) && holdsSomething(season.poster),
+          ),
         },
   );
 
@@ -155,7 +166,8 @@
   function selectView(next: ItemView) {
     if (catalog) goToCatalogEntry(catalog.target, next);
     else {
-      const title = item ?? preview;
+      // A summary names the title while its full record loads.
+      const title = artTarget ?? preview;
       if (title) goToItemView(title, next);
     }
   }

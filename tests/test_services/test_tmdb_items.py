@@ -767,6 +767,20 @@ async def test_a_search_lists_the_titles_of_a_person_company_or_list(
     assert (by_list.matched, by_list.results) == (None, [])
 
 
+async def test_a_digit_that_is_no_number_is_searched_only_as_text(
+    tmdb_config: Settings, database: Database
+) -> None:
+    tmdb = FakeTmdbFinder()
+    service = _service(app_config=tmdb_config, database=database, tmdb=tmdb)
+
+    titles = await service.search(MediaType.SHOW, "²")
+    people = await service.search_people("²")
+
+    assert [result.tmdb_id for result in titles.results] == [1399]
+    assert [person.tmdb_id for person in people.results] == [6384]
+    assert tmdb.calls == [("search", "tv"), ("search_people", "²")]
+
+
 async def test_saving_art_for_a_new_tmdb_item_applies_catalog_theme_need(
     db_session: AsyncSession,
     catalog_item_factory: CatalogItemFactory,

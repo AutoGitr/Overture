@@ -272,7 +272,7 @@ describe("Sync tab", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it("saves a named full sync schedule for the selected libraries", async () => {
+  it("saves a named full sync schedule of every library, including ones added later", async () => {
     await renderSync();
     const save = screen.getByRole("button", { name: "Save schedule" });
     expect(save).toBeDisabled();
@@ -294,7 +294,7 @@ describe("Sync tab", () => {
               mode: "full",
               include_collections: true,
               items: true,
-              library_ids: ["1", "2"],
+              library_ids: [],
               download_overturedb_art: false,
               download_themes: "off",
             },
@@ -337,7 +337,7 @@ describe("Sync tab", () => {
             config: {
               mode: "incremental",
               include_collections: true,
-              library_ids: ["1", "2"],
+              library_ids: [],
               download_overturedb_art: true,
               download_themes: "overturedb_themerrdb",
             },
@@ -423,6 +423,18 @@ describe("Sync tab", () => {
     expect(screen.getByRole("button", { name: "Save schedule" })).toBeInTheDocument();
   });
 
+  it("keeps a schedule's switch as it is when turning it off fails", async () => {
+    schedules.mockResolvedValue([SAVED_POLL]);
+    updateSchedule.mockRejectedValue(new Error("Refused"));
+    await renderSync();
+    const enabled = await screen.findByRole("checkbox", { name: "New media" });
+
+    await fireEvent.click(enabled);
+
+    expect(await screen.findByText("Refused")).toBeInTheDocument();
+    expect(enabled).toBeChecked();
+  });
+
   it("queues a saved schedule to run now", async () => {
     schedules.mockResolvedValue([SAVED_POLL]);
     await renderSync();
@@ -447,6 +459,8 @@ describe("Sync tab", () => {
     void invalidateSchedules("sync");
 
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Running"));
+    // A running schedule is not queued to run again behind itself.
+    expect(screen.getByRole("button", { name: "Run schedule" })).toBeDisabled();
     schedules.mockResolvedValue([SAVED_POLL]);
     void invalidateSchedules("assets");
     await screen.findByText("New media");

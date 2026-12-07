@@ -76,6 +76,24 @@ async def test_item_folders_skip_removed_and_folderless_items(
     ]
 
 
+async def test_an_item_scope_may_name_more_titles_than_sqlite_binds(
+    db_session: AsyncSession, media_item_factory: MediaItemFactory
+) -> None:
+    movie = media_item_factory(
+        id=None, server_item_id="movie", folder_path="/media/movies/Alien"
+    )
+    db_session.add(movie)
+    await db_session.commit()
+    # SQLite binds at most 32,766 parameters a statement.
+    selected = [row_id(movie), *range(1_000_000, 1_040_000)]
+    repo = MediaItemRepository(db_session)
+
+    assert await repo.item_folders(selected) == [("/media/movies/Alien", "movie")]
+    assert [
+        item.id for item in await repo.list_visible_with_folder_paths(item_ids=selected)
+    ] == [row_id(movie)]
+
+
 def test_item_folder_work_lists_movies_then_shows_by_name(tmp_path: Path) -> None:
     work_path = tmp_path / "scan.sqlite"
 

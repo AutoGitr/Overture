@@ -11,7 +11,6 @@
     disabled?: boolean;
     selectLabel?: (video: ThemeSearchResultItem) => string;
     onSelect: (video: ThemeSearchResultItem) => void | Promise<void>;
-    /** Draft the video as the catalog's theme without selecting it. */
   }
 
   function defaultSelectLabel(video: ThemeSearchResultItem): string {

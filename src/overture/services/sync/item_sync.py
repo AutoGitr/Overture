@@ -286,9 +286,15 @@ class ItemReconciler:
             item.year = server_item.year
         changed = await apply_server_metadata(session, item, server_item)
 
-        item.tmdb_id = item.tmdb_id or guid_int(server_item.guids, "tmdb")
-        item.tvdb_id = item.tvdb_id or guid_int(server_item.guids, "tvdb")
-        item.imdb_id = item.imdb_id or guid_text(server_item.guids, "imdb")
+        tmdb, tvdb, imdb = _external_ids(server_item)
+        if place.lead and _ids_conflict(item, server_item):
+            # The lead server names the title, so a Fix Match there rematches
+            # it, and the IDs of its previous match go with it.
+            item.tmdb_id, item.tvdb_id, item.imdb_id = tmdb, tvdb, imdb
+        else:
+            item.tmdb_id = item.tmdb_id or tmdb
+            item.tvdb_id = item.tvdb_id or tvdb
+            item.imdb_id = item.imdb_id or imdb
         await apply_provider_collection(session, item, server_item)
 
         art_pulled = apply_provider_art_urls(
@@ -461,18 +467,28 @@ def _asset_fingerprint(item: MediaItem, kind: ServerAsset) -> tuple[object, ...]
     return (asset.status, selection(asset), local_file(asset))
 
 
+def _external_ids(server_item: ServerItem) -> tuple[int | None, int | None, str | None]:
+    """The TMDB, TVDB and IMDb IDs a server names an item by."""
+    return (
+        guid_int(server_item.guids, "tmdb"),
+        guid_int(server_item.guids, "tvdb"),
+        guid_text(server_item.guids, "imdb"),
+    )
+
+
+def _ids_conflict(item: MediaItem, server_item: ServerItem) -> bool:
+    """Whether the server names an external ID the title holds a different one of."""
+    held = (item.tmdb_id, item.tvdb_id, item.imdb_id)
+    return any(
+        ours is not None and theirs is not None and ours != theirs
+        for ours, theirs in zip(held, _external_ids(server_item), strict=True)
+    )
+
+
 def _has_metadata_conflict(item: MediaItem, server_item: ServerItem) -> bool:
     """Return True if item has conflicting external GUIDs or folder paths."""
-    if server_item.guids:
-        tmdb = guid_int(server_item.guids, "tmdb")
-        if tmdb is not None and item.tmdb_id is not None and item.tmdb_id != tmdb:
-            return True
-        tvdb = guid_int(server_item.guids, "tvdb")
-        if tvdb is not None and item.tvdb_id is not None and item.tvdb_id != tvdb:
-            return True
-        imdb = guid_text(server_item.guids, "imdb")
-        if imdb is not None and item.imdb_id is not None and item.imdb_id != imdb:
-            return True
+    if _ids_conflict(item, server_item):
+        return True
 
     if server_item.folder_path and item.folder_path:
         p1 = server_item.folder_path.rstrip("/\\").replace("\\", "/").lower()

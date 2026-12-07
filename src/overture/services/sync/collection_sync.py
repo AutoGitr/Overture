@@ -1,7 +1,7 @@
 """Sync collections, their complete membership and their TMDB matches."""
 
 lazy import logging
-lazy from collections.abc import Mapping, Sequence
+lazy from collections.abc import Collection, Mapping, Sequence
 lazy from dataclasses import dataclass
 lazy from datetime import datetime
 
@@ -39,6 +39,7 @@ lazy from ...media_servers.collections import (
     UploadThemes,
     theme_support,
 )
+lazy from ...media_servers.errors import MediaServerError
 lazy from ...media_servers.registry import Provider, log_server
 lazy from ...repositories.collections import CollectionRepository
 lazy from ...repositories.copies import CopyRepository, ServerItemFacts
@@ -256,12 +257,13 @@ class CollectionSync:
             for provider in providers
             if (collections := provider.collections) is not None
         ]
-        providers = [provider for provider, _ in keeping]
-        if job.stop_requested() or not providers:
+        if job.stop_requested() or not keeping:
             return
         newly_identified: list[int] = []
         async with self._downloads.asset_locks.acquire(COLLECTIONS_LOCK):
-            listed = await _list_copies(job, keeping)
+            listed, providers = await _list_copies(job, keeping)
+            if not providers:
+                return
             by_server = {provider.server_id: provider for provider in providers}
             known = await self._read_known(providers)
             identified = 0
@@ -411,6 +413,7 @@ class CollectionSync:
                     unknown=len(unknown),
                     leads=leads,
                     managed=previous is not None and previous.id in known.managed_ids,
+                    synced=by_server.keys(),
                     now=utc_now(),
                 )
                 self._record(row, observations)
@@ -616,11 +619,14 @@ class CollectionSync:
         unknown: int,
         leads: bool,
         managed: bool,
+        synced: Collection[int],
         now: datetime,
     ) -> MediaCollection:
         """Store a collection from its server copies, the lead copy first.
 
-        Only the lead copy, when *leads*, says the collection's kind.
+        Only the lead copy, when *leads*, says the collection's kind. Members
+        held in the libraries of copies on servers outside *synced* stay, as
+        the last sync of those servers left them.
         """
         collection = listed[0].collection
         row = await repository.find_server(*listed[0].key) or MediaCollection(
@@ -629,6 +635,9 @@ class CollectionSync:
             if any(placed.media_type is MediaType.MOVIE for placed in placement)
             else None,
         )
+        elsewhere = {
+            part.library_id for part in row.libraries if part.server_id not in synced
+        }
         if leads and row.kind is not CollectionKind.SEPARATOR:
             # A separator is Overture's, an empty collection to the server.
             row.kind = (
@@ -653,22 +662,31 @@ class CollectionSync:
         # server's too.
         if not (managed or row.unsynced):
             _store_choices(row, collection)
-        if not row.unsynced_members:
-            row.child_count = len(members) + unknown
         repository.session.add(row)
         await repository.session.flush()
         if row.id is None:
             raise RuntimeError("Collection row was not assigned an ID")
         if not row.unsynced_members:
-            await repository.replace_members(row.id, [member.id for member in members])
+            kept = (
+                await repository.member_ids_in(row.id, elsewhere) if elsewhere else []
+            )
+            member_ids = list(dict.fromkeys([*(m.id for m in members), *kept]))
+            row.child_count = len(member_ids) + unknown
+            await repository.replace_members(row.id, member_ids)
         return row
 
 
 async def _list_copies(
     job: ManagedJob[JobTally], keeping: Sequence[tuple[Provider, ServerCollections]]
-) -> list[ListedCopy]:
-    """Read every server's collections, reporting each server's count."""
+) -> tuple[list[ListedCopy], list[Provider]]:
+    """Read every server's collections, reporting each server's count.
+
+    Returns the copies listed and the servers that listed them. A server
+    that does not answer is reported and left out, so none of its copies is
+    taken for gone.
+    """
     listed: list[ListedCopy] = []
+    answered: list[Provider] = []
     for provider, collections in keeping:
         await job.report(
             JobOutcome.STARTED,
@@ -677,7 +695,18 @@ async def _list_copies(
             server=log_server(provider),
             finished=False,
         )
-        found = await collections.list_all()
+        try:
+            found = await collections.list_all()
+        except MediaServerError as exc:
+            await job.report(
+                JobOutcome.ERROR,
+                provider.server.title,
+                exc.message,
+                finished=False,
+                server=log_server(provider),
+            )
+            continue
+        answered.append(provider)
         listed += [ListedCopy(provider.server_id, collection) for collection in found]
         await job.report(
             JobOutcome.CHECKED,
@@ -686,7 +715,7 @@ async def _list_copies(
             server=log_server(provider),
             finished=False,
         )
-    return listed
+    return listed, answered
 
 
 def _store_choices(row: MediaCollection, collection: ServerCollection) -> None:

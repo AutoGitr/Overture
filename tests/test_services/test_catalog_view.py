@@ -14,6 +14,7 @@ lazy from overture.db.ledger import Destination, Evidence, observe, place, read_
 lazy from overture.db.models.catalog import (
     CatalogCollection,
     CatalogDraft,
+    CatalogItem,
 )
 lazy from overture.db.models.media_collection import CollectionLibrary
 lazy from overture.db.models.media_item import MediaItem
@@ -41,7 +42,7 @@ lazy from overture.schemas.collections import collection_read
 lazy from overture.services.asset_runs.plan import plan_run
 lazy from overture.services.catalog import staging
 lazy from overture.services.catalog.browse import CatalogBrowser
-lazy from overture.services.catalog.export import export_selections
+lazy from overture.services.catalog.export import REPORT_NAME, export_selections
 lazy from overture.services.catalog.index import NO_THEME
 lazy from overture.services.needs import apply_needs
 lazy from overture.services.schedule_store import (
@@ -110,6 +111,22 @@ async def test_collection_entries_are_stored_apart_from_titles(
         10,
         "JG5OsfOuEy0",
     )
+
+
+async def test_a_row_does_not_link_a_title_another_id_says_is_different(
+    db_session: AsyncSession, browser: CatalogBrowser
+) -> None:
+    # Heat's IMDb ID beside another film's TMDB ID is that other film.
+    db_session.add(
+        MediaItem(
+            media_type=MediaType.MOVIE, title="Other", tmdb_id=1, imdb_id="tt0113277"
+        )
+    )
+    await db_session.commit()
+
+    (heat,) = await browser.list_entries(CatalogMediaType.MOVIE)
+
+    assert (heat.entry_key, heat.library_item_id) == ("tmdb-949", None)
 
 
 async def test_the_catalog_view_needs_overturedb_enabled(
@@ -340,6 +357,39 @@ async def test_export_puts_drafts_first_then_selections_and_collection_themes(
     }
 
 
+async def test_a_draft_the_contract_refuses_is_reported_and_the_library_choice_kept(
+    db_session: AsyncSession,
+    tmp_path: Path,
+    browser: CatalogBrowser,
+    database: Database,
+) -> None:
+    await browser.save_draft(
+        CatalogMediaType.MOVIE,
+        "tmdb-949",
+        CatalogDraftUpdate(youtube_id_overturedb="draftTheme1"),
+    )
+    # A contract change since the draft was saved refuses its theme.
+    draft = (await db_session.exec(select(CatalogDraft))).one()
+    draft.entry = {**draft.entry, "youtube_id_overturedb": "not a video"}
+    db_session.add(draft)
+    db_session.add(
+        seed_theme(
+            MediaItem(media_type=MediaType.MOVIE, title="Heat", tmdb_id=949),
+            "libraryThm1",
+        )
+    )
+    await db_session.commit()
+
+    directory = tmp_path / "export"
+    directory.mkdir()
+    with ZipFile(await export_selections(database, directory)) as archive:
+        movie = json.loads(archive.read("data/movies/tmdb-949.json"))
+        report = archive.read(REPORT_NAME).decode()
+
+    assert movie["youtube_id_overturedb"] == "libraryThm1"
+    assert "Draft of Heat" in report
+
+
 async def test_correcting_a_drafts_only_identity_keeps_it_editable_and_exportable(
     browser: CatalogBrowser,
     db_session: AsyncSession,
@@ -407,6 +457,43 @@ async def test_bulk_discard_removes_the_named_drafts_and_skips_the_rest(
     assert result.discarded == 1
     (row,) = await browser.list_entries(CatalogMediaType.SHOW)
     assert row.has_draft is False
+
+
+async def test_discarding_exported_drafts_keeps_those_the_export_left_out(
+    db_session: AsyncSession,
+    browser: CatalogBrowser,
+) -> None:
+    theme = CatalogDraftUpdate(youtube_id_overturedb="draftTheme1")
+    await browser.save_draft(CatalogMediaType.MOVIE, "tmdb-949", theme)
+    await browser.save_draft(CatalogMediaType.SHOW, "tmdb-1396", theme)
+    exported_at = utc_now()
+    await browser.save_draft(CatalogMediaType.COLLECTION, "tmdb-10", theme)
+    # The contract refuses the show's draft, so the export left it out.
+    refused = (
+        await db_session.exec(
+            select(CatalogDraft).where(CatalogDraft.media_type == CatalogMediaType.SHOW)
+        )
+    ).one()
+    refused.entry = {**refused.entry, "youtube_id_overturedb": "not a video"}
+    db_session.add(refused)
+    await db_session.commit()
+
+    discarded = [
+        (
+            await browser.discard_drafts(
+                media_type,
+                CatalogDraftsDiscard(entry_keys=[key], exported_at=exported_at),
+            )
+        ).discarded
+        for media_type, key in (
+            (CatalogMediaType.MOVIE, "tmdb-949"),
+            (CatalogMediaType.SHOW, "tmdb-1396"),
+            (CatalogMediaType.COLLECTION, "tmdb-10"),
+        )
+    ]
+
+    assert discarded == [1, 0, 0]
+    assert (await browser.counts()).drafts == 2
 
 
 async def test_no_theme_is_imported_drafted_and_skipped_by_theme_runs(
@@ -504,6 +591,36 @@ async def test_a_collection_needs_no_theme_its_catalog_or_settings_rule_out(
         row, entry, None, copies=row.copies, trust_no_theme=False
     )
     assert distrusted.catalog_complete is False
+
+
+async def test_a_title_needs_the_theme_another_titles_entry_says_none_of(
+    database: Database,
+) -> None:
+    """A No theme flag found through another title's IMDb ID is not the title's."""
+    async with database.write_session() as session:
+        await enable_catalog(session)
+        session.add(
+            CatalogItem(
+                media_type=MediaType.MOVIE,
+                tmdb_id=604,
+                imdb_id="tt0234215",
+                no_theme=True,
+            )
+        )
+        own = MediaItem(id=1, media_type=MediaType.MOVIE, title="Reloaded", tmdb_id=604)
+        mislabelled = MediaItem(
+            id=2,
+            media_type=MediaType.MOVIE,
+            title="The Matrix",
+            tmdb_id=603,
+            imdb_id="tt0234215",
+        )
+        session.add_all([own, mislabelled])
+        await session.flush()
+        await apply_needs(session, items=[own, mislabelled])
+
+    assert read_asset(own, ServerAsset.THEME).needed is False
+    assert read_asset(mislabelled, ServerAsset.THEME).needed is True
 
 
 def test_a_collection_names_the_image_its_lead_copy_shows() -> None:

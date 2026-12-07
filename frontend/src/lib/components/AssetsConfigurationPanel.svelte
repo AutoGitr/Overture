@@ -84,8 +84,11 @@
         class="number-input"
         aria-label="Skip items checked within"
         min="0"
+        step="1"
         value={config.skipRecentVal}
-        oninput={(event) => (config.skipRecentVal = Number(event.currentTarget.value) || 0)}
+        oninput={(event) =>
+          // The server takes whole, non-negative amounts; an empty field is 0.
+          (config.skipRecentVal = Math.max(0, Math.trunc(event.currentTarget.valueAsNumber || 0)))}
       />
       <Select
         label="Skip window unit"

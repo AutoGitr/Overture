@@ -68,7 +68,8 @@ async def require_auth(
         PublicServiceError: 401 without valid credentials, 403 when an API key
             asks for a change.
     """
-    if api_key is None:
+    # Without sign-in a key adds nothing, so a stale one is no reason to refuse.
+    if api_key is None or not auth.signs_in:
         await auth.require_token(SecretStr(token) if token else None)
         return
     await auth.require_api_key(SecretStr(api_key))

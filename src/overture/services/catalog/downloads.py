@@ -79,6 +79,10 @@ def _art_targets(
     return targets
 
 
+def _identity(item: MediaItem) -> tuple[int | None, int | None, str | None]:
+    return item.tmdb_id, item.tvdb_id, item.imdb_id
+
+
 async def _queue_item(
     session: AsyncSession,
     index: CatalogIndex,
@@ -101,8 +105,12 @@ async def _queue_item(
         for target in _art_targets(index, item, seasons):
             job = await downloads.queue_job(session, target, supersede=False)
             queued.art += job.created
-    if local_file(read_asset(item, ServerAsset.THEME)) is None and (
-        youtube_id := index.theme(item, theme_order.sources).value
+    theme = read_asset(item, ServerAsset.THEME)
+    # A title OvertureDB says has no theme is not given one from another source.
+    if (
+        theme.needed
+        and local_file(theme) is None
+        and (youtube_id := index.theme(item, theme_order.sources).value)
     ):
         job = await downloads.queue_job(
             session, JobTarget.theme(item.id, youtube_id), supersede=False
@@ -143,7 +151,9 @@ async def queue_overturedb_downloads_for_items(
                 database.write_session() as session,
             ):
                 current = await session.get(MediaItem, item.id)
-                if current is None:
+                # The index matched the IDs read before; a title matched again
+                # since may be another entry's.
+                if current is None or _identity(current) != _identity(item):
                     continue
                 item_queued = await _queue_item(
                     session,
@@ -201,9 +211,11 @@ async def queue_catalog_themes_for_collections(
                     database.write_session() as session,
                 ):
                     current = await session.get(MediaCollection, row.id)
-                    # Only a collection holding no theme at all is filled.
+                    # Only a collection holding no theme at all is filled, and
+                    # only with its own: it may have been matched again since.
                     if (
                         current is None
+                        or current.tmdb_collection_id != row.tmdb_collection_id
                         or not current.monitored
                         or read_asset(current, ServerAsset.THEME).status
                         is not AssetStatus.MISSING

@@ -62,6 +62,31 @@ async def test_trusted_media_roots_include_symlinked_item_targets(
     assert await validate_folders_under_trusted_roots(database, [str(linked)])
 
 
+def _top_level_folder() -> Path | None:
+    """A folder directly under the filesystem root, where the host has one."""
+    folder = Path("/tmp")  # noqa: S108 -- only its place in the filesystem matters
+    resolved = folder.resolve()
+    return resolved if folder.is_dir() and resolved.parent == Path("/") else None
+
+
+async def test_a_library_at_the_top_of_the_filesystem_trusts_only_itself(
+    db_session: AsyncSession,
+    database: Database,
+    media_item_factory: MediaItemFactory,
+) -> None:
+    # A movie file kept directly in a library mounted at /tmp has it as its folder.
+    library = _top_level_folder()
+    if library is None:
+        pytest.skip("Needs a folder directly under the filesystem root")
+    db_session.add(media_item_factory(id=None, folder_path=str(library)))
+    await db_session.commit()
+
+    assert await trusted_media_roots(database) == [str(library)]
+    assert await validate_folders_under_trusted_roots(database, [str(library)])
+    with pytest.raises(PublicServiceError):
+        await validate_folders_under_trusted_roots(database, ["/etc"])
+
+
 async def test_trusted_media_roots_ignores_null_folder_paths(
     db_session: AsyncSession,
     database: Database,

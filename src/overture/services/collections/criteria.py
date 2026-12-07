@@ -36,9 +36,13 @@ class CriteriaContext:
     now: datetime
 
 
+#: When a title never played was last played: before any date.
+_NEVER = datetime.min.replace(tzinfo=UTC)
+
+
 def _last_played(item: CollectionItem) -> datetime:
     """A title never played was last played before any date."""
-    return item.last_played_at or datetime.min.replace(tzinfo=UTC)
+    return item.last_played_at or _NEVER
 
 
 def _minutes(item: CollectionItem) -> int | None:
@@ -209,11 +213,13 @@ def _date(
     # Like Plex, an unknown date matches no date condition.
     if candidate is None:
         return False
-    day = (
-        candidate.astimezone(now.tzinfo).date()
-        if isinstance(candidate, datetime)
-        else candidate
-    )
+    if candidate == _NEVER:
+        # The first moment has no day before it to fall on west of UTC.
+        day = date.min
+    elif isinstance(candidate, datetime):
+        day = candidate.astimezone(now.tzinfo).date()
+    else:
+        day = candidate
     match operator:
         case FilterOperator.IN_LAST | FilterOperator.NOT_IN_LAST:
             span = timedelta(days=float(target))

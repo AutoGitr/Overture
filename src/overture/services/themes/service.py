@@ -29,8 +29,9 @@ lazy from ..library.items import (
     library_item_read,
     require_item,
 )
+lazy from ..local_assets.theme import refresh_theme
 lazy from ..removal import AssetRemover
-lazy from ..storage.assets import AssetStorage
+lazy from ..storage.assets import AssetStorage, FolderListing
 lazy from .youtube_resolver import YouTubeResolver
 
 logger = logging.getLogger(__name__)
@@ -171,7 +172,19 @@ class ThemesService:
                 removal.delete_file and await self._remover.delete_item_theme_file(item)
             )
             if removal.delete_from_server:
-                await self._remover.delete_item_theme_on_server(item)
+                try:
+                    await self._remover.delete_item_theme_on_server(item)
+                finally:
+                    # Jellyfin and Emby delete a theme song's file with it, even
+                    # when they then fail.
+                    async with self._database.read_session() as db:
+                        item = await require_item(db, item_id)
+                    await refresh_theme(
+                        item,
+                        self._asset_storage,
+                        self._database,
+                        listing=FolderListing(),
+                    )
             async with self._database.write_session() as db:
                 item = await require_item(db, item_id)
                 if removal.forget:

@@ -247,7 +247,7 @@
         handleRecordSelectionAdvance(collectionKey(target.collectionId), artType, advanceContext);
       return true;
     } catch (error) {
-      feedback.error(errorMessage(error, "Artwork upload failed"));
+      feedback.error(errorMessage(error, "Save failed"));
       return false;
     }
   }
@@ -413,8 +413,9 @@
   let uploadable = $derived(slot.kind !== "catalog");
   $effect(() => {
     const target: ArtPasteTarget = {
-      label: artType.replace("_", " "),
-      busy: saving,
+      label: ASSET_LABELS[artType].toLowerCase(),
+      // A catalog entry's draft takes one change at a time.
+      busy: saving || (slot.kind === "catalog" && slot.catalog.draft.busy),
       paste: pasteFromClipboard,
       upload: uploadable ? uploadFile : null,
     };
@@ -492,7 +493,8 @@
     </p>
   {/if}
   {#if sources}
-    {#if sourcesQuery.isSuccess && Object.values(sources).every((arts) => arts.length === 0)}
+    <!-- A query that cannot run, such as TMDB's without a key, has nothing to wait for. -->
+    {#if !sourcesQuery.isLoading && !sourcesQuery.isError && Object.values(sources).every((arts) => arts.length === 0)}
       <p class="text-muted">No art sources found.</p>
     {/if}
     {#each Object.entries(sources) as [sourceKey, arts] (sourceKey)}

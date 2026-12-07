@@ -8,7 +8,7 @@ import {
   setMonitoredMutation,
 } from "../../generated/rest/@tanstack/svelte-query.gen";
 import type { MediaItemRead } from "../../generated/rest/types.gen";
-import { upsertLibraryItem } from "../rest/cache";
+import { applyBulkItemOperation } from "../rest/cache";
 import { goToLibrary, type ArtSubTab } from "../router/routes";
 import { downloadState } from "../stores/downloadState.svelte";
 import { confirmAction, createNotifier } from "../stores/notificationState.svelte";
@@ -113,7 +113,11 @@ export class ItemRecordActions {
         path: { item_id: item.id },
         body: { monitored: !item.monitored },
       });
-      upsertLibraryItem({ ...item, monitored });
+      // Only the flag: anything else the item held may have changed meanwhile.
+      applyBulkItemOperation({
+        item_ids: [item.id],
+        operation: monitored ? "monitor" : "unmonitor",
+      });
     });
   }
 

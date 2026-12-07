@@ -44,6 +44,45 @@ class TestAsyncMemoizer:
         assert third is None
         assert calls == 1
 
+    async def test_a_call_after_invalidating_reads_what_the_change_left(self) -> None:
+        memoizer: AsyncMemoizer[tuple[str]] = AsyncMemoizer(maxsize=10)
+        state = "before"
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def compute() -> str:
+            read = state
+            started.set()
+            await release.wait()
+            return read
+
+        earlier = asyncio.create_task(memoizer.get_or_compute(("key",), compute))
+        await started.wait()
+        state = "after"
+        memoizer.invalidate()
+        later = asyncio.create_task(memoizer.get_or_compute(("key",), compute))
+        await asyncio.sleep(0)
+        release.set()
+
+        assert (await earlier, await later) == ("before", "after")
+        assert await memoizer.get_or_compute(("key",), compute) == "after"
+
+    async def test_closing_cancels_work_an_invalidation_left_running(self) -> None:
+        memoizer: AsyncMemoizer[tuple[str]] = AsyncMemoizer(maxsize=10)
+        started = asyncio.Event()
+
+        async def compute() -> None:
+            started.set()
+            await asyncio.Event().wait()
+
+        waiter = asyncio.create_task(memoizer.get_or_compute(("key",), compute))
+        await started.wait()
+        memoizer.invalidate()
+        await memoizer.close()
+
+        with pytest.raises(asyncio.CancelledError):
+            await waiter
+
     async def test_failed_inflight_task_can_retry(self) -> None:
         memoizer: AsyncMemoizer[tuple[str]] = AsyncMemoizer(maxsize=10)
         calls = 0

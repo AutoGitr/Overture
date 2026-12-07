@@ -35,6 +35,7 @@ lazy from overture.services.downloads.queue import JobTarget
 lazy from overture.services.downloads.results import (
     DownloadedArt,
     DownloadedTheme,
+    DownloadTarget,
     PreparedDownload,
 )
 lazy from overture.services.downloads.service import DownloadService
@@ -447,6 +448,77 @@ async def test_clear_during_preparation_cancels_download_without_overwriting(
         job_row = await session.get(DownloadJob, job_id)
         assert job_row is not None
         assert job_row.status is JobStatus.CANCELLED
+
+
+async def test_a_download_reaching_its_save_waits_for_a_cancel_being_committed(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
+    tmp_path: Path,
+) -> None:
+    service = _download_service(
+        RecordingPublisher(), app_config=app_config, database=database
+    )
+    folder = tmp_path / "Alien"
+    folder.mkdir(parents=True)
+    async with database.write_session() as session:
+        session.add(
+            MediaItem(
+                id=1, media_type=MediaType.MOVIE, title="Alien", folder_path=str(folder)
+            )
+        )
+        await session.flush()
+        target = JobTarget.art(1, ArtType.POSTER, "https://images.test/poster_new.jpg")
+        job_id, _ = await service.queue_job(session, target)
+
+    downloading = asyncio.Event()
+    can_finish = asyncio.Event()
+
+    async def fake_download(
+        job: DownloadJob, item: MediaItem, progress: Any
+    ) -> PreparedDownload:
+        downloading.set()
+        await can_finish.wait()
+        result = DownloadedArt(
+            ArtType.POSTER,
+            None,
+            PublicArtUrl("https://images.test/poster_new.jpg"),
+            None,
+            1000,
+            1500,
+        )
+        return PreparedDownload(
+            extension=".jpg", data=_image_bytes("JPEG"), result=result
+        )
+
+    saving = asyncio.Event()
+    target = service.art_handler.target
+
+    async def reaching_save(*args: Any) -> DownloadTarget:
+        # The download has its file's place, and saves it next.
+        saving.set()
+        return await target(*args)
+
+    monkeypatch.setattr(service.art_handler, "download", fake_download)
+    monkeypatch.setattr(service.art_handler, "target", reaching_save)
+    task = asyncio.create_task(service.process_job(job_id))
+    await downloading.wait()
+
+    # A cancel has chosen the job, as cancel_jobs does under the write lock,
+    # and has not committed when the download reaches its save.
+    async with database.write_session() as session:
+        stored = await session.get(DownloadJob, job_id)
+        assert stored is not None
+        stored.status = JobStatus.CANCELLED
+        session.add(stored)
+        can_finish.set()
+        await asyncio.wait_for(saving.wait(), timeout=5)
+        # Long enough for a save that does not wait for the cancel to write.
+        await asyncio.sleep(0.2)
+    await task
+
+    assert not (folder / "poster.jpg").exists()
 
 
 async def test_failed_transaction_queues_nothing_and_wakes_no_worker(

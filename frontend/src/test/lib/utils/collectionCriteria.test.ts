@@ -9,11 +9,11 @@ import {
   emptyGroup,
   fieldCondition,
   franchiseCriteria,
-  groupIsEmpty,
   newSource,
   parseIds,
   splitList,
 } from "../../../lib/utils/collectionCriteria";
+import { isEmptyCriteria } from "../../../lib/utils/libraryCriteria";
 import { collectionCapabilities } from "../../helpers/fixtures";
 
 describe("collection criteria helpers", () => {
@@ -72,8 +72,8 @@ describe("collection criteria helpers", () => {
     });
     expect(newSource("tmdb_chart")).toEqual({ type: "tmdb_chart", chart: "popular", limit: 100 });
     expect(newSource("mdblist")).toEqual({ type: "mdblist", identifiers: [] });
-    expect(groupIsEmpty({ ...emptyGroup(), groups: [emptyGroup("any")] })).toBe(true);
-    expect(groupIsEmpty(franchiseCriteria(10))).toBe(false);
+    expect(isEmptyCriteria({ ...emptyGroup(), groups: [emptyGroup("any")] })).toBe(true);
+    expect(isEmptyCriteria(franchiseCriteria(10))).toBe(false);
   });
 
   it("splits text into trimmed lists and positive IDs", () => {

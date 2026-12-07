@@ -37,7 +37,8 @@ A collection's delete action asks where to delete it:
 
 Deleting filtered collections in Collection operations asks the same way. A
 collection its group's set made leaves only with its set, so it offers neither
-delete nor orphan. Collections Overture does not manage are never deleted.
+delete nor orphan, and it stays in its group. Collections Overture does not
+manage are never deleted.
 Media files are always kept.
 
 ## Missing titles and requests

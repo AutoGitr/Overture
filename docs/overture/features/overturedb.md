@@ -38,6 +38,11 @@ artwork, season posters, either theme source, local drafts or library
 membership. Catalog links use TMDB, TVDB or IMDb identities, for example
 `/overturedb/shows/tvdb-81189` or `/overturedb/collections/tmdb-10`.
 
+A title takes the entry its TMDB ID names, failing that its TVDB ID, then its
+IMDb ID. When the first ID both carry differs, such as a title whose server
+gives it another film's IMDb ID, the library flags its IDs as mismatching and
+the title takes none of that entry's art or theme.
+
 A collection carries an individual, a matte and an overlay poster. **Poster
 style** in the filters chooses which of them the collections list shows and
 the poster tab edits.
@@ -74,6 +79,8 @@ still need selections, choose artwork and a theme, and contribute them:
 - **OvertureDB -> Export selections** gathers all local drafts, library
   selections and matched collection themes into a ZIP to attach to a
   [bulk contribution](https://github.com/AutoGitr/OvertureDB/issues/new?template=bulk.yml).
+  It then offers to discard the drafts it exported; a draft it left out, or
+  one changed since, stays.
 
 Overture checks image formats, dimensions and links against the catalog
 rules. OvertureDB takes themes 20 seconds to 10 minutes long, so contributions

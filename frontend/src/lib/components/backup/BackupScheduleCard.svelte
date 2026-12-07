@@ -34,8 +34,14 @@
   function editable({ enabled, cron_expression, retention }: BackupScheduleResponse) {
     return { enabled, cron_expression, retention };
   }
-  let canEdit = $derived(draft.current !== null && !scheduleQuery.isError);
-  let nextRun = $derived(scheduleQuery.data?.next_run);
+  // A failed refetch keeps the schedule it loaded, and the edits made to it.
+  let canEdit = $derived(draft.current !== null);
+  /** The saved schedule's next run, while the form still holds its cron expression. */
+  let nextRun = $derived(
+    draft.current?.cron_expression === scheduleQuery.data?.cron_expression
+      ? scheduleQuery.data?.next_run
+      : null,
+  );
 
   async function saveSchedule() {
     if (!canEdit || !draft.current) return;

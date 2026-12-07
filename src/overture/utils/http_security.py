@@ -82,15 +82,15 @@ def frontend_cache_policy(path: str, status_code: int) -> str | None:
     return "no-cache"
 
 
-def websocket_origin_allowed(
+def origin_allowed(
     *, origin: str, host: str, scheme: str, app_config: Settings
 ) -> bool:
-    """Validate a browser WebSocket origin without trusting proxy headers."""
+    """Validate a browser request's origin without trusting proxy headers."""
     if not origin:
         return False
     expected = app_config.APP_URL
     if not expected:
-        http_scheme = {"ws": "http", "wss": "https"}.get(scheme)
+        http_scheme = {"ws": "http", "wss": "https"}.get(scheme, scheme)
         if not http_scheme or not host:
             return False
         expected = normalise_origin(f"{http_scheme}://{host}")
@@ -118,6 +118,26 @@ def validate_mutating_request(request: Request) -> Response | None:
     return None
 
 
+def refuse_cross_site(request: Request, app_config: Settings) -> Response | None:
+    """Return a rejection for a mutating request another site's page sent.
+
+    Without sign-in there is no session for a CSRF token to ride on, so the
+    page's origin, which a browser sends with every such request over plain
+    HTTP too, decides. A request a script sends carries none and goes through.
+    """
+    if request.method.upper() not in MUTATING_METHODS:
+        return None
+    origin = request.headers.get("origin")
+    if origin is None or origin_allowed(
+        origin=origin,
+        host=request.headers.get("host", ""),
+        scheme=request.url.scheme,
+        app_config=app_config,
+    ):
+        return None
+    return JSONResponse({"detail": "Cross-site request refused"}, status_code=403)
+
+
 async def security_middleware(
     request: Request,
     call_next: Callable[[Request], Awaitable[Response]],
@@ -126,7 +146,9 @@ async def security_middleware(
 ) -> Response:
     """Apply CSRF validation and the browser security policy."""
     rejection = (
-        None if app_config.AUTH_MODE == "none" else validate_mutating_request(request)
+        refuse_cross_site(request, app_config)
+        if app_config.AUTH_MODE == "none"
+        else validate_mutating_request(request)
     )
     response = rejection if rejection is not None else await call_next(request)
     if (

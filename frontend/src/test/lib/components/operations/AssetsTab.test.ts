@@ -282,7 +282,8 @@ describe("AssetsPopup", () => {
     await fireEvent.click(screen.getByRole("checkbox", { name: "Poster" }));
 
     const skipInput = screen.getByRole("spinbutton");
-    await fireEvent.input(skipInput, { target: { value: "2" } });
+    // The server takes whole days only.
+    await fireEvent.input(skipInput, { target: { value: "2.5" } });
     await fireEvent.click(screen.getByRole("combobox", { name: "Skip window unit" }));
     await fireEvent.click(screen.getByRole("option", { name: "days" }));
     await fireEvent.click(screen.getByText("Run now"));

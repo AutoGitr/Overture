@@ -36,4 +36,18 @@ describe("revealSection", () => {
     expect(section).toHaveFocus();
     expect(observe).toHaveBeenCalledWith(section);
   });
+
+  it("keeps only the latest of two sections asked for at once in place", async () => {
+    const first = document.createElement("section");
+    first.id = "first";
+    const second = document.createElement("section");
+    second.id = "second";
+    document.body.append(first, second);
+    const observe = vi.spyOn(ResizeObserver.prototype, "observe");
+
+    await Promise.all([revealSection("first"), revealSection("second")]);
+
+    expect(observe).toHaveBeenCalledWith(second);
+    expect(observe).not.toHaveBeenCalledWith(first);
+  });
 });

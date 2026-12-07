@@ -45,6 +45,19 @@ async def test_capture_drains_both_pipes_and_keeps_a_bounded_error_tail(
     child.wait.assert_awaited()
 
 
+async def test_the_error_tail_holds_only_what_the_program_wrote_as_errors(
+    child: Mock,
+) -> None:
+    child.stderr.feed_data(b"ERROR: the real cause")
+    child.stderr.feed_eof()
+    child.stdout.feed_data(b"progress " * 4096)
+    child.stdout.feed_eof()
+
+    result = await process.run_process(["tool"], deadline=1, capture=False)
+
+    assert result.error_tail == "ERROR: the real cause"
+
+
 @pytest.mark.parametrize(
     ("data", "capture", "message"),
     [

@@ -6,7 +6,7 @@
   import SetDimensionField from "./SetDimensionField.svelte";
 
   let {
-    generator,
+    generator = $bindable(),
     dimensions,
     onchoose,
   }: {

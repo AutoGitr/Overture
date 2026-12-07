@@ -8,8 +8,10 @@ lazy from sqlmodel import col, delete, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.db.models.library import Library
+lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import MediaType
 lazy from overture.media_servers.adapters import ServerSection
+lazy from overture.repositories.copies import CopyRepository
 lazy from overture.repositories.libraries import LibraryRepository
 lazy from tests.media_servers import TEST_SERVER_ID, served_item
 
@@ -58,6 +60,29 @@ async def test_a_sync_adds_renames_and_marks_libraries_removed(
     assert [library.id for library in await repo.listed(["1:b"])] == ["1:b"]
 
 
+async def test_a_key_listed_again_with_its_former_type_restores_that_library(
+    db_session: AsyncSession,
+) -> None:
+    await db_session.exec(delete(Library))
+    repo = LibraryRepository(db_session)
+    for media_type, moment in (
+        (MediaType.MOVIE, _FIRST),
+        (MediaType.SHOW, _FIRST),
+        (MediaType.MOVIE, _LATER),
+    ):
+        await repo.record(
+            TEST_SERVER_ID,
+            [ServerSection("b", "B", media_type, library_id="1:b")],
+            moment,
+        )
+        await db_session.commit()
+
+    assert await _libraries(db_session) == [
+        ("1:b", "movie", "B", False),
+        ("1:b", "show", "B", True),
+    ]
+
+
 async def test_an_item_is_filed_only_under_a_library_of_its_type(
     db_session: AsyncSession,
 ) -> None:
@@ -78,3 +103,29 @@ async def test_an_item_is_filed_only_under_a_library_of_its_type(
     )
     with pytest.raises(IntegrityError):
         await db_session.commit()
+
+
+async def test_a_title_in_a_removed_library_is_hidden_when_its_key_returns_as_shows(
+    db_session: AsyncSession,
+) -> None:
+    await db_session.exec(delete(Library))
+    repo = LibraryRepository(db_session)
+    films = [ServerSection("b", "B", MediaType.MOVIE, library_id="1:b")]
+    await repo.record(TEST_SERVER_ID, films, _FIRST)
+    movie = served_item(
+        media_type=MediaType.MOVIE,
+        title="Film",
+        server_item_id="film",
+        library_id="1:b",
+    )
+    db_session.add(movie)
+    await db_session.commit()
+    shows = [ServerSection("b", "B", MediaType.SHOW, library_id="1:b")]
+    await repo.record(TEST_SERVER_ID, shows, _LATER)
+
+    await CopyRepository(db_session).refresh_presence([TEST_SERVER_ID], _LATER)
+    await db_session.commit()
+
+    hidden = await db_session.get(MediaItem, movie.id)
+    assert hidden is not None
+    assert hidden.server_removed_at is not None

@@ -213,7 +213,7 @@ class SourceResolver:
         """Public MDBList lists named like *query*.
 
         Raises:
-            PublicServiceError: 400 without an MDBList key.
+            PublicServiceError: 409 without an MDBList key.
         """
         if not self._config.mdblist_configured:
             raise PublicServiceError(409, "Set MDBLIST_API_KEY to search MDBList")

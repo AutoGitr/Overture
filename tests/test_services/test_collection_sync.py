@@ -18,12 +18,14 @@ lazy from overture.db.ledger import (
 )
 lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_collection import (
     CollectionLibrary,
     MediaCollection,
     MediaCollectionMember,
 )
 lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.media_server import MediaServer
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
@@ -47,6 +49,7 @@ lazy from overture.jobs.runner import run_managed_job
 lazy from overture.jobs.tally import JobTally
 lazy from overture.media_servers.adapters import ServerCollection
 lazy from overture.media_servers.collections import FolderThemes, UploadThemes
+lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.jellyfin import JellyfinProvider
 lazy from overture.media_servers.jellyfin.client import JellyfinClient
 lazy from overture.media_servers.jellyfin.provider import MediaBrowserCollections
@@ -248,7 +251,8 @@ async def _run(
     *,
     library_ids: list[str] | None = None,
     theme_order: IncrementalThemeOrder = IncrementalThemeOrder.OFF,
-) -> None:
+) -> JobProbe:
+    """Sync *server*'s collections; returns the run's probe."""
     registry = NoopProviderRegistry(server)
     sync = CollectionSync(
         downloads=make_bulk_downloads(
@@ -258,12 +262,12 @@ async def _run(
         database=database,
         checks=ServedImages(getattr(server, "images", {}), app_config=app_config),
     )
-    async with run_managed_job(
-        JobProbe(lifecycle=LIFECYCLE).context, JobTally()
-    ) as job:
+    probe = JobProbe(lifecycle=LIFECYCLE)
+    async with run_managed_job(probe.context, JobTally()) as job:
         await sync.run(
             job, registry.providers(), library_ids=library_ids, theme_order=theme_order
         )
+    return probe
 
 
 async def _rows(database: Database) -> dict[str, MediaCollection]:
@@ -968,3 +972,77 @@ def test_the_copy_on_the_lead_server_leads_whatever_order_libraries_were_saved_i
     # Plex leads, so its copy says the collection's images, kind and theme.
     assert owner is row
     assert [copy.key for copy in copies] == [(1, "p1"), (2, "j1")]
+
+
+async def test_a_server_that_cannot_list_its_collections_keeps_them(
+    *, app_config: Settings, database: Database
+) -> None:
+    await _seed_movies(database)
+    server = Server(_collection("loose", "m0"))
+    await _run(server, database, app_config)
+
+    class Down(Listed):
+        @override
+        async def list_all(self) -> list[ServerCollection]:
+            raise MediaServerError("Plex is not answering")
+
+    server.collections = Down(server)
+    probe = await _run(server, database, app_config)
+
+    # The run reports the server and goes on, forgetting none of its collections.
+    terminal = probe.terminal()
+    assert terminal.event == "sync.completed"
+    assert terminal.payload.model_dump(mode="json")["log_targets"]["Error"] == 1
+    assert set(await _rows(database)) == {"loose"}
+
+
+async def test_a_sync_of_one_server_keeps_the_members_another_servers_copy_holds(
+    *, app_config: Settings, database: Database
+) -> None:
+    ids = await _seed_movies(database)
+    async with database.write_session() as session:
+        session.add(
+            MediaServer(id=2, key="other", title="Jellyfin", identity="jellyfin:other")
+        )
+        await session.flush()
+        session.add(
+            Library(
+                id="2:movies", media_type=MediaType.MOVIE, server_id=2, title="Movies"
+            )
+        )
+        await session.flush()
+        only_there = served_item(
+            media_type=MediaType.MOVIE,
+            title="Jellyfin only",
+            server_item_id="j0",
+            library_id="2:movies",
+        )
+        session.add(only_there)
+    server = Server(_collection("saga", "m0"))
+    await _run(server, database, app_config)
+    saga = (await _rows(database))["saga"]
+    async with database.write_session() as session:
+        session.add(managing_rule(saga.id or 0))
+        session.add(
+            CollectionLibrary(
+                collection_id=saga.id or 0,
+                server_id=2,
+                library_id="2:movies",
+                media_type=MediaType.MOVIE,
+                server_item_id="box",
+            )
+        )
+        await CollectionRepository(session).replace_members(
+            saga.id or 0, [ids["m0"], only_there.id or 0]
+        )
+
+    server.listed = [_collection("saga", "m0", "m1")]
+    await _run(server, database, app_config)
+
+    # Only Plex was read: what its copy holds changes, Jellyfin's stays.
+    async with database.read_session() as session:
+        members = await CollectionRepository(session).member_ids_in(
+            saga.id or 0, {"1:1", "2:movies"}
+        )
+    assert members == [ids["m0"], ids["m1"], only_there.id]
+    assert (await _rows(database))["saga"].child_count == 3

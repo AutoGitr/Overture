@@ -60,6 +60,9 @@ collections use. Its sort title is the group's **Sort title** template with an
 empty title, so with `{group} {title}` it sorts as the group's name, right
 before the group's collections.
 
+The group keeps its separator: it cannot move to another group or be orphaned,
+and it goes when **Separator** is turned off or the group is deleted.
+
 A separator needs sort titles that start with the group's name: Plex sorts a
 library's collections, and jumps between them with its letter bar, by their
 sort titles alone, so collections that sort by their own names are spread

@@ -11,7 +11,7 @@ import {
   searchTmdbOptions,
 } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import { queryClient } from "../../../lib/rest/queryClient";
-import { navigate, route } from "../../../lib/router/routes";
+import { navigate, route, searchText } from "../../../lib/router/routes";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
 import { sidebarState } from "../../../lib/stores/sidebarState.svelte";
 import { uiState } from "../../../lib/stores/uiState.svelte";
@@ -563,6 +563,36 @@ describe("Sidebar TMDB search", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Back to results" }));
     expect(await screen.findByRole("button", { name: "Select The Matrix Reloaded" })).toBeVisible();
+  });
+
+  it("keeps the list's scroll position while TMDB results are scrolled", async () => {
+    const { container } = render(SidebarHarness, {
+      props: { client, movies: [stored], totalMovies: 1 },
+    });
+    await screen.findByRole("button", { name: "Select The Matrix Reloaded" });
+    sessionStorage.setItem("overture_sidebar_scroll:library:movie:items", "400");
+    const results = container.querySelector<HTMLElement>(".sidebar-list")!;
+    results.scrollTop = 0;
+    await fireEvent.scroll(results);
+    // Past the 200 ms a scroll waits before it is written.
+    await new Promise((resolve) => {
+      setTimeout(resolve, 250);
+    });
+
+    expect(sessionStorage.getItem("overture_sidebar_scroll:library:movie:items")).toBe("400");
+  });
+
+  it("closes an opened collection, and forgets it in the URL, once the search changes", async () => {
+    render(SidebarHarness, { props: { client, movies: [stored], totalMovies: 1 } });
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Open Collection: The Matrix Collection" }),
+    );
+    await waitFor(() => expect(searchText("tmdb_collection")).toBe("2344"));
+
+    uiState.searchQuery = "neo";
+
+    await waitFor(() => expect(searchText("tmdb_collection")).toBeNull());
+    expect(searchText("tmdb_query")).toBeNull();
   });
 
   it("keeps TMDB search active when clearing the query", async () => {

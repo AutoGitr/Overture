@@ -62,6 +62,21 @@ describe("a collecting job's findings", () => {
     expect(fetchResults).not.toHaveBeenCalled();
   });
 
+  it("keeps the findings unchecked during a run unchecked once the stored run is fetched", async () => {
+    fetchResults.mockResolvedValueOnce(stored("run", range(3)));
+    const state = makeState();
+    state.handleStarted(event({ run_id: "run", results_total: 0 }));
+    state.handleProgress(
+      event({ run_id: "run", results_total: 2, findings: [{ id: 0 }, { id: 1 }] }),
+    );
+    state.toggle(1);
+
+    state.handleCompleted(event({ run_id: "run", results_total: 3 }));
+
+    await vi.waitFor(() => expect(ids(state)).toEqual(range(3)));
+    expect(state.items.map((item) => item.selected)).toEqual([true, false, true]);
+  });
+
   it("fetches the whole run when a batch does not follow on from the findings held", async () => {
     fetchResults.mockResolvedValueOnce(stored("run", range(50)));
     const state = makeState();

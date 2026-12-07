@@ -14,6 +14,7 @@ lazy from ...db.models.season import Season
 lazy from ...db.session import Database
 lazy from ...db.tables import table_description, table_models, table_of
 lazy from ...domain import AssetStatus, DeliveryChannel, MediaType, ServerAsset
+lazy from ...repositories.seasons import TRACKED_SEASON
 lazy from ...schemas.collections import CollectionRead
 lazy from ...schemas.stats import (
     ArtTypeStats,
@@ -33,6 +34,9 @@ lazy from ...utils.time import utc_now
 lazy from ..backup.service import BackupService
 lazy from ..collections.reader import CollectionReader
 lazy from ..storage.image_cache import ImageCache
+
+#: A title the library lists: one its servers have not removed.
+_LISTED_TITLE = col(MediaItem.server_removed_at).is_(None)
 
 #: What one asset counts toward: its kind, and the owner's kind and media type.
 type _AssetKey = tuple[ServerAsset, str, MediaType | None]
@@ -100,8 +104,14 @@ async def _asset_counts(
             == func.coalesce(col(Asset.media_item_id), col(Season.media_item_id)),
         )
         .where(
-            col(Asset.collection_id).is_(None)
-            | col(Asset.collection_id).in_(collection_ids)
+            or_(
+                col(Asset.collection_id).in_(collection_ids),
+                and_(
+                    col(Asset.collection_id).is_(None),
+                    _LISTED_TITLE,
+                    or_(col(Asset.season_id).is_(None), TRACKED_SEASON),
+                ),
+            )
         )
         .group_by(col(Asset.kind), owner, col(MediaItem.media_type))
     )
@@ -173,13 +183,15 @@ class StatsService:
     async def _library(
         session: AsyncSession, collections: list[CollectionRead] | None
     ) -> LibraryStats:
-        """Count library items by type and monitoring, and their seasons."""
+        """Count listed items by type and monitoring, and their tracked seasons."""
         counts = {
             (MediaType(media_type), bool(monitored)): count
             for media_type, monitored, count in await session.exec(
                 select(
                     col(MediaItem.media_type), col(MediaItem.monitored), func.count()
-                ).group_by(col(MediaItem.media_type), col(MediaItem.monitored))
+                )
+                .where(_LISTED_TITLE)
+                .group_by(col(MediaItem.media_type), col(MediaItem.monitored))
             )
         }
         seasons, with_episodes = (
@@ -188,6 +200,8 @@ class StatsService:
                     func.count(),
                     func.sum(case((col(Season.file_count) > 0, 1), else_=0)),
                 )
+                .join(MediaItem, col(MediaItem.id) == col(Season.media_item_id))
+                .where(_LISTED_TITLE, TRACKED_SEASON)
             )
         ).one()
         monitored = {

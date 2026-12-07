@@ -14,6 +14,7 @@
   import FieldRow from "./FieldRow.svelte";
   import Select from "./Select.svelte";
   import { toOptions } from "../utils/selectOptions";
+  import { ARR_NAMES } from "../utils/collectionFormShared.svelte";
 
   let { draft = $bindable() }: { draft: SettingsDraft } = $props();
   const id = $props.id();
@@ -36,8 +37,8 @@
     getCollectionCapabilitiesOptions({ query: { media_type: "movie" } }),
   );
   const ARR = [
-    ["movie", "Radarr", "radarr"],
-    ["show", "Sonarr", "sonarr"],
+    ["movie", ARR_NAMES.movie, "radarr"],
+    ["show", ARR_NAMES.show, "sonarr"],
   ] as const satisfies readonly (readonly [MediaType, string, string])[];
   const radarr = createQuery(() => ({
     ...getCollectionArrOptionsOptions({ query: { media_type: "movie" } }),
@@ -51,10 +52,10 @@
 
   let arrName = $derived(
     settingsState.current.radarr_configured && settingsState.current.sonarr_configured
-      ? "Radarr and Sonarr"
+      ? `${ARR_NAMES.movie} and ${ARR_NAMES.show}`
       : settingsState.current.radarr_configured
-        ? "Radarr"
-        : "Sonarr",
+        ? ARR_NAMES.movie
+        : ARR_NAMES.show,
   );
   let anyArr = $derived(
     settingsState.current.radarr_configured || settingsState.current.sonarr_configured,

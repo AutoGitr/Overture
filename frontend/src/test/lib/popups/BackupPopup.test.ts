@@ -125,6 +125,26 @@ describe("BackupPopup", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 
+  it("keeps the schedule editable through a failed refresh, and its next run to the saved cron", async () => {
+    queryClient.setQueryData(getBackupScheduleOptions().queryKey, {
+      ...schedule,
+      next_run: "2026-09-05T04:00:00Z",
+    });
+    renderWithQueryClient(BackupPopup);
+    expect(screen.getByText(/^Next run:/)).toBeInTheDocument();
+    await fireEvent.input(screen.getByLabelText("Cron expression"), {
+      target: { value: "0 6 * * *" },
+    });
+    expect(screen.getByText("Next run will be shown after saving.")).toBeInTheDocument();
+
+    getBackupSchedule.mockRejectedValue(new ApiError("Schedule unavailable", 403));
+    await queryClient.refetchQueries({ queryKey: getBackupScheduleOptions().queryKey });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Showing last loaded data.");
+
+    expect(screen.getByLabelText("Cron expression")).toHaveValue("0 6 * * *");
+    expect(screen.getByRole("button", { name: "Save schedule" })).toBeEnabled();
+  });
+
   it("reports a backup failure safely and permits an explicit retry", async () => {
     createBackup.mockRejectedValueOnce(new ApiError("Backups are unavailable", 503));
     renderWithQueryClient(BackupPopup);

@@ -62,15 +62,16 @@ async def _read(
     stream: asyncio.StreamReader | None,
     *,
     output: bytearray | None,
-    tail: bytearray,
+    tail: bytearray | None,
     progress: asyncio.Queue[str] | None,
 ) -> None:
     if stream is None:
         raise OSError("Subprocess output pipe unavailable")
     pending: bytearray = bytearray()
     while chunk := await stream.read(64 * 1024):
-        tail.extend(chunk)
-        del tail[:-_TAIL_BYTES]
+        if tail is not None:
+            tail.extend(chunk)
+            del tail[:-_TAIL_BYTES]
         if output is not None:
             if len(output) + len(chunk) > _MAX_OUTPUT:
                 raise ValueError("Subprocess output exceeds safety limit")
@@ -186,7 +187,7 @@ async def run_process(
                 _read(
                     proc.stdout,
                     output=output if capture else None,
-                    tail=tail,
+                    tail=None,
                     progress=progress if on_line else None,
                 )
             ),

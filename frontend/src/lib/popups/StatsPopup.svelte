@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { settingsState } from "../stores/settingsState.svelte";
   import ChartColumn from "@lucide/svelte/icons/chart-column";
   import Database from "@lucide/svelte/icons/database";
   import Film from "@lucide/svelte/icons/film";
@@ -133,13 +132,6 @@
             icon={MEDIA_ICONS.collection}
             coverage={data.themes.collections}
           />
-        {:else}
-          <section class="option-card">
-            <h3 class="form-label">Collection themes</h3>
-            <p class="text-muted">
-              Unavailable: {settingsState.media_server_name} could not list its collections.
-            </p>
-          </section>
         {/if}
       {:else}
         <DatabaseTab stats={data} />

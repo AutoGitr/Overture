@@ -117,6 +117,12 @@ class BatchFacts:
     index: CatalogIndex
     #: How a title's theme is searched for on YouTube.
     search_format: str = "{title} theme"
+    #: The shortest and longest theme a download takes, in seconds.
+    durations: tuple[int, int] = (0, 3600)
+
+
+#: Results read per YouTube search, for one a theme download takes.
+_SEARCH_RESULTS = 10
 
 
 def _sized(reason: str, candidate: ArtCandidate) -> str:
@@ -340,7 +346,7 @@ class Sources:
     async def _search(
         self, target: Target, facts: BatchFacts, notes: Notes
     ) -> Decision | None:
-        """Take YouTube's top result for a title's theme."""
+        """Take YouTube's top result a theme download takes for a title's theme."""
         title = target.title
         if self.youtube_resolver is None or title is None:
             raise ValueError("YouTube search looks for a title's theme")
@@ -350,11 +356,21 @@ class Sources:
             .replace("{year}", str(title.year) if title.year else "")
             .strip()
         )
-        results = await self.youtube_resolver.search(query, limit=1)
-        if not results or not (best_id := results[0].id):
-            notes.empty.append(f"{name}: no result for {query!r}")
+        results = await self.youtube_resolver.search(query, limit=_SEARCH_RESULTS)
+        shortest, longest = facts.durations
+        best = next(
+            (
+                result
+                for result in results
+                if result.id and shortest <= (result.duration or 0) <= longest
+            ),
+            None,
+        )
+        if best is None:
+            within = f" from {shortest}s to {longest}s long" if results else ""
+            notes.empty.append(f"{name}: no result{within} for {query!r}")
             return None
-        found = results[0].title
+        found = best.title
         return Decision(
-            best_id, (f"{name}: {found}" if found else name) + _replaces(target)
+            best.id, (f"{name}: {found}" if found else name) + _replaces(target)
         )

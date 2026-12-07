@@ -182,6 +182,26 @@ def test_dates_are_the_apps_own_dates() -> None:
     assert not _matches(added, after)
 
 
+@pytest.mark.parametrize(
+    ("condition", "expected"),
+    [
+        (_field(FilterField.LAST_PLAYED, FilterOperator.NOT_IN_LAST, 30), True),
+        (_field(FilterField.LAST_PLAYED, FilterOperator.BEFORE, "2000-01-01"), True),
+        (_field(FilterField.LAST_PLAYED, FilterOperator.AFTER, "2000-01-01"), False),
+    ],
+)
+def test_a_title_never_played_is_tested_west_of_utc(
+    condition: FieldCondition, expected: bool
+) -> None:
+    new_york = CriteriaContext(
+        sources={},
+        collections={},
+        now=datetime(2026, 12, 4, 12, tzinfo=ZoneInfo("America/New_York")),
+    )
+    never = _item(last_played_at=None)
+    assert _matches(never, condition, context=new_york) is expected
+
+
 def test_criteria_read_only_the_values_they_test() -> None:
     criteria = FilterGroup(
         conditions=[
@@ -378,6 +398,24 @@ def test_plex_query_uses_documented_operators_and_tag_keys() -> None:
         "and=1",
         "unwatched=0",
     ]
+
+
+def test_plex_query_names_a_collection_by_its_id_before_another_ones_index() -> None:
+    # Plex lists collections as (index, Overture ID); collection 812 has index
+    # 40, and another collection has index 812.
+    choices = {"collection": choice_keys([("40", "812"), ("812", "5")])}
+    criteria = FilterGroup(
+        conditions=[_field(FilterField.COLLECTION, FilterOperator.IS, "812")]
+    )
+    query = compile_plex_query(
+        criteria,
+        media_type=MediaType.MOVIE,
+        order=CollectionOrder.TITLE_ASC,
+        limit=None,
+        choices=choices,
+        labels={},
+    )
+    assert "collection=40" in query.split("&")
 
 
 def test_plex_query_works_around_what_plex_ignores_and_names_show_fields() -> None:

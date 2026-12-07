@@ -7,12 +7,12 @@
   import type {
     CollectionDetail,
     CollectionRequestTitle,
-    MediaType,
   } from "../../generated/rest/types.gen";
   import { createNotifier } from "../stores/notificationState.svelte";
   import { getSectionView } from "../stores/sectionState.svelte";
   import { settingsState } from "../stores/settingsState.svelte";
   import { errorMessage } from "../utils/errors";
+  import { ARR_NAMES } from "../utils/collectionFormShared.svelte";
   import DataStatus from "./DataStatus.svelte";
   import DetailSection from "./DetailSection.svelte";
   import PendingButton from "./PendingButton.svelte";
@@ -30,10 +30,7 @@
   }));
   const request = createMutation(() => requestCollectionMissingMutation());
   const feedback = createNotifier();
-  function arrOf(mediaType: MediaType) {
-    return mediaType === "movie" ? "Radarr" : "Sonarr";
-  }
-  let arrs = $derived(collection.media_types.map(arrOf).join(" and "));
+  let arrs = $derived(collection.media_types.map((type) => ARR_NAMES[type]).join(" and "));
 
   async function requestTitles(titles: CollectionRequestTitle[] | null) {
     try {
@@ -68,13 +65,13 @@
           <li>
             <span class="title">{title.title}{title.year ? ` (${title.year})` : ""}</span>
             {#if title.requested}
-              <span class="badge badge-muted">In {arrOf(title.media_type)}</span>
+              <span class="badge badge-muted">In {ARR_NAMES[title.media_type]}</span>
             {:else if title.requestable}
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
                 disabled={request.isPending}
-                aria-label={`Request ${title.title} from ${arrOf(title.media_type)}`}
+                aria-label={`Request ${title.title} from ${ARR_NAMES[title.media_type]}`}
                 onclick={() =>
                   void requestTitles([{ tmdb_id: title.tmdb_id, media_type: title.media_type }])}
                 >Request</button

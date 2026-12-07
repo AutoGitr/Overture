@@ -138,6 +138,14 @@ class MediaCollection(SQLModel, table=True):
         """The name of the collection's group, if it has one."""
         return self.group.name if self.group else None
 
+    def leave_set(self) -> None:
+        """Make a collection its group's set made an ordinary one.
+
+        No set selects or withholds it any more, so it syncs as any other.
+        """
+        self.generated_value = None
+        self.deselected = False
+
     @property
     def copies(self) -> list["CollectionLibrary"]:
         """One part for each server collection holding it.

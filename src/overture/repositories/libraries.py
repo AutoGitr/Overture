@@ -45,20 +45,24 @@ class LibraryRepository:
         listed = {
             (section.library_id, section.media_type): section for section in sections
         }
-        for library in (
+        known = (
             await self.session.exec(
                 select(Library).where(col(Library.server_id) == server_id)
             )
-        ).all():
-            section = listed.pop((library.id, library.media_type), None)
-            if section is None:
+        ).all()
+        for library in known:
+            if (library.id, library.media_type) not in listed:
                 library.removed_at = library.removed_at or now
-            else:
+                self.session.add(library)
+        # A key listed with the other type is marked removed before it is
+        # listed again, since the server lists each key once.
+        await self.session.flush()
+        for library in known:
+            section = listed.pop((library.id, library.media_type), None)
+            if section is not None:
                 library.title = section.title
                 library.removed_at = None
-            self.session.add(library)
-        # A key listed with the other type is marked removed before it is
-        # added again, since the server lists each key once.
+                self.session.add(library)
         await self.session.flush()
         self.session.add_all(
             Library(

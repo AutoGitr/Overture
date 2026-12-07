@@ -663,8 +663,13 @@ class DownloadService:
         return written
 
     async def _is_running(self, job_id: str) -> bool:
-        """Return whether nothing has ended the job since it started."""
-        async with self._database.read_session() as session:
+        """Return whether nothing has ended the job since it started.
+
+        Read behind the write lock: :meth:`cancel_jobs` decides which jobs
+        are saving under it, so a cancel it has not committed yet is waited
+        for rather than missed.
+        """
+        async with self._database.write_session() as session:
             job = await DownloadJobRepository(session).get(job_id)
         return job is not None and job.status is JobStatus.RUNNING
 

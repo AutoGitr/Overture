@@ -6,6 +6,7 @@ lazy from typing import Any
 lazy import pytest
 lazy from pydantic import ValidationError
 lazy from sqlmodel import select
+lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
 lazy from overture.db.ledger import Destination, place
@@ -15,6 +16,8 @@ lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     CURRENT_SELECTION,
+    ArtStyle,
+    ArtType,
     DeliveryChannel,
     IncrementalThemeOrder,
     JobKind,
@@ -30,13 +33,17 @@ lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.bulk import (
     BulkAssetsRequest,
     BulkAssetsScheduleWrite,
+    BulkMatchArtRequest,
     BulkThemeRequest,
 )
+lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.asset_runs import run as asset_run
 lazy from overture.services.asset_runs.plan import AssetPlan, plan_run
 lazy from overture.services.catalog.downloads import (
     queue_catalog_themes_for_collections,
 )
+lazy from overture.services.catalog.index import CatalogIndex
 lazy from overture.services.downloads.queue import JobTarget
 lazy from overture.services.downloads.service import DownloadService
 lazy from overture.services.themes.youtube_resolver import YouTubeResolver
@@ -44,7 +51,7 @@ lazy from overture.utils.hashing import compute_bytes_hash
 lazy from overture.utils.time import utc_now
 lazy from tests.bulk_helpers import enable_catalog, make_bulk_downloads
 lazy from tests.collection_helpers import managing_rule, stored_collection
-lazy from tests.factories import seed_theme, theme_of
+lazy from tests.factories import seed_asset, seed_theme, theme_of
 lazy from tests.media_servers import TEST_SERVER_ID, configure, server_of
 lazy from tests.runtime_helpers import JobProbe, make_local_assets, unused
 
@@ -330,3 +337,89 @@ async def test_runs_leave_unmanaged_collections_alone(
         await session.delete(rule)
     plan = await plan_run(BulkThemeRequest(all_collections=True), database=database)
     assert collection_total(plan) == 0
+
+
+async def test_a_collection_matched_again_meanwhile_gets_no_theme_picked_for_before(
+    *, app_config: Settings, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _seed(database)
+    downloads = make_bulk_downloads(
+        app_config=app_config,
+        database=database,
+        provider=PlexProvider(
+            server=server_of(app_config),
+            server_id=TEST_SERVER_ID,
+            app_config=app_config,
+        ),
+    )
+    build = CatalogIndex.build_collections
+
+    async def rematched_once_built(
+        session: AsyncSession, rows: list[MediaCollection]
+    ) -> CatalogIndex:
+        index = await build(session, rows)
+        async with database.write_session() as write:
+            row = await write.get(MediaCollection, 1)
+            assert row is not None
+            row.tmdb_collection_id = 20
+            write.add(row)
+        return index
+
+    monkeypatch.setattr(
+        CatalogIndex, "build_collections", staticmethod(rematched_once_built)
+    )
+
+    queued = await queue_catalog_themes_for_collections(
+        [1],
+        theme_order=IncrementalThemeOrder.OVERTUREDB_THEMERRDB,
+        downloads=downloads,
+        database=database,
+    )
+
+    assert queued.themes == 0
+
+
+async def test_a_run_leaves_generated_art_missing_from_a_copy_to_the_sync(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    await _seed(database)
+    async with database.write_session() as session:
+        row = await session.get(MediaCollection, 1)
+        assert row is not None
+        poster = seed_asset(row, ArtType.POSTER, upload_hash="drawn", file_hash="drawn")
+        poster.generated_style = ArtStyle.DARK
+        # A copy the generated poster has not reached yet.
+        place(
+            row,
+            ServerAsset.POSTER,
+            (Destination(TEST_SERVER_ID, "opaque-server-id", DeliveryChannel.UPLOAD),),
+        )
+        session.add(row)
+    queued: list[JobTarget] = []
+
+    async def record(target: JobTarget, **_kwargs: Any) -> bool:
+        queued.append(target)
+        return True
+
+    monkeypatch.setattr(asset_run, "queue_download", record)
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
+    await asset_run.run_art(
+        probe.context,
+        BulkMatchArtRequest(collection_ids=[1], source_order=[CURRENT_SELECTION]),
+        downloads=make_bulk_downloads(
+            app_config=app_config,
+            database=database,
+            provider=PlexProvider(
+                server=server_of(app_config),
+                server_id=TEST_SERVER_ID,
+                app_config=app_config,
+            ),
+        ),
+        art_matcher=unused(ArtMatcher),
+        art=unused(CollectionArtService),
+        local_assets=make_local_assets(app_config=app_config, database=database),
+        app_config=app_config,
+        database=database,
+    )
+
+    assert queued == []

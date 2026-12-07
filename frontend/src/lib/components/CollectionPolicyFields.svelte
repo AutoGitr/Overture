@@ -62,7 +62,7 @@
     [true, "Show"],
     [false, "Hide"],
   ] as const;
-  const REMOVE_KEEP = [
+  export const REMOVE_KEEP = [
     [true, "Remove from server"],
     [false, "Keep on server"],
   ] as const;
@@ -137,7 +137,11 @@
       max="100"
       required={!inherits}
       value={policy.minimum_items ?? ""}
-      placeholder={inherits ? `Default (${defaults?.minimum_items ?? 1})` : ""}
+      placeholder={inherits
+        ? defaults?.minimum_items == null
+          ? "Default"
+          : `Default (${defaults.minimum_items})`
+        : ""}
       oninput={(event) =>
         (policy.minimum_items = event.currentTarget.value
           ? event.currentTarget.valueAsNumber
@@ -221,7 +225,7 @@
     <FieldRow
       label="Member label"
       for={`${id}-member-label`}
-      hint={"Members get this server label and others lose it. Text or {title} and {group}."}
+      hint={`Members get this server label and others lose it. Text or ${TAG_PLACEHOLDERS}.`}
     >
       <input
         id={`${id}-member-label`}

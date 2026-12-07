@@ -1,6 +1,6 @@
 """Catalog query helpers."""
 
-lazy from collections.abc import Collection, Iterator, Sequence
+lazy from collections.abc import Collection, Iterator, Mapping, Sequence
 lazy from itertools import batched
 
 lazy from sqlmodel import and_, col, delete, or_, select
@@ -19,6 +19,18 @@ lazy from ..domain import AssetStatus, IdAgreement, MediaType
 
 #: One external identifier: media type, ID field name, and its value.
 type _ExternalId = tuple[str, str, int | str]
+
+
+def same_title(ours: Mapping[str, int | str], theirs: Mapping[str, int | str]) -> bool:
+    """Whether two sets of external IDs name one title.
+
+    The most preferred ID both carry decides: a title and an entry that share
+    an IMDb ID but not their TMDB ID are two titles.
+    """
+    shared = next(
+        (name for name in IDENTITY_FIELDS if name in ours and name in theirs), None
+    )
+    return shared is not None and ours[shared] == theirs[shared]
 
 
 class CatalogRepository:
@@ -74,18 +86,6 @@ class CatalogRepository:
         )
         return "mismatching" if conflict else "matching"
 
-    async def items_by_media_item_id(
-        self, items: Sequence[MediaItem]
-    ) -> dict[int, CatalogItem]:
-        """Return the catalog row for each stored item, bounded per query."""
-        return {
-            item.id: public_item
-            for item, public_item in zip(
-                items, await self.match_items(items), strict=True
-            )
-            if item.id is not None and public_item is not None
-        }
-
     async def match_items(self, items: Sequence[MediaItem]) -> list[CatalogItem | None]:
         """Return each item's catalog row, or ``None``, in input order.
 
@@ -132,6 +132,38 @@ class CatalogRepository:
             )
             for item in items
         ]
+
+    @classmethod
+    def is_own(cls, item: MediaItem, public_item: CatalogItem) -> bool:
+        """Whether a matched entry is the title's own, to take its art from.
+
+        A match by a later ID can be another title's, which the library flags
+        as mismatching IDs but never gives the other title's art or theme.
+        """
+        return same_title(
+            {name: value for _, name, value in cls._external_ids(item)},
+            {name: value for _, name, value in cls._external_ids(public_item)},
+        )
+
+    @classmethod
+    def own(
+        cls, items: Sequence[MediaItem], matched: Sequence[CatalogItem | None]
+    ) -> list[CatalogItem | None]:
+        """Keep each of *matched*, by :meth:`match_items`, that is its item's own.
+
+        See :meth:`is_own`.
+        """
+        return [
+            entry if entry is not None and cls.is_own(item, entry) else None
+            for item, entry in zip(items, matched, strict=True)
+        ]
+
+    async def own_items(self, items: Sequence[MediaItem]) -> list[CatalogItem | None]:
+        """Return each item's own catalog row, or ``None``, in input order.
+
+        See :meth:`is_own`.
+        """
+        return self.own(items, await self.match_items(items))
 
     async def list_items(
         self, media_type: MediaType, tmdb_ids: Collection[int] | None = None

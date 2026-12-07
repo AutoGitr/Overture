@@ -203,14 +203,7 @@ class CollectionEditor:
         self._validator.rule(types, rule, policy)
         body = body.model_copy(update={"order_type": resolved_order(body, policy)})
         async with self._access.asset_locks.acquire(COLLECTIONS_LOCK):
-            async with self._access.database.read_session() as session:
-                existing = await CollectionRepository(session).list_listed()
-            if any(
-                row.title.casefold() == body.title.casefold()
-                and not types.keys().isdisjoint(row.library_ids)
-                for row in existing
-            ):
-                raise PublicServiceError(409, title_taken(body.title))
+            await self._refuse_taken(body.title, types.keys())
             now = utc_now()
             row = MediaCollection(
                 kind=CollectionKind.SMART if smart else CollectionKind.REGULAR,
@@ -264,6 +257,15 @@ class CollectionEditor:
                         422,
                         "Its group's collection set decides its criteria; edit the set",
                     )
+            libraries = (
+                row.library_ids
+                if body.rule is None
+                else [library.library_id for library in body.rule.libraries]
+            )
+            if body.title.casefold() != row.title.casefold() or not set(
+                libraries
+            ).issubset(row.library_ids):
+                await self._refuse_taken(body.title, libraries, own=collection_id)
             options = CollectionOptions.model_validate(
                 body.model_dump(exclude={"rule"}, exclude_unset=True)
             )
@@ -290,6 +292,28 @@ class CollectionEditor:
             await self.update_locked(row, options, push=False)
         await self._access.updated(collection_id, titles=titles)
         return await self._reader.get(collection_id)
+
+    async def _refuse_taken(
+        self, title: str, library_ids: Iterable[str], *, own: int | None = None
+    ) -> None:
+        """Refuse a title another collection in one of *library_ids* has.
+
+        A title names one collection in a library on the server, so two
+        would become one there. The caller holds the listing lock.
+
+        Raises:
+            PublicServiceError: 409 when the title is taken.
+        """
+        libraries = set(library_ids)
+        async with self._access.database.read_session() as session:
+            existing = await CollectionRepository(session).list_listed()
+        if any(
+            row.id != own
+            and row.title.casefold() == title.casefold()
+            and not libraries.isdisjoint(row.library_ids)
+            for row in existing
+        ):
+            raise PublicServiceError(409, title_taken(title))
 
     async def update_locked(
         self, row: MediaCollection, body: CollectionOptions, *, push: bool
@@ -318,6 +342,11 @@ class CollectionEditor:
         rule = row.rule
         # Only a managed collection belongs to a group, and every one names one.
         group = _required_group(body) if rule is not None else None
+        if group not in {None, row.group_name} and (
+            row.kind is CollectionKind.SEPARATOR or row.generated_value is not None
+        ):
+            # Its group's set finds it by group, so in another it is no one's.
+            raise PublicServiceError(422, "Its group keeps it; it cannot move")
         if rule is not None:
             rule.sqlmodel_update(display)
         refused: list[CopyChange] = []
@@ -402,15 +431,18 @@ class CollectionEditor:
         collection_id = row.id or 0
         held = copy_libraries(row.copies)
         deleted = await self.delete_copies(held)
+        # A copy on a server no longer configured stays recorded for its return.
+        gone = set(deleted)
         async with self._access.database.write_session() as session:
             saved = await CollectionRepository(session).clear_server_copies(
-                collection_id, utc_now()
+                collection_id, utc_now(), gone
             )
             if saved is not None:
                 place_collection(saved, self._access.provider_registry)
                 session.add(saved)
         for part in row.libraries:
-            part.server_item_id = None
+            if (part.server_id, part.server_item_id) in gone:
+                part.server_item_id = None
         await self._access.changed()
         return [(key.server_id, held[key]) for key in deleted]
 
@@ -424,7 +456,9 @@ class CollectionEditor:
         leaving = [part for part in row.libraries if part.criteria is None]
         if not leaving:
             return []
-        staying = set(copy_keys(row.libraries)) - set(copy_keys(leaving))
+        # Jellyfin and Emby keep every library in one BoxSet, which stays
+        # while any library that holds it does.
+        staying = set(copy_keys(p for p in row.libraries if p.criteria is not None))
         held = copy_libraries(leaving)
         deleted = await self.delete_copies(key for key in held if key not in staying)
         ids = {part.library_id for part in leaving}

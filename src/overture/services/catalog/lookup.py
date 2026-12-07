@@ -53,6 +53,14 @@ async def find_public_item(
     return (await CatalogRepository(session).match_items([item]))[0]
 
 
+async def find_own_entry(session: AsyncSession, item: MediaItem) -> CatalogItem | None:
+    """Return the catalog row whose art and theme are the item's own, if any.
+
+    See :meth:`CatalogRepository.is_own`.
+    """
+    return (await CatalogRepository(session).own_items([item]))[0]
+
+
 def art_candidates(
     index: CatalogIndex,
     item: MediaItem,
@@ -80,7 +88,7 @@ async def get_art_candidates(
     """
     if not await catalog_enabled(session):
         return []
-    public_item = await find_public_item(session, item)
+    public_item = await find_own_entry(session, item)
     if public_item is None or public_item.id is None:
         return []
     season_posters = (
@@ -125,7 +133,7 @@ async def sources_for(
     if not await catalog_enabled(session):
         return CatalogSources(found=False)
 
-    public_item = await find_public_item(session, item)
+    public_item = await find_own_entry(session, item)
     if not public_item or public_item.id is None:
         return CatalogSources(found=False)
 

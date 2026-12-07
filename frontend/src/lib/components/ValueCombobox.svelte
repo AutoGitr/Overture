@@ -70,6 +70,8 @@
     const option = shown[index];
     if (!option) return;
     value = option.value;
+    // Choosing the value already held changes nothing that would rename the field.
+    text = option.label;
     open = false;
   }
 
@@ -98,7 +100,10 @@
         event.preventDefault();
         if (!open) show();
         const step = event.key === "ArrowDown" ? 1 : -1;
-        active = shown.length > 0 ? (active + step + shown.length) % shown.length : -1;
+        const count = shown.length;
+        // From nothing highlighted, up starts at the last option.
+        const from = active < 0 ? (step === 1 ? -1 : count) : active;
+        active = count > 0 ? (from + step + count) % count : -1;
         break;
       }
       case "Enter": {

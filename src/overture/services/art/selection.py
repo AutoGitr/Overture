@@ -11,10 +11,12 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from ...db.ledger import (
     FileFacts,
+    Selection,
     local_file,
     read_asset,
     record_content,
     select_art,
+    selection,
 )
 lazy from ...db.models.media_item import MediaItem
 lazy from ...db.models.season import Season
@@ -63,14 +65,17 @@ async def adopt_art(
     season_id: int | None,
     url: PublicArtUrl,
     verified: FileFacts,
+    planned: Selection | None,
     asset_storage: AssetStorage,
     database: Database,
 ) -> bool:
     """Record *url* as the selection of the identical local file *verified*.
 
+    *planned* is the selection the slot held when the file was compared.
+
     Returns:
-        Whether it was recorded; ``False`` when the file or its record changed
-        after verification, so the bytes compared are no longer on disk.
+        Whether it was recorded; ``False`` when the file, its record or the
+        slot's selection changed after verification.
     """
     async with asset_storage.asset_locks.acquire(item_id):
         async with database.read_session() as session:
@@ -100,7 +105,9 @@ async def adopt_art(
                 return False
             item, owner = target.item, target.owner
             kind = art_type.server_asset
-            if local_file(read_asset(owner, kind)) != verified:
+            asset = read_asset(owner, kind)
+            # A selection saved meanwhile is the user's, not the run's to replace.
+            if local_file(asset) != verified or selection(asset) != planned:
                 return False
             select_art(owner, kind, url)
             # The file's bytes are the link's, so it is the selection's content.

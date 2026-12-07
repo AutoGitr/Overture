@@ -321,10 +321,19 @@ export function groupHref(group: string): string {
   return p("/collections/groups/:groupName", { params: { groupName: group } });
 }
 
+/**
+ * The text of the URL's *key* query parameter, as written.
+ *
+ * `searchParams.get` reads "2024" as a number and "true" as a boolean, which a
+ * group name or a search may be.
+ */
+export function searchText(key: string): string | null {
+  return searchParams.toURLSearchParams().get(key);
+}
+
 /** The group the sidebar lists the collections of: the one opened there, or the open group's. */
 export function sidebarGroup(): string | null {
-  const value = searchParams.get(GROUP_PARAM);
-  return typeof value === "string" ? value : routedGroup();
+  return searchText(GROUP_PARAM) ?? routedGroup();
 }
 
 export function openSidebarGroup(group: string | null): void {
@@ -333,12 +342,12 @@ export function openSidebarGroup(group: string | null): void {
 }
 
 /** The sidebar's state, which a page it opens keeps in its query. */
-function sidebarSearch(): Record<string, string | number | boolean> {
-  const search: Record<string, string | number | boolean> = {};
+function sidebarSearch(): Record<string, string> {
+  const search: Record<string, string> = {};
   const group = sidebarGroup();
   if (group !== null) search[GROUP_PARAM] = group;
   for (const key of ["tmdb_collection", "tmdb_query"]) {
-    const value = searchParams.get(key);
+    const value = searchText(key);
     if (value !== null) search[key] = value;
   }
   return search;

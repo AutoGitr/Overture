@@ -8,7 +8,13 @@ import { downloadState } from "../../../lib/stores/downloadState.svelte";
 import { realtimeConnectionState } from "../../../lib/stores/realtimeConnectionState.svelte";
 import { syncState } from "../../../lib/stores/jobStates.svelte";
 import { itemArtDisplayUrl } from "../../../lib/utils/artDisplay";
-import { logEntry, loggedLines, mediaItem, assetFile } from "../../helpers/fixtures";
+import {
+  logEntry,
+  loggedLines,
+  mediaItem,
+  assetFile,
+  realtimeSnapshot,
+} from "../../helpers/fixtures";
 import { FakeWebSocket } from "../../helpers/websocket";
 
 const cache = vi.hoisted(() => ({
@@ -22,7 +28,7 @@ const cache = vi.hoisted(() => ({
 }));
 
 const bootstrap = vi.hoisted(() => ({
-  loadRealtimeSnapshot: vi.fn(async (_signal: AbortSignal) => {}),
+  loadRealtimeSnapshot: vi.fn(async (_signal: AbortSignal) => true),
 }));
 
 vi.mock("../../../lib/rest/cache", () => cache);
@@ -79,7 +85,7 @@ describe("realtimeTransport", () => {
     cache.removeLibraryItem.mockClear();
     cache.upsertLibraryItem.mockClear();
     bootstrap.loadRealtimeSnapshot.mockReset();
-    bootstrap.loadRealtimeSnapshot.mockResolvedValue(undefined);
+    bootstrap.loadRealtimeSnapshot.mockResolvedValue(true);
     cache.invalidateReconnectData.mockResolvedValue(undefined);
     syncState.reset();
   });
@@ -117,6 +123,22 @@ describe("realtimeTransport", () => {
     await vi.advanceTimersByTimeAsync(5000);
 
     expect(bootstrap.loadRealtimeSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("refetches nothing while polled snapshots bring no news", async () => {
+    vi.useFakeTimers();
+    const transport = await loadTransport();
+    transport.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cache.invalidateReconnectData).toHaveBeenCalledOnce();
+
+    bootstrap.loadRealtimeSnapshot.mockResolvedValue(false);
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(bootstrap.loadRealtimeSnapshot).toHaveBeenCalledTimes(4);
+    expect(cache.invalidateReconnectData).toHaveBeenCalledOnce();
+    expect(realtimeConnectionState.error).toBe("");
+    transport.disconnect();
   });
 
   it("exposes snapshot failures and clears them after a successful retry", async () => {
@@ -312,6 +334,56 @@ describe("realtimeTransport", () => {
 
     expect(syncState.done).toBe(2);
     expect(loggedLines(syncState.log)).toEqual([logEntry("Added", "New", "new")]);
+  });
+
+  it("keeps its place in the stream while the connection is down", async () => {
+    const transport = await loadTransport();
+    const { realtimeStream } = await import("../../../lib/realtime/stream");
+    transport.connect();
+    const first = FakeWebSocket.instances[0]!;
+    openAndSync(first);
+    first.receive(serverEvent(1, "sync.progress", { done: 1, total: 3, log: null }));
+    first.close();
+
+    // A snapshot with nothing new then refetches nothing.
+    expect(realtimeStream.covers(realtimeSnapshot({ epoch, sequence: 1 }))).toBe(true);
+    transport.disconnect();
+  });
+
+  it("keeps a running job's log across a brief reconnect", async () => {
+    vi.useFakeTimers();
+    const transport = await loadTransport();
+    transport.connect();
+    const first = FakeWebSocket.instances[0]!;
+    openAndSync(first);
+    const running = { done: 1, total: 3, log: logEntry("Added", "First", "new") };
+    first.receive(serverEvent(1, "sync.progress", running));
+    first.close();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    const second = FakeWebSocket.instances[1]!;
+    second.open();
+    const resumed = snapshot(1);
+    second.receive({
+      ...resumed,
+      data: {
+        ...resumed.data,
+        jobs: [{ event: "sync.progress", data: { ...running, log: null } }],
+      },
+    });
+    second.receive(
+      serverEvent(2, "sync.progress", {
+        done: 2,
+        total: 3,
+        log: logEntry("Added", "Second", "new"),
+      }),
+    );
+
+    expect(loggedLines(syncState.log)).toEqual([
+      logEntry("Added", "First", "new"),
+      logEntry("Added", "Second", "new"),
+    ]);
+    transport.disconnect();
   });
 
   it("applies entity cache policy after synchronization", async () => {

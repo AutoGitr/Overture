@@ -106,6 +106,8 @@ class _ProfileRecord(BaseModel):
 
 _FOLDER_LIST = TypeAdapter(list[_FolderRecord])
 _PROFILE_LIST = TypeAdapter(list[_ProfileRecord])
+#: A lookup's results, whole, since an add sends one back as it came.
+_LOOKUP = TypeAdapter(list[dict[str, Any]])
 
 
 class ArrClient:
@@ -226,7 +228,12 @@ class ArrClient:
             response.raise_for_status()
         except httpx2.HTTPError as exc:
             raise PublicServiceError(502, f"{self._label} refused the request") from exc
-        return response.json() if response.content else None
+        try:
+            return response.json() if response.content else None
+        except ValueError as exc:
+            raise PublicServiceError(
+                502, f"{self._label} returned an unreadable answer"
+            ) from exc
 
     async def options(self) -> ArrOptions:
         """The root folders and quality profiles requests can use, by name."""
@@ -287,14 +294,19 @@ class ArrClient:
             id_field = "tvdbId"
             options = {"monitor": "all", "searchForMissingEpisodes": request.search}
         prefix = "tmdb" if self._kind == "radarr" else "tvdb"
-        results: list[dict[str, Any]] = (
-            await self._request(
-                "GET",
-                f"{self._endpoint}/lookup",
-                params={"term": f"{prefix}:{external_id}"},
+        try:
+            results = _LOOKUP.validate_python(
+                await self._request(
+                    "GET",
+                    f"{self._endpoint}/lookup",
+                    params={"term": f"{prefix}:{external_id}"},
+                )
+                or []
             )
-            or []
-        )
+        except ValidationError as exc:
+            raise PublicServiceError(
+                502, f"{self._label} returned an unreadable lookup"
+            ) from exc
         found = next(
             (result for result in results if result.get(id_field) == external_id),
             None,
@@ -318,9 +330,14 @@ class ArrClient:
         for tag in await self.list_tags():
             if tag.label.casefold() == label.casefold():
                 return tag.id
-        created = _TagRecord.model_validate(
-            await self._request("POST", "/api/v3/tag", json={"label": label})
-        )
+        try:
+            created = _TagRecord.model_validate(
+                await self._request("POST", "/api/v3/tag", json={"label": label})
+            )
+        except ValidationError as exc:
+            raise PublicServiceError(
+                502, f"{self._label} returned an unreadable tag"
+            ) from exc
         return created.id
 
     async def edit_tag(

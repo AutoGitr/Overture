@@ -174,6 +174,8 @@ class BulkThemeWork:
     items: list[MediaItem]
     search_format: str
     public_index: CatalogIndex = field(default_factory=CatalogIndex.empty)
+    #: The shortest and longest theme a download takes, in seconds.
+    durations: tuple[int, int] = (0, 3600)
 
 
 def use_targets(
@@ -220,7 +222,7 @@ def use_theme_work(monkeypatch: pytest.MonkeyPatch, work: BulkThemeWork) -> None
     use_targets(
         monkeypatch,
         [Target(item, ServerAsset.THEME) for item in work.items],
-        BatchFacts(work.public_index, work.search_format),
+        BatchFacts(work.public_index, work.search_format, work.durations),
     )
 
 

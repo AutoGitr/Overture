@@ -226,13 +226,16 @@ async def test_process_job_persists_complete_collection_theme_provenance(
     )
 
 
+@pytest.mark.parametrize("refresh_fails", [False, True])
 async def test_jellyfin_collection_theme_is_written_to_the_boxset_folder(
     tmp_path: Path,
     db_session: AsyncSession,
+    refresh_fails: bool,
     *,
     app_config: Settings,
     database: Database,
 ) -> None:
+    """The theme is recorded once written, whether or not Jellyfin then refreshes."""
     refreshed: list[str] = []
 
     class Provider(JellyfinProvider):
@@ -241,6 +244,8 @@ async def test_jellyfin_collection_theme_is_written_to_the_boxset_folder(
             self, item_id: str, *, unlock: Collection[ServerAsset]
         ) -> None:
             refreshed.append(item_id)
+            if refresh_fails:
+                raise MediaServerError("Jellyfin is not answering")
 
     folder = tmp_path / "Star Wars [boxset]"
     folder.mkdir()

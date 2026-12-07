@@ -210,8 +210,12 @@ async def _load(run: _Run, batch: Batch) -> tuple[list[Target], BatchFacts]:
                         targets.append(Target(item, kind))
                     elif season := seasons.get(season_id):
                         targets.append(Target(season, kind, item))
-        search_format = (await get_app_settings(session)).theme_search_format
-    return targets, BatchFacts(index, search_format)
+        settings = await get_app_settings(session)
+    return targets, BatchFacts(
+        index,
+        settings.theme_search_format,
+        (settings.min_duration_seconds, settings.max_duration_seconds),
+    )
 
 
 async def _decide(
@@ -260,6 +264,14 @@ def _kept(target: Target, notes: Notes | None) -> _Keep | _Restore:
     said = None if notes is None else "; ".join([*notes.declined, *notes.empty])
     notes = notes or Notes()
     if saved is not None and missing_deliveries(asset):
+        if asset.generated_style is not None:
+            # Sent as an upload it would stop being drawn again; the
+            # collection's sync draws it and sends it to the copies lacking it.
+            return _Keep(
+                JobOutcome.SKIPPED,
+                "keeps its generated art, which its next sync sends",
+                notes,
+            )
         reason = _restore_reason(target) + (f"; {said}" if said else "")
         return _Restore(saved, reason, notes)
     return _Keep(
@@ -296,6 +308,12 @@ def _restore_reason(target: Target) -> str:
     return f"restores the saved selection; local file {missing}"
 
 
+_CHANGED_MEANWHILE = (
+    "the art in place or its selection changed while it was being compared; "
+    "it is checked again on the next run"
+)
+
+
 async def _adopt(run: _Run, target: Target, decision: Decision) -> None:
     """Save a source's art as the selection of what is in place, and report it."""
     job = run.job
@@ -309,7 +327,15 @@ async def _adopt(run: _Run, target: Target, decision: Decision) -> None:
     if (row := target.collection) is not None:
         if run.sources.art is None:
             raise ValueError("Collection art runs adopt through collection art")
-        await run.sources.art.adopt(row.id or 0, art_type, url, decision.poster_style)
+        if not await run.sources.art.adopt(
+            row.id or 0,
+            art_type,
+            url,
+            decision.poster_style,
+            planned=selection(target.asset),
+        ):
+            await job.report(JobOutcome.SKIPPED, target.label, _CHANGED_MEANWHILE)
+            return
         sent = "nothing uploaded"
     else:
         title = target.title
@@ -321,15 +347,11 @@ async def _adopt(run: _Run, target: Target, decision: Decision) -> None:
             season_id=target.owner.id if isinstance(target.owner, Season) else None,
             url=url,
             verified=decision.verified,
+            planned=selection(target.asset),
             asset_storage=run.local_assets.asset_storage,
             database=run.database,
         ):
-            await job.report(
-                JobOutcome.SKIPPED,
-                target.label,
-                "the local file changed while it was being compared; "
-                "it is checked again on the next run",
-            )
+            await job.report(JobOutcome.SKIPPED, target.label, _CHANGED_MEANWHILE)
             return
         await emit_library_item_upserted(
             title.id, "assets.art", job.context.publisher, database=run.database
@@ -374,7 +396,14 @@ async def _act(run: _Run, target: Target, decision: Decision, notes: Notes) -> N
 
 
 async def _undecided(run: _Run, target: Target, notes: Notes) -> None:
-    """Report a target no source decided, keeping what is in place."""
+    """Report a target no source decided, keeping what is in place.
+
+    A source that failed may have decided, so the target is left unchecked
+    for the next run to ask it again.
+    """
+    if notes.errors:
+        await run.job.report(JobOutcome.ERROR, target.label, notes.text())
+        return
     if notes.declined:
         await run.job.report(
             JobOutcome.SKIPPED,
@@ -382,9 +411,6 @@ async def _undecided(run: _Run, target: Target, notes: Notes) -> None:
             f"kept the local file: {notes.text()} (ranking OvertureDB above "
             f"{CURRENT_SELECTION_LABEL} would replace it)",
         )
-    elif notes.errors:
-        await run.job.report(JobOutcome.ERROR, target.label, notes.text())
-        return
     else:
         await run.job.report(JobOutcome.NO_MATCH, target.label, notes.text())
     await _stamp(run, target)

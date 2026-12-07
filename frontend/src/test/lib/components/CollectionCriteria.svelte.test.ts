@@ -129,6 +129,31 @@ describe("collection criteria", () => {
     expect(screen.getByText("No conditions yet.")).toBeInTheDocument();
   });
 
+  it("lets a number value be cleared and typed again", async () => {
+    const group = $state<FilterGroupOutput>({
+      ...emptyGroup(),
+      conditions: [{ kind: "field", field: "year", operator: "gt", value: 1990 }],
+    });
+    renderWithQueryClient(CriteriaEditor, {
+      group,
+      fields: capabilities.fields.filter((field) => field.local),
+      sources: capabilities.sources,
+      mediaType: "movie",
+      libraryId: "movies",
+      scope: "Movies on Plex",
+      label: "Criteria",
+    });
+    const value = screen.getByRole<HTMLInputElement>("spinbutton", {
+      name: "Criteria condition 1 value",
+    });
+
+    await fireEvent.input(value, { target: { value: "" } });
+    expect(value.value).toBe("");
+
+    await fireEvent.input(value, { target: { value: "2001" } });
+    expect(group.conditions[0]).toMatchObject({ value: 2001 });
+  });
+
   it("duplicates, copies and pastes conditions and groups", async () => {
     mockFetchRoutes({
       "/api/collections/field-values": ["Action", "Comedy", "Drama"].map((value) => ({
@@ -388,6 +413,8 @@ describe("collection criteria", () => {
       person_name: null,
       roles: ["director"],
     });
+    // The last credit stays, as a person source needs one.
+    expect(credits.getByLabelText("Director")).toBeDisabled();
 
     await fireEvent.click(await screen.findByRole("button", { name: "criterion" }));
     expect($state.snapshot(tags)).toEqual({ type: "radarr_tag", tags: ["criterion"] });
@@ -642,6 +669,8 @@ describe("collection criteria", () => {
     });
     const schedule = within(screen.getByRole("region", { name: "Collection schedule" }));
     await fireEvent.click(screen.getByRole("button", { name: "Active dates" }));
+    // A collection's blank dates are its group's, not all year.
+    expect(schedule.getByText(/^Blank takes the group's dates/)).toBeInTheDocument();
     await fireEvent.input(schedule.getByLabelText(/^Active from/i), {
       target: { value: "12-15" },
     });

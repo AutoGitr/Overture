@@ -23,7 +23,7 @@ lazy from ...catalog_contract.contract import (
 )
 lazy from ...db.ledger import read_asset
 lazy from ...db.models.asset import Asset, AssetDelivery
-lazy from ...db.models.catalog import CatalogCollection
+lazy from ...db.models.catalog import CatalogCollection, CatalogDraft
 lazy from ...db.models.media_collection import MediaCollection
 lazy from ...db.models.media_item import MediaItem
 lazy from ...db.models.season import Season
@@ -263,6 +263,17 @@ async def export_selections(database: Database, directory: Path) -> Path:
     left_out: list[str] = []
     async with database.read_session() as session:
         drafts = await CatalogDraftRepository(session).list_all()
+    # A draft the contract refuses is reported, and leaves its title to the
+    # library's selections.
+    valid: list[CatalogDraft] = []
+    for draft in drafts:
+        try:
+            validate_entry(draft.entry)
+        except ValueError as exc:
+            left_out.append(f"Draft of {draft.entry.get('title', 'a title')}: {exc}")
+        else:
+            valid.append(draft)
+    drafts = valid
     await owned_thread(
         _stage_batch,
         directory,

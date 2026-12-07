@@ -31,7 +31,7 @@ export const OUTCOME_TONES: Record<JobOutcome, LogTone> = {
 /** Every outcome, in the order its filter is offered. */
 export const OUTCOMES = keysOf(OUTCOME_TONES);
 
-/** Return when the job wrote the entry, as a time of day in the app's zone. */
+/** Return when the job wrote the entry, as a time of day on the browser's clock. */
 export function logEntryTime(entry: JobLogEntry): string {
   return formatTimeOfDay(entry.at);
 }

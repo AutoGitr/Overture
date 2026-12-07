@@ -6,22 +6,33 @@ import { queryClient } from "../rest/queryClient";
 
 const CATALOG_MEDIA_TYPES: readonly CatalogMediaType[] = ["movie", "show", "collection"];
 
-/** Discard the drafts of *entries*, by media type; return how many were discarded. */
-export async function discardDrafts(entries: readonly CatalogEntryRow[]): Promise<number> {
+/**
+ * Discard the drafts of *entries*, by media type; return how many were discarded.
+ *
+ * Given *exportedAt*, when an export started, only the drafts it carried go.
+ */
+export async function discardDrafts(
+  entries: readonly CatalogEntryRow[],
+  exportedAt?: string,
+): Promise<number> {
   let discarded = 0;
-  for (const mediaType of CATALOG_MEDIA_TYPES) {
-    const keys = entries
-      .filter((entry) => entry.media_type === mediaType && entry.has_draft)
-      .map((entry) => entry.entry_key);
-    if (keys.length === 0) continue;
-    const { data } = await discardCatalogDrafts({
-      path: { media_type: mediaType },
-      body: { entry_keys: keys },
-      throwOnError: true,
-    });
-    discarded += data.discarded;
+  try {
+    for (const mediaType of CATALOG_MEDIA_TYPES) {
+      const keys = entries
+        .filter((entry) => entry.media_type === mediaType && entry.has_draft)
+        .map((entry) => entry.entry_key);
+      if (keys.length === 0) continue;
+      const { data } = await discardCatalogDrafts({
+        path: { media_type: mediaType },
+        body: { entry_keys: keys, exported_at: exportedAt },
+        throwOnError: true,
+      });
+      discarded += data.discarded;
+    }
+  } finally {
+    // A type that failed leaves the ones before it discarded.
+    await invalidateTags(["catalog"]);
   }
-  await invalidateTags(["catalog"]);
   return discarded;
 }
 

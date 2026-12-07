@@ -8,6 +8,7 @@ import {
   closeCollection,
   goToCollectionsList,
   sidebarGroup,
+  searchText,
   goToItem,
   goToItemArt,
   goToItemThemes,
@@ -59,6 +60,16 @@ describe("route helpers", () => {
     closeCollection();
     await expectPath("/collections");
     expect(sidebarGroup()).toBe("Franchises");
+  });
+
+  it("keeps a group and a TMDB search that read as numbers while a collection opens", async () => {
+    await navigate("/collections", { search: { group: "2024", tmdb_query: "007" } });
+    await vi.waitFor(() => expect(searchText("tmdb_query")).toBe("007"));
+    goToCollection({ id: 12, title: "Star Wars" });
+    await expectPath("/collections/12-star-wars");
+
+    expect(sidebarGroup()).toBe("2024");
+    expect(searchText("tmdb_query")).toBe("007");
   });
 
   it("open a collection by its id and title", async () => {

@@ -229,7 +229,8 @@
       mode: scheduleMode,
       // Polling only adds items, so it leaves collections alone.
       ...(scheduleMode === "full" ? collectionScope() : { include_collections: includeCollections }),
-      library_ids: selectedLibraryIds,
+      // Every library is saved as none named, so libraries added later sync too.
+      library_ids: selectedLibraryIds.length === libraryKeys.length ? [] : selectedLibraryIds,
       download_overturedb_art: incremental && downloadOvertureDbArt,
       download_themes: incremental ? downloadThemes : "off",
     };

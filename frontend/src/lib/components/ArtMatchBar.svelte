@@ -5,7 +5,7 @@
   import type { Snippet } from "svelte";
   import type { ArtType } from "../../generated/rest/types.gen";
   import type { ArtMatch } from "../utils/artMatch.svelte";
-  import { MATCH_THRESHOLD_MAX } from "../../generated/settings";
+  import { ASSET_LABELS, MATCH_THRESHOLD_MAX } from "../../generated/settings";
 
   let {
     match,
@@ -73,7 +73,7 @@
         />
       </div>
       <button type="button" class="btn btn-primary btn-sm" onclick={onmatch} disabled={saving || pending}>
-        Match {artType.replace("_", " ")}
+        Match {ASSET_LABELS[artType].toLowerCase()}
       </button>
     </div>
   {/if}

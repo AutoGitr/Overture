@@ -135,11 +135,20 @@
     const group = uiState.collectionListing === "groups" ? sidebarGroup() : null;
     return `overture_sidebar_scroll:${section}:${uiState.collectionListing}${group ? `:${group}` : ""}`;
   });
-  let savedScroll = $derived(readJson(scrollKey, 0, "session"));
+  /**
+   * Where the list was left, read as a list mounts: storage is not reactive,
+   * so a value derived once would send a list remounted after a search back
+   * to where the tab was first opened.
+   */
+  function savedScroll(): number {
+    return readJson(scrollKey, 0, "session");
+  }
   /** The pending write of the offset; scrolling writes at most every 200 ms. */
   let scrollSave: ReturnType<typeof setTimeout> | undefined;
 
   function rememberScroll(target: HTMLElement) {
+    // TMDB results are not the list the key keeps a place in.
+    if (searchingTmdb) return;
     clearTimeout(scrollSave);
     const key = scrollKey;
     scrollSave = setTimeout(() => writeJson(key, target.scrollTop, "session"), 200);
@@ -357,7 +366,7 @@
             message={catalogQuery.data && catalogRows.length === 0
               ? "No catalog entries found"
               : ""}
-            scrollOffset={savedScroll}
+            scrollOffset={savedScroll()}
             getKey={(entry) => entry.entry_key}
             posterUrl={remotePosterUrl}
             entry={catalogRow}
@@ -383,7 +392,7 @@
           rows={filteredItems}
           loading={loading && filteredItems.length === 0}
           message={itemsMessage}
-          scrollOffset={savedScroll}
+          scrollOffset={savedScroll()}
           getKey={(item) => item.id}
           posterUrl={(item) => itemArtDisplayUrl(item, "poster")}
           entry={libraryRow}
@@ -393,7 +402,7 @@
           rows={visibleCollections}
           loading={collectionsQuery.isFetching && !collectionsQuery.data}
           message={collectionsMessage}
-          scrollOffset={savedScroll}
+          scrollOffset={savedScroll()}
           getKey={(collection) => collection.id}
           posterUrl={(collection) => collectionArtDisplayUrl(collection, "poster")}
           entry={collectionRow}
@@ -414,7 +423,7 @@
             : (group) => openDetail(() => goToGroup(group.title))}
           loading={collectionsQuery.isFetching && !collectionsQuery.data}
           message={collectionsMessage}
-          scrollOffset={savedScroll}
+          scrollOffset={savedScroll()}
           getKey={(collection) => collection.id}
           posterUrl={(collection) => collectionArtDisplayUrl(collection, "poster")}
         />

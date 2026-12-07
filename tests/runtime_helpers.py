@@ -224,6 +224,7 @@ def art_service(
     image_clients: ProxyClientManager,
     image_cache: ImageCache,
     remover: AssetRemover,
+    local_assets: LocalAssets | None = None,
 ) -> ArtService:
     """Build the artwork services from their collaborators, as the runtime does."""
     uploads = ArtUploads(
@@ -267,6 +268,7 @@ def art_service(
             ),
         ),
         remover=remover,
+        local_assets=local_assets or unused(LocalAssets),
     )
 
 
@@ -702,6 +704,7 @@ def make_runtime(
             image_clients=proxy_clients,
             image_cache=image_cache,
             remover=remover,
+            local_assets=local_assets,
         )
         if art is None
         else art

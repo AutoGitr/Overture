@@ -7,6 +7,7 @@ them.
 """
 
 lazy import asyncio
+lazy import ipaddress
 lazy import math
 lazy from collections.abc import AsyncGenerator
 lazy from contextlib import (
@@ -17,6 +18,7 @@ lazy from contextlib import (
 lazy from dataclasses import dataclass
 lazy from http import HTTPStatus
 lazy from urllib.parse import urljoin, urlsplit
+lazy from urllib.request import getproxies
 
 lazy import httpx2
 lazy from PIL import Image, ImageFile
@@ -28,7 +30,7 @@ lazy from .image import (
 )
 lazy from .progress import BytesProgress
 lazy from .rate_limit import RateLimitPause, retry_after_seconds
-lazy from .ssrf import is_private_url
+lazy from .ssrf import is_blocked_ip, is_private_url
 
 SUPPORTED_IMAGE_CONTENT_TYPES = frozenset(
     {
@@ -168,6 +170,23 @@ async def _safe_redirect_url(
     return next_url
 
 
+def _reached_blocked_address(response: httpx2.Response) -> bool:
+    """Whether the connection behind *response* reached a blocked address.
+
+    The URL's host is checked when it is looked up, but the connection looks
+    it up again, and a host can answer the second lookup with an internal
+    address. Behind a proxy the address is the proxy's, which says nothing of
+    the host, and a test transport has no connection at all.
+    """
+    if getproxies():
+        return False
+    stream = response.extensions.get("network_stream")
+    address = stream.get_extra_info("server_addr") if stream is not None else None
+    if not address:
+        return False
+    return is_blocked_ip(ipaddress.ip_address(address[0]))
+
+
 def is_valid_image_format(url: str) -> bool:
     """Check whether an image URL has a supported extension.
 
@@ -207,6 +226,10 @@ async def _image_response(
             params=params,
             follow_redirects=False,
         ) as response:
+            if _url_origin(url) != allowed_private_origin and _reached_blocked_address(
+                response
+            ):
+                raise RemoteImageError("Private image URLs are not allowed")
             status = response.status_code
             if status == HTTPStatus.TOO_MANY_REQUESTS:
                 pause = IMAGE_HOST_PAUSES.limited(

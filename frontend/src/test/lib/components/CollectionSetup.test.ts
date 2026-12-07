@@ -159,6 +159,22 @@ describe("collection setup flow", () => {
     expect(setup.getByRole("combobox", { name: /^Group/ })).toHaveValue("Decades");
   });
 
+  it("keeps the chosen preset shown when the presets are fetched again", async () => {
+    mockPage({
+      "/api/collections/presets": () =>
+        Response.json({ generated_at: null, presets: [SEASONAL], error: null }),
+    });
+    await navigate("/collections/new");
+    renderWithQueryClient(CollectionPage);
+    const setup = within(screen.getByRole("region", { name: "Collection setup" }));
+    await chooseOption(await setup.findByLabelText("Presets"), /^Decades/);
+    expect(setup.getByLabelText("Presets")).toHaveTextContent("Decades");
+
+    await queryClient.refetchQueries();
+
+    expect(setup.getByLabelText("Presets")).toHaveTextContent("Decades");
+  });
+
   it("fills a set from a preset in every library of its kind, on every server", async () => {
     settingsState.load(
       appSettings({ media_servers: mediaServers("plex", "jellyfin"), collections_supported: true }),
@@ -483,6 +499,12 @@ describe("collection setup flow", () => {
     expect(set.queryByLabelText("Split by")).toBeNull();
     await fireEvent.click(set.getByRole("button", { name: "Preview collections" }));
     expect(await set.findByText("1990s")).toBeInTheDocument();
+    // The preview answers the set as it was previewed, so an edit hides it.
+    const template = screen.getByLabelText(/^Title template/);
+    await fireEvent.input(template, { target: { value: "The {value}s" } });
+    expect(set.queryByText("1990s")).toBeNull();
+    await fireEvent.input(template, { target: { value: "{value}s" } });
+    expect(set.getByText("1990s")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Save and Sync" }));
 
     await waitFor(() => expect(sidebarGroup()).toBe("Decades"));

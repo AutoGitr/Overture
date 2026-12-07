@@ -606,6 +606,7 @@ def build_runtime(
         selector=art_selector,
         collections=collection_art,
         remover=remover,
+        local_assets=local_assets,
     )
     needs = AssetNeeds(database=database, provider_registry=provider_registry)
     collections = CollectionsService(

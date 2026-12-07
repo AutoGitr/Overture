@@ -37,7 +37,14 @@ includes every group, so unticking one group keeps the rest.
 Sync schedules can run a full reconciliation or poll for newly added media
 (**incremental**). Incremental schedules can also fetch OvertureDB artwork and
 OvertureDB or ThemerrDB themes for new items. Run a full Sync first to import
-your existing library.
+your existing library. Each poll looks again at the five minutes before the
+previous one, so media added just as a poll started, which Plex stamps to the
+whole second, or on a server whose clock runs a little behind Overture's, is
+still found.
+
+With several media servers, a server that does not answer, before or during a
+run, gets an **Error** line in the log and keeps its titles and collections as
+they were; the other servers sync as usual.
 
 In full **Sync**, **All collections** refreshes collection metadata and
 memberships for the selected libraries, and a group runs its set and syncs its
@@ -61,7 +68,8 @@ touched. Collection posters and backgrounds come from OvertureDB, or
 local-image matching against the server's current image; the run queues each
 choice as a download, and the art lane's worker uploads it to every server's
 copy. Collection themes use OvertureDB and ThemerrDB in the configured order;
-YouTube search applies to movies and shows.
+YouTube search applies to movies and shows, and takes the first of YouTube's
+top 10 results within the theme duration limits.
 
 Each run's log lists **Queued** lines for the downloads it starts, then a
 **Downloaded** or **Error** line as each one ends, whether it is art or a
@@ -178,7 +186,9 @@ at a time: Sync, Assets, Renamer and Server audit each wait for whichever is run
 and a scheduled run waits its turn. Downloads, such as the art and themes you
 choose by hand, run beside any of them.
 
-Schedules keep their choice of libraries, groups and specific collections.
+Schedules keep their choice of libraries, groups and specific collections. A
+Sync schedule saved with every library selected also covers libraries added
+later.
 [Notifications](notifications.md) can announce when runs end, and can be
 limited to scheduled runs.
 

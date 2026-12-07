@@ -14,7 +14,12 @@ import type {
 import { queryClient } from "../rest/queryClient";
 import { createNotifier } from "../stores/notificationState.svelte";
 import { availableOrders } from "./collectionCriteria";
-import { withDimension, type SetGenerator, type SetPolicy } from "./collectionFormShared.svelte";
+import {
+  ARR_NAMES,
+  withDimension,
+  type SetGenerator,
+  type SetPolicy,
+} from "./collectionFormShared.svelte";
 import { draftOf } from "./draft.svelte";
 import { errorMessage } from "./errors";
 import { CollectionOptions as Capabilities, spansPlex } from "./libraries.svelte";
@@ -95,7 +100,7 @@ export class CollectionGroupForm {
   /** What takes requests and tags for the media it covers. */
   get arr() {
     return this.capabilities?.arr
-      ? this.mediaTypes.map((type) => (type === "movie" ? "Radarr" : "Sonarr")).join(" and ")
+      ? this.mediaTypes.map((type) => ARR_NAMES[type]).join(" and ")
       : null;
   }
 

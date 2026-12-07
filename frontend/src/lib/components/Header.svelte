@@ -31,9 +31,6 @@
         <PanelLeftClose size={18} />
       {/if}
     </button>
-    <!-- target="_self" opts out of client-side routing: a full reload of the
-         landing page, which picks up a waiting service-worker update and is the
-         only way to refresh an installed PWA. -->
     {#if catalog.browsable}
       <!-- Up browses the library, down the catalog; the wordmark beside it
            names the one shown. -->
@@ -54,6 +51,9 @@
         <span class="thumb"></span>
       </button>
     {/if}
+    <!-- target="_self" opts out of client-side routing: a full reload of the
+         landing page, which picks up a waiting service-worker update and is the
+         only way to refresh an installed PWA. -->
     <ProductBrand
       as="h1"
       size="md"

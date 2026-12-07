@@ -3,6 +3,7 @@
   import { confirmAction, createNotifier } from "../stores/notificationState.svelte";
   import { discardDrafts } from "../utils/catalogDrafts";
   import { errorMessage } from "../utils/errors";
+  import { countOf } from "../utils/plural";
   import PopupSection from "./PopupSection.svelte";
 
   /** Operations on the catalog entries the filters and search match. */
@@ -14,8 +15,10 @@
 
   async function discard() {
     if (busy || drafted.length === 0) return;
+    // What the dialog counts is what goes, whatever is drafted while it is open.
+    const targets = drafted;
     const confirmed = await confirmAction({
-      title: `Discard ${drafted.length} drafts?`,
+      title: `Discard ${countOf(targets.length, "draft")}?`,
       message: "The local changes to these catalog entries are removed. OvertureDB is unchanged.",
       confirmLabel: "Discard drafts",
       destructive: true,
@@ -24,7 +27,7 @@
     busy = true;
     feedback.clear();
     try {
-      feedback.success(`Discarded ${await discardDrafts(drafted)} drafts.`);
+      feedback.success(`Discarded ${countOf(await discardDrafts(targets), "draft")}.`);
     } catch (error) {
       feedback.error(errorMessage(error, "Could not discard the drafts"));
     } finally {
@@ -35,7 +38,7 @@
 
 <PopupSection
   label="Bulk operations"
-  description={`For the ${entries.length} entries the filters and search match.`}
+  description={`For the ${countOf(entries.length, "entry", "entries")} the filters and search match.`}
 >
   <button
     type="button"

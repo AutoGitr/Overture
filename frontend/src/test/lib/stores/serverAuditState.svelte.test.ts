@@ -52,6 +52,21 @@ describe("serverAuditState", () => {
     expect(serverAuditState.selectedItems.map((result) => result.item_id)).toEqual([1]);
   });
 
+  it("never selects a finding a fix cannot act on", () => {
+    serverAuditState.handleCompleted(
+      serverAuditEvent({
+        results: [
+          auditResult({ item_id: 1, server_id: null, status: "local_missing" }),
+          auditResult({ item_id: 2, kind: "theme", art_type: "theme", status: "theme_unknown" }),
+          auditResult({ item_id: 3, kind: "theme", art_type: "theme", server_item_id: "s3" }),
+        ],
+      }),
+    );
+
+    expect(serverAuditState.items.map((result) => result.selected)).toEqual([false, false, true]);
+    expect(serverAuditState.selectedItems.map((result) => result.item_id)).toEqual([3]);
+  });
+
   it("applies same-length terminal snapshot patches", () => {
     serverAuditState.handleCompleted(serverAuditEvent({ results: [auditResult({ hamming: 5 })] }));
     serverAuditState.handleCompleted(

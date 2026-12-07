@@ -28,6 +28,16 @@ export function clampMatchThreshold(value: unknown): number {
     : Math.max(0, Math.min(MATCH_THRESHOLD_MAX, Math.round(parsed)));
 }
 
+/** How close a pHash distance is, the same for a candidate and for a match threshold. */
+export function distanceBand(distance: number): {
+  tone: "success" | "warning" | "danger";
+  label: string;
+} {
+  if (distance <= 3) return { tone: "success", label: "strict" };
+  if (distance <= 7) return { tone: "warning", label: "normal" };
+  return { tone: "danger", label: "loose" };
+}
+
 export type MatchStatus = {
   /** The line to show. */
   text: string;
@@ -49,7 +59,8 @@ function matchedStatusLine(
 ): MatchStatus {
   const { matches } = result;
   const perfect = matches.filter((match) => match.perfect_match).length;
-  const perfectNote = perfect ? `, ${perfect} identical to the local file` : "";
+  const reference = REFERENCE_LABELS[result.reference ?? "local_file"];
+  const perfectNote = perfect ? `, ${perfect} identical to ${reference}` : "";
   const errorNote = errors.length > 0 ? `; incomplete comparison: ${errors.join("; ")}` : "";
   return {
     text: `Matched ${matches.length} of ${result.total_compared} compared${against}${perfectNote}${rejectedNote}${errorNote}`,

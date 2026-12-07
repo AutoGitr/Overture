@@ -1,5 +1,6 @@
 """Store collection themes through the provider's declared capability."""
 
+lazy import logging
 lazy from collections.abc import Sequence
 lazy from dataclasses import dataclass
 lazy from datetime import datetime
@@ -43,6 +44,8 @@ lazy from ..themes.youtube_resolver import DownloadError
 lazy from .queue import complete_running_job
 lazy from .results import DownloadedTheme
 lazy from .theme import DownloadThemeHandler
+
+logger = logging.getLogger(__name__)
 
 
 def _storage_unavailable(provider: CollectionProvider) -> str | None:
@@ -176,7 +179,19 @@ async def _deliver_collection_theme(
                 ),
             )
         )
-        await folder.provider.refresh_item(folder.part.server_item_id or "", unlock=())
+        # The theme is in place; a server that does not refresh now finds
+        # it on its next library scan.
+        try:
+            await folder.provider.refresh_item(
+                folder.part.server_item_id or "", unlock=()
+            )
+        except MediaServerError as exc:
+            logger.warning(
+                "Could not refresh %s on %s: %s",
+                row.title,
+                folder.provider.server.title,
+                exc,
+            )
     return delivered
 
 

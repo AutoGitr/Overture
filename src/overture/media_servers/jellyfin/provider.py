@@ -189,10 +189,11 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
                 "Primary",
                 (metadata.get("ImageTags") or {}).get("Primary", ""),
             ),
-            background_url=(
-                f"{self.client.api_base_url}/Items/{item_id}/Images/Backdrop"
-                if metadata.get("BackdropImageTags", [])
-                else None
+            background_url=_media_browser_image_url(
+                self.client,
+                item_id,
+                "Backdrop",
+                next(iter(metadata.get("BackdropImageTags") or []), None),
             ),
             library_id=library_id,
             folder_path=_media_browser_item_folder(metadata, media_type),
@@ -429,7 +430,7 @@ class MediaBrowserCollections(ServerCollections):
                 "Backdrop",
                 next(iter(boxset.get("BackdropImageTags") or []), None),
             ),
-            tmdb_id=int(tmdb_id) if tmdb_id.isdigit() else None,
+            tmdb_id=int(tmdb_id) if tmdb_id.isdecimal() else None,
             path=boxset.get("Path"),
             added_at=parse_utc_datetime(boxset.get("DateCreated")),
         )

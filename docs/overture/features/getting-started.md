@@ -112,6 +112,8 @@ several servers is one title, with one set of files, and a collection on
 several servers or libraries is one collection. The same film in two folders,
 such as a 4K and an HD copy, is two titles, since each folder needs its own
 files. A season poster written under each server's name counts its size once.
+Like the library, statistics leave out titles the servers removed and seasons
+with no files in a show's folder.
 
 A title's or collection's poster opens it on the lead server's web app. When
 other servers hold it too, each one gets its own link beside the TMDB, TVDB

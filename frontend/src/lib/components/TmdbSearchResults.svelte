@@ -22,6 +22,7 @@
     goToCatalogEntry,
     routedItem,
     searchParams,
+    searchText,
   } from "../router/routes";
   import { settingsState } from "../stores/settingsState.svelte";
   import { downloadState } from "../stores/downloadState.svelte";
@@ -102,11 +103,18 @@
   );
   let groups = $derived(arrange(foundGroups));
   let collection = $derived(
-    searchParams.get("tmdb_query") === search.current
-      ? (foundGroups.find((group) => group.tmdb_id === Number(searchParams.get("tmdb_collection"))) ??
+    searchText("tmdb_query") === search.current
+      ? (foundGroups.find((group) => group.tmdb_id === Number(searchText("tmdb_collection"))) ??
           null)
       : null,
   );
+  // A changed search closes the franchise opened from the last one: its URL
+  // parameters go too, or navigation would carry them and the old search,
+  // typed again, would reopen it.
+  $effect(() => {
+    const opened = searchText("tmdb_query");
+    if (opened !== null && opened !== search.current) back();
+  });
   const collectionQuery = createQuery(() => ({
     ...getTmdbCollectionOptions({ path: { collection_id: collection?.tmdb_id ?? 0 } }),
     enabled: collection !== null,

@@ -245,7 +245,7 @@ export class CollectingJobState<
       );
       if (request !== this.request) return;
       // Rows are serialized by the same backend models as the typed WS events.
-      this.items = this.selectable(result.items as TItem[]);
+      this.items = this.selectable(result.items as TItem[], this.items);
     } catch (error) {
       if (request === this.request && !request.signal.aborted) {
         this.loadError = errorMessage(error, "Could not load the results. Please retry.");
@@ -277,13 +277,18 @@ export class CollectingJobState<
     this.loadError = "";
   }
 
-  private selectable(items: TItem[]): Selectable<TItem>[] {
+  /**
+   * Mark findings selected as configured. Passing the findings `held` of the
+   * same stored run keeps their checks: a run stores its findings in order,
+   * so the one at a position is the one held there.
+   */
+  private selectable(items: TItem[], held: Selectable<TItem>[] = []): Selectable<TItem>[] {
     const preselect = this.collecting.preselect ?? (() => true);
     // New rows shift positions, so a range never starts from an old one.
     this.anchor = null;
-    return items.map((item) => ({
+    return items.map((item, index) => ({
       ...item,
-      selected: this.isActionable(item) && preselect(item),
+      selected: this.isActionable(item) && (held[index]?.selected ?? preselect(item)),
     }));
   }
 

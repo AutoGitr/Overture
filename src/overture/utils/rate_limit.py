@@ -15,7 +15,7 @@ PAUSE_MAX = 900
 def retry_after_seconds(response: httpx2.Response) -> int | None:
     """Return the seconds a response's ``Retry-After`` asks for, if it gives them."""
     retry_after = response.headers.get("Retry-After", "")
-    return int(retry_after) if retry_after.isdigit() else None
+    return int(retry_after) if retry_after.isdecimal() else None
 
 
 @dataclass(slots=True)

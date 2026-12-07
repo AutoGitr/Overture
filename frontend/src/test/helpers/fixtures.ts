@@ -561,7 +561,14 @@ export function catalogDetail(overrides: Partial<CatalogEntryDetail> = {}): Cata
   };
 }
 export function catalogRow(overrides: Partial<CatalogEntryRow> = {}): CatalogEntryRow {
-  const { seasons: _seasons, ...entry } = catalogEntry();
+  // A row carries the one poster its list shows, never each style's.
+  const {
+    seasons: _seasons,
+    poster_url_individual: _individual,
+    poster_url_matte: _matte,
+    poster_url_overlay: _overlay,
+    ...entry
+  } = catalogEntry();
   return {
     ...entry,
     entry_key: "tmdb-348",
@@ -889,8 +896,8 @@ export function serverAuditResult(overrides: Partial<ServerAuditResult> = {}): S
     reason: null,
     local_duration: null,
     server_duration: null,
-    server_id: null,
-    server: null,
+    server_id: 1,
+    server: "Plex",
     server_item_id: null,
     theme_id: null,
     theme_title: null,

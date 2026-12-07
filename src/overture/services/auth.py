@@ -233,9 +233,14 @@ class AuthService:
                 raise PublicServiceError(401, "Invalid credentials")
         return await self.new_session()
 
+    @property
+    def signs_in(self) -> bool:
+        """Whether requests need credentials; ``AUTH_MODE=none`` lets all through."""
+        return self._config.AUTH_MODE != "none"
+
     async def require_token(self, token: SecretStr | None) -> None:
         """Require a live application session."""
-        if self._config.AUTH_MODE == "none":
+        if not self.signs_in:
             return
         if not token:
             raise PublicServiceError(401, "Not authenticated")
@@ -284,7 +289,7 @@ class AuthService:
 
     async def me_response(self, token: SecretStr | None) -> MeResponse:
         """Return session status without exposing session material."""
-        if self._config.AUTH_MODE == "none":
+        if not self.signs_in:
             return MeResponse(authenticated=True)
         return MeResponse(authenticated=bool(token and await self.token_expiry(token)))
 

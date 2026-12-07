@@ -252,9 +252,16 @@ class AssetRemover:
         ]
 
     async def delete_collection_art(
-        self, row: MediaCollection, art_type: ArtType
+        self, row: MediaCollection, art_type: ArtType, deleted: set[tuple[int, str]]
     ) -> None:
         """Delete the collection's image from every server copy that can.
+
+        Args:
+            row: The collection.
+            art_type: The image to delete.
+            deleted: Receives the server ID and server item ID of each copy as
+                its image is deleted, so a copy that fails after others leaves
+                theirs known.
 
         Raises:
             PublicServiceError: 409 when no server can delete artwork.
@@ -263,6 +270,7 @@ class AssetRemover:
         for copy in self._collection_copies(row):
             if copy.provider.art_deletion_unavailable is None:
                 await copy.provider.delete_art(copy.server_item_id, art_type)
+                deleted.add((copy.provider.server_id, copy.server_item_id))
 
     async def delete_collection_theme(self, row: MediaCollection) -> None:
         """Delete the theme Plex keeps for each of the collection's Plex copies.

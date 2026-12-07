@@ -40,6 +40,11 @@ describe("formatDuration", () => {
     expect(formatDuration(3723)).toBe("1h 2m 3s");
   });
 
+  it("moves a length that rounds to a unit's end into the next unit", () => {
+    expect(formatDuration(0.9996)).toBe("1s");
+    expect(formatDuration(59.96)).toBe("1m 0s");
+  });
+
   it("leaves unknown and invalid lengths blank", () => {
     expect(formatDuration(null)).toBe("");
     expect(formatDuration(undefined)).toBe("");

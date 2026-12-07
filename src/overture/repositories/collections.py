@@ -16,9 +16,9 @@ lazy from ..db.models.media_collection import (
     MediaCollectionMember,
 )
 lazy from ..db.models.media_item import MediaItem
-lazy from ..db.models.media_item_copy import MediaItemCopy
 lazy from ..db.session import CHUNK_SIZE
 lazy from ..domain import MediaType, library_parts
+lazy from .copies import in_libraries
 
 
 class CollectionRepository:
@@ -272,31 +272,32 @@ class CollectionRepository:
             if part.library_id in gone:
                 part.server_item_id = None
                 self.session.add(part)
-        kept = (
-            await self.session.exec(
-                select(col(MediaItem.id))
-                .join(
-                    MediaCollectionMember,
-                    col(MediaCollectionMember.media_item_id) == col(MediaItem.id),
-                )
-                .where(
-                    col(MediaCollectionMember.collection_id) == collection_id,
-                    col(MediaItem.id).in_(
-                        select(MediaItemCopy.media_item_id).where(
-                            col(MediaItemCopy.library_id).in_(
-                                {part.library_id for part in row.libraries} - gone
-                            )
-                        )
-                    ),
-                )
-                .order_by(col(MediaCollectionMember.position))
-            )
-        ).all()
+        kept = await self.member_ids_in(
+            collection_id, {part.library_id for part in row.libraries} - gone
+        )
         row.child_count = len(kept)
         row.updated_at = timestamp
         self.session.add(row)
-        await self.replace_members(collection_id, [i for i in kept if i is not None])
+        await self.replace_members(collection_id, kept)
         return row
+
+    async def member_ids_in(
+        self, collection_id: int, library_ids: Collection[str]
+    ) -> list[int]:
+        """The collection's members held in any of *library_ids*, in its order."""
+        rows = await self.session.exec(
+            select(col(MediaItem.id))
+            .join(
+                MediaCollectionMember,
+                col(MediaCollectionMember.media_item_id) == col(MediaItem.id),
+            )
+            .where(
+                col(MediaCollectionMember.collection_id) == collection_id,
+                in_libraries(library_ids),
+            )
+            .order_by(col(MediaCollectionMember.position))
+        )
+        return [item_id for item_id in rows.all() if item_id is not None]
 
     async def move_library(
         self, library_id: str, media_type: MediaType, replacement: str

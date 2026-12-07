@@ -4,6 +4,7 @@
   import { SEASON_ONLY } from "../utils/artTypes";
   import type { AssetsForm } from "../utils/assetsForm.svelte";
   import { SOURCE_ORDER_NOTE } from "../utils/assetsPopup";
+  import { distanceBand } from "../utils/matchStatus";
   import SourceOrderList from "./SourceOrderList.svelte";
   import WorkflowCard from "./WorkflowCard.svelte";
   import WorkflowSection from "./WorkflowSection.svelte";
@@ -69,18 +70,9 @@
       {#if config.threshold === PERFECT_MATCH_ONLY}
         <span class="badge badge-success">Perfect match</span>
       {:else}
-        <span
-          class={[
-            "badge",
-            {
-              "badge-success": config.threshold <= 3,
-              "badge-warning": config.threshold > 3 && config.threshold <= 7,
-              "badge-danger": config.threshold > 7,
-            },
-          ]}
-        >
-          {config.threshold} -
-          {config.threshold <= 3 ? "strict" : config.threshold <= 7 ? "normal" : "loose"}
+        {@const band = distanceBand(config.threshold)}
+        <span class={["badge", `badge-${band.tone}`]}>
+          {config.threshold} - {band.label}
         </span>
       {/if}
     </div>

@@ -4,7 +4,7 @@ lazy import asyncio
 lazy import threading
 lazy from collections.abc import AsyncIterator, Callable, Sequence
 lazy from dataclasses import replace
-lazy from datetime import UTC, datetime
+lazy from datetime import UTC, datetime, timedelta
 lazy from pathlib import Path
 lazy from typing import Any, override
 
@@ -22,6 +22,7 @@ lazy from overture.db.session import Database
 lazy from overture.domain import (
     AssetStatus,
     AutoUnmonitor,
+    IncrementalThemeOrder,
     JobKind,
     JobOutcome,
     MediaServerState,
@@ -34,7 +35,7 @@ lazy from overture.jobs import results as job_results
 lazy from overture.jobs.gate import LibraryGate
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.progress_log import JobLogEntry, Report
-lazy from overture.jobs.runner import JobContext, run_managed_job
+lazy from overture.jobs.runner import JobContext, ManagedJob, run_managed_job
 lazy from overture.jobs.tally import JobTally
 lazy from overture.media_servers.adapters import (
     MAX_SEASONS_PER_SHOW,
@@ -47,6 +48,8 @@ lazy from overture.media_servers.adapters import (
 )
 lazy from overture.media_servers.collections import NoCollectionThemes
 lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.health import MediaServerHealthTracker
+lazy from overture.media_servers.registry import Provider
 lazy from overture.repositories.copies import CopyRepository
 lazy from overture.schemas.sync import (
     SyncRunRequest,
@@ -72,7 +75,7 @@ lazy from overture.services.sync.tmdb_enrichment import TmdbEnrichment
 lazy from overture.services.sync.tmdb_seasons import TmdbSeasonSync
 lazy from tests.bulk_helpers import enable_catalog
 lazy from tests.factories import CatalogItemFactory
-lazy from tests.media_servers import TEST_SERVER_ID, copy_ids, served_item
+lazy from tests.media_servers import TEST_SERVER, TEST_SERVER_ID, copy_ids, served_item
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import (
     JobProbe,
@@ -246,6 +249,43 @@ async def test_staged_sync_assigns_shared_guid_items_to_distinct_rows(
         assert (report[JobOutcome.ERROR], report.done) == (0, 2)
         assert await listing.is_mapped(1)
         assert await listing.is_mapped(2)
+
+
+async def test_a_fix_match_on_the_lead_server_rematches_the_title(
+    *, app_config: Settings, database: Database
+) -> None:
+    async with database.write_session() as session:
+        session.add(
+            served_item(
+                id=1,
+                media_type=MediaType.MOVIE,
+                title="Movie",
+                tmdb_id=111,
+                imdb_id="tt111",
+                tmdb_checked_id=111,
+                original_language="fr",
+                folder_path="/movies/Movie",
+                server_item_id="server-42",
+            )
+        )
+    rematched = replace(
+        normalized_items()[0], guids={"tmdb": "222"}, folder_path="/movies/Movie"
+    )
+    reconciler = LibraryReconciler(
+        publisher=NullEventPublisher(),
+        local_assets=make_local_assets(app_config=app_config, database=database),
+        downloads=NoopDownloads(),
+        app_config=app_config,
+        database=database,
+    )
+
+    await sync_full(reconciler, [rematched])
+
+    async with database.read_session() as session:
+        [item] = (await session.exec(select(MediaItem))).all()
+    # The old match's IMDb ID and TMDB facts go; TMDB refills them.
+    assert (item.tmdb_id, item.imdb_id) == (222, None)
+    assert (item.tmdb_checked_id, item.original_language) == (None, None)
 
 
 async def test_one_sync_completes_and_unmonitors_a_title_overturedb_has_no_theme_for(
@@ -896,7 +936,9 @@ async def test_incremental_sync_forwards_items_and_preserves_failed_checkpoints(
         async def iter_items_since(
             self, since: datetime, library_ids: list[str] | None = None
         ) -> AsyncIterator[list[ServerItem]]:
-            assert since == checkpoint
+            # A poll looks again at the minutes before its checkpoint.
+            assert since == checkpoint - module.POLL_OVERLAP
+            assert timedelta(0) < module.POLL_OVERLAP
             assert library_ids == ["1:movies"]
             if failure == "cancel":
                 raise asyncio.CancelledError
@@ -1509,3 +1551,85 @@ async def test_run_sync_fails_at_once_while_the_media_server_is_down(
     assert probe.names()[-1] == "sync.failed"
     payload = probe.terminal().payload.model_dump(mode="json")
     assert payload["job"]["error"]["message"] == "Plex is not answering"
+
+
+async def test_run_sync_leaves_out_a_server_that_fails_while_it_is_listed(
+    tmp_path: Path,
+) -> None:
+    class Failing(FakeProvider):
+        def __init__(self) -> None:
+            super().__init__()
+            self.server_id = TEST_SERVER_ID + 1
+            self.server = TEST_SERVER.model_copy(update={"name": "Jellyfin"})
+            self.health = MediaServerHealthTracker()
+
+        @override
+        async def iter_items(
+            self,
+            library_ids: list[str] | None = None,
+        ) -> AsyncIterator[list[ServerItem]]:
+            raise MediaServerError("Jellyfin stopped answering")
+            yield []
+
+    lead, failing = FakeProvider(), Failing()
+
+    class TwoServers(NoopProviderRegistry):
+        @override
+        def server_ids(self) -> list[int]:
+            return [TEST_SERVER_ID, TEST_SERVER_ID + 1]
+
+        @override
+        def get(self, server_id: int) -> Any:
+            return lead if server_id == TEST_SERVER_ID else failing
+
+    registry = TwoServers(lead)
+    reconciled: list[int] = []
+    read: list[list[int]] = []
+
+    class Reconciler(FakeReconciler):
+        @override
+        async def sync_staged(
+            self,
+            listing: Any,
+            turn: ServerTurn,
+            *,
+            library_ids: list[str] | None,
+            report: Report,
+            stop_check: SyncStopCheck | None,
+        ) -> SyncResult:
+            reconciled.append(turn.server_id)
+            return SyncResult()
+
+    class Collections(CollectionSync):
+        def __init__(self) -> None:
+            pass
+
+        @override
+        async def run(
+            self,
+            job: ManagedJob[JobTally],
+            providers: Sequence[Provider],
+            *,
+            library_ids: list[str] | None,
+            theme_order: IncrementalThemeOrder = IncrementalThemeOrder.OFF,
+        ) -> None:
+            read.append([provider.server_id for provider in providers])
+
+    probe = JobProbe(lifecycle=LIFECYCLE)
+    await sync_runner_module.run_sync(
+        probe.context,
+        provider_registry=registry,
+        reconciler=Reconciler(),
+        config_dir=tmp_path,
+        tmdb_seasons=NoTmdbShows(),
+        enrichment=NoTmdbFacts(),
+        collections=Collections(),
+        groups=NoGroups(),
+    )
+
+    # The server that answered is synced; the other is reported and left as it was.
+    assert reconciled == [TEST_SERVER_ID]
+    assert read == [[TEST_SERVER_ID]]
+    terminal = probe.terminal()
+    assert terminal.event == "sync.completed"
+    assert terminal.payload.model_dump(mode="json")["log_targets"]["Error"] == 1

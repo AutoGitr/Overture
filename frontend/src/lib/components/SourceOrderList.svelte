@@ -73,12 +73,25 @@
     if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
   }
 
+  /** Move a dragged source; a drag from another list, which names the same sources, is not this one's. */
   function handleDrop(target: T, event: DragEvent) {
     event.preventDefault();
-    const dropped = event.dataTransfer?.getData("text/plain");
-    const source = draggedSource ?? sourceOrder.find((candidate) => candidate === dropped);
+    const source = draggedSource;
     draggedSource = null;
     if (source && !sourceDisabled(source)) onmove(source, target);
+  }
+
+  /** Arrow keys on the handle move a source past its enabled neighbour. */
+  function handleKeydown(source: T, event: KeyboardEvent) {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    const index = sourceOrder.indexOf(source);
+    const ahead =
+      event.key === "ArrowUp"
+        ? sourceOrder.slice(0, index).toReversed()
+        : sourceOrder.slice(index + 1);
+    const target = ahead.find((candidate) => !sourceDisabled(candidate));
+    if (target !== undefined) onmove(source, target);
   }
 </script>
 
@@ -105,8 +118,10 @@
       <button
         type="button"
         class="source-handle-button"
-        aria-label="Drag source"
+        aria-label={`Move ${labels[source] ?? source}`}
+        title="Drag, or press the arrow keys, to move"
         {disabled}
+        onkeydown={(event) => handleKeydown(source, event)}
         onpointerdown={(event) => handlePointerDown(source, event)}
         onpointermove={handlePointerMove}
         onpointerup={handlePointerEnd}

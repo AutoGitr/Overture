@@ -41,6 +41,24 @@ describe("OvertureDB in Settings", () => {
     expect(JSON.parse(String(enabled?.init.body))).toEqual({ enabled: true });
   });
 
+  it("keeps the switch as turned when the catalog status refreshes before Save", async () => {
+    storeCatalogStatus(catalogStatus({ enabled: false }));
+    const { calls } = mockFetchRoutes({
+      "/api/settings": appSettings(),
+      "/api/catalog/enabled": catalogStatus({ enabled: true }),
+    });
+    renderWithQueryClient(SettingsPopup);
+
+    await fireEvent.click(await screen.findByRole("checkbox", { name: "Enable OvertureDB" }));
+    // A catalog event lands while the popup is open.
+    storeCatalogStatus(catalogStatus({ enabled: false, repo_url: "https://example.invalid/new" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(uiState.openPopup).toBeNull());
+    const enabled = calls.find((call) => call.url === "/api/catalog/enabled");
+    expect(JSON.parse(String(enabled?.init.body))).toEqual({ enabled: true });
+  });
+
   it("saves the No theme flag with the app settings and leaves the switch alone", async () => {
     storeCatalogStatus(catalogStatus({ enabled: true }));
     const { calls } = mockFetchRoutes({ "/api/settings": appSettings() });

@@ -44,7 +44,11 @@ lazy from overture.schemas.collections import (
     SetValueAlias,
 )
 lazy from overture.schemas.server_audit import AuditStatus
-lazy from overture.schemas.validators import DisplayName, GroupName
+lazy from overture.schemas.validators import (
+    MAX_COLLECTION_IDS,
+    DisplayName,
+    GroupName,
+)
 lazy from overture.utils.collection_fields import DIMENSIONS, FIELDS
 lazy from overture.utils.collection_formats import (
     MemberTagFormat,
@@ -239,6 +243,7 @@ def render_settings_defaults() -> str:
         ("PERFECT_MATCH_ONLY", PERFECT_MATCH_ONLY),
         ("YOUTUBE_ID_PATTERN", YOUTUBE_ID_PATTERN.pattern),
         ("MAX_IMAGE_BYTES", MAX_IMAGE_BYTES),
+        ("MAX_COLLECTION_IDS", MAX_COLLECTION_IDS),
         ("CSRF_COOKIE", CSRF_COOKIE),
         ("CSRF_HEADER", CSRF_HEADER),
         ("MUTATING_METHODS", sorted(MUTATING_METHODS)),

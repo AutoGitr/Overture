@@ -18,7 +18,6 @@
     getPresetIssueOptions,
   } from "../../generated/rest/@tanstack/svelte-query.gen";
   import ContributeIssueLink from "./ContributeIssueLink.svelte";
-  import DataStatus from "./DataStatus.svelte";
   import { CollectionDraft } from "../utils/collectionDraft.svelte";
   import { CollectionEditor } from "../utils/collectionEditor.svelte";
   import { CollectionActions } from "../utils/collectionActions.svelte";
@@ -268,13 +267,6 @@
     {#if collection && !editor}
       <CollectionAdopt {collection} {groups} />
     {:else if managing && editor}
-      {#if editor instanceof CollectionDraft && editor.request.error}<DataStatus
-          label="collection creation"
-          error={editor.request.error}
-          loading={false}
-          hasData={false}
-          onretry={async () => editor.save()}
-        />{/if}
       {#if editor instanceof CollectionDraft || detail}
         <CollectionConfigure
           collection={detail ?? undefined}

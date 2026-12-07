@@ -152,7 +152,13 @@ class CatalogIndex:
             return cls.empty(enabled=enabled)
 
         repository = CatalogRepository(session)
-        matched = await repository.items_by_media_item_id(items)
+        matched = {
+            item.id: public_item
+            for item, public_item in zip(
+                items, await repository.own_items(items), strict=True
+            )
+            if item.id is not None and public_item is not None
+        }
         season_posters = await repository.season_posters_by_item_ids(
             {
                 public_item.id

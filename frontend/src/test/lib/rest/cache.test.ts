@@ -13,6 +13,7 @@ import {
 } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import { client } from "../../../generated/rest/client.gen";
 import type {
+  CatalogEntryRow,
   CollectionRead,
   MediaItemListResponse,
   MediaItemRead,
@@ -409,6 +410,37 @@ describe("catalog draft cache", () => {
     expect(queryClient.getQueryData(listKey)).toEqual([
       expect.objectContaining({ poster_url: row.poster_url, season_posters: 0, has_draft: false }),
     ]);
+  });
+
+  it("shows a collection row the draft's poster of the style its list shows", () => {
+    queryClient.clear();
+    const target = { media_type: "collection", entry_key: "tmdb-10" } as const;
+    const listKey = listCatalogEntriesOptions({
+      query: { media_type: "collection", posters: "matte" },
+    }).queryKey;
+    const row = catalogRow({
+      ...target,
+      tmdb_id: 10,
+      poster_url: "https://image.test/matte.jpg",
+      poster_preview_url: "https://image.test/matte-preview.jpg",
+    });
+    const entry = catalogEntry({
+      media_type: "collection",
+      tmdb_id: 10,
+      poster_url: null,
+      poster_url_matte: row.poster_url,
+    });
+    queryClient.setQueryData(listKey, [row]);
+
+    storeCatalogDetail(target, catalogDetail({ ...target, entry, draft: { ...entry } }));
+
+    const [patched] = queryClient.getQueryData<CatalogEntryRow[]>(listKey) ?? [];
+    expect(patched).toMatchObject({
+      poster_url: row.poster_url,
+      poster_preview_url: row.poster_preview_url,
+      has_draft: true,
+    });
+    expect(patched).not.toHaveProperty("poster_url_matte");
   });
 
   it("updates every identity alias for the same entry while keeping other media types separate", () => {

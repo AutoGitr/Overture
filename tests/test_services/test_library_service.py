@@ -1128,6 +1128,52 @@ async def test_catalog_themerrdb_separation_and_completeness(
     assert t2.catalog_themerrdb is False
 
 
+async def test_another_titles_entry_flags_ids_but_makes_no_title_complete(
+    tmp_path: Path,
+    db_session: AsyncSession,
+    *,
+    app_config: Settings,
+) -> None:
+    library_service = _library_service(
+        config_dir=tmp_path,
+        database=database_for(one_session(db_session)),
+        app_config=app_config,
+    )
+    # The server gave The Matrix the IMDb ID of Reloaded, which OvertureDB has.
+    db_session.add(
+        MediaItem(
+            id=10,
+            media_type=MediaType.MOVIE,
+            title="The Matrix",
+            tmdb_id=603,
+            imdb_id="tt0234215",
+        )
+    )
+    await db_session.flush()
+    db_session.add(
+        CatalogItem(
+            media_type=MediaType.MOVIE,
+            tmdb_id=604,
+            imdb_id="tt0234215",
+            poster_url="https://db.test/p.jpg",
+            background_url="https://db.test/b.jpg",
+            youtube_id_overturedb="overtureYtId",
+            youtube_id_themerrdb="themerrYtId",
+        )
+    )
+    await db_session.commit()
+
+    [row] = (await library_service.list_items(media_type=MediaType.MOVIE)).items
+    detail = await library_service.get_item(10)
+
+    assert MetadataIssue.ID_MISMATCH in row.metadata_issues
+    assert row.catalog_complete is False
+    assert row.catalog_themerrdb is False
+    assert detail.catalog_ids == "mismatching"
+    # Its detail opens no entry: an edit there would be another title's.
+    assert detail.catalog_entry_key is None
+
+
 async def test_bulk_set_monitored(
     tmp_path: Path,
     db_session: AsyncSession,

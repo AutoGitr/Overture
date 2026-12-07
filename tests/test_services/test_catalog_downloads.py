@@ -8,12 +8,14 @@ lazy from sqlalchemy.exc import SQLAlchemyError
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
+lazy from overture.db.ledger import set_needed
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     IncrementalThemeOrder,
     MediaType,
+    ServerAsset,
     ThemeBulkSource,
 )
 lazy from overture.services.catalog import downloads as module
@@ -625,3 +627,79 @@ async def test_error_for_one_item_is_recorded_and_loop_continues(
     # The healthy item after the broken one should still have been processed.
     assert stats.art == 2
     assert len(downloads.calls) == (2 if failure == "lookup" else 4)
+
+
+async def test_a_title_without_a_theme_gets_none_from_another_source(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    media_item_factory: MediaItemFactory,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    item = media_item_factory(
+        id=None,
+        server_item_id="silent",
+        library_id="1:lib-1",
+        folder_path="/media/Silent Film",
+    )
+    # OvertureDB says the title has no theme, and its setting trusts that.
+    set_needed(item, ServerAsset.THEME, needed=False)
+    db_session.add(item)
+    await db_session.commit()
+    _bind_index(monkeypatch, FakeIndex(youtube_id_themerrdb="abcdefghijk"))
+    downloads = FakeDownloads()
+
+    stats = await module.queue_overturedb_downloads_for_items(
+        [row_id(item)],
+        include_art=False,
+        theme_order=IncrementalThemeOrder.OVERTUREDB_THEMERRDB,
+        downloads=downloads,
+        database=database,
+    )
+
+    assert (stats.themes, downloads.calls) == (0, [])
+
+
+async def test_a_title_matched_again_meanwhile_gets_nothing_picked_for_before(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    media_item_factory: MediaItemFactory,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    item = media_item_factory(
+        id=None,
+        server_item_id="rematched",
+        library_id="1:lib-1",
+        folder_path="/media/Rematched",
+        tmdb_id=603,
+    )
+    db_session.add(item)
+    await db_session.commit()
+    index = FakeIndex(art={"poster": "https://img.test/603.jpg"})
+
+    class _Builder:
+        @staticmethod
+        async def build(
+            _session: AsyncSession, _items: object, **_kwargs: Any
+        ) -> FakeIndex:
+            async with database.write_session() as write:
+                stored = await write.get(MediaItem, row_id(item))
+                assert stored is not None
+                stored.tmdb_id = 604
+                write.add(stored)
+            return index
+
+    monkeypatch.setattr(module, "CatalogIndex", _Builder)
+    downloads = FakeDownloads()
+
+    stats = await module.queue_overturedb_downloads_for_items(
+        [row_id(item)],
+        include_art=True,
+        downloads=downloads,
+        database=database,
+    )
+
+    assert (stats.art, downloads.calls) == (0, [])

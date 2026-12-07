@@ -60,7 +60,7 @@ export function buildScheduleWrite<TConfig>(params: {
   };
 }
 
-/** Format a schedule date in the app's zone, or a placeholder when unset. */
+/** Format a schedule date on the browser's clock, or a placeholder when unset. */
 export function formatScheduleDate(value: string | null | undefined): string {
   return value ? formatInstant(value) : "Not scheduled";
 }
@@ -85,7 +85,7 @@ export function formatRunSummary(summary: ScheduleRunSummary): string {
  */
 export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig>> {
   name = $state("");
-  editingId = $state<number | null>(null);
+  #editingId = $state<number | null>(null);
   expandedIds = new SvelteSet<number>();
 
   isExpanded(id: number): boolean {
@@ -119,6 +119,12 @@ export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig
   /** Load the list again, as after each change made here. */
   async reload() {
     await this.options.list.refetch();
+  }
+
+  /** The schedule the form edits, while it is still listed: one deleted elsewhere is gone. */
+  get editingId(): number | null {
+    const id = this.#editingId;
+    return this.schedules.some((schedule) => schedule.id === id) ? id : null;
   }
 
   get isEditing(): boolean {
@@ -171,17 +177,18 @@ export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig
 
   /** Mark a saved schedule as the one the form edits. */
   beginEdit(schedule: TSchedule) {
-    this.editingId = schedule.id;
+    this.#editingId = schedule.id;
     this.expandedIds.add(schedule.id);
     this.name = schedule.name;
   }
 
   clearEdit() {
-    this.editingId = null;
+    this.#editingId = null;
     this.name = "";
   }
 
-  async setEnabled(schedule: TSchedule, enabled: boolean) {
+  /** Turn a schedule on or off; returns whether the server took the change. */
+  async setEnabled(schedule: TSchedule, enabled: boolean): Promise<boolean> {
     this.feedback.clear();
     try {
       await this.options.update.mutateAsync({
@@ -194,8 +201,10 @@ export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig
         path: { schedule_id: schedule.id },
       });
       await this.reload();
+      return true;
     } catch (error) {
       this.feedback.error(errorMessage(error, "Failed to update schedule"));
+      return false;
     }
   }
 

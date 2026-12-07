@@ -2,7 +2,11 @@
 
 lazy import asyncio
 lazy import base64
+lazy import threading
+lazy from collections.abc import Iterator
+lazy from http.server import BaseHTTPRequestHandler, HTTPServer
 lazy from io import BytesIO
+lazy from typing import Any, override
 
 lazy import httpx2
 lazy import pytest
@@ -38,6 +42,44 @@ def resolve_test_hosts_as_public(monkeypatch: pytest.MonkeyPatch) -> None:
         return False
 
     monkeypatch.setattr(image_mod, "is_private_url", public_url)
+
+
+class _PngHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.send_header("content-type", "image/png")
+        self.send_header("content-length", str(len(PNG_DATA)))
+        self.end_headers()
+        self.wfile.write(PNG_DATA)
+
+    @override
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+
+@pytest.fixture
+def loopback_png() -> Iterator[int]:
+    """A PNG served on this machine, at the port this yields."""
+    server = HTTPServer(("127.0.0.1", 0), _PngHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server.server_port
+    server.shutdown()
+    server.server_close()
+
+
+async def test_an_image_whose_connection_reaches_this_machine_is_refused(
+    monkeypatch: pytest.MonkeyPatch, loopback_png: int
+) -> None:
+    # The checked lookup calls the host public; the connection reaches loopback.
+    monkeypatch.setattr(image_mod, "getproxies", dict, raising=False)
+    url = f"http://127.0.0.1:{loopback_png}/one.png"
+    async with httpx2.AsyncClient() as client:
+        with pytest.raises(RemoteImageError, match="Private image URLs"):
+            await fetch_image(url, client)
+        # A trusted media server's own private address is still fetched.
+        fetched = await fetch_image(url, client, allow_private=True)
+    assert fetched.data == PNG_DATA
 
 
 def test_content_type_and_tmdb_preview_helpers() -> None:

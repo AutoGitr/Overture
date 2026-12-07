@@ -46,8 +46,10 @@ order:
    values, such as release order and names without "The" and "Collection" for
    TMDB franchises. A dimension adds no minimum or **Most common only** of its
    own. Then the libraries, the title (a set's title template, where
-   `{value}s` turns 1990 into 1990s) and the group. A collection can span
-   several libraries, of movies, shows or both, and the libraries of a saved
+   `{value}s` turns 1990 into 1990s) and the group. A title another
+   collection in one of its libraries has is refused, since the server would
+   hold the two as one. A collection can span several libraries, of movies,
+   shows or both, and the libraries of a saved
    collection can change: see
    [Collections across libraries](across-libraries.md).
 2. **Content**: who evaluates the [criteria](criteria.md), and the criteria
@@ -68,8 +70,9 @@ order:
    summary templates, and the TMDB collection ID.
 5. **Active dates**: the dates a collection is on the server, which repeat
    yearly and can cross New Year, and whether an inactive collection leaves the
-   server. An inactive collection's art and theme can still be chosen:
-   Overture keeps them, and the sync that puts the collection back sends them.
+   server. A collection with no dates of its own takes its group's, and is on
+   the server all year when neither has any. An inactive collection's art and
+   theme can still be chosen: Overture keeps them, and the sync that puts the collection back sends them.
 
 A collection's or a group's page opens with Setup and Content expanded and the
 rest closed, each time; neither remembers what was open.

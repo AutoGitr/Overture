@@ -26,6 +26,9 @@ async def test_startup_removes_only_interrupted_backups(tmp_path: Path) -> None:
     store = _store(tmp_path)
     store.directory.mkdir()
     interrupted = store.directory / ".overture-copy.tmp"
+    # SQLite's journal of the copy it was writing when the backup was cut off.
+    journal = store.directory / ".overture-copy.tmp-journal"
+    journal.write_bytes(b"journal")
     keep = [
         store.directory / "overture_20260101_030000.db",
         store.directory / "notes.tmp",
@@ -35,6 +38,7 @@ async def test_startup_removes_only_interrupted_backups(tmp_path: Path) -> None:
         path.write_bytes(b"preserve completed backups")
     await store.clean_abandoned()
     assert not interrupted.exists()
+    assert not journal.exists()
     assert all(path.read_bytes() == b"preserve completed backups" for path in keep)
     await store.clean_abandoned()
 

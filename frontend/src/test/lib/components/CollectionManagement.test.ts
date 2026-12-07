@@ -610,7 +610,7 @@ describe("collection management", () => {
     });
   });
 
-  it("retries a refused collection creation from its error message", async () => {
+  it("reports a refused collection creation and saves it again from the form", async () => {
     let attempts = 0;
     mockFetchRoutes({
       "/api/collections/defaults": {},
@@ -636,7 +636,11 @@ describe("collection management", () => {
     await addTmdbTitles();
     await fireEvent.click(screen.getByRole("button", { name: "Save and Sync" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Create refused");
-    await fireEvent.click(await screen.findByRole("button", { name: "Retry collection creation" }));
+    // The form's own buttons retry, with its checks and the choice to sync.
+    await expect(
+      screen.findByRole("button", { name: /^Retry/ }, { timeout: 300 }),
+    ).rejects.toThrow();
+    await fireEvent.click(screen.getByRole("button", { name: "Save and Sync" }));
     await waitFor(() => expect(attempts).toBe(2));
     await waitFor(() => expect(route.pathname).toBe("/collections/12-saga"));
   });

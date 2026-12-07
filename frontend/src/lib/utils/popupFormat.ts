@@ -41,9 +41,12 @@ export function formatBytes(bytes: number): string {
 /** A length of time: "250ms", "4.5s", "2m 3s" or "1h 2m 3s", as the server's logs write it. */
 export function formatDuration(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || !(seconds >= 0)) return "";
-  if (seconds > 0 && seconds < 1) return `${Math.round(seconds * 1000)}ms`;
-  if (seconds < 60) return `${Number(seconds.toFixed(1))}s`;
-  const whole = Math.floor(seconds);
+  // Rounded first, so a value just under a unit's end is shown in the next unit.
+  const milliseconds = Math.round(seconds * 1000);
+  if (seconds > 0 && milliseconds < 1000) return `${milliseconds}ms`;
+  const tenths = Number(seconds.toFixed(1));
+  if (tenths < 60) return `${tenths}s`;
+  const whole = Math.floor(tenths);
   const hours = Math.floor(whole / 3600);
   const minutes = Math.floor((whole % 3600) / 60);
   const rest = `${minutes}m ${whole % 60}s`;

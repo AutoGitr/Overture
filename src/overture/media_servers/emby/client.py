@@ -23,7 +23,8 @@ class EmbyClient(JellyfinClient):
 
     _PAGE_PARAMETERS: ClassVar[tuple[str, str]] = ("StartIndex", "Limit")
     _ITEM_FIELDS: ClassVar[str] = (
-        "ProviderIds,Path,Studios,Genres,DateCreated,ProductionYear,Tags,SortName,MediaSources"
+        "ProviderIds,Path,Studios,Genres,DateCreated,ProductionYear,Tags,"
+        "ProductionLocations,Width,SortName,MediaSources"
     )
     _UNGROUPED: ClassVar[dict[str, str]] = {"groupItemsIntoCollections": "false"}
 
@@ -104,7 +105,9 @@ class EmbyClient(JellyfinClient):
 
     @override
     async def get_item(self, item_id: str) -> MediaBrowserItem:
-        items = await self._items("/Items", self.query_params(ids=item_id))
+        items = await self._items(
+            "/Items", self.query_params(ids=item_id, fields=self._ITEM_FIELDS)
+        )
         if len(items) != 1 or items[0]["Id"] != item_id:
             raise MediaServerError("Media server did not return the requested item")
         return items[0]

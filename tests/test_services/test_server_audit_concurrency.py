@@ -14,6 +14,7 @@ lazy from overture.db.ledger import FileFacts
 lazy from overture.db.session import Database
 lazy from overture.domain import ArtType, JobKind, MediaServerState, ServerAsset
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
+lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.schemas.server_audit import (
     AuditStatus,
     ServerAuditRequest,
@@ -208,3 +209,51 @@ async def test_server_audit_fails_at_once_while_the_media_server_is_down(
     assert probe.names()[-1].endswith(".failed")
     payload = probe.terminal().payload.model_dump(mode="json")
     assert payload["job"]["error"]["message"] == "check MEDIA_SERVER_PLEX_API_KEY"
+
+
+async def test_a_target_the_server_fails_to_answer_for_leaves_the_rest_audited(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    targets = [AuditTarget(item_id, ArtType.POSTER) for item_id in range(1, 4)]
+
+    async def fake_plan(*_args: object, **_kwargs: object) -> list[AuditTarget]:
+        return targets
+
+    async def fake_audit(target: AuditTarget, *_args: object, **_kwargs: object) -> Any:
+        if target.item_id == 2:
+            # Such as a copy deleted on the server since the last sync.
+            raise MediaServerError("Jellyfin returned an unsuccessful response")
+        return [
+            ServerAuditResult(
+                kind="art",
+                item_id=target.item_id,
+                art_type=ServerAsset.POSTER,
+                status=AuditStatus.PHASH_MATCH,
+                title=f"Movie {target.item_id}",
+            )
+        ]
+
+    monkeypatch.setattr(server_audit, "plan_audit", fake_plan)
+    monkeypatch.setattr(server_audit, "audit_item_art", fake_audit)
+    probe = JobProbe(lifecycle=LIFECYCLE)
+
+    await server_audit.run_server_audit(
+        ServerAuditRequest(),
+        probe.context,
+        audit_context=_audit_context(
+            tmp_path,
+            app_config=app_config,
+            database=database,
+            image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
+        ),
+        today=date(2026, 1, 1),
+    )
+
+    assert probe.names()[-1].endswith(".completed")
+    payload = probe.terminal().payload.model_dump(mode="json")
+    assert payload["done"] == 3
+    assert payload["log_targets"] == {"Matched": 2, "Error": 1}

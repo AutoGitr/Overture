@@ -2,7 +2,7 @@
 import { ASSET_LABELS, AUDIT_STATUS_LABELS } from "../../generated/settings";
 import type { ServerAuditProgressEvent, ServerAuditResult } from "../../generated/ws";
 
-import { auditRowKey } from "../utils/serverAuditPopup";
+import { auditRowKey, fixableAuditResult } from "../utils/serverAuditPopup";
 import { CollectingJobState, type Selectable } from "./collectingJobState.svelte";
 import { settingsState } from "./settingsState.svelte";
 
@@ -29,7 +29,7 @@ class ServerAuditState extends CollectingJobState<ServerAuditProgressEvent, Serv
         ...Object.keys(AUDIT_STATUS_LABELS).map((status) => `status:${status}`),
       ],
       failureMessage: "Server audit failed",
-      actionable: (result) => !result.refreshed,
+      actionable: fixableAuditResult,
     });
   }
 

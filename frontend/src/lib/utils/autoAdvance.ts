@@ -344,11 +344,13 @@ export async function handleArtworkSelectionAdvance(options: {
   const settings = settingsState.current;
   if (settings.auto_advance === "off" || settings.workflow === "themes") return;
 
-  // An unfulfilled seasons query is not an empty show. Wait before resolving its next slot.
+  // An unfulfilled seasons query is not an empty show. Wait before resolving its
+  // next slot, and stay put when they cannot be read: the choice is saved.
   const seasons =
     item.media_type === "show"
-      ? await queryClient.query(getSeasonsOptions({ path: { item_id: item.id } }))
+      ? await queryClient.query(getSeasonsOptions({ path: { item_id: item.id } })).catch(() => null)
       : [];
+  if (seasons === null) return;
   const target = computeNextArtworkTarget({ ...options, seasons, settings });
   if (target) {
     scheduleAutoAdvance(

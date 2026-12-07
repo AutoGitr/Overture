@@ -8,6 +8,12 @@ import { notify } from "./notificationState.svelte";
 /** How long a failed download stays listed after its notice. */
 const FAILURE_DISPLAY_MS = 5000;
 
+/**
+ * How many ended downloads are remembered, so one whose end arrives before
+ * the request that queued it returns is not tracked as queued again.
+ */
+const ENDED_MEMORY = 50;
+
 /** The worker pool a download runs in: artwork, or themes, of items and collections. */
 export type DownloadLane = "art" | "theme";
 
@@ -103,6 +109,8 @@ class DownloadState {
   private readonly failureTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Downloads this client asked for, whose completion it announces. */
   private readonly requested = new Set<string>();
+  /** The last downloads to finish or fail, by job id, oldest first. */
+  private readonly ended = new Map<string, DownloadJobEvent>();
 
   private put(job: DownloadJob) {
     this.cancelFailureTimer(job.job_id);
@@ -161,27 +169,56 @@ class DownloadState {
     this.put(buildJob(data));
   }
 
-  handleFinished(data: DownloadJobEvent) {
-    this.remove(data.job.id);
-    const requested = this.requested.delete(data.job.id);
+  private rememberEnded(data: DownloadJobEvent) {
+    this.ended.delete(data.job.id);
+    this.ended.set(data.job.id, data);
+    for (const jobId of this.ended.keys()) {
+      if (this.ended.size <= ENDED_MEMORY) break;
+      this.ended.delete(jobId);
+    }
+  }
+
+  /** Announce a completed download this client asked for. */
+  private announce(data: DownloadJobEvent) {
     if (data.job.status !== "completed") return;
     const target = data.job.target;
+    const asset = ASSET_LABELS[target.art_type ?? "theme"].toLowerCase();
     if (target.target_type === "collection") {
-      const asset = ASSET_LABELS[target.art_type ?? "theme"].toLowerCase();
       notify.success(`Applied the ${asset} to ${target.title}.`);
-    } else if (requested) {
-      const asset = ASSET_LABELS[target.art_type ?? "theme"].toLowerCase();
-      const title = target.title ? ` for ${target.title}` : "";
-      notify.success(
-        data.unchanged
-          ? `The ${asset}${title} is already on disk.`
-          : `Downloaded the ${asset}${title}.`,
-      );
+      return;
     }
+    const title = target.title ? ` for ${target.title}` : "";
+    notify.success(
+      data.unchanged
+        ? `The ${asset}${title} is already on disk.`
+        : `Downloaded the ${asset}${title}.`,
+    );
+  }
+
+  /**
+   * Track a download this client queued, unless it already ended: then a
+   * completion is announced now, and a failure was announced when it came.
+   */
+  private trackQueued(job: DownloadJob) {
+    const ended = this.ended.get(job.job_id);
+    if (ended) {
+      this.ended.delete(job.job_id);
+      this.announce(ended);
+      return;
+    }
+    this.requested.add(job.job_id);
+    this.put(job);
+  }
+
+  handleFinished(data: DownloadJobEvent) {
+    this.remove(data.job.id);
+    this.rememberEnded(data);
+    if (this.requested.delete(data.job.id)) this.announce(data);
   }
 
   handleFailed(data: DownloadJobEvent) {
     const jobId = data.job.id;
+    this.rememberEnded(data);
     this.requested.delete(jobId);
     const failed = buildJob(data, "failed");
     failed.stage = jobEventErrorMessage(data, "failed");
@@ -205,8 +242,7 @@ class DownloadState {
     artType?: ServerAsset | null;
     seasonId?: number | null;
   }) {
-    this.requested.add(options.jobId);
-    this.put({
+    this.trackQueued({
       job_id: options.jobId,
       media_item_id: options.mediaItemId,
       collection_id: null,
@@ -225,7 +261,7 @@ class DownloadState {
   }
 
   trackQueuedCollectionJob(options: { jobId: string; collectionId: number; title: string }) {
-    this.put({
+    this.trackQueued({
       job_id: options.jobId,
       media_item_id: null,
       collection_id: options.collectionId,

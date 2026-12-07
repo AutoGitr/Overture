@@ -8,7 +8,14 @@ lazy import pytest
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
-lazy from overture.db.ledger import FileFacts
+lazy from overture.db.ledger import (
+    FileFacts,
+    Selection,
+    local_file,
+    read_asset,
+    select_art,
+    selection,
+)
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
 lazy from overture.domain import (
@@ -18,6 +25,7 @@ lazy from overture.domain import (
     ArtType,
     MediaType,
     RecentUnit,
+    ServerAsset,
 )
 lazy from overture.jobs.results import log_page
 lazy from overture.schemas.art import ArtCandidate, ArtMatchResponse, MatchReference
@@ -25,10 +33,12 @@ lazy from overture.schemas.bulk import BulkMatchArtRequest
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatchOutcome, ImageComparison
 lazy from overture.services.art.perfect_match import PERFECT_MATCH_MAX_DISTANCE
+lazy from overture.services.art.selection import adopt_art
 lazy from overture.services.asset_runs import run as asset_run
 lazy from overture.services.asset_runs.plan import SAVED_SELECTION
 lazy from overture.services.asset_runs.sources import Sources
 lazy from overture.services.downloads.queue import JobTarget
+lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.time import utc_now
 lazy from tests.bulk_helpers import (
     BulkArtWork,
@@ -44,6 +54,8 @@ lazy from tests.bulk_helpers import (
     public_index,
     use_art_work,
 )
+lazy from tests.factories import seed_asset
+lazy from tests.media_servers import served_item
 lazy from tests.runtime_helpers import (
     make_local_assets,
     unused,
@@ -626,7 +638,9 @@ async def test_perfect_match_adoption_rechecks_the_file_before_saving_selection(
             "local file; selection saved, nothing downloaded"
         )
     else:
-        assert logs[0].startswith("Skipped Movie (poster) - the local file changed")
+        assert logs[0].startswith(
+            "Skipped Movie (poster) - the art in place or its selection changed"
+        )
 
 
 async def test_failed_catalog_comparison_reports_error_without_stamping(
@@ -774,3 +788,97 @@ async def test_slot_failure_does_not_abort_later_targets(
     assert logs[-1] == "No match Second (poster) - OvertureDB has no entry for it"
     flush.assert_awaited_once()
     assert context.events[-1][1]["log_targets"].get("Error", 0) == 1
+
+
+async def test_adoption_keeps_a_selection_saved_while_the_file_was_compared(
+    tmp_path: Path, app_config: Settings, database: Database
+) -> None:
+    folder = tmp_path / "Movie"
+    folder.mkdir()
+    (folder / "poster.jpg").write_bytes(b"\xff\xd8\xff\xe0jpeg")
+    storage = make_local_assets(app_config=app_config, database=database).asset_storage
+    stored = storage.stored_file(folder / "poster.jpg")
+    assert stored is not None
+    item = served_item(
+        id=1, media_type=MediaType.MOVIE, title="Movie", folder_path=str(folder)
+    )
+    seed_asset(
+        item,
+        ArtType.POSTER,
+        file_hash=stored.file_hash,
+        file_mtime_ns=stored.mtime_ns,
+        file_size=stored.size,
+    )
+    verified = local_file(read_asset(item, ServerAsset.POSTER))
+    assert verified is not None
+    saved = PublicArtUrl("https://image.tmdb.org/t/p/original/saved.jpg")
+    select_art(item, ServerAsset.POSTER, saved, poster_style=None)
+    async with database.write_session() as session:
+        session.add(item)
+
+    adopted = await adopt_art(
+        1,
+        ArtType.POSTER,
+        season_id=None,
+        url=PublicArtUrl("https://images.test/perfect.jpg"),
+        verified=verified,
+        planned=None,
+        asset_storage=storage,
+        database=database,
+    )
+
+    assert not adopted
+    async with database.read_session() as session:
+        row = await session.get(MediaItem, 1)
+        assert row is not None
+        assert selection(read_asset(row, ServerAsset.POSTER)) == Selection(url=saved)
+
+
+async def test_a_failed_source_beside_a_declined_one_leaves_the_target_unchecked(
+    monkeypatch: pytest.MonkeyPatch, app_config: Settings, database: Database
+) -> None:
+    """Without the failed source's answer, the target is tried on the next run."""
+    item = movie_item(
+        art={"poster": {"file_hash": "hash", "file_mtime_ns": 100, "file_size": 50}}
+    )
+    matcher = art_matcher(app_config=app_config, database=database)
+    monkeypatch.setattr(
+        matcher,
+        "compare",
+        AsyncMock(return_value=ImageComparison(distance=0, identical=False)),
+    )
+    monkeypatch.setattr(
+        matcher, "match_item_art", AsyncMock(side_effect=ValueError("unavailable"))
+    )
+    use_art_work(
+        monkeypatch,
+        BulkArtWork(
+            [(item, ArtType.POSTER, None)],
+            public_index(1, poster_url="https://images.test/poster.jpg"),
+        ),
+    )
+    stamper = bind_stamper(monkeypatch)
+    context = Context()
+
+    await asset_run.run_art(
+        as_job_context(context),
+        BulkMatchArtRequest(
+            source_order=[
+                CURRENT_SELECTION,
+                ArtBulkSource.OVERTUREDB,
+                ArtBulkSource.LOCAL_ART_MATCHING,
+            ],
+            threshold=PERFECT_MATCH_ONLY,
+        ),
+        downloads=make_bulk_downloads(app_config=app_config, database=database),
+        art_matcher=matcher,
+        art=unused(CollectionArtService),
+        local_assets=make_local_assets(app_config=app_config, database=database),
+        app_config=app_config,
+        database=database,
+    )
+
+    [log] = progress_logs(context)
+    assert log.startswith("Error Movie (poster) - ")
+    assert "Local art matching: unavailable" in log
+    assert stamper.checked == []

@@ -1,5 +1,6 @@
 """The OvertureDB catalog as the catalog view browses and edits it."""
 
+lazy from datetime import datetime
 lazy from typing import Any
 
 lazy from sqlmodel import col, func, select
@@ -24,7 +25,7 @@ lazy from ...db.models.catalog import (
 lazy from ...db.models.media_collection import MediaCollection
 lazy from ...db.session import Database
 lazy from ...domain import ArtType, CatalogMediaType, CollectionPosterStyle, MediaType
-lazy from ...repositories.catalog import CatalogRepository
+lazy from ...repositories.catalog import CatalogRepository, same_title
 lazy from ...repositories.catalog_drafts import CatalogDraftRepository
 lazy from ...repositories.media_items import MediaItemRepository
 lazy from ...schemas.catalog import (
@@ -66,6 +67,10 @@ def _with_theme_flag(entry: Entry) -> Entry:
     if entry.get("youtube_id_overturedb") or not entry.get("no_theme"):
         entry.pop("no_theme", None)
     return entry
+
+
+#: What the library holds for an identity: its ID and every ID it carries.
+type _Link = tuple[int, dict[str, int | str]]
 
 
 def _identities(entry: Entry) -> list[tuple[str, int | str]]:
@@ -165,7 +170,7 @@ class CatalogBrowser:
             links = await self._library_links(session, media_type)
             local = await catalog.local_art(
                 collections=media_type is CatalogMediaType.COLLECTION,
-                owner_ids=set(links.values()),
+                owner_ids={owner for owner, _ in links.values()},
             )
         drafted = _draft_entries(drafts, media_type)
         return sorted(
@@ -197,13 +202,21 @@ class CatalogBrowser:
     @staticmethod
     def _row(
         entry: Entry,
-        links: dict[tuple[str, int | str], int],
+        links: dict[tuple[str, int | str], _Link],
         drafted: dict[tuple[str, int | str], Entry],
         posters: CollectionPosterStyle,
         local: dict[int, dict[str, str]],
     ) -> CatalogEntryRow:
         identities = _identities(entry)
-        link = next((links[key] for key in identities if key in links), None)
+        ours = dict(identities)
+        link = next(
+            (
+                links[key][0]
+                for key in identities
+                if key in links and same_title(links[key][1], ours)
+            ),
+            None,
+        )
         effective = next((drafted[key] for key in identities if key in drafted), entry)
         poster = effective.get(
             collection_poster_field(posters)
@@ -235,13 +248,12 @@ class CatalogBrowser:
     @staticmethod
     async def _library_links(
         session: AsyncSession, media_type: CatalogMediaType, entry: Entry | None = None
-    ) -> dict[tuple[str, int | str], int]:
+    ) -> dict[tuple[str, int | str], _Link]:
         """Return what the library holds for each identity: an item or collection."""
         if media_type is not CatalogMediaType.COLLECTION:
-            ids = await MediaItemRepository(session).visible_ids_by_identity(
+            return await MediaItemRepository(session).visible_ids_by_identity(
                 MediaType(media_type), _identities(entry) if entry else None
             )
-            return dict(ids)
         stmt = select(MediaCollection).where(
             col(MediaCollection.last_synced_at).is_not(None)
         )
@@ -250,7 +262,10 @@ class CatalogBrowser:
                 col(MediaCollection.tmdb_collection_id) == entry["tmdb_id"]
             )
         return {
-            ("tmdb_id", row.tmdb_collection_id): row.id
+            ("tmdb_id", row.tmdb_collection_id): (
+                row.id,
+                {"tmdb_id": row.tmdb_collection_id},
+            )
             for row in await session.exec(stmt)
             if row.tmdb_collection_id is not None and row.id is not None
         }
@@ -264,7 +279,7 @@ class CatalogBrowser:
         links = await self._library_links(session, media_type, entry)
         local = await CatalogRepository(session).local_art(
             collections=media_type is CatalogMediaType.COLLECTION,
-            owner_ids=set(links.values()),
+            owner_ids={owner for owner, _ in links.values()},
         )
         row = self._row(entry, links, {}, CollectionPosterStyle.INDIVIDUAL, local)
         return CatalogEntryDetail(
@@ -371,10 +386,28 @@ class CatalogBrowser:
                     if exc.status_code != 404:
                         raise
                     continue
-                if draft := await drafts.find(media_type, _identities(entry)):
+                draft = await drafts.find(media_type, _identities(entry))
+                if draft is not None and _discardable(draft, body.exported_at):
                     await session.delete(draft)
                     discarded += 1
         return CatalogDraftsDiscarded(discarded=discarded)
+
+
+def _discardable(draft: CatalogDraft, exported_at: datetime | None) -> bool:
+    """Whether a draft may go: any, or only one an export at *exported_at* carried.
+
+    The export leaves out a draft the contract refuses, and a draft changed
+    after it started holds what the export did not.
+    """
+    if exported_at is None:
+        return True
+    if draft.updated_at > exported_at:
+        return False
+    try:
+        validate_entry(draft.entry)
+    except ValueError:
+        return False
+    return True
 
 
 async def _entry(

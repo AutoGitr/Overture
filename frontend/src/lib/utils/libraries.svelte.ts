@@ -53,7 +53,6 @@ export function librariesByServer<T extends { server_id: number }>(
     .filter((group) => group.libraries.length > 0);
 }
 
-/** Name a library with its server, as a message says what it tests: "Movies on Plex". */
 /** Whether any of *ids* is a Plex library, the one server with smart collections. */
 export function spansPlex(
   libraries: readonly LibrarySectionRead[],
@@ -65,6 +64,7 @@ export function spansPlex(
   );
 }
 
+/** Name a library with its server, as a message says what it tests: "Movies on Plex". */
 export function libraryScope(library: { title: string; server_id: number }): string {
   const server = settingsState.server(library.server_id);
   return server ? `${library.title} on ${server.title}` : library.title;

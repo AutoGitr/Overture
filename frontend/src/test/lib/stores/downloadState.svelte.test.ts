@@ -78,26 +78,63 @@ describe("downloadState", () => {
       collection_id: 1,
       title: "Star Wars",
     } as const;
-    const event = (status: DownloadStatus): DownloadJobEvent => ({
+    const event = (id: string, status: DownloadStatus): DownloadJobEvent => ({
       percent: null,
       stage: null,
       step: null,
       steps: null,
       unchanged: null,
-      job: { id: "theme", kind: "download", status, target, error: null },
+      job: { id, kind: "download", status, target, error: null },
     });
-    downloadState.trackQueuedCollectionJob({
-      jobId: "theme",
-      collectionId: 1,
-      title: "Star Wars",
-    });
+    for (const jobId of ["cancelled", "completed"]) {
+      downloadState.trackQueuedCollectionJob({ jobId, collectionId: 1, title: "Star Wars" });
+    }
 
-    downloadState.handleFinished(event("cancelled"));
+    downloadState.handleFinished(event("cancelled", "cancelled"));
     expect(notify.success).not.toHaveBeenCalled();
 
-    downloadState.handleFinished(event("completed"));
+    downloadState.handleFinished(event("completed", "completed"));
     expect(notify.success).toHaveBeenCalledExactlyOnceWith("Applied the theme to Star Wars.");
     expect(downloadState.isDownloadingCollection(1)).toBe(false);
+  });
+
+  it("leaves a collection download another client queued unannounced", () => {
+    downloadState.handleFinished({
+      ...itemEvent("other", 1, "completed"),
+      job: {
+        id: "other",
+        kind: "download",
+        status: "completed",
+        target: {
+          target_type: "collection",
+          job_type: "collection_art",
+          art_type: "poster",
+          source: null,
+          collection_id: 1,
+          title: "Star Wars",
+        },
+        error: null,
+      },
+    });
+
+    expect(notify.success).not.toHaveBeenCalled();
+  });
+
+  it("announces a download that ends before its request returns, without listing it", () => {
+    downloadState.handleFinished(itemEvent("fast", 10, "completed"));
+    downloadState.trackQueuedItemJob({ jobId: "fast", mediaItemId: 10, jobType: "art" });
+
+    expect(downloadState.activeCount).toBe(0);
+    expect(notify.success).toHaveBeenCalledExactlyOnceWith("Downloaded the poster for Alien.");
+  });
+
+  it("does not list a download that failed before its request returned", () => {
+    downloadState.handleFailed(itemEvent("broken", 10, "failed", { error: { message: "gone" } }));
+    downloadState.clearTransientFailures();
+    downloadState.trackQueuedItemJob({ jobId: "broken", mediaItemId: 10, jobType: "art" });
+
+    expect(downloadState.activeCount).toBe(0);
+    expect(notify.success).not.toHaveBeenCalled();
   });
 
   it("lists the running downloads of one lane", () => {

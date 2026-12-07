@@ -1,5 +1,6 @@
 """Server-audit runs: planning every target, auditing each, and reporting them."""
 
+lazy import logging
 lazy from contextlib import aclosing
 lazy from dataclasses import replace
 lazy from datetime import date
@@ -7,6 +8,7 @@ lazy from datetime import date
 lazy import httpx2
 lazy from sqlalchemy.exc import SQLAlchemyError
 
+lazy from ...domain import JobOutcome
 lazy from ...jobs.runner import JobContext, run_managed_job
 lazy from ...jobs.tally import ServerAuditTally
 lazy from ...schemas.server_audit import (
@@ -14,6 +16,7 @@ lazy from ...schemas.server_audit import (
     ServerAuditResult,
 )
 lazy from ...utils.concurrency import in_order
+lazy from ...utils.security import sanitise_error
 lazy from .collection_assets import audit_collection_art, audit_collection_theme
 lazy from .context import AuditContext
 lazy from .item_art import audit_item_art
@@ -26,6 +29,8 @@ lazy from .work import (
 )
 
 AUDIT_ERRORS = (httpx2.HTTPError, SQLAlchemyError, OSError, ValueError)
+
+logger = logging.getLogger(__name__)
 
 
 #: Targets audited at once. A target mostly waits on the media server, so a
@@ -83,13 +88,20 @@ async def run_server_audit(
         async with aclosing(
             in_order(
                 targets,
-                lambda target: audit_target(target, context=audit_context),
+                lambda target: _audit_or_fail(target, context=audit_context),
                 limit=AUDIT_CONCURRENCY,
             )
         ) as audited:
             async for target, results in audited:
                 if job.stop_requested():
                     break
+                if isinstance(results, Exception):
+                    await job.report(
+                        JobOutcome.ERROR,
+                        f"{_owner(target)} ({target.asset})",
+                        sanitise_error(str(results)),
+                    )
+                    continue
                 # One line per server compared; the last one finishes the target.
                 for index, result in enumerate(results, start=1):
                     await job.report(
@@ -100,6 +112,17 @@ async def run_server_audit(
                         server=result.log_server,
                         results=tally.collect(*differences([result])),
                     )
+
+
+async def _audit_or_fail(
+    target: AuditWork, *, context: AuditContext
+) -> tuple[AuditWork, list[ServerAuditResult] | Exception]:
+    """Audit one target, returning what failed it instead of ending the run."""
+    try:
+        return await audit_target(target, context=context)
+    except AUDIT_ERRORS as exc:
+        logger.debug("Server audit of %s failed", _owner(target), exc_info=exc)
+        return target, exc
 
 
 def _owner(target: AuditWork) -> str:

@@ -3,7 +3,7 @@
 lazy import shutil
 lazy from io import BytesIO
 lazy from pathlib import Path
-lazy from typing import override
+lazy from typing import Any, override
 
 lazy import httpx2
 lazy import pytest
@@ -14,13 +14,18 @@ lazy from overture.config import Settings
 lazy from overture.db.ledger import (
     Destination,
     Evidence,
+    Selection,
     confirm_delivery,
     missing_deliveries,
     observe,
+    place,
     read_asset,
 )
+lazy from overture.db.models.asset import Asset
 lazy from overture.db.models.catalog import CatalogCollection
-lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.library import Library
+lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.media_server import MediaServer
 lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
@@ -40,6 +45,7 @@ lazy from overture.domain import (
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.media_servers.adapters import ProviderImageRequest
+lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.art import ArtCandidate, SaveCollectionArtRequest
 lazy from overture.schemas.assets import assets_read
@@ -51,6 +57,7 @@ lazy from overture.services.art.candidates import (
     CandidateSources,
 )
 lazy from overture.services.art.matcher import ArtMatcher, CandidateComparison
+lazy from overture.services.art.service import ArtService
 lazy from overture.services.downloads.service import DownloadService
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.removal import AssetRemover
@@ -382,8 +389,21 @@ async def test_adopting_a_collection_image_keeps_it_delivered_without_an_upload(
     try:
         matched = await service.collections.match(1, ArtType.POSTER, 5)
         assert matched.reference == ("local_file" if held else "media_server")
-        await service.collections.adopt(
-            1, ArtType.POSTER, PublicArtUrl(URL), CollectionPosterStyle.INDIVIDUAL
+        assert await service.collections.adopt(
+            1,
+            ArtType.POSTER,
+            PublicArtUrl(URL),
+            CollectionPosterStyle.INDIVIDUAL,
+            planned=Selection(upload_hash="kept") if held else None,
+        )
+        # The selection is now the link: a run that compared before it was saved
+        # leaves it.
+        assert not await service.collections.adopt(
+            1,
+            ArtType.POSTER,
+            PublicArtUrl("https://images.test/other.jpg"),
+            CollectionPosterStyle.INDIVIDUAL,
+            planned=Selection(upload_hash="kept") if held else None,
         )
     finally:
         await images.client.aclose()
@@ -900,3 +920,212 @@ async def test_member_backgrounds_are_the_largest_of_each_member_and_of_all(
     # Each member offers only its ten largest: its two smallest never appear.
     assert not any(c.url.endswith(("-0.jpg", "-1.jpg")) for c in offered)
     assert offered[0].url.endswith("/11-11.jpg")
+
+
+class DeletingProvider(ArtProvider):
+    """A server whose API deletes artwork, and can refuse every request."""
+
+    art_deletion_unavailable = None
+
+    def __init__(self, app_config: Settings, server_id: int, *, fails: bool) -> None:
+        super().__init__(app_config)
+        self.server_id = server_id
+        self.fails = fails
+        self.deleted_art: list[tuple[str, ArtType]] = []
+        self.collections = RefusingCollections(self)
+
+    @override
+    async def delete_art(self, server_id: str, art_type: ArtType) -> None:
+        if self.fails:
+            raise MediaServerError("The server refused the request")
+        self.deleted_art.append((server_id, art_type))
+
+
+class RefusingCollections(ArtCollections):
+    def __init__(self, server: DeletingProvider) -> None:
+        super().__init__(server)
+        self._deleting = server
+
+    @override
+    async def upload_art(
+        self,
+        server_collection_id: str,
+        art_type: ArtType,
+        image_bytes: bytes,
+        mime_type: str,
+    ) -> None:
+        if self._deleting.fails:
+            raise MediaServerError("The server refused the request")
+        await super().upload_art(server_collection_id, art_type, image_bytes, mime_type)
+
+
+class TwoServers(NoopProviderRegistry):
+    """Servers 1 and 2, each with a copy of the collection."""
+
+    def __init__(self, first: ArtProvider, second: ArtProvider) -> None:
+        super().__init__(first)
+        self._second = second
+
+    @override
+    def get(self, server_id: int) -> Any:
+        return self._second if server_id == 2 else super().get(server_id)
+
+    @override
+    def configured_server_id(self, server_id: int) -> bool:
+        return server_id in {1, 2}
+
+    @override
+    def server_ids(self) -> list[int]:
+        return [1, 2]
+
+
+async def _on_two_servers(
+    tmp_path: Path,
+    database: Database,
+    app_config: Settings,
+    registry: TwoServers,
+    publisher: FakePublisher | None = None,
+) -> ArtService:
+    """Store a collection whose poster both servers' copies show."""
+    async with database.write_session() as session:
+        session.add(MediaServer(id=2, key="other", title="Other", identity="jf:o"))
+        await session.flush()
+        session.add(
+            Library(id="2:library", media_type=MediaType.MOVIE, server_id=2, title="M")
+        )
+        await session.flush()
+        row = stored_collection(
+            id=1,
+            server_item_id="box",
+            media_type=MediaType.MOVIE,
+            title="Saga",
+            last_synced_at=utc_now(),
+        )
+        row.libraries.append(
+            CollectionLibrary(
+                server_id=2,
+                collection_id=0,
+                library_id="2:library",
+                media_type=MediaType.MOVIE,
+                server_item_id="box",
+                criteria=row.libraries[0].criteria,
+            )
+        )
+        place(
+            row,
+            ServerAsset.POSTER,
+            [Destination(server, "box", DeliveryChannel.UPLOAD) for server in (1, 2)],
+        )
+        seed_asset(row, ServerAsset.POSTER, upload_hash="kept", file_hash="kept")
+        session.add(row)
+        await session.flush()
+        session.add(managing_rule(1))
+    storage = AssetStorage(app_config=app_config)
+    return art_service(
+        app_config=app_config,
+        database=database,
+        asset_storage=storage,
+        matcher=unused(ArtMatcher),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
+        downloads=unused(DownloadService),
+        publisher=publisher or FakePublisher(),
+        provider_registry=registry,
+        candidates=unused(ArtCandidates),
+        image_clients=unused(ProxyClientManager),
+        image_cache=ImageCache(
+            tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
+        ),
+        remover=AssetRemover(
+            asset_storage=storage, provider_registry=registry, database=database
+        ),
+    )
+
+
+async def _poster(database: Database) -> Asset:
+    async with database.read_session() as session:
+        saved = await CollectionRepository(session).get(1)
+        assert saved is not None
+    return read_asset(saved, ServerAsset.POSTER)
+
+
+UPDATED = ("collection.updated", {"collection_id": 1, "titles": False})
+
+
+def _missing_from(poster: Asset) -> list[int | None]:
+    return [copy.server_id for copy in missing_deliveries(poster)]
+
+
+async def test_deleting_collection_art_leaves_the_plex_copy_it_cannot_delete(
+    tmp_path: Path, database: Database, app_config: Settings
+) -> None:
+    """Plex's API has no delete, so its copy still shows the uploaded image."""
+    deleter = DeletingProvider(app_config, 2, fails=False)
+    service = await _on_two_servers(
+        tmp_path,
+        database,
+        app_config,
+        TwoServers(ArtProvider(app_config), deleter),
+    )
+
+    await service.collections.remove(
+        1, ArtType.POSTER, AssetRemoval(forget=False, delete_from_server=True)
+    )
+
+    assert deleter.deleted_art == [("box", ArtType.POSTER)]
+    assert _missing_from(await _poster(database)) == [2]
+
+
+async def test_a_copy_that_deleted_its_art_before_another_failed_is_recorded(
+    tmp_path: Path, database: Database, app_config: Settings
+) -> None:
+    publisher = FakePublisher()
+    service = await _on_two_servers(
+        tmp_path,
+        database,
+        app_config,
+        TwoServers(
+            DeletingProvider(app_config, 1, fails=False),
+            DeletingProvider(app_config, 2, fails=True),
+        ),
+        publisher,
+    )
+
+    with pytest.raises(MediaServerError):
+        await service.collections.remove(
+            1, ArtType.POSTER, AssetRemoval(delete_from_server=True)
+        )
+
+    poster = await _poster(database)
+    # The removal failed, so the selection stays; the sync sends it back.
+    assert poster.upload_hash == "kept"
+    assert _missing_from(poster) == [1]
+    assert publisher.broadcasts == [UPDATED]
+
+
+async def test_art_a_copy_took_before_another_failed_is_recorded_as_chosen(
+    tmp_path: Path, database: Database, app_config: Settings
+) -> None:
+    publisher = FakePublisher()
+    plex = ArtProvider(app_config)
+    service = await _on_two_servers(
+        tmp_path,
+        database,
+        app_config,
+        TwoServers(plex, DeletingProvider(app_config, 2, fails=True)),
+        publisher,
+    )
+
+    data = BytesIO()
+    Image.new("RGB", (200, 300), "green").save(data, format="PNG")
+    upload = await service.uploads.store(data.getvalue())
+
+    with pytest.raises(MediaServerError):
+        await service.collections.save(
+            1, ArtType.POSTER, SaveCollectionArtRequest(upload_hash=upload.upload_hash)
+        )
+
+    poster = await _poster(database)
+    assert len(plex.uploads) == 1
+    assert poster.upload_hash == upload.upload_hash
+    assert publisher.broadcasts == [UPDATED]
+    assert _missing_from(poster) == [2]

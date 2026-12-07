@@ -4,7 +4,7 @@ lazy import logging
 lazy import time
 lazy from collections.abc import Callable, Coroutine
 lazy from dataclasses import dataclass, field
-lazy from datetime import datetime
+lazy from datetime import datetime, timedelta
 lazy from pathlib import Path
 lazy from typing import Any
 
@@ -56,6 +56,11 @@ lazy from .tmdb_enrichment import TmdbEnrichment
 lazy from .tmdb_seasons import TmdbSeasonSync
 
 logger = logging.getLogger(__name__)
+
+#: How far before its checkpoint a poll looks. Servers stamp changes by
+#: their own clocks, which can run behind Overture's, and Plex by whole
+#: seconds; reading a change again leaves its title as it is.
+POLL_OVERLAP = timedelta(minutes=5)
 
 #: The counters of a full sync, as its schedule shows them.
 _FULL_SYNC_COUNTERS = frozendict(
@@ -261,7 +266,9 @@ class SyncEngine:
                 checkpoints[provider.server_id] = now
                 continue
             turn = ServerTurn(provider.server_id, frozenset(server_order[:position]))
-            if await self._poll_server(provider, since, turn, config, tally):
+            if await self._poll_server(
+                provider, since - POLL_OVERLAP, turn, config, tally
+            ):
                 checkpoints[provider.server_id] = now
         # New titles get their TMDB facts immediately, so criteria match them before
         # the next full sync.

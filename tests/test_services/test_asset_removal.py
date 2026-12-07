@@ -8,7 +8,7 @@ lazy import pytest
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
-lazy from overture.db.ledger import read_asset
+lazy from overture.db.ledger import local_file, read_asset
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import ArtType, MediaType, ServerAsset
 lazy from overture.media_servers.adapters import ServerTheme
@@ -272,6 +272,57 @@ async def test_deleting_a_theme_removes_only_mp3_theme_songs(
     assert item is not None
     await db_session.refresh(item)
     assert (theme_of(item).youtube_id, theme_file_hash(item)) == (None, None)
+
+
+async def test_a_theme_the_server_deletes_with_its_file_is_recorded_gone(
+    tmp_path: Path, db_session: AsyncSession, app_config: Settings
+) -> None:
+    folder = tmp_path / "Movie"
+    await _item(db_session, folder)
+
+    class Jellyfin(Server):
+        """Deleting a theme song deletes its file in the media folder."""
+
+        @override
+        async def delete_theme(self, server_item_id: str, theme_id: str | None) -> None:
+            await super().delete_theme(server_item_id, theme_id)
+            (folder / "theme.mp3").unlink()
+
+    server = Jellyfin(themes=[ServerTheme(id="t1", path="/media/Movie/theme.mp3")])
+    runtime = _runtime(tmp_path, db_session, server, app_config)
+
+    await runtime.themes.remove(1, AssetRemoval(forget=False, delete_from_server=True))
+
+    item = await db_session.get(MediaItem, 1)
+    assert item is not None
+    await db_session.refresh(item)
+    assert theme_file_hash(item) is None
+
+
+async def test_art_the_server_deletes_with_its_file_is_recorded_gone(
+    tmp_path: Path, db_session: AsyncSession, app_config: Settings
+) -> None:
+    folder = tmp_path / "Movie"
+    await _item(db_session, folder)
+
+    class Jellyfin(Server):
+        """Artwork saved into media folders goes with the image."""
+
+        @override
+        async def delete_art(self, server_id: str, art_type: ArtType) -> None:
+            await super().delete_art(server_id, art_type)
+            (folder / "poster.jpg").unlink()
+
+    runtime = _runtime(tmp_path, db_session, Jellyfin(), app_config)
+
+    await runtime.art.remove(
+        1, ArtType.POSTER, AssetRemoval(forget=False, delete_from_server=True)
+    )
+
+    item = await db_session.get(MediaItem, 1)
+    assert item is not None
+    await db_session.refresh(item)
+    assert local_file(read_asset(item, ServerAsset.POSTER)) is None
 
 
 async def test_overtures_own_file_goes_before_the_server_is_asked_to_delete(

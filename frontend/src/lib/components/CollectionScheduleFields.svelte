@@ -1,17 +1,12 @@
 <script module lang="ts">
   import { TEXT_LIMITS } from "../../generated/settings";
   import type { ScheduleData } from "../utils/collectionFormShared.svelte";
-
-  const REMOVE_KEEP = [
-    [true, "Remove from server"],
-    [false, "Keep on server"],
-  ] as const;
 </script>
 
 <script lang="ts">
   import FieldRow from "./FieldRow.svelte";
   import InheritedSelect from "./InheritedSelect.svelte";
-  import type { PolicyLevel } from "./CollectionPolicyFields.svelte";
+  import { REMOVE_KEEP, type PolicyLevel } from "./CollectionPolicyFields.svelte";
 
   let {
     policy = $bindable(),
@@ -31,7 +26,9 @@
   <FieldRow
     label="Active from (MM-DD)"
     for={`${id}-from`}
-    hint="Blank for all year. A range can cross New Year."
+    hint={level === "collection"
+      ? "Blank takes the group's dates, all year without them. A range can cross New Year."
+      : "Blank for all year. A range can cross New Year."}
   >
     <input
       id={`${id}-from`}

@@ -8,6 +8,7 @@ import type {
 import CustomFilterCard from "../../../lib/components/CustomFilterCard.svelte";
 import { queryClient } from "../../../lib/rest/queryClient";
 import { mockFetchRoutes } from "../../helpers/fetch";
+import { answerConfirmation } from "../../helpers/notifications";
 import { renderWithQueryClient } from "../../helpers/render";
 
 const unarted: CollectionFieldRead = {
@@ -141,11 +142,14 @@ describe("CustomFilterCard", () => {
       media_types: ["movie", "show"],
       unavailable: {},
     };
+    let saves = 0;
     const { calls } = mockFetchRoutes({
       "/api/library/filters/capabilities": { fields: [unarted], sources: [] },
       "/api/library/filters/saved": [shared],
       "/api/library/filters/saved/1": (call: { init: RequestInit }) =>
-        Response.json({ ...shared, ...JSON.parse(String(call.init.body)) }),
+        ++saves === 1
+          ? Response.json({ detail: "Name taken" }, { status: 409 })
+          : Response.json({ ...shared, ...JSON.parse(String(call.init.body)) }),
     });
     renderWithQueryClient(CustomFilterCard, { filterId: 1, mediaType: "movie" });
 
@@ -161,8 +165,37 @@ describe("CustomFilterCard", () => {
 
     await fireEvent.input(screen.getByLabelText("Name"), { target: { value: "No art" } });
     await fireEvent.click(screen.getByRole("button", { name: "Save filter" }));
-    await waitFor(() => expect(calls.some((call) => call.init.method === "PUT")).toBe(true));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Name taken");
+    await fireEvent.click(screen.getByRole("button", { name: "Save filter" }));
+    // A save that succeeds clears the failure before it.
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(saves).toBe(2);
     const updated = calls.find((call) => call.init.method === "PUT");
     expect(JSON.parse(String(updated?.init.body))).toMatchObject({ name: "No art" });
+  });
+
+  it("deletes a saved filter only once confirmed", async () => {
+    const shared: SavedFilterRead = {
+      id: 1,
+      name: "Unarted",
+      criteria: { mode: "all", conditions: [], groups: [] },
+      media_type: null,
+      media_types: ["movie", "show"],
+      unavailable: {},
+    };
+    const { calls } = mockFetchRoutes({
+      "/api/library/filters/capabilities": { fields: [unarted], sources: [] },
+      "/api/library/filters/saved": [shared],
+      "/api/library/filters/saved/1": { status: "ok" },
+    });
+    renderWithQueryClient(CustomFilterCard, { filterId: 1, mediaType: "movie" });
+
+    await fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await answerConfirmation(false);
+    expect(calls.some((call) => call.init.method === "DELETE")).toBe(false);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await answerConfirmation(true);
+    await waitFor(() => expect(calls.some((call) => call.init.method === "DELETE")).toBe(true));
   });
 });

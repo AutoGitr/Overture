@@ -132,16 +132,18 @@ class CollectionGroups:
                 rows = await repo.group_members(group) if group else []
             if group is None:
                 raise PublicServiceError(404, "Collection group not found")
-            rows = await self._separators.discard(rows)
-            if rows and body.collections is None:
+            # The separator goes with the group, so only once the group does.
+            held = [row for row in rows if row.kind is not CollectionKind.SEPARATOR]
+            if held and body.collections is None:
                 raise PublicServiceError(
                     422, "Choose what happens to the group's collections"
                 )
             if body.collections in ("orphan", "both"):
-                await self._release(rows, body.collections, result)
+                await self._release(held, body.collections, result)
             else:
-                result.collection_ids.extend(row.id or 0 for row in rows)
+                result.collection_ids.extend(row.id or 0 for row in held)
             if not result.errors:
+                await self._separators.discard(rows)
                 await self._drop(name, body.group)
         await self._access.changed()
         return result
@@ -177,7 +179,7 @@ class CollectionGroups:
         for row in await CollectionRepository(session).group_members(group):
             if row.generated_value is None:
                 continue
-            row.generated_value = None
+            row.leave_set()
             row.updated_at = utc_now()
             session.add(row)
 
@@ -193,7 +195,7 @@ class CollectionGroups:
                 moved_to = await repo.ensure_group(move_to)
                 for row in members:
                     row.group = moved_to
-                    row.generated_value = None
+                    row.leave_set()
                     row.updated_at = utc_now()
                     session.add(row)
                 await session.flush()

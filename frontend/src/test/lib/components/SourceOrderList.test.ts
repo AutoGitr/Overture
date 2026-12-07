@@ -117,4 +117,23 @@ describe("SourceOrderList", () => {
 
     expect(onmove).not.toHaveBeenCalled();
   });
+
+  it("ignores a source dropped from another list that names the same sources", async () => {
+    const { onmove } = renderList();
+
+    await fireEvent.drop(row("TMDB"), { dataTransfer: { getData: () => "fanart" } });
+
+    expect(onmove).not.toHaveBeenCalled();
+  });
+
+  it("moves a source past its enabled neighbour with the arrow keys", async () => {
+    const { onmove } = renderList({ disabledSources: ["fanart"] });
+
+    await fireEvent.keyDown(screen.getByRole("button", { name: "Move TMDB" }), {
+      key: "ArrowDown",
+    });
+    await fireEvent.keyDown(screen.getByRole("button", { name: "Move TMDB" }), { key: "ArrowUp" });
+
+    expect(onmove.mock.calls).toEqual([["tmdb", "overturedb"]]);
+  });
 });

@@ -3,7 +3,7 @@
 lazy from datetime import datetime
 lazy from typing import Annotated, Literal
 
-lazy from pydantic import Field
+lazy from pydantic import AwareDatetime, Field
 
 lazy from ..domain import Agreement, CatalogMediaType, MediaType
 lazy from .art import ArtCandidate
@@ -254,6 +254,10 @@ class CatalogDraftsDiscard(StrictBaseModel):
         list[Annotated[str, Field(min_length=1, max_length=100)]],
         Field(min_length=1, max_length=5000),
     ]
+    #: When an export started: only the drafts it carried are discarded, those
+    #: the catalog contract accepts and unchanged since. ``None`` discards
+    #: every named entry's draft.
+    exported_at: AwareDatetime | None = None
 
 
 class CatalogDraftsDiscarded(StrictBaseModel):

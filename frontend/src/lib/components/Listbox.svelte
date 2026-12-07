@@ -100,6 +100,8 @@
   }
 </script>
 
+<!-- Keep focus on the combobox trigger while choosing an option or
+     scrolling the list, which a focusable scroller would take. -->
 <ul
   bind:this={list}
   {id}
@@ -108,19 +110,18 @@
   aria-label={label}
   aria-multiselectable={multiple || undefined}
   {@attach place}
+  onpointerdown={(event) => event.preventDefault()}
 >
   {#each items as item, index (item.key)}
     {#if item.group && item.group !== items[index - 1]?.group}
       <li class="caps-label group-label" role="presentation">{item.group}</li>
     {/if}
-    <!-- Keep focus on the combobox trigger while choosing an option. -->
     <li
       id={`${id}-${index}`}
       role="option"
       aria-selected={item.selected}
       aria-disabled={item.disabled || undefined}
       class={["menu-option", { active: index === active }]}
-      onpointerdown={(event) => event.preventDefault()}
       onclick={() => {
         if (!item.disabled) onchoose(index);
       }}

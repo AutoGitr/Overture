@@ -288,6 +288,7 @@ class CatalogService:
                     "items": 0,
                     "movies": 0,
                     "shows": 0,
+                    "collections": 0,
                     "seasons": 0,
                 }
             )

@@ -4,6 +4,7 @@ import { getCatalogCountsOptions } from "../../../generated/rest/@tanstack/svelt
 import { queryClient } from "../../../lib/rest/queryClient";
 import OvertureDbPopup from "../../../lib/popups/OvertureDbPopup.svelte";
 import { storeCatalogStatus } from "../../../lib/realtime/cache";
+import { serverClock } from "../../../lib/realtime/serverClock";
 import { catalogSyncState } from "../../../lib/stores/jobStates.svelte";
 import { uiState } from "../../../lib/stores/uiState.svelte";
 import { mockFetchRoutes } from "../../helpers/fetch";
@@ -174,7 +175,8 @@ describe("OvertureDbPopup export", () => {
     expect(await archive.text()).toBe("zip");
   });
 
-  it("offers to discard the exported drafts once the export succeeds", async () => {
+  it("offers to discard the drafts the export carried once it succeeds", async () => {
+    serverClock.sync("2026-01-01T00:00:00.000Z");
     storeCatalogStatus(catalogStatus({ enabled: true }));
     queryClient.setQueryData(getCatalogCountsOptions().queryKey, {
       movies: 2,
@@ -202,12 +204,16 @@ describe("OvertureDbPopup export", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Export selections" }));
     await answerConfirmation(true);
 
+    // Only drafts unchanged since the export started go.
     await waitFor(() =>
-      expect(calls.find((call) => call.init.method === "DELETE")?.init.body).toBe(
-        JSON.stringify({ entry_keys: ["tmdb-1"] }),
-      ),
+      expect(
+        JSON.parse(String(calls.find((call) => call.init.method === "DELETE")?.init.body)),
+      ).toEqual({
+        entry_keys: ["tmdb-1"],
+        exported_at: expect.stringMatching(/^2026-01-01T00:00/),
+      }),
     );
-    expect(await screen.findByText("Discarded 1 drafts.")).toBeInTheDocument();
+    expect(await screen.findByText("Discarded 1 draft.")).toBeInTheDocument();
   });
 
   it("reports a failed export", async () => {

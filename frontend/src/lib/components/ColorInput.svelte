@@ -52,6 +52,9 @@
       rawText = null;
       e.currentTarget.blur();
     } else if (e.key === "Escape") {
+      // Undoing the edit is all Escape does here; the dialog around stays open.
+      e.preventDefault();
+      e.stopPropagation();
       value = initialValueOnFocus;
       isFocused = false;
       rawText = null;

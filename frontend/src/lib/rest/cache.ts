@@ -15,12 +15,14 @@ import type {
   CatalogMediaType,
   CatalogEntryRow,
   CollectionDetail,
+  CollectionPosterStyle,
   CollectionRead,
   MediaItemListResponse,
   MediaItemRead,
   MediaItemSummary,
 } from "../../generated/rest/types.gen";
 import type { ApiTag, SchedulesChangedEvent } from "../../generated/ws";
+import { collectionPosterField } from "../utils/collectionPosters";
 import { toLibrarySummary } from "./mediaItemSummary";
 import { queryClient, queryOperationId } from "./queryClient";
 
@@ -48,6 +50,7 @@ type TaggedQueryKey = readonly [
     query?: {
       media_type?: string | null;
       artwork_source?: string;
+      posters?: CollectionPosterStyle;
     };
   },
 ];
@@ -244,25 +247,39 @@ export function storeCatalogDetail(target: CatalogTarget, detail: CatalogEntryDe
         : current,
   );
   queryClient.setQueryData(getCatalogEntryOptions({ path: target }).queryKey, detail);
-  const { seasons, ...entry } = detail.draft ?? detail.entry;
-  queryClient.setQueriesData<CatalogEntryRow[]>(
-    { predicate: ({ queryKey }) => isTaggedQuery(queryKey, "listCatalogEntries") },
-    (rows) =>
-      rows?.map((row) =>
+  const shown = detail.draft ?? detail.entry;
+  const {
+    seasons,
+    poster_url_individual: _individual,
+    poster_url_matte: _matte,
+    poster_url_overlay: _overlay,
+    ...entry
+  } = shown;
+  for (const [queryKey, rows] of cachedResponses<CatalogEntryRow[]>("listCatalogEntries")) {
+    if (!(rows && isTaggedQuery(queryKey, "listCatalogEntries"))) continue;
+    // A collection's row shows its poster of the style its list asked for.
+    const posterUrl =
+      shown.media_type === "collection"
+        ? shown[collectionPosterField(queryKey[0].query?.posters ?? "individual")]
+        : shown.poster_url;
+    queryClient.setQueryData(
+      queryKey,
+      rows.map((row) =>
         row.entry_key === detail.entry_key && row.media_type === detail.entry.media_type
           ? {
               ...row,
               ...entry,
+              poster_url: posterUrl,
               has_draft: detail.draft !== null,
               season_posters: seasons?.length ?? 0,
-              poster_preview_url:
-                row.poster_url === entry.poster_url ? row.poster_preview_url : null,
+              poster_preview_url: row.poster_url === posterUrl ? row.poster_preview_url : null,
               library_item_id: detail.library_item_id,
               library_collection_id: detail.library_collection_id,
             }
           : row,
       ),
-  );
+    );
+  }
   void queryClient.invalidateQueries({
     predicate: ({ queryKey }) =>
       isTaggedQuery(queryKey, "listCatalogEntries") ||

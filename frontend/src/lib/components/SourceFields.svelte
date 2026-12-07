@@ -140,9 +140,17 @@
       }}
     />
     <div role="group" aria-label={`${label} credits`}>
-      <!-- A person source needs at least one role, so nothing clears them all at once. -->
+      <!-- A person source needs at least one role, so its last one cannot be cleared. -->
       <CheckboxList
-        options={ROLES.map(([value, roleLabel]) => ({ value, label: roleLabel }))}
+        options={ROLES.map(([value, roleLabel]) => {
+          const last = source.roles.length === 1 && source.roles[0] === value;
+          return {
+            value,
+            label: roleLabel,
+            disabled: last,
+            title: last ? "A person source needs at least one credit" : undefined,
+          };
+        })}
         selected={source.roles}
         ontoggle={(role) => {
           source.roles = toggleSelectedValue(source.roles, role);
@@ -157,6 +165,7 @@
     />
     <input
       type="number"
+      required
       min="1"
       max="500"
       aria-label={`${label} chart length`}

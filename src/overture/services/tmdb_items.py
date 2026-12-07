@@ -246,7 +246,7 @@ class TmdbItemsService:
                 results=await self._item_results(media_type, titles), matched=matched
             )
         searches = [self._title_search(media_type, query)]
-        if query.isdigit():
+        if query.isdecimal():
             searches.insert(0, self._id_lookup(media_type, int(query)))
         found = await self._fetch(asyncio.gather(*searches))
         # A title both searches find is listed once, where it first appears.
@@ -288,7 +288,7 @@ class TmdbItemsService:
         query = query.strip()
         if not query:
             return TmdbPersonSearchResponse(results=[])
-        if query.isdigit():
+        if query.isdecimal():
             person, found = await self._fetch(
                 asyncio.gather(
                     self._tmdb.get_person(int(query)),

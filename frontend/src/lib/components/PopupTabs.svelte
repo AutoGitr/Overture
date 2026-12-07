@@ -17,11 +17,34 @@
     idPrefix: string;
     onselect: (tab: T) => void;
   } = $props();
+
+  /** The arrow keys, Home and End move between tabs, which are one Tab stop. */
+  function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
+    const index = tabs.findIndex((tab) => tab.id === active);
+    const last = tabs.length - 1;
+    const next =
+      event.key === "ArrowRight"
+        ? index === last ? 0 : index + 1
+        : event.key === "ArrowLeft"
+          ? index <= 0 ? last : index - 1
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? last
+              : null;
+    const tab = next === null ? undefined : tabs[next];
+    if (!tab) return;
+    event.preventDefault();
+    onselect(tab.id);
+    event.currentTarget
+      .querySelector<HTMLElement>(`#${CSS.escape(`${idPrefix}-tab-${tab.id}`)}`)
+      ?.focus();
+  }
 </script>
 
 <!-- Rendered in a popup's header under its title, so the tabs never scroll
      away with the body. -->
-<div class="popup-tabs" role="tablist" aria-label={label}>
+<div class="popup-tabs" role="tablist" aria-label={label} tabindex="-1" {onkeydown}>
   {#each tabs as tab (tab.id)}
     <button
       type="button"
@@ -30,6 +53,7 @@
       onclick={() => onselect(tab.id)}
       role="tab"
       aria-selected={active === tab.id}
+      tabindex={active === tab.id ? 0 : -1}
       aria-controls="{idPrefix}-panel-{tab.id}"
     >
       <tab.icon size={15} />

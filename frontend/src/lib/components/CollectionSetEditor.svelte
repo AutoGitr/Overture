@@ -80,20 +80,22 @@
     )[0];
   }
   let sharedSources = $derived(dimension?.smart_only ? [] : (capabilities?.sources ?? []));
-  let entries = $derived(preview.data ?? null);
+  /** What the preview is asked for: the set as the form holds it now. */
+  let request = $derived({
+    generator: { ...$state.snapshot(generator), library_ids: libraryIds },
+    group: group.trim() || null,
+    minimum_items: minimum,
+  });
+  /** The last preview answers the set as it is, not as it was before an edit. */
+  let previewed = $derived(JSON.stringify(preview.variables?.body) === JSON.stringify(request));
+  let entries = $derived(previewed ? (preview.data ?? null) : null);
   let created = $derived(
     entries?.filter((entry) => !entry.below_minimum && !entry.title_taken_by) ?? [],
   );
   let taken = $derived(entries?.filter((entry) => !!entry.title_taken_by) ?? []);
 
   function runPreview() {
-    preview.mutate({
-      body: {
-        generator: { ...$state.snapshot(generator), library_ids: libraryIds },
-        group: group.trim() || null,
-        minimum_items: minimum,
-      },
-    });
+    preview.mutate({ body: request });
   }
 
 </script>
@@ -281,7 +283,7 @@
       onclick={runPreview}>Preview collections</PendingButton
     >
   </div>
-  {#if preview.error}
+  {#if previewed && preview.error}
     <p role="alert">{errorMessage(preview.error, "Could not preview the set")}</p>
   {:else if entries}
     <p class="hint">

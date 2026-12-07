@@ -1,6 +1,7 @@
 import { mediaServerState } from "../stores/mediaServerState.svelte";
 import type {
   DownloadJobEvent,
+  DownloadStatus,
   RealtimeSnapshot,
   ServerWebSocketDataMessage,
 } from "../../generated/ws";
@@ -10,7 +11,11 @@ import { serverClock } from "./serverClock";
 import { appUpdate } from "../stores/appUpdate.svelte";
 import { serverZone } from "../stores/serverZone.svelte";
 
-const ACTIVE_DOWNLOAD_STATUSES = new Set(["pending", "running", "started", "progress"]);
+const ACTIVE_DOWNLOAD_STATUSES: ReadonlySet<DownloadStatus> = new Set([
+  "pending",
+  "started",
+  "progress",
+]);
 
 type DownloadMessage = Extract<ServerWebSocketDataMessage, { event: `download.${string}` }>;
 
@@ -44,6 +49,11 @@ class RealtimeStream {
     this.epoch = null;
     this.sequence = -1;
     this.downloads = [];
+  }
+
+  /** Return whether every event up to *snapshot* is already applied. */
+  covers(snapshot: RealtimeSnapshot): boolean {
+    return this.epoch === snapshot.epoch && this.sequence >= snapshot.sequence;
   }
 
   /** Adopt a snapshot unless it is strictly behind what is already applied. */

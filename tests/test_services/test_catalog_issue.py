@@ -15,6 +15,7 @@ lazy from overture.domain import (
     ServerAsset,
 )
 lazy from overture.services.catalog.issue import (
+    MAX_ISSUE_URL_LENGTH,
     collection_issue,
     contribution_issue,
     item_issue,
@@ -215,3 +216,36 @@ def test_a_collection_replacement_names_consistent_poster_before_background() ->
             "overlay poster, background OvertureDB holds"
         )
     ]
+
+
+def test_a_link_too_long_for_github_leaves_the_season_posters_to_paste() -> None:
+    seasons = [
+        {
+            "season_num": number,
+            "poster_url": f"https://image.tmdb.org/t/p/original/s{number:03d}"
+            "abcdefghijklmnopqrstuvwxyz.jpg",
+        }
+        for number in range(1, 121)
+    ]
+    issue = contribution_issue(
+        {
+            "media_type": "show",
+            "title": "Long Running",
+            "year": 1989,
+            "tmdb_id": 456,
+            "tvdb_id": None,
+            "imdb_id": None,
+            "poster_url": POSTER,
+            "background_url": None,
+            "seasons": seasons,
+            "youtube_id_overturedb": None,
+            "youtube_id_themerrdb": None,
+        },
+        [],
+    )
+
+    assert issue.url is not None
+    assert len(issue.url) <= MAX_ISSUE_URL_LENGTH
+    assert "season_posters" not in _query(issue.url)
+    assert _query(issue.url)["poster_url"] == POSTER
+    assert any("Season posters" in note for note in issue.notes)

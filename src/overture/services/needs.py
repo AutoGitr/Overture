@@ -42,7 +42,7 @@ async def apply_needs(
     """Record what is wanted for each of *items* and *collections*."""
     catalog = CatalogRepository(session)
     if items:
-        matched = await catalog.match_items(items)
+        matched = await catalog.own_items(items)
         trusted = any(
             entry and entry.no_theme for entry in matched
         ) and await _trusts_no_theme(session, await get_app_settings(session))

@@ -1509,6 +1509,10 @@ export type CatalogDraftsDiscard = {
      * Entry Keys
      */
     entry_keys: Array<string>;
+    /**
+     * Exported At
+     */
+    exported_at?: string | null;
 };
 
 /**

@@ -15,6 +15,7 @@
   import { catalogSyncState } from "../stores/jobStates.svelte";
   import { uiState } from "../stores/uiState.svelte";
   import { errorMessage } from "../utils/errors";
+  import { serverClock } from "../realtime/serverClock";
   import { formatBytes, formatInstant } from "../utils/popupFormat";
   import CardColumn from "../components/CardColumn.svelte";
   import PopupShell from "../components/PopupShell.svelte";
@@ -42,6 +43,7 @@
 
   async function exportSelections() {
     feedback.clear();
+    const exportedAt = serverClock.isoNow();
     try {
       const data = await exportRequest.mutateAsync();
       const url = URL.createObjectURL(data);
@@ -56,11 +58,11 @@
       feedback.error(errorMessage(error, "Failed to export selections"));
       return;
     }
-    await offerDraftDiscard();
+    await offerDraftDiscard(exportedAt);
   }
 
   /** Drafts the export carried are done with once they reach an issue. */
-  async function offerDraftDiscard() {
+  async function offerDraftDiscard(exportedAt: string) {
     if (!draftCount) return;
     const confirmed = await confirmAction({
       title: "Discard exported drafts?",
@@ -71,7 +73,9 @@
     });
     if (!confirmed) return;
     try {
-      feedback.success(`Discarded ${await discardDrafts(await draftedEntries())} drafts.`);
+      feedback.success(
+        `Discarded ${countOf(await discardDrafts(await draftedEntries(), exportedAt), "draft")}.`,
+      );
     } catch (error) {
       feedback.error(errorMessage(error, "Could not discard the drafts"));
     }

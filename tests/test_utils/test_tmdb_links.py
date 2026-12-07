@@ -16,6 +16,7 @@ lazy from overture.utils.tmdb_links import tmdb_page_id
         ("https://example.com/list/8136", None),
         ("Tom Hanks", None),
         ("0", None),
+        ("²", None),
     ],
 )
 def test_an_id_is_read_from_a_number_or_a_tmdb_page_link(

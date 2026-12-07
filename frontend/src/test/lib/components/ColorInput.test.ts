@@ -51,6 +51,18 @@ describe("ColorInput", () => {
     expect(textInput).toHaveValue("#ff0055");
   });
 
+  it("puts back the colour on Escape without letting the dialog around close", async () => {
+    render(ColorInput, { value: "#6366f1", label: "Accent color" });
+    const textInput = screen.getByLabelText("Accent color hex value");
+    await fireEvent.focus(textInput);
+    await fireEvent.input(textInput, { target: { value: "#12" } });
+
+    const unhandled = await fireEvent.keyDown(textInput, { key: "Escape" });
+
+    expect(unhandled).toBe(false);
+    expect(textInput).toHaveValue("#6366f1");
+  });
+
   it("expands 3-digit shorthand to 6 digits on blur", async () => {
     render(ColorInput, {
       value: "#6366f1",

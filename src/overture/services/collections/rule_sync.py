@@ -426,11 +426,15 @@ class RuleSync:
                 )
                 and not waiting.isdisjoint(other.library_ids)
             ]
-        for other in others:
+        for listed in others:
             async with (
-                self._access.asset_locks.acquire(f"collection:{other.id}"),
+                self._access.asset_locks.acquire(f"collection:{listed.id}"),
                 self._access.database.write_session() as session,
             ):
+                # Read again under its lock: a sync may have moved or adopted it.
+                other = await CollectionRepository(session).get(listed.id or 0)
+                if other is None or other.rule is not None:
+                    continue
                 saved = await self._access.require(session, row.id or 0)
                 held = {
                     part.library_id: (part.server_item_id, part.server_path)

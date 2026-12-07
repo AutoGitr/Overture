@@ -14,11 +14,22 @@ def _resolve_roots(folder_paths: list[str]) -> list[str]:
 
     An item folder that is not a symlink resolves inside its resolved parent,
     so it adds no root of its own; resolving only the few distinct parents
-    keeps a large library from costing several stats per item.
+    keeps a large library from costing several stats per item. A movie file
+    kept directly in a library at the top of a filesystem has that library
+    as its folder, whose parent would trust the whole filesystem; the folder
+    is trusted instead.
     """
     item_folders = [Path(folder_path) for folder_path in folder_paths]
-    roots = {real_path(parent) for parent in {folder.parent for folder in item_folders}}
-    roots.update(real_path(folder) for folder in item_folders if folder.is_symlink())
+    parents = {parent: real_path(parent) for parent in {f.parent for f in item_folders}}
+    whole = {
+        parent for parent, root in parents.items() if Path(root) == Path(root).parent
+    }
+    roots = {root for parent, root in parents.items() if parent not in whole}
+    roots.update(
+        real_path(folder)
+        for folder in item_folders
+        if folder.is_symlink() or folder.parent in whole
+    )
     return sorted(roots)
 
 

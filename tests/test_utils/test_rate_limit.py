@@ -15,10 +15,16 @@ lazy from tests.pause_clock import PauseClock
 
 @pytest.mark.parametrize(
     ("header", "seconds"),
-    [("120", 120), ("0", 0), ("", None), ("Wed, 21 Oct 2026 07:28:00 GMT", None)],
+    [
+        ("120", 120),
+        ("0", 0),
+        ("", None),
+        ("²", None),
+        ("Wed, 21 Oct 2026 07:28:00 GMT", None),
+    ],
 )
 def test_retry_after_reads_only_delay_seconds(header: str, seconds: int | None) -> None:
-    headers = {"Retry-After": header} if header else {}
+    headers = [(b"Retry-After", header.encode("latin-1"))] if header else []
     assert retry_after_seconds(httpx2.Response(429, headers=headers)) == seconds
 
 

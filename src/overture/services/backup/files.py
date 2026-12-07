@@ -22,6 +22,9 @@ lazy from ...utils.time import local_now
 
 logger = logging.getLogger(__name__)
 
+#: The files SQLite keeps beside a database while it writes it.
+_SQLITE_SIDE_FILES = ("-journal", "-wal", "-shm")
+
 #: A backup's name carries the local time it was taken, to the second, and,
 #: for one taken before an upgrade, the schema revision the copy is at.
 _BACKUP_NAME = re.compile(r"overture_(\d{8}_\d{6})(?:_\d+)*(?:_at_([0-9a-z]+))?\.db")
@@ -125,6 +128,12 @@ class BackupStore:
     def _clean_abandoned(self) -> None:
         if self.directory.is_dir():
             for leftover in staged_leftovers(self.directory):
+                # SQLite writes the copy through the staged path, keeping its
+                # journal beside it.
+                for sqlite_file in _SQLITE_SIDE_FILES:
+                    leftover.with_name(leftover.name + sqlite_file).unlink(
+                        missing_ok=True
+                    )
                 leftover.unlink(missing_ok=True)
 
     def _create(

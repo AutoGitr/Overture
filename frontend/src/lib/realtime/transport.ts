@@ -113,6 +113,7 @@ class RealtimeTransport {
     this.snapshotController?.abort();
     this.snapshotController = null;
     this.resetStream();
+    realtimeStream.reset();
     realtimeConnectionState.reset();
   }
 
@@ -129,9 +130,10 @@ class RealtimeTransport {
     realtimeConnectionState.refreshing = true;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(SNAPSHOT_TIMEOUT)]);
     try {
-      await loadRealtimeSnapshot(signal);
-      signal.throwIfAborted();
-      await invalidateReconnectData();
+      if (await loadRealtimeSnapshot(signal)) {
+        signal.throwIfAborted();
+        await invalidateReconnectData();
+      }
       signal.throwIfAborted();
       realtimeConnectionState.synced();
     } catch (error) {
@@ -203,8 +205,12 @@ class RealtimeTransport {
       });
   }
 
+  /**
+   * Start a connection over. The stream keeps its position: the server numbers
+   * an epoch's events in one sequence, so a snapshot of the same epoch
+   * continues what is shown, a run's log included.
+   */
   private resetStream(): void {
-    realtimeStream.reset();
     this.buffered = [];
     this.resyncRequestedAt = 0;
     this.syncedConnection = false;

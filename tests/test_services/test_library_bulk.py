@@ -1,5 +1,6 @@
 """Bulk library operations commit and publish whole sets of items."""
 
+lazy import asyncio
 lazy from pathlib import Path
 
 lazy import pytest
@@ -158,3 +159,43 @@ async def test_large_bulk_operation_batches_sql_and_rolls_back_as_one_transactio
             item.monitored is fail_second_batch
             for item in (await session.exec(select(MediaItem))).all()
         )
+
+
+async def test_bulk_delete_waits_for_a_download_saving_to_an_item(
+    tmp_path: Path, database: Database, app_config: Settings
+) -> None:
+    runtime = make_runtime(
+        config_dir=tmp_path, database=database, app_config=app_config
+    )
+    async with database.write_session() as session:
+        for item_id in (1, 2):
+            session.add(
+                MediaItem(id=item_id, title="Movie", media_type=MediaType.MOVIE)
+            )
+    saving = asyncio.Event()
+    saved = asyncio.Event()
+
+    async def save() -> None:
+        # A download holds the item's lock while it writes and records a file.
+        async with runtime.asset_storage.asset_locks.acquire(2):
+            saving.set()
+            await saved.wait()
+
+    download = asyncio.create_task(save())
+    await saving.wait()
+    delete = asyncio.create_task(
+        runtime.library.bulk_operate_items(
+            BulkItemOperation(item_ids=[1, 2], operation="delete")
+        )
+    )
+    for _ in range(20):
+        await asyncio.sleep(0)
+    async with database.read_session() as session:
+        assert await session.get(MediaItem, 2) is not None
+    assert not delete.done()
+
+    saved.set()
+    await download
+    result = await delete
+
+    assert sorted(result.item_ids) == [1, 2]

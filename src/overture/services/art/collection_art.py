@@ -1,7 +1,7 @@
 """Artwork of media-server collections: candidates, uploads and matching."""
 
 lazy import logging
-lazy from collections.abc import Callable
+lazy from collections.abc import Callable, Mapping
 
 lazy from fastapi.responses import FileResponse
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
@@ -12,6 +12,7 @@ lazy from ...db.ledger import (
     ContentFacts,
     Destination,
     Evidence,
+    Selection,
     clear_selection,
     confirm_delivery,
     content,
@@ -21,6 +22,7 @@ lazy from ...db.ledger import (
     record_content,
     select_art,
     select_upload,
+    selection,
 )
 lazy from ...db.ledger import generation as ledger_generation
 lazy from ...db.models.media_collection import MediaCollection
@@ -437,7 +439,8 @@ class CollectionArtService:
         Each copy is recorded as holding the content, named by the image link
         the server lists for it now. An inactive collection has no server copy,
         so the content is only recorded; the sync that puts the collection back
-        sends it.
+        sends it. When a copy fails after others took the image, those are
+        recorded before the error is raised.
         """
         kind = art_type.server_asset
         async with (
@@ -447,32 +450,49 @@ class CollectionArtService:
             async with self._database.read_session() as db:
                 row = await _require(db, collection_id, art_type)
             delivered: list[tuple[Destination, str | None]] = []
-            for destination in collection_destinations(
-                row, kind, self._provider_registry
-            ):
-                provider = self._provider_registry.get(destination.server_id or 0)
-                copy_id = destination.server_item_id or ""
-                await self._provider_registry.collections(
-                    provider.server_id
-                ).upload_art(copy_id, art_type, data, media_type)
-                delivered.append(
-                    (
-                        destination,
-                        await provider.get_collection_image_url(copy_id, art_type),
+            try:
+                for destination in collection_destinations(
+                    row, kind, self._provider_registry
+                ):
+                    provider = self._provider_registry.get(destination.server_id or 0)
+                    copy_id = destination.server_item_id or ""
+                    await self._provider_registry.collections(
+                        provider.server_id
+                    ).upload_art(copy_id, art_type, data, media_type)
+                    delivered.append(
+                        (
+                            destination,
+                            await provider.get_collection_image_url(copy_id, art_type),
+                        )
                     )
-                )
-            async with self._database.write_session() as db:
-                row = await _require(db, collection_id, art_type)
-                record(row)
-                now = utc_now()
-                place_collection(row, self._provider_registry)
-                for destination, server_url in delivered:
-                    confirm_delivery(row, kind, destination, ref=server_url, at=now)
-                row.updated_at = now
-                db.add(row)
-        await self._publisher.broadcast(
-            "collection.updated", {"collection_id": collection_id, "titles": False}
-        )
+            except Exception:
+                # A copy that took the image shows it: the choice is recorded,
+                # and the copies it missed are sent it by the next sync.
+                if delivered:
+                    await self._record_sent(collection_id, art_type, record, delivered)
+                    await self._art_changed(collection_id)
+                raise
+            await self._record_sent(collection_id, art_type, record, delivered)
+        await self._art_changed(collection_id)
+
+    async def _record_sent(
+        self,
+        collection_id: int,
+        art_type: ArtType,
+        record: Callable[[MediaCollection], None],
+        delivered: list[tuple[Destination, str | None]],
+    ) -> None:
+        """*record* the content sent, and each copy in *delivered* holding it."""
+        kind = art_type.server_asset
+        async with self._database.write_session() as db:
+            row = await _require(db, collection_id, art_type)
+            record(row)
+            now = utc_now()
+            place_collection(row, self._provider_registry)
+            for destination, server_url in delivered:
+                confirm_delivery(row, kind, destination, ref=server_url, at=now)
+            row.updated_at = now
+            db.add(row)
 
     async def _fetch(
         self, url: str, art_type: ArtType, *, rate_limit_retries: int
@@ -587,12 +607,17 @@ class CollectionArtService:
         art_type: ArtType,
         url: PublicArtUrl,
         poster_style: CollectionPosterStyle | None,
-    ) -> None:
+        planned: Selection | None,
+    ) -> bool:
         """Save *url* as the selection of the art in place, as :meth:`match` found.
 
         The content Overture holds is what the link matched, so it stays and
         so do the copies holding it. Without any, a copy's image was
         matched: the link is kept as the content that copy shows.
+
+        Returns:
+            Whether it was saved; ``False`` when the slot's selection is no
+            longer *planned*, the one the art in place was matched under.
         """
         kind = art_type.server_asset
         async with self._asset_locks.acquire(f"collection:{collection_id}"):
@@ -611,15 +636,16 @@ class CollectionArtService:
                 )
             async with self._database.write_session() as db:
                 row = await _require(db, collection_id, art_type)
+                if selection(read_asset(row, kind)) != planned:
+                    return False
                 select_art(row, kind, url, poster_style=poster_style)
                 record_content(row, kind, held)
                 if shown is not None:
                     destination, ref = shown
                     confirm_delivery(row, kind, destination, ref=ref, at=utc_now())
                 db.add(row)
-        await self._publisher.broadcast(
-            "collection.updated", {"collection_id": collection_id, "titles": False}
-        )
+        await self._art_changed(collection_id)
+        return True
 
     async def remove(
         self, collection_id: int, art_type: ArtType | None, removal: AssetRemoval
@@ -642,35 +668,60 @@ class CollectionArtService:
         ):
             async with self._database.read_session() as db:
                 row = await _require(db, collection_id, art_types[0], managed=True)
-            if removal.delete_from_server:
-                for slot_type in art_types:
-                    await self._remover.delete_collection_art(row, slot_type)
-            async with self._database.write_session() as db:
-                row = await _require(db, collection_id, art_types[0])
-                now = utc_now()
-                for slot_type in art_types:
-                    kind = slot_type.server_asset
-                    if removal.forget:
-                        clear_selection(row, kind)
-                    # What Overture uploaded is gone from the server too.
-                    if removal.delete_from_server:
-                        for destination in collection_destinations(
-                            row, kind, self._provider_registry
-                        ):
-                            observe(
-                                row,
-                                kind,
-                                destination,
-                                Evidence.DIFFERENT,
-                                ref=None,
-                                at=now,
-                            )
-                row.updated_at = now
-                db.add(row)
+            deleted: dict[ArtType, set[tuple[int, str]]] = {
+                slot_type: set() for slot_type in art_types
+            }
+            try:
+                if removal.delete_from_server:
+                    for slot_type in art_types:
+                        await self._remover.delete_collection_art(
+                            row, slot_type, deleted[slot_type]
+                        )
+            except Exception:
+                # Copies already deleted no longer show the image, whatever failed.
+                if any(deleted.values()):
+                    await self._record_removal(collection_id, deleted, forget=False)
+                    await self._art_changed(collection_id)
+                raise
+            await self._record_removal(collection_id, deleted, forget=removal.forget)
+        await self._art_changed(collection_id)
+        return StatusResponse(status=Status.OK)
+
+    async def _art_changed(self, collection_id: int) -> None:
+        """Tell clients the collection's art changed."""
         await self._publisher.broadcast(
             "collection.updated", {"collection_id": collection_id, "titles": False}
         )
-        return StatusResponse(status=Status.OK)
+
+    async def _record_removal(
+        self,
+        collection_id: int,
+        deleted: Mapping[ArtType, set[tuple[int, str]]],
+        *,
+        forget: bool,
+    ) -> None:
+        """Record each slot's image gone from the copies that deleted it.
+
+        *deleted* names, per slot, the copies by server ID and server item ID
+        whose image the server deleted. With *forget* each slot's selection is
+        cleared too.
+        """
+        async with self._database.write_session() as db:
+            row = await _require(db, collection_id, next(iter(deleted)))
+            now = utc_now()
+            for slot_type, copies in deleted.items():
+                kind = slot_type.server_asset
+                if forget:
+                    clear_selection(row, kind)
+                for destination in collection_destinations(
+                    row, kind, self._provider_registry
+                ):
+                    if (destination.server_id, destination.server_item_id) in copies:
+                        observe(
+                            row, kind, destination, Evidence.DIFFERENT, ref=None, at=now
+                        )
+            row.updated_at = now
+            db.add(row)
 
     async def match(
         self, collection_id: int, art_type: ArtType, threshold: int

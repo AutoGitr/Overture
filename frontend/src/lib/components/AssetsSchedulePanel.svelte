@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { ART_SOURCE_LABELS, THEME_SOURCE_LABELS } from "../../generated/settings";
+  import {
+    ART_SOURCE_LABELS,
+    PERFECT_MATCH_ONLY,
+    THEME_SOURCE_LABELS,
+  } from "../../generated/settings";
   import type {
     BulkAssetsScheduleResponse,
     LibrarySectionRead,
@@ -53,7 +57,7 @@
     <span class="badge badge-muted">{workflowSummary(schedule.config)}</span>
   {/snippet}
   {#snippet details(schedule)}
-    {#if schedule.config.library_ids?.length}
+    {#if schedule.config.library_ids.length > 0}
       <div>
         Libraries: {librarySummary(schedule.config.library_ids, libraries)}
       </div>
@@ -69,17 +73,17 @@
     {/if}
     <div>Include unmonitored: {schedule.config.include_unmonitored ? "Yes" : "No"}</div>
     <div>
-      Skip checked: {schedule.config.skip_recent_val ?? 0}
-      {schedule.config.skip_recent_unit ?? "hours"}
+      Skip checked: {schedule.config.skip_recent_val}
+      {schedule.config.skip_recent_unit}
     </div>
     {#if schedule.config.art}
-      <div>Art types: {artTypeSummary(schedule.config.art.art_types ?? [])}</div>
+      <div>Art types: {artTypeSummary(schedule.config.art.art_types)}</div>
       <div>
         Art sources:
-        {sourceSummary(schedule.config.art.source_order ?? [], ART_SOURCE_LABELS)}
+        {sourceSummary(schedule.config.art.source_order, ART_SOURCE_LABELS)}
       </div>
       <div>
-        Threshold: {schedule.config.art.threshold === -1
+        Threshold: {schedule.config.art.threshold === PERFECT_MATCH_ONLY
           ? "Perfect match"
           : schedule.config.art.threshold}
       </div>
@@ -87,7 +91,7 @@
     {#if schedule.config.themes}
       <div>
         Theme sources:
-        {sourceSummary(schedule.config.themes.source_order ?? [], THEME_SOURCE_LABELS)}
+        {sourceSummary(schedule.config.themes.source_order, THEME_SOURCE_LABELS)}
       </div>
     {/if}
   {/snippet}

@@ -2,6 +2,7 @@
   import { COLLECTION_POSTER_LABELS } from "../../generated/settings";
   import type { ArtCandidate } from "../../generated/rest/types.gen";
   import { candidateImageUrl, candidateSourceLabel } from "../utils/artDisplay";
+  import { distanceBand } from "../utils/matchStatus";
   
 
   let {
@@ -50,16 +51,7 @@
       {#if art.perfect_match}
         <span class="badge badge-success">Perfect match</span>
       {:else if art.hamming !== null}
-        <span
-          class={[
-            "badge",
-            {
-              "badge-success": art.hamming <= 3,
-              "badge-warning": art.hamming > 3 && art.hamming <= 8,
-              "badge-danger": art.hamming > 8,
-            },
-          ]}
-        >
+        <span class={["badge", `badge-${distanceBand(art.hamming).tone}`]}>
           d={art.hamming}
         </span>
       {/if}

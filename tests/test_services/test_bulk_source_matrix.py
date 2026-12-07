@@ -572,7 +572,9 @@ class FakeSearch:
         number = int(query.split()[1])
         if not self.cases[number].youtube:
             return []
-        return [ThemeSearchResult(id=f"yt-{number}", title=f"Video {number}")]
+        return [
+            ThemeSearchResult(id=f"yt-{number}", title=f"Video {number}", duration=90)
+        ]
 
 
 @pytest.mark.parametrize("enabled", [True, False], ids=["enabled", "disabled"])

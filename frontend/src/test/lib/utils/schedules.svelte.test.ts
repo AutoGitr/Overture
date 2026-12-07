@@ -146,6 +146,19 @@ describe("ScheduleController", () => {
     expect(toasts()).toContain("success: Schedule updated.");
   });
 
+  it("saves a new schedule when the one being edited was deleted elsewhere", async () => {
+    const edited = schedule({ id: 7, name: "Old" });
+    const { options, schedules } = controller({ data: [edited] });
+    schedules.beginEdit(edited);
+    options.list.data = [];
+
+    expect(schedules.isEditing).toBe(false);
+    await schedules.save("0 5 * * *", config);
+
+    expect(options.update.mutateAsync).not.toHaveBeenCalled();
+    expect(options.create.mutateAsync).toHaveBeenCalledOnce();
+  });
+
   it("keeps the form when saving fails", async () => {
     const { options, schedules } = controller();
     options.create.mutateAsync.mockRejectedValue(new ApiError("Invalid cron", 422));

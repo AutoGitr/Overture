@@ -98,6 +98,17 @@ def _has_incorrect_aspect_ratio(
     )
 
 
+def _by_item_id(
+    items: Sequence[MediaItem], entries: Sequence[CatalogItem | None]
+) -> dict[int, CatalogItem]:
+    """Key each stored item's entry, of *entries* in item order, by the item's ID."""
+    return {
+        item.id: entry
+        for item, entry in zip(items, entries, strict=True)
+        if item.id is not None and entry is not None
+    }
+
+
 async def _item_facts(
     db: AsyncSession, items: Sequence[MediaItem], assets: Mapping[int, HoldsAssets]
 ) -> list[tuple[MediaItem, ItemFacts]]:
@@ -127,17 +138,21 @@ async def _item_facts(
         ):
             seasons_by_item[season.media_item_id].append(season)
     catalog = CatalogRepository(db)
-    public_items = await catalog.items_by_media_item_id(items)
+    matched = await catalog.match_items(items)
+    # The entry an ID matched shows whether the IDs agree; only the title's own
+    # entry says what OvertureDB holds for it.
+    public_items = _by_item_id(items, matched)
+    own_items = _by_item_id(items, CatalogRepository.own(items, matched))
     season_posters = await catalog.season_posters_by_item_ids(
         {
             public_item.id
-            for public_item in public_items.values()
+            for public_item in own_items.values()
             if public_item.id is not None and public_item.media_type == MediaType.SHOW
         }
     )
     complete_item_ids, themerrdb_item_ids = _catalog_status_item_ids(
         items,
-        public_items,
+        own_items,
         seasons_by_item,
         season_posters,
         trust_no_theme=settings_row.overturedb_no_theme,
@@ -157,6 +172,7 @@ async def _item_facts(
         seasons = seasons_by_item[item.id]
         own_assets = assets[item.id]
         public_item = public_items.get(item.id)
+        own_item = own_items.get(item.id)
         facts.append(
             (
                 item,
@@ -166,11 +182,9 @@ async def _item_facts(
                     catalog_selections=item_agreement(
                         item.media_type,
                         own_assets,
-                        public_item,
+                        own_item,
                         seasons,
-                        season_posters.get(public_item.id or 0, {})
-                        if public_item
-                        else {},
+                        season_posters.get(own_item.id or 0, {}) if own_item else {},
                     ),
                     catalog_complete=item.id in complete_item_ids,
                     catalog_themerrdb=item.id in themerrdb_item_ids,
@@ -184,9 +198,9 @@ async def _item_facts(
                         own_assets, seasons, tolerance
                     ),
                     catalog_entry_key=entry_file_stem(
-                        public_item.model_dump(include=set(IDENTITY_FIELDS))
+                        own_item.model_dump(include=set(IDENTITY_FIELDS))
                     )
-                    if public_item
+                    if own_item
                     else None,
                 ),
             )

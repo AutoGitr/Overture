@@ -211,6 +211,35 @@ describe("catalog detail drafts", () => {
     await waitFor(() => expect(route.pathname).toBe("/movies/9-alien"));
   });
 
+  it("says no art sources are found when TMDB cannot be asked", async () => {
+    server();
+    renderWithQueryClient(CatalogEntryPage);
+
+    expect(await screen.findByText("No art sources found.")).toBeInTheDocument();
+  });
+
+  it("holds the header's paste while the draft saves", async () => {
+    settingsState.load(appSettings({ tmdb_configured: true }));
+    mockFetchRoutes({
+      "/api/catalog/catalog/movie/tmdb-348": catalogDetail({
+        entry: catalogEntry({ poster_url: poster }),
+      }),
+      "/api/catalog/catalog/movie/tmdb-348/draft": async () => new Promise<Response>(() => {}),
+      "/api/tmdb/movie/348/art/poster/sources": {
+        sources: { tmdb: [artCandidate({ url: poster })] },
+      },
+      "/api/themes/search": { results: [] },
+    });
+    renderWithQueryClient(CatalogEntryPage);
+    const paste = await screen.findByRole("button", { name: "Paste URL & save as poster" });
+    expect(paste).toBeEnabled();
+
+    // Clearing a tab saves the draft outside the art slot's own saving.
+    await fireEvent.click(await screen.findByRole("button", { name: "Clear poster" }));
+
+    await waitFor(() => expect(paste).toBeDisabled());
+  });
+
   it("records a pasted theme and can clear it in the draft", async () => {
     await navigate("/overturedb/movies/:entrySlug/themes", { params: { entrySlug: "tmdb-348" } });
     const { calls } = server(

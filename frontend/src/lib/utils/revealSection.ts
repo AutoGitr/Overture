@@ -40,11 +40,15 @@ function expand(section: HTMLElement): void {
  */
 export async function revealSection(id: string): Promise<void> {
   settling?.abort();
+  const controller = new AbortController();
+  settling = controller;
   const section = document.getElementById(id);
   if (!section) return;
   expand(section);
   // Opened parts render on the next tick; scrolling before would stop short.
   await tick();
+  // A section asked for meanwhile is the one to show.
+  if (controller.signal.aborted) return;
   const container = section.parentElement;
   const scroller = scrollParent(section);
   const margin = Number.parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
@@ -61,8 +65,6 @@ export async function revealSection(id: string): Promise<void> {
   place();
   section.focus({ preventScroll: true });
 
-  const controller = new AbortController();
-  settling = controller;
   const observer = new ResizeObserver(place);
   // Anything between the section and the scrolling area growing moves it.
   for (let element: HTMLElement | null = section; element && element !== scroller;) {

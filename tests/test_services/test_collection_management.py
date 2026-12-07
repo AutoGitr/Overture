@@ -1,5 +1,6 @@
 """Collection lifecycle and rule runs against the real database."""
 
+lazy import asyncio
 lazy from collections import Counter
 lazy from collections.abc import Mapping, Sequence
 lazy from dataclasses import dataclass, field
@@ -18,8 +19,10 @@ lazy from overture.db.ledger import (
     select_art,
 )
 lazy from overture.db.models.catalog import CatalogCollection
-lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.library import Library
+lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
 lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.media_server import MediaServer
 lazy from overture.db.models.saved_schedule import SavedSchedule
 lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import Database
@@ -150,7 +153,12 @@ lazy from overture.utils.collection_fields import FIELDS
 lazy from overture.utils.errors import PublicServiceError
 lazy from overture.utils.time import utc_now
 lazy from tests.bulk_helpers import enable_catalog
-lazy from tests.collection_helpers import copy_id, library_rule, stored_collection
+lazy from tests.collection_helpers import (
+    copy_id,
+    library_rule,
+    managing_rule,
+    stored_collection,
+)
 lazy from tests.factories import seed_asset, seed_theme
 lazy from tests.media_servers import TEST_SERVER_ID, configure, served_item, server_of
 lazy from tests.runtime_helpers import (
@@ -1115,10 +1123,20 @@ async def test_removing_a_set_keeps_its_collections_as_ordinary_members(
         "Decades", CollectionGroupPolicy(minimum_items=1, generator=decades)
     )
     first, _ = (await group_sync(manager, "Decades"))[1]
+    # The set had stopped selecting it, keeping it off the servers.
+    async with manager.database.write_session() as session:
+        row = await CollectionRepository(session).get(first)
+        assert row is not None
+        row.deselected = True
+        session.add(row)
 
     await manager.service.groups.save_policy(
         "Decades", CollectionGroupPolicy(minimum_items=1)
     )
+    async with manager.database.read_session() as session:
+        row = await CollectionRepository(session).get(first)
+    assert row is not None
+    assert not row.deselected
 
     assert (await manager.service.groups.policy("Decades")).generator is None
     detail = await manager.service.reader.get(first)
@@ -1421,6 +1439,27 @@ async def test_create_validates_library_and_duplicate_titles(manager: Manager) -
     with pytest.raises(PublicServiceError, match="already has a collection titled"):
         await create(manager)
     assert manager.provider.created == ["Saga"]
+
+
+async def test_renaming_a_collection_to_a_title_its_library_has_is_refused(
+    manager: Manager,
+) -> None:
+    await create(manager)
+    other = (
+        await created(
+            manager.service,
+            CollectionCreate(
+                collection_group="Films", title="Other", rule=chosen(manager)
+            ),
+        )
+    ).id
+
+    with pytest.raises(PublicServiceError, match="already has a collection titled"):
+        await manager.service.editor.update(
+            other, CollectionUpdate(title="saga", collection_group="Films")
+        )
+
+    assert (await manager.service.reader.get(other)).title == "Other"
 
 
 async def test_a_failed_sync_keeps_the_saved_members(manager: Manager) -> None:
@@ -2071,6 +2110,62 @@ async def test_regular_and_smart_kinds_replace_the_server_collection(
     regular = await manager.service.reader.get(identity)
     assert regular.kind is CollectionKind.REGULAR
     assert len(regular.member_ids) == 3
+
+
+async def test_withholding_keeps_the_copy_a_server_no_longer_configured_holds(
+    manager: Manager, database: Database
+) -> None:
+    detail = await created(
+        manager.service,
+        CollectionCreate(
+            collection_group="Films",
+            title="Holiday",
+            active_start_mmdd="01-01",
+            active_end_mmdd="12-31",
+            rule=library_rule(
+                criteria=sources(TmdbItemSource(tmdb_ids=[11])),
+                delete_when_inactive=True,
+            ),
+        ),
+    )
+    async with database.write_session() as session:
+        session.add(MediaServer(id=2, key="gone", title="Gone", identity="plex:gone"))
+        await session.flush()
+        session.add(
+            Library(id="2:movies", media_type=MediaType.MOVIE, server_id=2, title="M")
+        )
+        await session.flush()
+        row = await CollectionRepository(session).get(detail.id)
+        assert row is not None
+        session.add(
+            CollectionLibrary(
+                collection_id=detail.id,
+                server_id=2,
+                library_id="2:movies",
+                media_type=MediaType.MOVIE,
+                server_item_id="away",
+                criteria=row.libraries[0].criteria,
+            )
+        )
+
+    await manager.service.editor.update(
+        detail.id,
+        CollectionUpdate(
+            collection_group="Films",
+            title="Holiday",
+            active_start_mmdd="01-01",
+            active_end_mmdd="01-02",
+        ),
+    )
+    await manager.service.rules.sync(detail.id)
+
+    async with database.read_session() as session:
+        row = await CollectionRepository(session).get(detail.id)
+    assert row is not None
+    assert {part.library_id: part.server_item_id for part in row.libraries} == {
+        "1:movies": None,
+        "2:movies": "away",
+    }
 
 
 async def test_seasonal_inactive_withholds_and_deletes_server_collection(
@@ -4295,6 +4390,46 @@ async def test_a_server_collection_reusing_a_deleted_ones_id_has_one_owner(
     assert owner.id == detail.id
 
 
+async def test_a_server_collection_adopted_while_a_sync_waits_for_it_stays(
+    manager: Manager, database: Database
+) -> None:
+    unmanaged = await create_unmanaged(manager, database)
+    async with database.write_session() as session:
+        row = await CollectionRepository(session).get(unmanaged)
+        assert row is not None
+        # The server's own collection of the franchise, under its own name.
+        row.title = "Saga Collection"
+        row.tmdb_collection_id = 10
+        session.add(row)
+    manager.provider.created = []
+    async with manager.downloads.asset_locks.acquire(f"collection:{unmanaged}"):
+        creating = asyncio.create_task(
+            created(
+                manager.service,
+                CollectionCreate(
+                    collection_group="Films",
+                    title="Saga",
+                    tmdb_collection_id=10,
+                    rule=chosen(manager, [manager.ids[0]]),
+                ),
+            )
+        )
+        # While the new collection's sync waits to take its copy over, the
+        # server's collection is adopted.
+        await asyncio.sleep(0.2)
+        async with database.write_session() as session:
+            session.add(managing_rule(unmanaged))
+    detail = await creating
+
+    async with database.read_session() as session:
+        kept = await CollectionRepository(session).get(unmanaged)
+    assert kept is not None
+    assert kept.rule is not None
+    assert [copy.server_item_id for copy in detail.copies] != [
+        part.server_item_id for part in kept.copies
+    ]
+
+
 async def test_one_boxset_holds_every_library_on_jellyfin(
     manager: Manager, app_config: Settings, database: Database
 ) -> None:
@@ -4396,6 +4531,32 @@ async def test_removing_a_library_takes_its_copy_off_at_the_next_sync(
     synced = await manager.service.reader.get(detail.id)
     assert synced.library_ids == ["1:movies"]
     assert [member.title for member in await members(manager, synced)] == ["First"]
+
+
+async def test_removing_a_library_keeps_the_boxset_the_others_hold_on_jellyfin(
+    manager: Manager, app_config: Settings, database: Database
+) -> None:
+    provider = JellyfinProvider(app_config)
+    service = make_jellyfin_service(manager, app_config, database, provider)
+    detail = await created(
+        service,
+        CollectionCreate(
+            collection_group="Films", title="Everything", rule=spanning(manager)
+        ),
+    )
+    await save_rule(
+        service,
+        database,
+        detail.id,
+        library_rule(criteria=sources(TmdbItemSource(tmdb_ids=[11]))),
+    )
+
+    await service.rules.sync(detail.id)
+
+    assert provider.deleted == []
+    synced = await service.reader.get(detail.id)
+    assert [copy.server_item_id for copy in synced.copies] == ["1"]
+    assert provider.members == {"1": ["m0"]}
 
 
 async def test_a_library_with_nothing_to_hold_gets_no_copy_until_it_has(
@@ -4844,12 +5005,47 @@ async def test_deleting_group_with_separator_discards_separator(
         listed = await CollectionRepository(session).list_listed()
     assert any(row.kind is CollectionKind.SEPARATOR for row in listed)
 
+    # Refused for want of a choice, the delete leaves the group and its separator.
+    with pytest.raises(PublicServiceError, match="Choose what happens"):
+        await manager.service.groups.delete("Sagas", CollectionGroupDelete())
+    async with manager.database.read_session() as session:
+        listed = await CollectionRepository(session).list_listed()
+    assert any(row.kind is CollectionKind.SEPARATOR for row in listed)
+
     result = await manager.service.groups.delete(
         "Sagas", CollectionGroupDelete(collections="both")
     )
     assert not result.errors
     async with manager.database.read_session() as session:
         assert not await CollectionRepository(session).list_listed()
+
+
+async def test_a_separator_stays_with_the_group_it_heads(manager: Manager) -> None:
+    identity = await create(manager)
+    await manager.service.groups.save_policy(
+        "Films",
+        CollectionGroupPolicy(separator=True, sort_title_format="{group} {title}"),
+    )
+    await manager.service.groups.sync("Films", RecordedReport())
+    async with manager.database.read_session() as session:
+        listed = await CollectionRepository(session).list_listed()
+    separator = next(row for row in listed if row.kind is CollectionKind.SEPARATOR)
+
+    result = await manager.service.bulk.run(
+        BulkCollectionOperation(
+            collection_ids=[identity, separator.id or 0],
+            operation="set_group",
+            collection_group="Elsewhere",
+        )
+    )
+
+    assert result.collection_ids == [identity]
+    with pytest.raises(PublicServiceError, match="Its group keeps the separator"):
+        await manager.service.adoption.orphan(separator.id or 0)
+    async with manager.database.read_session() as session:
+        kept = await CollectionRepository(session).get(separator.id or 0)
+    assert kept is not None
+    assert (kept.group_name, kept.rule is not None) == ("Films", True)
 
 
 async def test_separator_apply_raises_title_taken_on_collision(

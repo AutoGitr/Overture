@@ -95,9 +95,12 @@ type GroupNames = Annotated[
     Field(min_length=1),
 ]
 
+#: The most collections one run or bulk change may name.
+MAX_COLLECTION_IDS = 1000
+
 #: Collections a run or a bulk change names, without repeats; at least one.
 type CollectionIds = Annotated[
-    list[PositiveId], Field(min_length=1, max_length=1000), UNIQUE
+    list[PositiveId], Field(min_length=1, max_length=MAX_COLLECTION_IDS), UNIQUE
 ]
 
 

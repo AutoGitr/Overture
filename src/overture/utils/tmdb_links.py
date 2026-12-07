@@ -13,7 +13,7 @@ _PAGE_ID = re.compile(
 def tmdb_page_id(text: str) -> int | None:
     """The TMDB ID *text* is, or its TMDB page's link names; ``None`` otherwise."""
     text = text.strip()
-    if text.isdigit():
+    if text.isdecimal():
         return int(text) or None
     found = _PAGE_ID.search(text)
     return int(found[1]) if found else None

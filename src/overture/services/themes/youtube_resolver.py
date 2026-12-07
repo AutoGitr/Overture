@@ -364,8 +364,11 @@ class YouTubeResolver:
                     "--newline",  # one progress line per update
                     "--progress-template",
                     f"download:{_PROGRESS_PREFIX} %(progress._percent_str)s",
+                    # A folder given as a path is not read as an output template.
+                    "-P",
+                    str(tmp_dir),
                     "-o",
-                    f"{tmp_dir / 'audio'}.%(ext)s",
+                    "audio.%(ext)s",
                     url,
                 ],
                 deadline=_DOWNLOAD_TIMEOUT,

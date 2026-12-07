@@ -435,6 +435,24 @@ describe("asynchronous navigation safety", () => {
     expect(goToSeason).toHaveBeenCalledExactlyOnceWith(show, s1);
   });
 
+  it("stays on a show whose seasons cannot be read, without failing the save", async () => {
+    const show = mediaItem({ id: 100, media_type: "show" });
+    vi.useFakeTimers();
+    settingsState.load(appSettings(baseSettings));
+    vi.spyOn(queryClient, "query").mockRejectedValueOnce(new Error("Seasons failed"));
+
+    await handleArtworkSelectionAdvance({
+      item: show,
+      artType: "background",
+      seasonId: null,
+      context: beginAutoAdvance(),
+    });
+    vi.advanceTimersByTime(300);
+
+    expect(goToSeason).not.toHaveBeenCalled();
+    expect(goToItemThemes).not.toHaveBeenCalled();
+  });
+
   it("rechecks cancellation after the seasons request finishes", async () => {
     const show = mediaItem({ id: 100, media_type: "show" });
     vi.useFakeTimers();

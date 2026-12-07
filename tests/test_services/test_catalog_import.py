@@ -131,6 +131,19 @@ async def test_catalog_replacement_is_atomic(
     incoming = catalog_payload()
     incoming["entries"][0]["title"] = "Updated show"
     incoming["entries"][1]["title"] = "Updated movie"
+    incoming["entries"].append(
+        {
+            "media_type": "collection",
+            "title": "Saga",
+            "tmdb_id": 10,
+            "poster_url_individual": None,
+            "poster_url_matte": None,
+            "poster_url_overlay": None,
+            "background_url": None,
+            "youtube_id_overturedb": None,
+            "youtube_id_themerrdb": "JG5OsfOuEy0",
+        }
+    )
     if failure == "validation":
         incoming["entries"][1]["tmdb_id"] = 0
     elif failure == "unsafe_url":
@@ -169,7 +182,12 @@ async def test_catalog_replacement_is_atomic(
         schedule = await load_schedule(session, CATALOG_SCHEDULE)
         assert schedule.payload.last_status == ("failed" if failure else "success")
         assert bool(schedule.payload.last_synced_at) is (failure is None)
-        assert payload["stats"]["items"] == (0 if failure else 2)
+        imported = {name: payload["stats"][name] for name in ("items", "collections")}
+        assert imported == (
+            {"items": 0, "collections": 0}
+            if failure
+            else {"items": 2, "collections": 1}
+        )
 
 
 async def test_scheduled_sync_skips_a_catalog_this_release_imported(

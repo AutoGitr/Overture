@@ -7,7 +7,7 @@ lazy import pytest
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
-lazy from overture.db.ledger import read_asset
+lazy from overture.db.ledger import Selection, read_asset
 lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.session import Database
@@ -187,8 +187,10 @@ class RecordingArt(CollectionArtService):
         art_type: ArtType,
         url: PublicArtUrl,
         poster_style: CollectionPosterStyle | None,
-    ) -> None:
+        planned: Selection | None,
+    ) -> bool:
         self.adopted.append((collection_id, art_type, url))
+        return True
 
     @override
     async def apply(

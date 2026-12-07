@@ -2,6 +2,84 @@
 
 ## Unreleased
 
+### 🐛 Bug fixes
+
+- **Assets:** An Assets run no longer replaces a selection you save while it compares that art with a source, or a collection's generated art missing from a server, which the next sync draws and sends.
+- **Assets:** A failed source beside one whose art was below the match threshold is reported as an error, and the title is tried again on the next run instead of counted as checked.
+- **Assets:** Deleting a title's art or theme from Jellyfin or Emby, which deletes its file in the media folder too, records the file gone instead of showing it until the next scan.
+- **Assets:** Asset runs, folder scans and the server audit work on a selection of more than 32,766 titles, which failed before doing anything.
+- **Assets:** A skip count is saved as a whole number, and a title's art panel says no art sources were found only once the search has finished without error.
+- **Authentication:** With `AUTH_MODE=none`, a request that still sends an API key, such as one deleted since, is let through like any other instead of refused.
+- **Backups:** Starting Overture removes the SQLite journal a backup cut off by a crash left in the backup folder.
+- **Backups:** The backup schedule stays editable after a failed refresh, and its next run is shown only for the schedule as saved.
+- **Collections:** Deleting a collection's art from the servers leaves its Plex copy recorded as showing it, since Plex cannot delete artwork, instead of sending it again on the next sync.
+- **Collections:** When one server fails while collection art is saved or deleted, what the other servers already did is recorded, so the next sync finishes the rest.
+- **Collections:** A Radarr or Sonarr behind a proxy that answers with a sign-in page is reported as that server's error, instead of an internal server error.
+- **Collections:** A collection theme written to a Jellyfin collection's folder is recorded even when Jellyfin then fails to refresh, instead of failing the download.
+- **Collections:** A Plex smart collection that tests **Collection** no longer tests another collection whose Plex number equals the chosen collection's ID.
+- **Collections:** Syncing one server's libraries keeps the titles a managed collection holds on your other servers.
+- **Collections:** Removing a library from a collection on Jellyfin or Emby keeps the collection there for its other libraries, instead of deleting it until the next sync made it again.
+- **Collections:** An unmanaged collection you adopt while a new collection's first sync waits to take it over stays yours, instead of being deleted.
+- **Collections:** A collection taken off the servers keeps its copy on a server that is not configured right now, so that server's collection is managed again when it returns.
+- **Collections:** Renaming a collection to a title another collection in one of its libraries has is refused, as creating one is, instead of the two becoming one collection on the server.
+- **Collections:** **Set group** leaves a group's separator and the collections its set made in their group, and a separator can no longer be orphaned; either left a collection no one could manage.
+- **Collections:** A number in criteria, such as a year, can be cleared and typed again, instead of turning into 0 as you clear it.
+- **Collections:** A set's preview shows only while it matches the set as you have it, instead of the collections an earlier version of the set would make.
+- **Collections:** A new collection's chosen preset stays shown in **Presets** when the presets reload, instead of the choice clearing while the form keeps it.
+- **Collections:** A collection's **Active from** says that blank dates take its group's, and a failed creation is retried with **Save** or **Save and Sync**, which check the form and keep your choice to sync.
+- **Collections:** Removing a group's set lets the collections it had deselected sync again as ordinary collections.
+- **Collections:** Deleting a group that Overture refuses keeps the group's separator.
+- **Collections:** Criteria on when a title was last played work for titles never played when Overture runs west of UTC.
+- **Downloads:** Cancelling a download just as it starts saving cancels it, instead of writing the new file to the media folder without recording it.
+- **Downloads:** The daily clean-up of the image cache no longer deletes an old cached image a download is about to use, which failed the download.
+- **Emby:** Movies get their resolution and production countries, so resolution and country criteria match them.
+- **Emby:** Replacing a title's background removes the backdrops Emby downloaded, so Emby shows the new one, as Jellyfin does.
+- **Interface:** A run's log survives a brief loss of the live connection, and downloads that finished meanwhile refresh their titles, instead of the log emptying.
+- **Interface:** While the live connection is unavailable, Overture refreshes its data only when the server reports a change, instead of downloading the whole library every 5 seconds.
+- **Interface:** Saving a show's art no longer reports **Save failed** when only reading its seasons for auto-advance fails; the art is saved and the view stays.
+- **Interface:** Toggling monitored keeps changes that arrived meanwhile, such as a finished download's art status, instead of showing the title as it was before.
+- **Interface:** Two section links clicked in quick succession leave the page on the second section, instead of scrolling between both.
+- **Interface:** A single-slot match names the image its identical candidates match, such as the media server's, and durations just under a minute or a second show in the next unit.
+- **Interface:** Findings you unchecked in a running server audit or asset scan stay unchecked when the run ends, instead of being checked again before you fix them.
+- **Interface:** A collection's download is announced only in the browser that started it, and a download that finishes before its request returns is announced instead of shown as queued until the page reloads.
+- **Interface:** The OvertureDB switch in Settings stays as you set it when the status refreshes before **Save**, and saving says when turning it on or off failed.
+- **Interface:** Opening a collection keeps the sidebar on a group or TMDB search that reads as a number, such as `2024` or `007`.
+- **Interface:** Statistics no longer blames a media server for collections when no configured server has any.
+- **Interface:** A season without a poster of its own offers no **Clear** because another season has one, and a title's tabs open while only its summary has loaded.
+- **Interface:** Changing the sidebar search after a TMDB search clears the TMDB results it showed, and the sidebar keeps its scroll position when you return to a list.
+- **Interface:** Escape in a colour field closes only the colour picker, ArrowUp in a searchable list starts from its last option, and popup tabs move with the arrow keys, Home and End.
+- **Interface:** Sources in a source order move with ArrowUp and ArrowDown on their handle, and a person criterion keeps at least one credit role.
+- **Interface:** Deleting a custom filter asks first, and an earlier save or delete error clears when you try again.
+- **Jellyfin:** A background replaced on Jellyfin or Emby shows in Overture instead of the browser's cached old one.
+- **Library:** Deleting several titles at once waits for a download saving to one of them, instead of the download failing or leaving its file unrecorded.
+- **Media servers:** A page read right after a change on a media server, such as a new poster, shows the change, instead of what a read started before it found.
+- **Operations:** A title or collection the media server fails to answer for, such as one deleted there since the last sync, is reported as an error and the server audit goes on, instead of the whole audit failing.
+- **Operations:** A sync schedule saved with every library selected covers libraries added later, instead of only the libraries there when it was saved.
+- **Operations:** A schedule's switch goes back when turning it on or off fails, **Run** is unavailable while the schedule runs, and editing a schedule deleted elsewhere saves it as new.
+- **Operations:** **Select all** in the server audit selects only findings Overture can fix, such as leaving out rows already refreshed or with no media server.
+- **OvertureDB:** Saving or discarding a collection's draft keeps the poster style the list shows, and discarding drafts that fails partway shows the drafts already discarded as gone.
+- **OvertureDB:** A title whose server gives it another title's IMDb or TVDB ID no longer takes that title's OvertureDB art, theme or no-theme flag; the library still flags its IDs as mismatching, but no longer counts the title complete in OvertureDB or opens that entry from it, and the catalog view no longer links that entry to it.
+- **OvertureDB:** A title OvertureDB says has no theme gets no ThemerrDB theme from incremental syncs when **Trust OvertureDB's No theme flag** is on, as Assets runs already did.
+- **OvertureDB:** A title or collection matched again while a sync queued its downloads no longer gets the art or theme picked for its old match.
+- **OvertureDB:** Discarding the exported drafts after an export keeps the drafts it left out and those changed since it started, instead of discarding every draft.
+- **OvertureDB:** Exporting selections reports a draft that no longer passes the catalog's rules and exports the library's selections for that title, instead of leaving both out silently.
+- **OvertureDB:** The contribution link for a show with many season posters opens on GitHub, leaving the season posters to add, instead of being too long to open.
+- **OvertureDB:** A failed catalog sync reports no collections imported.
+- **OvertureDB:** Discarding drafts discards the drafts listed when you confirmed, and an entry's paste waits while its draft saves.
+- **Search:** Searching TMDB for a number written in other digits, such as `²`, finds nothing instead of failing.
+- **Security:** A movie kept directly in a library at the top of a filesystem, such as `/movies/Film.mkv`, no longer lets asset scans and the server audit open every folder on the host; only that library is trusted.
+- **Security:** An artwork address whose host answers with an internal address only when Overture connects is refused, as one that resolves to it when checked is.
+- **Security:** With `AUTH_MODE=none`, Overture refuses changes a browser sends from another site's page, so a page you visit elsewhere cannot use your open instance. Scripts are not affected.
+- **Statistics:** Totals and coverage count only the titles and seasons the library lists, leaving out titles the servers removed and seasons without files in a show's folder.
+- **Sync:** A full sync goes on when one media server stops answering partway through: that server's titles and collections stay as they were, and the other servers sync.
+- **Sync:** A title matched again on your first media server, such as with Plex's **Fix Match** or Jellyfin's **Identify**, takes that server's new TMDB, TVDB and IMDb IDs, and its TMDB facts are read again; it kept the IDs of its old match.
+- **Sync:** An incremental poll finds media added just as the previous poll started, which Plex stamps to the whole second, or on a server whose clock runs a little behind Overture's.
+- **Sync:** A library sync no longer fails when a server lists a library under its former type again, such as a library made a movie library again after it held shows.
+- **Sync:** Titles whose library was removed are hidden even when the server reuses the library's key for a library of the other type.
+- **Themes:** A failed theme download names the error yt-dlp or ffmpeg reported, which their other output could push out.
+- **Themes:** YouTube search in Assets runs takes the first of the top 10 results within the theme duration limits, instead of failing when the top result is too long or short.
+- **Themes:** Theme downloads work when the config folder's name holds `%` sequences yt-dlp reads as its own.
+
 ## 0.6.0 - 2026-12-05
 
 ### 🚨 Breaking Changes

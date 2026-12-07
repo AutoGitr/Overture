@@ -40,6 +40,7 @@ lazy from ..downloads.queue import JobTarget, QueuedJob
 lazy from ..downloads.service import DownloadService
 lazy from ..library.completion import auto_unmonitor_completed
 lazy from ..library.items import emit_library_item_upserted, require_item
+lazy from ..local_assets.service import LocalAssets
 lazy from ..removal import ITEM_ART, AssetRemover
 lazy from ..storage.assets import AssetStorage
 lazy from .candidates import ArtCandidates, CandidatePolicy, CandidateSources
@@ -115,9 +116,11 @@ class ArtService:
         selector: ArtSelector,
         collections: CollectionArtService,
         remover: AssetRemover,
+        local_assets: LocalAssets,
     ) -> None:
         self._database = database
         self._remover = remover
+        self._local_assets = local_assets
         self._asset_storage = asset_storage
         self._matcher = matcher
         self._downloads = downloads
@@ -282,16 +285,22 @@ class ArtService:
             # Overture's own files go first: a server deletes the file of an
             # image it keeps in a media folder as it deletes the image, which
             # one that may only read the folder cannot.
-            for art_type, group in owners:
-                if removal.delete_file:
-                    deleted.update(
-                        (art_type, type(owner), owner.id)
-                        for owner in await self._remover.delete_item_art_files(
-                            item, group, art_type
+            try:
+                for art_type, group in owners:
+                    if removal.delete_file:
+                        deleted.update(
+                            (art_type, type(owner), owner.id)
+                            for owner in await self._remover.delete_item_art_files(
+                                item, group, art_type
+                            )
                         )
-                    )
+                    if removal.delete_from_server:
+                        await self._remover.delete_item_art_on_server(group, art_type)
+            finally:
+                # Jellyfin and Emby delete an image's file in the media folder
+                # with it, even when they then fail.
                 if removal.delete_from_server:
-                    await self._remover.delete_item_art_on_server(group, art_type)
+                    await self._local_assets.refresh(item_id, themes=False)
             async with self._database.write_session() as db:
                 item = await require_item(db, item_id)
                 for art_type, group in await _art_owners(

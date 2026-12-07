@@ -201,7 +201,12 @@
         step="any"
         aria-label={`${label} value`}
         value={condition.value}
-        oninput={(event) => (condition.value = event.currentTarget.valueAsNumber || 0)}
+        oninput={(event) => {
+          // An empty or half-typed number, such as "-", keeps the last one: the
+          // field stays as typed, and `required` holds the form until it is whole.
+          const typed = event.currentTarget.valueAsNumber;
+          if (!Number.isNaN(typed)) condition.value = typed;
+        }}
       />
     {:else}
       <ValueCombobox

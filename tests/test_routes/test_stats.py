@@ -304,3 +304,32 @@ async def test_stats_with_seeded_data(
     assert stats.storage.themes_size_bytes == theme_size
     assert stats.storage.image_cache_size_bytes == stats.image_cache.total_size_bytes
     assert stats.storage.total_footprint_bytes >= 3500 + theme_size
+
+
+async def test_stats_count_what_the_library_lists(
+    authenticated_client: TestClient, db_session: AsyncSession, tmp_path: Path
+) -> None:
+    """A title the servers removed, and a season without files, are not listed."""
+    removed = MediaItem(
+        media_type=MediaType.MOVIE, title="Gone", server_removed_at=utc_now()
+    )
+    seed_asset(removed, ArtType.POSTER, file_hash="gone-hash", file_size=100)
+    show = MediaItem(
+        media_type=MediaType.SHOW, title="Show", folder_path=str(tmp_path / "Show")
+    )
+    db_session.add_all([removed, show])
+    await db_session.flush()
+    on_disk = Season(media_item_id=show.id, season_num=1, file_count=3)
+    elsewhere = Season(media_item_id=show.id, season_num=2, file_count=0)
+    seed_asset(on_disk, ArtType.SEASON_POSTER, file_hash="s1-hash", file_size=50)
+    seed_asset(elsewhere, ArtType.SEASON_POSTER, file_hash="s2-hash", file_size=50)
+    db_session.add_all([on_disk, elsewhere])
+    await db_session.commit()
+
+    stats = _stats(authenticated_client.get("/api/stats").json())
+
+    assert (stats.library.total_movies, stats.library.total_shows) == (0, 1)
+    assert stats.library.total_seasons == 1
+    assert stats.art.poster_movies.local_files == 0
+    assert stats.art.season_poster.total == 1
+    assert stats.art.season_poster.local_files == 1

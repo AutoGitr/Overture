@@ -66,8 +66,8 @@ lazy from .utils.http_security import (
     BUILD_ASSETS_PATH,
     SESSION_COOKIE,
     is_backend_path,
+    origin_allowed,
     security_middleware,
-    websocket_origin_allowed,
 )
 lazy from .utils.request_logging import request_logging_middleware
 lazy from .utils.time import utc_now
@@ -354,7 +354,7 @@ async def _authenticate_websocket(
 @websocket_router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket, runtime: RuntimeDep) -> None:
     """Manage the authenticated WebSocket event stream."""
-    if not websocket_origin_allowed(
+    if not origin_allowed(
         origin=websocket.headers.get("origin", ""),
         host=websocket.headers.get("host", ""),
         scheme=websocket.url.scheme,

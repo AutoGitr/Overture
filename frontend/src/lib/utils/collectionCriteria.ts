@@ -27,10 +27,6 @@ export function emptyGroup(mode: FilterGroupOutput["mode"] = "all"): FilterGroup
   return { mode, conditions: [], groups: [] };
 }
 
-export function groupIsEmpty(group: FilterGroupOutput): boolean {
-  return group.conditions.length === 0 && group.groups.every(groupIsEmpty);
-}
-
 /**
  * The fields a collection can test, with the operators of Overture or of Plex.
  * A smart collection is smart only on Plex; elsewhere Overture evaluates it.

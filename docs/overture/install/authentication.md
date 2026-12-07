@@ -23,6 +23,11 @@ an unprotected instance to the internet.
 
 :::
 
+Without sign-in, Overture refuses any change a browser sends from another
+site's page, so a page you visit elsewhere cannot use your open instance. It
+compares the page's origin with `APP_URL`, or with the address the browser
+used, as the live connection does. Scripts that call the API are not affected.
+
 ## Password
 
 When `AUTH_MODE` is `password` or `both`, a password hash is required.

@@ -34,12 +34,17 @@
     return category.charAt(0).toUpperCase() + category.slice(1);
   }
 
+  /** What names an item across reloads of the gallery, which rebuild its objects. */
+  function itemKey(item: PresetItem) {
+    return `${item.listing.id}/${item.kind}/${item.name}`;
+  }
+
   /** The gallery comes ordered by category and title, a file read from disk first. */
   let choices = $derived(
     new Map(
       [...(draft.file ? [draft.file] : []), ...(draft.presets.data?.presets ?? [])]
         .flatMap(items)
-        .map((item): [string, PresetItem] => [`${item.listing.id}/${item.kind}/${item.name}`, item]),
+        .map((item): [string, PresetItem] => [itemKey(item), item]),
     ),
   );
   let options = $derived<SelectOption[]>(
@@ -51,9 +56,10 @@
       group: heading(item.listing),
     })),
   );
-  let chosen = $derived(
-    [...choices].find(([, item]) => item === draft.preset)?.[0] ?? null,
-  );
+  let chosen = $derived.by(() => {
+    const key = draft.preset && itemKey(draft.preset);
+    return key && choices.has(key) ? key : null;
+  });
   /**
    * One preset chosen fills the form; several are each saved as they are.
    * Choosing one again, after several, fills the form with it.

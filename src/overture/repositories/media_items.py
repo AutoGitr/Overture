@@ -18,7 +18,7 @@ lazy from ..db.models.asset import Asset, AssetDelivery
 lazy from ..db.models.media_item import MediaItem
 lazy from ..db.models.media_item_copy import MediaItemCopy
 lazy from ..db.models.season import Season
-lazy from ..db.session import CHUNK_SIZE
+lazy from ..db.session import CHUNK_SIZE, id_in
 lazy from ..domain import (
     ItemRecordOperation,
     MediaType,
@@ -363,7 +363,7 @@ class MediaItemRepository:
             col(MediaItem.server_removed_at).is_(None),
         )
         if item_ids is not None:
-            stmt = stmt.where(col(MediaItem.id).in_(item_ids))
+            stmt = stmt.where(id_in(MediaItem.id, item_ids))
         stmt = stmt.where(col(MediaItem.id) > after_id).order_by(col(MediaItem.id))
         if limit is not None:
             stmt = stmt.limit(limit)
@@ -389,7 +389,7 @@ class MediaItemRepository:
             col(MediaItem.server_removed_at).is_(None),
         )
         if item_ids is not None:
-            stmt = stmt.where(col(MediaItem.id).in_(item_ids))
+            stmt = stmt.where(id_in(MediaItem.id, item_ids))
         if media_type is not None:
             stmt = stmt.where(col(MediaItem.media_type) == media_type)
         if library_id is not None:
@@ -406,8 +406,11 @@ class MediaItemRepository:
         self,
         media_type: MediaType,
         identities: list[tuple[str, int | str]] | None = None,
-    ) -> dict[tuple[str, int | str], int]:
-        """Return visible item IDs keyed by each ``(field, value)`` they carry."""
+    ) -> dict[tuple[str, int | str], tuple[int, dict[str, int | str]]]:
+        """Return visible items keyed by each ``(field, value)`` they carry.
+
+        Each is its ID and every external ID it carries, by field.
+        """
         columns = [col(getattr(MediaItem, field)) for field in IDENTITY_FIELDS]
         stmt = cast("Select[Any]", select(col(MediaItem.id), *columns)).where(
             col(MediaItem.media_type) == media_type,
@@ -424,11 +427,15 @@ class MediaItemRepository:
                     )
                 )
             )
-        found: dict[tuple[str, int | str], int] = {}
+        found: dict[tuple[str, int | str], tuple[int, dict[str, int | str]]] = {}
         for item_id, *values in await self.session.exec(stmt):
-            for field, value in zip(IDENTITY_FIELDS, values, strict=True):
-                if value is not None:
-                    found.setdefault((field, value), item_id)
+            carried: dict[str, int | str] = {
+                field: value
+                for field, value in zip(IDENTITY_FIELDS, values, strict=True)
+                if value is not None
+            }
+            for field, value in carried.items():
+                found.setdefault((field, value), (item_id, carried))
         return found
 
     async def titles_needing_tmdb_facts(
@@ -451,7 +458,7 @@ class MediaItemRepository:
         if library_ids:
             stmt = stmt.where(in_libraries(library_ids))
         if item_ids is not None:
-            stmt = stmt.where(col(MediaItem.id).in_(item_ids))
+            stmt = stmt.where(id_in(MediaItem.id, item_ids))
         return [
             TmdbTarget(item_id, MediaType(media_type), tmdb_id)
             for item_id, media_type, tmdb_id in await self.session.exec(stmt)
@@ -483,7 +490,7 @@ class MediaItemRepository:
     async def item_folders(self, item_ids: list[int]) -> list[tuple[str, MediaType]]:
         """Return the folder and media type of each present item with a folder."""
         stmt = select(MediaItem.folder_path, MediaItem.media_type).where(
-            col(MediaItem.id).in_(item_ids),
+            id_in(MediaItem.id, item_ids),
             col(MediaItem.folder_path).is_not(None),
             col(MediaItem.server_removed_at).is_(None),
         )
@@ -627,7 +634,7 @@ def _bulk_scope[S: SelectOfScalar[Any]](
         col(MediaItem.folder_path).is_not(None),
     )
     if item_ids is not None:
-        stmt = stmt.where(col(MediaItem.id).in_(item_ids))
+        stmt = stmt.where(id_in(MediaItem.id, item_ids))
     if not include_unmonitored:
         stmt = stmt.where(col(MediaItem.monitored).is_(True))
     if library_ids:

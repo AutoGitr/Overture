@@ -1,8 +1,9 @@
 """Database engine, session factory, and table creation."""
 
 lazy import asyncio
+lazy import json
 lazy import logging
-lazy from collections.abc import AsyncGenerator, Awaitable, Callable
+lazy from collections.abc import AsyncGenerator, Awaitable, Callable, Collection
 lazy from contextlib import asynccontextmanager
 lazy from pathlib import Path
 
@@ -10,12 +11,13 @@ lazy from alembic import command
 lazy from alembic.config import Config
 lazy from alembic.runtime.migration import MigrationContext
 lazy from alembic.script import ScriptDirectory
-lazy from sqlalchemy import event
+lazy from sqlalchemy import ColumnElement, event
 lazy from sqlalchemy.engine import Connection
 lazy from sqlalchemy.engine.interfaces import DBAPIConnection
 lazy from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 lazy from sqlalchemy.orm import Session as OrmSession
 lazy from sqlalchemy.pool import AsyncAdaptedQueuePool
+lazy from sqlmodel import col, func, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from .ledger import verify_flush
@@ -56,6 +58,16 @@ CHUNK_SIZE = 500
 A reader never blocks a writer in WAL mode, and one statement holds the write
 lock only briefly, so these batches are sized for fewer round trips instead.
 """
+
+
+def id_in(column: int | None, ids: Collection[int]) -> ColumnElement[bool]:
+    """Whether the model's *column* holds one of *ids*, bound as one parameter.
+
+    SQLite allows 32,766 parameters a statement, and a request may name every
+    title of a library larger than that.
+    """
+    listed = func.json_each(json.dumps(list(ids))).table_valued("value")
+    return col(column).in_(select(listed.c.value))
 
 
 def _on_connect(dbapi_conn: DBAPIConnection, _connection_record: object) -> None:

@@ -147,7 +147,7 @@ describe("StatsPopup", () => {
     expect(screen.getByText("60 / 120")).toBeInTheDocument(); // movie themes configured
   });
 
-  it("marks collections unavailable, naming the media server that could not list them", async () => {
+  it("leaves collections out where no media server has them", async () => {
     getStats.mockResolvedValue({
       data: {
         ...mockStats,
@@ -155,17 +155,15 @@ describe("StatsPopup", () => {
         themes: { ...mockStats.themes, collections: null },
       },
     });
-    settingsState.load(appSettings());
+    settingsState.load(appSettings({ media_servers: [] }));
     renderWithQueryClient(StatsPopup);
 
-    expect(await screen.findByText("Unavailable from Plex")).toBeInTheDocument();
+    expect(await screen.findByText("No media server with collections")).toBeInTheDocument();
 
     await fireEvent.click(screen.getByRole("tab", { name: "Themes" }));
 
-    expect(screen.getByRole("heading", { name: "Collection themes" })).toBeInTheDocument();
-    expect(
-      screen.getByText("Unavailable: Plex could not list its collections."),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Movie themes" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Collection themes" })).not.toBeInTheDocument();
   });
 
   it("switches to database tab and displays engine metrics and tables", async () => {

@@ -9,6 +9,7 @@ lazy from pathlib import Path
 lazy from typing import Any
 
 lazy import pytest
+lazy import yt_dlp
 
 lazy from overture.schemas.themes import ThemeSearchResult
 lazy from overture.services.themes import youtube_resolver as module
@@ -434,6 +435,13 @@ LOUDNORM_OUTPUT = """[Parsed_loudnorm_0 @ 0x1]
 """
 
 
+def _ytdlp_filename(argv: list[str], *, ext: str) -> str:
+    """Return where yt-dlp run with *argv* writes a video's *ext* file."""
+    options = yt_dlp.parse_options(argv).ydl_opts
+    with yt_dlp.YoutubeDL({**options, "quiet": True}) as ydl:
+        return ydl.prepare_filename({"id": "abcDEF123_4", "ext": ext})
+
+
 def _fake_download(
     monkeypatch: pytest.MonkeyPatch, *, measured: str = LOUDNORM_OUTPUT
 ) -> list[list[str]]:
@@ -444,7 +452,7 @@ def _fake_download(
         if "--dump-json" in args:
             return ProcessResult(0, b'{"duration":120,"title":"Theme"}', "")
         if args[:3] == [sys.executable, "-m", "yt_dlp"]:
-            path = Path(args[args.index("-o") + 1].replace(".%(ext)s", ".webm"))
+            path = Path(_ytdlp_filename(args[3:], ext="webm"))
             await asyncio.to_thread(path.write_bytes, b"source audio")
             return ProcessResult(0, b"", "")
         ffmpeg.append(args)
@@ -489,6 +497,20 @@ async def test_download_audio_validates_output_and_preserves_metadata(
         "-metadata",
         "comment=overture:youtube_id=abcDEF123_4",
     ]
+
+
+async def test_download_audio_works_in_a_folder_named_like_a_template(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    _fake_download(monkeypatch)
+    config_dir = tmp_path / "themes %(id)s 100%%"
+
+    audio = await YouTubeResolver(config_dir).download_audio(
+        "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=False
+    )
+
+    assert audio.audio_bytes == b"mp3 audio"
 
 
 async def test_download_audio_levels_loudness_in_two_passes(

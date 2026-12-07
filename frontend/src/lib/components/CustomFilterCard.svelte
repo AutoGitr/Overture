@@ -15,6 +15,7 @@
     SavedFilterRead,
   } from "../../generated/rest/types.gen";
   import { invalidateTags } from "../rest/cache";
+  import { confirmAction } from "../stores/notificationState.svelte";
   import { settingsState } from "../stores/settingsState.svelte";
   import { emptyGroup } from "../utils/collectionCriteria";
   import { errorMessage } from "../utils/errors";
@@ -106,6 +107,7 @@
   async function save(asNew: boolean) {
     if (!draft) return;
     const body = { name: draft.name, media_type: mediaType, criteria: draft.criteria };
+    failure = "";
     try {
       const stored =
         draft.id === null || asNew
@@ -122,8 +124,17 @@
 
   async function forget() {
     if (!selected) return;
+    const target = selected;
+    const confirmed = await confirmAction({
+      title: `Delete the filter "${target.name}"?`,
+      message: "Criteria it was inserted into keep their copy.",
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!confirmed) return;
+    failure = "";
     try {
-      await remove.mutateAsync({ path: { filter_id: selected.id } });
+      await remove.mutateAsync({ path: { filter_id: target.id } });
       await invalidateTags(["library-filters"]);
       filterId = null;
     } catch (error) {

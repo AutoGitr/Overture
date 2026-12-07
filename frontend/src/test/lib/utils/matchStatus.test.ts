@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ArtMatchResponse } from "../../../generated/rest/types.gen";
-import { clampMatchThreshold, matchStatusLine } from "../../../lib/utils/matchStatus";
+import { clampMatchThreshold, distanceBand, matchStatusLine } from "../../../lib/utils/matchStatus";
 import { artCandidate, artMatchResponse } from "../../helpers/fixtures";
 
 function response(overrides: Partial<ArtMatchResponse> = {}): ArtMatchResponse {
@@ -46,6 +46,21 @@ describe("matchStatusLine", () => {
     });
   });
 
+  it("says the identical candidates are identical to the image compared against", () => {
+    const status = matchStatusLine(
+      response({
+        matches: [{ ...candidate, perfect_match: true }],
+        total_compared: 3,
+        reference: "media_server",
+      }),
+      5,
+    );
+
+    expect(status.text).toBe(
+      "Matched 1 of 3 compared against the media server's image, 1 identical to the media server's image",
+    );
+  });
+
   it("reports how many candidates matched out of those compared", () => {
     const status = matchStatusLine(response({ matches: [candidate], total_compared: 4 }), 5);
 
@@ -72,5 +87,14 @@ describe("matchStatusLine", () => {
     expect(clampMatchThreshold(-2)).toBe(0);
     expect(clampMatchThreshold(15)).toBe(10);
     expect(clampMatchThreshold(2.7)).toBe(3);
+  });
+
+  it("bands a candidate's distance as it bands a match threshold", () => {
+    expect([3, 4, 7, 8].map((distance) => distanceBand(distance).tone)).toEqual([
+      "success",
+      "warning",
+      "warning",
+      "danger",
+    ]);
   });
 });

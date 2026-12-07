@@ -69,3 +69,28 @@ async def test_add_keeps_the_lookup_tags_and_adds_the_requested_ones() -> None:
     finally:
         await client.close()
     assert added[0]["tags"] == [2, 7]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx2.Response(200, text="<html>Sign in</html>"),
+        httpx2.Response(200, json={"title": "Not a list"}),
+    ],
+)
+async def test_an_answer_that_is_not_a_lookup_is_reported_as_the_servers(
+    answer: httpx2.Response,
+) -> None:
+    factory, _transport = mock_client_factory(lambda _: answer)
+    client = ArrClient(
+        kind="radarr",
+        base_url="http://arr.test",
+        api_key=SecretStr("key"),
+        client_factory=factory,
+    )
+    try:
+        with pytest.raises(PublicServiceError) as refused:
+            await client.add(603, _REQUEST)
+    finally:
+        await client.close()
+    assert refused.value.status_code == 502

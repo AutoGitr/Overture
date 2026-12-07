@@ -116,8 +116,9 @@ class CollectionAdoption:
         their own.
 
         Raises:
-            PublicServiceError: 409 when it has no server copy to keep, its
-                group's set made it, or its Plex filter reads Overture's labels.
+            PublicServiceError: 409 when it has no server copy to keep, it is
+                its group's separator, its group's set made it, or its Plex
+                filter reads Overture's labels.
         """
         async with self._access.locked(collection_id):
             await self.orphan_locked(collection_id)
@@ -141,6 +142,10 @@ class CollectionAdoption:
             if lead is None:
                 raise PublicServiceError(
                     409, "It is not on the media server; delete it instead"
+                )
+            if row.kind is CollectionKind.SEPARATOR:
+                raise PublicServiceError(
+                    409, "Its group keeps the separator; change the group instead"
                 )
             if row.generated_value is not None and not set_removed:
                 raise PublicServiceError(
@@ -169,7 +174,7 @@ class CollectionAdoption:
                 part.criteria = None
                 session.add(part)
             row.group = None
-            row.generated_value = None
+            row.leave_set()
             row.unsynced = row.unsynced_members = False
             row.active_start_mmdd = None
             row.active_end_mmdd = None

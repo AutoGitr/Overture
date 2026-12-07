@@ -6,7 +6,7 @@ lazy from itertools import batched
 lazy from typing import Any, NamedTuple, cast
 
 lazy from sqlalchemy import ColumnElement
-lazy from sqlmodel import col, exists, select, update
+lazy from sqlmodel import col, exists, select, tuple_, update
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from sqlmodel.sql.expression import Select, SelectOfScalar
 
@@ -31,6 +31,14 @@ class ServerItemFacts(NamedTuple):
 
 def _live() -> ColumnElement[bool]:
     return col(MediaItemCopy.removed_at).is_(None)
+
+
+def _in_listed_library() -> ColumnElement[bool]:
+    # A key names another library once its server reuses it for the other
+    # type, so a copy's library is its key and type together.
+    return tuple_(col(MediaItemCopy.library_id), col(MediaItemCopy.media_type)).in_(
+        select(Library.id, Library.media_type).where(col(Library.removed_at).is_(None))
+    )
 
 
 def in_libraries(library_ids: Collection[str]) -> ColumnElement[bool]:
@@ -124,9 +132,7 @@ class CopyRepository:
                 _on_configured_servers(
                     cast("Select[Any]", select(*_LISTED_COPY_COLUMNS)),
                     batch,
-                    col(MediaItemCopy.library_id).in_(
-                        select(Library.id).where(col(Library.removed_at).is_(None))
-                    ),
+                    _in_listed_library(),
                 )
             )
             for row in rows.all():
@@ -350,9 +356,7 @@ class CopyRepository:
             col(MediaItemCopy.media_item_id) == col(MediaItem.id),
             col(MediaItemCopy.server_id).in_(server_ids),
             _live(),
-            col(MediaItemCopy.library_id).in_(
-                select(Library.id).where(col(Library.removed_at).is_(None))
-            ),
+            _in_listed_library(),
         )
         held = exists().where(col(MediaItemCopy.media_item_id) == col(MediaItem.id))
         await self.session.exec(

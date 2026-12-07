@@ -199,6 +199,31 @@ async def test_retention_pass_prunes_unreferenced_cached_images_after_grace_wind
     assert not stale_thumb.parent.exists()
 
 
+async def test_keeping_an_image_already_cached_spares_it_from_pruning(
+    tmp_path: Path,
+) -> None:
+    image_cache = ImageCache(
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
+    folder = tmp_path / "Movie"
+    folder.mkdir()
+    (folder / "poster.jpg").write_bytes(_jpeg_bytes("red"))
+    stored = await image_cache.store_original(_jpeg_bytes("blue"))
+    imported = await image_cache.import_original(folder / "poster.jpg", folder)
+    long_ago = (datetime.now(UTC) - timedelta(days=365)).timestamp()
+    for path in (stored.path, imported.path):
+        os.utime(path, (long_ago, long_ago))
+
+    # A download keeps the same images again, before its slot records them.
+    await image_cache.store_original(_jpeg_bytes("blue"))
+    await image_cache.import_original(folder / "poster.jpg", folder)
+    yesterday = (datetime.now(UTC) - timedelta(days=1)).timestamp()
+    assert await image_cache.prune(set(), older_than=yesterday) == 0
+
+    assert stored.path.is_file()
+    assert imported.path.is_file()
+
+
 async def test_image_cache_usage_counts_originals_and_thumbnails(
     tmp_path: Path,
 ) -> None:

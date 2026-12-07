@@ -75,9 +75,10 @@ async def run_sync(
         servers = await _reachable(job, provider_registry, library_ids)
 
         async def sync() -> None:
+            synced = servers
             if items:
                 tmdb_items = await tmdb_seasons.targets()
-                await _sync_with_providers(
+                synced = await _sync_with_providers(
                     job,
                     servers,
                     provider_registry.server_ids(),
@@ -90,7 +91,7 @@ async def run_sync(
             # Criteria test TMDB facts, whatever the run then syncs.
             await enrichment.run(job, library_ids=library_ids)
             if include_collections:
-                await collections.run(job, servers, library_ids=library_ids)
+                await collections.run(job, synced, library_ids=library_ids)
             # Having read what the servers hold, make them match what Overture
             # manages: every group, or only the chosen groups and collections.
             if not provider_registry.collections_supported:
@@ -176,18 +177,50 @@ async def _reachable(
             await provider_registry.require_reachable(provider.server_id)
         except MediaServerError as exc:
             failure = exc
-            await job.report(
-                JobOutcome.ERROR,
-                provider.server.title,
-                exc.message,
-                finished=False,
-                server=log_server(provider),
-            )
+            await _report_down(job, provider, exc)
             continue
         reachable.append(provider)
     if not reachable and failure is not None:
         raise failure
     return reachable
+
+
+async def _report_down(
+    job: ManagedJob[JobTally], provider: Provider, exc: MediaServerError
+) -> None:
+    """Report a server the run leaves out because it did not answer."""
+    await job.report(
+        JobOutcome.ERROR,
+        provider.server.title,
+        exc.message,
+        finished=False,
+        server=log_server(provider),
+    )
+
+
+async def _stage(
+    job: ManagedJob[JobTally],
+    provider: Provider,
+    listing: StagedListing,
+    reconciler: LibraryReconciler,
+    library_ids: list[str] | None,
+) -> bool:
+    """Read one server's complete listing into *listing*.
+
+    Returns:
+        False when the run was stopped before the listing was complete.
+
+    Raises:
+        MediaServerError: When the server fails while it is listed.
+    """
+    await reconciler.record_libraries(provider.server_id, await provider.get_sections())
+    async for batch in provider.iter_items(library_ids=library_ids):
+        if job.stop_requested():
+            return False
+        await reconciler.fill_deferred_directors(provider, batch)
+        await listing.append(batch)
+        await job.read(len(batch))
+    return True
 
 
 async def _sync_with_providers(
@@ -199,15 +232,21 @@ async def _sync_with_providers(
     library_ids: list[str] | None,
     config_dir: Path,
     tmdb_count: int,
-) -> None:
+) -> list[Provider]:
     """Stage every server's complete listing, then reconcile them lead first.
 
     The run counts the staged server items and planned TMDB shows, with its
-    total fixed before the first item is reconciled.
+    total fixed before the first item is reconciled. A server that fails
+    while it is listed is reported and left as it was, as one found down
+    before the run is. Returns the servers whose listing was read.
+
+    Raises:
+        MediaServerError: When no server could be listed.
     """
     moves: Counter[tuple[str, MediaType, str]] = Counter()
     with operation_directory(config_dir) as directory:
         listings: list[tuple[Provider, StagedListing]] = []
+        failure: MediaServerError | None = None
         async with AsyncExitStack() as staged:
             for provider in providers:
                 await job.report(
@@ -217,19 +256,23 @@ async def _sync_with_providers(
                     server=log_server(provider),
                     finished=False,
                 )
-                await reconciler.record_libraries(
-                    provider.server_id, await provider.get_sections()
-                )
                 listing = await staged.enter_async_context(
                     StagedListing(directory / f"server-{provider.server_id}.sqlite")
                 )
-                async for batch in provider.iter_items(library_ids=library_ids):
-                    if job.stop_requested():
-                        return
-                    await reconciler.fill_deferred_directors(provider, batch)
-                    await listing.append(batch)
-                    await job.read(len(batch))
+                try:
+                    complete = await _stage(
+                        job, provider, listing, reconciler, library_ids
+                    )
+                except MediaServerError as exc:
+                    failure = exc
+                    await _report_down(job, provider, exc)
+                    continue
+                if not complete:
+                    return [staged_provider for staged_provider, _ in listings]
                 listings.append((provider, listing))
+            if not listings and failure is not None:
+                raise failure
+            read = [provider for provider, _ in listings]
             total = sum([await listing.count() for _, listing in listings])
             await job.planned(total + tmdb_count)
             for provider, listing in listings:
@@ -244,7 +287,7 @@ async def _sync_with_providers(
                 moves += result.library_moves
                 if job.stop_requested():
                     # A stopped run saw only some of the moves.
-                    return
+                    return read
     for library_id, successor in await reconciler.follow_moved_libraries(moves):
         await job.report(
             JobOutcome.STARTED,
@@ -253,3 +296,4 @@ async def _sync_with_providers(
             f"now use {successor}, which holds its titles",
             finished=False,
         )
+    return read
