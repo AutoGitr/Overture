@@ -26,15 +26,15 @@ dependencies = [
     "argon2-cffi==25.1.0",
     "authlib==1.9.11",
     "blake3==1.0.11",
-    "fastapi==0.165.1",
+    "fastapi==0.165.2",
     "fonttools==4.69.1",
-    "httpx2==2.17.1",
+    "httpx2==2.18.0",
     "joserfc==1.8.0",
     "jsonschema==4.26.0",
     "pillow==13.0.0",
     "pydantic-settings==2.16.4",
     "python-dotenv==1.2.4",
-    "sqlalchemy[asyncio]==2.1.9",
+    "sqlalchemy[asyncio]==2.1.10",
     "sqlmodel==0.0.50",
     "tzdata==2026.6",
     # uvicorn's "standard" extra without PyYAML and watchfiles, which only
@@ -43,7 +43,7 @@ dependencies = [
     "uvicorn==0.55.0",
     "uvloop==0.23.0; sys_platform != 'win32' and sys_platform != 'cygwin' and platform_python_implementation != 'PyPy'",
     "websockets==17.4",
-    "yt-dlp[default]==2026.11.23",
+    "yt-dlp[default]==2026.12.6",
 ]
 
 [project.urls]
@@ -64,7 +64,7 @@ dev = [
     # The release tests read the GitHub workflow files.
     "pyyaml==6.0.4",
     "ruff==0.17.6",
-    "schemathesis==4.34.4",
+    "schemathesis==4.35.0",
     "types-jsonschema==4.26.0.20261006",
     "vulture==2.16",
     "zizmor==1.33.1",
