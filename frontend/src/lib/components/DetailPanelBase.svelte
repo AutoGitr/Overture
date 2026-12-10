@@ -2,7 +2,6 @@
   import type { Snippet } from "svelte";
   import { settingsState } from "../stores/settingsState.svelte";
   import FallbackImage from "./FallbackImage.svelte";
-  import ToastRegion from "./ToastRegion.svelte";
 
   type Props = {
     /** Show the empty/placeholder state instead of the full panel. */
@@ -42,7 +41,7 @@
     /** Actions beside the art tabs. */
     subtabActions?: Snippet;
     content: Snippet;
-    /** Actions pinned below the scrolling page, such as a form's Save, with notifications floating above them. */
+    /** Actions pinned below the scrolling page, such as a form's Save, notifications start above them. */
     footer?: Snippet;
   }
 
@@ -91,11 +90,9 @@
     tabs[next]?.click();
   }
 
-  let actions = $derived(isEmpty ? undefined : footer);
 </script>
 
 <main class="detail-panel">
-  <div class="detail-body">
   <div class="detail-scroll">
     {#if isEmpty}
       <div class="detail-empty">
@@ -202,12 +199,10 @@
       </div>
     {/if}
   </div>
-  {#if actions}<ToastRegion layer="page" />{/if}
-  </div>
-  {#if actions}
+  {#if footer && !isEmpty}
     <!-- Below the scrolling page, so nothing scrolls under it or past it. -->
     <footer class="detail-footer">
-      {@render actions()}
+      {@render footer()}
     </footer>
   {/if}
 </main>
@@ -231,17 +226,6 @@
     background: var(--bg-root);
   }
 
-  /* The scrolling page and the notifications floating over its corner, above the footer. */
-  .detail-body {
-    --toast-region-inset-block: var(--space-3);
-    --toast-region-inset-inline: var(--gutter);
-    position: relative;
-    flex: 1 1 auto;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-
   .detail-scroll {
     flex: 1 1 auto;
     min-height: 0;
@@ -253,7 +237,9 @@
     z-index: 0;
   }
 
+  /* Notifications start above it. */
   .detail-footer {
+    anchor-name: --action-bar;
     flex-shrink: 0;
     padding: var(--space-3) var(--gutter);
     border-top: var(--border-subtle);

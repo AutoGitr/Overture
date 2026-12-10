@@ -24,11 +24,11 @@ export type Toast = {
 };
 
 /**
- * Where a toast region sits, lowest first. The window's region is pinned to its
- * corner, a page's and a popup's float above their buttons; a modal popup makes
- * everything outside it inert, so a popup's region is shown over a page's.
+ * Which surface hosts a toast region, lowest first. Every region sits in the
+ * window's corner; a modal popup makes everything outside it inert, so a
+ * popup's region is shown instead of the window's.
  */
-const TOAST_LAYERS = ["window", "page", "popup"] as const;
+const TOAST_LAYERS = ["window", "popup"] as const;
 export type ToastLayer = (typeof TOAST_LAYERS)[number];
 
 export type ConfirmOptions = {

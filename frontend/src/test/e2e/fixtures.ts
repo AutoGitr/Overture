@@ -266,13 +266,19 @@ export async function assertRoute(page: Page, expectedPath: string) {
   expect(new URL(page.url()).hash).toBe("");
 }
 
-/** Assert the notifications sit wholly above the buttons they share a surface with. */
+/** Assert the notifications sit in the window's right corner, wholly above the open surface's buttons. */
 export async function expectNotificationsAbove(page: Page, buttons: Locator) {
-  const region = await page.getByRole("region", { name: "Notifications" }).boundingBox();
+  // The stack of notifications, inside the room the region keeps for their shadows.
+  const stack = await page
+    .getByRole("region", { name: "Notifications" })
+    .evaluate((region) => region.firstElementChild!.getBoundingClientRect().toJSON() as DOMRect);
   const row = await buttons.boundingBox();
-  expect(region).not.toBeNull();
   expect(row).not.toBeNull();
-  expect(region!.y + region!.height).toBeLessThanOrEqual(row!.y);
+  expect(page.viewportSize()!.width - stack.right).toBeLessThanOrEqual(16);
+  // Right above: the corner's gap, the bar's padding and its border, no more.
+  const gap = row!.y - stack.bottom;
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThanOrEqual(32);
 }
 
 export { expect } from "@playwright/test";

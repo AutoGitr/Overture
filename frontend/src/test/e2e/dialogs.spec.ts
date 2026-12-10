@@ -233,7 +233,7 @@ test("settings cannot be saved until their server values have loaded", async ({ 
   await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
 });
 
-test("a popup's notifications float over its body, above its buttons, moving nothing", async ({
+test("a popup's notifications sit in the window's corner above its buttons, moving nothing", async ({
   page,
 }) => {
   await page.route("**/api/settings", async (route) =>

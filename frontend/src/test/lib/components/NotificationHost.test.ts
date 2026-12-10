@@ -87,16 +87,16 @@ describe("toasts", () => {
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 
-  it("shows above a page's buttons, and in a popup even when the page mounts after it", async () => {
+  it("shows in a popup even when the window's region mounts after it", async () => {
     const { unmount } = render(PopupShell, { title: "Operations", children, onclose: vi.fn() });
-    const page = render(ToastRegion, { layer: "page" });
+    const root = render(ToastRegion, { layer: "window" });
     notify.error("Save failed.");
     await tick();
     expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("Save failed.");
 
     unmount();
     await tick();
-    expect(within(page.container).getByRole("alert")).toHaveTextContent("Save failed.");
+    expect(within(root.container).getByRole("alert")).toHaveTextContent("Save failed.");
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 });
