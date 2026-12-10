@@ -1,6 +1,7 @@
 """Library service operations."""
 
 lazy import logging
+lazy import math
 lazy from contextlib import AsyncExitStack
 lazy from pathlib import Path
 
@@ -42,6 +43,7 @@ lazy from ...schemas.library import (
     season_read_from_model,
 )
 lazy from ...schemas.records import DatabaseRecord
+lazy from ...utils.cache import AsyncMemoizer
 lazy from ...utils.errors import PublicServiceError
 lazy from ...utils.image import UnsupportedImageFormatError
 lazy from ...utils.security import sanitise_error
@@ -98,6 +100,10 @@ class LibraryService:
         self._image_cache = image_cache
         self._provider_registry = provider_registry
         self._proxy_clients = proxy_clients
+        #: The encoded list for each media type filter, at the latest commit.
+        self._listings: AsyncMemoizer[tuple[MediaType | None, int]] = AsyncMemoizer(
+            maxsize=len(MediaType) + 1, ttl_seconds=math.inf
+        )
 
     async def proxy_item_provider_art(
         self, item_id: int, art_type: ArtType, size: ImageSize | None
@@ -181,16 +187,30 @@ class LibraryService:
         async with self._database.read_session() as db:
             return folder_roots_response(await MediaItemRepository(db).folder_roots())
 
-    async def list_items(
-        self, *, media_type: MediaType | None = None
-    ) -> MediaItemListResponse:
-        """List all visible media items, optionally of one type.
+    async def list_items(self, *, media_type: MediaType | None = None) -> Response:
+        """List all visible media items, optionally of one type, as JSON.
 
-        The client filters, searches and sorts the full list itself.
+        The client filters, searches and sorts the full list itself, so each
+        page load asks for all of it: the list is built once while no write
+        commits, and requests that arrive meanwhile share that build.
         """
+        body = await self._listings.get_or_compute(
+            (media_type, self._database.commits), self._encoded_items, media_type
+        )
+        return Response(body, media_type="application/json")
+
+    async def _encoded_items(self, media_type: MediaType | None) -> bytes:
         async with self._database.read_session() as db:
             items = await list_library_summaries(db, media_type)
-        return MediaItemListResponse(items=items, total=len(items))
+        return (
+            MediaItemListResponse(items=items, total=len(items))
+            .model_dump_json(by_alias=True)
+            .encode()
+        )
+
+    async def close(self) -> None:
+        """Stop a list being built, before the database closes."""
+        await self._listings.close()
 
     async def get_item(self, item_id: int) -> MediaItemRead:
         """Get a single media item."""

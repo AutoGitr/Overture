@@ -1,8 +1,9 @@
 """Library service reads, writes and local images against an isolated database."""
 
+lazy import asyncio
 lazy from datetime import UTC, datetime
 lazy from pathlib import Path
-lazy from typing import cast
+lazy from typing import Any, cast
 lazy from unittest.mock import patch
 
 lazy import pytest
@@ -44,7 +45,7 @@ lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.media_servers.adapters import ProviderImageRequest, ServerSection
 lazy from overture.repositories.libraries import LibraryRepository
 lazy from overture.schemas.common import Status, StatusResponse
-lazy from overture.schemas.library import BulkItemOperation
+lazy from overture.schemas.library import BulkItemOperation, MediaItemListResponse
 lazy from overture.schemas.records import DatabaseRecord
 lazy from overture.services.art.service import ArtService
 lazy from overture.services.downloads.service import DownloadService
@@ -74,6 +75,14 @@ lazy from tests.runtime_helpers import (
     one_session,
     unused,
 )
+
+
+async def _listed(
+    service: LibraryService, media_type: MediaType | None = None
+) -> MediaItemListResponse:
+    """The library list as the client receives it."""
+    response = await service.list_items(media_type=media_type)
+    return MediaItemListResponse.model_validate_json(bytes(response.body))
 
 
 def _library_service(
@@ -139,7 +148,7 @@ async def test_library_reports_how_each_selection_agrees_with_the_catalog(
     )
     await db_session.commit()
 
-    result = await service.list_items()
+    result = await _listed(service)
     held = result.items[0].catalog_selections
     assert held is not None
     poster_agrees, theme_agrees = selections
@@ -201,7 +210,7 @@ async def test_library_reports_whether_catalog_ids_agree(
     )
     await db_session.commit()
 
-    result = await service.list_items()
+    result = await _listed(service)
     detail = await service.get_item(1)
     assert (MetadataIssue.ID_MISMATCH in result.items[0].metadata_issues) is (
         agreement == "mismatching"
@@ -275,7 +284,7 @@ async def test_library_reads_use_cached_theme_state_without_filesystem_access(
         "local_theme_path",
         side_effect=AssertionError("Library reads must not inspect media files"),
     ):
-        result = await library_service.list_items()
+        result = await _listed(library_service)
         item = await library_service.get_item(1)
 
     assert [entry.id for entry in result.items] == [1]
@@ -371,7 +380,7 @@ async def test_list_items_reports_asset_state_and_filters_by_type(
     )
     await db_session.commit()
 
-    result = await library_service.list_items()
+    result = await _listed(library_service)
     assert [item.title for item in result.items] == [
         "Complete Movie",
         "Missing Hash Movie",
@@ -389,7 +398,7 @@ async def test_list_items_reports_asset_state_and_filters_by_type(
     assert rows["Missing Show"].has_folder is False
     assert rows["Missing Show"].tmdb_id is None
 
-    result = await library_service.list_items(media_type=MediaType.MOVIE)
+    result = await _listed(library_service, media_type=MediaType.MOVIE)
     assert [item.title for item in result.items] == [
         "Complete Movie",
         "Missing Hash Movie",
@@ -429,7 +438,7 @@ async def test_list_items_reports_where_selected_artwork_comes_from(
     )
     await db_session.commit()
 
-    rows = {row.title: row for row in (await library_service.list_items()).items}
+    rows = {row.title: row for row in (await _listed(library_service)).items}
 
     # Matching the OvertureDB entry does not change where the artwork comes from.
     assert rows["Movie"].assets.poster.source == "tpdb"
@@ -526,7 +535,7 @@ async def test_list_items_marks_tv_overturedb_complete_only_with_local_seasons(
     )
     await db_session.commit()
 
-    result = await library_service.list_items(media_type=MediaType.SHOW)
+    result = await _listed(library_service, media_type=MediaType.SHOW)
     status_by_title = {item.title: item.catalog_complete for item in result.items}
 
     assert status_by_title == {
@@ -623,7 +632,7 @@ async def test_show_rows_report_season_poster_completeness(
     db_session.add(arted_season)
     await db_session.commit()
 
-    rows = {item.title: item for item in (await library_service.list_items()).items}
+    rows = {item.title: item for item in (await _listed(library_service)).items}
 
     assert rows["Arted Show"].season_posters_status == "complete"
     assert rows["Arted Show"].art_status == "complete"
@@ -668,7 +677,7 @@ async def test_show_rows_name_their_season_posters_sources_and_narrowest_width(
     db_session.add_all([first, second, unknown])
     await db_session.commit()
 
-    (row,) = (await library_service.list_items()).items
+    (row,) = (await _listed(library_service)).items
 
     assert row.season_posters_sources == [ArtSource.TMDB, ArtSource.UPLOAD]
     assert row.season_posters_width == 600
@@ -713,7 +722,7 @@ async def test_items_report_incorrect_aspect_ratio_for_the_tolerance_setting(
     db_session.add_all([good, square, unmeasured, season])
     await db_session.commit()
 
-    result = await library_service.list_items()
+    result = await _listed(library_service)
 
     assert {
         item.title for item in result.items if item.has_incorrect_aspect_ratio
@@ -1118,7 +1127,7 @@ async def test_catalog_themerrdb_separation_and_completeness(
     )
     await db_session.commit()
 
-    result = await library_service.list_items(media_type=MediaType.MOVIE)
+    result = await _listed(library_service, media_type=MediaType.MOVIE)
     by_title = {item.title: item for item in result.items}
 
     t1 = by_title["Themerr Only Movie"]
@@ -1165,7 +1174,7 @@ async def test_another_titles_entry_flags_ids_but_makes_no_title_complete(
     )
     await db_session.commit()
 
-    [row] = (await library_service.list_items(media_type=MediaType.MOVIE)).items
+    [row] = (await _listed(library_service, media_type=MediaType.MOVIE)).items
     detail = await library_service.get_item(10)
 
     assert MetadataIssue.ID_MISMATCH in row.metadata_issues
@@ -1199,7 +1208,7 @@ async def test_bulk_set_monitored(
     )
     assert res.item_ids == [31, 32]
 
-    reads = (await runtime.library.list_items(media_type=MediaType.MOVIE)).items
+    reads = (await _listed(runtime.library, MediaType.MOVIE)).items
     by_id = {item.id: item.monitored for item in reads}
     assert by_id[31] is False
     assert by_id[32] is False
@@ -1471,3 +1480,41 @@ def test_record_rows_name_the_asset_and_server_a_delivery_is_on() -> None:
         "Background file in the media folder",
         "Collection rule 19",
     ]
+
+
+async def test_the_list_is_built_once_until_a_write_commits(
+    db_session: AsyncSession,
+    tmp_path: Path,
+    app_config: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database = database_for(one_session(db_session))
+    service = _library_service(
+        config_dir=tmp_path, database=database, app_config=app_config
+    )
+    db_session.add(MediaItem(id=1, media_type=MediaType.MOVIE, title="Heat"))
+    await db_session.commit()
+    built = 0
+    summaries = library_module.list_library_summaries
+
+    async def counted(db: AsyncSession, media_type: MediaType | None) -> Any:
+        nonlocal built
+        built += 1
+        return await summaries(db, media_type)
+
+    monkeypatch.setattr(library_module, "list_library_summaries", counted)
+
+    # Reloads arriving together share one build, and a later one reuses it.
+    first, second = await asyncio.gather(_listed(service), _listed(service))
+    assert [item.title for item in (await _listed(service)).items] == ["Heat"]
+    assert first == second
+    assert built == 1
+
+    async with database.write_session() as session:
+        session.add(MediaItem(id=2, media_type=MediaType.MOVIE, title="Ronin"))
+
+    assert [item.title for item in (await _listed(service)).items] == [
+        "Heat",
+        "Ronin",
+    ]
+    assert built == 2

@@ -63,7 +63,7 @@
 - **Interface:** The OvertureDB switch in Settings stays as you set it when the status refreshes before **Save**, and saving says when turning it on or off failed.
 - **Interface:** Opening a collection keeps the sidebar on a group or TMDB search that reads as a number, such as `2024` or `007`.
 - **Interface:** Statistics no longer blames a media server for collections when no configured server has any.
-- **Interface:** Reloading the page several times in a row no longer leaves posters loading for many seconds: the server stops building answers for pages you have left.
+- **Interface:** Reloading the page several times in a row no longer leaves posters loading for many seconds: the library list is built once and shared until something in the library changes.
 - **Interface:** A season without a poster of its own offers no **Clear** because another season has one, and a title's tabs open while only its summary has loaded.
 - **Interface:** Changing the sidebar search after a TMDB search clears the TMDB results it showed, and the sidebar keeps its scroll position when you return to a list.
 - **Interface:** Escape in a colour field closes only the colour picker, ArrowUp in a searchable list starts from its last option, and popup tabs move with the arrow keys, Home and End.

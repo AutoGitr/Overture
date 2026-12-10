@@ -338,6 +338,7 @@ class RuntimeServices:
         await self._shutdown_step("proxy clients", self.proxy_clients.close)
         await self._shutdown_step("tmdb client", self.tmdb.close)
         await self._shutdown_step("image workers", self.image_workers.close)
+        await self._shutdown_step("library", self.library.close)
         await self._shutdown_step("database engine", self.database.close)
         self._started.clear()
         if self._shutdown_errors:

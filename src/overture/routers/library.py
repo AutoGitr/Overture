@@ -80,10 +80,10 @@ async def get_folder_roots(library: LibraryDep) -> FolderRootsResponse:
     return await library.get_folder_roots()
 
 
-@router.get("/items")
+@router.get("/items", response_model=MediaItemListResponse)
 async def list_items(
     library: LibraryDep, media_type: MediaTypeFilter = None
-) -> MediaItemListResponse:
+) -> Response:
     """List all visible media items; the client filters, searches and sorts."""
     return await library.list_items(media_type=media_type)
 

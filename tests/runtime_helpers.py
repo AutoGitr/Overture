@@ -136,6 +136,7 @@ class SessionDatabase(Database):
         self.write_lock = asyncio.Lock()
         self._engine = None
         self._write_engine = None
+        self._commits = 0
 
     @asynccontextmanager
     async def read_session(self) -> AsyncGenerator[AsyncSession]:
@@ -153,6 +154,7 @@ class SessionDatabase(Database):
                 raise
             else:
                 await session.commit()
+                self._commits += 1
 
 
 def database_for(factory: Any) -> Database:

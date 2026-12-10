@@ -188,6 +188,16 @@ class Database:
         )
         self._write_engine = as_writer(self._engine)
         self.write_lock = asyncio.Lock()
+        self._commits = 0
+
+    @property
+    def commits(self) -> int:
+        """How many writes have committed; what was read before one may differ now.
+
+        Every write commits through :meth:`write_session`, so a value read
+        while this count stands holds until it changes.
+        """
+        return self._commits
 
     @property
     def engine(self) -> AsyncEngine:
@@ -268,3 +278,4 @@ class Database:
                 raise
             else:
                 await session.commit()
+                self._commits += 1
