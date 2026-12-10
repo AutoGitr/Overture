@@ -1,10 +1,11 @@
 """HTTP and WebSocket hardening helpers."""
 
 lazy import secrets
-lazy from collections.abc import Awaitable, Callable
 
 lazy from fastapi import Request
+lazy from starlette.datastructures import MutableHeaders
 lazy from starlette.responses import JSONResponse, Response
+lazy from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 lazy from ..config import API_PREFIX, Settings, normalise_origin
 
@@ -42,9 +43,8 @@ def new_csrf_token() -> str:
     return secrets.token_urlsafe(32)
 
 
-def add_security_headers(response: Response, *, app_config: Settings) -> Response:
-    """Apply browser security policy to every HTTP response."""
-    headers = response.headers
+def _apply_security_headers(headers: MutableHeaders, *, app_config: Settings) -> None:
+    """Apply the browser security policy, keeping any a response set itself."""
     headers.setdefault("Content-Security-Policy", _CONTENT_SECURITY_POLICY)
     headers.setdefault("X-Content-Type-Options", "nosniff")
     headers.setdefault("X-Frame-Options", "DENY")
@@ -55,7 +55,6 @@ def add_security_headers(response: Response, *, app_config: Settings) -> Respons
     )
     if app_config.secure_cookies:
         headers.setdefault("Strict-Transport-Security", "max-age=31536000")
-    return response
 
 
 #: The build's files, named by their contents, so a new build never reuses a name.
@@ -138,25 +137,65 @@ def refuse_cross_site(request: Request, app_config: Settings) -> Response | None
     return JSONResponse({"detail": "Cross-site request refused"}, status_code=403)
 
 
-async def security_middleware(
-    request: Request,
-    call_next: Callable[[Request], Awaitable[Response]],
-    *,
-    app_config: Settings,
-) -> Response:
-    """Apply CSRF validation and the browser security policy."""
-    rejection = (
-        refuse_cross_site(request, app_config)
-        if app_config.AUTH_MODE == "none"
-        else validate_mutating_request(request)
-    )
-    response = rejection if rejection is not None else await call_next(request)
-    if (
-        cache := frontend_cache_policy(request.url.path, response.status_code)
-    ) is not None:
-        response.headers.setdefault("Cache-Control", cache)
-    if request.url.path.startswith(f"{API_PREFIX}/auth/"):
-        response.headers["Cache-Control"] = "no-store"
-        if request.url.path.startswith(f"{API_PREFIX}/auth/oidc/"):
-            response.headers["Referrer-Policy"] = "no-referrer"
-    return add_security_headers(response, app_config=app_config)
+class CsrfProtection:
+    """ASGI middleware: refuse a write another site's page could have sent.
+
+    Signed in, a write carries the CSRF token its session cookie pairs with;
+    without sign-in, the page's origin decides.
+    """
+
+    def __init__(self, app: ASGIApp, *, app_config: Settings) -> None:
+        self.app = app
+        self._app_config = app_config
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Answer a refused write with 403, and pass every other request on."""
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
+        rejection = (
+            refuse_cross_site(request, self._app_config)
+            if self._app_config.AUTH_MODE == "none"
+            else validate_mutating_request(request)
+        )
+        if rejection is None:
+            await self.app(scope, receive, send)
+        else:
+            await rejection(scope, receive, send)
+
+
+class BrowserPolicy:
+    """ASGI middleware: the security and caching headers of every HTTP response.
+
+    It sits outermost, so the answers other middleware send themselves, such
+    as a refused write or an unhandled error's 500, carry them too.
+    """
+
+    def __init__(self, app: ASGIApp, *, app_config: Settings) -> None:
+        self.app = app
+        self._app_config = app_config
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Add the headers as the response starts."""
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        # Read before the app runs, which updates the scope as it routes.
+        path: str = scope["path"]
+
+        async def send_with_policy(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                self._apply(MutableHeaders(scope=message), path, message["status"])
+            await send(message)
+
+        await self.app(scope, receive, send_with_policy)
+
+    def _apply(self, headers: MutableHeaders, path: str, status: int) -> None:
+        if (cache := frontend_cache_policy(path, status)) is not None:
+            headers.setdefault("Cache-Control", cache)
+        if path.startswith(f"{API_PREFIX}/auth/"):
+            headers["Cache-Control"] = "no-store"
+            if path.startswith(f"{API_PREFIX}/auth/oidc/"):
+                headers["Referrer-Policy"] = "no-referrer"
+        _apply_security_headers(headers, app_config=self._app_config)

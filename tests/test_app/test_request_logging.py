@@ -9,9 +9,12 @@ lazy from _pytest.logging import LogCaptureFixture
 lazy from fastapi import FastAPI
 lazy from fastapi.testclient import TestClient
 lazy from sqlalchemy.exc import SQLAlchemyError
+lazy from starlette.requests import Request
+lazy from starlette.responses import PlainTextResponse
+lazy from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 lazy from overture.utils.logging import LogFormatter
-lazy from overture.utils.request_logging import request_log_level
+lazy from overture.utils.request_logging import RequestLogging, request_log_level
 lazy from overture.utils.security import Redactor
 
 
@@ -154,3 +157,104 @@ def test_an_unhandled_error_is_one_redacted_error_line_with_its_traceback(
     assert line.splitlines()[0].endswith("(request failure-123)")
     assert "Traceback" in line
     assert "secret-12345" not in line
+
+
+def _scope(method: str = "GET", path: str = "/api/items") -> Scope:
+    return {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"x-request-id", b"rid-1")],
+        "client": ("192.0.2.1", 5000),
+        "server": ("overture", 80),
+    }
+
+
+async def _run(
+    app: RequestLogging, *, left: bool, method: str = "GET"
+) -> list[Message]:
+    """Run one request whose client has already left, or is still there."""
+    sent: list[Message] = []
+
+    async def receive() -> Message:
+        if left:
+            return {"type": "http.disconnect"}
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    await app(_scope(method), receive, send)
+    return sent
+
+
+async def _waits_for_its_client(scope: Scope, receive: Receive, send: Send) -> None:
+    # As a file response does, it stops without answering once the client leaves.
+    assert (await receive())["type"] == "http.disconnect"
+
+
+async def _reads_the_body(scope: Scope, receive: Receive, send: Send) -> None:
+    await Request(scope, receive).body()
+    await PlainTextResponse("read")(scope, receive, send)
+
+
+@pytest.mark.parametrize("app", [_waits_for_its_client, _reads_the_body])
+async def test_a_client_that_left_before_any_answer_is_routine_not_an_error(
+    caplog: LogCaptureFixture, app: ASGIApp
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="overture.http")
+
+    sent = await _run(RequestLogging(app), left=True, method="POST")
+
+    assert sent == []
+    [record] = _http_records(caplog)
+    assert record.levelno == logging.DEBUG
+    assert record.exc_info is None
+    assert re.fullmatch(
+        r"POST /api/items -> client left in \d+\.\d ms", record.getMessage()
+    )
+
+
+async def test_an_app_that_answers_nothing_to_a_waiting_client_is_a_500(
+    caplog: LogCaptureFixture,
+) -> None:
+    async def silent(scope: Scope, receive: Receive, send: Send) -> None:
+        return
+
+    sent = await _run(RequestLogging(silent), left=False)
+
+    assert sent[0]["status"] == 500
+    assert (b"x-request-id", b"rid-1") in sent[0]["headers"]
+    [record] = _http_records(caplog)
+    assert record.levelno == logging.ERROR
+    assert record.getMessage().startswith(
+        "GET /api/items -> 500: no answer was sent in "
+    )
+    assert record.getMessage().endswith("(request rid-1)")
+
+
+async def test_an_error_after_the_answer_started_is_logged_and_left_to_the_server(
+    caplog: LogCaptureFixture,
+) -> None:
+    error = RuntimeError("stream broke")
+
+    async def breaks(scope: Scope, receive: Receive, send: Send) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        raise error
+
+    with pytest.raises(RuntimeError) as raised:
+        await _run(RequestLogging(breaks), left=False)
+
+    assert raised.value is error
+    [record] = _http_records(caplog)
+    assert record.levelno == logging.ERROR
+    assert record.getMessage().startswith("GET /api/items -> 200 in ")
+    assert record.getMessage().endswith("(request rid-1)")
+    assert record.exc_info is not None
+    assert record.exc_info[1] is error

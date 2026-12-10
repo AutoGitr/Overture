@@ -65,11 +65,12 @@ lazy from .utils.errors import PublicServiceError
 lazy from .utils.http_security import (
     BUILD_ASSETS_PATH,
     SESSION_COOKIE,
+    BrowserPolicy,
+    CsrfProtection,
     is_backend_path,
     origin_allowed,
-    security_middleware,
 )
-lazy from .utils.request_logging import request_logging_middleware
+lazy from .utils.request_logging import RequestLogging
 lazy from .utils.time import utc_now
 lazy from .utils.waiting import AnswerFirst
 lazy from .version import APP_VERSION
@@ -173,10 +174,12 @@ def create_app(
     # times faster, and the whole library list is compressed for every page load.
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
     app.add_middleware(AnswerFirst)
-    app.middleware("http")(partial(security_middleware, app_config=config))
-    # Registered second so request logging is outermost: it also records
-    # requests rejected by CSRF validation and is the unhandled-error boundary.
-    app.middleware("http")(partial(request_logging_middleware, app_config=config))
+    # Each one added wraps those before it. Request logging wraps CSRF
+    # protection, so refused writes are logged, and is the unhandled-error
+    # boundary; the browser policy wraps it, so its 500s carry the headers too.
+    app.add_middleware(CsrfProtection, app_config=config)
+    app.add_middleware(RequestLogging)
+    app.add_middleware(BrowserPolicy, app_config=config)
     _register_error_handlers(app)
     _register_api_routes(app)
     app.include_router(websocket_router)

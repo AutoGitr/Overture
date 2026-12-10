@@ -74,6 +74,7 @@
 - **Jellyfin:** A show Jellyfin or Emby lists with two seasons under one number, such as an empty one beside the one holding the episodes, syncs instead of failing with `UNIQUE constraint failed: seasons.media_item_id, seasons.season_num`.
 - **Jellyfin:** A background replaced on Jellyfin or Emby shows in Overture instead of the browser's cached old one.
 - **Library:** Deleting several titles at once waits for a download saving to one of them, instead of the download failing or leaving its file unrecorded.
+- **Logs:** A request your browser cancels before Overture answers, such as an image it no longer needs, is logged as the client leaving instead of as a server error with a traceback.
 - **Media servers:** A page read right after a change on a media server, such as a new poster, shows the change, instead of what a read started before it found.
 - **Operations:** Renamer renames only image and MP3 files, and never over a file already there.
 - **Operations:** A title or collection the media server fails to answer for, such as one deleted there since the last sync, is reported as an error and the audit goes on, instead of the whole audit failing.

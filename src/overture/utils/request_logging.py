@@ -4,14 +4,15 @@ lazy import logging
 lazy import re
 lazy import secrets
 lazy import time
-lazy from collections.abc import Awaitable, Callable
 lazy from urllib.parse import quote
 
-lazy from fastapi import Request, Response
+lazy from starlette.datastructures import Headers, MutableHeaders
+lazy from starlette.requests import ClientDisconnect
 lazy from starlette.responses import JSONResponse
+lazy from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-lazy from ..config import API_PREFIX, Settings
-lazy from .http_security import MUTATING_METHODS, add_security_headers
+lazy from ..config import API_PREFIX
+lazy from .http_security import MUTATING_METHODS
 
 logger = logging.getLogger("overture.http")
 
@@ -49,53 +50,118 @@ def request_log_level(method: str, path: str, status_code: int) -> int:
     return logging.DEBUG
 
 
-def _request_id(request: Request) -> str:
+def _request_id(headers: Headers) -> str:
     """Return the caller's request ID when it is a plain token, else a new one.
 
     A reverse proxy's ID links its logs to Overture's; any other value is
     replaced, so the header can never inject text into a log line.
     """
-    supplied = request.headers.get(REQUEST_ID_HEADER, "")
+    supplied = headers.get(REQUEST_ID_HEADER, "")
     return supplied if _REQUEST_ID_RE.fullmatch(supplied) else secrets.token_hex(4)
 
 
-async def request_logging_middleware(
-    request: Request,
-    call_next: Callable[[Request], Awaitable[Response]],
-    *,
-    app_config: Settings,
-) -> Response:
-    """Log each request once, without its query string or body.
+class _Exchange:
+    """How one request ended: the status it was answered with, or its client leaving."""
+
+    def __init__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        self.method: str = scope["method"]
+        # Read before the app runs, which updates the scope as it routes.
+        self.path: str = scope["path"]
+        self.request_id = _request_id(Headers(scope=scope))
+        self.status: int | None = None
+        self.left = False
+        self._receive = receive
+        self._send = send
+        self._started = time.perf_counter()
+
+    async def receive(self) -> Message:
+        """Pass on what the client sends, noting when it leaves."""
+        message = await self._receive()
+        self.left = self.left or message["type"] == "http.disconnect"
+        return message
+
+    async def send(self, message: Message) -> None:
+        """Pass on the answer, tagged with the request ID."""
+        if message["type"] == "http.response.start":
+            self.status = message["status"]
+            MutableHeaders(scope=message)[REQUEST_ID_HEADER] = self.request_id
+        await self._send(message)
+
+    async def fail(self, scope: Scope, failure: Exception | None) -> None:
+        """Answer with a sanitised 500, and log why."""
+        await JSONResponse({"detail": "Internal server error"}, status_code=500)(
+            scope, self.receive, self.send
+        )
+        self.log(failure, note="" if failure else ": no answer was sent")
+
+    def log(self, failure: Exception | None = None, *, note: str = "") -> None:
+        """Log the request once: by its answer's status, or as an error it raised."""
+        status = self.status or 500
+        self._write(
+            logging.ERROR
+            if failure
+            else request_log_level(self.method, self.path, status),
+            f"{status}{note}",
+            f" (request {self.request_id})" if failure or status >= 400 else "",
+            failure,
+        )
+
+    def log_left(self) -> None:
+        """Log a request whose client left before any answer: routine, not a failure."""
+        self._write(logging.DEBUG, "client left", "", None)
+
+    def _write(
+        self, level: int, outcome: str, suffix: str, failure: Exception | None
+    ) -> None:
+        logger.log(
+            level,
+            "%s %s -> %s in %.1f ms%s",
+            self.method,
+            # Percent-encoded again, so a decoded control character cannot
+            # forge a log line.
+            quote(self.path),
+            outcome,
+            (time.perf_counter() - self._started) * 1000,
+            suffix,
+            exc_info=failure,
+        )
+
+
+class RequestLogging:
+    """ASGI middleware: one log line per HTTP request, without its query or body.
 
     Every response carries an ``X-Request-ID``, which the log line names for
-    failed requests. As the outermost
-    middleware this is also the error boundary: an unhandled exception is
+    failed requests. It is also the boundary for unhandled errors: one is
     logged here, once, with its traceback, and answered with a sanitised 500.
+    A request whose client left before any answer is logged as such, not as
+    an error, since nobody is there to receive one.
     """
-    request_id = _request_id(request)
-    started = time.perf_counter()
-    failure: Exception | None = None
-    try:
-        response = await call_next(request)
-    except Exception as exc:  # noqa: BLE001 -- any unhandled error becomes a logged 500
-        failure = exc
-        response = add_security_headers(
-            JSONResponse({"detail": "Internal server error"}, status_code=500),
-            app_config=app_config,
-        )
-    response.headers[REQUEST_ID_HEADER] = request_id
 
-    status = response.status_code
-    logger.log(
-        request_log_level(request.method, request.url.path, status),
-        "%s %s -> %d in %.1f ms%s",
-        request.method,
-        # Percent-encoded again, so a decoded control character cannot forge
-        # a log line.
-        quote(request.url.path),
-        status,
-        (time.perf_counter() - started) * 1000,
-        f" (request {request_id})" if status >= 400 else "",
-        exc_info=failure,
-    )
-    return response
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Run the request, then log how it ended."""
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        exchange = _Exchange(scope, receive, send)
+        try:
+            await self.app(scope, exchange.receive, exchange.send)
+        except ClientDisconnect:
+            exchange.log_left()
+        except Exception as exc:
+            if exchange.status is None:
+                await exchange.fail(scope, exc)
+                return
+            # The answer is already on its way: log it, and let the server end
+            # the response it cannot finish.
+            exchange.log(exc)
+            raise
+        else:
+            if exchange.status is not None:
+                exchange.log()
+            elif exchange.left:
+                exchange.log_left()
+            else:
+                await exchange.fail(scope, None)
