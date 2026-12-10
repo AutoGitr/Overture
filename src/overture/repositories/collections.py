@@ -157,7 +157,7 @@ class CollectionRepository:
             .values(last_matched_at=when)
         )
 
-    async def bulk_targets(
+    async def run_targets(
         self,
         *,
         after: int = 0,

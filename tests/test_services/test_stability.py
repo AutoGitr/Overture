@@ -191,7 +191,7 @@ async def test_finalization_holds_slot_until_terminal_projection_is_saved() -> N
             await release.wait()
             await super().broadcast(event, payload, before_publish=before_publish)
 
-    slot = ManagedBackgroundJob(ManagedJobLifecycle(JobKind.BULK_ART), Publisher())
+    slot = ManagedBackgroundJob(ManagedJobLifecycle(JobKind.ASSETS_ART), Publisher())
 
     async def run(_context: JobContext) -> None:
         raise LookupError("unexpected")
@@ -203,7 +203,7 @@ async def test_finalization_holds_slot_until_terminal_projection_is_saved() -> N
     release.set()
     await slot.wait_idle()
     assert slot.final_snapshot is not None
-    assert slot.final_snapshot.event == "match.failed"
+    assert slot.final_snapshot.event == "assets.art.failed"
     await slot.shutdown()
 
 

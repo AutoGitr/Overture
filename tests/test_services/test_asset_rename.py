@@ -12,10 +12,10 @@ lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.domain import MediaType, ServerAsset
 lazy from overture.jobs.registry import BackgroundJobRegistry
-lazy from overture.schemas.asset_manager import DeleteRequest, RenameItem, RenameRequest
-lazy from overture.services.asset_manager import service
-lazy from overture.services.asset_manager.service import AssetManagerService
+lazy from overture.schemas.renamer import DeleteRequest, RenameItem, RenameRequest
 lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.services.renamer import service
+lazy from overture.services.renamer.service import RenamerService
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.errors import PublicServiceError
 lazy from tests.factories import JPEG, MP3
@@ -39,8 +39,8 @@ def _asset_service(
     config_dir: Path,
     local_assets: LocalAssets | None = None,
     provider: object | None = None,
-) -> AssetManagerService:
-    return AssetManagerService(
+) -> RenamerService:
+    return RenamerService(
         background_jobs=jobs,
         publisher=publisher,
         app_config=app_config,
@@ -57,7 +57,7 @@ def _asset_service(
 
 
 async def _rename(
-    asset_service: AssetManagerService,
+    asset_service: RenamerService,
     jobs: BackgroundJobRegistry,
     *renames: tuple[Path, Path],
 ) -> list[str]:
@@ -66,10 +66,10 @@ async def _rename(
         RenameItem(current_path=str(current), suggested_path=str(suggested))
         for current, suggested in renames
     ]
-    jobs.asset_scan.save_snapshot(
-        "assets.scan.completed",
+    jobs.renamer.save_snapshot(
+        "renamer.completed",
         job_event(
-            "assets.scan.completed",
+            "renamer.completed",
             {
                 "finished_at": FINISHED,
                 "issues": [
@@ -120,10 +120,10 @@ async def test_rename_batch_preserves_conflicts_and_records_success(
     background.write_bytes(JPEG + b"existing")
     publisher = NullEventPublisher()
     jobs = BackgroundJobRegistry(publisher)
-    jobs.asset_scan.save_snapshot(
-        "assets.scan.completed",
+    jobs.renamer.save_snapshot(
+        "renamer.completed",
         job_event(
-            "assets.scan.completed",
+            "renamer.completed",
             {
                 "finished_at": FINISHED,
                 "issues": [
@@ -156,9 +156,9 @@ async def test_rename_batch_preserves_conflicts_and_records_success(
     assert not source.exists()
     assert conflict.read_bytes() == JPEG + b"replacement"
     assert background.read_bytes() == JPEG + b"existing"
-    assert jobs.asset_scan.final_snapshot is not None
+    assert jobs.renamer.final_snapshot is not None
     assert (
-        jobs.asset_scan.final_snapshot.payload.model_dump(mode="json")["issues"][0][
+        jobs.renamer.final_snapshot.payload.model_dump(mode="json")["issues"][0][
             "renamed"
         ]
         is True
@@ -203,10 +203,10 @@ async def test_invalid_renames_leave_files_untouched(
         current_path=str(tmp_path / current_name) if current_name else "",
         suggested_path=str(tmp_path / suggested_name) if suggested_name else "",
     )
-    jobs.asset_scan.save_snapshot(
-        "assets.scan.completed",
+    jobs.renamer.save_snapshot(
+        "renamer.completed",
         job_event(
-            "assets.scan.completed",
+            "renamer.completed",
             {
                 "finished_at": FINISHED,
                 "issues": [scan_issue(rename.current_path, rename.suggested_path)],
@@ -257,10 +257,10 @@ async def test_rename_reports_filesystem_failure_without_changing_source(
         current_path=str(source),
         suggested_path=str(tmp_path / "poster.jpg"),
     )
-    jobs.asset_scan.save_snapshot(
-        "assets.scan.completed",
+    jobs.renamer.save_snapshot(
+        "renamer.completed",
         job_event(
-            "assets.scan.completed",
+            "renamer.completed",
             {
                 "finished_at": FINISHED,
                 "issues": [scan_issue(rename.current_path, rename.suggested_path)],
@@ -316,10 +316,10 @@ async def test_rename_does_not_follow_source_or_destination_symlinks(
     publisher = NullEventPublisher()
     jobs = BackgroundJobRegistry(publisher)
     rename = RenameItem(current_path=str(source), suggested_path=str(target))
-    jobs.asset_scan.save_snapshot(
-        "assets.scan.completed",
+    jobs.renamer.save_snapshot(
+        "renamer.completed",
         job_event(
-            "assets.scan.completed",
+            "renamer.completed",
             {
                 "finished_at": FINISHED,
                 "issues": [scan_issue(rename.current_path, rename.suggested_path)],
@@ -362,10 +362,10 @@ async def test_rename_rejects_paths_not_returned_by_the_scan(
     forged.write_bytes(JPEG + b"unchanged")
     publisher = NullEventPublisher()
     jobs = BackgroundJobRegistry(publisher)
-    jobs.asset_scan.save_snapshot(
-        "assets.scan.completed",
+    jobs.renamer.save_snapshot(
+        "renamer.completed",
         job_event(
-            "assets.scan.completed",
+            "renamer.completed",
             {
                 "finished_at": FINISHED,
                 "issues": [scan_issue(str(authorised), str(target))],
@@ -514,7 +514,7 @@ async def test_renames_refresh_the_owning_item_and_its_server_copy(
 
     assert statuses == ["renamed", "renamed"]
     # The season folder's rename refreshes the show's records too.
-    assert reconciled == [{"item_ids": {7}, "source": "assets.rename"}]
+    assert reconciled == [{"item_ids": {7}, "source": "renamer.rename"}]
     # The show poster is unlocked; the season poster is not the show's.
     assert provider.refreshed == [("plex-7", ["poster"])]
 
@@ -534,10 +534,10 @@ async def _delete(
     monkeypatch.setattr(service, "require_trusted_media_roots", roots)
     publisher = NullEventPublisher()
     jobs = BackgroundJobRegistry(publisher)
-    jobs.asset_scan.save_snapshot(
-        "assets.scan.completed",
+    jobs.renamer.save_snapshot(
+        "renamer.completed",
         job_event(
-            "assets.scan.completed",
+            "renamer.completed",
             {
                 "finished_at": FINISHED,
                 "issues": [
@@ -553,7 +553,7 @@ async def _delete(
     response = await asset_service.delete_assets(
         DeleteRequest(snapshot_finished_at=FINISHED, paths=[str(p) for p in paths])
     )
-    snapshot = jobs.asset_scan.final_snapshot
+    snapshot = jobs.renamer.final_snapshot
     assert snapshot is not None
     return (
         [(result.status, result.reason) for result in response.results],
@@ -614,9 +614,9 @@ async def test_delete_refuses_files_the_last_scan_did_not_list(
     other.write_bytes(JPEG + b"cover")
     publisher = NullEventPublisher()
     jobs = BackgroundJobRegistry(publisher)
-    jobs.asset_scan.save_snapshot(
-        "assets.scan.completed",
-        job_event("assets.scan.completed", {"finished_at": FINISHED, "issues": []}),
+    jobs.renamer.save_snapshot(
+        "renamer.completed",
+        job_event("renamer.completed", {"finished_at": FINISHED, "issues": []}),
     )
     asset_service = _asset_service(
         jobs, publisher, app_config=app_config, database=database, config_dir=tmp_path

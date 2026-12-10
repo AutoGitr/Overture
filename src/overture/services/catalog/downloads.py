@@ -137,7 +137,7 @@ async def queue_overturedb_downloads_for_items(
         return queued
 
     async with database.read_session() as session:
-        items = await MediaItemRepository(session).list_bulk_targets(
+        items = await MediaItemRepository(session).list_run_targets(
             item_ids=item_ids, include_unmonitored=True
         )
         index = await CatalogIndex.build(session, items)
@@ -191,7 +191,7 @@ async def queue_catalog_themes_for_collections(
         return queued
     for batch in batched(collection_ids, CHUNK_SIZE, strict=False):
         async with database.read_session() as session:
-            rows = await CollectionRepository(session).bulk_targets(
+            rows = await CollectionRepository(session).run_targets(
                 collection_ids=list(batch)
             )
             index = await CatalogIndex.build_collections(session, rows)

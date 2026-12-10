@@ -107,6 +107,9 @@ class ArtSourcesResponse(StrictBaseModel):
 
     sources: dict[str, list[ArtCandidate]] = Field(default_factory=dict)
     current_url: str | None = None
+    #: The settings left out the art of media servers that hold the title;
+    #: asking with ``media_servers`` brings it in.
+    media_servers_left_out: bool = False
 
 
 class ArtMatchResponse(StrictBaseModel):

@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import CheckCheck from "@lucide/svelte/icons/check-check";
+  import ListRoom from "./ListRoom.svelte";
   import LoadError from "./LoadError.svelte";
   import ResultFilters from "./ResultFilters.svelte";
   import SelectAll from "./SelectAll.svelte";
@@ -56,8 +57,8 @@
   let allSelected = $derived(actionableCount > 0 && selectedCount === actionableCount);
 </script>
 
-<!-- Two rows of its job panel: a fixed head, and a list that asks for its
-     rows' height and takes what the popup gives, past which it scrolls. -->
+<!-- Two rows of its job panel: a fixed head, and the findings, down to two
+     of them before they scroll. -->
 <div class="findings-head">
   <div class="heading-row">
     <SelectAll
@@ -84,11 +85,7 @@
   </div>
   <ResultFilters label="Show {noun} by kind" {groups} ontoggle={onToggleGroup} />
 </div>
-<div
-  class={["findings-body", { listed: itemCount > 0 }]}
-  style:--findings-rows-height="{itemCount * itemSize}px"
-  style:--findings-row-height="{itemSize}px"
->
+<ListRoom rows={itemCount} rowHeight={itemSize} leastRows={2}>
   {#if itemCount > 0}
     <VirtualList {itemCount} {itemSize} overscanCount={3} followEnd={running} {row} />
   {:else}
@@ -108,7 +105,7 @@
   {#if findings.loadError}
     <LoadError message={findings.loadError} onretry={findings.retry} />
   {/if}
-</div>
+</ListRoom>
 
 <style>
   .findings-head {
@@ -119,29 +116,6 @@
 
   .hidden-selected {
     color: var(--warning);
-  }
-
-  /* Its height is the room its grid row gets: the strut below is the height
-     it asks for, and a list gives way down to two rows. The rows, empty text
-     and error share the strut's cell. */
-  .findings-body {
-    position: relative;
-    display: grid;
-    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  }
-
-  .findings-body.listed {
-    min-height: min(var(--findings-rows-height), 2 * var(--findings-row-height));
-  }
-
-  .findings-body::before {
-    content: "";
-    grid-area: 1 / 1;
-    height: var(--findings-rows-height);
-  }
-
-  .findings-body > :global(*) {
-    grid-area: 1 / 1;
   }
 
   .findings-empty {

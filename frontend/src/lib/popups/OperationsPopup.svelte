@@ -4,7 +4,7 @@
   import PopupTabs from "../components/PopupTabs.svelte";
   import AssetsTab from "../components/operations/AssetsTab.svelte";
   import RenamerTab from "../components/operations/RenamerTab.svelte";
-  import ServerAuditTab from "../components/operations/ServerAuditTab.svelte";
+  import AuditTab from "../components/operations/AuditTab.svelte";
   import SyncTab from "../components/operations/SyncTab.svelte";
   import { availableOperations, OPERATIONS } from "../stores/operations";
   import { settingsState } from "../stores/settingsState.svelte";
@@ -14,7 +14,7 @@
     assets: AssetsTab,
     sync: SyncTab,
     renamer: RenamerTab,
-    audit: ServerAuditTab,
+    audit: AuditTab,
   } as const satisfies Record<OperationsTab, unknown>;
 
   let operationTabs = $derived(availableOperations(!settingsState.standalone));

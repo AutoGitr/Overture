@@ -10,9 +10,9 @@ lazy import pytest
 lazy from pydantic import ValidationError
 
 lazy from overture.config import Settings, normalise_origin
-lazy from overture.schemas.asset_manager import ScanRequest
-lazy from overture.schemas.bulk import BulkMatchArtRequest
-lazy from overture.schemas.server_audit import ServerAuditRequest
+lazy from overture.schemas.asset_runs import ArtRunRequest
+lazy from overture.schemas.audit import AuditRequest
+lazy from overture.schemas.renamer import ScanRequest
 lazy from overture.utils.assets import is_safe_asset_target
 lazy from overture.utils.path import is_within_roots, real_path
 lazy from overture.utils.security import (
@@ -120,21 +120,21 @@ class TestRedaction:
 
 
 class TestRequestValidation:
-    def test_bulk_art_source_order_keeps_what_is_held_then_tries_overturedb_then_local(
+    def test_assets_art_order_keeps_what_is_held_then_tries_overturedb_then_local(
         self,
     ) -> None:
-        req = BulkMatchArtRequest()
+        req = ArtRunRequest()
         assert req.source_order == [
             "current_selection",
             "overturedb",
             "local_art_matching",
         ]
 
-    def test_server_audit_rejects_theme_art_type(self) -> None:
+    def test_audit_rejects_theme_art_type(self) -> None:
         with pytest.raises(ValidationError):
-            ServerAuditRequest.model_validate({"art_types": ["poster", "theme"]})
+            AuditRequest.model_validate({"art_types": ["poster", "theme"]})
 
-    def test_asset_scan_accepts_all_local_art_types(self) -> None:
+    def test_renamer_accepts_all_local_art_types(self) -> None:
         req = ScanRequest.model_validate(
             {"art_types": ["poster", "background", "season_poster", "theme"]}
         )
@@ -145,6 +145,6 @@ class TestRequestValidation:
             "theme",
         ]
 
-    def test_asset_scan_rejects_unsupported_art_types(self) -> None:
+    def test_renamer_rejects_unsupported_art_types(self) -> None:
         with pytest.raises(ValidationError):
             ScanRequest.model_validate({"art_types": ["unsupported"]})

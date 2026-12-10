@@ -31,7 +31,7 @@ lazy from overture.domain import (
     ServerAsset,
 )
 lazy from overture.repositories.collections import CollectionRepository
-lazy from overture.schemas.bulk import BulkThemeRequest
+lazy from overture.schemas.asset_runs import ThemeRunRequest
 lazy from overture.schemas.catalog import (
     CatalogDraftsDiscard,
     CatalogDraftUpdate,
@@ -52,7 +52,7 @@ lazy from overture.services.schedule_store import (
 lazy from overture.utils.errors import PublicServiceError
 lazy from overture.utils.hashing import text_digest
 lazy from overture.utils.time import utc_now
-lazy from tests.bulk_helpers import enable_catalog
+lazy from tests.asset_run_helpers import enable_catalog
 lazy from tests.collection_helpers import managing_rule, stored_collection
 lazy from tests.factories import seed_asset, seed_theme
 lazy from tests.test_services.test_catalog_edges import (
@@ -534,7 +534,7 @@ async def test_no_theme_is_imported_drafted_and_skipped_by_theme_runs(
         row = await CollectionRepository(session).get(1)
         assert row is not None
         await apply_needs(session, collections=[row])
-    plan = await plan_run(BulkThemeRequest(collection_ids=[1]), database=database)
+    plan = await plan_run(ThemeRunRequest(collection_ids=[1]), database=database)
     assert dict(plan.decided) == {(True, JobOutcome.SKIPPED, NO_THEME): 1}
 
     drafted = await browser.save_draft(

@@ -17,7 +17,7 @@ lazy from overture.services.catalog.export import REPORT_NAME, export_selections
 lazy from overture.services.catalog.index import CatalogIndex
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.time import utc_now
-lazy from tests.bulk_helpers import enable_catalog
+lazy from tests.asset_run_helpers import enable_catalog
 lazy from tests.collection_helpers import stored_collection
 lazy from tests.factories import seed_theme
 

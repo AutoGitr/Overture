@@ -26,28 +26,28 @@ lazy from ...db.models.season import Season
 lazy from ...db.session import CHUNK_SIZE, PAGE_SIZE, Database
 lazy from ...domain import (
     CURRENT_SELECTION_LABEL,
-    ArtBulkSource,
-    BulkSource,
+    ArtRunSource,
     CollectionPosterStyle,
     JobOutcome,
     MediaSortKey,
     MediaType,
+    RunSource,
     ServerAsset,
-    ThemeBulkSource,
+    ThemeRunSource,
     media_sort_key,
 )
 lazy from ...jobs.progress_log import asset_target
 lazy from ...repositories.collections import CollectionRepository
 lazy from ...repositories.media_items import MediaItemRepository
 lazy from ...repositories.seasons import SeasonRepository
-lazy from ...schemas.bulk import BulkMatchArtRequest, BulkThemeRequest
+lazy from ...schemas.asset_runs import ArtRunRequest, ThemeRunRequest
 lazy from ...utils.text import count_label
 lazy from ...utils.time import utc_now
 lazy from ..art.targets import target_label
 lazy from ..catalog.index import NO_THEME, THEME_NOT_NEEDED, CatalogIndex, CatalogPick
 lazy from ..downloads.queue import JobTarget
 
-type RunParams = BulkMatchArtRequest | BulkThemeRequest
+type RunParams = ArtRunRequest | ThemeRunRequest
 
 #: One planned target of an owner: its asset kind and, for a season poster,
 #: the season.
@@ -267,7 +267,7 @@ class Target:
 
 def kinds(params: RunParams) -> list[ServerAsset]:
     """The asset kinds a run decides on, in the order results are listed."""
-    if isinstance(params, BulkThemeRequest):
+    if isinstance(params, ThemeRunRequest):
         return [ServerAsset.THEME]
     wanted = {art_type.server_asset for art_type in params.art_types}
     return [kind for kind in ServerAsset if kind in wanted]
@@ -280,22 +280,20 @@ class Unusable:
     reason: str
 
 
-def triage(
-    target: Target, sources: Sequence[BulkSource]
-) -> list[BulkSource | Unusable]:
+def triage(target: Target, sources: Sequence[RunSource]) -> list[RunSource | Unusable]:
     """*sources* in order: each that can serve *target*, or why it cannot.
 
     Local art matching compares a collection's TMDB art with the image in
     place, and YouTube search looks for titles only.
     """
-    entries: list[BulkSource | Unusable] = []
+    entries: list[RunSource | Unusable] = []
     row = target.collection
     for source in sources:
-        if row is not None and source is ThemeBulkSource.YOUTUBE_SEARCH:
+        if row is not None and source is ThemeRunSource.YOUTUBE_SEARCH:
             continue
         reason = (
             unmatchable(row, target.kind)
-            if row is not None and source is ArtBulkSource.LOCAL_ART_MATCHING
+            if row is not None and source is ArtRunSource.LOCAL_ART_MATCHING
             else None
         )
         entries.append(source if reason is None else Unusable(reason))
@@ -306,7 +304,7 @@ def triage(
     return entries
 
 
-def usable(entries: Sequence[BulkSource | Unusable]) -> list[BulkSource]:
+def usable(entries: Sequence[RunSource | Unusable]) -> list[RunSource]:
     """The sources among *entries* that can serve their target."""
     return [entry for entry in entries if not isinstance(entry, Unusable)]
 
@@ -325,7 +323,7 @@ def unmatchable(row: MediaCollection, kind: ServerAsset) -> str | None:
 
 def catalog_pick(
     target: Target,
-    sources: Sequence[BulkSource],
+    sources: Sequence[RunSource],
     index: CatalogIndex,
 ) -> CatalogPick:
     """What the catalogs among *sources* offer *target*, or why none does."""
@@ -335,7 +333,7 @@ def catalog_pick(
             raise ValueError("A theme belongs to a title or a collection")
         return index.theme(
             owner,
-            [source for source in sources if isinstance(source, ThemeBulkSource)],
+            [source for source in sources if isinstance(source, ThemeRunSource)],
         )
     art_type = target.kind.art_type
     if art_type is None:
@@ -351,7 +349,7 @@ def catalog_pick(
 
 def planning_pick(
     target: Target,
-    sources: Sequence[BulkSource],
+    sources: Sequence[RunSource],
     index: CatalogIndex | None,
 ) -> CatalogPick | None:
     """What decides *target* while planning: what the catalogs among *sources* offer.
@@ -572,7 +570,7 @@ async def plan_run(
             # Read a chunk by ID in one session, and plan it after the session
             # closes, so the read lock is never held while a report awaits.
             async with database.read_session() as session:
-                items = await MediaItemRepository(session).list_bulk_targets(
+                items = await MediaItemRepository(session).list_run_targets(
                     params.library_ids,
                     item_ids=params.item_ids,
                     include_unmonitored=params.include_unmonitored,
@@ -611,7 +609,7 @@ async def plan_run(
         after = 0
         while True:
             async with database.read_session() as session:
-                rows = await CollectionRepository(session).bulk_targets(
+                rows = await CollectionRepository(session).run_targets(
                     after=after,
                     collection_ids=params.collection_ids,
                     collection_groups=params.collection_groups,

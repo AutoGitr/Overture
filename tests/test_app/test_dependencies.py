@@ -7,8 +7,8 @@ lazy from starlette.requests import Request
 
 lazy from overture.dependencies import (
     get_art,
-    get_asset_manager,
     get_assets,
+    get_audit,
     get_backups,
     get_catalog,
     get_collection_editor,
@@ -18,8 +18,8 @@ lazy from overture.dependencies import (
     get_job_slots,
     get_library,
     get_provider_registry,
+    get_renamer,
     get_runtime,
-    get_server_audit,
     get_settings,
     get_stats,
     get_sync,
@@ -53,7 +53,7 @@ def test_dependency_getters() -> None:
     assert get_art(runtime) is runtime.art
     assert get_library(runtime) is runtime.library
     assert get_sync(runtime) is runtime.sync
-    assert get_server_audit(runtime) is runtime.server_audit
+    assert get_audit(runtime) is runtime.audit
     assert get_collection_reader(runtime) is runtime.collections.reader
     assert get_collection_editor(runtime) is runtime.collections.editor
     assert get_collection_groups(runtime) is runtime.collections.groups
@@ -62,7 +62,7 @@ def test_dependency_getters() -> None:
     assert get_backups(runtime) is runtime.backups
     assert get_catalog(runtime) is runtime.catalog
     assert get_assets(runtime) is runtime.assets
-    assert get_asset_manager(runtime) is runtime.asset_manager
+    assert get_renamer(runtime) is runtime.renamer
     assert get_stats(runtime) is runtime.stats
     assert get_provider_registry(runtime) is runtime.provider_registry
     assert get_tmdb(runtime) is runtime.tmdb

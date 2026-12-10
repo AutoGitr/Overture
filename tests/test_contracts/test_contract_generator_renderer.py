@@ -142,12 +142,12 @@ def test_a_ws_only_model_is_declared_locally() -> None:
     renderer = _shared_renderer("MediaItemRead")
 
     renderer.render_named_schema(
-        "BulkArtJobEvent",
+        "AssetsArtJobEvent",
         {"type": "object", "properties": {"done": {"type": "integer"}}},
     )
 
     rendered = renderer.text()
-    assert "export interface BulkArtJobEvent" in rendered
+    assert "export interface AssetsArtJobEvent" in rendered
     assert "import type" not in rendered
 
 

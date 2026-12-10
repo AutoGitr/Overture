@@ -73,7 +73,7 @@ lazy from overture.services.sync.collection_sync import (
 lazy from overture.services.sync.tmdb_enrichment import REFRESH_AFTER, TmdbEnrichment
 lazy from overture.utils.phash import PHASH_HEX_LENGTH
 lazy from overture.utils.time import utc_now
-lazy from tests.bulk_helpers import enable_catalog, make_bulk_downloads
+lazy from tests.asset_run_helpers import enable_catalog, make_run_downloads
 lazy from tests.collection_helpers import copy_id, managing_rule, stored_collection
 lazy from tests.factories import (
     seed_asset,
@@ -256,7 +256,7 @@ async def _run(
     """Sync *server*'s collections; returns the run's probe."""
     registry = NoopProviderRegistry(server)
     sync = CollectionSync(
-        downloads=make_bulk_downloads(
+        downloads=make_run_downloads(
             app_config=app_config, database=database, provider=server
         ),
         publisher=NullEventPublisher(),

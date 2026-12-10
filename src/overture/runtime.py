@@ -39,8 +39,8 @@ lazy from .services.art.collection_art import CollectionArtService
 lazy from .services.art.matcher import ArtMatcher
 lazy from .services.art.service import ArtService
 lazy from .services.art.uploads import ArtUploads
-lazy from .services.asset_manager.service import AssetManagerService
 lazy from .services.assets import AssetsService
+lazy from .services.audit.service import AuditService
 lazy from .services.auth import AuthService
 lazy from .services.backup.events import BackupEvents
 lazy from .services.backup.files import BackupStore
@@ -64,8 +64,8 @@ lazy from .services.notifications import (
 )
 lazy from .services.realtime import RealtimeSnapshotBuilder
 lazy from .services.removal import AssetRemover
+lazy from .services.renamer.service import RenamerService
 lazy from .services.scheduler import SchedulerService
-lazy from .services.server_audit.service import ServerAuditService
 lazy from .services.server_copies import ServerCopies
 lazy from .services.stats.service import StatsService
 lazy from .services.storage.assets import AssetStorage
@@ -138,11 +138,11 @@ class RuntimeServices:
     art: ArtService
     remover: AssetRemover
     library: LibraryService
-    server_audit: ServerAuditService
+    audit: AuditService
     collections: CollectionsService
     themes: ThemesService
     tmdb_items: TmdbItemsService
-    asset_manager: AssetManagerService
+    renamer: RenamerService
     stats: StatsService
     notifier: RunNotifier
     notifications: NotificationSettings
@@ -693,7 +693,7 @@ def build_runtime(
             themes=themes,
             remover=remover,
         ),
-        server_audit=ServerAuditService(
+        audit=AuditService(
             background_jobs=background_jobs,
             provider_registry=provider_registry,
             local_assets=local_assets,
@@ -717,7 +717,7 @@ def build_runtime(
             publisher=events,
             catalog=catalog.browser,
         ),
-        asset_manager=AssetManagerService(
+        renamer=RenamerService(
             background_jobs=background_jobs,
             publisher=events,
             app_config=app_config,

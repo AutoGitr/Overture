@@ -13,6 +13,7 @@ lazy from overture import protocols
 lazy from overture.config import Settings
 lazy from overture.db.ledger import read_asset
 lazy from overture.db.models.media_item_copy import SeasonCopy
+lazy from overture.db.models.settings import SETTINGS_ROW_ID, AppSettings
 lazy from overture.db.session import Database
 lazy from overture.domain import ArtSource, ArtType, MediaType, ServerAsset, ServerType
 lazy from overture.integrations.proxy import ProxyClientManager
@@ -829,3 +830,42 @@ def test_tmdb_and_overturedb_keep_their_images_while_servers_drop_repeats() -> N
         ArtSource.OVERTUREDB: ["chosen.jpg"],
     }
     assert list(sources) == [ArtSource.TMDB, "Jellyfin", "Emby", ArtSource.OVERTUREDB]
+
+
+@pytest.mark.parametrize("asked", [False, True])
+async def test_media_servers_left_out_by_the_settings_can_be_asked(
+    db_session: AsyncSession,
+    media_item_factory: MediaItemFactory,
+    asked: bool,
+    *,
+    app_config: Settings,
+) -> None:
+    item = media_item_factory(id=None, server_item_id="server-1", tmdb_id=None)
+    db_session.add(item)
+    db_session.add(AppSettings(id=SETTINGS_ROW_ID, disable_media_server_art=True))
+    await db_session.commit()
+
+    async def server_candidates(server_id: str, art_type: ArtType) -> list[Any]:
+        # Unasked, the servers are never contacted.
+        assert asked
+        assert (server_id, art_type) == ("server-1", ArtType.POSTER)
+        return [ArtCandidate(url="https://public.test/plex.jpg", width=200, height=300)]
+
+    provider = SimpleNamespace(
+        server_type=ServerType.PLEX, get_art_candidates=server_candidates
+    )
+    service = _art_service(
+        app_config=app_config,
+        database=database_for(one_session(db_session)),
+        provider_registry=NoopProviderRegistry(provider),
+        tmdb_client=unused(TMDBClient),
+    )
+
+    response = await service.get_sources(
+        row_id(item), ArtType.POSTER, media_servers=asked
+    )
+
+    assert response.media_servers_left_out is not asked
+    assert [c.url for c in response.sources.get("Plex", [])] == (
+        ["https://public.test/plex.jpg"] if asked else []
+    )

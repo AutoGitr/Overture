@@ -104,7 +104,7 @@ describe("CollectingJobState", () => {
     state.handleProgress(event({ findings: [{ id: 1 }, { id: 2 }], findings_found: 2 }));
 
     state.handleFailed(
-      event({ job: jobMetadata("server_audit", "failed", { error: { message: "boom" } }) }),
+      event({ job: jobMetadata("audit", "failed", { error: { message: "boom" } }) }),
     );
 
     expect(state.status).toBe("failed");

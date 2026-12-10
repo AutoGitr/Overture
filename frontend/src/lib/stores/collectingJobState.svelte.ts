@@ -45,7 +45,7 @@ export type CollectingJobEvent = {
 /**
  * Shared state for jobs that stream a list of findings.
  *
- * Server audit and asset scan differ only in the noun they collect
+ * Audit and asset scan differ only in the noun they collect
  * (`results` vs `issues`) and whether findings are filtered, so both are
  * instances of this class rather than two parallel implementations.
  *

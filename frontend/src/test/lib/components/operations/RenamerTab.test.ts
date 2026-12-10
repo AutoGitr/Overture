@@ -1,9 +1,9 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/svelte";
-import { assetIssue, assetScanEvent } from "../../../helpers/fixtures";
+import { assetIssue, renamerEvent } from "../../../helpers/fixtures";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import OperationsPopup from "../../../../lib/popups/OperationsPopup.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
-import { assetManagerState } from "../../../../lib/stores/assetManagerState.svelte";
+import { renamerState } from "../../../../lib/stores/renamerState.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
 import { renderWithQueryClient } from "../../../helpers/render";
 
@@ -21,14 +21,14 @@ vi.mock("../../../../generated/rest/sdk.gen", () => ({
 describe("RenamerTab results", () => {
   beforeEach(() => {
     queryClient.clear();
-    assetManagerState.reset();
+    renamerState.reset();
     uiState.openOperations("renamer");
     getFolderRoots.mockResolvedValue({ data: { movies: ["/movies"], shows: [] } });
   });
 
   it("applies successful asset renames to the completed scan", async () => {
-    assetManagerState.handleCompleted(
-      assetScanEvent({
+    renamerState.handleCompleted(
+      renamerEvent({
         finished_at: "2026-09-05T12:00:00Z",
         issues: [
           {
@@ -56,7 +56,7 @@ describe("RenamerTab results", () => {
 
     await fireEvent.click(await screen.findByRole("button", { name: "Rename 1 File" }));
 
-    await waitFor(() => expect(assetManagerState.items[0]?.renamed).toBe(true));
+    await waitFor(() => expect(renamerState.items[0]?.renamed).toBe(true));
     expect(renameAssets).toHaveBeenCalledWith(
       expect.objectContaining({
         body: {
@@ -73,8 +73,8 @@ describe("RenamerTab results", () => {
   });
 
   it("deletes a conflicting file it cannot rename, once confirmed", async () => {
-    assetManagerState.handleCompleted(
-      assetScanEvent({
+    renamerState.handleCompleted(
+      renamerEvent({
         finished_at: "2026-09-05T12:00:00Z",
         issues: [
           assetIssue({
@@ -101,7 +101,7 @@ describe("RenamerTab results", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Delete 1 File" }));
     await fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
 
-    await waitFor(() => expect(assetManagerState.items[0]?.deleted).toBe(true));
+    await waitFor(() => expect(renamerState.items[0]?.deleted).toBe(true));
     expect(deleteAssets).toHaveBeenCalledWith(
       expect.objectContaining({
         body: {
@@ -123,8 +123,8 @@ describe("RenamerTab results", () => {
       type: "poster",
       width: 1000,
     });
-    assetManagerState.handleCompleted(
-      assetScanEvent({
+    renamerState.handleCompleted(
+      renamerEvent({
         finished_at: "2026-09-05T12:00:00Z",
         issues: ["a", "b", "c", "d"].map((name, index) => ({
           ...issue,

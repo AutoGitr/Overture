@@ -54,10 +54,10 @@ async def _finish(*jobs: ManagedBackgroundJob) -> None:
 async def test_one_operation_runs_at_a_time_and_shares_the_gate_with_its_jobs() -> None:
     gate = LibraryGate()
     art, themes, scan, audit, sync = (
-        _job(JobKind.BULK_ART),
-        _job(JobKind.BULK_THEME),
-        _job(JobKind.ASSET_SCAN),
-        _job(JobKind.SERVER_AUDIT),
+        _job(JobKind.ASSETS_ART),
+        _job(JobKind.ASSETS_THEMES),
+        _job(JobKind.RENAMER),
+        _job(JobKind.AUDIT),
         _job(JobKind.SYNC),
     )
     release = asyncio.Event()
@@ -88,7 +88,7 @@ async def test_one_operation_runs_at_a_time_and_shares_the_gate_with_its_jobs() 
 
 async def test_a_busy_slot_returns_the_gate_it_never_used() -> None:
     gate = LibraryGate()
-    scan = _job(JobKind.ASSET_SCAN)
+    scan = _job(JobKind.RENAMER)
     release = asyncio.Event()
     assert gate.start("renamer", scan, _held(release))
 
@@ -101,7 +101,7 @@ async def test_a_busy_slot_returns_the_gate_it_never_used() -> None:
 
 async def test_a_scheduled_run_waits_for_the_other_side_and_reports_it() -> None:
     gate = LibraryGate()
-    scan, sync = _job(JobKind.ASSET_SCAN), _job(JobKind.SYNC)
+    scan, sync = _job(JobKind.RENAMER), _job(JobKind.SYNC)
     release_scan = asyncio.Event()
     reports: list[str | None] = []
     ran: list[str] = []
@@ -129,7 +129,7 @@ async def test_a_scheduled_run_waits_for_the_other_side_and_reports_it() -> None
 async def test_a_waiting_run_holds_the_gate_while_its_slot_is_busy() -> None:
     """Once the gate is free, the other side cannot slip in during the wait."""
     gate = LibraryGate()
-    art, sync = _job(JobKind.BULK_ART), _job(JobKind.SYNC)
+    art, sync = _job(JobKind.ASSETS_ART), _job(JobKind.SYNC)
     release_manual = asyncio.Event()
     reports: list[str | None] = []
 
@@ -154,7 +154,7 @@ async def test_a_waiting_run_holds_the_gate_while_its_slot_is_busy() -> None:
 
 async def test_a_cancelled_wait_releases_the_gate() -> None:
     gate = LibraryGate()
-    art = _job(JobKind.BULK_ART)
+    art = _job(JobKind.ASSETS_ART)
     assert art.start_with_context(_held(asyncio.Event()))
     waiting = asyncio.create_task(
         gate.run("assets", art, _held(asyncio.Event()), report=lambda _reason: None)
@@ -205,7 +205,7 @@ async def test_manual_full_sync_is_refused_while_an_item_job_runs(
         database=database,
         config_dir=tmp_path,
     )
-    scan = _job(JobKind.ASSET_SCAN)
+    scan = _job(JobKind.RENAMER)
     release = asyncio.Event()
     assert gate.start("renamer", scan, _held(release))
 
@@ -253,7 +253,7 @@ async def test_queued_and_waiting_schedules_report_why_and_announce_changes(
             for name in ("First", "Second")
         )
     ]
-    scan = _job(JobKind.ASSET_SCAN)
+    scan = _job(JobKind.RENAMER)
     release = asyncio.Event()
     assert gate.start("renamer", scan, _held(release))
 

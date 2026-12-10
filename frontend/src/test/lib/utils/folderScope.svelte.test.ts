@@ -3,28 +3,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import OperationsPopup from "../../../lib/popups/OperationsPopup.svelte";
 import { queryClient } from "../../../lib/rest/queryClient";
 import { ApiError } from "../../../lib/rest/transport";
-import { assetManagerState } from "../../../lib/stores/assetManagerState.svelte";
-import { serverAuditState } from "../../../lib/stores/serverAuditState.svelte";
+import { renamerState } from "../../../lib/stores/renamerState.svelte";
+import { auditState } from "../../../lib/stores/auditState.svelte";
 import { uiState } from "../../../lib/stores/uiState.svelte";
 import { renderWithQueryClient } from "../../helpers/render";
-import { assetScanEvent, serverAuditEvent } from "../../helpers/fixtures";
+import { renamerEvent, auditEvent } from "../../helpers/fixtures";
 import { showInSidebar } from "../../helpers/sidebar";
 
-const { getFolderRoots, startScan, startServerAudit, stopScan, stopServerAudit } = vi.hoisted(
-  () => ({
-    getFolderRoots: vi.fn(),
-    startScan: vi.fn(),
-    startServerAudit: vi.fn(),
-    stopScan: vi.fn(),
-    stopServerAudit: vi.fn(),
-  }),
-);
+const { getFolderRoots, startScan, startAudit, stopScan, stopAudit } = vi.hoisted(() => ({
+  getFolderRoots: vi.fn(),
+  startScan: vi.fn(),
+  startAudit: vi.fn(),
+  stopScan: vi.fn(),
+  stopAudit: vi.fn(),
+}));
 vi.mock("../../../generated/rest/sdk.gen", () => ({
   getFolderRoots,
   startScan,
-  startServerAudit,
+  startAudit,
   stopScan,
-  stopServerAudit,
+  stopAudit,
 }));
 
 // The folder-based jobs share one scope: library roots or the sidebar's items.
@@ -33,7 +31,7 @@ describe.each([
   {
     name: "asset scan",
     initialTab: "renamer" as const,
-    state: assetManagerState,
+    state: renamerState,
     start: startScan,
     stop: stopScan,
     startLabel: "Scan",
@@ -41,14 +39,14 @@ describe.each([
     sidebarKey: "assetPopup_useSidebarItems",
   },
   {
-    name: "server audit",
+    name: "audit",
     initialTab: "audit" as const,
-    state: serverAuditState,
-    start: startServerAudit,
-    stop: stopServerAudit,
+    state: auditState,
+    start: startAudit,
+    stop: stopAudit,
     startLabel: "Audit server",
-    selectionKey: "serverAudit_selectedMovieFolders",
-    sidebarKey: "serverAudit_useSidebarItems",
+    selectionKey: "audit_selectedMovieFolders",
+    sidebarKey: "audit_useSidebarItems",
   },
 ])(
   "folder scope of the $name",
@@ -76,7 +74,7 @@ describe.each([
     });
 
     it("shows a failed stop request without claiming the job stopped and permits retry", async () => {
-      state.handleStarted({ ...assetScanEvent(), ...serverAuditEvent() });
+      state.handleStarted({ ...renamerEvent(), ...auditEvent() });
       stop.mockRejectedValueOnce(new ApiError("Stop unavailable", 503));
       renderWithQueryClient(OperationsPopup);
       await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));

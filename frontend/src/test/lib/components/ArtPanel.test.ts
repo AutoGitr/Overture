@@ -167,6 +167,32 @@ describe("ArtPanel request ownership", () => {
     for (const card of cards) expect(card.querySelector("img")).toHaveAttribute("loading", "lazy");
   });
 
+  it("loads the media servers' art the settings leave out, keeping TMDB's shown", async () => {
+    const tmdb = [artCandidate({ url: "https://image.tmdb.org/t/p/original/a.jpg" })];
+    getArtSources.mockImplementation(async ({ query }: { query: { media_servers: boolean } }) => ({
+      data: query.media_servers
+        ? {
+            sources: { tmdb, Plex: [artCandidate({ url: "https://plex.test/b.jpg" })] },
+            media_servers_left_out: false,
+          }
+        : { sources: { tmdb }, media_servers_left_out: true },
+    }));
+    const view = renderArtTab();
+
+    await fireEvent.click(await screen.findByRole("button", { name: "Load from media servers" }));
+
+    expect(await screen.findByRole("heading", { name: "PLEX" })).toBeInTheDocument();
+    expect(view.getAllByRole("button", { name: /^Use artwork/ })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Load from media servers" })).toBeNull();
+  });
+
+  it("offers no media servers' art the settings did not leave out", async () => {
+    getArtSources.mockResolvedValue({ data: { sources: {}, media_servers_left_out: false } });
+    renderArtTab();
+    await screen.findByText("No art sources found.");
+    expect(screen.queryByRole("button", { name: "Load from media servers" })).toBeNull();
+  });
+
   it("advances only after a successful artwork selection", async () => {
     settingsState.load(
       appSettings({

@@ -188,22 +188,22 @@ async def test_identifier_and_director_maps_filter_and_prefer_present_rows(
     assert await repo.ids_by_tmdb_ids(MediaType.MOVIE, []) == {}
 
 
-async def test_bulk_targets_apply_scope_monitoring_and_id_pagination(
+async def test_run_targets_apply_scope_monitoring_and_id_pagination(
     populated_repository: MediaItemRepository,
 ) -> None:
     repo = populated_repository
-    assert [item.id for item in await repo.list_bulk_targets()] == [1, 3]
+    assert [item.id for item in await repo.list_run_targets()] == [1, 3]
     assert [
         item.id
-        for item in await repo.list_bulk_targets(["1:movies"], include_unmonitored=True)
+        for item in await repo.list_run_targets(["1:movies"], include_unmonitored=True)
     ] == [2, 1]
     assert [
         item.id
-        for item in await repo.list_bulk_targets(
+        for item in await repo.list_run_targets(
             item_ids=[1, 2, 3], include_unmonitored=True, after_id=1, limit=1
         )
     ] == [2]
-    assert await repo.list_bulk_targets(item_ids=[]) == []
+    assert await repo.list_run_targets(item_ids=[]) == []
     assert [
         item.id
         for item in await repo.list_monitored_with_folder_paths(
@@ -309,7 +309,7 @@ async def test_directors_by_version_keeps_each_movies_order(
     }
 
 
-async def test_bulk_targets_keeping_files_hold_a_saved_selection_or_theme_on_disk(
+async def test_run_targets_keeping_files_hold_a_saved_selection_or_theme_on_disk(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
     def movie(identity: int, **fields: Any) -> MediaItem:
@@ -367,7 +367,7 @@ async def test_bulk_targets_keeping_files_hold_a_saved_selection_or_theme_on_dis
         after_id: int = 0,
         limit: int = 10,
     ) -> list[int]:
-        return await repo.bulk_target_ids_keeping_files(
+        return await repo.run_target_ids_keeping_files(
             library_ids,
             art=art,
             item_ids=None,

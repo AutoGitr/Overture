@@ -5,8 +5,8 @@ import { MATCH_THRESHOLD_DEFAULT, MATCH_THRESHOLD_MAX } from "../../generated/se
 /**
  * The words a match outcome is reported in.
  *
- * A bulk run writes these reasons into its job log from
- * `src/overture/services/art/bulk.py`; a single-slot match builds its own line from
+ * An Assets run writes these reasons into its job log from
+ * `src/overture/services/asset_runs/sources.py`; a single-slot match builds its own line from
  * the REST response. Both read "<Outcome> - <reason>", so the same situation
  * is described the same way wherever the user meets it.
  */

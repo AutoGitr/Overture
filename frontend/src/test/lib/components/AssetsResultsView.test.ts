@@ -2,13 +2,13 @@ import { render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { beforeEach, describe, expect, it } from "vitest";
 import AssetsResultsView from "../../../lib/components/AssetsResultsView.svelte";
-import { matchState, themeJobState } from "../../../lib/stores/bulkJobState.svelte";
+import { assetsArtState, assetsThemesState } from "../../../lib/stores/assetsJobState.svelte";
 import { downloadState } from "../../../lib/stores/downloadState.svelte";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
 import {
   appSettings,
-  bulkArtEvent,
-  bulkThemeEvent,
+  assetsArtEvent,
+  assetsThemesEvent,
   itemDownload,
   logEntry,
 } from "../../helpers/fixtures";
@@ -19,8 +19,8 @@ function panel(name: string): HTMLElement {
 
 describe("AssetsResultsView", () => {
   beforeEach(() => {
-    matchState.reset();
-    themeJobState.reset();
+    assetsArtState.reset();
+    assetsThemesState.reset();
     settingsState.reset();
     downloadState.replaceSnapshot([]);
   });
@@ -32,9 +32,9 @@ describe("AssetsResultsView", () => {
   });
 
   it("gives each workflow that ran its own panel and log", () => {
-    matchState.handleStarted(bulkArtEvent({ run_id: "art", log_total: 0 }));
-    matchState.handleProgress(
-      bulkArtEvent({
+    assetsArtState.handleStarted(assetsArtEvent({ run_id: "art", log_total: 0 }));
+    assetsArtState.handleProgress(
+      assetsArtEvent({
         run_id: "art",
         log_total: 1,
         log: logEntry("Queued", "Alien (poster)", "d=3 from tmdb; 1000x1500"),
@@ -48,9 +48,9 @@ describe("AssetsResultsView", () => {
   });
 
   it("counts only the queued downloads that have not settled", () => {
-    themeJobState.handleStarted(bulkThemeEvent({ total: 3 }));
-    themeJobState.handleProgress(
-      bulkThemeEvent({ done: 2, settled: 1, log_targets: { Queued: 2, Downloaded: 1 } }),
+    assetsThemesState.handleStarted(assetsThemesEvent({ total: 3 }));
+    assetsThemesState.handleProgress(
+      assetsThemesEvent({ done: 2, settled: 1, log_targets: { Queued: 2, Downloaded: 1 } }),
     );
 
     render(AssetsResultsView);
@@ -69,23 +69,27 @@ describe("AssetsResultsView", () => {
 
   it("holds a row per lane worker from a run's first download until it ends", async () => {
     settingsState.load(appSettings({ art_download_workers: 2 }));
-    matchState.handleStarted(bulkArtEvent({ total: 3 }));
-    themeJobState.handleStarted(bulkThemeEvent({ total: 1 }));
+    assetsArtState.handleStarted(assetsArtEvent({ total: 3 }));
+    assetsThemesState.handleStarted(assetsThemesEvent({ total: 1 }));
     render(AssetsResultsView);
     expect(screen.queryByText("Idle")).not.toBeInTheDocument();
 
-    matchState.handleProgress(bulkArtEvent({ done: 3, settled: 0, log_targets: { Queued: 3 } }));
-    themeJobState.handleProgress(
-      bulkThemeEvent({ done: 1, settled: 0, log_targets: { Queued: 1 } }),
+    assetsArtState.handleProgress(
+      assetsArtEvent({ done: 3, settled: 0, log_targets: { Queued: 3 } }),
+    );
+    assetsThemesState.handleProgress(
+      assetsThemesEvent({ done: 1, settled: 0, log_targets: { Queued: 1 } }),
     );
     downloadState.handleStarted(itemDownload("art-1", 1, "started"));
     await tick();
     expect(within(panel("Art")).getAllByText("Idle")).toHaveLength(1);
     expect(within(panel("Themes")).getAllByText("Idle")).toHaveLength(1);
 
-    matchState.handleCompleted(bulkArtEvent({ done: 3, settled: 2, log_targets: { Queued: 3 } }));
-    themeJobState.handleCompleted(
-      bulkThemeEvent({ done: 1, settled: 1, log_targets: { Queued: 1 } }),
+    assetsArtState.handleCompleted(
+      assetsArtEvent({ done: 3, settled: 2, log_targets: { Queued: 3 } }),
+    );
+    assetsThemesState.handleCompleted(
+      assetsThemesEvent({ done: 1, settled: 1, log_targets: { Queued: 1 } }),
     );
     await tick();
     expect(screen.queryByText("Idle")).not.toBeInTheDocument();

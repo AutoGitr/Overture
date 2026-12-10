@@ -44,7 +44,7 @@ reinstalls or switches.
   with your own sources and order; saved choices are kept by default.
 - **Choose ahead of time.** Pick art and themes for titles you don't have yet;
   Overture downloads them when the media arrives.
-- **Keep the library tidy.** Renamer standardizes asset filenames, and Server audit
+- **Keep the library tidy.** Renamer standardizes asset filenames, and Audit
   checks that your server shows and plays the files on disk.
 - **Installable app.** Install Overture from the browser on desktop or phone.
 

@@ -5,6 +5,7 @@
   import ResultFilters from "./ResultFilters.svelte";
   import ServerBadge from "./ServerBadge.svelte";
   import { settingsState } from "../stores/settingsState.svelte";
+  import ListRoom from "./ListRoom.svelte";
   import VirtualList from "./VirtualList.svelte";
 
   let { feed }: { feed: JobLogFeed } = $props();
@@ -13,9 +14,8 @@
 </script>
 
 <!-- Two rows of the panel's grid, whatever filters it offers: the filters,
-     then a region that asks for its lines' height; the popup gives it what
-     the screen allows, down to three lines, and it scrolls past that.
-     Servers filter only a run about more than one. -->
+     then the lines, down to three of them before they scroll. Servers filter
+     only a run about more than one. -->
 {#if feed.groups.length > 0}
   <div class="job-log-filters">
     <ResultFilters
@@ -32,11 +32,13 @@
     {/if}
   </div>
 {/if}
-<div
-  class="job-log"
+<ListRoom
   role="log"
   aria-label="Job log"
-  style:--log-rows-height="{Math.max(feed.total, 1) * ROW_HEIGHT}px"
+  rows={Math.max(feed.total, 1)}
+  rowHeight={ROW_HEIGHT}
+  leastRows={3}
+  framed
 >
   {#if feed.total > 0}
     <VirtualList
@@ -73,7 +75,7 @@
   {#if feed.error}
     <LoadError message={feed.error} onretry={() => feed.retry()} />
   {/if}
-</div>
+</ListRoom>
 
 <style>
   .job-log-filters {
@@ -83,33 +85,10 @@
     min-width: 0;
   }
 
-  /* Its height is the room its grid row gets: the strut below is the height
-     it asks for, and it gives way down to three lines. The rows, empty text
-     and error share the strut's cell. */
-  .job-log {
-    position: relative;
-    display: grid;
-    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-    box-sizing: content-box;
-    min-height: min(var(--log-rows-height), 3 * 24px);
-    padding: var(--space-2) var(--space-3);
-    background: var(--bg-root);
-    border: var(--border-subtle);
-    border-radius: var(--radius-md);
+  .job-log-row {
     font-family: var(--font-mono);
     font-size: var(--text-xs);
     line-height: 1.7;
-    overflow: hidden;
-  }
-
-  .job-log::before {
-    content: "";
-    grid-area: 1 / 1;
-    height: var(--log-rows-height);
-  }
-
-  .job-log > :global(*) {
-    grid-area: 1 / 1;
   }
 
   .job-log-row {

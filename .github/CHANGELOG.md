@@ -5,10 +5,13 @@
 ### 🚨 Breaking Changes
 
 - **Storage:** Coming from 0.3 or earlier, start 0.4, 0.5 or 0.6 once before this release, so your uploads move to `uploads/`; this release leaves them in the old `images/` folder.
+- **API:** Endpoints take their operation's name: `/api/asset-manager/` becomes `/api/renamer/`, `/api/server-audit/` becomes `/api/audit/`, and `/api/bulk/assets` becomes `/api/assets`. Live events and job kinds follow: `match.*` becomes `assets.art.*`, `theme.*` `assets.themes.*`, `assets.scan.*` `renamer.*`, and `server.audit.*` `audit.*`.
 
 ### 🚀 Features
 
+- **Backups:** **Backups to keep** keeps the backups taken before the 3 most recent upgrades, the ones an older release can open, which daily backups otherwise pruned within days; set **Upgrades** to keep more or none.
 - **Collections:** **Add collections** on a group's page moves any number of collections from other groups into it at once, picked from a filterable list.
+- **Interface:** With **Disable fetching art from media server** on, a title's art tab offers **Load from media servers**, for a title TMDB has too few images for, without changing the setting.
 - **Interface:** Dropping an image file anywhere on an art tab uploads it, and dropping a link or an image dragged from another page saves it, as pasting does.
 - **Operations:** **Delete** in Renamer deletes the images and theme MP3s you tick, after asking, such as a `folder.jpg` that cannot be renamed because a `poster.jpg` is beside it.
 - **Themes:** `YOUTUBE_COOKIES_FILE` signs theme downloads and YouTube search in to YouTube with cookies exported from your browser, for when YouTube asks to confirm you are not a bot. Overture reads a copy and never changes your file.
@@ -20,7 +23,7 @@
 - **Assets:** An Assets run no longer replaces a selection you save while it compares that art with a source, or a collection's generated art missing from a server, which the next sync draws and sends.
 - **Assets:** A failed source beside one whose art was below the match threshold is reported as an error, and the title is tried again on the next run instead of counted as checked.
 - **Assets:** Deleting a title's art or theme from Jellyfin or Emby, which deletes its file in the media folder too, records the file gone instead of showing it until the next scan.
-- **Assets:** Asset runs, folder scans and the server audit work on a selection of more than 32,766 titles, which failed before doing anything.
+- **Assets:** Asset runs, folder scans and audits work on a selection of more than 32,766 titles, which failed before doing anything.
 - **Assets:** A skip count is saved as a whole number, and a title's art panel says no art sources were found only once the search has finished without error.
 - **Authentication:** With `AUTH_MODE=none`, a request that still sends an API key, such as one deleted since, is let through like any other instead of refused.
 - **Backups:** Starting Overture removes the SQLite journal a backup cut off by a crash left in the backup folder.
@@ -55,11 +58,12 @@
 - **Interface:** Toggling monitored keeps changes that arrived meanwhile, such as a finished download's art status, instead of showing the title as it was before.
 - **Interface:** Two section links clicked in quick succession leave the page on the second section, instead of scrolling between both.
 - **Interface:** A single-slot match names the image its identical candidates match, such as the media server's, and durations just under a minute or a second show in the next unit.
-- **Interface:** Findings you unchecked in a running server audit or asset scan stay unchecked when the run ends, instead of being checked again before you fix them.
+- **Interface:** Findings you unchecked in a running audit or Renamer scan stay unchecked when the run ends, instead of being checked again before you fix them.
 - **Interface:** A collection's download is announced only in the browser that started it, and a download that finishes before its request returns is announced instead of shown as queued until the page reloads.
 - **Interface:** The OvertureDB switch in Settings stays as you set it when the status refreshes before **Save**, and saving says when turning it on or off failed.
 - **Interface:** Opening a collection keeps the sidebar on a group or TMDB search that reads as a number, such as `2024` or `007`.
 - **Interface:** Statistics no longer blames a media server for collections when no configured server has any.
+- **Interface:** Reloading the page several times in a row no longer leaves posters loading for many seconds: the server stops building answers for pages you have left.
 - **Interface:** A season without a poster of its own offers no **Clear** because another season has one, and a title's tabs open while only its summary has loaded.
 - **Interface:** Changing the sidebar search after a TMDB search clears the TMDB results it showed, and the sidebar keeps its scroll position when you return to a list.
 - **Interface:** Escape in a colour field closes only the colour picker, ArrowUp in a searchable list starts from its last option, and popup tabs move with the arrow keys, Home and End.
@@ -70,10 +74,14 @@
 - **Library:** Deleting several titles at once waits for a download saving to one of them, instead of the download failing or leaving its file unrecorded.
 - **Media servers:** A page read right after a change on a media server, such as a new poster, shows the change, instead of what a read started before it found.
 - **Operations:** Renamer renames only image and MP3 files, and never over a file already there.
-- **Operations:** A title or collection the media server fails to answer for, such as one deleted there since the last sync, is reported as an error and the server audit goes on, instead of the whole audit failing.
+- **Operations:** A title or collection the media server fails to answer for, such as one deleted there since the last sync, is reported as an error and the audit goes on, instead of the whole audit failing.
 - **Operations:** A sync schedule saved with every library selected covers libraries added later, instead of only the libraries there when it was saved.
 - **Operations:** A schedule's switch goes back when turning it on or off fails, **Run** is unavailable while the schedule runs, and editing a schedule deleted elsewhere saves it as new.
-- **Operations:** **Select all** in the server audit selects only findings Overture can fix, such as leaving out rows already refreshed or with no media server.
+- **Operations:** **Select all** in the audit selects only findings Overture can fix, such as leaving out rows already refreshed or with no media server.
+- **Operations:** A long audit or Renamer result fits the popup, which no longer scrolls into empty space below the log.
+- **Operations:** A finding's outcome, such as **Deleted** or **Not fixed**, stays inside its row, and badges too wide for a phone are cut at the row's edge.
+- **Operations:** Renaming or deleting Renamer findings, or fixing audit findings, no longer announces again that the scan or audit finished.
+- **Operations:** A run's time counts on steadily while the server is busy, instead of jumping ahead or stopping until the run ends.
 - **OvertureDB:** Saving or discarding a collection's draft keeps the poster style the list shows, and discarding drafts that fails partway shows the drafts already discarded as gone.
 - **OvertureDB:** A title whose server gives it another title's IMDb or TVDB ID no longer takes that title's OvertureDB art, theme or no-theme flag; the library still flags its IDs as mismatching, but no longer counts the title complete in OvertureDB or opens that entry from it, and the catalog view no longer links that entry to it.
 - **OvertureDB:** A title OvertureDB says has no theme gets no ThemerrDB theme from incremental syncs when **Trust OvertureDB's No theme flag** is on, as Assets runs already did.
@@ -84,9 +92,10 @@
 - **OvertureDB:** A failed catalog sync reports no collections imported.
 - **OvertureDB:** Discarding drafts discards the drafts listed when you confirmed, and an entry's paste waits while its draft saves.
 - **Search:** Searching TMDB for a number written in other digits, such as `²`, finds nothing instead of failing.
-- **Security:** A movie kept directly in a library at the top of a filesystem, such as `/movies/Film.mkv`, no longer lets asset scans and the server audit open every folder on the host; only that library is trusted.
+- **Security:** A movie kept directly in a library at the top of a filesystem, such as `/movies/Film.mkv`, no longer lets Renamer scans and audits open every folder on the host; only that library is trusted.
 - **Security:** An artwork address whose host answers with an internal address only when Overture connects is refused, as one that resolves to it when checked is.
 - **Security:** With `AUTH_MODE=none`, Overture refuses changes a browser sends from another site's page, so a page you visit elsewhere cannot use your open instance. Scripts are not affected.
+- **Security:** yt-dlp, ffmpeg and the other programs Overture runs get only the environment they need, never its API keys, OIDC secret or password hash.
 - **Statistics:** Totals and coverage count only the titles and seasons the library lists, leaving out titles the servers removed and seasons without files in a show's folder.
 - **Sync:** A full sync goes on when one media server stops answering partway through: that server's titles and collections stay as they were, and the other servers sync.
 - **Sync:** A title matched again on your first media server, such as with Plex's **Fix Match** or Jellyfin's **Identify**, takes that server's new TMDB, TVDB and IMDb IDs, and its TMDB facts are read again; it kept the IDs of its old match.

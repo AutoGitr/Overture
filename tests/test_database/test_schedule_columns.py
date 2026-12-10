@@ -9,7 +9,7 @@ lazy from overture.db.models.saved_schedule import SavedSchedule
 lazy from overture.domain import ScheduleKind
 
 
-def test_bulk_schedule_payload_is_native_dict() -> None:
+def test_assets_schedule_payload_is_native_dict() -> None:
     schedule = SavedSchedule(
         kind=ScheduleKind.ASSETS,
         name="Nightly",

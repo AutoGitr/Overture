@@ -18,7 +18,7 @@ async def _hold(_context: JobContext, release: asyncio.Event) -> None:
 
 async def test_start_when_idle_waits_for_the_running_job_then_starts() -> None:
     slot = ManagedBackgroundJob(
-        ManagedJobLifecycle(JobKind.BULK_ART), NullEventPublisher()
+        ManagedJobLifecycle(JobKind.ASSETS_ART), NullEventPublisher()
     )
     release = asyncio.Event()
     started: list[str] = []
@@ -43,7 +43,7 @@ async def test_start_when_idle_waits_for_the_running_job_then_starts() -> None:
 
 async def test_start_when_idle_returns_immediately_for_a_free_slot() -> None:
     slot = ManagedBackgroundJob(
-        ManagedJobLifecycle(JobKind.ASSET_SCAN), NullEventPublisher()
+        ManagedJobLifecycle(JobKind.RENAMER), NullEventPublisher()
     )
     started: list[str] = []
 
@@ -89,7 +89,7 @@ async def test_run_when_idle_reports_a_failed_run() -> None:
 
 async def test_a_run_a_request_starts_is_background_work() -> None:
     slot = ManagedBackgroundJob(
-        ManagedJobLifecycle(JobKind.BULK_ART), NullEventPublisher()
+        ManagedJobLifecycle(JobKind.ASSETS_ART), NullEventPublisher()
     )
     waited: list[bool] = []
 

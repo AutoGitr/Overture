@@ -244,7 +244,13 @@ class TestScheduleHelper:
         assert BackupPayload.model_validate(
             {"retention": {"latest": 5}}
         ).model_dump() == {
-            "retention": {"latest": 5, "daily": 7, "weekly": 4, "monthly": 6},
+            "retention": {
+                "latest": 5,
+                "daily": 7,
+                "weekly": 4,
+                "monthly": 6,
+                "upgrades": 3,
+            },
         }
         assert CatalogPayload().model_dump() == {
             "last_synced_at": None,

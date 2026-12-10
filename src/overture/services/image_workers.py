@@ -3,6 +3,7 @@
 lazy import asyncio
 lazy import logging
 lazy import multiprocessing
+lazy import os
 lazy import signal
 lazy from collections import deque
 lazy from collections.abc import Callable
@@ -14,6 +15,7 @@ lazy from ..domain import ArtStyle, ArtType
 lazy from ..utils.generated_art import render_art
 lazy from ..utils.image import render_thumb
 lazy from ..utils.phash import compute_phash_from_bytes, compute_phash_from_file
+lazy from ..utils.process import child_environment
 lazy from ..utils.threads import owned_thread
 lazy from ..utils.waiting import someone_waits
 
@@ -62,8 +64,15 @@ class _Slots:
         self._free += 1
 
 
-def _init_worker() -> None:
+def init_worker() -> None:
+    """Prepare a worker process: the server handles Ctrl+C, and no secret stays.
+
+    A worker decodes files from anywhere, so it keeps no secret to leak.
+    """
     signal.signal(signal.SIGINT, signal.SIG_IGN)
+    kept = child_environment()
+    os.environ.clear()
+    os.environ.update(kept)
 
 
 def _execute[T](function: Callable[..., T], *args: object) -> T:
@@ -100,7 +109,7 @@ class ImageWorkers:
             self._executor = ProcessPoolExecutor(
                 max_workers=self._size,
                 max_tasks_per_child=TASKS_PER_WORKER,
-                initializer=_init_worker,
+                initializer=init_worker,
                 mp_context=multiprocessing.get_context("spawn"),
             )
         return self._executor

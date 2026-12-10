@@ -898,11 +898,11 @@ class JobKind(StrEnum):
     """One kind of job; its value names it in events and persisted results."""
 
     SYNC = "sync"
-    BULK_ART = "bulk_art"
-    BULK_THEME = "bulk_theme"
-    ASSET_SCAN = "asset_scan"
-    SERVER_AUDIT = "server_audit"
-    SERVER_AUDIT_FIX = "server_audit_fix"
+    ASSETS_ART = "assets_art"
+    ASSETS_THEMES = "assets_themes"
+    RENAMER = "renamer"
+    AUDIT = "audit"
+    AUDIT_FIX = "audit_fix"
     CATALOG_SYNC = "catalog_sync"
     BACKUP = "backup"
     DOWNLOAD = "download"
@@ -937,11 +937,11 @@ class JobKind(StrEnum):
 _EVENT_PREFIXES = frozendict(
     {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
         JobKind.SYNC: "sync",
-        JobKind.BULK_ART: "match",
-        JobKind.BULK_THEME: "theme",
-        JobKind.ASSET_SCAN: "assets.scan",
-        JobKind.SERVER_AUDIT: "server.audit",
-        JobKind.SERVER_AUDIT_FIX: "server.audit.fix",
+        JobKind.ASSETS_ART: "assets.art",
+        JobKind.ASSETS_THEMES: "assets.themes",
+        JobKind.RENAMER: "renamer",
+        JobKind.AUDIT: "audit",
+        JobKind.AUDIT_FIX: "audit.fix",
         JobKind.CATALOG_SYNC: "catalog.sync",
         JobKind.BACKUP: "backup",
         JobKind.DOWNLOAD: "download",
@@ -950,11 +950,11 @@ _EVENT_PREFIXES = frozendict(
 _LABELS = frozendict(
     {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
         JobKind.SYNC: "library sync",
-        JobKind.BULK_ART: "Assets art run",
-        JobKind.BULK_THEME: "Assets theme run",
-        JobKind.ASSET_SCAN: "Renamer scan",
-        JobKind.SERVER_AUDIT: "server audit",
-        JobKind.SERVER_AUDIT_FIX: "server audit fix",
+        JobKind.ASSETS_ART: "Assets art run",
+        JobKind.ASSETS_THEMES: "Assets theme run",
+        JobKind.RENAMER: "Renamer scan",
+        JobKind.AUDIT: "audit",
+        JobKind.AUDIT_FIX: "audit fix",
         JobKind.CATALOG_SYNC: "OvertureDB sync",
         JobKind.BACKUP: "backup",
         JobKind.DOWNLOAD: "download",
@@ -963,10 +963,10 @@ _LABELS = frozendict(
 _CLEARABLE = frozenset(
     {
         JobKind.SYNC,
-        JobKind.BULK_ART,
-        JobKind.BULK_THEME,
-        JobKind.ASSET_SCAN,
-        JobKind.SERVER_AUDIT,
+        JobKind.ASSETS_ART,
+        JobKind.ASSETS_THEMES,
+        JobKind.RENAMER,
+        JobKind.AUDIT,
     }
 )
 
@@ -1074,7 +1074,7 @@ class TmdbLanguageFilter(StrEnum):
     ALL = "all"
 
 
-class ArtBulkSource(StrEnum):
+class ArtRunSource(StrEnum):
     """Artwork source an Assets run can try."""
 
     OVERTUREDB = "overturedb"
@@ -1083,7 +1083,7 @@ class ArtBulkSource(StrEnum):
     @property
     def catalog(self) -> bool:
         """Whether this source is the curated catalog, which OvertureDB provides."""
-        return self is ArtBulkSource.OVERTUREDB
+        return self is ArtRunSource.OVERTUREDB
 
     @property
     def label(self) -> str:
@@ -1093,7 +1093,7 @@ class ArtBulkSource(StrEnum):
         ]
 
 
-class ThemeBulkSource(StrEnum):
+class ThemeRunSource(StrEnum):
     """Theme source an Assets run can try."""
 
     OVERTUREDB = "overturedb"
@@ -1103,7 +1103,7 @@ class ThemeBulkSource(StrEnum):
     @property
     def catalog(self) -> bool:
         """Whether this source is a curated catalog (OvertureDB or ThemerrDB)."""
-        return self is not ThemeBulkSource.YOUTUBE_SEARCH
+        return self is not ThemeRunSource.YOUTUBE_SEARCH
 
     @property
     def label(self) -> str:
@@ -1123,10 +1123,10 @@ class IncrementalThemeOrder(StrEnum):
     THEMERRDB_OVERTUREDB = "themerrdb_overturedb"
 
     @property
-    def sources(self) -> tuple[ThemeBulkSource, ...]:
+    def sources(self) -> tuple[ThemeRunSource, ...]:
         """Return the catalogs this order asks, first to last."""
         return tuple(
-            ThemeBulkSource(name) for name in self.value.split("_") if name != "off"
+            ThemeRunSource(name) for name in self.value.split("_") if name != "off"
         )
 
 
@@ -1174,20 +1174,20 @@ type CurrentSelection = Literal["current_selection"]
 CURRENT_SELECTION: CurrentSelection = "current_selection"
 CURRENT_SELECTION_LABEL = "Current selection"
 #: A source an Assets run can try, for art or themes.
-type BulkSource = ArtBulkSource | ThemeBulkSource
+type RunSource = ArtRunSource | ThemeRunSource
 #: One step of an Assets run's art or theme source order.
-type ArtSourceStep = ArtBulkSource | CurrentSelection
-type ThemeSourceStep = ThemeBulkSource | CurrentSelection
+type ArtSourceStep = ArtRunSource | CurrentSelection
+type ThemeSourceStep = ThemeRunSource | CurrentSelection
 
 #: An Assets run's art source order by default: what a slot holds is kept.
 DEFAULT_ART_SOURCE_ORDER: tuple[ArtSourceStep, ...] = (
     CURRENT_SELECTION,
-    *ArtBulkSource,
+    *ArtRunSource,
 )
 #: An Assets run's theme source order by default: what a slot holds is kept.
 DEFAULT_THEME_SOURCE_ORDER: tuple[ThemeSourceStep, ...] = (
     CURRENT_SELECTION,
-    *ThemeBulkSource,
+    *ThemeRunSource,
 )
 
 #: Default and largest pHash distance a local art match accepts.

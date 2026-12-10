@@ -1,4 +1,4 @@
-"""Shared bulk download queue delegation."""
+"""Shared Assets-run download queue delegation."""
 
 lazy from typing import Any
 

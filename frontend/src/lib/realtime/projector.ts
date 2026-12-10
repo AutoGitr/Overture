@@ -12,9 +12,9 @@ import { mediaServerState } from "../stores/mediaServerState.svelte";
 import { invalidateSchedules } from "../rest/cache";
 import { storeCatalogStatus } from "./cache";
 import {
-  announceJobEvent,
   clearJobSnapshot,
   JOB_PROJECTION_HANDLERS,
+  jobEventAnnouncement,
   jobLifecycleOf,
   resetJobStates,
 } from "./jobs";
@@ -54,8 +54,9 @@ const PROJECTION_HANDLERS: WebSocketHandlerMap = {
 
 /** Apply a live message, and announce a run's ending once it is applied. */
 export function projectRealtimeMessage(message: ServerWebSocketDataMessage): void {
+  const announcement = jobEventAnnouncement(message.event, message.data);
   routeServerWebSocketMessage(message, PROJECTION_HANDLERS);
-  announceJobEvent(message.event, message.data);
+  announcement?.();
 }
 
 export function resetRealtimeProjection(): void {

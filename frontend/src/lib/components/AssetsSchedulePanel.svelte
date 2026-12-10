@@ -5,10 +5,10 @@
     THEME_SOURCE_LABELS,
   } from "../../generated/settings";
   import type {
-    BulkAssetsScheduleResponse,
+    AssetsScheduleResponse,
     LibrarySectionRead,
   } from "../../generated/rest/types.gen";
-  import type { BulkAssetsRequest } from "../utils/assetsPopup";
+  import type { AssetsRequest } from "../utils/assetsPopup";
   import {
     artTypeSummary,
     collectionSummary,
@@ -31,14 +31,14 @@
   }: {
     canSchedule: boolean;
     scheduleCronExpression: string;
-    controller: ScheduleController<BulkAssetsRequest, BulkAssetsScheduleResponse>;
+    controller: ScheduleController<AssetsRequest, AssetsScheduleResponse>;
     libraries: LibrarySectionRead[];
     /** The collections a schedule can name one by one. */
     collections: ChoosableCollection[];
     /** The cron expression lives in the shared configuration, which the popup owns. */
     oncronchange: (value: string) => void;
     /** Loading a schedule also rewrites the shared configuration, which the popup owns. */
-    onedit: (schedule: BulkAssetsScheduleResponse) => void;
+    onedit: (schedule: AssetsScheduleResponse) => void;
   } = $props();
 </script>
 

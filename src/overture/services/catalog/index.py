@@ -11,7 +11,7 @@ lazy from ...db.models.media_collection import MediaCollection
 lazy from ...db.models.media_item import MediaItem
 lazy from ...db.models.season import Season
 lazy from ...db.models.settings import get_app_settings
-lazy from ...domain import ArtType, CollectionPosterStyle, ThemeBulkSource
+lazy from ...domain import ArtType, CollectionPosterStyle, ThemeRunSource
 lazy from ...repositories.catalog import CatalogRepository
 lazy from ..collections.policy import resolve_policy
 lazy from ..schedule_store import catalog_enabled
@@ -54,7 +54,7 @@ def catalog_collection_art(
 class CatalogPick:
     """What the catalogs offer one target, or why none of them offers anything.
 
-    The bulk planner and the visit that follows it both read a target's catalog
+    The Assets planner and the visit that follows it both read a target's catalog
     answer from here, so a target is decided and explained the same way at
     either stage.
     """
@@ -231,7 +231,7 @@ class CatalogIndex:
     def theme(
         self,
         item: MediaItem | MediaCollection,
-        sources: Iterable[ThemeBulkSource],
+        sources: Iterable[ThemeRunSource],
     ) -> CatalogPick:
         """Return the first theme a catalog in *sources* offers, or why none does.
 
@@ -269,7 +269,7 @@ class CatalogIndex:
         return f"OvertureDB has {what}"
 
     def _theme_missing(
-        self, item: MediaItem | MediaCollection, source: ThemeBulkSource
+        self, item: MediaItem | MediaCollection, source: ThemeRunSource
     ) -> str:
         """Say why one catalog has no theme for *item*.
 
@@ -277,7 +277,7 @@ class CatalogIndex:
         OvertureDB being enabled; only OvertureDB's own entries are its
         "entries", since a ThemerrDB theme may come without one.
         """
-        if source is ThemeBulkSource.OVERTUREDB:
+        if source is ThemeRunSource.OVERTUREDB:
             return self._missing(item, "no theme for it")
         if not self.enabled:
             return "ThemerrDB needs OvertureDB enabled"
@@ -285,13 +285,13 @@ class CatalogIndex:
 
 
 def _catalog_youtube_id(
-    public_item: CatalogItem | CatalogCollection, source: ThemeBulkSource
+    public_item: CatalogItem | CatalogCollection, source: ThemeRunSource
 ) -> str | None:
     """Return one catalog's theme video ID for an entry."""
     match source:
-        case ThemeBulkSource.OVERTUREDB:
+        case ThemeRunSource.OVERTUREDB:
             return public_item.youtube_id_overturedb
-        case ThemeBulkSource.THEMERRDB:
+        case ThemeRunSource.THEMERRDB:
             return public_item.youtube_id_themerrdb
-        case ThemeBulkSource.YOUTUBE_SEARCH:
+        case ThemeRunSource.YOUTUBE_SEARCH:
             return None

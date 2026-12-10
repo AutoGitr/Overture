@@ -3,8 +3,8 @@
 import { type DefaultError, type InfiniteData, infiniteQueryOptions, type MutationOptions, queryOptions } from '@tanstack/svelte-query';
 
 import { client } from '../client.gen';
-import { adoptCollection, authConfig, bulkOperateCollections, bulkOperateItems, bulkSetCollectionMonitored, checkConnectivity, clearJobSnapshot, createApiKey, createBackup, createBulkAssetsSchedule, createCollection, createSavedFilter, createSyncSchedule, deleteApiKey, deleteAssets, deleteBulkAssetsSchedule, deleteCollection, deleteCollectionGroup, deleteItem, deleteSavedFilter, deleteSyncSchedule, discardCatalogDraft, discardCatalogDrafts, exportCatalogSelections, exportCollectionPreset, fixAuditFindings, getArtSources, getBackupSchedule, getCatalogCollectionIssue, getCatalogCollectionRecord, getCatalogCounts, getCatalogEntry, getCatalogEntryRecord, getCatalogItemIssue, getCatalogRecord, getCatalogSources, getCatalogStatus, getCollection, getCollectionArrOptions, getCollectionArtSources, getCollectionCapabilities, getCollectionDefaults, getCollectionGroupPolicy, getCollectionMissing, getCollectionRecord, getCollectionTheme, getFolderRoots, getGeneratedCollectionArt, getItem, getItemRecord, getJobLog, getJobResults, getLibraries, getLibraryFilterCapabilities, getNotifications, getPresetIssue, getRealtimeSnapshot, getRemovalOptions, getSeasons, getServerWebLinks, getSettings, getStats, getSyncStatus, getTmdbArtSources, getTmdbCatalogSources, getTmdbCollection, getTmdbItem, health, listApiKeys, listBackups, listBulkAssetsSchedules, listCatalogEntries, listCollectionFieldValues, listCollectionGroups, listCollectionPresets, listCollections, listItems, listPresetUses, listRadarrTags, listSavedFilters, listServerLibraries, listSonarrTags, listSyncSchedules, login, logout, matchArt, matchCollectionArt, matchLibraryFilter, me, oidcCallback, oidcLogin, type Options, orphanCollection, planCollectionAdoption, previewCollection, previewCollectionSet, proxyCollectionImage, proxyItemProviderArt, proxySeasonProviderArt, readCollectionPresetFile, ready, recommendCollectionKind, recordPresetUse, removeAllArt, removeAllCollectionArt, removeArt, removeCollectionArt, removeCollectionTheme, removeTheme, renameAssets, renameCollectionGroup, requestCollectionMissing, reviewPresetUse, runBulkAssetsSchedule, runSync, runSyncSchedule, saveArt, saveCatalogDraft, saveCollectionArt, saveCollectionGroupPolicy, saveTmdbArt, searchMdblistLists, searchTmdb, searchTmdbPeople, searchYoutube, selectTheme, selectTmdbTheme, sendTestNotification, serveCollectionLocalImage, serveLocalImage, serveLocalSeasonImage, setCatalogEnabled, setCollectionMembers, setCollectionMonitored, setCollectionTheme, setMonitored, startBulkAssets, startScan, startServerAudit, stopAuditFix, stopBulkAssets, stopScan, stopServerAudit, stopSync, syncCatalogNow, updateBackupSchedule, updateBulkAssetsSchedule, updateCollection, updateNotifications, updateSavedFilter, updateSettings, updateSyncSchedule, uploadArt } from '../sdk.gen';
-import type { AdoptCollectionData, AdoptCollectionError, AdoptCollectionResponse, AuthConfigData, AuthConfigResponse, BulkOperateCollectionsData, BulkOperateCollectionsError, BulkOperateCollectionsResponse, BulkOperateItemsData, BulkOperateItemsError, BulkOperateItemsResponse, BulkSetCollectionMonitoredData, BulkSetCollectionMonitoredError, BulkSetCollectionMonitoredResponse, CheckConnectivityData, CheckConnectivityError, CheckConnectivityResponse, ClearJobSnapshotData, ClearJobSnapshotError, ClearJobSnapshotResponse, CreateApiKeyData, CreateApiKeyError, CreateApiKeyResponse, CreateBackupData, CreateBackupError, CreateBackupResponse, CreateBulkAssetsScheduleData, CreateBulkAssetsScheduleError, CreateBulkAssetsScheduleResponse, CreateCollectionData, CreateCollectionError, CreateCollectionResponse, CreateSavedFilterData, CreateSavedFilterError, CreateSavedFilterResponse, CreateSyncScheduleData, CreateSyncScheduleError, CreateSyncScheduleResponse, DeleteApiKeyData, DeleteApiKeyError, DeleteApiKeyResponse, DeleteAssetsData, DeleteAssetsError, DeleteAssetsResponse, DeleteBulkAssetsScheduleData, DeleteBulkAssetsScheduleError, DeleteBulkAssetsScheduleResponse, DeleteCollectionData, DeleteCollectionError, DeleteCollectionGroupData, DeleteCollectionGroupError, DeleteCollectionGroupResponse, DeleteCollectionResponse, DeleteItemData, DeleteItemError, DeleteItemResponse, DeleteSavedFilterData, DeleteSavedFilterError, DeleteSavedFilterResponse, DeleteSyncScheduleData, DeleteSyncScheduleError, DeleteSyncScheduleResponse, DiscardCatalogDraftData, DiscardCatalogDraftError, DiscardCatalogDraftResponse, DiscardCatalogDraftsData, DiscardCatalogDraftsError, DiscardCatalogDraftsResponse, ExportCatalogSelectionsData, ExportCatalogSelectionsError, ExportCatalogSelectionsResponse, ExportCollectionPresetData, ExportCollectionPresetError, ExportCollectionPresetResponse, FixAuditFindingsData, FixAuditFindingsError, FixAuditFindingsResponse, GetArtSourcesData, GetArtSourcesError, GetArtSourcesResponse, GetBackupScheduleData, GetBackupScheduleError, GetBackupScheduleResponse, GetCatalogCollectionIssueData, GetCatalogCollectionIssueError, GetCatalogCollectionIssueResponse, GetCatalogCollectionRecordData, GetCatalogCollectionRecordError, GetCatalogCollectionRecordResponse, GetCatalogCountsData, GetCatalogCountsError, GetCatalogCountsResponse, GetCatalogEntryData, GetCatalogEntryError, GetCatalogEntryRecordData, GetCatalogEntryRecordError, GetCatalogEntryRecordResponse, GetCatalogEntryResponse, GetCatalogItemIssueData, GetCatalogItemIssueError, GetCatalogItemIssueResponse, GetCatalogRecordData, GetCatalogRecordError, GetCatalogRecordResponse, GetCatalogSourcesData, GetCatalogSourcesError, GetCatalogSourcesResponse, GetCatalogStatusData, GetCatalogStatusError, GetCatalogStatusResponse, GetCollectionArrOptionsData, GetCollectionArrOptionsError, GetCollectionArrOptionsResponse, GetCollectionArtSourcesData, GetCollectionArtSourcesError, GetCollectionArtSourcesResponse, GetCollectionCapabilitiesData, GetCollectionCapabilitiesError, GetCollectionCapabilitiesResponse, GetCollectionData, GetCollectionDefaultsData, GetCollectionDefaultsError, GetCollectionDefaultsResponse, GetCollectionError, GetCollectionGroupPolicyData, GetCollectionGroupPolicyError, GetCollectionGroupPolicyResponse, GetCollectionMissingData, GetCollectionMissingError, GetCollectionMissingResponse, GetCollectionRecordData, GetCollectionRecordError, GetCollectionRecordResponse, GetCollectionResponse, GetCollectionThemeData, GetCollectionThemeError, GetCollectionThemeResponse, GetFolderRootsData, GetFolderRootsError, GetFolderRootsResponse, GetGeneratedCollectionArtData, GetGeneratedCollectionArtError, GetItemData, GetItemError, GetItemRecordData, GetItemRecordError, GetItemRecordResponse, GetItemResponse, GetJobLogData, GetJobLogError, GetJobLogResponse, GetJobResultsData, GetJobResultsError, GetJobResultsResponse, GetLibrariesData, GetLibrariesError, GetLibrariesResponse, GetLibraryFilterCapabilitiesData, GetLibraryFilterCapabilitiesError, GetLibraryFilterCapabilitiesResponse, GetNotificationsData, GetNotificationsError, GetNotificationsResponse, GetPresetIssueData, GetPresetIssueError, GetPresetIssueResponse, GetRealtimeSnapshotData, GetRealtimeSnapshotError, GetRealtimeSnapshotResponse, GetRemovalOptionsData, GetRemovalOptionsError, GetRemovalOptionsResponse, GetSeasonsData, GetSeasonsError, GetSeasonsResponse, GetServerWebLinksData, GetServerWebLinksError, GetServerWebLinksResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatsData, GetStatsError, GetStatsResponse, GetSyncStatusData, GetSyncStatusError, GetSyncStatusResponse, GetTmdbArtSourcesData, GetTmdbArtSourcesError, GetTmdbArtSourcesResponse, GetTmdbCatalogSourcesData, GetTmdbCatalogSourcesError, GetTmdbCatalogSourcesResponse, GetTmdbCollectionData, GetTmdbCollectionError, GetTmdbCollectionResponse, GetTmdbItemData, GetTmdbItemError, GetTmdbItemResponse, HealthData, HealthResponse2, ListApiKeysData, ListApiKeysError, ListApiKeysResponse, ListBackupsData, ListBackupsError, ListBackupsResponse, ListBulkAssetsSchedulesData, ListBulkAssetsSchedulesError, ListBulkAssetsSchedulesResponse, ListCatalogEntriesData, ListCatalogEntriesError, ListCatalogEntriesResponse, ListCollectionFieldValuesData, ListCollectionFieldValuesError, ListCollectionFieldValuesResponse, ListCollectionGroupsData, ListCollectionGroupsError, ListCollectionGroupsResponse, ListCollectionPresetsData, ListCollectionPresetsError, ListCollectionPresetsResponse, ListCollectionsData, ListCollectionsError, ListCollectionsResponse, ListItemsData, ListItemsError, ListItemsResponse, ListPresetUsesData, ListPresetUsesError, ListPresetUsesResponse, ListRadarrTagsData, ListRadarrTagsError, ListRadarrTagsResponse, ListSavedFiltersData, ListSavedFiltersError, ListSavedFiltersResponse, ListServerLibrariesData, ListServerLibrariesError, ListServerLibrariesResponse, ListSonarrTagsData, ListSonarrTagsError, ListSonarrTagsResponse, ListSyncSchedulesData, ListSyncSchedulesError, ListSyncSchedulesResponse, LoginData, LoginError, LoginResponse2, LogoutData, LogoutResponse2, MatchArtData, MatchArtError, MatchArtResponse, MatchCollectionArtData, MatchCollectionArtError, MatchCollectionArtResponse, MatchLibraryFilterData, MatchLibraryFilterError, MatchLibraryFilterResponse, MeData, MeResponse2, OidcCallbackData, OidcCallbackError, OidcLoginData, OidcLoginError, OrphanCollectionData, OrphanCollectionError, OrphanCollectionResponse, PlanCollectionAdoptionData, PlanCollectionAdoptionError, PlanCollectionAdoptionResponse, PreviewCollectionData, PreviewCollectionError, PreviewCollectionResponse, PreviewCollectionSetData, PreviewCollectionSetError, PreviewCollectionSetResponse, ProxyCollectionImageData, ProxyCollectionImageError, ProxyItemProviderArtData, ProxyItemProviderArtError, ProxySeasonProviderArtData, ProxySeasonProviderArtError, ReadCollectionPresetFileData, ReadCollectionPresetFileError, ReadCollectionPresetFileResponse, ReadyData, ReadyError, ReadyResponse, RecommendCollectionKindData, RecommendCollectionKindError, RecommendCollectionKindResponse, RecordPresetUseData, RecordPresetUseError, RecordPresetUseResponse, RemoveAllArtData, RemoveAllArtError, RemoveAllArtResponse, RemoveAllCollectionArtData, RemoveAllCollectionArtError, RemoveAllCollectionArtResponse, RemoveArtData, RemoveArtError, RemoveArtResponse, RemoveCollectionArtData, RemoveCollectionArtError, RemoveCollectionArtResponse, RemoveCollectionThemeData, RemoveCollectionThemeError, RemoveCollectionThemeResponse, RemoveThemeData, RemoveThemeError, RemoveThemeResponse, RenameAssetsData, RenameAssetsError, RenameAssetsResponse, RenameCollectionGroupData, RenameCollectionGroupError, RenameCollectionGroupResponse, RequestCollectionMissingData, RequestCollectionMissingError, RequestCollectionMissingResponse, ReviewPresetUseData, ReviewPresetUseError, ReviewPresetUseResponse, RunBulkAssetsScheduleData, RunBulkAssetsScheduleError, RunBulkAssetsScheduleResponse, RunSyncData, RunSyncError, RunSyncResponse, RunSyncScheduleData, RunSyncScheduleError, RunSyncScheduleResponse, SaveArtData, SaveArtError, SaveArtResponse, SaveCatalogDraftData, SaveCatalogDraftError, SaveCatalogDraftResponse, SaveCollectionArtData, SaveCollectionArtError, SaveCollectionArtResponse, SaveCollectionGroupPolicyData, SaveCollectionGroupPolicyError, SaveCollectionGroupPolicyResponse, SaveTmdbArtData, SaveTmdbArtError, SaveTmdbArtResponse, SearchMdblistListsData, SearchMdblistListsError, SearchMdblistListsResponse, SearchTmdbData, SearchTmdbError, SearchTmdbPeopleData, SearchTmdbPeopleError, SearchTmdbPeopleResponse, SearchTmdbResponse, SearchYoutubeData, SearchYoutubeError, SearchYoutubeResponse, SelectThemeData, SelectThemeError, SelectThemeResponse, SelectTmdbThemeData, SelectTmdbThemeError, SelectTmdbThemeResponse, SendTestNotificationData, SendTestNotificationError, SendTestNotificationResponse, ServeCollectionLocalImageData, ServeCollectionLocalImageError, ServeLocalImageData, ServeLocalImageError, ServeLocalSeasonImageData, ServeLocalSeasonImageError, SetCatalogEnabledData, SetCatalogEnabledError, SetCatalogEnabledResponse, SetCollectionMembersData, SetCollectionMembersError, SetCollectionMembersResponse, SetCollectionMonitoredData, SetCollectionMonitoredError, SetCollectionMonitoredResponse, SetCollectionThemeData, SetCollectionThemeError, SetCollectionThemeResponse2, SetMonitoredData, SetMonitoredError, SetMonitoredResponse, StartBulkAssetsData, StartBulkAssetsError, StartBulkAssetsResponse, StartScanData, StartScanError, StartScanResponse, StartServerAuditData, StartServerAuditError, StartServerAuditResponse, StopAuditFixData, StopAuditFixError, StopAuditFixResponse, StopBulkAssetsData, StopBulkAssetsError, StopBulkAssetsResponse, StopScanData, StopScanError, StopScanResponse, StopServerAuditData, StopServerAuditError, StopServerAuditResponse, StopSyncData, StopSyncError, StopSyncResponse, SyncCatalogNowData, SyncCatalogNowError, SyncCatalogNowResponse, UpdateBackupScheduleData, UpdateBackupScheduleError, UpdateBackupScheduleResponse, UpdateBulkAssetsScheduleData, UpdateBulkAssetsScheduleError, UpdateBulkAssetsScheduleResponse, UpdateCollectionData, UpdateCollectionError, UpdateCollectionResponse, UpdateNotificationsData, UpdateNotificationsError, UpdateNotificationsResponse, UpdateSavedFilterData, UpdateSavedFilterError, UpdateSavedFilterResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse, UpdateSyncScheduleData, UpdateSyncScheduleError, UpdateSyncScheduleResponse, UploadArtData, UploadArtError, UploadArtResponse } from '../types.gen';
+import { adoptCollection, authConfig, bulkOperateCollections, bulkOperateItems, bulkSetCollectionMonitored, checkConnectivity, clearJobSnapshot, createApiKey, createAssetsSchedule, createBackup, createCollection, createSavedFilter, createSyncSchedule, deleteApiKey, deleteAssets, deleteAssetsSchedule, deleteCollection, deleteCollectionGroup, deleteItem, deleteSavedFilter, deleteSyncSchedule, discardCatalogDraft, discardCatalogDrafts, exportCatalogSelections, exportCollectionPreset, fixAuditFindings, getArtSources, getBackupSchedule, getCatalogCollectionIssue, getCatalogCollectionRecord, getCatalogCounts, getCatalogEntry, getCatalogEntryRecord, getCatalogItemIssue, getCatalogRecord, getCatalogSources, getCatalogStatus, getCollection, getCollectionArrOptions, getCollectionArtSources, getCollectionCapabilities, getCollectionDefaults, getCollectionGroupPolicy, getCollectionMissing, getCollectionRecord, getCollectionTheme, getFolderRoots, getGeneratedCollectionArt, getItem, getItemRecord, getJobLog, getJobResults, getLibraries, getLibraryFilterCapabilities, getNotifications, getPresetIssue, getRealtimeSnapshot, getRemovalOptions, getSeasons, getServerWebLinks, getSettings, getStats, getSyncStatus, getTmdbArtSources, getTmdbCatalogSources, getTmdbCollection, getTmdbItem, health, listApiKeys, listAssetsSchedules, listBackups, listCatalogEntries, listCollectionFieldValues, listCollectionGroups, listCollectionPresets, listCollections, listItems, listPresetUses, listRadarrTags, listSavedFilters, listServerLibraries, listSonarrTags, listSyncSchedules, login, logout, matchArt, matchCollectionArt, matchLibraryFilter, me, oidcCallback, oidcLogin, type Options, orphanCollection, planCollectionAdoption, previewCollection, previewCollectionSet, proxyCollectionImage, proxyItemProviderArt, proxySeasonProviderArt, readCollectionPresetFile, ready, recommendCollectionKind, recordPresetUse, removeAllArt, removeAllCollectionArt, removeArt, removeCollectionArt, removeCollectionTheme, removeTheme, renameAssets, renameCollectionGroup, requestCollectionMissing, reviewPresetUse, runAssetsSchedule, runSync, runSyncSchedule, saveArt, saveCatalogDraft, saveCollectionArt, saveCollectionGroupPolicy, saveTmdbArt, searchMdblistLists, searchTmdb, searchTmdbPeople, searchYoutube, selectTheme, selectTmdbTheme, sendTestNotification, serveCollectionLocalImage, serveLocalImage, serveLocalSeasonImage, setCatalogEnabled, setCollectionMembers, setCollectionMonitored, setCollectionTheme, setMonitored, startAssets, startAudit, startScan, stopAssets, stopAudit, stopAuditFix, stopScan, stopSync, syncCatalogNow, updateAssetsSchedule, updateBackupSchedule, updateCollection, updateNotifications, updateSavedFilter, updateSettings, updateSyncSchedule, uploadArt } from '../sdk.gen';
+import type { AdoptCollectionData, AdoptCollectionError, AdoptCollectionResponse, AuthConfigData, AuthConfigResponse, BulkOperateCollectionsData, BulkOperateCollectionsError, BulkOperateCollectionsResponse, BulkOperateItemsData, BulkOperateItemsError, BulkOperateItemsResponse, BulkSetCollectionMonitoredData, BulkSetCollectionMonitoredError, BulkSetCollectionMonitoredResponse, CheckConnectivityData, CheckConnectivityError, CheckConnectivityResponse, ClearJobSnapshotData, ClearJobSnapshotError, ClearJobSnapshotResponse, CreateApiKeyData, CreateApiKeyError, CreateApiKeyResponse, CreateAssetsScheduleData, CreateAssetsScheduleError, CreateAssetsScheduleResponse, CreateBackupData, CreateBackupError, CreateBackupResponse, CreateCollectionData, CreateCollectionError, CreateCollectionResponse, CreateSavedFilterData, CreateSavedFilterError, CreateSavedFilterResponse, CreateSyncScheduleData, CreateSyncScheduleError, CreateSyncScheduleResponse, DeleteApiKeyData, DeleteApiKeyError, DeleteApiKeyResponse, DeleteAssetsData, DeleteAssetsError, DeleteAssetsResponse, DeleteAssetsScheduleData, DeleteAssetsScheduleError, DeleteAssetsScheduleResponse, DeleteCollectionData, DeleteCollectionError, DeleteCollectionGroupData, DeleteCollectionGroupError, DeleteCollectionGroupResponse, DeleteCollectionResponse, DeleteItemData, DeleteItemError, DeleteItemResponse, DeleteSavedFilterData, DeleteSavedFilterError, DeleteSavedFilterResponse, DeleteSyncScheduleData, DeleteSyncScheduleError, DeleteSyncScheduleResponse, DiscardCatalogDraftData, DiscardCatalogDraftError, DiscardCatalogDraftResponse, DiscardCatalogDraftsData, DiscardCatalogDraftsError, DiscardCatalogDraftsResponse, ExportCatalogSelectionsData, ExportCatalogSelectionsError, ExportCatalogSelectionsResponse, ExportCollectionPresetData, ExportCollectionPresetError, ExportCollectionPresetResponse, FixAuditFindingsData, FixAuditFindingsError, FixAuditFindingsResponse, GetArtSourcesData, GetArtSourcesError, GetArtSourcesResponse, GetBackupScheduleData, GetBackupScheduleError, GetBackupScheduleResponse, GetCatalogCollectionIssueData, GetCatalogCollectionIssueError, GetCatalogCollectionIssueResponse, GetCatalogCollectionRecordData, GetCatalogCollectionRecordError, GetCatalogCollectionRecordResponse, GetCatalogCountsData, GetCatalogCountsError, GetCatalogCountsResponse, GetCatalogEntryData, GetCatalogEntryError, GetCatalogEntryRecordData, GetCatalogEntryRecordError, GetCatalogEntryRecordResponse, GetCatalogEntryResponse, GetCatalogItemIssueData, GetCatalogItemIssueError, GetCatalogItemIssueResponse, GetCatalogRecordData, GetCatalogRecordError, GetCatalogRecordResponse, GetCatalogSourcesData, GetCatalogSourcesError, GetCatalogSourcesResponse, GetCatalogStatusData, GetCatalogStatusError, GetCatalogStatusResponse, GetCollectionArrOptionsData, GetCollectionArrOptionsError, GetCollectionArrOptionsResponse, GetCollectionArtSourcesData, GetCollectionArtSourcesError, GetCollectionArtSourcesResponse, GetCollectionCapabilitiesData, GetCollectionCapabilitiesError, GetCollectionCapabilitiesResponse, GetCollectionData, GetCollectionDefaultsData, GetCollectionDefaultsError, GetCollectionDefaultsResponse, GetCollectionError, GetCollectionGroupPolicyData, GetCollectionGroupPolicyError, GetCollectionGroupPolicyResponse, GetCollectionMissingData, GetCollectionMissingError, GetCollectionMissingResponse, GetCollectionRecordData, GetCollectionRecordError, GetCollectionRecordResponse, GetCollectionResponse, GetCollectionThemeData, GetCollectionThemeError, GetCollectionThemeResponse, GetFolderRootsData, GetFolderRootsError, GetFolderRootsResponse, GetGeneratedCollectionArtData, GetGeneratedCollectionArtError, GetItemData, GetItemError, GetItemRecordData, GetItemRecordError, GetItemRecordResponse, GetItemResponse, GetJobLogData, GetJobLogError, GetJobLogResponse, GetJobResultsData, GetJobResultsError, GetJobResultsResponse, GetLibrariesData, GetLibrariesError, GetLibrariesResponse, GetLibraryFilterCapabilitiesData, GetLibraryFilterCapabilitiesError, GetLibraryFilterCapabilitiesResponse, GetNotificationsData, GetNotificationsError, GetNotificationsResponse, GetPresetIssueData, GetPresetIssueError, GetPresetIssueResponse, GetRealtimeSnapshotData, GetRealtimeSnapshotError, GetRealtimeSnapshotResponse, GetRemovalOptionsData, GetRemovalOptionsError, GetRemovalOptionsResponse, GetSeasonsData, GetSeasonsError, GetSeasonsResponse, GetServerWebLinksData, GetServerWebLinksError, GetServerWebLinksResponse, GetSettingsData, GetSettingsError, GetSettingsResponse, GetStatsData, GetStatsError, GetStatsResponse, GetSyncStatusData, GetSyncStatusError, GetSyncStatusResponse, GetTmdbArtSourcesData, GetTmdbArtSourcesError, GetTmdbArtSourcesResponse, GetTmdbCatalogSourcesData, GetTmdbCatalogSourcesError, GetTmdbCatalogSourcesResponse, GetTmdbCollectionData, GetTmdbCollectionError, GetTmdbCollectionResponse, GetTmdbItemData, GetTmdbItemError, GetTmdbItemResponse, HealthData, HealthResponse2, ListApiKeysData, ListApiKeysError, ListApiKeysResponse, ListAssetsSchedulesData, ListAssetsSchedulesError, ListAssetsSchedulesResponse, ListBackupsData, ListBackupsError, ListBackupsResponse, ListCatalogEntriesData, ListCatalogEntriesError, ListCatalogEntriesResponse, ListCollectionFieldValuesData, ListCollectionFieldValuesError, ListCollectionFieldValuesResponse, ListCollectionGroupsData, ListCollectionGroupsError, ListCollectionGroupsResponse, ListCollectionPresetsData, ListCollectionPresetsError, ListCollectionPresetsResponse, ListCollectionsData, ListCollectionsError, ListCollectionsResponse, ListItemsData, ListItemsError, ListItemsResponse, ListPresetUsesData, ListPresetUsesError, ListPresetUsesResponse, ListRadarrTagsData, ListRadarrTagsError, ListRadarrTagsResponse, ListSavedFiltersData, ListSavedFiltersError, ListSavedFiltersResponse, ListServerLibrariesData, ListServerLibrariesError, ListServerLibrariesResponse, ListSonarrTagsData, ListSonarrTagsError, ListSonarrTagsResponse, ListSyncSchedulesData, ListSyncSchedulesError, ListSyncSchedulesResponse, LoginData, LoginError, LoginResponse2, LogoutData, LogoutResponse2, MatchArtData, MatchArtError, MatchArtResponse, MatchCollectionArtData, MatchCollectionArtError, MatchCollectionArtResponse, MatchLibraryFilterData, MatchLibraryFilterError, MatchLibraryFilterResponse, MeData, MeResponse2, OidcCallbackData, OidcCallbackError, OidcLoginData, OidcLoginError, OrphanCollectionData, OrphanCollectionError, OrphanCollectionResponse, PlanCollectionAdoptionData, PlanCollectionAdoptionError, PlanCollectionAdoptionResponse, PreviewCollectionData, PreviewCollectionError, PreviewCollectionResponse, PreviewCollectionSetData, PreviewCollectionSetError, PreviewCollectionSetResponse, ProxyCollectionImageData, ProxyCollectionImageError, ProxyItemProviderArtData, ProxyItemProviderArtError, ProxySeasonProviderArtData, ProxySeasonProviderArtError, ReadCollectionPresetFileData, ReadCollectionPresetFileError, ReadCollectionPresetFileResponse, ReadyData, ReadyError, ReadyResponse, RecommendCollectionKindData, RecommendCollectionKindError, RecommendCollectionKindResponse, RecordPresetUseData, RecordPresetUseError, RecordPresetUseResponse, RemoveAllArtData, RemoveAllArtError, RemoveAllArtResponse, RemoveAllCollectionArtData, RemoveAllCollectionArtError, RemoveAllCollectionArtResponse, RemoveArtData, RemoveArtError, RemoveArtResponse, RemoveCollectionArtData, RemoveCollectionArtError, RemoveCollectionArtResponse, RemoveCollectionThemeData, RemoveCollectionThemeError, RemoveCollectionThemeResponse, RemoveThemeData, RemoveThemeError, RemoveThemeResponse, RenameAssetsData, RenameAssetsError, RenameAssetsResponse, RenameCollectionGroupData, RenameCollectionGroupError, RenameCollectionGroupResponse, RequestCollectionMissingData, RequestCollectionMissingError, RequestCollectionMissingResponse, ReviewPresetUseData, ReviewPresetUseError, ReviewPresetUseResponse, RunAssetsScheduleData, RunAssetsScheduleError, RunAssetsScheduleResponse, RunSyncData, RunSyncError, RunSyncResponse, RunSyncScheduleData, RunSyncScheduleError, RunSyncScheduleResponse, SaveArtData, SaveArtError, SaveArtResponse, SaveCatalogDraftData, SaveCatalogDraftError, SaveCatalogDraftResponse, SaveCollectionArtData, SaveCollectionArtError, SaveCollectionArtResponse, SaveCollectionGroupPolicyData, SaveCollectionGroupPolicyError, SaveCollectionGroupPolicyResponse, SaveTmdbArtData, SaveTmdbArtError, SaveTmdbArtResponse, SearchMdblistListsData, SearchMdblistListsError, SearchMdblistListsResponse, SearchTmdbData, SearchTmdbError, SearchTmdbPeopleData, SearchTmdbPeopleError, SearchTmdbPeopleResponse, SearchTmdbResponse, SearchYoutubeData, SearchYoutubeError, SearchYoutubeResponse, SelectThemeData, SelectThemeError, SelectThemeResponse, SelectTmdbThemeData, SelectTmdbThemeError, SelectTmdbThemeResponse, SendTestNotificationData, SendTestNotificationError, SendTestNotificationResponse, ServeCollectionLocalImageData, ServeCollectionLocalImageError, ServeLocalImageData, ServeLocalImageError, ServeLocalSeasonImageData, ServeLocalSeasonImageError, SetCatalogEnabledData, SetCatalogEnabledError, SetCatalogEnabledResponse, SetCollectionMembersData, SetCollectionMembersError, SetCollectionMembersResponse, SetCollectionMonitoredData, SetCollectionMonitoredError, SetCollectionMonitoredResponse, SetCollectionThemeData, SetCollectionThemeError, SetCollectionThemeResponse2, SetMonitoredData, SetMonitoredError, SetMonitoredResponse, StartAssetsData, StartAssetsError, StartAssetsResponse, StartAuditData, StartAuditError, StartAuditResponse, StartScanData, StartScanError, StartScanResponse, StopAssetsData, StopAssetsError, StopAssetsResponse, StopAuditData, StopAuditError, StopAuditFixData, StopAuditFixError, StopAuditFixResponse, StopAuditResponse, StopScanData, StopScanError, StopScanResponse, StopSyncData, StopSyncError, StopSyncResponse, SyncCatalogNowData, SyncCatalogNowError, SyncCatalogNowResponse, UpdateAssetsScheduleData, UpdateAssetsScheduleError, UpdateAssetsScheduleResponse, UpdateBackupScheduleData, UpdateBackupScheduleError, UpdateBackupScheduleResponse, UpdateCollectionData, UpdateCollectionError, UpdateCollectionResponse, UpdateNotificationsData, UpdateNotificationsError, UpdateNotificationsResponse, UpdateSavedFilterData, UpdateSavedFilterError, UpdateSavedFilterResponse, UpdateSettingsData, UpdateSettingsError, UpdateSettingsResponse, UpdateSyncScheduleData, UpdateSyncScheduleError, UpdateSyncScheduleResponse, UploadArtData, UploadArtError, UploadArtResponse } from '../types.gen';
 
 /**
  * Get Removal Options
@@ -48,71 +48,14 @@ export const uploadArtMutation = (options?: Partial<Options<UploadArtData>>): Mu
 };
 
 /**
- * Delete Assets
+ * Start Assets
  *
- * Delete files a scan listed: JPEG, PNG and MP3 files Overture does not read.
+ * Start selected Assets jobs.
  */
-export const deleteAssetsMutation = (options?: Partial<Options<DeleteAssetsData>>): MutationOptions<DeleteAssetsResponse, DeleteAssetsError, Options<DeleteAssetsData>> => {
-    const mutationOptions: MutationOptions<DeleteAssetsResponse, DeleteAssetsError, Options<DeleteAssetsData>> = {
+export const startAssetsMutation = (options?: Partial<Options<StartAssetsData>>): MutationOptions<StartAssetsResponse, StartAssetsError, Options<StartAssetsData>> => {
+    const mutationOptions: MutationOptions<StartAssetsResponse, StartAssetsError, Options<StartAssetsData>> = {
         mutationFn: async (fnOptions) => {
-            const { data } = await deleteAssets({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Rename Assets
- *
- * Rename a list of files. Never overwrites existing targets.
- */
-export const renameAssetsMutation = (options?: Partial<Options<RenameAssetsData>>): MutationOptions<RenameAssetsResponse, RenameAssetsError, Options<RenameAssetsData>> => {
-    const mutationOptions: MutationOptions<RenameAssetsResponse, RenameAssetsError, Options<RenameAssetsData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await renameAssets({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Start Scan
- *
- * Start an asset scan in the background.
- */
-export const startScanMutation = (options?: Partial<Options<StartScanData>>): MutationOptions<StartScanResponse, StartScanError, Options<StartScanData>> => {
-    const mutationOptions: MutationOptions<StartScanResponse, StartScanError, Options<StartScanData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await startScan({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Stop Scan
- *
- * Stop a running asset scan.
- */
-export const stopScanMutation = (options?: Partial<Options<StopScanData>>): MutationOptions<StopScanResponse, StopScanError, Options<StopScanData>> => {
-    const mutationOptions: MutationOptions<StopScanResponse, StopScanError, Options<StopScanData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await stopScan({
+            const { data } = await startAssets({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -154,6 +97,200 @@ const createQueryKey = <TOptions extends Options>(id: string, options?: TOptions
         params.query = options.query;
     }
     return [params];
+};
+
+export const listAssetsSchedulesQueryKey = (options?: Options<ListAssetsSchedulesData>) => createQueryKey('listAssetsSchedules', options, false, ['assets']);
+
+/**
+ * List Assets Schedules
+ *
+ * List saved assets schedules.
+ */
+export const listAssetsSchedulesOptions = (options?: Options<ListAssetsSchedulesData>) => queryOptions<ListAssetsSchedulesResponse, ListAssetsSchedulesError, ListAssetsSchedulesResponse, ReturnType<typeof listAssetsSchedulesQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listAssetsSchedules({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listAssetsSchedulesQueryKey(options)
+});
+
+/**
+ * Create Assets Schedule
+ *
+ * Create a saved assets schedule.
+ */
+export const createAssetsScheduleMutation = (options?: Partial<Options<CreateAssetsScheduleData>>): MutationOptions<CreateAssetsScheduleResponse, CreateAssetsScheduleError, Options<CreateAssetsScheduleData>> => {
+    const mutationOptions: MutationOptions<CreateAssetsScheduleResponse, CreateAssetsScheduleError, Options<CreateAssetsScheduleData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await createAssetsSchedule({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Delete Assets Schedule
+ *
+ * Delete a saved assets schedule.
+ */
+export const deleteAssetsScheduleMutation = (options?: Partial<Options<DeleteAssetsScheduleData>>): MutationOptions<DeleteAssetsScheduleResponse, DeleteAssetsScheduleError, Options<DeleteAssetsScheduleData>> => {
+    const mutationOptions: MutationOptions<DeleteAssetsScheduleResponse, DeleteAssetsScheduleError, Options<DeleteAssetsScheduleData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteAssetsSchedule({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Update Assets Schedule
+ *
+ * Update a saved assets schedule.
+ */
+export const updateAssetsScheduleMutation = (options?: Partial<Options<UpdateAssetsScheduleData>>): MutationOptions<UpdateAssetsScheduleResponse, UpdateAssetsScheduleError, Options<UpdateAssetsScheduleData>> => {
+    const mutationOptions: MutationOptions<UpdateAssetsScheduleResponse, UpdateAssetsScheduleError, Options<UpdateAssetsScheduleData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateAssetsSchedule({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Run Assets Schedule
+ *
+ * Queue a saved assets schedule for immediate execution.
+ */
+export const runAssetsScheduleMutation = (options?: Partial<Options<RunAssetsScheduleData>>): MutationOptions<RunAssetsScheduleResponse, RunAssetsScheduleError, Options<RunAssetsScheduleData>> => {
+    const mutationOptions: MutationOptions<RunAssetsScheduleResponse, RunAssetsScheduleError, Options<RunAssetsScheduleData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await runAssetsSchedule({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Stop Assets
+ *
+ * Stop running Assets jobs.
+ */
+export const stopAssetsMutation = (options?: Partial<Options<StopAssetsData>>): MutationOptions<StopAssetsResponse, StopAssetsError, Options<StopAssetsData>> => {
+    const mutationOptions: MutationOptions<StopAssetsResponse, StopAssetsError, Options<StopAssetsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await stopAssets({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Fix Audit Findings
+ *
+ * Start fixing selected findings, then verify each one.
+ *
+ * Images are unlocked and refreshed; themes have their server theme deleted
+ * before their item is refreshed.
+ */
+export const fixAuditFindingsMutation = (options?: Partial<Options<FixAuditFindingsData>>): MutationOptions<FixAuditFindingsResponse, FixAuditFindingsError, Options<FixAuditFindingsData>> => {
+    const mutationOptions: MutationOptions<FixAuditFindingsResponse, FixAuditFindingsError, Options<FixAuditFindingsData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await fixAuditFindings({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Stop Audit Fix
+ *
+ * Stop fixing audit findings.
+ */
+export const stopAuditFixMutation = (options?: Partial<Options<StopAuditFixData>>): MutationOptions<StopAuditFixResponse, StopAuditFixError, Options<StopAuditFixData>> => {
+    const mutationOptions: MutationOptions<StopAuditFixResponse, StopAuditFixError, Options<StopAuditFixData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await stopAuditFix({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Start Audit
+ *
+ * Start an audit comparing local assets to current media-server assets.
+ */
+export const startAuditMutation = (options?: Partial<Options<StartAuditData>>): MutationOptions<StartAuditResponse, StartAuditError, Options<StartAuditData>> => {
+    const mutationOptions: MutationOptions<StartAuditResponse, StartAuditError, Options<StartAuditData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await startAudit({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Stop Audit
+ *
+ * Stop a running audit.
+ */
+export const stopAuditMutation = (options?: Partial<Options<StopAuditData>>): MutationOptions<StopAuditResponse, StopAuditError, Options<StopAuditData>> => {
+    const mutationOptions: MutationOptions<StopAuditResponse, StopAuditError, Options<StopAuditData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await stopAudit({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
 };
 
 export const listApiKeysQueryKey = (options?: Options<ListApiKeysData>) => createQueryKey('listApiKeys', options, false, ['auth']);
@@ -400,140 +537,6 @@ export const updateBackupScheduleMutation = (options?: Partial<Options<UpdateBac
     const mutationOptions: MutationOptions<UpdateBackupScheduleResponse, UpdateBackupScheduleError, Options<UpdateBackupScheduleData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await updateBackupSchedule({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Start Bulk Assets
- *
- * Start selected bulk assets jobs.
- */
-export const startBulkAssetsMutation = (options?: Partial<Options<StartBulkAssetsData>>): MutationOptions<StartBulkAssetsResponse, StartBulkAssetsError, Options<StartBulkAssetsData>> => {
-    const mutationOptions: MutationOptions<StartBulkAssetsResponse, StartBulkAssetsError, Options<StartBulkAssetsData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await startBulkAssets({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-export const listBulkAssetsSchedulesQueryKey = (options?: Options<ListBulkAssetsSchedulesData>) => createQueryKey('listBulkAssetsSchedules', options, false, ['bulk']);
-
-/**
- * List Bulk Assets Schedules
- *
- * List saved assets schedules.
- */
-export const listBulkAssetsSchedulesOptions = (options?: Options<ListBulkAssetsSchedulesData>) => queryOptions<ListBulkAssetsSchedulesResponse, ListBulkAssetsSchedulesError, ListBulkAssetsSchedulesResponse, ReturnType<typeof listBulkAssetsSchedulesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listBulkAssetsSchedules({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
-    queryKey: listBulkAssetsSchedulesQueryKey(options)
-});
-
-/**
- * Create Bulk Assets Schedule
- *
- * Create a saved assets schedule.
- */
-export const createBulkAssetsScheduleMutation = (options?: Partial<Options<CreateBulkAssetsScheduleData>>): MutationOptions<CreateBulkAssetsScheduleResponse, CreateBulkAssetsScheduleError, Options<CreateBulkAssetsScheduleData>> => {
-    const mutationOptions: MutationOptions<CreateBulkAssetsScheduleResponse, CreateBulkAssetsScheduleError, Options<CreateBulkAssetsScheduleData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await createBulkAssetsSchedule({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Delete Bulk Assets Schedule
- *
- * Delete a saved assets schedule.
- */
-export const deleteBulkAssetsScheduleMutation = (options?: Partial<Options<DeleteBulkAssetsScheduleData>>): MutationOptions<DeleteBulkAssetsScheduleResponse, DeleteBulkAssetsScheduleError, Options<DeleteBulkAssetsScheduleData>> => {
-    const mutationOptions: MutationOptions<DeleteBulkAssetsScheduleResponse, DeleteBulkAssetsScheduleError, Options<DeleteBulkAssetsScheduleData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await deleteBulkAssetsSchedule({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Update Bulk Assets Schedule
- *
- * Update a saved assets schedule.
- */
-export const updateBulkAssetsScheduleMutation = (options?: Partial<Options<UpdateBulkAssetsScheduleData>>): MutationOptions<UpdateBulkAssetsScheduleResponse, UpdateBulkAssetsScheduleError, Options<UpdateBulkAssetsScheduleData>> => {
-    const mutationOptions: MutationOptions<UpdateBulkAssetsScheduleResponse, UpdateBulkAssetsScheduleError, Options<UpdateBulkAssetsScheduleData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await updateBulkAssetsSchedule({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Run Bulk Assets Schedule
- *
- * Queue a saved assets schedule for immediate execution.
- */
-export const runBulkAssetsScheduleMutation = (options?: Partial<Options<RunBulkAssetsScheduleData>>): MutationOptions<RunBulkAssetsScheduleResponse, RunBulkAssetsScheduleError, Options<RunBulkAssetsScheduleData>> => {
-    const mutationOptions: MutationOptions<RunBulkAssetsScheduleResponse, RunBulkAssetsScheduleError, Options<RunBulkAssetsScheduleData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await runBulkAssetsSchedule({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
-    };
-    return mutationOptions;
-};
-
-/**
- * Stop Bulk Assets
- *
- * Stop running bulk assets jobs.
- */
-export const stopBulkAssetsMutation = (options?: Partial<Options<StopBulkAssetsData>>): MutationOptions<StopBulkAssetsResponse, StopBulkAssetsError, Options<StopBulkAssetsData>> => {
-    const mutationOptions: MutationOptions<StopBulkAssetsResponse, StopBulkAssetsError, Options<StopBulkAssetsData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await stopBulkAssets({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -2237,7 +2240,7 @@ export const getArtSourcesQueryKey = (options: Options<GetArtSourcesData>) => cr
 /**
  * Get Art Sources
  *
- * Fetch art options from TMDB and/or the configured media server.
+ * Fetch art options from TMDB, OvertureDB and the media servers.
  */
 export const getArtSourcesOptions = (options: Options<GetArtSourcesData>) => queryOptions<GetArtSourcesResponse, GetArtSourcesError, GetArtSourcesResponse, ReturnType<typeof getArtSourcesQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -2590,17 +2593,14 @@ export const getRealtimeSnapshotOptions = (options?: Options<GetRealtimeSnapshot
 });
 
 /**
- * Fix Audit Findings
+ * Delete Assets
  *
- * Start fixing selected findings, then verify each one.
- *
- * Images are unlocked and refreshed; themes have their server theme deleted
- * before their item is refreshed.
+ * Delete files a scan listed: JPEG, PNG and MP3 files Overture does not read.
  */
-export const fixAuditFindingsMutation = (options?: Partial<Options<FixAuditFindingsData>>): MutationOptions<FixAuditFindingsResponse, FixAuditFindingsError, Options<FixAuditFindingsData>> => {
-    const mutationOptions: MutationOptions<FixAuditFindingsResponse, FixAuditFindingsError, Options<FixAuditFindingsData>> = {
+export const deleteAssetsMutation = (options?: Partial<Options<DeleteAssetsData>>): MutationOptions<DeleteAssetsResponse, DeleteAssetsError, Options<DeleteAssetsData>> => {
+    const mutationOptions: MutationOptions<DeleteAssetsResponse, DeleteAssetsError, Options<DeleteAssetsData>> = {
         mutationFn: async (fnOptions) => {
-            const { data } = await fixAuditFindings({
+            const { data } = await deleteAssets({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -2612,14 +2612,14 @@ export const fixAuditFindingsMutation = (options?: Partial<Options<FixAuditFindi
 };
 
 /**
- * Stop Audit Fix
+ * Rename Assets
  *
- * Stop fixing audit findings.
+ * Rename a list of files. Never overwrites existing targets.
  */
-export const stopAuditFixMutation = (options?: Partial<Options<StopAuditFixData>>): MutationOptions<StopAuditFixResponse, StopAuditFixError, Options<StopAuditFixData>> => {
-    const mutationOptions: MutationOptions<StopAuditFixResponse, StopAuditFixError, Options<StopAuditFixData>> = {
+export const renameAssetsMutation = (options?: Partial<Options<RenameAssetsData>>): MutationOptions<RenameAssetsResponse, RenameAssetsError, Options<RenameAssetsData>> => {
+    const mutationOptions: MutationOptions<RenameAssetsResponse, RenameAssetsError, Options<RenameAssetsData>> = {
         mutationFn: async (fnOptions) => {
-            const { data } = await stopAuditFix({
+            const { data } = await renameAssets({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -2631,14 +2631,14 @@ export const stopAuditFixMutation = (options?: Partial<Options<StopAuditFixData>
 };
 
 /**
- * Start Server Audit
+ * Start Scan
  *
- * Start an audit comparing local assets to current media-server assets.
+ * Start an asset scan in the background.
  */
-export const startServerAuditMutation = (options?: Partial<Options<StartServerAuditData>>): MutationOptions<StartServerAuditResponse, StartServerAuditError, Options<StartServerAuditData>> => {
-    const mutationOptions: MutationOptions<StartServerAuditResponse, StartServerAuditError, Options<StartServerAuditData>> = {
+export const startScanMutation = (options?: Partial<Options<StartScanData>>): MutationOptions<StartScanResponse, StartScanError, Options<StartScanData>> => {
+    const mutationOptions: MutationOptions<StartScanResponse, StartScanError, Options<StartScanData>> = {
         mutationFn: async (fnOptions) => {
-            const { data } = await startServerAudit({
+            const { data } = await startScan({
                 ...options,
                 ...fnOptions,
                 throwOnError: true
@@ -2650,14 +2650,14 @@ export const startServerAuditMutation = (options?: Partial<Options<StartServerAu
 };
 
 /**
- * Stop Server Audit
+ * Stop Scan
  *
- * Stop a running server audit.
+ * Stop a running asset scan.
  */
-export const stopServerAuditMutation = (options?: Partial<Options<StopServerAuditData>>): MutationOptions<StopServerAuditResponse, StopServerAuditError, Options<StopServerAuditData>> => {
-    const mutationOptions: MutationOptions<StopServerAuditResponse, StopServerAuditError, Options<StopServerAuditData>> = {
+export const stopScanMutation = (options?: Partial<Options<StopScanData>>): MutationOptions<StopScanResponse, StopScanError, Options<StopScanData>> => {
+    const mutationOptions: MutationOptions<StopScanResponse, StopScanError, Options<StopScanData>> = {
         mutationFn: async (fnOptions) => {
-            const { data } = await stopServerAudit({
+            const { data } = await stopScan({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

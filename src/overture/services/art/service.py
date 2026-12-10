@@ -1,6 +1,7 @@
 """Artwork service operations."""
 
 lazy from collections.abc import Sequence
+lazy from dataclasses import replace
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -24,6 +25,7 @@ lazy from ...domain import (
     JobType,
     ServerAsset,
 )
+lazy from ...repositories.copies import CopyRepository
 lazy from ...repositories.seasons import SeasonRepository
 lazy from ...schemas.art import (
     ArtMatchResponse,
@@ -137,10 +139,9 @@ class ArtService:
         *,
         season_id: int | None,
         season_num: int | None,
+        policy: CandidatePolicy,
     ) -> CandidateSources:
-        """Return every source's options for one slot under the saved settings."""
-        async with self._database.read_session() as db:
-            policy = CandidatePolicy.of(await get_app_settings(db))
+        """Return every source's options for one slot under *policy*."""
         return await self._candidates.gather(
             item,
             art_type,
@@ -155,30 +156,52 @@ class ArtService:
         item_id: int,
         art_type: ArtType,
         season_id: int | None = None,
+        *,
+        media_servers: bool = False,
     ) -> ArtSourcesResponse:
-        """Fetch artwork options from TMDB, OvertureDB and the media server."""
+        """Fetch artwork options from TMDB, OvertureDB and the media servers.
+
+        Args:
+            item_id: The title whose slot is shown.
+            art_type: The slot.
+            season_id: The season, for a season's slot.
+            media_servers: Ask the media servers even when the settings leave
+                their art out, for a title TMDB offers too little for.
+        """
         async with self._database.read_session() as db:
             item = await require_item(db, item_id)
             target = await SeasonRepository(db).art_owner(item, art_type, season_id)
+            policy = CandidatePolicy.of(await get_app_settings(db))
+            left_out = (
+                policy.disable_media_server_art
+                and not media_servers
+                and bool(await CopyRepository(db).leads_first(item_id))
+            )
         sources = await self._gather(
             item,
             art_type,
             season_id=season_id,
             season_num=target.season_num if isinstance(target, Season) else None,
+            policy=replace(policy, disable_media_server_art=False)
+            if media_servers
+            else policy,
         )
         return ArtSourcesResponse(
             sources=sources.by_source,
             current_url=read_asset(target, art_type.server_asset).url
             if target
             else None,
+            media_servers_left_out=left_out,
         )
 
     async def sources_for(
         self, item: MediaItem, art_type: ArtType, season_num: int | None
     ) -> ArtSourcesResponse:
         """Fetch artwork options for an unsaved item, which no server holds."""
+        async with self._database.read_session() as db:
+            policy = CandidatePolicy.of(await get_app_settings(db))
         sources = await self._gather(
-            item, art_type, season_id=None, season_num=season_num
+            item, art_type, season_id=None, season_num=season_num, policy=policy
         )
         return ArtSourcesResponse(sources=sources.by_source)
 

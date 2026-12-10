@@ -5,7 +5,7 @@ import {
   getCatalogEntryOptions,
   getCatalogItemIssueQueryKey,
   getSeasonsOptions,
-  listBulkAssetsSchedulesQueryKey,
+  listAssetsSchedulesQueryKey,
   listSyncSchedulesQueryKey,
 } from "../../generated/rest/@tanstack/svelte-query.gen";
 import type {
@@ -370,14 +370,14 @@ export async function invalidateTags(tags: readonly ApiTag[], throwOnError = fal
 
 export async function invalidateReconnectData(): Promise<void> {
   return invalidateTags(
-    ["library", "collections", "settings", "catalog", "sync", "backups", "bulk"],
+    ["library", "collections", "settings", "catalog", "sync", "backups", "assets"],
     true,
   );
 }
 
 const SCHEDULE_LISTS = {
   sync: listSyncSchedulesQueryKey(),
-  assets: listBulkAssetsSchedulesQueryKey(),
+  assets: listAssetsSchedulesQueryKey(),
 } satisfies Record<SchedulesChangedEvent["kind"], readonly unknown[]>;
 
 /** Reload one kind's saved schedules, which the server said changed. */

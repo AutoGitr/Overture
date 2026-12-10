@@ -41,7 +41,7 @@ describe("TMDB item routes", () => {
           path: { media_type, tmdb_id: 603, art_type: "poster" },
           query: { season_num: null },
         }).queryKey,
-        { sources: {}, current_url: null },
+        { sources: {}, current_url: null, media_servers_left_out: false },
       );
     }
     await navigate("/movies/:itemSlug", { params: { itemSlug: "tmdb-603-a-movie" } });

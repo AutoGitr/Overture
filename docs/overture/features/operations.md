@@ -1,7 +1,7 @@
 ---
 sidebar_position: 5
 title: Operations
-description: Sync, Assets, Renamer and Server audit, by hand or on a schedule.
+description: Sync, Assets, Renamer and Audit, by hand or on a schedule.
 ---
 
 # Operations
@@ -10,12 +10,12 @@ Operations work in bulk on the libraries, folders and collections you tick.
 They run in the background, so you can close the browser. **Stop** keeps what
 has finished.
 
-| Operation    | What it does                                                                                                     |
-| ------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Sync         | Imports titles, folders, seasons and the art and themes already on disk, and syncs managed collections.          |
-| Assets       | Fills art and themes from the sources you choose, in your order.                                                 |
-| Renamer      | Finds asset files with nonstandard names, such as `folder.jpg`, and renames or deletes the ones you tick.        |
-| Server audit | Compares local files, and optionally collection art and themes, with what each server shows, and fixes the gaps. |
+| Operation | What it does                                                                                                     |
+| --------- | ---------------------------------------------------------------------------------------------------------------- |
+| Sync      | Imports titles, folders, seasons and the art and themes already on disk, and syncs managed collections.          |
+| Assets    | Fills art and themes from the sources you choose, in your order.                                                 |
+| Renamer   | Finds asset files with nonstandard names, such as `folder.jpg`, and renames or deletes the ones you tick.        |
+| Audit     | Compares local files, and optionally collection art and themes, with what each server shows, and fixes the gaps. |
 
 One operation runs at a time; the others, including scheduled runs, wait their
 turn. Downloads you start by hand run beside any of them. A greyed-out button
@@ -24,7 +24,7 @@ says why it cannot start.
 A run you start keeps its results on screen until **Clear results** or the
 next run. A scheduled run leaves none; its schedule's **Last run** sums it up.
 
-In Sync, Assets and Server audit, **Collections** is a section of its own
+In Sync, Assets and Audit, **Collections** is a section of its own
 beside the libraries. Ticking **All collections** includes every group, so
 unticking one group keeps the rest; **Specific collections** lists each
 collection Overture manages.
@@ -111,9 +111,9 @@ rename the ones you tick. A file whose slot is already taken, such as
 name says they are a theme, never a file Overture reads, and servers reload the
 affected titles. Neither replaces an existing file.
 
-## Server audit
+## Audit
 
-Server audit compares the files on disk, and optionally the art and themes
+Audit compares the files on disk, and optionally the art and themes
 Overture holds for collections, with what each server shows and plays, one
 result per server. **Fix** the selected differences, and the audit checks that
 they took effect. A collection outside its active dates that no server holds

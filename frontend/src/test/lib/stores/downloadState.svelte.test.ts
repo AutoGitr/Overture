@@ -4,7 +4,7 @@ import type { DownloadJobEvent, DownloadStatus } from "../../../generated/ws";
 import { downloadStageLabel, downloadState } from "../../../lib/stores/downloadState.svelte";
 import { libraryGate } from "../../../lib/stores/libraryGate.svelte";
 import { OPERATIONS } from "../../../lib/stores/operations";
-import { matchState, themeJobState } from "../../../lib/stores/bulkJobState.svelte";
+import { assetsArtState, assetsThemesState } from "../../../lib/stores/assetsJobState.svelte";
 
 const { notify } = vi.hoisted(() => ({ notify: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("../../../lib/stores/notificationState.svelte", () => ({ notify }));
@@ -170,9 +170,9 @@ describe("downloadState", () => {
     expect(downloadState.lane("theme").running.map((job) => job.slot)).toEqual([0]);
   });
 
-  it("tracks pending downloads separately from the bulk workflows", () => {
-    matchState.reset();
-    themeJobState.reset();
+  it("tracks pending downloads separately from the Assets workflows", () => {
+    assetsArtState.reset();
+    assetsThemesState.reset();
     const collection: DownloadJobEvent = {
       ...itemEvent("collection", 1, "pending"),
       job: {

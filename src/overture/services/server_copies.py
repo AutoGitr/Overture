@@ -2,7 +2,7 @@
 
 The one home of how a server copy's image and theme are read, and of what
 counts as the same image or the same theme. Sync records a collection's
-copies by it, collection art compares candidates with it, and Server audit
+copies by it, collection art compares candidates with it, and Audit
 reports and records what it finds by it, so a copy is never judged one way
 by one operation and another way by another.
 

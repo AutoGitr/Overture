@@ -26,15 +26,15 @@ lazy from overture.jobs.lifecycle import (
 lazy from overture.jobs.progress_log import JobLogEntry, log_entry
 lazy from overture.jobs.runner import run_managed_job
 lazy from overture.jobs.tally import (
-    AssetScanTally,
-    BulkAssetTally,
+    AssetsTally,
+    AuditTally,
     JobTally,
-    ServerAuditTally,
+    RenamerTally,
 )
-lazy from overture.schemas.asset_manager import AssetIssue
 lazy from overture.schemas.base import StrictBaseModel
 lazy from overture.schemas.common import JobEnvelope
 lazy from overture.schemas.downloads import DownloadJobEvent
+lazy from overture.schemas.renamer import AssetIssue
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import JobProbe
 
@@ -49,7 +49,7 @@ async def test_concurrent_progress_keeps_every_line_and_persists_before_completi
     database: Database,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
     original_persist = runner.job_results.persist
     writing = asyncio.Event()
     release = asyncio.Event()
@@ -69,7 +69,7 @@ async def test_concurrent_progress_keeps_every_line_and_persists_before_completi
         *,
         before_publish: Callable[[str, Any], None] | None = None,
     ) -> None:
-        if event == "match.completed":
+        if event == "assets.art.completed":
             page = await runner.job_results.log_page(database, payload.run_id, 0, 100)
             terminal_lines.extend(entry.target for entry in page.items)
         await original_broadcast(event, payload, before_publish=before_publish)
@@ -92,7 +92,7 @@ async def test_concurrent_progress_keeps_every_line_and_persists_before_completi
             await asyncio.gather(first, second)
 
     assert terminal_lines == ["A", "B"]
-    progress = probe.publisher.payloads("match.progress")
+    progress = probe.publisher.payloads("assets.art.progress")
     assert [payload["log_total"] for payload in progress] == [1, 2]
     terminal = probe.terminal().payload.model_dump(mode="json")
     assert (
@@ -101,8 +101,8 @@ async def test_concurrent_progress_keeps_every_line_and_persists_before_completi
     ) == (1, 1)
 
 
-def _tally() -> BulkAssetTally:
-    return BulkAssetTally()
+def _tally() -> AssetsTally:
+    return AssetsTally()
 
 
 async def test_a_named_run_logs_its_start_its_entries_and_one_summary(
@@ -113,7 +113,7 @@ async def test_a_named_run_logs_its_start_its_entries_and_one_summary(
 
     async def publish(status: LifecycleStatus, **payload: Any) -> None:
         event = await publish_job_lifecycle(
-            JobKind.BULK_ART,
+            JobKind.ASSETS_ART,
             status,
             JobEnvelope,
             publisher=NullEventPublisher(),
@@ -236,7 +236,7 @@ def test_every_outcome_has_a_container_log_level() -> None:
 
 def test_every_tally_reports_progress_and_no_outcome_counts() -> None:
     """Outcome counts come from the log alone; a tally keeps progress."""
-    for tally in (BulkAssetTally(), AssetScanTally(), ServerAuditTally()):
+    for tally in (AssetsTally(), RenamerTally(), AuditTally()):
         assert {"done", "total"} <= set(tally.counters())
         assert not set(tally.counters()) & {"errors", "queued", "added"}
 
@@ -260,7 +260,7 @@ def test_as_payload_merges_extras_over_counters() -> None:
 
 def test_collect_returns_only_the_newly_added_items() -> None:
     """Progress events carry each result once, not the whole list every time."""
-    tally = ServerAuditTally()
+    tally = AuditTally()
 
     a, b, c = _Row(id=1), _Row(id=2), _Row(id=3)
     assert tally.collect(a) == [a]
@@ -269,14 +269,14 @@ def test_collect_returns_only_the_newly_added_items() -> None:
 
 
 def test_collect_with_no_items_returns_an_empty_batch() -> None:
-    tally = AssetScanTally()
+    tally = RenamerTally()
 
     assert tally.collect() == []
     assert tally.as_payload()["issues_found"] == 0
 
 
 def test_count_key_is_published_on_every_event_but_the_list_is_not() -> None:
-    tally = ServerAuditTally()
+    tally = AuditTally()
     rows = tally.collect(_Row(id=1), _Row(id=2))
 
     progress = tally.as_payload()
@@ -297,7 +297,7 @@ def test_a_tally_without_a_collect_key_never_publishes_a_list() -> None:
 
 
 async def test_completed_is_published_once_with_counters_and_timestamp() -> None:
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
     tally = _tally()
 
     async with run_managed_job(probe.context, tally) as job:
@@ -306,22 +306,22 @@ async def test_completed_is_published_once_with_counters_and_timestamp() -> None
         await job.report(JobOutcome.QUEUED, "A", "queued", count=2)
 
     assert probe.names() == [
-        "match.started",
-        "match.progress",
-        "match.progress",
-        "match.completed",
+        "assets.art.started",
+        "assets.art.progress",
+        "assets.art.progress",
+        "assets.art.completed",
     ]
-    assert probe.publisher.payloads("match.started")[0]["total"] is None
-    assert probe.publisher.payloads("match.progress")[0]["total"] == 2
+    assert probe.publisher.payloads("assets.art.started")[0]["total"] is None
+    assert probe.publisher.payloads("assets.art.progress")[0]["total"] == 2
     terminal = probe.terminal()
     event = terminal.event
     payload = terminal.payload.model_dump(mode="json")
-    assert event == "match.completed"
+    assert event == "assets.art.completed"
     assert payload["done"] == 2
     assert payload["log_targets"] == {JobOutcome.QUEUED: 2}
     assert payload["finished_at"]
     assert payload["job"] == {
-        "kind": "bulk_art",
+        "kind": "assets_art",
         "status": "completed",
         "id": None,
         "target": None,
@@ -333,7 +333,7 @@ async def test_report_counts_exactly_the_lines_it_logs(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Each counter equals the lines starting with its outcome word."""
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
     tally = _tally()
 
     with caplog.at_level(logging.DEBUG, logger="overture.jobs"):
@@ -349,7 +349,7 @@ async def test_report_counts_exactly_the_lines_it_logs(
     lines = [
         JobLogEntry.model_validate(payload["log"]).format()
         for name, payload in probe.events
-        if name == "match.progress" and payload.get("log")
+        if name == "assets.art.progress" and payload.get("log")
     ]
     assert lines == [
         "Queued A (poster) - OvertureDB artwork",
@@ -376,7 +376,7 @@ async def test_report_counts_exactly_the_lines_it_logs(
 
 async def test_stopped_is_published_when_cancellation_was_requested() -> None:
     probe = JobProbe(
-        lifecycle=ManagedJobLifecycle(JobKind.BULK_ART), stop_requested=True
+        lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART), stop_requested=True
     )
     tally = _tally()
 
@@ -389,7 +389,7 @@ async def test_stopped_is_published_when_cancellation_was_requested() -> None:
 
 async def test_failure_publishes_failed_counts_the_error_and_is_swallowed() -> None:
     """A caught failure ends the job cleanly; the body's error does not escape."""
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
     tally = _tally()
 
     async with run_managed_job(probe.context, tally):
@@ -406,7 +406,7 @@ async def test_failure_publishes_failed_counts_the_error_and_is_swallowed() -> N
 
 
 async def test_unexpected_exception_fails_the_owned_job() -> None:
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
     async with run_managed_job(probe.context, _tally()):
         raise KeyError("bug")
     assert probe.terminal().payload.model_dump(mode="json")["job"]["status"] == "failed"
@@ -427,7 +427,7 @@ async def test_the_catch_list_can_be_widened_per_runner() -> None:
 
 
 async def test_default_catch_covers_the_database_error_runners_expect() -> None:
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
 
     async with run_managed_job(probe.context, _tally()):
         raise SQLAlchemyError("rollback")
@@ -437,7 +437,7 @@ async def test_default_catch_covers_the_database_error_runners_expect() -> None:
 
 async def test_a_run_plans_its_total_once() -> None:
     """The total is unknown while planning, then fixed for the rest of the run."""
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
 
     async with run_managed_job(probe.context, _tally()) as job:
         await job.started()
@@ -446,8 +446,8 @@ async def test_a_run_plans_its_total_once() -> None:
             await job.planned(4)
 
     started, planned = (
-        probe.publisher.payloads("match.started")[0],
-        probe.publisher.payloads("match.progress")[0],
+        probe.publisher.payloads("assets.art.started")[0],
+        probe.publisher.payloads("assets.art.progress")[0],
     )
     assert started["total"] is None
     assert (
@@ -459,7 +459,7 @@ async def test_a_run_plans_its_total_once() -> None:
 
 async def test_a_run_publishes_what_it_has_read_until_it_plans() -> None:
     """A run counts what it reads while its total is unknown, then plans it."""
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
 
     async with run_managed_job(probe.context, _tally()) as job:
         await job.started()
@@ -471,13 +471,13 @@ async def test_a_run_publishes_what_it_has_read_until_it_plans() -> None:
 
     assert [
         (payload["read"], payload["total"])
-        for payload in probe.publisher.payloads("match.progress")
+        for payload in probe.publisher.payloads("assets.art.progress")
     ] == [(2, None), (5, None), (5, 5)]
 
 
 async def test_terminal_extras_are_added_to_the_final_event_only() -> None:
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSET_SCAN))
-    tally = AssetScanTally()
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.RENAMER))
+    tally = RenamerTally()
 
     async with run_managed_job(
         probe.context,
@@ -487,7 +487,7 @@ async def test_terminal_extras_are_added_to_the_final_event_only() -> None:
         tally.total = 5
         await job.report(JobOutcome.CHECKED, "Folder", "scanning", finished=False)
 
-    progress = probe.publisher.payloads("assets.scan.progress")[0]
+    progress = probe.publisher.payloads("renamer.progress")[0]
     assert progress["total_folders"] is None
 
     terminal = probe.terminal().payload.model_dump(mode="json")
@@ -495,15 +495,15 @@ async def test_terminal_extras_are_added_to_the_final_event_only() -> None:
 
 
 async def test_collected_results_reach_the_terminal_event_in_full() -> None:
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSET_SCAN))
-    tally = AssetScanTally()
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.RENAMER))
+    tally = RenamerTally()
     first_issue, second_issue = _issue(), _issue().model_copy(update={"folder": "/b"})
 
     async with run_managed_job(probe.context, tally) as job:
         await job.progress(issues=tally.collect(first_issue))
         await job.progress(issues=tally.collect(second_issue))
 
-    first, second = probe.publisher.payloads("assets.scan.progress")
+    first, second = probe.publisher.payloads("renamer.progress")
     expected = [issue.model_dump(mode="json") for issue in (first_issue, second_issue)]
     assert first["issues"] == expected[:1]
     assert second["issues"] == expected[1:]
@@ -527,7 +527,7 @@ async def test_a_stopped_run_ends_on_the_stopped_status() -> None:
 
 async def test_running_events_are_saved_as_resume_snapshots() -> None:
     """A reconnecting client restores the latest progress, not the terminal one."""
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
     tally = _tally()
 
     async with run_managed_job(probe.context, tally) as job:
@@ -535,21 +535,21 @@ async def test_running_events_are_saved_as_resume_snapshots() -> None:
         await job.report(JobOutcome.QUEUED, "A", "working", finished=False)
 
     assert [snapshot.event for snapshot in probe.resume_snapshots] == [
-        "match.progress",
-        "match.progress",
+        "assets.art.progress",
+        "assets.art.progress",
     ]
     # Terminal events are saved as the final snapshot instead.
-    assert probe.terminal().event == "match.completed"
+    assert probe.terminal().event == "assets.art.completed"
 
 
 async def test_started_publishes_only_what_the_runner_passes() -> None:
     """The started event must not gain a wall of zero counters."""
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
 
     async with run_managed_job(probe.context, _tally()) as job:
         await job.started(total=7)
 
-    payload = probe.publisher.payloads("match.started")[0]
+    payload = probe.publisher.payloads("assets.art.started")[0]
     assert payload["total"] == 7
     assert payload["settled"] is None
 
@@ -581,9 +581,9 @@ async def test_progress_without_new_results_is_persisted_at_most_once_a_second(
 
     monkeypatch.setattr(runner.job_results, "persist", persist)
     monkeypatch.setattr(runner.time, "monotonic", lambda: clock[0])
-    tally = AssetScanTally()
+    tally = RenamerTally()
 
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSET_SCAN))
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.RENAMER))
     async with run_managed_job(probe.context, tally, database=database) as job:
         await job.started()
         for _ in range(50):

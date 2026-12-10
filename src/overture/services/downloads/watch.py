@@ -32,7 +32,7 @@ class DownloadOutcome:
 class DownloadWatch:
     """The download jobs one run queued, and how each of them ended.
 
-    A bulk run queues far more downloads than it could wait for one at a time.
+    An Assets run queues far more downloads than it could wait for one at a time.
     The live stream reports them concurrently while matching continues, then
     keeps the run alive until the final file has landed.
     """

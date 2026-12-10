@@ -1,7 +1,7 @@
 import { SvelteSet } from "svelte/reactivity";
 import type {
-  BulkAssetsScheduleResponse,
-  BulkAssetsScheduleWrite,
+  AssetsScheduleResponse,
+  AssetsScheduleWrite,
   ScheduleRunSummary,
   SyncScheduleResponse,
   SyncScheduleWrite,
@@ -17,13 +17,13 @@ type Mutation<TVariables> = {
 };
 
 /** The request body every saved-schedule create and update shares. */
-export type ScheduleWrite<TConfig> = Omit<SyncScheduleWrite | BulkAssetsScheduleWrite, "config"> & {
+export type ScheduleWrite<TConfig> = Omit<SyncScheduleWrite | AssetsScheduleWrite, "config"> & {
   config: TConfig;
 };
 
 /** The fields every saved schedule response shares, whatever it configures. */
 export type SavedSchedule<TConfig> = Omit<
-  SyncScheduleResponse | BulkAssetsScheduleResponse,
+  SyncScheduleResponse | AssetsScheduleResponse,
   "config" | "kind"
 > & { config: TConfig };
 

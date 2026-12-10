@@ -3,7 +3,6 @@
   
   import { createMutation, createQuery } from "@tanstack/svelte-query";
   import {
-    getArtSourcesOptions,
     getCollectionArtSourcesOptions,
     saveCollectionArtMutation,
     matchCollectionArtMutation,
@@ -41,6 +40,7 @@
     type RecordSlot,
   } from "../utils/recordAdvance";
   import { errorMessage } from "../utils/errors";
+  import { artSourcesOptions } from "../utils/itemPrefetch";
   import {
     openPersistedItem,
     type ArtSlotTarget,
@@ -78,12 +78,19 @@
         : null,
   );
 
+  // The settings can leave the media servers' art out; asking them anyway
+  // serves a title TMDB offers too little for, without changing the setting.
+  let askMediaServers = $state(false);
   const itemSourcesQuery = createQuery(() => ({
-    ...getArtSourcesOptions({
-      path: { item_id: slot.kind === "item" ? slot.itemId : 0, art_type: artType },
-      query: { season_id: slot.kind === "item" ? slot.seasonId : null },
-    }),
+    ...artSourcesOptions(
+      slot.kind === "item" ? slot.itemId : 0,
+      artType,
+      slot.kind === "item" ? slot.seasonId : null,
+      askMediaServers,
+    ),
     enabled: slot.kind === "item",
+    // What TMDB and OvertureDB offer stays shown while the servers are asked.
+    placeholderData: (shown) => shown,
   }));
   const tmdbSourcesQuery = createQuery(() => ({
     ...getTmdbArtSourcesOptions({
@@ -558,6 +565,14 @@
       {/if}
     {/each}
   {/if}
+  {#if itemSourcesQuery.data?.media_servers_left_out}
+    <button
+      type="button"
+      class="btn btn-secondary btn-sm load-servers"
+      disabled={askMediaServers}
+      onclick={() => (askMediaServers = true)}>Load from media servers</button
+    >
+  {/if}
 </div>
 
 {#snippet source(title: string, arts: ArtCandidate[], matched = false, showSource = false)}
@@ -586,6 +601,10 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+  }
+
+  .load-servers {
+    align-self: flex-start;
   }
 
   .poster-style {

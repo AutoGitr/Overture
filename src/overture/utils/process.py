@@ -17,6 +17,57 @@ _MAX_OUTPUT = 4 * 1024 * 1024
 _MAX_LINE = 1024 * 1024
 _TAIL_BYTES = 16 * 1024
 _CREATE_SUSPENDED = 0x4
+#: The variables a process Overture starts is given: where programs, homes and
+#: temporary files are, language and zone, proxies and certificate stores, how
+#: Python starts, and what Windows needs. Everything else, such as API keys and
+#: the password hash, stays out of reach of programs that fetch from the
+#: internet and of the scripts they run.
+_CHILD_VARIABLES = frozenset(
+    {
+        "PATH",
+        "PATHEXT",
+        "HOME",
+        "USERPROFILE",
+        "TMPDIR",
+        "TEMP",
+        "TMP",
+        "LANG",
+        "LANGUAGE",
+        "TZ",
+        "XDG_CACHE_HOME",
+        "DENO_DIR",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "REQUESTS_CA_BUNDLE",
+        "CURL_CA_BUNDLE",
+        "PYTHONHOME",
+        "PYTHONPATH",
+        "PYTHONNOUSERSITE",
+        "PYTHONSAFEPATH",
+        "PYTHONDONTWRITEBYTECODE",
+        "PYTHONUNBUFFERED",
+        "SYSTEMROOT",
+        "WINDIR",
+        "COMSPEC",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROGRAMDATA",
+    }
+)
+
+
+def child_environment() -> dict[str, str]:
+    """Return the part of Overture's environment a process it starts is given."""
+    # Windows names its variables in any case, and so may a proxy's.
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name.upper() in _CHILD_VARIABLES or name.startswith("LC_")
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +98,7 @@ async def _terminate(proc: asyncio.subprocess.Process, job: WindowsJob | None) -
                 "/F",
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
+                env=child_environment(),
             )
             await killer.wait()
     else:
@@ -111,6 +163,7 @@ async def _spawn_owned(
             *args,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=child_environment(),
             start_new_session=os.name != "nt",
             creationflags=_CREATE_SUSPENDED if os.name == "nt" else 0,
         )

@@ -3,13 +3,13 @@ import { QueryClient } from "@tanstack/svelte-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  getArtSourcesOptions,
   getItemOptions,
   getTmdbCollectionOptions,
   listCollectionGroupsOptions,
   listCollectionsOptions,
   searchTmdbOptions,
 } from "../../../generated/rest/@tanstack/svelte-query.gen";
+import { artSourcesOptions } from "../../../lib/utils/itemPrefetch";
 import { queryClient } from "../../../lib/rest/queryClient";
 import { navigate, route, searchText } from "../../../lib/router/routes";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
@@ -327,10 +327,7 @@ describe("Sidebar", () => {
     if (!row) throw new Error("The row has no sidebar-item element");
     const query = vi.spyOn(queryClient, "query").mockResolvedValue(movie);
     const itemKey = getItemOptions({ path: { item_id: 1 } }).queryKey;
-    const posterSourcesKey = getArtSourcesOptions({
-      path: { item_id: 1, art_type: "poster" },
-      query: { season_id: null },
-    }).queryKey;
+    const posterSourcesKey = artSourcesOptions(1, "poster", null).queryKey;
     vi.useFakeTimers();
     try {
       // Sweeping across the row fetches nothing.

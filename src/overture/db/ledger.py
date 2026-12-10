@@ -37,8 +37,8 @@ lazy from ..domain import (
     DeliveryChannel,
     MediaType,
     ServerAsset,
-    ThemeBulkSource,
     ThemeIdSource,
+    ThemeRunSource,
 )
 lazy from ..utils.art_urls import PublicArtUrl, selected_art_source
 lazy from .models.asset import Asset, AssetDelivery
@@ -546,7 +546,7 @@ def select_theme(
     source: ThemeIdSource,
     title: str | None,
     duration: int | None,
-    found_by: ThemeBulkSource | None = None,
+    found_by: ThemeRunSource | None = None,
 ) -> Asset:
     """Select the YouTube video *youtube_id* as the theme, and how it was found.
 

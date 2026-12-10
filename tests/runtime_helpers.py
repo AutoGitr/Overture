@@ -51,7 +51,6 @@ lazy from overture.runtime_paths import (
     uploads_path,
 )
 lazy from overture.schemas.art import ArtCandidate
-lazy from overture.schemas.asset_manager import AssetIssue
 lazy from overture.schemas.catalog import (
     CatalogRecord,
     CatalogSources,
@@ -59,6 +58,7 @@ lazy from overture.schemas.catalog import (
 )
 lazy from overture.schemas.common import JobEnvelope, Status, StatusResponse
 lazy from overture.schemas.downloads import DownloadJobEvent
+lazy from overture.schemas.renamer import AssetIssue
 lazy from overture.schemas.schedules import ScheduleWrite
 lazy from overture.schemas.settings import ConnectivityStatusResponse
 lazy from overture.schemas.sync import SyncRunRequest
@@ -69,8 +69,8 @@ lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.art.service import ArtService
 lazy from overture.services.art.uploads import ArtUploads
-lazy from overture.services.asset_manager.service import AssetManagerService
 lazy from overture.services.assets import AssetsService
+lazy from overture.services.audit.service import AuditService
 lazy from overture.services.auth import AuthService
 lazy from overture.services.backup.events import BackupEvents
 lazy from overture.services.backup.files import BackupStore
@@ -92,8 +92,8 @@ lazy from overture.services.named_schedules import NamedSchedules
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.notifications import NotificationSettings, RunNotifier
 lazy from overture.services.removal import AssetRemover
+lazy from overture.services.renamer.service import RenamerService
 lazy from overture.services.scheduler import SchedulerService
-lazy from overture.services.server_audit.service import ServerAuditService
 lazy from overture.services.server_copies import ServerCopies
 lazy from overture.services.stats.service import StatsService
 lazy from overture.services.storage.assets import AssetStorage
@@ -605,10 +605,10 @@ def make_runtime(
     youtube: YouTubeResolver | None = None,
     art: ArtService | None = None,
     library: LibraryService | None = None,
-    server_audit: ServerAuditService | None = None,
+    audit: AuditService | None = None,
     collections: CollectionsService | None = None,
     themes: ThemesService | None = None,
-    asset_manager: AssetManagerService | None = None,
+    renamer: RenamerService | None = None,
     stats: StatsService | None = None,
 ) -> RuntimeServices:
     """Select typed collaborators before constructing the services that bind them."""
@@ -724,8 +724,8 @@ def make_runtime(
         if library is None
         else library
     )
-    server_audit = (
-        ServerAuditService(
+    audit = (
+        AuditService(
             background_jobs=background_jobs,
             provider_registry=provider_registry,
             local_assets=local_assets,
@@ -742,8 +742,8 @@ def make_runtime(
             theme_handler=downloads.theme_handler,
             app_config=app_config,
         )
-        if server_audit is None
-        else server_audit
+        if audit is None
+        else audit
     )
     needs = AssetNeeds(database=database, provider_registry=provider_registry)
     collections = (
@@ -763,8 +763,8 @@ def make_runtime(
         if collections is None
         else collections
     )
-    asset_manager = (
-        AssetManagerService(
+    renamer = (
+        RenamerService(
             config_dir=config_dir,
             background_jobs=background_jobs,
             publisher=events,
@@ -773,8 +773,8 @@ def make_runtime(
             provider_registry=provider_registry,
             database=database,
         )
-        if asset_manager is None
-        else asset_manager
+        if renamer is None
+        else renamer
     )
     stats = (
         StatsService(
@@ -814,7 +814,7 @@ def make_runtime(
         art=art,
         remover=remover,
         library=library,
-        server_audit=server_audit,
+        audit=audit,
         collections=collections,
         themes=themes,
         tmdb_items=TmdbItemsService(
@@ -827,7 +827,7 @@ def make_runtime(
             publisher=events,
             catalog=CatalogBrowser(database=database),
         ),
-        asset_manager=asset_manager,
+        renamer=renamer,
         stats=stats,
         needs=needs,
         config_dir=config_dir,

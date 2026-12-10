@@ -1,11 +1,15 @@
-"""Owned subprocess pipes, cancellation and cleanup without starting programs."""
+"""Owned subprocess pipes, cancellation, cleanup and the environment children get."""
 
 lazy import asyncio
+lazy import os
+lazy import signal
 lazy from types import SimpleNamespace
+lazy from typing import cast
 lazy from unittest.mock import AsyncMock, Mock
 
 lazy import pytest
 
+lazy from overture.services import image_workers
 lazy from overture.utils import process
 
 
@@ -20,7 +24,7 @@ async def child(monkeypatch: pytest.MonkeyPatch) -> Mock:
     monkeypatch.setattr(
         process.asyncio, "create_subprocess_exec", AsyncMock(return_value=proc)
     )
-    monkeypatch.setattr(process, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(process, "os", SimpleNamespace(name="nt", environ={}))
     monkeypatch.setattr(process, "WindowsJob", Mock())
     return proc
 
@@ -188,7 +192,9 @@ async def test_posix_cleanup_kills_the_process_group(
     child: Mock, monkeypatch: pytest.MonkeyPatch, already_exited: bool
 ) -> None:
     killpg = Mock(side_effect=ProcessLookupError if already_exited else None)
-    monkeypatch.setattr(process, "os", SimpleNamespace(name="posix", killpg=killpg))
+    monkeypatch.setattr(
+        process, "os", SimpleNamespace(name="posix", killpg=killpg, environ={})
+    )
     monkeypatch.setattr(process, "signal", SimpleNamespace(SIGKILL=9))
     child.stdout.feed_eof()
     child.stderr.feed_eof()
@@ -256,3 +262,45 @@ async def test_cancellation_during_cleanup_waits_until_the_child_is_reaped(
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
     assert waits == 2
+
+
+async def test_a_program_is_given_no_secret_from_the_environment(
+    child: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        process,
+        "os",
+        SimpleNamespace(
+            name="nt",
+            environ={
+                "PATH": "/usr/bin",
+                "https_proxy": "http://proxy:3128",
+                "LC_ALL": "C.UTF-8",
+                "TMDB_API_KEY": "secret",
+                "MEDIA_SERVER_PLEX_API_KEY": "secret",
+                "APP_PASSWORD_HASH": "secret",
+            },
+        ),
+    )
+    child.stdout.feed_eof()
+    child.stderr.feed_eof()
+
+    await process.run_process(["yt-dlp"], deadline=5)
+
+    spawn = cast("AsyncMock", process.asyncio.create_subprocess_exec)
+    assert spawn.await_args is not None
+    assert spawn.await_args.kwargs["env"] == {
+        "PATH": "/usr/bin",
+        "https_proxy": "http://proxy:3128",
+        "LC_ALL": "C.UTF-8",
+    }
+
+
+def test_an_image_worker_keeps_no_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    environ = {"PATH": "/usr/bin", "OIDC_CLIENT_SECRET": "secret"}
+    monkeypatch.setattr(os, "environ", environ)
+    monkeypatch.setattr(signal, "signal", Mock())
+
+    image_workers.init_worker()
+
+    assert environ == {"PATH": "/usr/bin"}

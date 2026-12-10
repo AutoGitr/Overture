@@ -83,7 +83,7 @@ def _log_outcome(
     """Write a finished download's outcome to the container log as one line.
 
     The download service owns every file write, so a written file is info here
-    while the bulk run that queued it mirrors the write at debug.
+    while the Assets run that queued it mirrors the write at debug.
     """
     if status is DownloadStatus.COMPLETED and payload.get("unchanged"):
         level, outcome = logging.DEBUG, JobOutcome.DOWNLOADED

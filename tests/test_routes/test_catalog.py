@@ -15,7 +15,7 @@ lazy from overture.domain import MediaType
 lazy from overture.routers import catalog
 lazy from overture.schemas.catalog import CatalogStatus
 lazy from overture.schemas.common import Status
-lazy from tests.bulk_helpers import enable_catalog
+lazy from tests.asset_run_helpers import enable_catalog
 lazy from tests.collection_helpers import stored_collection
 lazy from tests.runtime_helpers import (
     NoopCatalog,

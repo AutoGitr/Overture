@@ -22,7 +22,7 @@ lazy from ...db.ledger import (
 lazy from ...db.models.download_job import DownloadJob
 lazy from ...db.models.media_collection import CollectionLibrary, MediaCollection
 lazy from ...db.session import Database
-lazy from ...domain import DeliveryChannel, ServerAsset, ThemeBulkSource, ThemeIdSource
+lazy from ...domain import DeliveryChannel, ServerAsset, ThemeIdSource, ThemeRunSource
 lazy from ...media_servers.collections import (
     FolderThemes,
     NoCollectionThemes,
@@ -342,17 +342,17 @@ def _record_delivered(
 
 async def theme_found_by(
     session: AsyncSession, row: MediaCollection, youtube_id: str
-) -> ThemeBulkSource:
+) -> ThemeRunSource:
     """Return where a collection's theme video was found: a catalog, else a search."""
     catalog = await CatalogRepository(session).collections_by_tmdb_id(
         {row.tmdb_collection_id} if row.tmdb_collection_id else set()
     )
     entry = catalog.get(row.tmdb_collection_id or 0)
     if entry and youtube_id == entry.youtube_id_themerrdb:
-        return ThemeBulkSource.THEMERRDB
+        return ThemeRunSource.THEMERRDB
     if entry and youtube_id == entry.youtube_id_overturedb:
-        return ThemeBulkSource.OVERTUREDB
-    return ThemeBulkSource.YOUTUBE_SEARCH
+        return ThemeRunSource.OVERTUREDB
+    return ThemeRunSource.YOUTUBE_SEARCH
 
 
 async def record_collection_theme(

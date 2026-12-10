@@ -1,1 +1,1 @@
-"""Bulk runs that match art and themes from each source in order."""
+"""Assets runs that match art and themes from each source in order."""

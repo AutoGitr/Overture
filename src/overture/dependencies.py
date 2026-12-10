@@ -15,8 +15,8 @@ lazy from .runtime import RuntimeServices
 lazy from .services.art.collection_art import CollectionArtService
 lazy from .services.art.service import ArtService
 lazy from .services.art.uploads import ArtUploads
-lazy from .services.asset_manager.service import AssetManagerService
 lazy from .services.assets import AssetsService
+lazy from .services.audit.service import AuditService
 lazy from .services.auth import AuthService
 lazy from .services.backup.service import BackupService
 lazy from .services.catalog.service import CatalogService
@@ -38,7 +38,7 @@ lazy from .services.needs import AssetNeeds
 lazy from .services.notifications import NotificationSettings
 lazy from .services.realtime import RealtimeSnapshotBuilder
 lazy from .services.removal import AssetRemover
-lazy from .services.server_audit.service import ServerAuditService
+lazy from .services.renamer.service import RenamerService
 lazy from .services.stats.service import StatsService
 lazy from .services.sync.engine import SyncEngine
 lazy from .services.themes.service import ThemesService
@@ -108,9 +108,9 @@ def get_sync(runtime: RuntimeDep) -> SyncEngine:
     return runtime.sync
 
 
-def get_server_audit(runtime: RuntimeDep) -> ServerAuditService:
-    """Resolve the server audit domain service."""
-    return runtime.server_audit
+def get_audit(runtime: RuntimeDep) -> AuditService:
+    """Resolve the audit domain service."""
+    return runtime.audit
 
 
 def get_collection_reader(runtime: RuntimeDep) -> CollectionReader:
@@ -204,13 +204,13 @@ def get_catalog(runtime: RuntimeDep) -> CatalogService:
 
 
 def get_assets(runtime: RuntimeDep) -> AssetsService:
-    """Resolve the bulk schedule domain service."""
+    """Resolve the Assets schedule domain service."""
     return runtime.assets
 
 
-def get_asset_manager(runtime: RuntimeDep) -> AssetManagerService:
-    """Resolve the asset manager domain service."""
-    return runtime.asset_manager
+def get_renamer(runtime: RuntimeDep) -> RenamerService:
+    """Resolve the Renamer service."""
+    return runtime.renamer
 
 
 def get_notifications(runtime: RuntimeDep) -> NotificationSettings:
@@ -259,7 +259,7 @@ ArtUploadsDep = Annotated[ArtUploads, Depends(get_art_uploads)]
 CollectionArtDep = Annotated[CollectionArtService, Depends(get_collection_art)]
 LibraryDep = Annotated[LibraryService, Depends(get_library)]
 SyncDep = Annotated[SyncEngine, Depends(get_sync)]
-AuditDep = Annotated[ServerAuditService, Depends(get_server_audit)]
+AuditDep = Annotated[AuditService, Depends(get_audit)]
 CollectionReaderDep = Annotated[CollectionReader, Depends(get_collection_reader)]
 CollectionDiscoveryDep = Annotated[
     CollectionDiscovery, Depends(get_collection_discovery)
@@ -280,7 +280,7 @@ TmdbItemsDep = Annotated[TmdbItemsService, Depends(get_tmdb_items)]
 BackupsDep = Annotated[BackupService, Depends(get_backups)]
 CatalogDep = Annotated[CatalogService, Depends(get_catalog)]
 AssetsDep = Annotated[AssetsService, Depends(get_assets)]
-AssetManagerDep = Annotated[AssetManagerService, Depends(get_asset_manager)]
+RenamerDep = Annotated[RenamerService, Depends(get_renamer)]
 StatsDep = Annotated[StatsService, Depends(get_stats)]
 NotificationsDep = Annotated[NotificationSettings, Depends(get_notifications)]
 ProviderRegistryDep = Annotated[ProviderRegistry, Depends(get_provider_registry)]

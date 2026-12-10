@@ -41,8 +41,8 @@
   let currentSeconds = $derived(
     job.started_at ? elapsedSeconds(job.started_at, job.finished_at || serverClock.now) : 0,
   );
-  // The shown time never runs backwards: a clock resync or a finished_at a
-  // little behind the live clock keeps what was already counted. Not state:
+  // The shown time never runs backwards: a finished_at stamped a little
+  // before the live clock read it keeps what was already counted. Not state:
   // only the derived below reads and raises it, once per run.
   let counted = { run: null as string | null, seconds: 0 };
   let shownSeconds = $derived.by(() => {

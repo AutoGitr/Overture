@@ -16,7 +16,7 @@ lazy from overture.domain import (
     IncrementalThemeOrder,
     MediaType,
     ServerAsset,
-    ThemeBulkSource,
+    ThemeRunSource,
 )
 lazy from overture.services.catalog import downloads as module
 lazy from overture.services.catalog.index import CatalogPick
@@ -91,12 +91,10 @@ class FakeIndex:
             raise ValueError("boom")
         return self._art.get(art_type)
 
-    def theme(
-        self, _item: MediaItem, sources: Iterable[ThemeBulkSource]
-    ) -> CatalogPick:
+    def theme(self, _item: MediaItem, sources: Iterable[ThemeRunSource]) -> CatalogPick:
         by_source = {
-            ThemeBulkSource.OVERTUREDB: self._youtube_id_overturedb or self._youtube_id,
-            ThemeBulkSource.THEMERRDB: self._youtube_id_themerrdb,
+            ThemeRunSource.OVERTUREDB: self._youtube_id_overturedb or self._youtube_id,
+            ThemeRunSource.THEMERRDB: self._youtube_id_themerrdb,
         }
         return CatalogPick(
             next((found for s in sources if (found := by_source.get(s))), None)

@@ -17,8 +17,8 @@ lazy from overture.domain import (
     CollectionPosterStyle,
     MediaType,
     ServerAsset,
-    ThemeBulkSource,
     ThemeIdSource,
+    ThemeRunSource,
 )
 lazy from overture.services.catalog.export import (
     REPORT_NAME,
@@ -245,7 +245,7 @@ async def test_export_leaves_out_a_theme_found_in_themerrdb_after_the_catalog_mo
         source=ThemeIdSource.DOWNLOAD,
         title=None,
         duration=None,
-        found_by=ThemeBulkSource.THEMERRDB,
+        found_by=ThemeRunSource.THEMERRDB,
     )
     select_art(
         collection,

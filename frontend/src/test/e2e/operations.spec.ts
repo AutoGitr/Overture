@@ -1,12 +1,16 @@
 import type { Page } from "@playwright/test";
 import {
   appSettings,
-  bulkArtEvent,
+  assetIssue,
+  renamerEvent,
+  assetsArtEvent,
   collection,
   jobMetadata,
   logEntry,
   mediaSummary,
   mediaServers,
+  auditEvent,
+  auditResult,
 } from "../helpers/fixtures";
 import { epoch, expect, logIn, realtimeSnapshot, test } from "./fixtures";
 
@@ -23,9 +27,9 @@ test("assets keeps every part of its results in place while downloads come and g
     realtime.emit({ epoch, sequence: ++sequence, event, data });
   const emitRun = (status: "progress" | "completed", settled: number, log?: string) =>
     emit(
-      `match.${status}`,
-      bulkArtEvent({
-        job: jobMetadata("bulk_art", status),
+      `assets.art.${status}`,
+      assetsArtEvent({
+        job: jobMetadata("assets_art", status),
         total: 3,
         done: 3,
         settled,
@@ -111,7 +115,7 @@ test("the operations popup stays centred, as tall as each tab needs", async ({
     return [box.x, box.width];
   };
   const columns = await placement();
-  for (const tab of ["Sync", "Renamer", "Server audit", "Assets"]) {
+  for (const tab of ["Sync", "Renamer", "Audit", "Assets"]) {
     await dialog.getByRole("tab", { name: tab }).click();
     expect(await placement()).toEqual(columns);
     expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
@@ -138,10 +142,10 @@ test("restart restores stopped results and an active download leaves sync free",
     ...realtimeSnapshot,
     jobs: [
       {
-        event: "match.stopped",
+        event: "assets.art.stopped",
         data: {
           job: {
-            kind: "bulk_art",
+            kind: "assets_art",
             status: "stopped",
             error: {
               message: "Interrupted by application restart or shutdown",
@@ -214,7 +218,7 @@ test("assets runs only the current sidebar search results", async ({ page }) => 
     });
   });
   let requestBody: unknown;
-  await page.route("**/api/bulk/assets", async (route) => {
+  await page.route("**/api/assets", async (route) => {
     requestBody = route.request().postDataJSON();
     await route.fulfill({ json: { art: "not_requested", themes: "started" } });
   });
@@ -246,7 +250,7 @@ async function openSidebarAssets(page: Page) {
 }
 
 test("a refused assets run never flashes the operations popup", async ({ page }) => {
-  await page.route("**/api/bulk/assets", async (route) =>
+  await page.route("**/api/assets", async (route) =>
     route.fulfill({ status: 409, json: { detail: "Wait for full sync to finish" } }),
   );
   await logIn(page);
@@ -309,7 +313,7 @@ test("Assets uses filtered collection rows as numeric theme targets on Jellyfin"
     }),
   );
   let requestBody: unknown;
-  await page.route("**/api/bulk/assets", async (route) => {
+  await page.route("**/api/assets", async (route) => {
     requestBody = route.request().postDataJSON();
     await route.fulfill({ json: { art: "not_requested", themes: "started" } });
   });
@@ -330,4 +334,99 @@ test("Assets uses filtered collection rows as numeric theme targets on Jellyfin"
   await expect
     .poll(() => requestBody)
     .toMatchObject({ library_ids: [], collection_ids: [12], art: null });
+});
+
+/** Open the operations popup on *tab*, showing the finished run *job* restores. */
+async function openFinishedRun(
+  page: Page,
+  realtime: { setSnapshot: (snapshot: unknown) => void },
+  tab: string,
+  job: { event: string; data: unknown },
+  findings: unknown[],
+) {
+  const snapshot = { ...realtimeSnapshot, jobs: [job] };
+  realtime.setSnapshot(snapshot);
+  await page.route("**/api/realtime/snapshot", async (route) => route.fulfill({ json: snapshot }));
+  await page.route("**/api/job-snapshots/results/*", async (route) =>
+    route.fulfill({ json: { items: findings, run_id: "run" } }),
+  );
+  await logIn(page);
+  await page.getByRole("button", { name: "Assets", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Operations", exact: true });
+  await dialog.getByRole("tab", { name: tab }).click();
+  return dialog;
+}
+
+test("long findings and a long log share the popup without making it scroll", async ({
+  page,
+  realtime,
+}) => {
+  const lines = 2000;
+  await page.route("**/api/job-snapshots/log/*", async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const offset = Number(query.get("offset"));
+    const limit = Math.min(Number(query.get("limit")), lines - offset);
+    const items = Array.from({ length: limit }, (_, index) =>
+      logEntry("Matched", `Title ${offset + index}`, "The server shows this image"),
+    );
+    return route.fulfill({ json: { items, offset, run_id: "run", total: lines } });
+  });
+  const findings = Array.from({ length: 30 }, (_, index) =>
+    auditResult({ item_id: index + 1, title: `Title ${index}`, hamming: 16 }),
+  );
+  const dialog = await openFinishedRun(
+    page,
+    realtime,
+    "Audit",
+    {
+      event: "audit.completed",
+      data: auditEvent({
+        job: jobMetadata("audit", "completed"),
+        run_id: "run",
+        done: lines,
+        total: lines,
+        results_total: findings.length,
+        results_found: findings.length,
+        log_total: lines,
+        log_targets: { Matched: lines },
+        log_outcomes: { Matched: lines },
+        started_at: "2026-01-01T00:00:00Z",
+        finished_at: "2026-01-01T00:01:00Z",
+      }),
+    },
+    findings,
+  );
+  await expect(dialog.getByText("30 results", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("log").getByText("Title 1999")).toBeVisible();
+  const body = dialog.locator(".popup-body");
+  expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+});
+
+test("a finding's outcome stays inside its row", async ({ page, realtime }) => {
+  const dialog = await openFinishedRun(
+    page,
+    realtime,
+    "Renamer",
+    {
+      event: "renamer.completed",
+      data: renamerEvent({
+        job: jobMetadata("renamer", "completed"),
+        run_id: "run",
+        done: 1,
+        total: 1,
+        results_total: 1,
+        issues_found: 1,
+        started_at: "2026-01-01T00:00:00Z",
+        finished_at: "2026-01-01T00:01:00Z",
+      }),
+    },
+    [assetIssue({ deleted: true, potential_false_positive: true })],
+  );
+  const outcome = dialog.getByTitle("Deleted", { exact: true });
+  await expect(outcome).toBeVisible();
+  const row = (await dialog.locator(".issue").boundingBox())!;
+  const word = (await outcome.boundingBox())!;
+  expect(word.x + word.width).toBeLessThanOrEqual(row.x + row.width);
+  const list = dialog.locator(".virtual-list-wrapper").first();
+  expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
 });

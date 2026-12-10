@@ -2,11 +2,11 @@ import FolderPen from "@lucide/svelte/icons/folder-pen";
 import Image from "@lucide/svelte/icons/image";
 import RefreshCw from "@lucide/svelte/icons/refresh-cw";
 import ShieldCheck from "@lucide/svelte/icons/shield-check";
-import { assetManagerState } from "./assetManagerState.svelte";
-import { matchState, themeJobState } from "./bulkJobState.svelte";
+import { renamerState } from "./renamerState.svelte";
+import { assetsArtState, assetsThemesState } from "./assetsJobState.svelte";
 import { syncState } from "./jobStates.svelte";
-import { serverAuditFixState } from "./serverAuditFixState.svelte";
-import { serverAuditState } from "./serverAuditState.svelte";
+import { auditFixState } from "./auditFixState.svelte";
+import { auditState } from "./auditState.svelte";
 import type { OperationsTab } from "./uiState.svelte";
 
 /** One of the operations the Operations window runs, with the jobs behind it. */
@@ -31,10 +31,10 @@ export const OPERATIONS: Readonly<Record<OperationsTab, Operation>> = {
       "Sources are tried top to bottom and the first match wins. Files you already have are " +
       "kept unless you choose otherwise.",
     get running() {
-      return matchState.running || themeJobState.running;
+      return assetsArtState.running || assetsThemesState.running;
     },
     get hasRun() {
-      return matchState.hasRun || themeJobState.hasRun;
+      return assetsArtState.hasRun || assetsThemesState.hasRun;
     },
   },
   sync: {
@@ -59,24 +59,24 @@ export const OPERATIONS: Readonly<Record<OperationsTab, Operation>> = {
       "select. Art types are guessed from image size, so check each suggestion first. " +
       "Nothing is downloaded or converted.",
     get running() {
-      return assetManagerState.running;
+      return renamerState.running;
     },
     get hasRun() {
-      return assetManagerState.hasRun;
+      return renamerState.hasRun;
     },
   },
   audit: {
-    label: "Server audit",
+    label: "Audit",
     icon: ShieldCheck,
     about:
       "Checks that your media server shows the same art and themes as your local files, " +
       "then lets you refresh the ones that differ. Only monitored items with local files " +
       "are checked.",
     get running() {
-      return serverAuditState.running || serverAuditFixState.running;
+      return auditState.running || auditFixState.running;
     },
     get hasRun() {
-      return serverAuditState.hasRun;
+      return auditState.hasRun;
     },
   },
 };

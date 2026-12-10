@@ -58,7 +58,7 @@ lazy from overture.services.tmdb_items import TmdbItemsService
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.errors import PublicServiceError
 lazy from overture.utils.locks import KeyedLock
-lazy from tests.bulk_helpers import disable_catalog, enable_catalog
+lazy from tests.asset_run_helpers import disable_catalog, enable_catalog
 lazy from tests.factories import (
     CatalogItemFactory,
     MediaItemFactory,

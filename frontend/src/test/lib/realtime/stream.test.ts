@@ -148,6 +148,26 @@ describe("realtime stream reconciliation", () => {
     ).toBe(false);
     expect(serverClock.isoNow()).toBe("2026-06-02T10:00:02.000Z");
   });
+
+  it("keeps the clock as late as a reconnect's snapshot or a job's log says", () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    realtimeStream.applySnapshot({ ...snapshot(1), server_time: "2026-06-02T10:00:00Z" });
+    vi.advanceTimersByTime(6000);
+
+    // A reconnect's snapshot read late says less than the clock shows.
+    realtimeStream.applySnapshot({ ...snapshot(2), server_time: "2026-06-02T10:00:01Z" });
+    expect(serverClock.isoNow()).toBe("2026-06-02T10:00:06.000Z");
+
+    realtimeStream.applyEvent(
+      wsMessage(
+        "sync.progress",
+        syncEvent({ log: logEntry("Matched", "Alien", "", "2026-06-02T10:00:09Z") }),
+        3,
+        snapshot(2).epoch,
+      ),
+    );
+    expect(serverClock.isoNow()).toBe("2026-06-02T10:00:09.000Z");
+  });
 });
 
 describe("realtime stream ordering for any arrival order", () => {

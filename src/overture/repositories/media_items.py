@@ -267,7 +267,7 @@ class MediaItemRepository:
                 found.setdefault(wanted[_folder_key(item.folder_path)], item)
         return found
 
-    async def list_bulk_targets(
+    async def list_run_targets(
         self,
         library_ids: list[str] | None = None,
         *,
@@ -278,9 +278,9 @@ class MediaItemRepository:
     ) -> list[MediaItem]:
         """Return present items in either scope, monitored unless opted out.
 
-        Items without a local folder are left out: a bulk run writes files.
+        Items without a local folder are left out: an Assets run writes files.
         """
-        stmt = _bulk_scope(
+        stmt = _run_scope(
             select(MediaItem),
             library_ids,
             item_ids=item_ids,
@@ -295,7 +295,7 @@ class MediaItemRepository:
             key=lambda item: media_sort_key(item.media_type, item.title, item.id),
         )
 
-    async def bulk_target_ids_keeping_files(
+    async def run_target_ids_keeping_files(
         self,
         library_ids: list[str] | None,
         *,
@@ -305,7 +305,7 @@ class MediaItemRepository:
         after_id: int,
         limit: int,
     ) -> list[int]:
-        """Return the IDs of bulk targets whose held content has a recorded file.
+        """Return the IDs of run targets whose held content has a recorded file.
 
         *art* asks about artwork, of the item or its seasons, whose saved
         selection is held; otherwise about the theme, any theme in place being
@@ -338,7 +338,7 @@ class MediaItemRepository:
             .where(col(Season.media_item_id) == MediaItem.id, *kept)
             .exists(),
         )
-        stmt = _bulk_scope(
+        stmt = _run_scope(
             select(MediaItem.id),
             library_ids,
             item_ids=item_ids,
@@ -620,7 +620,7 @@ class MediaItemRepository:
         return result.rowcount or 0
 
 
-def _bulk_scope[S: SelectOfScalar[Any]](
+def _run_scope[S: SelectOfScalar[Any]](
     stmt: S,
     library_ids: list[str] | None,
     *,
@@ -628,7 +628,7 @@ def _bulk_scope[S: SelectOfScalar[Any]](
     include_unmonitored: bool,
     after_id: int,
 ) -> S:
-    """Narrow *stmt* to the present items a bulk run targets, by ID from *after_id*."""
+    """Narrow *stmt* to the present items an Assets run targets, from *after_id* on."""
     stmt = stmt.where(
         col(MediaItem.server_removed_at).is_(None),
         col(MediaItem.folder_path).is_not(None),

@@ -21,6 +21,7 @@
     { key: "daily", label: "Daily", min: 0 },
     { key: "weekly", label: "Weekly", min: 0 },
     { key: "monthly", label: "Monthly", min: 0 },
+    { key: "upgrades", label: "Upgrades", min: 0 },
   ] as const;
 
   const queryClient = useQueryClient();
@@ -90,8 +91,9 @@
         <fieldset class="retention">
           <legend>Backups to keep</legend>
           <p class="hint">
-            The latest backups, plus the newest backup of each recent day, week and month. 0 turns
-            a period off. Saving applies it to the existing backups.
+            The latest backups, plus the newest backup of each recent day, week and month, and the
+            backups taken before the most recent upgrades, which a downgrade needs. 0 turns any but
+            Latest off. Saving applies it to the existing backups.
           </p>
           <div class="retention-fields">
             {#each RETENTION_FIELDS as field (field.key)}
@@ -158,13 +160,13 @@
 
   .retention-fields {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: var(--space-3);
   }
 
   @media (max-width: 480px) {
     .retention-fields {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
 

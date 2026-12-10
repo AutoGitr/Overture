@@ -32,11 +32,11 @@ lazy from .config import API_PREFIX, Settings
 lazy from .dependencies import RuntimeDep
 lazy from .media_servers.errors import MediaServerError
 lazy from .routers.art import router as art_router
-lazy from .routers.asset_manager import router as asset_manager_router
+lazy from .routers.assets import router as assets_router
+lazy from .routers.audit import router as audit_router
 lazy from .routers.auth import authenticated_router
 lazy from .routers.auth import router as auth_router
 lazy from .routers.backup import router as backup_router
-lazy from .routers.bulk_assets import router as bulk_assets_router
 lazy from .routers.catalog import router as catalog_router
 lazy from .routers.collections import groups_router as collection_groups_router
 lazy from .routers.collections import router as collections_router
@@ -46,8 +46,8 @@ lazy from .routers.library_filters import router as library_filters_router
 lazy from .routers.media_server import router as media_server_router
 lazy from .routers.notifications import router as notifications_router
 lazy from .routers.realtime import router as realtime_router
+lazy from .routers.renamer import router as renamer_router
 lazy from .routers.responses import declare_framework_answers
-lazy from .routers.server_audit import router as server_audit_router
 lazy from .routers.settings import router as settings_router
 lazy from .routers.stats import router as stats_router
 lazy from .routers.sync import router as sync_router
@@ -71,7 +71,7 @@ lazy from .utils.http_security import (
 )
 lazy from .utils.request_logging import request_logging_middleware
 lazy from .utils.time import utc_now
-lazy from .utils.waiting import AnswerFirst
+lazy from .utils.waiting import AnswerFirst, DropAbandonedReads
 lazy from .version import APP_VERSION
 lazy from .ws.resync import send_client_resync
 
@@ -101,11 +101,11 @@ _TAGS = {
     "collections": (
         "Collections, their groups, sets, criteria and presets, art and themes."
     ),
-    "bulk": "Assets runs: art and themes for many titles at once, and schedules.",
+    "assets": "Assets runs: art and themes for many titles at once, and schedules.",
     "sync": "Library syncs and their schedules.",
     "media-server": "The media servers: their libraries, links and health.",
-    "server-audit": "Comparing what the servers hold with what Overture chose.",
-    "asset-manager": "Files in the media folders that Overture manages.",
+    "audit": "Comparing what the servers hold with what Overture chose.",
+    "renamer": "Misnamed art and theme files in the media folders, renamed or deleted.",
     "job-snapshots": "What running and finished jobs did.",
     "notifications": "Where Overture sends notices, and which.",
     "stats": "Counts of what the library holds and lacks.",
@@ -172,9 +172,10 @@ def create_app(
     app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.add_middleware(AnswerFirst)
     app.middleware("http")(partial(security_middleware, app_config=config))
-    # Registered second so request logging is outermost: it also records
+    # Registered after security so request logging wraps it: it also records
     # requests rejected by CSRF validation and is the unhandled-error boundary.
     app.middleware("http")(partial(request_logging_middleware, app_config=config))
+    app.add_middleware(DropAbandonedReads)
     _register_error_handlers(app)
     _register_api_routes(app)
     app.include_router(websocket_router)
@@ -247,10 +248,10 @@ def _register_api_routes(app: FastAPI) -> None:
     """Register the API routers under the API prefix."""
     for router in (
         art_router,
-        asset_manager_router,
+        renamer_router,
         auth_router,
         backup_router,
-        bulk_assets_router,
+        assets_router,
         collections_router,
         collection_groups_router,
         docs_router,
@@ -262,7 +263,7 @@ def _register_api_routes(app: FastAPI) -> None:
         notifications_router,
         catalog_router,
         realtime_router,
-        server_audit_router,
+        audit_router,
         settings_router,
         stats_router,
         sync_router,

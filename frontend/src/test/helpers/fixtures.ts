@@ -9,7 +9,7 @@ import type {
   CollectionDimensionRead,
   ArtCandidate,
   ArtMatchResponse,
-  BulkAssetsScheduleResponse,
+  AssetsScheduleResponse,
   CollectionRead,
   CollectionCapabilities,
   CollectionRuleRead,
@@ -32,9 +32,9 @@ import type {
 } from "../../generated/rest/types.gen";
 import type {
   AssetIssue,
-  AssetScanProgressEvent,
-  BulkArtJobEvent,
-  BulkThemeJobEvent,
+  RenamerProgressEvent,
+  AssetsArtJobEvent,
+  AssetsThemesJobEvent,
   CatalogSyncEvent,
   DownloadJobEvent,
   DownloadStatus,
@@ -44,9 +44,9 @@ import type {
   JobMetadata,
   JobOutcome,
   LifecycleStatus,
-  ServerAuditFixEvent,
-  ServerAuditProgressEvent,
-  ServerAuditResult,
+  AuditFixEvent,
+  AuditProgressEvent,
+  AuditResult,
   SyncJobEvent,
   RealtimeSnapshot,
   ServerWebSocketDataMessage,
@@ -758,9 +758,9 @@ export function artMatchResponse(overrides: Partial<ArtMatchResponse> = {}): Art
   };
 }
 
-export function bulkAssetsSchedule(
-  overrides: Partial<BulkAssetsScheduleResponse> = {},
-): BulkAssetsScheduleResponse {
+export function assetsSchedule(
+  overrides: Partial<AssetsScheduleResponse> = {},
+): AssetsScheduleResponse {
   return {
     id: 5,
     kind: "assets",
@@ -827,17 +827,17 @@ export function syncEvent(overrides: Partial<SyncJobEvent> = {}): SyncJobEvent {
   return { ...JOB_ENVELOPE, ...overrides };
 }
 
-export function bulkArtEvent(overrides: Partial<BulkArtJobEvent> = {}): BulkArtJobEvent {
+export function assetsArtEvent(overrides: Partial<AssetsArtJobEvent> = {}): AssetsArtJobEvent {
   return { ...JOB_ENVELOPE, settled: null, ...overrides };
 }
 
-export function bulkThemeEvent(overrides: Partial<BulkThemeJobEvent> = {}): BulkThemeJobEvent {
+export function assetsThemesEvent(
+  overrides: Partial<AssetsThemesJobEvent> = {},
+): AssetsThemesJobEvent {
   return { ...JOB_ENVELOPE, settled: null, ...overrides };
 }
 
-export function assetScanEvent(
-  overrides: Partial<AssetScanProgressEvent> = {},
-): AssetScanProgressEvent {
+export function renamerEvent(overrides: Partial<RenamerProgressEvent> = {}): RenamerProgressEvent {
   return {
     ...JOB_ENVELOPE,
     results_total: null,
@@ -849,15 +849,11 @@ export function assetScanEvent(
   };
 }
 
-export function serverAuditEvent(
-  overrides: Partial<ServerAuditProgressEvent> = {},
-): ServerAuditProgressEvent {
+export function auditEvent(overrides: Partial<AuditProgressEvent> = {}): AuditProgressEvent {
   return { ...JOB_ENVELOPE, results_total: null, results_found: null, results: null, ...overrides };
 }
 
-export function serverAuditFixEvent(
-  overrides: Partial<ServerAuditFixEvent> = {},
-): ServerAuditFixEvent {
+export function auditFixEvent(overrides: Partial<AuditFixEvent> = {}): AuditFixEvent {
   return { ...JOB_ENVELOPE, ...overrides };
 }
 
@@ -881,7 +877,7 @@ export function catalogSyncEvent(overrides: Partial<CatalogSyncEvent> = {}): Cat
   };
 }
 
-export function serverAuditResult(overrides: Partial<ServerAuditResult> = {}): ServerAuditResult {
+export function auditResult(overrides: Partial<AuditResult> = {}): AuditResult {
   return {
     kind: "art",
     item_id: 1,

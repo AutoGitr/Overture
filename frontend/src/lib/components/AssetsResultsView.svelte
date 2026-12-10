@@ -1,17 +1,17 @@
 <script lang="ts">
-  import type { BulkArtJobEvent, BulkThemeJobEvent } from "../../generated/ws";
+  import type { AssetsArtJobEvent, AssetsThemesJobEvent } from "../../generated/ws";
   import DownloadQueue from "./DownloadQueue.svelte";
   import JobPanel from "./JobPanel.svelte";
-  import { type BulkJobState, matchState, themeJobState } from "../stores/bulkJobState.svelte";
+  import { type AssetsJobState, assetsArtState, assetsThemesState } from "../stores/assetsJobState.svelte";
   import type { DownloadLane } from "../stores/downloadState.svelte";
   import { settingsState } from "../stores/settingsState.svelte";
   import { workflowStatusLabel } from "../utils/assetsPopup";
 
-  type Run = BulkJobState<BulkArtJobEvent | BulkThemeJobEvent>;
+  type Run = AssetsJobState<AssetsArtJobEvent | AssetsThemesJobEvent>;
 
   const WORKFLOWS: { lane: DownloadLane; title: string; unit: string; run: Run }[] = [
-    { lane: "art", title: "Art", unit: "slots", run: matchState },
-    { lane: "theme", title: "Themes", unit: "items", run: themeJobState },
+    { lane: "art", title: "Art", unit: "slots", run: assetsArtState },
+    { lane: "theme", title: "Themes", unit: "items", run: assetsThemesState },
   ];
 
   function workers(lane: DownloadLane): number {

@@ -1,4 +1,4 @@
-"""Assets runs - bulk art and theme jobs started together - and their schedules."""
+"""Assets runs - art and theme jobs started together - and their schedules."""
 
 lazy import asyncio
 lazy from collections.abc import Callable, Coroutine
@@ -13,13 +13,13 @@ lazy from ..jobs.gate import WaitReporter
 lazy from ..jobs.registry import BackgroundJobRegistry
 lazy from ..jobs.runner import JobContext
 lazy from ..jobs.slot import JobSnapshot, ManagedBackgroundJob
-lazy from ..schemas.bulk import (
-    BulkAssetsRequest,
-    BulkAssetsRunResponse,
-    BulkAssetsScheduleResponse,
-    BulkAssetsStopRequest,
-    BulkMatchArtRequest,
-    BulkThemeRequest,
+lazy from ..schemas.asset_runs import (
+    ArtRunRequest,
+    AssetsRequest,
+    AssetsRunResponse,
+    AssetsScheduleResponse,
+    AssetsStopRequest,
+    ThemeRunRequest,
 )
 lazy from ..schemas.common import Status, StatusResponse
 lazy from .art.collection_art import CollectionArtService
@@ -84,8 +84,8 @@ class AssetsService:
         self.youtube_resolver = youtube_resolver
         self.schedules = NamedSchedules(
             ScheduleKind.ASSETS,
-            config_model=BulkAssetsRequest,
-            response_model=BulkAssetsScheduleResponse,
+            config_model=AssetsRequest,
+            response_model=AssetsScheduleResponse,
             run=self._run_schedule,
             scheduler=scheduler,
             publisher=publisher,
@@ -106,9 +106,9 @@ class AssetsService:
         """Stop running saved schedules."""
         await self.schedules.stop()
 
-    def start_run(self, params: BulkAssetsRequest) -> BulkAssetsRunResponse:
+    def start_run(self, params: AssetsRequest) -> AssetsRunResponse:
         """Start the selected jobs now, each unless its slot is busy."""
-        response = BulkAssetsRunResponse()
+        response = AssetsRunResponse()
         for run in self._selected_runs(params):
             status = (
                 "started"
@@ -123,8 +123,8 @@ class AssetsService:
                 response.themes = status
         return response
 
-    def stop_run(self, params: BulkAssetsStopRequest) -> StatusResponse:
-        """Stop selected bulk runs; each run cancels only its own downloads."""
+    def stop_run(self, params: AssetsStopRequest) -> StatusResponse:
+        """Stop selected Assets runs; each run cancels only its own downloads."""
         jobs = [
             job
             for job, selected in (
@@ -141,7 +141,7 @@ class AssetsService:
 
     async def _run_schedule(
         self,
-        schedule: NamedSchedule[BulkAssetsRequest],
+        schedule: NamedSchedule[AssetsRequest],
         report: WaitReporter,
         attribution: Attribution,
     ) -> ScheduleRunResult:
@@ -178,7 +178,7 @@ class AssetsService:
             await run.job.retire_result(snapshot)
         return ScheduleRunResult(summary)
 
-    def _selected_runs(self, config: BulkAssetsRequest) -> list[_AssetsJobRun]:
+    def _selected_runs(self, config: AssetsRequest) -> list[_AssetsJobRun]:
         runs: list[_AssetsJobRun] = []
         art_params = config.art_request()
         theme_params = config.theme_request()
@@ -205,7 +205,7 @@ class AssetsService:
     async def _run_art_worker(
         self,
         context: JobContext,
-        params: BulkMatchArtRequest,
+        params: ArtRunRequest,
     ) -> None:
         await run_art(
             context,
@@ -221,7 +221,7 @@ class AssetsService:
     async def _run_theme_worker(
         self,
         context: JobContext,
-        params: BulkThemeRequest,
+        params: ThemeRunRequest,
     ) -> None:
         await run_themes(
             context,

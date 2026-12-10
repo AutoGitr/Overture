@@ -585,7 +585,7 @@ class CollectionSync:
                 for row in schedules
                 if row.enabled
             ]
-            rows = await CollectionRepository(session).bulk_targets(
+            rows = await CollectionRepository(session).run_targets(
                 collection_ids=collection_ids
             )
         groups: dict[IncrementalThemeOrder, list[int]] = {}

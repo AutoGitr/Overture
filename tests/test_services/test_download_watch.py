@@ -1,4 +1,4 @@
-"""The download watch, and what a bulk run reports while it drains."""
+"""The download watch, and what an Assets run reports while it drains."""
 
 lazy import asyncio
 lazy from typing import Any, cast, override
@@ -7,7 +7,7 @@ lazy import pytest
 
 lazy from overture.jobs.progress_log import JobLogEntry
 lazy from overture.jobs.runner import JobContext, ManagedJob
-lazy from overture.jobs.tally import BulkAssetTally
+lazy from overture.jobs.tally import AssetsTally
 lazy from overture.services.asset_runs.support import (
     SelectionChangedError,
     queue_and_report,
@@ -52,10 +52,10 @@ class _Downloads:
         self.cancelled.set()
 
 
-def _job(context: _Context) -> ManagedJob[BulkAssetTally]:
+def _job(context: _Context) -> ManagedJob[AssetsTally]:
     return ManagedJob(
         cast("JobContext", context),
-        BulkAssetTally(),
+        AssetsTally(),
     )
 
 

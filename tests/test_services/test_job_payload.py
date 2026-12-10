@@ -8,7 +8,7 @@ lazy from overture.jobs.lifecycle import build_job_payload
 class TestJobPayload:
     def test_build_job_payload_places_metadata_in_stable_job_envelope(self) -> None:
         payload = build_job_payload(
-            JobKind.BULK_ART,
+            JobKind.ASSETS_ART,
             LifecycleStatus.PROGRESS,
             event_job_id="job-1",
             target={"item_id": 7},
@@ -19,7 +19,7 @@ class TestJobPayload:
         assert payload["done"] == 1
         assert payload["total"] == 10
         assert payload["job"] == {
-            "kind": "bulk_art",
+            "kind": "assets_art",
             "status": "progress",
             "id": "job-1",
             "target": {"item_id": 7},
@@ -27,13 +27,13 @@ class TestJobPayload:
 
     def test_build_job_payload_adds_typed_error_metadata(self) -> None:
         payload = build_job_payload(
-            JobKind.BULK_ART,
+            JobKind.ASSETS_ART,
             LifecycleStatus.FAILED,
             error="failed with token=secret",
         )
 
         assert payload["job"] == {
-            "kind": "bulk_art",
+            "kind": "assets_art",
             "status": "failed",
             "error": {"message": "failed with token=secret"},
         }

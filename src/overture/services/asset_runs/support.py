@@ -28,12 +28,12 @@ lazy from ...domain import (
     ServerAsset,
 )
 lazy from ...jobs.runner import ManagedJob
-lazy from ...jobs.tally import BulkAssetTally
+lazy from ...jobs.tally import AssetsTally
 lazy from ...media_servers.collections import FolderThemes, theme_support
 lazy from ...repositories.collections import CollectionRepository
 lazy from ...repositories.media_items import MediaItemRepository
 lazy from ...repositories.seasons import SeasonRepository
-lazy from ...schemas.bulk import BulkMatchArtRequest, BulkThemeRequest
+lazy from ...schemas.asset_runs import ArtRunRequest, ThemeRunRequest
 lazy from ...utils.threads import owned_thread
 lazy from ...utils.time import utc_now
 lazy from ..collections.theme_files import inspect_theme_file
@@ -118,7 +118,7 @@ async def refresh_folder_themes(
 
 
 async def _refresh_collection_theme_folders(
-    params: BulkThemeRequest,
+    params: ThemeRunRequest,
     *,
     downloads: DownloadService,
     database: Database,
@@ -134,7 +134,7 @@ async def _refresh_collection_theme_folders(
     after = 0
     while True:
         async with database.read_session() as session:
-            rows = await CollectionRepository(session).bulk_targets(
+            rows = await CollectionRepository(session).run_targets(
                 after=after,
                 collection_ids=params.collection_ids,
                 collection_groups=params.collection_groups,
@@ -158,7 +158,7 @@ async def _refresh_collection_theme_folders(
 
 
 async def refresh_scope(
-    params: BulkMatchArtRequest | BulkThemeRequest,
+    params: ArtRunRequest | ThemeRunRequest,
     *,
     local_assets: LocalAssets,
     downloads: DownloadService,
@@ -173,7 +173,7 @@ async def refresh_scope(
     stat without being read. Every other target is visited, or decided without
     its files, and a visit refreshes the files it decides on.
     """
-    art = isinstance(params, BulkMatchArtRequest)
+    art = isinstance(params, ArtRunRequest)
     if not art and params.collection_scope:
         await _refresh_collection_theme_folders(
             params, downloads=downloads, database=database
@@ -183,7 +183,7 @@ async def refresh_scope(
     after_id = 0
     while True:
         async with database.read_session() as session:
-            item_ids = await MediaItemRepository(session).bulk_target_ids_keeping_files(
+            item_ids = await MediaItemRepository(session).run_target_ids_keeping_files(
                 params.library_ids,
                 art=art,
                 item_ids=params.item_ids,
@@ -204,7 +204,7 @@ async def refresh_scope(
 
 
 async def queue_and_report(
-    job: ManagedJob[BulkAssetTally],
+    job: ManagedJob[AssetsTally],
     target: str,
     reason: str,
     queue: Callable[[], Awaitable[bool]],
@@ -300,7 +300,7 @@ async def queue_download(
 
 @asynccontextmanager
 async def report_downloads(
-    job: ManagedJob[BulkAssetTally],
+    job: ManagedJob[AssetsTally],
     watch: DownloadWatch,
     *,
     downloads: DownloadService,

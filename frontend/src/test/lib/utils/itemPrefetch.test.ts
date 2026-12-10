@@ -31,7 +31,7 @@ describe("prefetchItemPage", () => {
       getItemOptions({ path }).queryKey,
       getArtSourcesOptions({
         path: { ...path, art_type: "background" },
-        query: { season_id: null },
+        query: { season_id: null, media_servers: false },
       }).queryKey,
       getItemOptions({ path }).queryKey,
       getSeasonsOptions({ path }).queryKey,

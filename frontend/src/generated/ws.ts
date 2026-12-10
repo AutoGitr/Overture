@@ -37,7 +37,7 @@ export interface SyncJobEvent {
   } | null;
 }
 
-export interface BulkArtJobEvent {
+export interface AssetsArtJobEvent {
   job: JobMetadata | null;
   done: number | null;
   total: number | null;
@@ -56,7 +56,7 @@ export interface BulkArtJobEvent {
   settled: number | null;
 }
 
-export interface BulkThemeJobEvent {
+export interface AssetsThemesJobEvent {
   job: JobMetadata | null;
   done: number | null;
   total: number | null;
@@ -93,7 +93,7 @@ export interface AssetIssue {
   rename_error: PublicText | null;
 }
 
-export interface AssetScanProgressEvent {
+export interface RenamerProgressEvent {
   job: JobMetadata | null;
   done: number | null;
   total: number | null;
@@ -118,7 +118,7 @@ export interface AssetScanProgressEvent {
 
 export type AuditStatus = "phash_match" | "phash_mismatch" | "server_missing" | "theme_match" | "theme_mismatch" | "theme_server_missing" | "theme_unknown" | "local_missing" | "unresolved_server_id" | "error";
 
-export interface ServerAuditResult {
+export interface AuditResult {
   kind: "art" | "theme";
   item_id: number | null;
   collection_id: number | null;
@@ -141,7 +141,7 @@ export interface ServerAuditResult {
   refresh_error: PublicText | null;
 }
 
-export interface ServerAuditProgressEvent {
+export interface AuditProgressEvent {
   job: JobMetadata | null;
   done: number | null;
   total: number | null;
@@ -159,10 +159,10 @@ export interface ServerAuditProgressEvent {
   } | null;
   results_total: number | null;
   results_found: number | null;
-  results: ServerAuditResult[] | null;
+  results: AuditResult[] | null;
 }
 
-export interface ServerAuditFixEvent {
+export interface AuditFixEvent {
   job: JobMetadata | null;
   done: number | null;
   total: number | null;
@@ -229,7 +229,7 @@ export interface BackupJobEvent {
   scheduled: boolean | null;
 }
 
-export type LibraryChangeSource = "sync" | "incremental_sync" | "download" | "art.save" | "art.remove" | "art.match" | "themes.select" | "themes.remove" | "library.monitored" | "library.deleted" | "assets.art" | "assets.themes" | "assets.rename" | "assets.delete" | "assets.scan" | "server.audit" | "tmdb.art" | "tmdb.theme";
+export type LibraryChangeSource = "sync" | "incremental_sync" | "download" | "art.save" | "art.remove" | "art.match" | "themes.select" | "themes.remove" | "library.monitored" | "library.deleted" | "assets.art" | "assets.themes" | "renamer.rename" | "renamer.delete" | "renamer.scan" | "audit" | "tmdb.art" | "tmdb.theme";
 
 export interface LibraryItemUpsertedEvent {
   item: MediaItemRead;
@@ -276,16 +276,16 @@ export interface JobEnvelope {
 }
 
 /** A tag the REST query keys carry. */
-export type ApiTag = "art" | "asset-manager" | "auth" | "backups" | "bulk" | "catalog" | "collections" | "health" | "job-snapshots" | "library" | "library-filters" | "media-server" | "notifications" | "realtime" | "server-audit" | "settings" | "stats" | "sync" | "themes" | "tmdb";
+export type ApiTag = "art" | "assets" | "audit" | "auth" | "backups" | "catalog" | "collections" | "health" | "job-snapshots" | "library" | "library-filters" | "media-server" | "notifications" | "realtime" | "renamer" | "settings" | "stats" | "sync" | "themes" | "tmdb";
 
 /** The prefix of each job kind's lifecycle events. */
 export const JOB_EVENT_PREFIXES = {
   sync: "sync",
-  bulk_art: "match",
-  bulk_theme: "theme",
-  asset_scan: "assets.scan",
-  server_audit: "server.audit",
-  server_audit_fix: "server.audit.fix",
+  assets_art: "assets.art",
+  assets_themes: "assets.themes",
+  renamer: "renamer",
+  audit: "audit",
+  audit_fix: "audit.fix",
   catalog_sync: "catalog.sync",
   backup: "backup",
   download: "download",
@@ -294,18 +294,18 @@ export const JOB_EVENT_PREFIXES = {
 /** How a run of each job kind is named to users. */
 export const JOB_KIND_LABELS = {
   sync: "library sync",
-  bulk_art: "Assets art run",
-  bulk_theme: "Assets theme run",
-  asset_scan: "Renamer scan",
-  server_audit: "server audit",
-  server_audit_fix: "server audit fix",
+  assets_art: "Assets art run",
+  assets_themes: "Assets theme run",
+  renamer: "Renamer scan",
+  audit: "audit",
+  audit_fix: "audit fix",
   catalog_sync: "OvertureDB sync",
   backup: "backup",
   download: "download",
 } as const satisfies Record<JobKind, string>;
 
 /** Job kinds whose last result a client may clear from its view. */
-export const CLEARABLE_JOB_KINDS = ["sync", "bulk_art", "bulk_theme", "asset_scan", "server_audit"] as const satisfies readonly JobKind[];
+export const CLEARABLE_JOB_KINDS = ["sync", "assets_art", "assets_themes", "renamer", "audit"] as const satisfies readonly JobKind[];
 
 export type ClearableJobKind = (typeof CLEARABLE_JOB_KINDS)[number];
 
@@ -317,31 +317,31 @@ export interface WebSocketPayloadMap {
   'sync.completed': SyncJobEvent;
   'sync.stopped': SyncJobEvent;
   'sync.failed': SyncJobEvent;
-  'match.started': BulkArtJobEvent;
-  'match.progress': BulkArtJobEvent;
-  'match.completed': BulkArtJobEvent;
-  'match.stopped': BulkArtJobEvent;
-  'match.failed': BulkArtJobEvent;
-  'theme.started': BulkThemeJobEvent;
-  'theme.progress': BulkThemeJobEvent;
-  'theme.completed': BulkThemeJobEvent;
-  'theme.stopped': BulkThemeJobEvent;
-  'theme.failed': BulkThemeJobEvent;
-  'assets.scan.started': AssetScanProgressEvent;
-  'assets.scan.progress': AssetScanProgressEvent;
-  'assets.scan.completed': AssetScanProgressEvent;
-  'assets.scan.stopped': AssetScanProgressEvent;
-  'assets.scan.failed': AssetScanProgressEvent;
-  'server.audit.started': ServerAuditProgressEvent;
-  'server.audit.progress': ServerAuditProgressEvent;
-  'server.audit.completed': ServerAuditProgressEvent;
-  'server.audit.stopped': ServerAuditProgressEvent;
-  'server.audit.failed': ServerAuditProgressEvent;
-  'server.audit.fix.started': ServerAuditFixEvent;
-  'server.audit.fix.progress': ServerAuditFixEvent;
-  'server.audit.fix.completed': ServerAuditFixEvent;
-  'server.audit.fix.stopped': ServerAuditFixEvent;
-  'server.audit.fix.failed': ServerAuditFixEvent;
+  'assets.art.started': AssetsArtJobEvent;
+  'assets.art.progress': AssetsArtJobEvent;
+  'assets.art.completed': AssetsArtJobEvent;
+  'assets.art.stopped': AssetsArtJobEvent;
+  'assets.art.failed': AssetsArtJobEvent;
+  'assets.themes.started': AssetsThemesJobEvent;
+  'assets.themes.progress': AssetsThemesJobEvent;
+  'assets.themes.completed': AssetsThemesJobEvent;
+  'assets.themes.stopped': AssetsThemesJobEvent;
+  'assets.themes.failed': AssetsThemesJobEvent;
+  'renamer.started': RenamerProgressEvent;
+  'renamer.progress': RenamerProgressEvent;
+  'renamer.completed': RenamerProgressEvent;
+  'renamer.stopped': RenamerProgressEvent;
+  'renamer.failed': RenamerProgressEvent;
+  'audit.started': AuditProgressEvent;
+  'audit.progress': AuditProgressEvent;
+  'audit.completed': AuditProgressEvent;
+  'audit.stopped': AuditProgressEvent;
+  'audit.failed': AuditProgressEvent;
+  'audit.fix.started': AuditFixEvent;
+  'audit.fix.progress': AuditFixEvent;
+  'audit.fix.completed': AuditFixEvent;
+  'audit.fix.stopped': AuditFixEvent;
+  'audit.fix.failed': AuditFixEvent;
   'download.started': DownloadJobEvent;
   'download.progress': DownloadJobEvent;
   'download.completed': DownloadJobEvent;
@@ -378,31 +378,31 @@ export const WEBSOCKET_EVENTS = [
   'sync.completed',
   'sync.stopped',
   'sync.failed',
-  'match.started',
-  'match.progress',
-  'match.completed',
-  'match.stopped',
-  'match.failed',
-  'theme.started',
-  'theme.progress',
-  'theme.completed',
-  'theme.stopped',
-  'theme.failed',
-  'assets.scan.started',
-  'assets.scan.progress',
-  'assets.scan.completed',
-  'assets.scan.stopped',
-  'assets.scan.failed',
-  'server.audit.started',
-  'server.audit.progress',
-  'server.audit.completed',
-  'server.audit.stopped',
-  'server.audit.failed',
-  'server.audit.fix.started',
-  'server.audit.fix.progress',
-  'server.audit.fix.completed',
-  'server.audit.fix.stopped',
-  'server.audit.fix.failed',
+  'assets.art.started',
+  'assets.art.progress',
+  'assets.art.completed',
+  'assets.art.stopped',
+  'assets.art.failed',
+  'assets.themes.started',
+  'assets.themes.progress',
+  'assets.themes.completed',
+  'assets.themes.stopped',
+  'assets.themes.failed',
+  'renamer.started',
+  'renamer.progress',
+  'renamer.completed',
+  'renamer.stopped',
+  'renamer.failed',
+  'audit.started',
+  'audit.progress',
+  'audit.completed',
+  'audit.stopped',
+  'audit.failed',
+  'audit.fix.started',
+  'audit.fix.progress',
+  'audit.fix.completed',
+  'audit.fix.stopped',
+  'audit.fix.failed',
   'download.started',
   'download.progress',
   'download.completed',

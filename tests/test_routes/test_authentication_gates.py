@@ -30,9 +30,9 @@ def test_mutating_routes_reject_missing_csrf_before_route_logic(
         ("post", "/api/backups", {}),
         ("put", "/api/catalog/enabled", {"enabled": True}),
         ("put", "/api/library/items/1/theme", {"youtube_id": "dQw4w9WgXcQ"}),
-        ("post", "/api/bulk/assets", {}),
-        ("post", "/api/asset-manager/scan", {}),
-        ("post", "/api/server-audit/scan", {}),
+        ("post", "/api/assets", {}),
+        ("post", "/api/renamer/scan", {}),
+        ("post", "/api/audit/scan", {}),
         ("delete", "/api/job-snapshots/sync?finished_at=finish", {}),
     ):
         response = client.request(method, path, json=body)

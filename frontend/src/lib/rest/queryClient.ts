@@ -43,7 +43,7 @@ const STALE_TIME_BY_OPERATION: Readonly<Record<string, number>> = {
   getCatalogStatus: STATUS_STALE_TIME,
   getCatalogRecord: LIST_STALE_TIME,
   listBackups: LIST_STALE_TIME,
-  listBulkAssetsSchedules: LIST_STALE_TIME,
+  listAssetsSchedules: LIST_STALE_TIME,
   listCollections: REALTIME_STALE_TIME,
   listCatalogEntries: LIST_STALE_TIME,
   getCatalogEntry: LIST_STALE_TIME,

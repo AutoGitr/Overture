@@ -68,7 +68,7 @@ lazy from overture.utils.errors import PublicServiceError
 lazy from overture.utils.generated_art import FONT_FILES, font_coverage, render_art
 lazy from overture.utils.image import THUMB_EXTENSION
 lazy from overture.utils.time import utc_now
-lazy from tests.bulk_helpers import enable_catalog
+lazy from tests.asset_run_helpers import enable_catalog
 lazy from tests.collection_helpers import (
     managing_rule,
     shown_on_server,

@@ -28,8 +28,8 @@ lazy from ...domain import (
     CollectionPosterStyle,
     DeliveryChannel,
     ServerAsset,
-    ThemeBulkSource,
     ThemeIdSource,
+    ThemeRunSource,
 )
 lazy from ...utils.art_urls import PublicArtUrl
 lazy from ..columns import enum_type, typed_columns
@@ -127,8 +127,8 @@ class Asset(SQLModel, table=True):
     )
     #: The catalog or search a collection's theme video was found in, so a
     #: ThemerrDB theme is never contributed as OvertureDB's.
-    theme_found_by: ThemeBulkSource | None = Field(
-        default=None, sa_type=enum_type(ThemeBulkSource)
+    theme_found_by: ThemeRunSource | None = Field(
+        default=None, sa_type=enum_type(ThemeRunSource)
     )
     youtube_title: str | None = None
     #: Seconds, as YouTube gives the video's length.

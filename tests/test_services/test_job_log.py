@@ -15,7 +15,7 @@ lazy from overture.jobs.kinds import INTERRUPTED_MESSAGE
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.progress_log import log_entry
 lazy from overture.jobs.runner import run_managed_job
-lazy from overture.jobs.tally import BulkAssetTally, JobTally
+lazy from overture.jobs.tally import AssetsTally, JobTally
 lazy from overture.schemas.base import StrictBaseModel
 lazy from overture.utils.errors import PublicServiceError
 lazy from tests.runtime_helpers import JobProbe
@@ -26,9 +26,7 @@ class _Row(StrictBaseModel):
 
 
 async def _run(probe: JobProbe, database: Database, lines: int) -> None:
-    async with run_managed_job(
-        probe.context, BulkAssetTally(), database=database
-    ) as job:
+    async with run_managed_job(probe.context, AssetsTally(), database=database) as job:
         await job.started()
         await job.planned(lines)
         for index in range(lines):
@@ -40,11 +38,11 @@ async def _run(probe: JobProbe, database: Database, lines: int) -> None:
 async def test_each_event_numbers_the_line_it_adds_and_the_log_is_paged(
     database: Database,
 ) -> None:
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
 
     await _run(probe, database, 3)
 
-    events = probe.publisher.payloads("match.progress")
+    events = probe.publisher.payloads("assets.art.progress")
     run_id = events[0]["run_id"]
     assert [(e["run_id"], e["log_total"], e["log"] is not None) for e in events] == [
         (run_id, 0, False),
@@ -72,10 +70,8 @@ async def test_each_event_numbers_the_line_it_adds_and_the_log_is_paged(
 async def test_a_line_summing_up_targets_counts_once_as_a_line_and_each_target(
     database: Database,
 ) -> None:
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
-    async with run_managed_job(
-        probe.context, BulkAssetTally(), database=database
-    ) as job:
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
+    async with run_managed_job(probe.context, AssetsTally(), database=database) as job:
         await job.planned(95)
         await job.report(JobOutcome.NO_MATCH, "94 collections", "no entry", count=94)
         await job.report(JobOutcome.NO_MATCH, "Alien (poster)", "no entry")
@@ -117,7 +113,7 @@ async def test_log_lines_are_written_in_batches(
     monkeypatch.setattr(runner.job_results, "persist", counting)
     # Only full batches and the terminal event write, however long the run takes.
     monkeypatch.setattr(runner, "_PROGRESS_SUMMARY_INTERVAL", float("inf"))
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
 
     await _run(probe, database, CHUNK_SIZE + 10)
 
@@ -134,18 +130,16 @@ async def test_a_quiet_run_pages_every_line_it_announced_before_writing_it(
 ) -> None:
     # The batch waits for an event that a quiet run does not send.
     monkeypatch.setattr(runner, "_PROGRESS_SUMMARY_INTERVAL", float("inf"))
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_ART))
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
 
-    async with run_managed_job(
-        probe.context, BulkAssetTally(), database=database
-    ) as job:
+    async with run_managed_job(probe.context, AssetsTally(), database=database) as job:
         await job.started()
         await job.planned(3)
         for index, outcome in enumerate(
             (JobOutcome.QUEUED, JobOutcome.ERROR, JobOutcome.QUEUED)
         ):
             await job.report(outcome, f"Movie {index}", "reason")
-        run_id = probe.publisher.payloads("match.progress")[-1]["run_id"]
+        run_id = probe.publisher.payloads("assets.art.progress")[-1]["run_id"]
         async with database.read_session() as session:
             run = await session.get(JobRun, run_id)
         assert run is not None
@@ -185,7 +179,7 @@ async def test_a_new_run_replaces_the_earlier_runs_of_its_kind(
         )
 
     await persist("old", JobKind.SYNC)
-    await persist("other", JobKind.BULK_ART)
+    await persist("other", JobKind.ASSETS_ART)
     await persist("new", JobKind.SYNC)
 
     async with database.read_session() as session:

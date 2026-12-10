@@ -1,4 +1,4 @@
-"""Sidebar item snapshots scope the asset renamer and the server audit."""
+"""Sidebar item snapshots scope the asset renamer and the audit."""
 
 lazy from pathlib import Path
 
@@ -10,16 +10,16 @@ lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.domain import ArtType, MediaType
 lazy from overture.repositories.media_items import MediaItemRepository
-lazy from overture.schemas.asset_manager import ScanRequest
-lazy from overture.schemas.server_audit import ServerAuditRequest
-lazy from overture.services.asset_manager import scan
-lazy from overture.services.server_audit.work import AuditTarget, plan_audit
+lazy from overture.schemas.audit import AuditRequest
+lazy from overture.schemas.renamer import ScanRequest
+lazy from overture.services.audit.work import AuditTarget, plan_audit
+lazy from overture.services.renamer import scan
 lazy from overture.utils.time import utc_now
 lazy from tests.factories import MediaItemFactory
 lazy from tests.runtime_helpers import make_local_assets, row_id
 
 
-@pytest.mark.parametrize("model", [ScanRequest, ServerAuditRequest])
+@pytest.mark.parametrize("model", [ScanRequest, AuditRequest])
 @pytest.mark.parametrize(
     "scope",
     [
@@ -30,15 +30,15 @@ lazy from tests.runtime_helpers import make_local_assets, row_id
     ],
 )
 def test_invalid_item_scopes_are_rejected(
-    model: type[ScanRequest | ServerAuditRequest], scope: dict[str, object]
+    model: type[ScanRequest | AuditRequest], scope: dict[str, object]
 ) -> None:
     with pytest.raises(ValidationError):
         model.model_validate(scope)
 
 
-@pytest.mark.parametrize("model", [ScanRequest, ServerAuditRequest])
+@pytest.mark.parametrize("model", [ScanRequest, AuditRequest])
 def test_item_scopes_are_deduplicated(
-    model: type[ScanRequest | ServerAuditRequest],
+    model: type[ScanRequest | AuditRequest],
 ) -> None:
     assert model(item_ids=[3, 1, 3]).item_ids == [3, 1]
 
@@ -139,7 +139,7 @@ async def test_audit_work_covers_only_the_selected_items(
     selected = row_id(items[0])
 
     targets = await plan_audit(
-        ServerAuditRequest(item_ids=[selected], art_types=[ArtType.POSTER]),
+        AuditRequest(item_ids=[selected], art_types=[ArtType.POSTER]),
         make_local_assets(app_config=app_config, database=database),
         database=database,
     )

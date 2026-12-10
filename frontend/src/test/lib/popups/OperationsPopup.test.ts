@@ -2,21 +2,21 @@ import { fireEvent, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import OperationsPopup from "../../../lib/popups/OperationsPopup.svelte";
 import { queryClient } from "../../../lib/rest/queryClient";
-import { assetManagerState } from "../../../lib/stores/assetManagerState.svelte";
-import { serverAuditState } from "../../../lib/stores/serverAuditState.svelte";
+import { renamerState } from "../../../lib/stores/renamerState.svelte";
+import { auditState } from "../../../lib/stores/auditState.svelte";
 import { syncState } from "../../../lib/stores/jobStates.svelte";
-import { matchState, themeJobState } from "../../../lib/stores/bulkJobState.svelte";
+import { assetsArtState, assetsThemesState } from "../../../lib/stores/assetsJobState.svelte";
 import { uiState } from "../../../lib/stores/uiState.svelte";
 import { downloadState } from "../../../lib/stores/downloadState.svelte";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
-import { appSettings, bulkArtEvent, syncEvent } from "../../helpers/fixtures";
+import { appSettings, assetsArtEvent, syncEvent } from "../../helpers/fixtures";
 import { renderWithQueryClient } from "../../helpers/render";
 
 vi.mock("../../../generated/rest/sdk.gen", () => ({
   getFolderRoots: vi.fn(async () => ({ data: { movies: [], shows: [] } })),
   getLibraries: vi.fn(async () => ({ data: [] })),
   getCatalogStatus: vi.fn(async () => ({ data: { enabled: true } })),
-  listBulkAssetsSchedules: vi.fn(async () => ({ data: [] })),
+  listAssetsSchedules: vi.fn(async () => ({ data: [] })),
   listServerLibraries: vi.fn(async () => ({ data: [] })),
   listSyncSchedules: vi.fn(async () => ({ data: [] })),
 }));
@@ -44,11 +44,11 @@ describe("OperationsPopup tab navigation", () => {
     queryClient.clear();
     localStorage.clear();
     uiState.openOperations("assets");
-    matchState.reset();
-    themeJobState.reset();
+    assetsArtState.reset();
+    assetsThemesState.reset();
     syncState.reset();
-    assetManagerState.reset();
-    serverAuditState.reset();
+    renamerState.reset();
+    auditState.reset();
     downloadState.replaceSnapshot([]);
   });
 
@@ -62,7 +62,7 @@ describe("OperationsPopup tab navigation", () => {
     settingsState.reset();
   });
 
-  it("leaves full sync free during independent downloads, without a bulk spinner", async () => {
+  it("leaves full sync free during independent downloads, without an Assets spinner", async () => {
     downloadState.trackQueuedItemJob({
       jobId: "independent",
       mediaItemId: 1,
@@ -86,7 +86,7 @@ describe("OperationsPopup tab navigation", () => {
     const assetsTab = screen.getByRole("tab", { name: /Assets/i });
     const syncTab = screen.getByRole("tab", { name: /Sync/i });
     const renamerTab = screen.getByRole("tab", { name: /Renamer/i });
-    const auditTab = screen.getByRole("tab", { name: /Server audit/i });
+    const auditTab = screen.getByRole("tab", { name: /Audit/i });
 
     expect(assetsTab).toHaveAttribute("aria-selected", "true");
     expect(syncTab).toHaveAttribute("aria-selected", "false");
@@ -105,7 +105,7 @@ describe("OperationsPopup tab navigation", () => {
     expect(syncTab).toHaveAttribute("aria-selected", "false");
     expect(uiState.operationsTab).toBe("renamer");
 
-    // Switch to Server audit
+    // Switch to Audit
     await fireEvent.click(auditTab);
     expect(auditTab).toHaveAttribute("aria-selected", "true");
     expect(renamerTab).toHaveAttribute("aria-selected", "false");
@@ -119,7 +119,7 @@ describe("OperationsPopup tab navigation", () => {
   });
 
   it("shows running spinner badges on tab buttons when jobs are active", async () => {
-    matchState.handleStarted(bulkArtEvent({}));
+    assetsArtState.handleStarted(assetsArtEvent({}));
     syncState.handleStarted(syncEvent({}));
 
     uiState.openOperations("renamer");

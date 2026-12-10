@@ -468,13 +468,6 @@ export type ArtAssetSummary = {
 };
 
 /**
- * ArtBulkSource
- *
- * Artwork source an Assets run can try.
- */
-export type ArtBulkSource = 'overturedb' | 'local_art_matching';
-
-/**
  * ArtCandidate
  *
  * One artwork option, from TMDB, the media server or OvertureDB.
@@ -559,6 +552,13 @@ export type ArtMatchResponse = {
 };
 
 /**
+ * ArtRunSource
+ *
+ * Artwork source an Assets run can try.
+ */
+export type ArtRunSource = 'overturedb' | 'local_art_matching';
+
+/**
  * ArtSource
  *
  * Where selected artwork comes from.
@@ -570,7 +570,7 @@ export type ArtMatchResponse = {
  */
 export type ArtSource = 'overturedb' | 'tmdb' | 'tpdb' | 'fanart' | 'tvdb' | 'plex' | 'upload' | 'generated';
 
-export type ArtSourceStep = ArtBulkSource | CurrentSelection;
+export type ArtSourceStep = ArtRunSource | CurrentSelection;
 
 /**
  * ArtSourcesResponse
@@ -582,6 +582,10 @@ export type ArtSourcesResponse = {
      * Current Url
      */
     current_url: string | null;
+    /**
+     * Media Servers Left Out
+     */
+    media_servers_left_out: boolean;
     /**
      * Sources
      */
@@ -865,6 +869,344 @@ export type AssetRenameResult = {
 export type AssetStatus = 'complete' | 'partial' | 'missing';
 
 /**
+ * AssetsArtConfig
+ *
+ * Art-specific assets workflow configuration.
+ */
+export type AssetsArtConfigInput = {
+    /**
+     * Art Types
+     */
+    art_types?: Array<ArtType>;
+    /**
+     * Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it.
+     */
+    source_order?: SourceOrderArtSourceStep;
+    /**
+     * Threshold
+     */
+    threshold?: number;
+};
+
+/**
+ * AssetsArtConfig
+ *
+ * Art-specific assets workflow configuration.
+ */
+export type AssetsArtConfigOutput = {
+    /**
+     * Art Types
+     */
+    art_types: Array<ArtType>;
+    /**
+     * Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it.
+     */
+    source_order: SourceOrderArtSourceStep;
+    /**
+     * Threshold
+     */
+    threshold: number;
+};
+
+/**
+ * AssetsRequest
+ *
+ * Validate the unified assets workflow request payload.
+ */
+export type AssetsRequestInput = {
+    /**
+     * All Collections
+     */
+    all_collections?: boolean;
+    art?: AssetsArtConfigInput | null;
+    /**
+     * The collections of these groups.
+     */
+    collection_groups?: GroupNames | null;
+    /**
+     * Collection Ids
+     *
+     * These collections, besides any groups.
+     */
+    collection_ids?: Array<number> | null;
+    /**
+     * Include Unmonitored
+     *
+     * Include unmonitored items in either target scope.
+     */
+    include_unmonitored?: boolean;
+    /**
+     * Item Ids
+     */
+    item_ids?: Array<number> | null;
+    library_ids?: LibraryIds;
+    skip_recent_unit?: RecentUnit;
+    /**
+     * Skip Recent Val
+     */
+    skip_recent_val?: number;
+    themes?: AssetsThemeConfigInput | null;
+};
+
+/**
+ * AssetsRequest
+ *
+ * Validate the unified assets workflow request payload.
+ */
+export type AssetsRequestOutput = {
+    /**
+     * All Collections
+     */
+    all_collections: boolean;
+    art: AssetsArtConfigOutput | null;
+    /**
+     * The collections of these groups.
+     */
+    collection_groups: GroupNames | null;
+    /**
+     * Collection Ids
+     *
+     * These collections, besides any groups.
+     */
+    collection_ids: Array<number> | null;
+    /**
+     * Include Unmonitored
+     *
+     * Include unmonitored items in either target scope.
+     */
+    include_unmonitored: boolean;
+    /**
+     * Item Ids
+     */
+    item_ids: Array<number> | null;
+    library_ids: LibraryIds;
+    skip_recent_unit: RecentUnit;
+    /**
+     * Skip Recent Val
+     */
+    skip_recent_val: number;
+    themes: AssetsThemeConfigOutput | null;
+};
+
+/**
+ * AssetsRunResponse
+ *
+ * Immediate unified assets run status.
+ */
+export type AssetsRunResponse = {
+    /**
+     * Art
+     */
+    art: 'started' | 'already_running' | 'not_requested';
+    /**
+     * Themes
+     */
+    themes: 'started' | 'already_running' | 'not_requested';
+};
+
+/**
+ * AssetsScheduleResponse
+ *
+ * Saved unified assets schedule response.
+ */
+export type AssetsScheduleResponse = {
+    config: AssetsRequestOutput;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Cron Expression
+     */
+    cron_expression: string;
+    /**
+     * Enabled
+     */
+    enabled: boolean;
+    /**
+     * Id
+     */
+    id: number;
+    /**
+     * Kind
+     */
+    kind: 'assets';
+    last_run: ScheduleRunSummary | null;
+    /**
+     * Last Run At
+     */
+    last_run_at: string | null;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Next Run
+     */
+    next_run: string | null;
+    run_status: ScheduleRunStatus;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+    /**
+     * Waiting For
+     *
+     * What a queued or waiting run is waiting for.
+     */
+    waiting_for: string | null;
+};
+
+/**
+ * AssetsScheduleWrite
+ *
+ * Create or update a saved assets schedule.
+ */
+export type AssetsScheduleWrite = {
+    config: AssetsRequestInput;
+    cron_expression: CronExpression;
+    /**
+     * Enabled
+     */
+    enabled?: boolean;
+    name: DisplayName;
+};
+
+/**
+ * AssetsStopRequest
+ *
+ * Selected assets workflows to stop.
+ */
+export type AssetsStopRequest = {
+    /**
+     * Art
+     */
+    art?: boolean;
+    /**
+     * Themes
+     */
+    themes?: boolean;
+};
+
+/**
+ * AssetsThemeConfig
+ *
+ * Theme-specific assets workflow configuration.
+ */
+export type AssetsThemeConfigInput = {
+    /**
+     * Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it.
+     */
+    source_order?: SourceOrderThemeSourceStep;
+};
+
+/**
+ * AssetsThemeConfig
+ *
+ * Theme-specific assets workflow configuration.
+ */
+export type AssetsThemeConfigOutput = {
+    /**
+     * Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it.
+     */
+    source_order: SourceOrderThemeSourceStep;
+};
+
+/**
+ * AuditRefreshTarget
+ *
+ * One image target selected from audit results.
+ *
+ * An item's image is refreshed from its local file; a collection's is
+ * uploaded again from the image Overture kept.
+ */
+export type AuditRefreshTarget = {
+    art_type: ArtType;
+    /**
+     * Collection Id
+     */
+    collection_id?: number | null;
+    /**
+     * Item Id
+     */
+    item_id?: number | null;
+    /**
+     * Season Id
+     */
+    season_id?: number | null;
+    /**
+     * Server Id
+     */
+    server_id: number;
+};
+
+/**
+ * AuditRequest
+ *
+ * Validate the audit request payload.
+ */
+export type AuditRequest = {
+    /**
+     * Art Types
+     */
+    art_types?: Array<ArtType>;
+    /**
+     * Check Collections
+     */
+    check_collections?: boolean;
+    /**
+     * Check Themes
+     */
+    check_themes?: boolean;
+    /**
+     * Item Ids
+     *
+     * Visit these items' folders instead of the selected roots.
+     */
+    item_ids?: Array<number> | null;
+    /**
+     * Movie Folders
+     */
+    movie_folders?: Array<string>;
+    /**
+     * Show Folders
+     */
+    show_folders?: Array<string>;
+};
+
+/**
+ * AuditThemeDeleteTarget
+ *
+ * One theme delete target selected from audit results.
+ *
+ * Without a ``theme_id`` the server has no theme to delete, so the item is
+ * only refreshed to pick up the local file. Collections name
+ * ``collection_id`` instead and re-deliver their saved or downloaded theme.
+ */
+export type AuditThemeDeleteTarget = {
+    /**
+     * Collection Id
+     */
+    collection_id?: number | null;
+    /**
+     * Item Id
+     */
+    item_id?: number | null;
+    /**
+     * Server Id
+     */
+    server_id: number;
+    /**
+     * Server Item Id
+     */
+    server_item_id: string;
+    /**
+     * Theme Id
+     */
+    theme_id?: string | null;
+};
+
+/**
  * AuthConfig
  *
  * Public sign-in presentation with no provider credentials.
@@ -971,6 +1313,8 @@ export type BackupListResponse = {
  * ``latest`` keeps the newest backups outright, so the backup just taken is
  * never pruned. Each period rule keeps the newest backup of each of that
  * many most recent days, ISO weeks or months that have one; 0 turns it off.
+ * ``upgrades`` keeps the backups taken before that many most recent
+ * upgrades, the only ones a downgrade can open; 0 turns it off.
  */
 export type BackupRetentionInput = {
     /**
@@ -986,6 +1330,10 @@ export type BackupRetentionInput = {
      */
     monthly?: number;
     /**
+     * Upgrades
+     */
+    upgrades?: number;
+    /**
      * Weekly
      */
     weekly?: number;
@@ -999,6 +1347,8 @@ export type BackupRetentionInput = {
  * ``latest`` keeps the newest backups outright, so the backup just taken is
  * never pruned. Each period rule keeps the newest backup of each of that
  * many most recent days, ISO weeks or months that have one; 0 turns it off.
+ * ``upgrades`` keeps the backups taken before that many most recent
+ * upgrades, the only ones a downgrade can open; 0 turns it off.
  */
 export type BackupRetentionOutput = {
     /**
@@ -1013,6 +1363,10 @@ export type BackupRetentionOutput = {
      * Monthly
      */
     monthly: number;
+    /**
+     * Upgrades
+     */
+    upgrades: number;
     /**
      * Weekly
      */
@@ -1076,250 +1430,6 @@ export type BackupStats = {
      * Total Size Bytes
      */
     total_size_bytes: number;
-};
-
-/**
- * BulkAssetsArtConfig
- *
- * Art-specific assets workflow configuration.
- */
-export type BulkAssetsArtConfigInput = {
-    /**
-     * Art Types
-     */
-    art_types?: Array<ArtType>;
-    /**
-     * Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it.
-     */
-    source_order?: SourceOrderArtSourceStep;
-    /**
-     * Threshold
-     */
-    threshold?: number;
-};
-
-/**
- * BulkAssetsArtConfig
- *
- * Art-specific assets workflow configuration.
- */
-export type BulkAssetsArtConfigOutput = {
-    /**
-     * Art Types
-     */
-    art_types: Array<ArtType>;
-    /**
-     * Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it.
-     */
-    source_order: SourceOrderArtSourceStep;
-    /**
-     * Threshold
-     */
-    threshold: number;
-};
-
-/**
- * BulkAssetsRequest
- *
- * Validate the unified assets workflow request payload.
- */
-export type BulkAssetsRequestInput = {
-    /**
-     * All Collections
-     */
-    all_collections?: boolean;
-    art?: BulkAssetsArtConfigInput | null;
-    /**
-     * The collections of these groups.
-     */
-    collection_groups?: GroupNames | null;
-    /**
-     * Collection Ids
-     *
-     * These collections, besides any groups.
-     */
-    collection_ids?: Array<number> | null;
-    /**
-     * Include Unmonitored
-     *
-     * Include unmonitored items in either target scope.
-     */
-    include_unmonitored?: boolean;
-    /**
-     * Item Ids
-     */
-    item_ids?: Array<number> | null;
-    library_ids?: LibraryIds;
-    skip_recent_unit?: RecentUnit;
-    /**
-     * Skip Recent Val
-     */
-    skip_recent_val?: number;
-    themes?: BulkAssetsThemeConfigInput | null;
-};
-
-/**
- * BulkAssetsRequest
- *
- * Validate the unified assets workflow request payload.
- */
-export type BulkAssetsRequestOutput = {
-    /**
-     * All Collections
-     */
-    all_collections: boolean;
-    art: BulkAssetsArtConfigOutput | null;
-    /**
-     * The collections of these groups.
-     */
-    collection_groups: GroupNames | null;
-    /**
-     * Collection Ids
-     *
-     * These collections, besides any groups.
-     */
-    collection_ids: Array<number> | null;
-    /**
-     * Include Unmonitored
-     *
-     * Include unmonitored items in either target scope.
-     */
-    include_unmonitored: boolean;
-    /**
-     * Item Ids
-     */
-    item_ids: Array<number> | null;
-    library_ids: LibraryIds;
-    skip_recent_unit: RecentUnit;
-    /**
-     * Skip Recent Val
-     */
-    skip_recent_val: number;
-    themes: BulkAssetsThemeConfigOutput | null;
-};
-
-/**
- * BulkAssetsRunResponse
- *
- * Immediate unified assets run status.
- */
-export type BulkAssetsRunResponse = {
-    /**
-     * Art
-     */
-    art: 'started' | 'already_running' | 'not_requested';
-    /**
-     * Themes
-     */
-    themes: 'started' | 'already_running' | 'not_requested';
-};
-
-/**
- * BulkAssetsScheduleResponse
- *
- * Saved unified assets schedule response.
- */
-export type BulkAssetsScheduleResponse = {
-    config: BulkAssetsRequestOutput;
-    /**
-     * Created At
-     */
-    created_at: string;
-    /**
-     * Cron Expression
-     */
-    cron_expression: string;
-    /**
-     * Enabled
-     */
-    enabled: boolean;
-    /**
-     * Id
-     */
-    id: number;
-    /**
-     * Kind
-     */
-    kind: 'assets';
-    last_run: ScheduleRunSummary | null;
-    /**
-     * Last Run At
-     */
-    last_run_at: string | null;
-    /**
-     * Name
-     */
-    name: string;
-    /**
-     * Next Run
-     */
-    next_run: string | null;
-    run_status: ScheduleRunStatus;
-    /**
-     * Updated At
-     */
-    updated_at: string;
-    /**
-     * Waiting For
-     *
-     * What a queued or waiting run is waiting for.
-     */
-    waiting_for: string | null;
-};
-
-/**
- * BulkAssetsScheduleWrite
- *
- * Create or update a saved assets schedule.
- */
-export type BulkAssetsScheduleWrite = {
-    config: BulkAssetsRequestInput;
-    cron_expression: CronExpression;
-    /**
-     * Enabled
-     */
-    enabled?: boolean;
-    name: DisplayName;
-};
-
-/**
- * BulkAssetsStopRequest
- *
- * Selected assets workflows to stop.
- */
-export type BulkAssetsStopRequest = {
-    /**
-     * Art
-     */
-    art?: boolean;
-    /**
-     * Themes
-     */
-    themes?: boolean;
-};
-
-/**
- * BulkAssetsThemeConfig
- *
- * Theme-specific assets workflow configuration.
- */
-export type BulkAssetsThemeConfigInput = {
-    /**
-     * Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it.
-     */
-    source_order?: SourceOrderThemeSourceStep;
-};
-
-/**
- * BulkAssetsThemeConfig
- *
- * Theme-specific assets workflow configuration.
- */
-export type BulkAssetsThemeConfigOutput = {
-    /**
-     * Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it.
-     */
-    source_order: SourceOrderThemeSourceStep;
 };
 
 /**
@@ -4232,7 +4342,7 @@ export type FilterOperator = 'is' | 'is_not' | 'contains' | 'does_not_contain' |
 /**
  * FixAuditRequest
  *
- * Findings selected from one server audit's results, to fix in one run.
+ * Findings selected from one audit's results, to fix in one run.
  *
  * Item images are unlocked and refreshed, collection images uploaded again;
  * themes have their server theme deleted first, then their item is refreshed.
@@ -4245,11 +4355,11 @@ export type FixAuditRequest = {
     /**
      * Targets
      */
-    targets?: Array<ServerAuditRefreshTarget>;
+    targets?: Array<AuditRefreshTarget>;
     /**
      * Themes
      */
-    themes?: Array<ServerAuditThemeDeleteTarget>;
+    themes?: Array<AuditThemeDeleteTarget>;
 };
 
 /**
@@ -4424,7 +4534,7 @@ export type ItemSelectionResponse = {
  *
  * One kind of job; its value names it in events and persisted results.
  */
-export type JobKind = 'sync' | 'bulk_art' | 'bulk_theme' | 'asset_scan' | 'server_audit' | 'server_audit_fix' | 'catalog_sync' | 'backup' | 'download';
+export type JobKind = 'sync' | 'assets_art' | 'assets_themes' | 'renamer' | 'audit' | 'audit_fix' | 'catalog_sync' | 'backup' | 'download';
 
 /**
  * JobLogEntry
@@ -6186,100 +6296,6 @@ export type SelectThemeRequest = {
 export type ServerAsset = 'poster' | 'background' | 'season_poster' | 'theme';
 
 /**
- * ServerAuditRefreshTarget
- *
- * One image target selected from server audit results.
- *
- * An item's image is refreshed from its local file; a collection's is
- * uploaded again from the image Overture kept.
- */
-export type ServerAuditRefreshTarget = {
-    art_type: ArtType;
-    /**
-     * Collection Id
-     */
-    collection_id?: number | null;
-    /**
-     * Item Id
-     */
-    item_id?: number | null;
-    /**
-     * Season Id
-     */
-    season_id?: number | null;
-    /**
-     * Server Id
-     */
-    server_id: number;
-};
-
-/**
- * ServerAuditRequest
- *
- * Validate the server audit request payload.
- */
-export type ServerAuditRequest = {
-    /**
-     * Art Types
-     */
-    art_types?: Array<ArtType>;
-    /**
-     * Check Collections
-     */
-    check_collections?: boolean;
-    /**
-     * Check Themes
-     */
-    check_themes?: boolean;
-    /**
-     * Item Ids
-     *
-     * Visit these items' folders instead of the selected roots.
-     */
-    item_ids?: Array<number> | null;
-    /**
-     * Movie Folders
-     */
-    movie_folders?: Array<string>;
-    /**
-     * Show Folders
-     */
-    show_folders?: Array<string>;
-};
-
-/**
- * ServerAuditThemeDeleteTarget
- *
- * One theme delete target selected from server audit results.
- *
- * Without a ``theme_id`` the server has no theme to delete, so the item is
- * only refreshed to pick up the local file. Collections name
- * ``collection_id`` instead and re-deliver their saved or downloaded theme.
- */
-export type ServerAuditThemeDeleteTarget = {
-    /**
-     * Collection Id
-     */
-    collection_id?: number | null;
-    /**
-     * Item Id
-     */
-    item_id?: number | null;
-    /**
-     * Server Id
-     */
-    server_id: number;
-    /**
-     * Server Item Id
-     */
-    server_item_id: string;
-    /**
-     * Theme Id
-     */
-    theme_id?: string | null;
-};
-
-/**
  * ServerLibraryRead
  *
  * One movie or show library on a media server.
@@ -6780,18 +6796,18 @@ export type ThemeAssetSummary = {
 };
 
 /**
- * ThemeBulkSource
- *
- * Theme source an Assets run can try.
- */
-export type ThemeBulkSource = 'overturedb' | 'themerrdb' | 'youtube_search';
-
-/**
  * ThemeIdSource
  *
  * Evidence used to record an item's selected YouTube ID.
  */
 export type ThemeIdSource = 'download' | 'embedded_id' | 'source_url' | 'metadata_url' | 'selection';
+
+/**
+ * ThemeRunSource
+ *
+ * Theme source an Assets run can try.
+ */
+export type ThemeRunSource = 'overturedb' | 'themerrdb' | 'youtube_search';
 
 /**
  * ThemeSearchResponse
@@ -6837,7 +6853,7 @@ export type ThemeSearchResult = {
     url: string | null;
 };
 
-export type ThemeSourceStep = ThemeBulkSource | CurrentSelection;
+export type ThemeSourceStep = ThemeRunSource | CurrentSelection;
 
 /**
  * ThemeStats
@@ -7346,7 +7362,7 @@ export type Workflow = 'art' | 'art_and_themes' | 'themes';
 
 export type YouTubeId = string;
 
-export type ArtSourceStepWritable = ArtBulkSource | CurrentSelection;
+export type ArtSourceStepWritable = ArtRunSource | CurrentSelection;
 
 /**
  * ArtTypeStats
@@ -7425,7 +7441,7 @@ export type StatsResponseWritable = {
     themes: ThemeStatsWritable;
 };
 
-export type ThemeSourceStepWritable = ThemeBulkSource | CurrentSelection;
+export type ThemeSourceStepWritable = ThemeRunSource | CurrentSelection;
 
 /**
  * ThemeStats
@@ -7524,104 +7540,14 @@ export type UploadArtResponses = {
 
 export type UploadArtResponse = UploadArtResponses[keyof UploadArtResponses];
 
-export type DeleteAssetsData = {
-    body: DeleteRequest;
+export type StartAssetsData = {
+    body: AssetsRequestInput;
     path?: never;
     query?: never;
-    url: '/api/asset-manager/delete';
+    url: '/api/assets';
 };
 
-export type DeleteAssetsErrors = {
-    /**
-     * The body is not text in the declared encoding
-     */
-    400: ErrorResponse;
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * The scan it names is stale; scan again
-     */
-    409: ErrorResponse;
-    /**
-     * The body is larger than the route accepts
-     */
-    413: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type DeleteAssetsError = DeleteAssetsErrors[keyof DeleteAssetsErrors];
-
-export type DeleteAssetsResponses = {
-    /**
-     * Successful Response
-     */
-    200: AssetDeleteResponse;
-};
-
-export type DeleteAssetsResponse = DeleteAssetsResponses[keyof DeleteAssetsResponses];
-
-export type RenameAssetsData = {
-    body: RenameRequest;
-    path?: never;
-    query?: never;
-    url: '/api/asset-manager/rename';
-};
-
-export type RenameAssetsErrors = {
-    /**
-     * The body is not text in the declared encoding
-     */
-    400: ErrorResponse;
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * The scan it names is stale; scan again
-     */
-    409: ErrorResponse;
-    /**
-     * The body is larger than the route accepts
-     */
-    413: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type RenameAssetsError = RenameAssetsErrors[keyof RenameAssetsErrors];
-
-export type RenameAssetsResponses = {
-    /**
-     * Successful Response
-     */
-    200: AssetRenameResponse;
-};
-
-export type RenameAssetsResponse = RenameAssetsResponses[keyof RenameAssetsResponses];
-
-export type StartScanData = {
-    body: ScanRequest;
-    path?: never;
-    query?: never;
-    url: '/api/asset-manager/scan';
-};
-
-export type StartScanErrors = {
+export type StartAssetsErrors = {
     /**
      * The body is not text in the declared encoding
      */
@@ -7644,25 +7570,25 @@ export type StartScanErrors = {
     422: ErrorResponse | ValidationErrorResponse;
 };
 
-export type StartScanError = StartScanErrors[keyof StartScanErrors];
+export type StartAssetsError = StartAssetsErrors[keyof StartAssetsErrors];
 
-export type StartScanResponses = {
+export type StartAssetsResponses = {
     /**
      * Successful Response
      */
-    200: StatusResponse;
+    200: AssetsRunResponse;
 };
 
-export type StartScanResponse = StartScanResponses[keyof StartScanResponses];
+export type StartAssetsResponse = StartAssetsResponses[keyof StartAssetsResponses];
 
-export type StopScanData = {
+export type ListAssetsSchedulesData = {
     body?: never;
     path?: never;
     query?: never;
-    url: '/api/asset-manager/scan/stop';
+    url: '/api/assets/schedules';
 };
 
-export type StopScanErrors = {
+export type ListAssetsSchedulesErrors = {
     /**
      * Not signed in, or the API key is not valid
      */
@@ -7673,16 +7599,431 @@ export type StopScanErrors = {
     403: ErrorResponse;
 };
 
-export type StopScanError = StopScanErrors[keyof StopScanErrors];
+export type ListAssetsSchedulesError = ListAssetsSchedulesErrors[keyof ListAssetsSchedulesErrors];
 
-export type StopScanResponses = {
+export type ListAssetsSchedulesResponses = {
+    /**
+     * Response List Assets Schedules
+     *
+     * Successful Response
+     */
+    200: Array<AssetsScheduleResponse>;
+};
+
+export type ListAssetsSchedulesResponse = ListAssetsSchedulesResponses[keyof ListAssetsSchedulesResponses];
+
+export type CreateAssetsScheduleData = {
+    body: AssetsScheduleWrite;
+    path?: never;
+    query?: never;
+    url: '/api/assets/schedules';
+};
+
+export type CreateAssetsScheduleErrors = {
+    /**
+     * The body is not text in the declared encoding
+     */
+    400: ErrorResponse;
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * The body is larger than the route accepts
+     */
+    413: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type CreateAssetsScheduleError = CreateAssetsScheduleErrors[keyof CreateAssetsScheduleErrors];
+
+export type CreateAssetsScheduleResponses = {
+    /**
+     * Successful Response
+     */
+    201: AssetsScheduleResponse;
+};
+
+export type CreateAssetsScheduleResponse = CreateAssetsScheduleResponses[keyof CreateAssetsScheduleResponses];
+
+export type DeleteAssetsScheduleData = {
+    body?: never;
+    path: {
+        /**
+         * Schedule Id
+         *
+         * Saved schedule ID
+         */
+        schedule_id: number;
+    };
+    query?: never;
+    url: '/api/assets/schedules/{schedule_id}';
+};
+
+export type DeleteAssetsScheduleErrors = {
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * Nothing has the ID or key the path names
+     */
+    404: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type DeleteAssetsScheduleError = DeleteAssetsScheduleErrors[keyof DeleteAssetsScheduleErrors];
+
+export type DeleteAssetsScheduleResponses = {
     /**
      * Successful Response
      */
     200: StatusResponse;
 };
 
-export type StopScanResponse = StopScanResponses[keyof StopScanResponses];
+export type DeleteAssetsScheduleResponse = DeleteAssetsScheduleResponses[keyof DeleteAssetsScheduleResponses];
+
+export type UpdateAssetsScheduleData = {
+    body: AssetsScheduleWrite;
+    path: {
+        /**
+         * Schedule Id
+         *
+         * Saved schedule ID
+         */
+        schedule_id: number;
+    };
+    query?: never;
+    url: '/api/assets/schedules/{schedule_id}';
+};
+
+export type UpdateAssetsScheduleErrors = {
+    /**
+     * The body is not text in the declared encoding
+     */
+    400: ErrorResponse;
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * Nothing has the ID or key the path names
+     */
+    404: ErrorResponse;
+    /**
+     * The body is larger than the route accepts
+     */
+    413: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type UpdateAssetsScheduleError = UpdateAssetsScheduleErrors[keyof UpdateAssetsScheduleErrors];
+
+export type UpdateAssetsScheduleResponses = {
+    /**
+     * Successful Response
+     */
+    200: AssetsScheduleResponse;
+};
+
+export type UpdateAssetsScheduleResponse = UpdateAssetsScheduleResponses[keyof UpdateAssetsScheduleResponses];
+
+export type RunAssetsScheduleData = {
+    body?: never;
+    path: {
+        /**
+         * Schedule Id
+         *
+         * Saved schedule ID
+         */
+        schedule_id: number;
+    };
+    query?: never;
+    url: '/api/assets/schedules/{schedule_id}/run';
+};
+
+export type RunAssetsScheduleErrors = {
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * Nothing has the ID or key the path names
+     */
+    404: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type RunAssetsScheduleError = RunAssetsScheduleErrors[keyof RunAssetsScheduleErrors];
+
+export type RunAssetsScheduleResponses = {
+    /**
+     * Successful Response
+     */
+    200: StatusResponse;
+};
+
+export type RunAssetsScheduleResponse = RunAssetsScheduleResponses[keyof RunAssetsScheduleResponses];
+
+export type StopAssetsData = {
+    /**
+     * Body
+     */
+    body?: AssetsStopRequest | null;
+    path?: never;
+    query?: never;
+    url: '/api/assets/stop';
+};
+
+export type StopAssetsErrors = {
+    /**
+     * The body is not text in the declared encoding
+     */
+    400: ErrorResponse;
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * The body is larger than the route accepts
+     */
+    413: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type StopAssetsError = StopAssetsErrors[keyof StopAssetsErrors];
+
+export type StopAssetsResponses = {
+    /**
+     * Successful Response
+     */
+    200: StatusResponse;
+};
+
+export type StopAssetsResponse = StopAssetsResponses[keyof StopAssetsResponses];
+
+export type FixAuditFindingsData = {
+    body: FixAuditRequest;
+    path?: never;
+    query?: never;
+    url: '/api/audit/fix';
+};
+
+export type FixAuditFindingsErrors = {
+    /**
+     * The body is not text in the declared encoding
+     */
+    400: ErrorResponse;
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * No media server is configured
+     */
+    409: ErrorResponse;
+    /**
+     * The body is larger than the route accepts
+     */
+    413: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+    /**
+     * A media server failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * A media server is unavailable
+     */
+    503: ErrorResponse;
+};
+
+export type FixAuditFindingsError = FixAuditFindingsErrors[keyof FixAuditFindingsErrors];
+
+export type FixAuditFindingsResponses = {
+    /**
+     * Successful Response
+     */
+    200: StatusResponse;
+};
+
+export type FixAuditFindingsResponse = FixAuditFindingsResponses[keyof FixAuditFindingsResponses];
+
+export type StopAuditFixData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/audit/fix/stop';
+};
+
+export type StopAuditFixErrors = {
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * No media server is configured
+     */
+    409: ErrorResponse;
+    /**
+     * A media server failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * A media server is unavailable
+     */
+    503: ErrorResponse;
+};
+
+export type StopAuditFixError = StopAuditFixErrors[keyof StopAuditFixErrors];
+
+export type StopAuditFixResponses = {
+    /**
+     * Successful Response
+     */
+    200: StatusResponse;
+};
+
+export type StopAuditFixResponse = StopAuditFixResponses[keyof StopAuditFixResponses];
+
+export type StartAuditData = {
+    body: AuditRequest;
+    path?: never;
+    query?: never;
+    url: '/api/audit/scan';
+};
+
+export type StartAuditErrors = {
+    /**
+     * The body is not text in the declared encoding
+     */
+    400: ErrorResponse;
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * No media server is configured
+     */
+    409: ErrorResponse;
+    /**
+     * The body is larger than the route accepts
+     */
+    413: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+    /**
+     * A media server failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * A media server is unavailable
+     */
+    503: ErrorResponse;
+};
+
+export type StartAuditError = StartAuditErrors[keyof StartAuditErrors];
+
+export type StartAuditResponses = {
+    /**
+     * Successful Response
+     */
+    200: StatusResponse;
+};
+
+export type StartAuditResponse = StartAuditResponses[keyof StartAuditResponses];
+
+export type StopAuditData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/audit/scan/stop';
+};
+
+export type StopAuditErrors = {
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * No media server is configured
+     */
+    409: ErrorResponse;
+    /**
+     * A media server failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * A media server is unavailable
+     */
+    503: ErrorResponse;
+};
+
+export type StopAuditError = StopAuditErrors[keyof StopAuditErrors];
+
+export type StopAuditResponses = {
+    /**
+     * Successful Response
+     */
+    200: StatusResponse;
+};
+
+export type StopAuditResponse = StopAuditResponses[keyof StopAuditResponses];
 
 export type ListApiKeysData = {
     body?: never;
@@ -8099,303 +8440,6 @@ export type UpdateBackupScheduleResponses = {
 };
 
 export type UpdateBackupScheduleResponse = UpdateBackupScheduleResponses[keyof UpdateBackupScheduleResponses];
-
-export type StartBulkAssetsData = {
-    body: BulkAssetsRequestInput;
-    path?: never;
-    query?: never;
-    url: '/api/bulk/assets';
-};
-
-export type StartBulkAssetsErrors = {
-    /**
-     * The body is not text in the declared encoding
-     */
-    400: ErrorResponse;
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * The body is larger than the route accepts
-     */
-    413: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type StartBulkAssetsError = StartBulkAssetsErrors[keyof StartBulkAssetsErrors];
-
-export type StartBulkAssetsResponses = {
-    /**
-     * Successful Response
-     */
-    200: BulkAssetsRunResponse;
-};
-
-export type StartBulkAssetsResponse = StartBulkAssetsResponses[keyof StartBulkAssetsResponses];
-
-export type ListBulkAssetsSchedulesData = {
-    body?: never;
-    path?: never;
-    query?: never;
-    url: '/api/bulk/assets/schedules';
-};
-
-export type ListBulkAssetsSchedulesErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-};
-
-export type ListBulkAssetsSchedulesError = ListBulkAssetsSchedulesErrors[keyof ListBulkAssetsSchedulesErrors];
-
-export type ListBulkAssetsSchedulesResponses = {
-    /**
-     * Response List Bulk Assets Schedules
-     *
-     * Successful Response
-     */
-    200: Array<BulkAssetsScheduleResponse>;
-};
-
-export type ListBulkAssetsSchedulesResponse = ListBulkAssetsSchedulesResponses[keyof ListBulkAssetsSchedulesResponses];
-
-export type CreateBulkAssetsScheduleData = {
-    body: BulkAssetsScheduleWrite;
-    path?: never;
-    query?: never;
-    url: '/api/bulk/assets/schedules';
-};
-
-export type CreateBulkAssetsScheduleErrors = {
-    /**
-     * The body is not text in the declared encoding
-     */
-    400: ErrorResponse;
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * The body is larger than the route accepts
-     */
-    413: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type CreateBulkAssetsScheduleError = CreateBulkAssetsScheduleErrors[keyof CreateBulkAssetsScheduleErrors];
-
-export type CreateBulkAssetsScheduleResponses = {
-    /**
-     * Successful Response
-     */
-    201: BulkAssetsScheduleResponse;
-};
-
-export type CreateBulkAssetsScheduleResponse = CreateBulkAssetsScheduleResponses[keyof CreateBulkAssetsScheduleResponses];
-
-export type DeleteBulkAssetsScheduleData = {
-    body?: never;
-    path: {
-        /**
-         * Schedule Id
-         *
-         * Saved schedule ID
-         */
-        schedule_id: number;
-    };
-    query?: never;
-    url: '/api/bulk/assets/schedules/{schedule_id}';
-};
-
-export type DeleteBulkAssetsScheduleErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type DeleteBulkAssetsScheduleError = DeleteBulkAssetsScheduleErrors[keyof DeleteBulkAssetsScheduleErrors];
-
-export type DeleteBulkAssetsScheduleResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type DeleteBulkAssetsScheduleResponse = DeleteBulkAssetsScheduleResponses[keyof DeleteBulkAssetsScheduleResponses];
-
-export type UpdateBulkAssetsScheduleData = {
-    body: BulkAssetsScheduleWrite;
-    path: {
-        /**
-         * Schedule Id
-         *
-         * Saved schedule ID
-         */
-        schedule_id: number;
-    };
-    query?: never;
-    url: '/api/bulk/assets/schedules/{schedule_id}';
-};
-
-export type UpdateBulkAssetsScheduleErrors = {
-    /**
-     * The body is not text in the declared encoding
-     */
-    400: ErrorResponse;
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * The body is larger than the route accepts
-     */
-    413: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type UpdateBulkAssetsScheduleError = UpdateBulkAssetsScheduleErrors[keyof UpdateBulkAssetsScheduleErrors];
-
-export type UpdateBulkAssetsScheduleResponses = {
-    /**
-     * Successful Response
-     */
-    200: BulkAssetsScheduleResponse;
-};
-
-export type UpdateBulkAssetsScheduleResponse = UpdateBulkAssetsScheduleResponses[keyof UpdateBulkAssetsScheduleResponses];
-
-export type RunBulkAssetsScheduleData = {
-    body?: never;
-    path: {
-        /**
-         * Schedule Id
-         *
-         * Saved schedule ID
-         */
-        schedule_id: number;
-    };
-    query?: never;
-    url: '/api/bulk/assets/schedules/{schedule_id}/run';
-};
-
-export type RunBulkAssetsScheduleErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * Nothing has the ID or key the path names
-     */
-    404: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type RunBulkAssetsScheduleError = RunBulkAssetsScheduleErrors[keyof RunBulkAssetsScheduleErrors];
-
-export type RunBulkAssetsScheduleResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type RunBulkAssetsScheduleResponse = RunBulkAssetsScheduleResponses[keyof RunBulkAssetsScheduleResponses];
-
-export type StopBulkAssetsData = {
-    /**
-     * Body
-     */
-    body?: BulkAssetsStopRequest | null;
-    path?: never;
-    query?: never;
-    url: '/api/bulk/assets/stop';
-};
-
-export type StopBulkAssetsErrors = {
-    /**
-     * The body is not text in the declared encoding
-     */
-    400: ErrorResponse;
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * The body is larger than the route accepts
-     */
-    413: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-};
-
-export type StopBulkAssetsError = StopBulkAssetsErrors[keyof StopBulkAssetsErrors];
-
-export type StopBulkAssetsResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type StopBulkAssetsResponse = StopBulkAssetsResponses[keyof StopBulkAssetsResponses];
 
 export type ListCatalogEntriesData = {
     body?: never;
@@ -12833,6 +12877,12 @@ export type GetArtSourcesData = {
          * Required for season_poster, ignored otherwise
          */
         season_id?: number | null;
+        /**
+         * Media Servers
+         *
+         * Ask the media servers even when the settings leave them out
+         */
+        media_servers?: boolean;
     };
     url: '/api/library/items/{item_id}/art/{art_type}/sources';
 };
@@ -13631,14 +13681,14 @@ export type GetRealtimeSnapshotResponses = {
 
 export type GetRealtimeSnapshotResponse = GetRealtimeSnapshotResponses[keyof GetRealtimeSnapshotResponses];
 
-export type FixAuditFindingsData = {
-    body: FixAuditRequest;
+export type DeleteAssetsData = {
+    body: DeleteRequest;
     path?: never;
     query?: never;
-    url: '/api/server-audit/fix';
+    url: '/api/renamer/delete';
 };
 
-export type FixAuditFindingsErrors = {
+export type DeleteAssetsErrors = {
     /**
      * The body is not text in the declared encoding
      */
@@ -13652,7 +13702,7 @@ export type FixAuditFindingsErrors = {
      */
     403: ErrorResponse;
     /**
-     * No media server is configured
+     * The scan it names is stale; scan again
      */
     409: ErrorResponse;
     /**
@@ -13663,76 +13713,27 @@ export type FixAuditFindingsErrors = {
      * The request breaks the schema or a rule
      */
     422: ErrorResponse | ValidationErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
 };
 
-export type FixAuditFindingsError = FixAuditFindingsErrors[keyof FixAuditFindingsErrors];
+export type DeleteAssetsError = DeleteAssetsErrors[keyof DeleteAssetsErrors];
 
-export type FixAuditFindingsResponses = {
+export type DeleteAssetsResponses = {
     /**
      * Successful Response
      */
-    200: StatusResponse;
+    200: AssetDeleteResponse;
 };
 
-export type FixAuditFindingsResponse = FixAuditFindingsResponses[keyof FixAuditFindingsResponses];
+export type DeleteAssetsResponse = DeleteAssetsResponses[keyof DeleteAssetsResponses];
 
-export type StopAuditFixData = {
-    body?: never;
+export type RenameAssetsData = {
+    body: RenameRequest;
     path?: never;
     query?: never;
-    url: '/api/server-audit/fix/stop';
+    url: '/api/renamer/rename';
 };
 
-export type StopAuditFixErrors = {
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * No media server is configured
-     */
-    409: ErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type StopAuditFixError = StopAuditFixErrors[keyof StopAuditFixErrors];
-
-export type StopAuditFixResponses = {
-    /**
-     * Successful Response
-     */
-    200: StatusResponse;
-};
-
-export type StopAuditFixResponse = StopAuditFixResponses[keyof StopAuditFixResponses];
-
-export type StartServerAuditData = {
-    body: ServerAuditRequest;
-    path?: never;
-    query?: never;
-    url: '/api/server-audit/scan';
-};
-
-export type StartServerAuditErrors = {
+export type RenameAssetsErrors = {
     /**
      * The body is not text in the declared encoding
      */
@@ -13746,7 +13747,7 @@ export type StartServerAuditErrors = {
      */
     403: ErrorResponse;
     /**
-     * No media server is configured
+     * The scan it names is stale; scan again
      */
     409: ErrorResponse;
     /**
@@ -13757,35 +13758,31 @@ export type StartServerAuditErrors = {
      * The request breaks the schema or a rule
      */
     422: ErrorResponse | ValidationErrorResponse;
-    /**
-     * A media server failed the request
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
 };
 
-export type StartServerAuditError = StartServerAuditErrors[keyof StartServerAuditErrors];
+export type RenameAssetsError = RenameAssetsErrors[keyof RenameAssetsErrors];
 
-export type StartServerAuditResponses = {
+export type RenameAssetsResponses = {
     /**
      * Successful Response
      */
-    200: StatusResponse;
+    200: AssetRenameResponse;
 };
 
-export type StartServerAuditResponse = StartServerAuditResponses[keyof StartServerAuditResponses];
+export type RenameAssetsResponse = RenameAssetsResponses[keyof RenameAssetsResponses];
 
-export type StopServerAuditData = {
-    body?: never;
+export type StartScanData = {
+    body: ScanRequest;
     path?: never;
     query?: never;
-    url: '/api/server-audit/scan/stop';
+    url: '/api/renamer/scan';
 };
 
-export type StopServerAuditErrors = {
+export type StartScanErrors = {
+    /**
+     * The body is not text in the declared encoding
+     */
+    400: ErrorResponse;
     /**
      * Not signed in, or the API key is not valid
      */
@@ -13795,29 +13792,54 @@ export type StopServerAuditErrors = {
      */
     403: ErrorResponse;
     /**
-     * No media server is configured
+     * The body is larger than the route accepts
      */
-    409: ErrorResponse;
+    413: ErrorResponse;
     /**
-     * A media server failed the request
+     * The request breaks the schema or a rule
      */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
+    422: ErrorResponse | ValidationErrorResponse;
 };
 
-export type StopServerAuditError = StopServerAuditErrors[keyof StopServerAuditErrors];
+export type StartScanError = StartScanErrors[keyof StartScanErrors];
 
-export type StopServerAuditResponses = {
+export type StartScanResponses = {
     /**
      * Successful Response
      */
     200: StatusResponse;
 };
 
-export type StopServerAuditResponse = StopServerAuditResponses[keyof StopServerAuditResponses];
+export type StartScanResponse = StartScanResponses[keyof StartScanResponses];
+
+export type StopScanData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/renamer/scan/stop';
+};
+
+export type StopScanErrors = {
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+};
+
+export type StopScanError = StopScanErrors[keyof StopScanErrors];
+
+export type StopScanResponses = {
+    /**
+     * Successful Response
+     */
+    200: StatusResponse;
+};
+
+export type StopScanResponse = StopScanResponses[keyof StopScanResponses];
 
 export type GetSettingsData = {
     body?: never;

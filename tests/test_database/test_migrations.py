@@ -2764,3 +2764,113 @@ def test_every_revision_has_a_test_here() -> None:
     ]
     assert revisions
     assert [revision for revision in revisions if revision not in tests] == []
+
+
+def test_jobs_take_the_names_of_their_operations() -> None:
+    def summary(kind: str, status: str) -> str:
+        return json.dumps(
+            {"finished_at": None, "job": {"kind": kind, "status": status}}
+        )
+
+    runs = (
+        ("art", "bulk_art", "match.completed", "assets_art", "assets.art.completed"),
+        (
+            "themes",
+            "bulk_theme",
+            "theme.failed",
+            "assets_themes",
+            "assets.themes.failed",
+        ),
+        ("scan", "asset_scan", "assets.scan.progress", "renamer", "renamer.progress"),
+        ("audit", "server_audit", "server.audit.stopped", "audit", "audit.stopped"),
+        (
+            "fix",
+            "server_audit_fix",
+            "server.audit.fix.completed",
+            "audit_fix",
+            "audit.fix.completed",
+        ),
+        ("sync", "sync", "sync.completed", "sync", "sync.completed"),
+    )
+    with _at_revision("c3f8a5d1e926") as (conn, config):
+        for run_id, kind, event, *_ in runs:
+            conn.exec_driver_sql(
+                "INSERT INTO job_runs (id, kind, started_at, event, summary, total, "
+                "log_total, cleared) VALUES (?, ?, '2026-01-01', ?, ?, 0, 0, 0)",
+                (run_id, kind, event, summary(kind, event.rsplit(".", 1)[1])),
+            )
+        conn.exec_driver_sql(
+            "INSERT INTO notification_rules (kind, failed, stopped, completed, "
+            "scheduled_only) VALUES ('server_audit', 1, 0, 'never', 0), "
+            "('backup', 1, 0, 'never', 0)"
+        )
+
+        def stored() -> list[tuple[str, str, str]]:
+            return [
+                (kind, event, json.loads(data)["job"]["kind"])
+                for kind, event, data in conn.exec_driver_sql(
+                    "SELECT kind, event, summary FROM job_runs ORDER BY id"
+                )
+            ]
+
+        def expected(at: int) -> list[tuple[str, str, str]]:
+            """Each run's kind, event and summary's kind, from column *at* of `runs`."""
+            return [(run[at], run[at + 1], run[at]) for run in sorted(runs)]
+
+        command.upgrade(config, "b8d4f2a6c193")
+        assert stored() == expected(3)
+        assert conn.exec_driver_sql(
+            "SELECT kind FROM notification_rules ORDER BY kind"
+        ).scalars().all() == ["audit", "backup"]
+        for statement in (
+            "UPDATE job_runs SET kind = 'bulk_art' WHERE id = 'art'",
+            "UPDATE notification_rules SET kind = 'server_audit_fix'",
+        ):
+            with pytest.raises(IntegrityError):
+                conn.exec_driver_sql(statement)
+
+        command.downgrade(config, "c3f8a5d1e926")
+        assert stored() == expected(1)
+        assert conn.exec_driver_sql(
+            "SELECT kind FROM notification_rules ORDER BY kind"
+        ).scalars().all() == ["backup", "server_audit"]
+
+
+def test_a_backup_schedule_keeps_the_backups_of_recent_upgrades() -> None:
+    retention = {"latest": 2, "daily": 7, "weekly": 4, "monthly": 6}
+    with _at_revision("b8d4f2a6c193") as (conn, config):
+        for schedule_id, kind, stored in (
+            (1, "backup", {"retention": retention}),
+            (2, "catalog", {"last_status": "never_synced"}),
+        ):
+            conn.exec_driver_sql(
+                "INSERT INTO saved_schedules (id, kind, name, cron_expression, "
+                "enabled, payload, state, created_at, updated_at) VALUES "
+                "(?, ?, ?, '0 3 * * *', 1, ?, '{}', '2026-01-01', '2026-01-01')",
+                (schedule_id, kind, kind, json.dumps(stored)),
+            )
+
+        def payloads() -> list[object]:
+            return [
+                json.loads(payload)
+                for payload in conn.exec_driver_sql(
+                    "SELECT payload FROM saved_schedules ORDER BY id"
+                ).scalars()
+            ]
+
+        command.upgrade(config, "e4a9c2f7b158")
+        # The schedule takes the default as it is stored.
+        assert payloads() == [
+            {"retention": retention},
+            {"last_status": "never_synced"},
+        ]
+        conn.exec_driver_sql(
+            "UPDATE saved_schedules SET payload = ? WHERE id = 1",
+            (json.dumps({"retention": {**retention, "upgrades": 5}}),),
+        )
+
+        command.downgrade(config, "b8d4f2a6c193")
+        assert payloads() == [
+            {"retention": retention},
+            {"last_status": "never_synced"},
+        ]

@@ -64,7 +64,7 @@ describe("JobStats", () => {
 
   it("keeps the counted time when finished_at is behind the live clock", async () => {
     vi.useFakeTimers({ toFake: ["performance"] });
-    serverClock.sync("2026-06-02T10:00:10Z");
+    serverClock.restart("2026-06-02T10:00:10Z");
     const job: JobProgressView = {
       planning: false,
       read: 0,

@@ -70,12 +70,20 @@ async def get_art_sources(
     art_type: ArtTypePath,
     art: ArtDep,
     season_id: SeasonIdQuery = None,
+    *,
+    media_servers: Annotated[
+        bool,
+        Query(
+            description="Ask the media servers even when the settings leave them out"
+        ),
+    ] = False,
 ) -> ArtSourcesResponse:
-    """Fetch art options from TMDB and/or the configured media server."""
+    """Fetch art options from TMDB, OvertureDB and the media servers."""
     return await art.get_sources(
         item_id=item_id,
         art_type=art_type,
         season_id=season_id,
+        media_servers=media_servers,
     )
 
 

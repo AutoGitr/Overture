@@ -23,6 +23,12 @@ function isDownloadMessage(message: ServerWebSocketDataMessage): message is Down
   return message.event.startsWith("download.");
 }
 
+/** Keep the server clock as current as the time a job's latest log line was stamped. */
+function observeLoggedTime({ data }: ServerWebSocketDataMessage): void {
+  const at = data && "log" in data ? data.log?.at : undefined;
+  if (at) serverClock.observe(at);
+}
+
 /**
  * How far this client has followed the server's event stream.
  *
@@ -55,10 +61,11 @@ class RealtimeStream {
   /** Adopt a snapshot unless it is strictly behind what is already applied. */
   applySnapshot(snapshot: RealtimeSnapshot): boolean {
     if (this.epoch === snapshot.epoch && this.sequence > snapshot.sequence) return false;
-    serverClock.sync(snapshot.server_time);
+    const continuing = this.epoch === snapshot.epoch;
+    if (continuing) serverClock.observe(snapshot.server_time);
+    else serverClock.restart(snapshot.server_time);
     serverZone.current = snapshot.timezone;
     const previous = this.downloads;
-    const continuing = this.epoch === snapshot.epoch;
     const serverRestarted = this.lastSeenEpoch !== null && this.lastSeenEpoch !== snapshot.epoch;
     this.epoch = snapshot.epoch;
     this.lastSeenEpoch = snapshot.epoch;
@@ -76,6 +83,7 @@ class RealtimeStream {
   applyEvent(message: ServerWebSocketDataMessage): boolean {
     if (message.epoch !== this.epoch || message.sequence <= this.sequence) return false;
     this.sequence = message.sequence;
+    observeLoggedTime(message);
     this.trackDownload(message);
     projectRealtimeMessage(message);
     applyRestCachePolicy(message);

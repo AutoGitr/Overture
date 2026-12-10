@@ -1,10 +1,10 @@
-import { appSettings, bulkArtEvent, collection, mediaServers } from "../../../helpers/fixtures";
+import { appSettings, assetsArtEvent, collection, mediaServers } from "../../../helpers/fixtures";
 import { fireEvent, screen, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import OperationsPopup from "../../../../lib/popups/OperationsPopup.svelte";
 import { invalidateSchedules } from "../../../../lib/rest/cache";
 import { queryClient } from "../../../../lib/rest/queryClient";
-import { matchState } from "../../../../lib/stores/bulkJobState.svelte";
+import { assetsArtState } from "../../../../lib/stores/assetsJobState.svelte";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { syncState } from "../../../../lib/stores/jobStates.svelte";
 import { syncSelection } from "../../../../lib/stores/syncSelection.svelte";
@@ -87,7 +87,7 @@ describe("Sync tab", () => {
     localStorage.clear();
     uiState.openOperations("sync");
     syncState.reset();
-    matchState.reset();
+    assetsArtState.reset();
     settingsState.load(
       appSettings({ media_servers: mediaServers("plex"), tmdb_configured: false }),
     );
@@ -469,12 +469,12 @@ describe("Sync tab", () => {
 
   it("holds a full sync while Assets runs and says why", async () => {
     localStorage.setItem("syncPopup_selectedLibraries", JSON.stringify(["1"]));
-    matchState.markStartAccepted();
+    assetsArtState.markStartAccepted();
     await renderSync();
     expect(screen.getByRole("button", { name: "Run now" })).toBeDisabled();
     expect(screen.getByText("Wait for Assets to finish.")).toBeInTheDocument();
 
-    matchState.handleCompleted(bulkArtEvent({}));
+    assetsArtState.handleCompleted(assetsArtEvent({}));
     await waitFor(() => expect(screen.getByRole("button", { name: "Run now" })).toBeEnabled());
     expect(run).not.toHaveBeenCalled();
   });

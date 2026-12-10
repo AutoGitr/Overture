@@ -21,12 +21,12 @@ class BackgroundJobRegistry:
                 ManagedJobLifecycle(kind), publisher, database=database
             )
 
-        self.art_match = slot(JobKind.BULK_ART)
-        self.theme_match = slot(JobKind.BULK_THEME)
-        self.asset_scan = slot(JobKind.ASSET_SCAN)
-        self.server_audit = slot(JobKind.SERVER_AUDIT)
+        self.art_match = slot(JobKind.ASSETS_ART)
+        self.theme_match = slot(JobKind.ASSETS_THEMES)
+        self.renamer = slot(JobKind.RENAMER)
+        self.audit = slot(JobKind.AUDIT)
         #: Fixes audit findings apart from the audit, whose results it marks.
-        self.server_audit_fix = slot(JobKind.SERVER_AUDIT_FIX)
+        self.audit_fix = slot(JobKind.AUDIT_FIX)
         #: Shared with the sync engine, whose full syncs these jobs exclude.
         self.library_gate = LibraryGate()
 
@@ -35,9 +35,9 @@ class BackgroundJobRegistry:
         return (
             self.art_match,
             self.theme_match,
-            self.asset_scan,
-            self.server_audit,
-            self.server_audit_fix,
+            self.renamer,
+            self.audit,
+            self.audit_fix,
         )
 
     async def stop(self) -> None:

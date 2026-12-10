@@ -14,21 +14,21 @@ lazy from overture.jobs import results as job_results
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import run_managed_job
 lazy from overture.jobs.slot import ManagedBackgroundJob
-lazy from overture.jobs.tally import BulkAssetTally
-lazy from overture.schemas.asset_manager import AssetRenameResult, RenameStatus
-lazy from overture.schemas.base import StrictBaseModel
-lazy from overture.schemas.server_audit import (
+lazy from overture.jobs.tally import AssetsTally
+lazy from overture.schemas.audit import (
+    AuditThemeDeleteTarget,
     FixAuditRequest,
-    ServerAuditThemeDeleteTarget,
 )
+lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.renamer import AssetRenameResult, RenameStatus
 lazy from overture.services import job_snapshots
-lazy from overture.services.asset_manager.service import patch_rename_snapshot
-lazy from overture.services.server_audit.fix import (
+lazy from overture.services.audit.fix import (
     PENDING,
     VERIFIED,
     RowFix,
     patch_audit_snapshot,
 )
+lazy from overture.services.renamer.service import patch_rename_snapshot
 lazy from overture.utils.errors import PublicServiceError
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import (
@@ -42,7 +42,7 @@ lazy from tests.runtime_helpers import (
     make_runtime,
 )
 
-SCAN_LIFECYCLE = ManagedJobLifecycle(JobKind.ASSET_SCAN)
+SCAN_LIFECYCLE = ManagedJobLifecycle(JobKind.RENAMER)
 
 
 class _Found(StrictBaseModel):
@@ -65,8 +65,8 @@ async def test_clear_snapshot_broadcasts_only_for_matching_terminal_result(
     events = RecordingPublisher()
     slot = ManagedBackgroundJob(SCAN_LIFECYCLE, events, database=database)
     slot.save_snapshot(
-        "assets.scan.completed",
-        job_event("assets.scan.completed", {"finished_at": FINISHED}),
+        "renamer.completed",
+        job_event("renamer.completed", {"finished_at": FINISHED}),
     )
     runtime = make_runtime(
         config_dir=tmp_path,
@@ -77,10 +77,10 @@ async def test_clear_snapshot_broadcasts_only_for_matching_terminal_result(
     )
 
     stale = await job_snapshots.clear_snapshot(
-        JobKind.ASSET_SCAN, EARLIER, runtime.job_slots
+        JobKind.RENAMER, EARLIER, runtime.job_slots
     )
     cleared = await job_snapshots.clear_snapshot(
-        JobKind.ASSET_SCAN, FINISHED, runtime.job_slots
+        JobKind.RENAMER, FINISHED, runtime.job_slots
     )
 
     assert stale.status == "stale"
@@ -88,7 +88,7 @@ async def test_clear_snapshot_broadcasts_only_for_matching_terminal_result(
     assert events.events == [
         (
             "job.snapshot.cleared",
-            {"kind": JobKind.ASSET_SCAN, "finished_at": FINISHED_TEXT},
+            {"kind": JobKind.RENAMER, "finished_at": FINISHED_TEXT},
         )
     ]
 
@@ -125,7 +125,7 @@ def test_asset_rename_snapshot_keeps_successful_rows_marked() -> None:
     ]
 
 
-def test_server_audit_snapshot_marks_fix_outcomes_on_their_rows() -> None:
+def test_audit_snapshot_marks_fix_outcomes_on_their_rows() -> None:
     payload = {
         "results": [
             {"kind": "art", "item_id": 1, "art_type": "poster"},
@@ -168,17 +168,17 @@ def test_server_audit_snapshot_marks_fix_outcomes_on_their_rows() -> None:
     ]
 
 
-async def test_server_audit_rejects_destructive_targets_not_in_the_snapshot(
+async def test_audit_rejects_destructive_targets_not_in_the_snapshot(
     tmp_path: Path, *, app_config: Settings, database: Database
 ) -> None:
     events = NullEventPublisher()
     runtime = make_runtime(
         config_dir=tmp_path, events=events, app_config=app_config, database=database
     )
-    runtime.background_jobs.server_audit.save_snapshot(
-        "server.audit.completed",
+    runtime.background_jobs.audit.save_snapshot(
+        "audit.completed",
         job_event(
-            "server.audit.completed",
+            "audit.completed",
             {
                 "finished_at": FINISHED,
                 "results": [
@@ -197,11 +197,11 @@ async def test_server_audit_rejects_destructive_targets_not_in_the_snapshot(
     )
 
     with pytest.raises(PublicServiceError) as exc_info:
-        await runtime.server_audit.fix(
+        await runtime.audit.fix(
             FixAuditRequest(
                 snapshot_finished_at=FINISHED,
                 themes=[
-                    ServerAuditThemeDeleteTarget(
+                    AuditThemeDeleteTarget(
                         server_id=1,
                         item_id=2,
                         server_item_id="forged-server",
@@ -219,18 +219,18 @@ async def _persisted_run(database: Database, count: int) -> ManagedBackgroundJob
     await job_results.persist(
         database,
         run_id="run-1",
-        kind=JobKind.ASSET_SCAN,
+        kind=JobKind.RENAMER,
         started_at=datetime(2026, 1, 1, tzinfo=UTC),
-        event="assets.scan.completed",
+        event="renamer.completed",
         summary={"finished_at": "2026-01-01T00:05:00+00:00"},
         results=[_Found(current_path=f"/media/{index}.jpg") for index in range(count)],
         log=[],
     )
     slot = ManagedBackgroundJob(SCAN_LIFECYCLE, NullEventPublisher(), database=database)
     slot.save_snapshot(
-        "assets.scan.completed",
+        "renamer.completed",
         job_event(
-            "assets.scan.completed",
+            "renamer.completed",
             {"finished_at": FINISHED, "run_id": "run-1", "results_total": count},
         ),
     )
@@ -317,7 +317,7 @@ async def test_snapshot_patch_rewrites_changed_rows_of_every_page(
         False,
     ]
     [(event, payload)] = events.events
-    assert event == "assets.scan.completed"
+    assert event == "renamer.completed"
     assert {key: value for key, value in payload.items() if value is not None} == {
         "finished_at": FINISHED_TEXT,
         "run_id": "run-1",
@@ -338,7 +338,7 @@ async def test_clearing_a_stored_snapshot_retires_its_findings(
     )
 
     cleared = await job_snapshots.clear_snapshot(
-        JobKind.ASSET_SCAN, FINISHED, runtime.job_slots
+        JobKind.RENAMER, FINISHED, runtime.job_slots
     )
 
     assert cleared.status == "cleared"
@@ -364,17 +364,15 @@ def test_only_result_views_can_be_cleared(
 async def test_clearing_theme_results_survives_a_restart(
     tmp_path: Path, restarted: bool, *, app_config: Settings, database: Database
 ) -> None:
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.BULK_THEME))
-    async with run_managed_job(
-        probe.context, BulkAssetTally(), database=database
-    ) as job:
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_THEMES))
+    async with run_managed_job(probe.context, AssetsTally(), database=database) as job:
         await job.started()
         await job.planned(1)
     terminal = probe.terminal()
     event = terminal.event
     payload = terminal.payload.model_dump(mode="json")
     if restarted:
-        run = (await job_results.latest_runs(database))[JobKind.BULK_THEME]
+        run = (await job_results.latest_runs(database))[JobKind.ASSETS_THEMES]
         event, payload = run.event, run.summary
     slot = ManagedBackgroundJob(
         probe.context.lifecycle, NullEventPublisher(), database=database
@@ -391,8 +389,8 @@ async def test_clearing_theme_results_survives_a_restart(
     )
 
     cleared = await job_snapshots.clear_snapshot(
-        JobKind.BULK_THEME, snapshot.finished_at, runtime.job_slots
+        JobKind.ASSETS_THEMES, snapshot.finished_at, runtime.job_slots
     )
 
     assert cleared.status == "cleared"
-    assert JobKind.BULK_THEME not in await job_results.latest_runs(database)
+    assert JobKind.ASSETS_THEMES not in await job_results.latest_runs(database)

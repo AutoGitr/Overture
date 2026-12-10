@@ -81,7 +81,7 @@ class DownloadArtHandler:
                 allow_private=trusted_media_server,
                 headers=headers,
                 on_progress=progress.report_bytes,
-                # ART_DOWNLOAD_WORKERS bounds the art lane; a bulk match's
+                # ART_DOWNLOAD_WORKERS bounds the art lane; an Assets art run's
                 # comparisons must not hold its downloads back.
                 transfer_slots=None,
                 rate_limit_retries=RATE_LIMIT_RETRIES,

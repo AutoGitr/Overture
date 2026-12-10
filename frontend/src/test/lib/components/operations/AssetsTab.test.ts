@@ -4,34 +4,34 @@ import OperationsPopup from "../../../../lib/popups/OperationsPopup.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { ApiError } from "../../../../lib/rest/transport";
 import { syncState } from "../../../../lib/stores/jobStates.svelte";
-import { matchState, themeJobState } from "../../../../lib/stores/bulkJobState.svelte";
+import { assetsArtState, assetsThemesState } from "../../../../lib/stores/assetsJobState.svelte";
 import { downloadState } from "../../../../lib/stores/downloadState.svelte";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
 import { renderWithQueryClient } from "../../../helpers/render";
 import {
   appSettings,
-  bulkArtEvent,
-  bulkAssetsSchedule,
-  bulkThemeEvent,
+  assetsArtEvent,
+  assetsSchedule,
+  assetsThemesEvent,
   mediaServers,
   syncEvent,
 } from "../../../helpers/fixtures";
 import { showInSidebar } from "../../../helpers/sidebar";
 
-const startBulkAssets = vi.hoisted(() => vi.fn());
-const stopBulkAssets = vi.hoisted(() => vi.fn());
-const createBulkAssetsSchedule = vi.hoisted(() => vi.fn());
-const updateBulkAssetsSchedule = vi.hoisted(() => vi.fn());
-const deleteBulkAssetsSchedule = vi.hoisted(() => vi.fn());
-const runBulkAssetsSchedule = vi.hoisted(() => vi.fn());
+const startAssets = vi.hoisted(() => vi.fn());
+const stopAssets = vi.hoisted(() => vi.fn());
+const createAssetsSchedule = vi.hoisted(() => vi.fn());
+const updateAssetsSchedule = vi.hoisted(() => vi.fn());
+const deleteAssetsSchedule = vi.hoisted(() => vi.fn());
+const runAssetsSchedule = vi.hoisted(() => vi.fn());
 
-const SAVED_SCHEDULE = bulkAssetsSchedule();
+const SAVED_SCHEDULE = assetsSchedule();
 
 const schedules = vi.hoisted(() => ({ value: [] as unknown[] }));
 
 const reads = vi.hoisted(() => ({
-  listBulkAssetsSchedules: vi.fn(async () => ({ data: schedules.value })),
+  listAssetsSchedules: vi.fn(async () => ({ data: schedules.value })),
   getLibraries: vi.fn(async (options: { query?: { media_type?: string } }) => ({
     data:
       options.query?.media_type === "movie"
@@ -53,26 +53,26 @@ vi.mock("../../../../generated/rest/@tanstack/svelte-query.gen", async (importOr
     await importOriginal<typeof import("../../../../generated/rest/@tanstack/svelte-query.gen")>();
   return {
     ...original,
-    createBulkAssetsScheduleMutation: () => ({
-      mutationFn: ({ body }: { body: unknown }) => createBulkAssetsSchedule(body),
+    createAssetsScheduleMutation: () => ({
+      mutationFn: ({ body }: { body: unknown }) => createAssetsSchedule(body),
     }),
-    deleteBulkAssetsScheduleMutation: () => ({
+    deleteAssetsScheduleMutation: () => ({
       mutationFn: ({ path }: { path: { schedule_id: number } }) =>
-        deleteBulkAssetsSchedule(path.schedule_id),
+        deleteAssetsSchedule(path.schedule_id),
     }),
-    runBulkAssetsScheduleMutation: () => ({
+    runAssetsScheduleMutation: () => ({
       mutationFn: ({ path }: { path: { schedule_id: number } }) =>
-        runBulkAssetsSchedule(path.schedule_id),
+        runAssetsSchedule(path.schedule_id),
     }),
-    startBulkAssetsMutation: () => ({
-      mutationFn: ({ body }: { body: unknown }) => startBulkAssets(body),
+    startAssetsMutation: () => ({
+      mutationFn: ({ body }: { body: unknown }) => startAssets(body),
     }),
-    stopBulkAssetsMutation: () => ({
-      mutationFn: (variables?: { body?: unknown }) => stopBulkAssets(variables),
+    stopAssetsMutation: () => ({
+      mutationFn: (variables?: { body?: unknown }) => stopAssets(variables),
     }),
-    updateBulkAssetsScheduleMutation: () => ({
+    updateAssetsScheduleMutation: () => ({
       mutationFn: ({ body, path }: { body: unknown; path: { schedule_id: number } }) =>
-        updateBulkAssetsSchedule(path.schedule_id, body),
+        updateAssetsSchedule(path.schedule_id, body),
     }),
   };
 });
@@ -88,16 +88,16 @@ describe("AssetsPopup", () => {
     localStorage.clear();
     showInSidebar({ current: null });
     uiState.openOperations("assets");
-    matchState.reset();
-    themeJobState.reset();
+    assetsArtState.reset();
+    assetsThemesState.reset();
     syncState.reset();
     downloadState.replaceSnapshot([]);
-    startBulkAssets.mockResolvedValue({ art: "started", themes: "started" });
-    stopBulkAssets.mockResolvedValue({ status: "stopping" });
-    createBulkAssetsSchedule.mockResolvedValue({});
-    updateBulkAssetsSchedule.mockResolvedValue({});
-    deleteBulkAssetsSchedule.mockResolvedValue({ status: "deleted" });
-    runBulkAssetsSchedule.mockResolvedValue({ status: "queued" });
+    startAssets.mockResolvedValue({ art: "started", themes: "started" });
+    stopAssets.mockResolvedValue({ status: "stopping" });
+    createAssetsSchedule.mockResolvedValue({});
+    updateAssetsSchedule.mockResolvedValue({});
+    deleteAssetsSchedule.mockResolvedValue({ status: "deleted" });
+    runAssetsSchedule.mockResolvedValue({ status: "queued" });
     schedules.value = [];
     settingsState.load(appSettings());
   });
@@ -112,7 +112,7 @@ describe("AssetsPopup", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
 
     await waitFor(() =>
-      expect(startBulkAssets).toHaveBeenCalledWith(
+      expect(startAssets).toHaveBeenCalledWith(
         expect.objectContaining({
           library_ids: [],
           collection_groups: ["Sagas"],
@@ -127,7 +127,7 @@ describe("AssetsPopup", () => {
       appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
     );
     schedules.value = [
-      bulkAssetsSchedule({
+      assetsSchedule({
         config: { ...SAVED_SCHEDULE.config, library_ids: [], all_collections: true },
       }),
     ];
@@ -140,7 +140,7 @@ describe("AssetsPopup", () => {
     expect(assetsPanel().queryByText(/Libraries:/)).not.toBeInTheDocument();
   });
 
-  it("shows independent downloads alongside the bulk configuration", () => {
+  it("shows independent downloads alongside the Assets configuration", () => {
     downloadState.trackQueuedCollectionJob({
       jobId: "independent-collection",
       collectionId: 1,
@@ -156,7 +156,7 @@ describe("AssetsPopup", () => {
       screen.getByRole("tab", { name: /Assets/i }).querySelector(".tab-badge"),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
-    expect(stopBulkAssets).not.toHaveBeenCalled();
+    expect(stopAssets).not.toHaveBeenCalled();
   });
 
   it("runs the complete current sidebar snapshot instead of persisted libraries", async () => {
@@ -173,7 +173,7 @@ describe("AssetsPopup", () => {
     expect(screen.getByRole("button", { name: "Save schedule" })).toBeDisabled();
     await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
     await waitFor(() =>
-      expect(startBulkAssets).toHaveBeenCalledWith(
+      expect(startAssets).toHaveBeenCalledWith(
         expect.objectContaining({
           library_ids: [],
           item_ids: [7, 12, 25],
@@ -182,11 +182,11 @@ describe("AssetsPopup", () => {
       ),
     );
     showInSidebar({ current: { type: "movie", itemIds: [99] } });
-    expect(startBulkAssets.mock.calls[0]?.[0].item_ids).toEqual([7, 12, 25]);
+    expect(startAssets.mock.calls[0]?.[0].item_ids).toEqual([7, 12, 25]);
   });
 
   it("remembers sidebar scope after reopening and clearing results, using fresh item IDs", async () => {
-    startBulkAssets.mockResolvedValue({ art: "not_requested", themes: "started" });
+    startAssets.mockResolvedValue({ art: "not_requested", themes: "started" });
     localStorage.setItem("assetsPopup_selectedLibraries", JSON.stringify(["1"]));
     showInSidebar({ current: { type: "movie", itemIds: [7, 12] } });
     const popup = renderWithQueryClient(OperationsPopup);
@@ -198,9 +198,9 @@ describe("AssetsPopup", () => {
       }),
     );
     await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
-    await waitFor(() => expect(themeJobState.running).toBe(true));
-    themeJobState.handleCompleted(
-      bulkThemeEvent({ total: 2, done: 2, finished_at: "2026-09-09T12:00:00Z" }),
+    await waitFor(() => expect(assetsThemesState.running).toBe(true));
+    assetsThemesState.handleCompleted(
+      assetsThemesEvent({ total: 2, done: 2, finished_at: "2026-09-09T12:00:00Z" }),
     );
     popup.unmount();
 
@@ -213,7 +213,7 @@ describe("AssetsPopup", () => {
     expect(screen.getByRole("checkbox", { name: /Movies/ })).not.toBeChecked();
     await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
     await waitFor(() =>
-      expect(startBulkAssets).toHaveBeenLastCalledWith(
+      expect(startAssets).toHaveBeenLastCalledWith(
         expect.objectContaining({ library_ids: [], item_ids: [25] }),
       ),
     );
@@ -236,9 +236,9 @@ describe("AssetsPopup", () => {
     await fireEvent.click(screen.getByRole("checkbox", { name: "Poster" }));
     await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
     await waitFor(() =>
-      expect(startBulkAssets).toHaveBeenCalledWith(expect.objectContaining({ library_ids: ["1"] })),
+      expect(startAssets).toHaveBeenCalledWith(expect.objectContaining({ library_ids: ["1"] })),
     );
-    expect(startBulkAssets.mock.calls[0]?.[0]).not.toHaveProperty("item_ids");
+    expect(startAssets.mock.calls[0]?.[0]).not.toHaveProperty("item_ids");
     expect(localStorage.getItem("assetsPopup_useSidebarItems")).toBe("false");
   });
 
@@ -259,19 +259,19 @@ describe("AssetsPopup", () => {
     showInSidebar({ current: null });
     await waitFor(() => expect(assetsPanel().queryByText("0 movies")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Run now" })).toBeDisabled();
-    expect(startBulkAssets).not.toHaveBeenCalled();
+    expect(startAssets).not.toHaveBeenCalled();
   });
 
   it("shows a failed stop request while retaining the running job for retry", async () => {
-    matchState.handleStarted(bulkArtEvent({}));
-    stopBulkAssets.mockRejectedValueOnce(new ApiError("Stop unavailable", 503));
+    assetsArtState.handleStarted(assetsArtEvent({}));
+    stopAssets.mockRejectedValueOnce(new ApiError("Stop unavailable", 503));
     renderWithQueryClient(OperationsPopup);
     await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Stop unavailable");
-    expect(matchState.running).toBe(true);
+    expect(assetsArtState.running).toBe(true);
     await fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(stopBulkAssets).toHaveBeenCalledTimes(2);
+    expect(stopAssets).toHaveBeenCalledTimes(2);
   });
 
   it("starts selected art and theme workflows with shared skip settings", async () => {
@@ -289,7 +289,7 @@ describe("AssetsPopup", () => {
     await fireEvent.click(screen.getByText("Run now"));
 
     await waitFor(() => {
-      expect(startBulkAssets).toHaveBeenCalledWith(
+      expect(startAssets).toHaveBeenCalledWith(
         expect.objectContaining({
           library_ids: ["1"],
           skip_recent_val: 2,
@@ -324,7 +324,7 @@ describe("AssetsPopup", () => {
     await fireEvent.click(screen.getByText("Run now"));
 
     await waitFor(() => {
-      expect(startBulkAssets).toHaveBeenCalledWith(
+      expect(startAssets).toHaveBeenCalledWith(
         expect.objectContaining({
           library_ids: ["1"],
           art: expect.objectContaining({
@@ -341,14 +341,14 @@ describe("AssetsPopup", () => {
   });
 
   it("stops only the running asset workflow", async () => {
-    matchState.handleStarted(bulkArtEvent({ total: 1 }));
+    assetsArtState.handleStarted(assetsArtEvent({ total: 1 }));
     renderWithQueryClient(OperationsPopup);
 
     await screen.findByText("Running");
     await fireEvent.click(screen.getByText("Stop"));
 
     await waitFor(() => {
-      expect(stopBulkAssets).toHaveBeenCalledWith({
+      expect(stopAssets).toHaveBeenCalledWith({
         body: { art: true, themes: false },
       });
     });
@@ -371,7 +371,7 @@ describe("AssetsPopup", () => {
     await fireEvent.click(screen.getByText("Save schedule"));
 
     await waitFor(() => {
-      expect(createBulkAssetsSchedule).toHaveBeenCalledWith(
+      expect(createAssetsSchedule).toHaveBeenCalledWith(
         expect.objectContaining({
           name: "Nightly",
           enabled: true,
@@ -421,7 +421,7 @@ describe("AssetsPopup", () => {
     expect(screen.getByText(/Art sources:\s*OvertureDB, Current selection/)).toBeInTheDocument();
     await fireEvent.click(screen.getByText("Update schedule"));
     await waitFor(() =>
-      expect(updateBulkAssetsSchedule).toHaveBeenCalledWith(
+      expect(updateAssetsSchedule).toHaveBeenCalledWith(
         5,
         expect.objectContaining({
           config: expect.objectContaining({
@@ -457,7 +457,7 @@ describe("AssetsPopup", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Run now" })).toBeEnabled());
     await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
     await waitFor(() =>
-      expect(startBulkAssets).toHaveBeenCalledWith(
+      expect(startAssets).toHaveBeenCalledWith(
         expect.objectContaining({
           item_ids: [7],
           include_unmonitored: true,
@@ -472,7 +472,7 @@ describe("AssetsPopup", () => {
 
     await fireEvent.click(await screen.findByLabelText("Run schedule"));
 
-    await waitFor(() => expect(runBulkAssetsSchedule).toHaveBeenCalledWith(5));
+    await waitFor(() => expect(runAssetsSchedule).toHaveBeenCalledWith(5));
   });
 
   it("preserves settings when library loading fails and supports retry", async () => {
@@ -510,7 +510,7 @@ describe("AssetsPopup", () => {
     const runButton = screen.getByRole("button", { name: "Run now" });
     await fireEvent.click(runButton);
 
-    await waitFor(() => expect(startBulkAssets).toHaveBeenCalled());
+    await waitFor(() => expect(startAssets).toHaveBeenCalled());
     const stopButton = await screen.findByRole("button", { name: "Stop" });
     expect(stopButton).toBeInTheDocument();
     expect(stopButton).toBeEnabled();
@@ -520,7 +520,7 @@ describe("AssetsPopup", () => {
   it("keeps the form in place when the server refuses a run, without flashing results", async () => {
     localStorage.setItem("assetsPopup_selectedLibraries", '["1"]');
     localStorage.setItem("assetsPopup_artTypes", '["poster"]');
-    startBulkAssets.mockRejectedValueOnce(new ApiError("Wait for full sync to finish", 409));
+    startAssets.mockRejectedValueOnce(new ApiError("Wait for full sync to finish", 409));
     renderWithQueryClient(OperationsPopup);
     const library = await screen.findByRole("checkbox", { name: /Movies/ });
     const body = document.querySelector(".popup-body")!;
@@ -568,10 +568,10 @@ describe("AssetsPopup", () => {
   });
 
   it("keeps showing Stopping from the accepted stop until the run ends", async () => {
-    matchState.handleStarted(bulkArtEvent({ total: 1 }));
+    assetsArtState.handleStarted(assetsArtEvent({ total: 1 }));
     renderWithQueryClient(OperationsPopup);
     await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(stopBulkAssets).toHaveBeenCalled());
+    await waitFor(() => expect(stopAssets).toHaveBeenCalled());
     const stopping = await screen.findByRole("button", { name: "Stopping..." });
     // The stop request has settled; only the end of the run clears "Stopping".
     await waitFor(() => expect(queryClient.isMutating()).toBe(0));
@@ -581,7 +581,7 @@ describe("AssetsPopup", () => {
     expect(stopping).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
 
-    matchState.handleStopped(bulkArtEvent({}));
+    assetsArtState.handleStopped(assetsArtEvent({}));
     expect(await screen.findByRole("button", { name: "Clear results" })).toBeEnabled();
   });
 

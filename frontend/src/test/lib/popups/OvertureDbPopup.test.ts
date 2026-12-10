@@ -176,7 +176,7 @@ describe("OvertureDbPopup export", () => {
   });
 
   it("offers to discard the drafts the export carried once it succeeds", async () => {
-    serverClock.sync("2026-01-01T00:00:00.000Z");
+    serverClock.restart("2026-01-01T00:00:00.000Z");
     storeCatalogStatus(catalogStatus({ enabled: true }));
     queryClient.setQueryData(getCatalogCountsOptions().queryKey, {
       movies: 2,

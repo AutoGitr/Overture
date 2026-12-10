@@ -10,6 +10,7 @@ import { downloadState } from "../../../lib/stores/downloadState.svelte";
 import { notify } from "../../../lib/stores/notificationState.svelte";
 import { catalogSyncState, syncState } from "../../../lib/stores/jobStates.svelte";
 import {
+  renamerEvent,
   catalogStatus,
   catalogSyncEvent,
   itemDownload,
@@ -89,6 +90,21 @@ describe("realtime projection", () => {
     );
 
     expect(success).toHaveBeenCalledWith("Library sync finished.");
+  });
+
+  it("announces a run's ending once, though its findings change after it", () => {
+    const success = vi.spyOn(notify, "success");
+    const ending = renamerEvent({
+      job: jobMetadata("renamer", "completed"),
+      run_id: "run",
+      finished_at: "2026-01-01T00:00:00Z",
+    });
+
+    projectRealtimeMessage(event("renamer.completed", ending));
+    // A file the scan listed was deleted: the server restates the ending.
+    projectRealtimeMessage(event("renamer.completed", ending, 2));
+
+    expect(success).toHaveBeenCalledExactlyOnceWith("Renamer scan finished.");
   });
 
   it("resumes the jobs a continuing snapshot names and forgets the others", () => {

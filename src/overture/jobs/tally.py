@@ -91,7 +91,7 @@ class JobTally:
 
 
 @dataclass(slots=True)
-class BulkAssetTally(JobTally):
+class AssetsTally(JobTally):
     """Assets runs, whose queued downloads settle after matching is over.
 
     ``settled`` counts the downloads that have since ended, whether
@@ -102,7 +102,7 @@ class BulkAssetTally(JobTally):
 
 
 @dataclass(slots=True)
-class AssetScanTally(JobTally):
+class RenamerTally(JobTally):
     """Asset scan, which streams the naming issues it finds."""
 
     collect_key: ClassVar[str | None] = "issues"
@@ -110,8 +110,8 @@ class AssetScanTally(JobTally):
 
 
 @dataclass(slots=True)
-class ServerAuditTally(JobTally):
-    """Server audit, which streams the mismatches it finds."""
+class AuditTally(JobTally):
+    """Audit, which streams the mismatches it finds."""
 
     collect_key: ClassVar[str | None] = "results"
     count_key: ClassVar[str | None] = "results_found"

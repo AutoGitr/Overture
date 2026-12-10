@@ -14,7 +14,7 @@ lazy from overture.db.session import Database
 lazy from overture.domain import MediaType, ServerAsset
 lazy from tests.factories import file_hash_of
 lazy from tests.runtime_helpers import make_local_assets
-lazy from tests.test_services.test_bulk_state_matrix import fast_fingerprints
+lazy from tests.test_services.test_asset_runs_state_matrix import fast_fingerprints
 
 
 async def test_reconcile_records_item_and_season_art_only_inside_the_roots(
@@ -65,7 +65,7 @@ async def test_reconcile_records_item_and_season_art_only_inside_the_roots(
             MediaType.MOVIE: [str(tmp_path / "movies")],
             MediaType.SHOW: [str(tmp_path / "tv")],
         },
-        source="assets.scan",
+        source="renamer.scan",
     )
 
     async with database.read_session() as session:

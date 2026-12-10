@@ -37,6 +37,7 @@ lazy from .runtime_paths import FRONTEND_DIR
 lazy from .services.themes.youtube_resolver import THEME_PACKAGES, THEME_TOOLS
 lazy from .utils.file import process_owner, staged_file
 lazy from .utils.logging import configure_logging
+lazy from .utils.process import child_environment
 lazy from .utils.security import sanitise_error
 lazy from .version import APP_VERSION
 
@@ -195,6 +196,7 @@ def verify_theme_tools() -> None:
         try:
             subprocess.run(
                 [tool, flag],
+                env=child_environment(),
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 check=True,

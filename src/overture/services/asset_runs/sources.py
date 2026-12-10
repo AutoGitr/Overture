@@ -2,7 +2,7 @@
 
 Sources are asked in the run's order until one decides; a target that holds
 something asks only those ranked above Current selection (see
-:class:`~overture.schemas.bulk.SourcePrecedence`). A decision is a link
+:class:`~overture.schemas.asset_runs.SourcePrecedence`). A decision is a link
 or video to download, or one to save as the selection of the content already
 in place (an adoption). A source without one says why: it declined art that
 differs from the local file, it failed, or it had nothing.
@@ -19,13 +19,13 @@ lazy from ...db.models.season import Season
 lazy from ...domain import (
     MATCH_THRESHOLD_MAX,
     PERFECT_MATCH_ONLY,
-    ArtBulkSource,
-    BulkSource,
+    ArtRunSource,
     CollectionPosterStyle,
-    ThemeBulkSource,
+    RunSource,
+    ThemeRunSource,
 )
 lazy from ...schemas.art import ArtCandidate, ArtMatchResponse
-lazy from ...schemas.bulk import BulkMatchArtRequest
+lazy from ...schemas.asset_runs import ArtRunRequest
 lazy from ...utils.errors import PublicServiceError
 lazy from ..art.collection_art import CollectionArtService, chosen_poster_style
 lazy from ..art.matcher import ArtMatcher
@@ -156,7 +156,7 @@ class Sources:
     youtube_resolver: YouTubeResolver | None = None
 
     async def ask(
-        self, target: Target, facts: BatchFacts, sources: Sequence[BulkSource]
+        self, target: Target, facts: BatchFacts, sources: Sequence[RunSource]
     ) -> Answer:
         """Ask those of *sources* that serve *target*, in order, until one decides."""
         notes = Notes()
@@ -174,13 +174,13 @@ class Sources:
         return Answer(None, notes)
 
     async def _offer(
-        self, source: BulkSource, target: Target, facts: BatchFacts, notes: Notes
+        self, source: RunSource, target: Target, facts: BatchFacts, notes: Notes
     ) -> Decision | None:
-        if source is ArtBulkSource.LOCAL_ART_MATCHING:
+        if source is ArtRunSource.LOCAL_ART_MATCHING:
             if target.collection is not None:
                 return await self._match_collection(target, notes)
             return await self._match_title(target, notes)
-        if source is ThemeBulkSource.YOUTUBE_SEARCH:
+        if source is ThemeRunSource.YOUTUBE_SEARCH:
             return await self._search(target, facts, notes)
         pick = catalog_pick(target, (source,), facts.index)
         if pick.value is None:
@@ -192,7 +192,7 @@ class Sources:
             if target.collection is not None and art_type is not None
             else None
         )
-        if source is ArtBulkSource.OVERTUREDB:
+        if source is ArtRunSource.OVERTUREDB:
             return await self._compare(
                 target,
                 pick.value,
@@ -207,7 +207,7 @@ class Sources:
 
     @property
     def _threshold(self) -> int:
-        if not isinstance(self.params, BulkMatchArtRequest):
+        if not isinstance(self.params, ArtRunRequest):
             raise TypeError("Only artwork runs compare images")
         return self.params.threshold
 
@@ -350,7 +350,7 @@ class Sources:
         title = target.title
         if self.youtube_resolver is None or title is None:
             raise ValueError("YouTube search looks for a title's theme")
-        name = ThemeBulkSource.YOUTUBE_SEARCH.label
+        name = ThemeRunSource.YOUTUBE_SEARCH.label
         query = (
             facts.search_format.replace("{title}", title.title)
             .replace("{year}", str(title.year) if title.year else "")

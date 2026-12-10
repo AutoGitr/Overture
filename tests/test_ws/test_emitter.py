@@ -92,9 +92,9 @@ async def test_emitter_is_the_redaction_boundary_for_typed_events(
     emitter, recorded = _emitter(monkeypatch)
 
     await emitter.broadcast(
-        "match.progress",
+        "assets.art.progress",
         {
-            "job": {"kind": "bulk_art", "status": "progress"},
+            "job": {"kind": "assets_art", "status": "progress"},
             "log": log_entry(JobOutcome.ERROR, "Movie", "token=hunter2"),
         },
     )

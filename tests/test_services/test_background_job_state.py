@@ -18,7 +18,7 @@ lazy from tests.runtime_helpers import (
     scan_issue,
 )
 
-SCAN_LIFECYCLE = ManagedJobLifecycle(JobKind.ASSET_SCAN)
+SCAN_LIFECYCLE = ManagedJobLifecycle(JobKind.RENAMER)
 
 
 class TestBackgroundJobState:
@@ -26,9 +26,9 @@ class TestBackgroundJobState:
         slot = ManagedBackgroundJob(SCAN_LIFECYCLE, NullEventPublisher())
         issue = scan_issue("/media/Alien/folder.jpg", "/media/Alien/poster.jpg")
         slot.save_snapshot(
-            "assets.scan.completed",
+            "renamer.completed",
             job_event(
-                "assets.scan.completed", {"finished_at": FINISHED, "issues": [issue]}
+                "renamer.completed", {"finished_at": FINISHED, "issues": [issue]}
             ),
         )
 
@@ -39,7 +39,7 @@ class TestBackgroundJobState:
         )
         assert patched is not None
         event, payload = patched
-        assert event == "assets.scan.completed"
+        assert event == "renamer.completed"
         assert payload.model_dump(mode="json")["issues"] == [{**issue, "renamed": True}]
         assert slot.clear_final_snapshot(FINISHED) == "cleared"
         assert slot.clear_final_snapshot(FINISHED) == "empty"
@@ -56,10 +56,10 @@ class TestBackgroundJobState:
         assert slot.running is True
 
         slot.request_stop()
-        completed = job_event("assets.scan.completed", {"finished_at": FINISHED})
-        slot.save_snapshot("assets.scan.completed", completed)
+        completed = job_event("renamer.completed", {"finished_at": FINISHED})
+        slot.save_snapshot("renamer.completed", completed)
         assert slot.stop_requested is True
-        assert slot.final_snapshot == JobSnapshot("assets.scan.completed", completed)
+        assert slot.final_snapshot == JobSnapshot("renamer.completed", completed)
 
         event.set()
         await slot.wait_idle()
@@ -93,7 +93,7 @@ class TestBackgroundJobState:
 
         assert registry.art_match.running is False
         assert registry.art_match.task is None
-        assert publisher.events[0][0] == "match.stopped"
+        assert publisher.events[0][0] == "assets.art.stopped"
 
     async def test_slot_context_publishes_standard_lifecycle_payload(
         self,
@@ -134,13 +134,13 @@ class TestBackgroundJobState:
 
     def test_registry_keeps_terminal_snapshots_independent(self) -> None:
         registry = BackgroundJobRegistry(NullEventPublisher())
-        completed = job_event("assets.scan.completed", {"issues": []})
-        registry.asset_scan.save_snapshot("assets.scan.completed", completed)
-        assert registry.asset_scan.final_snapshot == JobSnapshot(
-            "assets.scan.completed", completed
+        completed = job_event("renamer.completed", {"issues": []})
+        registry.renamer.save_snapshot("renamer.completed", completed)
+        assert registry.renamer.final_snapshot == JobSnapshot(
+            "renamer.completed", completed
         )
         assert all(
             slot.final_snapshot is None
             for slot in registry.values()
-            if slot is not registry.asset_scan
+            if slot is not registry.renamer
         )

@@ -33,7 +33,7 @@ lazy from ...domain import (
     CollectionPosterStyle,
     MediaType,
     ServerAsset,
-    ThemeBulkSource,
+    ThemeRunSource,
 )
 lazy from ...repositories.catalog import CatalogRepository
 lazy from ...repositories.catalog_drafts import CatalogDraftRepository
@@ -124,7 +124,7 @@ def collection_entry(
     background = _catalog_art_url(read_asset(collection, ServerAsset.BACKGROUND).url)
     theme = _theme(collection)
     found_by = read_asset(collection, ServerAsset.THEME).theme_found_by
-    if found_by is ThemeBulkSource.THEMERRDB or (
+    if found_by is ThemeRunSource.THEMERRDB or (
         catalog and theme == catalog.youtube_id_themerrdb
     ):
         theme = None

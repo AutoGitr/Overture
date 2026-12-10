@@ -28,8 +28,8 @@ lazy from overture.domain import (
     MediaType,
     ServerAsset,
     ServerType,
-    ThemeBulkSource,
     ThemeIdSource,
+    ThemeRunSource,
 )
 lazy from overture.integrations.mdblist import MDBListClient
 lazy from overture.integrations.proxy import ProxyClientManager
@@ -59,7 +59,7 @@ lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.errors import PublicServiceError
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.time import utc_now
-lazy from tests.bulk_helpers import disable_catalog, enable_catalog
+lazy from tests.asset_run_helpers import disable_catalog, enable_catalog
 lazy from tests.collection_helpers import (
     managing_rule,
     shown_on_server,
@@ -381,7 +381,7 @@ async def test_an_inactive_collection_keeps_its_theme_for_the_sync_that_restores
     ) == (
         "abcDEF123_4",
         ThemeIdSource.SELECTION,
-        ThemeBulkSource.YOUTUBE_SEARCH,
+        ThemeRunSource.YOUTUBE_SEARCH,
         None,
     )
     assert publisher.broadcasts[-1][0] == "collection.updated"

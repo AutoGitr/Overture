@@ -1072,15 +1072,6 @@
         "title": "ArtAssetSummary",
         "type": "object"
       },
-      "ArtBulkSource": {
-        "description": "Artwork source an Assets run can try.",
-        "enum": [
-          "overturedb",
-          "local_art_matching"
-        ],
-        "title": "ArtBulkSource",
-        "type": "string"
-      },
       "ArtCandidate": {
         "additionalProperties": false,
         "description": "One artwork option, from TMDB, the media server or OvertureDB.\n\nA matched candidate also carries its pHash distance from the reference\nimage, and whether its original bytes equal the local file.",
@@ -1297,6 +1288,15 @@
         "title": "ArtMatchResponse",
         "type": "object"
       },
+      "ArtRunSource": {
+        "description": "Artwork source an Assets run can try.",
+        "enum": [
+          "overturedb",
+          "local_art_matching"
+        ],
+        "title": "ArtRunSource",
+        "type": "string"
+      },
       "ArtSource": {
         "description": "Where selected artwork comes from.\n\n``overturedb`` when it is the OvertureDB catalog's artwork for the slot,\n``upload`` when someone uploaded it, else the name of the catalog art\nsource whose host serves it. A test keeps the hosts in step with the\ncatalog contract's art sources.",
         "enum": [
@@ -1315,7 +1315,7 @@
       "ArtSourceStep": {
         "anyOf": [
           {
-            "$ref": "#/components/schemas/ArtBulkSource"
+            "$ref": "#/components/schemas/ArtRunSource"
           },
           {
             "$ref": "#/components/schemas/CurrentSelection"
@@ -1337,6 +1337,11 @@
             ],
             "title": "Current Url"
           },
+          "media_servers_left_out": {
+            "default": false,
+            "title": "Media Servers Left Out",
+            "type": "boolean"
+          },
           "sources": {
             "additionalProperties": {
               "items": {
@@ -1350,7 +1355,8 @@
         },
         "required": [
           "sources",
-          "current_url"
+          "current_url",
+          "media_servers_left_out"
         ],
         "title": "ArtSourcesResponse",
         "type": "object"
@@ -1943,6 +1949,651 @@
         "title": "AssetStatus",
         "type": "string"
       },
+      "AssetsArtConfig-Input": {
+        "additionalProperties": false,
+        "description": "Art-specific assets workflow configuration.",
+        "properties": {
+          "art_types": {
+            "items": {
+              "$ref": "#/components/schemas/ArtType"
+            },
+            "title": "Art Types",
+            "type": "array"
+          },
+          "source_order": {
+            "$ref": "#/components/schemas/SourceOrder_ArtSourceStep_",
+            "description": "Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it."
+          },
+          "threshold": {
+            "default": -1,
+            "maximum": 10.0,
+            "minimum": -1.0,
+            "title": "Threshold",
+            "type": "integer"
+          }
+        },
+        "title": "AssetsArtConfig",
+        "type": "object"
+      },
+      "AssetsArtConfig-Output": {
+        "additionalProperties": false,
+        "description": "Art-specific assets workflow configuration.",
+        "properties": {
+          "art_types": {
+            "items": {
+              "$ref": "#/components/schemas/ArtType"
+            },
+            "title": "Art Types",
+            "type": "array"
+          },
+          "source_order": {
+            "$ref": "#/components/schemas/SourceOrder_ArtSourceStep_",
+            "description": "Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it."
+          },
+          "threshold": {
+            "default": -1,
+            "maximum": 10.0,
+            "minimum": -1.0,
+            "title": "Threshold",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "art_types",
+          "source_order",
+          "threshold"
+        ],
+        "title": "AssetsArtConfig",
+        "type": "object"
+      },
+      "AssetsRequest-Input": {
+        "additionalProperties": false,
+        "description": "Validate the unified assets workflow request payload.",
+        "properties": {
+          "all_collections": {
+            "default": false,
+            "title": "All Collections",
+            "type": "boolean"
+          },
+          "art": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetsArtConfig-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collection_groups": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GroupNames"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The collections of these groups."
+          },
+          "collection_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "exclusiveMinimum": 0.0,
+                  "maximum": 9007199254740991.0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "These collections, besides any groups.",
+            "title": "Collection Ids"
+          },
+          "include_unmonitored": {
+            "default": false,
+            "description": "Include unmonitored items in either target scope.",
+            "title": "Include Unmonitored",
+            "type": "boolean"
+          },
+          "item_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "exclusiveMinimum": 0.0,
+                  "maximum": 9007199254740991.0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Ids"
+          },
+          "library_ids": {
+            "$ref": "#/components/schemas/LibraryIds"
+          },
+          "skip_recent_unit": {
+            "$ref": "#/components/schemas/RecentUnit",
+            "default": "hours"
+          },
+          "skip_recent_val": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Skip Recent Val",
+            "type": "integer"
+          },
+          "themes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetsThemeConfig-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "AssetsRequest",
+        "type": "object"
+      },
+      "AssetsRequest-Output": {
+        "additionalProperties": false,
+        "description": "Validate the unified assets workflow request payload.",
+        "properties": {
+          "all_collections": {
+            "default": false,
+            "title": "All Collections",
+            "type": "boolean"
+          },
+          "art": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetsArtConfig-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collection_groups": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GroupNames"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The collections of these groups."
+          },
+          "collection_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "exclusiveMinimum": 0.0,
+                  "maximum": 9007199254740991.0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "These collections, besides any groups.",
+            "title": "Collection Ids"
+          },
+          "include_unmonitored": {
+            "default": false,
+            "description": "Include unmonitored items in either target scope.",
+            "title": "Include Unmonitored",
+            "type": "boolean"
+          },
+          "item_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "exclusiveMinimum": 0.0,
+                  "maximum": 9007199254740991.0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Ids"
+          },
+          "library_ids": {
+            "$ref": "#/components/schemas/LibraryIds"
+          },
+          "skip_recent_unit": {
+            "$ref": "#/components/schemas/RecentUnit",
+            "default": "hours"
+          },
+          "skip_recent_val": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Skip Recent Val",
+            "type": "integer"
+          },
+          "themes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetsThemeConfig-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "library_ids",
+          "item_ids",
+          "collection_ids",
+          "collection_groups",
+          "all_collections",
+          "include_unmonitored",
+          "skip_recent_val",
+          "skip_recent_unit",
+          "art",
+          "themes"
+        ],
+        "title": "AssetsRequest",
+        "type": "object"
+      },
+      "AssetsRunResponse": {
+        "additionalProperties": false,
+        "description": "Immediate unified assets run status.",
+        "properties": {
+          "art": {
+            "default": "not_requested",
+            "enum": [
+              "started",
+              "already_running",
+              "not_requested"
+            ],
+            "title": "Art",
+            "type": "string"
+          },
+          "themes": {
+            "default": "not_requested",
+            "enum": [
+              "started",
+              "already_running",
+              "not_requested"
+            ],
+            "title": "Themes",
+            "type": "string"
+          }
+        },
+        "required": [
+          "art",
+          "themes"
+        ],
+        "title": "AssetsRunResponse",
+        "type": "object"
+      },
+      "AssetsScheduleResponse": {
+        "additionalProperties": false,
+        "description": "Saved unified assets schedule response.",
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/AssetsRequest-Output"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "cron_expression": {
+            "title": "Cron Expression",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "assets",
+            "default": "assets",
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleRunSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "last_run_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_run": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run"
+          },
+          "run_status": {
+            "$ref": "#/components/schemas/ScheduleRunStatus",
+            "default": "idle"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "waiting_for": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a queued or waiting run is waiting for.",
+            "title": "Waiting For"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "enabled",
+          "cron_expression",
+          "next_run",
+          "created_at",
+          "updated_at",
+          "last_run_at",
+          "last_run",
+          "run_status",
+          "waiting_for",
+          "kind",
+          "config"
+        ],
+        "title": "AssetsScheduleResponse",
+        "type": "object"
+      },
+      "AssetsScheduleWrite": {
+        "additionalProperties": false,
+        "description": "Create or update a saved assets schedule.",
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/AssetsRequest-Input"
+          },
+          "cron_expression": {
+            "$ref": "#/components/schemas/CronExpression"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "$ref": "#/components/schemas/DisplayName"
+          }
+        },
+        "required": [
+          "name",
+          "cron_expression",
+          "config"
+        ],
+        "title": "AssetsScheduleWrite",
+        "type": "object"
+      },
+      "AssetsStopRequest": {
+        "additionalProperties": false,
+        "description": "Selected assets workflows to stop.",
+        "properties": {
+          "art": {
+            "default": true,
+            "title": "Art",
+            "type": "boolean"
+          },
+          "themes": {
+            "default": true,
+            "title": "Themes",
+            "type": "boolean"
+          }
+        },
+        "title": "AssetsStopRequest",
+        "type": "object"
+      },
+      "AssetsThemeConfig-Input": {
+        "additionalProperties": false,
+        "description": "Theme-specific assets workflow configuration.",
+        "properties": {
+          "source_order": {
+            "$ref": "#/components/schemas/SourceOrder_ThemeSourceStep_",
+            "description": "Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it."
+          }
+        },
+        "title": "AssetsThemeConfig",
+        "type": "object"
+      },
+      "AssetsThemeConfig-Output": {
+        "additionalProperties": false,
+        "description": "Theme-specific assets workflow configuration.",
+        "properties": {
+          "source_order": {
+            "$ref": "#/components/schemas/SourceOrder_ThemeSourceStep_",
+            "description": "Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it."
+          }
+        },
+        "required": [
+          "source_order"
+        ],
+        "title": "AssetsThemeConfig",
+        "type": "object"
+      },
+      "AuditRefreshTarget": {
+        "additionalProperties": false,
+        "description": "One image target selected from audit results.\n\nAn item's image is refreshed from its local file; a collection's is\nuploaded again from the image Overture kept.",
+        "properties": {
+          "art_type": {
+            "$ref": "#/components/schemas/ArtType"
+          },
+          "collection_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9007199254740991.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection Id"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9007199254740991.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "season_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9007199254740991.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Id"
+          },
+          "server_id": {
+            "title": "Server Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "art_type",
+          "server_id"
+        ],
+        "title": "AuditRefreshTarget",
+        "type": "object"
+      },
+      "AuditRequest": {
+        "additionalProperties": false,
+        "description": "Validate the audit request payload.",
+        "properties": {
+          "art_types": {
+            "items": {
+              "$ref": "#/components/schemas/ArtType"
+            },
+            "title": "Art Types",
+            "type": "array"
+          },
+          "check_collections": {
+            "default": false,
+            "title": "Check Collections",
+            "type": "boolean"
+          },
+          "check_themes": {
+            "default": true,
+            "title": "Check Themes",
+            "type": "boolean"
+          },
+          "item_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "exclusiveMinimum": 0.0,
+                  "maximum": 9007199254740991.0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Visit these items' folders instead of the selected roots.",
+            "title": "Item Ids"
+          },
+          "movie_folders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Movie Folders",
+            "type": "array"
+          },
+          "show_folders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Show Folders",
+            "type": "array"
+          }
+        },
+        "title": "AuditRequest",
+        "type": "object"
+      },
+      "AuditThemeDeleteTarget": {
+        "additionalProperties": false,
+        "description": "One theme delete target selected from audit results.\n\nWithout a ``theme_id`` the server has no theme to delete, so the item is\nonly refreshed to pick up the local file. Collections name\n``collection_id`` instead and re-deliver their saved or downloaded theme.",
+        "properties": {
+          "collection_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9007199254740991.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection Id"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9007199254740991.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "server_id": {
+            "title": "Server Id",
+            "type": "integer"
+          },
+          "server_item_id": {
+            "minLength": 1,
+            "title": "Server Item Id",
+            "type": "string"
+          },
+          "theme_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme Id"
+          }
+        },
+        "required": [
+          "server_id",
+          "server_item_id"
+        ],
+        "title": "AuditThemeDeleteTarget",
+        "type": "object"
+      },
       "AuthConfig": {
         "additionalProperties": false,
         "description": "Public sign-in presentation with no provider credentials.",
@@ -2087,7 +2738,7 @@
       },
       "BackupRetention-Input": {
         "additionalProperties": false,
-        "description": "Which backups survive pruning; a backup that any rule keeps is kept.\n\n``latest`` keeps the newest backups outright, so the backup just taken is\nnever pruned. Each period rule keeps the newest backup of each of that\nmany most recent days, ISO weeks or months that have one; 0 turns it off.",
+        "description": "Which backups survive pruning; a backup that any rule keeps is kept.\n\n``latest`` keeps the newest backups outright, so the backup just taken is\nnever pruned. Each period rule keeps the newest backup of each of that\nmany most recent days, ISO weeks or months that have one; 0 turns it off.\n``upgrades`` keeps the backups taken before that many most recent\nupgrades, the only ones a downgrade can open; 0 turns it off.",
         "properties": {
           "daily": {
             "default": 7,
@@ -2108,6 +2759,13 @@
             "maximum": 365.0,
             "minimum": 0.0,
             "title": "Monthly",
+            "type": "integer"
+          },
+          "upgrades": {
+            "default": 3,
+            "maximum": 365.0,
+            "minimum": 0.0,
+            "title": "Upgrades",
             "type": "integer"
           },
           "weekly": {
@@ -2123,7 +2781,7 @@
       },
       "BackupRetention-Output": {
         "additionalProperties": false,
-        "description": "Which backups survive pruning; a backup that any rule keeps is kept.\n\n``latest`` keeps the newest backups outright, so the backup just taken is\nnever pruned. Each period rule keeps the newest backup of each of that\nmany most recent days, ISO weeks or months that have one; 0 turns it off.",
+        "description": "Which backups survive pruning; a backup that any rule keeps is kept.\n\n``latest`` keeps the newest backups outright, so the backup just taken is\nnever pruned. Each period rule keeps the newest backup of each of that\nmany most recent days, ISO weeks or months that have one; 0 turns it off.\n``upgrades`` keeps the backups taken before that many most recent\nupgrades, the only ones a downgrade can open; 0 turns it off.",
         "properties": {
           "daily": {
             "default": 7,
@@ -2146,6 +2804,13 @@
             "title": "Monthly",
             "type": "integer"
           },
+          "upgrades": {
+            "default": 3,
+            "maximum": 365.0,
+            "minimum": 0.0,
+            "title": "Upgrades",
+            "type": "integer"
+          },
           "weekly": {
             "default": 4,
             "maximum": 365.0,
@@ -2158,7 +2823,8 @@
           "latest",
           "daily",
           "weekly",
-          "monthly"
+          "monthly",
+          "upgrades"
         ],
         "title": "BackupRetention",
         "type": "object"
@@ -2285,479 +2951,6 @@
           "latest_backup_at"
         ],
         "title": "BackupStats",
-        "type": "object"
-      },
-      "BulkAssetsArtConfig-Input": {
-        "additionalProperties": false,
-        "description": "Art-specific assets workflow configuration.",
-        "properties": {
-          "art_types": {
-            "items": {
-              "$ref": "#/components/schemas/ArtType"
-            },
-            "title": "Art Types",
-            "type": "array"
-          },
-          "source_order": {
-            "$ref": "#/components/schemas/SourceOrder_ArtSourceStep_",
-            "description": "Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it."
-          },
-          "threshold": {
-            "default": -1,
-            "maximum": 10.0,
-            "minimum": -1.0,
-            "title": "Threshold",
-            "type": "integer"
-          }
-        },
-        "title": "BulkAssetsArtConfig",
-        "type": "object"
-      },
-      "BulkAssetsArtConfig-Output": {
-        "additionalProperties": false,
-        "description": "Art-specific assets workflow configuration.",
-        "properties": {
-          "art_types": {
-            "items": {
-              "$ref": "#/components/schemas/ArtType"
-            },
-            "title": "Art Types",
-            "type": "array"
-          },
-          "source_order": {
-            "$ref": "#/components/schemas/SourceOrder_ArtSourceStep_",
-            "description": "Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it."
-          },
-          "threshold": {
-            "default": -1,
-            "maximum": 10.0,
-            "minimum": -1.0,
-            "title": "Threshold",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "art_types",
-          "source_order",
-          "threshold"
-        ],
-        "title": "BulkAssetsArtConfig",
-        "type": "object"
-      },
-      "BulkAssetsRequest-Input": {
-        "additionalProperties": false,
-        "description": "Validate the unified assets workflow request payload.",
-        "properties": {
-          "all_collections": {
-            "default": false,
-            "title": "All Collections",
-            "type": "boolean"
-          },
-          "art": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BulkAssetsArtConfig-Input"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "collection_groups": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GroupNames"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The collections of these groups."
-          },
-          "collection_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "exclusiveMinimum": 0.0,
-                  "maximum": 9007199254740991.0,
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "These collections, besides any groups.",
-            "title": "Collection Ids"
-          },
-          "include_unmonitored": {
-            "default": false,
-            "description": "Include unmonitored items in either target scope.",
-            "title": "Include Unmonitored",
-            "type": "boolean"
-          },
-          "item_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "exclusiveMinimum": 0.0,
-                  "maximum": 9007199254740991.0,
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Item Ids"
-          },
-          "library_ids": {
-            "$ref": "#/components/schemas/LibraryIds"
-          },
-          "skip_recent_unit": {
-            "$ref": "#/components/schemas/RecentUnit",
-            "default": "hours"
-          },
-          "skip_recent_val": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Skip Recent Val",
-            "type": "integer"
-          },
-          "themes": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BulkAssetsThemeConfig-Input"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "title": "BulkAssetsRequest",
-        "type": "object"
-      },
-      "BulkAssetsRequest-Output": {
-        "additionalProperties": false,
-        "description": "Validate the unified assets workflow request payload.",
-        "properties": {
-          "all_collections": {
-            "default": false,
-            "title": "All Collections",
-            "type": "boolean"
-          },
-          "art": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BulkAssetsArtConfig-Output"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "collection_groups": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GroupNames"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The collections of these groups."
-          },
-          "collection_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "exclusiveMinimum": 0.0,
-                  "maximum": 9007199254740991.0,
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "These collections, besides any groups.",
-            "title": "Collection Ids"
-          },
-          "include_unmonitored": {
-            "default": false,
-            "description": "Include unmonitored items in either target scope.",
-            "title": "Include Unmonitored",
-            "type": "boolean"
-          },
-          "item_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "exclusiveMinimum": 0.0,
-                  "maximum": 9007199254740991.0,
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Item Ids"
-          },
-          "library_ids": {
-            "$ref": "#/components/schemas/LibraryIds"
-          },
-          "skip_recent_unit": {
-            "$ref": "#/components/schemas/RecentUnit",
-            "default": "hours"
-          },
-          "skip_recent_val": {
-            "default": 0,
-            "minimum": 0.0,
-            "title": "Skip Recent Val",
-            "type": "integer"
-          },
-          "themes": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BulkAssetsThemeConfig-Output"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "library_ids",
-          "item_ids",
-          "collection_ids",
-          "collection_groups",
-          "all_collections",
-          "include_unmonitored",
-          "skip_recent_val",
-          "skip_recent_unit",
-          "art",
-          "themes"
-        ],
-        "title": "BulkAssetsRequest",
-        "type": "object"
-      },
-      "BulkAssetsRunResponse": {
-        "additionalProperties": false,
-        "description": "Immediate unified assets run status.",
-        "properties": {
-          "art": {
-            "default": "not_requested",
-            "enum": [
-              "started",
-              "already_running",
-              "not_requested"
-            ],
-            "title": "Art",
-            "type": "string"
-          },
-          "themes": {
-            "default": "not_requested",
-            "enum": [
-              "started",
-              "already_running",
-              "not_requested"
-            ],
-            "title": "Themes",
-            "type": "string"
-          }
-        },
-        "required": [
-          "art",
-          "themes"
-        ],
-        "title": "BulkAssetsRunResponse",
-        "type": "object"
-      },
-      "BulkAssetsScheduleResponse": {
-        "additionalProperties": false,
-        "description": "Saved unified assets schedule response.",
-        "properties": {
-          "config": {
-            "$ref": "#/components/schemas/BulkAssetsRequest-Output"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "cron_expression": {
-            "title": "Cron Expression",
-            "type": "string"
-          },
-          "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "kind": {
-            "const": "assets",
-            "default": "assets",
-            "title": "Kind",
-            "type": "string"
-          },
-          "last_run": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScheduleRunSummary"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "last_run_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Run At"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "next_run": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Run"
-          },
-          "run_status": {
-            "$ref": "#/components/schemas/ScheduleRunStatus",
-            "default": "idle"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          },
-          "waiting_for": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What a queued or waiting run is waiting for.",
-            "title": "Waiting For"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "enabled",
-          "cron_expression",
-          "next_run",
-          "created_at",
-          "updated_at",
-          "last_run_at",
-          "last_run",
-          "run_status",
-          "waiting_for",
-          "kind",
-          "config"
-        ],
-        "title": "BulkAssetsScheduleResponse",
-        "type": "object"
-      },
-      "BulkAssetsScheduleWrite": {
-        "additionalProperties": false,
-        "description": "Create or update a saved assets schedule.",
-        "properties": {
-          "config": {
-            "$ref": "#/components/schemas/BulkAssetsRequest-Input"
-          },
-          "cron_expression": {
-            "$ref": "#/components/schemas/CronExpression"
-          },
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "name": {
-            "$ref": "#/components/schemas/DisplayName"
-          }
-        },
-        "required": [
-          "name",
-          "cron_expression",
-          "config"
-        ],
-        "title": "BulkAssetsScheduleWrite",
-        "type": "object"
-      },
-      "BulkAssetsStopRequest": {
-        "additionalProperties": false,
-        "description": "Selected assets workflows to stop.",
-        "properties": {
-          "art": {
-            "default": true,
-            "title": "Art",
-            "type": "boolean"
-          },
-          "themes": {
-            "default": true,
-            "title": "Themes",
-            "type": "boolean"
-          }
-        },
-        "title": "BulkAssetsStopRequest",
-        "type": "object"
-      },
-      "BulkAssetsThemeConfig-Input": {
-        "additionalProperties": false,
-        "description": "Theme-specific assets workflow configuration.",
-        "properties": {
-          "source_order": {
-            "$ref": "#/components/schemas/SourceOrder_ThemeSourceStep_",
-            "description": "Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it."
-          }
-        },
-        "title": "BulkAssetsThemeConfig",
-        "type": "object"
-      },
-      "BulkAssetsThemeConfig-Output": {
-        "additionalProperties": false,
-        "description": "Theme-specific assets workflow configuration.",
-        "properties": {
-          "source_order": {
-            "$ref": "#/components/schemas/SourceOrder_ThemeSourceStep_",
-            "description": "Sources in the order they are tried. Those before `current_selection` may replace what a slot holds, its saved selection or a theme in place; those after it only fill slots that hold nothing. A saved selection missing from disk is downloaded again when no source replaces it."
-          }
-        },
-        "required": [
-          "source_order"
-        ],
-        "title": "BulkAssetsThemeConfig",
         "type": "object"
       },
       "BulkCollectionMonitorUpdate": {
@@ -9808,7 +10001,7 @@
       },
       "FixAuditRequest": {
         "additionalProperties": false,
-        "description": "Findings selected from one server audit's results, to fix in one run.\n\nItem images are unlocked and refreshed, collection images uploaded again;\nthemes have their server theme deleted first, then their item is refreshed.",
+        "description": "Findings selected from one audit's results, to fix in one run.\n\nItem images are unlocked and refreshed, collection images uploaded again;\nthemes have their server theme deleted first, then their item is refreshed.",
         "properties": {
           "snapshot_finished_at": {
             "format": "date-time",
@@ -9817,14 +10010,14 @@
           },
           "targets": {
             "items": {
-              "$ref": "#/components/schemas/ServerAuditRefreshTarget"
+              "$ref": "#/components/schemas/AuditRefreshTarget"
             },
             "title": "Targets",
             "type": "array"
           },
           "themes": {
             "items": {
-              "$ref": "#/components/schemas/ServerAuditThemeDeleteTarget"
+              "$ref": "#/components/schemas/AuditThemeDeleteTarget"
             },
             "title": "Themes",
             "type": "array"
@@ -10132,11 +10325,11 @@
         "description": "One kind of job; its value names it in events and persisted results.",
         "enum": [
           "sync",
-          "bulk_art",
-          "bulk_theme",
-          "asset_scan",
-          "server_audit",
-          "server_audit_fix",
+          "assets_art",
+          "assets_themes",
+          "renamer",
+          "audit",
+          "audit_fix",
           "catalog_sync",
           "backup",
           "download"
@@ -13896,178 +14089,6 @@
         "title": "ServerAsset",
         "type": "string"
       },
-      "ServerAuditRefreshTarget": {
-        "additionalProperties": false,
-        "description": "One image target selected from server audit results.\n\nAn item's image is refreshed from its local file; a collection's is\nuploaded again from the image Overture kept.",
-        "properties": {
-          "art_type": {
-            "$ref": "#/components/schemas/ArtType"
-          },
-          "collection_id": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "maximum": 9007199254740991.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Collection Id"
-          },
-          "item_id": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "maximum": 9007199254740991.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Item Id"
-          },
-          "season_id": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "maximum": 9007199254740991.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Season Id"
-          },
-          "server_id": {
-            "title": "Server Id",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "art_type",
-          "server_id"
-        ],
-        "title": "ServerAuditRefreshTarget",
-        "type": "object"
-      },
-      "ServerAuditRequest": {
-        "additionalProperties": false,
-        "description": "Validate the server audit request payload.",
-        "properties": {
-          "art_types": {
-            "items": {
-              "$ref": "#/components/schemas/ArtType"
-            },
-            "title": "Art Types",
-            "type": "array"
-          },
-          "check_collections": {
-            "default": false,
-            "title": "Check Collections",
-            "type": "boolean"
-          },
-          "check_themes": {
-            "default": true,
-            "title": "Check Themes",
-            "type": "boolean"
-          },
-          "item_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "exclusiveMinimum": 0.0,
-                  "maximum": 9007199254740991.0,
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Visit these items' folders instead of the selected roots.",
-            "title": "Item Ids"
-          },
-          "movie_folders": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Movie Folders",
-            "type": "array"
-          },
-          "show_folders": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Show Folders",
-            "type": "array"
-          }
-        },
-        "title": "ServerAuditRequest",
-        "type": "object"
-      },
-      "ServerAuditThemeDeleteTarget": {
-        "additionalProperties": false,
-        "description": "One theme delete target selected from server audit results.\n\nWithout a ``theme_id`` the server has no theme to delete, so the item is\nonly refreshed to pick up the local file. Collections name\n``collection_id`` instead and re-deliver their saved or downloaded theme.",
-        "properties": {
-          "collection_id": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "maximum": 9007199254740991.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Collection Id"
-          },
-          "item_id": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "maximum": 9007199254740991.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Item Id"
-          },
-          "server_id": {
-            "title": "Server Id",
-            "type": "integer"
-          },
-          "server_item_id": {
-            "minLength": 1,
-            "title": "Server Item Id",
-            "type": "string"
-          },
-          "theme_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Theme Id"
-          }
-        },
-        "required": [
-          "server_id",
-          "server_item_id"
-        ],
-        "title": "ServerAuditThemeDeleteTarget",
-        "type": "object"
-      },
       "ServerLibraryRead": {
         "additionalProperties": false,
         "description": "One movie or show library on a media server.",
@@ -14972,16 +14993,6 @@
         "title": "ThemeAssetSummary",
         "type": "object"
       },
-      "ThemeBulkSource": {
-        "description": "Theme source an Assets run can try.",
-        "enum": [
-          "overturedb",
-          "themerrdb",
-          "youtube_search"
-        ],
-        "title": "ThemeBulkSource",
-        "type": "string"
-      },
       "ThemeIdSource": {
         "description": "Evidence used to record an item's selected YouTube ID.",
         "enum": [
@@ -14992,6 +15003,16 @@
           "selection"
         ],
         "title": "ThemeIdSource",
+        "type": "string"
+      },
+      "ThemeRunSource": {
+        "description": "Theme source an Assets run can try.",
+        "enum": [
+          "overturedb",
+          "themerrdb",
+          "youtube_search"
+        ],
+        "title": "ThemeRunSource",
         "type": "string"
       },
       "ThemeSearchResponse": {
@@ -15083,7 +15104,7 @@
       "ThemeSourceStep": {
         "anyOf": [
           {
-            "$ref": "#/components/schemas/ThemeBulkSource"
+            "$ref": "#/components/schemas/ThemeRunSource"
           },
           {
             "$ref": "#/components/schemas/CurrentSelection"
@@ -16275,15 +16296,15 @@
         ]
       }
     },
-    "/api/asset-manager/delete": {
+    "/api/assets": {
       "post": {
-        "description": "Delete files a scan listed: JPEG, PNG and MP3 files Overture does not read.",
-        "operationId": "delete_assets",
+        "description": "Start selected Assets jobs.",
+        "operationId": "start_assets",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DeleteRequest"
+                "$ref": "#/components/schemas/AssetsRequest-Input"
               }
             }
           },
@@ -16294,7 +16315,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AssetDeleteResponse"
+                  "$ref": "#/components/schemas/AssetsRunResponse"
                 }
               }
             },
@@ -16329,16 +16350,6 @@
               }
             },
             "description": "An API key asked for a change, or the CSRF token is missing"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The scan it names is stale; scan again"
           },
           "413": {
             "content": {
@@ -16381,32 +16392,84 @@
             "ApiKey": []
           }
         ],
-        "summary": "Delete Assets",
+        "summary": "Start Assets",
         "tags": [
-          "asset-manager"
+          "assets"
         ]
       }
     },
-    "/api/asset-manager/rename": {
+    "/api/assets/schedules": {
+      "get": {
+        "description": "List saved assets schedules.",
+        "operationId": "list_assets_schedules",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AssetsScheduleResponse"
+                  },
+                  "title": "Response List Assets Schedules",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "List Assets Schedules",
+        "tags": [
+          "assets"
+        ]
+      },
       "post": {
-        "description": "Rename a list of files. Never overwrites existing targets.",
-        "operationId": "rename_assets",
+        "description": "Create a saved assets schedule.",
+        "operationId": "create_assets_schedule",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RenameRequest"
+                "$ref": "#/components/schemas/AssetsScheduleWrite"
               }
             }
           },
           "required": true
         },
         "responses": {
-          "200": {
+          "201": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AssetRenameResponse"
+                  "$ref": "#/components/schemas/AssetsScheduleResponse"
                 }
               }
             },
@@ -16441,16 +16504,6 @@
               }
             },
             "description": "An API key asked for a change, or the CSRF token is missing"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The scan it names is stale; scan again"
           },
           "413": {
             "content": {
@@ -16493,25 +16546,341 @@
             "ApiKey": []
           }
         ],
-        "summary": "Rename Assets",
+        "summary": "Create Assets Schedule",
         "tags": [
-          "asset-manager"
+          "assets"
         ]
       }
     },
-    "/api/asset-manager/scan": {
-      "post": {
-        "description": "Start an asset scan in the background.",
-        "operationId": "start_scan",
+    "/api/assets/schedules/{schedule_id}": {
+      "delete": {
+        "description": "Delete a saved assets schedule.",
+        "operationId": "delete_assets_schedule",
+        "parameters": [
+          {
+            "description": "Saved schedule ID",
+            "in": "path",
+            "name": "schedule_id",
+            "required": true,
+            "schema": {
+              "description": "Saved schedule ID",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Schedule Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing has the ID or key the path names"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request breaks the schema or a rule"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Delete Assets Schedule",
+        "tags": [
+          "assets"
+        ]
+      },
+      "put": {
+        "description": "Update a saved assets schedule.",
+        "operationId": "update_assets_schedule",
+        "parameters": [
+          {
+            "description": "Saved schedule ID",
+            "in": "path",
+            "name": "schedule_id",
+            "required": true,
+            "schema": {
+              "description": "Saved schedule ID",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Schedule Id",
+              "type": "integer"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ScanRequest"
+                "$ref": "#/components/schemas/AssetsScheduleWrite"
               }
             }
           },
           "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetsScheduleResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not text in the declared encoding"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing has the ID or key the path names"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The body is larger than the route accepts"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request breaks the schema or a rule"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Update Assets Schedule",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/api/assets/schedules/{schedule_id}/run": {
+      "post": {
+        "description": "Queue a saved assets schedule for immediate execution.",
+        "operationId": "run_assets_schedule",
+        "parameters": [
+          {
+            "description": "Saved schedule ID",
+            "in": "path",
+            "name": "schedule_id",
+            "required": true,
+            "schema": {
+              "description": "Saved schedule ID",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Schedule Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing has the ID or key the path names"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request breaks the schema or a rule"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Run Assets Schedule",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/api/assets/stop": {
+      "post": {
+        "description": "Stop running Assets jobs.",
+        "operationId": "stop_assets",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AssetsStopRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
         },
         "responses": {
           "200": {
@@ -16595,16 +16964,148 @@
             "ApiKey": []
           }
         ],
-        "summary": "Start Scan",
+        "summary": "Stop Assets",
         "tags": [
-          "asset-manager"
+          "assets"
         ]
       }
     },
-    "/api/asset-manager/scan/stop": {
+    "/api/audit/fix": {
       "post": {
-        "description": "Stop a running asset scan.",
-        "operationId": "stop_scan",
+        "description": "Start fixing selected findings, then verify each one.\n\nImages are unlocked and refreshed; themes have their server theme deleted\nbefore their item is refreshed.",
+        "operationId": "fix_audit_findings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FixAuditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not text in the declared encoding"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No media server is configured"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The body is larger than the route accepts"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request breaks the schema or a rule"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server is unavailable"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Fix Audit Findings",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/audit/fix/stop": {
+      "post": {
+        "description": "Stop fixing audit findings.",
+        "operationId": "stop_audit_fix",
         "responses": {
           "200": {
             "content": {
@@ -16635,6 +17136,36 @@
               }
             },
             "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No media server is configured"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server is unavailable"
           }
         },
         "security": [
@@ -16645,9 +17176,221 @@
             "ApiKey": []
           }
         ],
-        "summary": "Stop Scan",
+        "summary": "Stop Audit Fix",
         "tags": [
-          "asset-manager"
+          "audit"
+        ]
+      }
+    },
+    "/api/audit/scan": {
+      "post": {
+        "description": "Start an audit comparing local assets to current media-server assets.",
+        "operationId": "start_audit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not text in the declared encoding"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No media server is configured"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The body is larger than the route accepts"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request breaks the schema or a rule"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server is unavailable"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Start Audit",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/api/audit/scan/stop": {
+      "post": {
+        "description": "Stop a running audit.",
+        "operationId": "stop_audit",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No media server is configured"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server is unavailable"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Stop Audit",
+        "tags": [
+          "audit"
         ]
       }
     },
@@ -17474,680 +18217,6 @@
         "summary": "Update Backup Schedule",
         "tags": [
           "backups"
-        ]
-      }
-    },
-    "/api/bulk/assets": {
-      "post": {
-        "description": "Start selected bulk assets jobs.",
-        "operationId": "start_bulk_assets",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BulkAssetsRequest-Input"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BulkAssetsRunResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The body is not text in the declared encoding"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the API key is not valid"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "An API key asked for a change, or the CSRF token is missing"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The body is larger than the route accepts"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ValidationErrorResponse"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "The request breaks the schema or a rule"
-          }
-        },
-        "security": [
-          {
-            "Session": []
-          },
-          {
-            "ApiKey": []
-          }
-        ],
-        "summary": "Start Bulk Assets",
-        "tags": [
-          "bulk"
-        ]
-      }
-    },
-    "/api/bulk/assets/schedules": {
-      "get": {
-        "description": "List saved assets schedules.",
-        "operationId": "list_bulk_assets_schedules",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/BulkAssetsScheduleResponse"
-                  },
-                  "title": "Response List Bulk Assets Schedules",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the API key is not valid"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "An API key asked for a change, or the CSRF token is missing"
-          }
-        },
-        "security": [
-          {
-            "Session": []
-          },
-          {
-            "ApiKey": []
-          }
-        ],
-        "summary": "List Bulk Assets Schedules",
-        "tags": [
-          "bulk"
-        ]
-      },
-      "post": {
-        "description": "Create a saved assets schedule.",
-        "operationId": "create_bulk_assets_schedule",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BulkAssetsScheduleWrite"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BulkAssetsScheduleResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The body is not text in the declared encoding"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the API key is not valid"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "An API key asked for a change, or the CSRF token is missing"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The body is larger than the route accepts"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ValidationErrorResponse"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "The request breaks the schema or a rule"
-          }
-        },
-        "security": [
-          {
-            "Session": []
-          },
-          {
-            "ApiKey": []
-          }
-        ],
-        "summary": "Create Bulk Assets Schedule",
-        "tags": [
-          "bulk"
-        ]
-      }
-    },
-    "/api/bulk/assets/schedules/{schedule_id}": {
-      "delete": {
-        "description": "Delete a saved assets schedule.",
-        "operationId": "delete_bulk_assets_schedule",
-        "parameters": [
-          {
-            "description": "Saved schedule ID",
-            "in": "path",
-            "name": "schedule_id",
-            "required": true,
-            "schema": {
-              "description": "Saved schedule ID",
-              "exclusiveMinimum": 0,
-              "maximum": 9007199254740991,
-              "title": "Schedule Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StatusResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the API key is not valid"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "An API key asked for a change, or the CSRF token is missing"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Nothing has the ID or key the path names"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ValidationErrorResponse"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "The request breaks the schema or a rule"
-          }
-        },
-        "security": [
-          {
-            "Session": []
-          },
-          {
-            "ApiKey": []
-          }
-        ],
-        "summary": "Delete Bulk Assets Schedule",
-        "tags": [
-          "bulk"
-        ]
-      },
-      "put": {
-        "description": "Update a saved assets schedule.",
-        "operationId": "update_bulk_assets_schedule",
-        "parameters": [
-          {
-            "description": "Saved schedule ID",
-            "in": "path",
-            "name": "schedule_id",
-            "required": true,
-            "schema": {
-              "description": "Saved schedule ID",
-              "exclusiveMinimum": 0,
-              "maximum": 9007199254740991,
-              "title": "Schedule Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BulkAssetsScheduleWrite"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BulkAssetsScheduleResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The body is not text in the declared encoding"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the API key is not valid"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "An API key asked for a change, or the CSRF token is missing"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Nothing has the ID or key the path names"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The body is larger than the route accepts"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ValidationErrorResponse"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "The request breaks the schema or a rule"
-          }
-        },
-        "security": [
-          {
-            "Session": []
-          },
-          {
-            "ApiKey": []
-          }
-        ],
-        "summary": "Update Bulk Assets Schedule",
-        "tags": [
-          "bulk"
-        ]
-      }
-    },
-    "/api/bulk/assets/schedules/{schedule_id}/run": {
-      "post": {
-        "description": "Queue a saved assets schedule for immediate execution.",
-        "operationId": "run_bulk_assets_schedule",
-        "parameters": [
-          {
-            "description": "Saved schedule ID",
-            "in": "path",
-            "name": "schedule_id",
-            "required": true,
-            "schema": {
-              "description": "Saved schedule ID",
-              "exclusiveMinimum": 0,
-              "maximum": 9007199254740991,
-              "title": "Schedule Id",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StatusResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the API key is not valid"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "An API key asked for a change, or the CSRF token is missing"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Nothing has the ID or key the path names"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ValidationErrorResponse"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "The request breaks the schema or a rule"
-          }
-        },
-        "security": [
-          {
-            "Session": []
-          },
-          {
-            "ApiKey": []
-          }
-        ],
-        "summary": "Run Bulk Assets Schedule",
-        "tags": [
-          "bulk"
-        ]
-      }
-    },
-    "/api/bulk/assets/stop": {
-      "post": {
-        "description": "Stop running bulk assets jobs.",
-        "operationId": "stop_bulk_assets",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/BulkAssetsStopRequest"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Body"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StatusResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The body is not text in the declared encoding"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the API key is not valid"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "An API key asked for a change, or the CSRF token is missing"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The body is larger than the route accepts"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ValidationErrorResponse"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "The request breaks the schema or a rule"
-          }
-        },
-        "security": [
-          {
-            "Session": []
-          },
-          {
-            "ApiKey": []
-          }
-        ],
-        "summary": "Stop Bulk Assets",
-        "tags": [
-          "bulk"
         ]
       }
     },
@@ -26309,10 +26378,10 @@
               "description": "Job kind",
               "enum": [
                 "sync",
-                "bulk_art",
-                "bulk_theme",
-                "asset_scan",
-                "server_audit"
+                "assets_art",
+                "assets_themes",
+                "renamer",
+                "audit"
               ]
             }
           },
@@ -28157,7 +28226,7 @@
     },
     "/api/library/items/{item_id}/art/{art_type}/sources": {
       "get": {
-        "description": "Fetch art options from TMDB and/or the configured media server.",
+        "description": "Fetch art options from TMDB, OvertureDB and the media servers.",
         "operationId": "get_art_sources",
         "parameters": [
           {
@@ -28201,6 +28270,18 @@
               ],
               "description": "Required for season_poster, ignored otherwise",
               "title": "Season Id"
+            }
+          },
+          {
+            "description": "Ask the media servers even when the settings leave them out",
+            "in": "query",
+            "name": "media_servers",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Ask the media servers even when the settings leave them out",
+              "title": "Media Servers",
+              "type": "boolean"
             }
           }
         ],
@@ -29896,15 +29977,239 @@
         ]
       }
     },
-    "/api/server-audit/fix": {
+    "/api/renamer/delete": {
       "post": {
-        "description": "Start fixing selected findings, then verify each one.\n\nImages are unlocked and refreshed; themes have their server theme deleted\nbefore their item is refreshed.",
-        "operationId": "fix_audit_findings",
+        "description": "Delete files a scan listed: JPEG, PNG and MP3 files Overture does not read.",
+        "operationId": "delete_assets",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/FixAuditRequest"
+                "$ref": "#/components/schemas/DeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetDeleteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not text in the declared encoding"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The scan it names is stale; scan again"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The body is larger than the route accepts"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request breaks the schema or a rule"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Delete Assets",
+        "tags": [
+          "renamer"
+        ]
+      }
+    },
+    "/api/renamer/rename": {
+      "post": {
+        "description": "Rename a list of files. Never overwrites existing targets.",
+        "operationId": "rename_assets",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetRenameResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not text in the declared encoding"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The scan it names is stale; scan again"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The body is larger than the route accepts"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request breaks the schema or a rule"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Rename Assets",
+        "tags": [
+          "renamer"
+        ]
+      }
+    },
+    "/api/renamer/scan": {
+      "post": {
+        "description": "Start an asset scan in the background.",
+        "operationId": "start_scan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScanRequest"
               }
             }
           },
@@ -29951,16 +30256,6 @@
             },
             "description": "An API key asked for a change, or the CSRF token is missing"
           },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No media server is configured"
-          },
           "413": {
             "content": {
               "application/json": {
@@ -29992,26 +30287,6 @@
               }
             },
             "description": "The request breaks the schema or a rule"
-          },
-          "502": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A media server failed the request"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A media server is unavailable"
           }
         },
         "security": [
@@ -30022,16 +30297,16 @@
             "ApiKey": []
           }
         ],
-        "summary": "Fix Audit Findings",
+        "summary": "Start Scan",
         "tags": [
-          "server-audit"
+          "renamer"
         ]
       }
     },
-    "/api/server-audit/fix/stop": {
+    "/api/renamer/scan/stop": {
       "post": {
-        "description": "Stop fixing audit findings.",
-        "operationId": "stop_audit_fix",
+        "description": "Stop a running asset scan.",
+        "operationId": "stop_scan",
         "responses": {
           "200": {
             "content": {
@@ -30062,36 +30337,6 @@
               }
             },
             "description": "An API key asked for a change, or the CSRF token is missing"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No media server is configured"
-          },
-          "502": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A media server failed the request"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A media server is unavailable"
           }
         },
         "security": [
@@ -30102,221 +30347,9 @@
             "ApiKey": []
           }
         ],
-        "summary": "Stop Audit Fix",
+        "summary": "Stop Scan",
         "tags": [
-          "server-audit"
-        ]
-      }
-    },
-    "/api/server-audit/scan": {
-      "post": {
-        "description": "Start an audit comparing local assets to current media-server assets.",
-        "operationId": "start_server_audit",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ServerAuditRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StatusResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The body is not text in the declared encoding"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the API key is not valid"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "An API key asked for a change, or the CSRF token is missing"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No media server is configured"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The body is larger than the route accepts"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ValidationErrorResponse"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "The request breaks the schema or a rule"
-          },
-          "502": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A media server failed the request"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A media server is unavailable"
-          }
-        },
-        "security": [
-          {
-            "Session": []
-          },
-          {
-            "ApiKey": []
-          }
-        ],
-        "summary": "Start Server Audit",
-        "tags": [
-          "server-audit"
-        ]
-      }
-    },
-    "/api/server-audit/scan/stop": {
-      "post": {
-        "description": "Stop a running server audit.",
-        "operationId": "stop_server_audit",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StatusResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the API key is not valid"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "An API key asked for a change, or the CSRF token is missing"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No media server is configured"
-          },
-          "502": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A media server failed the request"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A media server is unavailable"
-          }
-        },
-        "security": [
-          {
-            "Session": []
-          },
-          {
-            "ApiKey": []
-          }
-        ],
-        "summary": "Stop Server Audit",
-        "tags": [
-          "server-audit"
+          "renamer"
         ]
       }
     },
@@ -32631,7 +32664,7 @@
     },
     {
       "description": "Assets runs: art and themes for many titles at once, and schedules.",
-      "name": "bulk"
+      "name": "assets"
     },
     {
       "description": "Library syncs and their schedules.",
@@ -32643,11 +32676,11 @@
     },
     {
       "description": "Comparing what the servers hold with what Overture chose.",
-      "name": "server-audit"
+      "name": "audit"
     },
     {
-      "description": "Files in the media folders that Overture manages.",
-      "name": "asset-manager"
+      "description": "Misnamed art and theme files in the media folders, renamed or deleted.",
+      "name": "renamer"
     },
     {
       "description": "What running and finished jobs did.",

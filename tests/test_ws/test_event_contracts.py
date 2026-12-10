@@ -88,11 +88,11 @@ def test_job_envelopes_accept_typed_public_error_metadata() -> None:
     assert payload["job"]["error"] == {"message": "failed safely"}
 
 
-def test_bulk_events_point_at_their_persisted_log() -> None:
+def test_assets_events_point_at_their_persisted_log() -> None:
     payload = _validated_payload(
-        "match.progress",
+        "assets.art.progress",
         {
-            "job": {"kind": "bulk_art", "status": "progress"},
+            "job": {"kind": "assets_art", "status": "progress"},
             "done": 1,
             "total": 2,
             "log_targets": {"Adopted": 1},
@@ -102,7 +102,7 @@ def test_bulk_events_point_at_their_persisted_log() -> None:
     )
     assert (payload["run_id"], payload["log_total"]) == ("run-1", 3)
     with pytest.raises(ValidationError):
-        validate_event_payload("match.progress", {"result": {"title": "Movie"}})
+        validate_event_payload("assets.art.progress", {"result": {"title": "Movie"}})
 
 
 def test_every_registry_event_validates_payload_and_rejects_unknown_fields() -> None:
@@ -125,9 +125,9 @@ def test_every_registry_event_validates_payload_and_rejects_unknown_fields() -> 
             validate_event_payload(event_name, bad_payload)
 
 
-def test_asset_scan_payload_contract_accepts_snapshots() -> None:
+def test_renamer_payload_contract_accepts_snapshots() -> None:
     payload = _validated_payload(
-        "assets.scan.completed",
+        "renamer.completed",
         {
             "issues": [
                 {
@@ -197,7 +197,7 @@ _EXACT_SAMPLE_PAYLOADS: frozendict[str, dict[str, Any]] = frozendict(
         },
         "item.updated": {"media_item_id": 1},
         "job.snapshot.cleared": {
-            "kind": "asset_scan",
+            "kind": "renamer",
             "finished_at": "2026-05-31T00:00:00+00:00",
         },
         "schedules.changed": {"kind": "sync"},
@@ -212,10 +212,13 @@ _EXACT_SAMPLE_PAYLOADS: frozendict[str, dict[str, Any]] = frozendict(
 
 _PREFIX_SAMPLE_PAYLOADS: tuple[tuple[str, dict[str, Any]], ...] = (
     ("sync.", {"job": {"kind": "sync", "status": "progress"}, "done": 0}),
-    ("match.", {"job": {"kind": "bulk_art", "status": "progress"}, "done": 0}),
-    ("theme.", {"job": {"kind": "bulk_theme", "status": "progress"}, "done": 0}),
-    ("assets.scan.", {"done": 0, "total": 1}),
-    ("server.audit.", {"done": 0, "total": 1}),
+    ("assets.art.", {"job": {"kind": "assets_art", "status": "progress"}, "done": 0}),
+    (
+        "assets.themes.",
+        {"job": {"kind": "assets_themes", "status": "progress"}, "done": 0},
+    ),
+    ("renamer.", {"done": 0, "total": 1}),
+    ("audit.", {"done": 0, "total": 1}),
     (
         "download.",
         {

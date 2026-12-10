@@ -21,7 +21,7 @@ lazy from overture.catalog_contract.contract import (
 lazy from overture.config import Settings
 lazy from overture.db.models.catalog import CatalogItem
 lazy from overture.db.models.media_item import MediaItem
-lazy from overture.domain import ArtType, MediaType, ThemeBulkSource
+lazy from overture.domain import ArtType, MediaType, ThemeRunSource
 lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.schemas.catalog import CatalogSyncStats
 lazy from overture.services.catalog import presets as catalog_presets
@@ -349,7 +349,7 @@ async def test_replace_catalog_persists_entries_field_for_field(
     assert [season.season_num for season in seasons] == [0, 1]
 
 
-BOTH = (ThemeBulkSource.OVERTUREDB, ThemeBulkSource.THEMERRDB)
+BOTH = (ThemeRunSource.OVERTUREDB, ThemeRunSource.THEMERRDB)
 
 
 def test_catalog_index_youtube_id_prefers_primary_and_falls_back() -> None:
@@ -383,8 +383,8 @@ def test_catalog_index_youtube_id_prefers_primary_and_falls_back() -> None:
         (item2, None, "secondary12"),
         (item3, None, None),
     ):
-        assert index.theme(item, [ThemeBulkSource.OVERTUREDB]).value == overturedb
-        assert index.theme(item, [ThemeBulkSource.THEMERRDB]).value == themerrdb
+        assert index.theme(item, [ThemeRunSource.OVERTUREDB]).value == overturedb
+        assert index.theme(item, [ThemeRunSource.THEMERRDB]).value == themerrdb
         # The first source holding an ID wins.
         assert index.theme(item, BOTH).value == (overturedb or themerrdb)
     assert (

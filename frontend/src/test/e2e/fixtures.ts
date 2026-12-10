@@ -173,9 +173,7 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
       await page.route("**/api/library/libraries{,?*}", async (route) =>
         route.fulfill({ json: [] }),
       );
-      await page.route("**/api/bulk/assets/schedules", async (route) =>
-        route.fulfill({ json: [] }),
-      );
+      await page.route("**/api/assets/schedules", async (route) => route.fulfill({ json: [] }));
       await page.route("**/api/media-server/libraries", async (route) =>
         route.fulfill({ json: [] }),
       );

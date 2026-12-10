@@ -27,15 +27,15 @@ lazy from overture.domain import (
     DEFAULT_THEME_SOURCE_ORDER,
     MATCH_THRESHOLD_DEFAULT,
     MATCH_THRESHOLD_MAX,
-    ArtBulkSource,
+    ArtRunSource,
     ArtType,
     AssetStatus,
     MediaType,
     RecentUnit,
     ServerAsset,
     ServerType,
-    ThemeBulkSource,
     ThemeIdSource,
+    ThemeRunSource,
 )
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.main import health_router
@@ -48,17 +48,24 @@ lazy from overture.routers import settings as settings_router
 lazy from overture.routers.art import SaveArtRequest
 lazy from overture.routers.sync import SyncRunRequest, SyncScheduleWrite
 lazy from overture.schemas.app import HealthResponse, ReadinessResponse
+lazy from overture.schemas.asset_runs import (
+    ArtRunRequest,
+    AssetsArtConfig,
+    AssetsRequest,
+    AssetsThemeConfig,
+    ThemeRunRequest,
+)
 lazy from overture.schemas.assets import (
     ArtAssetSummary,
     ThemeAssetSummary,
     TitleAssetsSummary,
 )
-lazy from overture.schemas.bulk import (
-    BulkAssetsArtConfig,
-    BulkAssetsRequest,
-    BulkAssetsThemeConfig,
-    BulkMatchArtRequest,
-    BulkThemeRequest,
+lazy from overture.schemas.audit import (
+    AuditRefreshTarget,
+    AuditRequest,
+    AuditStatus,
+    AuditThemeDeleteTarget,
+    FixAuditRequest,
 )
 lazy from overture.schemas.collections import (
     collection_read,
@@ -74,13 +81,6 @@ lazy from overture.schemas.library import (
     season_read_from_model,
 )
 lazy from overture.schemas.media_server import ServerLibraryRead
-lazy from overture.schemas.server_audit import (
-    AuditStatus,
-    FixAuditRequest,
-    ServerAuditRefreshTarget,
-    ServerAuditRequest,
-    ServerAuditThemeDeleteTarget,
-)
 lazy from overture.schemas.settings import ConnectivityStatusResponse
 lazy from overture.schemas.themes import (
     SearchRequest,
@@ -89,7 +89,7 @@ lazy from overture.schemas.themes import (
 lazy from overture.services import health
 lazy from overture.services.art.targets import target_label
 lazy from overture.services.asset_runs.plan import kinds
-lazy from overture.services.server_audit.work import (
+lazy from overture.services.audit.work import (
     AuditTarget,
     item_audit_work,
     item_in_selected_roots,
@@ -147,7 +147,7 @@ class TestRestResponseContracts:
                 "backups",
                 "catalog",
                 "schedules",
-                "asset_manager",
+                "renamer",
                 "provider_registry",
                 "tmdb",
                 "events",
@@ -565,54 +565,54 @@ class TestArtRequestContract:
             SaveArtRequest.model_validate(body)
 
 
-class TestBulkRequestContract:
-    def test_bulk_assets_request_shares_libraries_and_skip_settings(self) -> None:
-        request = BulkAssetsRequest(
+class TestAssetsRequestContract:
+    def test_assets_request_shares_libraries_and_skip_settings(self) -> None:
+        request = AssetsRequest(
             library_ids=["1", "1", "2"],
             skip_recent_val=2,
             skip_recent_unit=RecentUnit.DAYS,
-            art=BulkAssetsArtConfig(
-                source_order=[ArtBulkSource.OVERTUREDB, CURRENT_SELECTION]
+            art=AssetsArtConfig(
+                source_order=[ArtRunSource.OVERTUREDB, CURRENT_SELECTION]
             ),
-            themes=BulkAssetsThemeConfig(
-                source_order=[CURRENT_SELECTION, ThemeBulkSource.YOUTUBE_SEARCH]
+            themes=AssetsThemeConfig(
+                source_order=[CURRENT_SELECTION, ThemeRunSource.YOUTUBE_SEARCH]
             ),
         )
 
         assert request.library_ids == ["1", "2"]
-        assert request.art_request() == BulkMatchArtRequest(
+        assert request.art_request() == ArtRunRequest(
             library_ids=["1", "2"],
             skip_recent_val=2,
             skip_recent_unit=RecentUnit.DAYS,
             art_types=[ArtType.POSTER, ArtType.BACKGROUND],
-            source_order=[ArtBulkSource.OVERTUREDB, CURRENT_SELECTION],
+            source_order=[ArtRunSource.OVERTUREDB, CURRENT_SELECTION],
             threshold=ASSETS_MATCH_THRESHOLD_DEFAULT,
         )
-        assert request.theme_request() == BulkThemeRequest(
+        assert request.theme_request() == ThemeRunRequest(
             library_ids=["1", "2"],
             skip_recent_val=2,
             skip_recent_unit=RecentUnit.DAYS,
-            source_order=[CURRENT_SELECTION, ThemeBulkSource.YOUTUBE_SEARCH],
+            source_order=[CURRENT_SELECTION, ThemeRunSource.YOUTUBE_SEARCH],
         )
 
-    def test_bulk_assets_request_requires_a_selected_workflow(self) -> None:
+    def test_assets_request_requires_a_selected_workflow(self) -> None:
         with pytest.raises(ValidationError):
-            BulkAssetsRequest()
+            AssetsRequest()
 
-    def test_bulk_art_request_defaults_and_deduplicates_library_ids(self) -> None:
-        request = BulkMatchArtRequest(library_ids=["1", "1", "2"])
+    def test_assets_art_request_defaults_and_deduplicates_library_ids(self) -> None:
+        request = ArtRunRequest(library_ids=["1", "1", "2"])
 
         assert request.library_ids == ["1", "2"]
         assert request.art_types == ["poster", "background"]
         assert request.source_order == list(DEFAULT_ART_SOURCE_ORDER)
 
-    def test_bulk_art_request_deduplicates_source_order(self) -> None:
-        request = BulkMatchArtRequest(
+    def test_assets_art_request_deduplicates_source_order(self) -> None:
+        request = ArtRunRequest(
             source_order=[
-                ArtBulkSource.OVERTUREDB,
+                ArtRunSource.OVERTUREDB,
                 CURRENT_SELECTION,
-                ArtBulkSource.LOCAL_ART_MATCHING,
-                ArtBulkSource.OVERTUREDB,
+                ArtRunSource.LOCAL_ART_MATCHING,
+                ArtRunSource.OVERTUREDB,
                 CURRENT_SELECTION,
             ],
         )
@@ -623,7 +623,7 @@ class TestBulkRequestContract:
             "local_art_matching",
         ]
 
-    def test_bulk_art_request_rejects_invalid_values(self) -> None:
+    def test_assets_art_request_rejects_invalid_values(self) -> None:
         invalid_cases: list[dict[str, Any]] = [
             {"art_types": ["theme"]},
             {"library_ids": [""]},
@@ -640,36 +640,36 @@ class TestBulkRequestContract:
         ]
         for payload in invalid_cases:
             with pytest.raises(ValidationError):
-                BulkMatchArtRequest.model_validate(payload)
+                ArtRunRequest.model_validate(payload)
 
-    def test_bulk_theme_request_deduplicates_and_validates_library_ids(self) -> None:
-        assert BulkThemeRequest(library_ids=["movies", "movies", "tv"]).library_ids == [
+    def test_assets_themes_request_deduplicates_and_validates_library_ids(self) -> None:
+        assert ThemeRunRequest(library_ids=["movies", "movies", "tv"]).library_ids == [
             "movies",
             "tv",
         ]
-        assert BulkThemeRequest().source_order == list(DEFAULT_THEME_SOURCE_ORDER)
-        assert BulkThemeRequest().skip_recent_val == 0
-        assert BulkThemeRequest().skip_recent_unit == "hours"
-        assert BulkThemeRequest(
+        assert ThemeRunRequest().source_order == list(DEFAULT_THEME_SOURCE_ORDER)
+        assert ThemeRunRequest().skip_recent_val == 0
+        assert ThemeRunRequest().skip_recent_unit == "hours"
+        assert ThemeRunRequest(
             source_order=[
-                ThemeBulkSource.OVERTUREDB,
-                ThemeBulkSource.YOUTUBE_SEARCH,
-                ThemeBulkSource.OVERTUREDB,
+                ThemeRunSource.OVERTUREDB,
+                ThemeRunSource.YOUTUBE_SEARCH,
+                ThemeRunSource.OVERTUREDB,
                 CURRENT_SELECTION,
             ],
         ).source_order == ["overturedb", "youtube_search", "current_selection"]
 
         for library_ids in ([""], ["x" * 129], [str(i) for i in range(201)]):
             with pytest.raises(ValidationError):
-                BulkThemeRequest(library_ids=library_ids)
+                ThemeRunRequest(library_ids=library_ids)
         for source_order in ([], ["local_art_matching"], ["overturedb"]):
             with pytest.raises(ValidationError):
-                BulkThemeRequest.model_validate({"source_order": source_order})
+                ThemeRunRequest.model_validate({"source_order": source_order})
         for payload in ({"skip_recent_val": -1}, {"skip_recent_unit": "weeks"}):
             with pytest.raises(ValidationError):
-                BulkThemeRequest.model_validate(payload)
+                ThemeRunRequest.model_validate(payload)
 
-    def test_bulk_label_helper_covers_item_and_season_scope(self) -> None:
+    def test_run_label_helper_covers_item_and_season_scope(self) -> None:
         item = MediaItem(
             id=1,
             media_type=MediaType.SHOW,
@@ -681,7 +681,7 @@ class TestBulkRequestContract:
         assert target_label(item, season=season) == "Show S02"
 
     def test_art_runs_list_poster_before_background_then_season_posters(self) -> None:
-        request = BulkMatchArtRequest(
+        request = ArtRunRequest(
             art_types=[ArtType.SEASON_POSTER, ArtType.BACKGROUND, ArtType.POSTER]
         )
         assert kinds(request) == [
@@ -753,16 +753,16 @@ class TestSyncAndThemeRequestContract:
                 factory()
 
 
-class TestServerAuditContract:
-    def test_server_audit_request_deduplicates_and_rejects_invalid(self) -> None:
-        request = ServerAuditRequest(
+class TestAuditContract:
+    def test_audit_request_deduplicates_and_rejects_invalid(self) -> None:
+        request = AuditRequest(
             art_types=[ArtType.POSTER, ArtType.POSTER, ArtType.SEASON_POSTER]
         )
 
         assert request.art_types == ["poster", "season_poster"]
         for art_type in ("theme", "unsupported"):
             with pytest.raises(ValidationError):
-                ServerAuditRequest.model_validate({"art_types": [art_type]})
+                AuditRequest.model_validate({"art_types": [art_type]})
 
     def test_fix_request_preserves_both_target_lists(self) -> None:
         fix = FixAuditRequest.model_validate(
@@ -781,10 +781,10 @@ class TestServerAuditContract:
         )
 
         assert fix.targets == [
-            ServerAuditRefreshTarget(server_id=1, item_id=1, art_type=ArtType.POSTER)
+            AuditRefreshTarget(server_id=1, item_id=1, art_type=ArtType.POSTER)
         ]
         assert fix.themes == [
-            ServerAuditThemeDeleteTarget(
+            AuditThemeDeleteTarget(
                 server_id=1, item_id=1, server_item_id="s", theme_id="t"
             )
         ]
@@ -801,16 +801,14 @@ class TestServerAuditContract:
             }
         )
         assert collection_fix.themes == [
-            ServerAuditThemeDeleteTarget(
-                server_id=1, collection_id=4, server_item_id="box"
-            )
+            AuditThemeDeleteTarget(server_id=1, collection_id=4, server_item_id="box")
         ]
         with pytest.raises(ValidationError, match="Name an item or a collection"):
-            ServerAuditThemeDeleteTarget.model_validate(
+            AuditThemeDeleteTarget.model_validate(
                 {"server_id": 1, "server_item_id": "box"}
             )
         with pytest.raises(ValidationError, match="Name an item or a collection"):
-            ServerAuditThemeDeleteTarget.model_validate(
+            AuditThemeDeleteTarget.model_validate(
                 {
                     "item_id": 1,
                     "collection_id": 4,

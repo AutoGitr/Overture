@@ -30,7 +30,7 @@ servers read them, so they survive server reinstalls and switches.
   sources, their order and your libraries. Saved choices are kept by default.
 - **Choose ahead of time.** Search TMDB, including unreleased titles; choices
   download when a sync finds the media.
-- **A tidy library.** Renamer standardizes filenames; Server audit checks
+- **A tidy library.** Renamer standardizes filenames; Audit checks
   that each server shows and plays the files on disk.
 - **Installable app.** Install it from the browser on desktop or phone.
 
@@ -43,7 +43,7 @@ servers read them, so they survive server reinstalls and switches.
 - **Fully manual.** Keep automatic downloads off and choose item by item.
   Sharing to OvertureDB is always explicit.
 - **Tidy an existing library.** Local art matching identifies the art you
-  have, Renamer standardizes names, and Server audit checks the result.
+  have, Renamer standardizes names, and Audit checks the result.
 - **Contribute.** Find catalog gaps with the coverage filters, draft choices
   and export them as a batch.
 

@@ -14,6 +14,10 @@ choice downloads it beside the media under the name your server reads (see
 
 Set `TMDB_READ_ACCESS_TOKEN` for TMDB candidates and TMDB search.
 
+With **Disable fetching art from media server** on, a title's art tab offers
+**Load from media servers**, which adds your servers' art to that tab once,
+for a title TMDB has too little for, without changing the setting.
+
 ## Upload an image
 
 Add art of your own to any slot, of a title, season or collection:
@@ -55,4 +59,4 @@ files get a source and a saved choice. Assets uses the same matching; see
   background to theme to the next item as you save.
 - `ArrowLeft`, `ArrowRight`, `Home` and `End` move between the focused art tabs;
   `/`, `Ctrl+K` or `Cmd+K` jumps to the sidebar search.
-- Completed items can stop being monitored, so bulk runs leave them alone.
+- Completed items can stop being monitored, so Assets runs leave them alone.

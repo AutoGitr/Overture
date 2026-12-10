@@ -5,8 +5,25 @@ import {
   getItemOptions,
   getSeasonsOptions,
 } from "../../generated/rest/@tanstack/svelte-query.gen";
+import type { ArtType } from "../../generated/rest/types.gen";
 import { queryClient } from "../rest/queryClient";
 import type { ArtSubTab } from "../router/routes";
+
+/**
+ * The query for a slot's art candidates, as the art tab reads and a prefetch
+ * warms it; *mediaServers* asks the servers the settings leave out.
+ */
+export function artSourcesOptions(
+  itemId: number,
+  artType: ArtType,
+  seasonId: number | null,
+  mediaServers = false,
+) {
+  return getArtSourcesOptions({
+    path: { item_id: itemId, art_type: artType },
+    query: { season_id: seasonId, media_servers: mediaServers },
+  });
+}
 
 /** The tab an item's page opens on. */
 export type ItemLanding = ArtSubTab | "themes";
@@ -26,11 +43,7 @@ export function prefetchItemPage(itemId: number, landing: ItemLanding): void {
     if (queryClient.getQueryData(getCatalogStatusOptions().queryKey)?.enabled)
       fetches.push(queryClient.query(getCatalogSourcesOptions({ path })));
   } else {
-    fetches.push(
-      queryClient.query(
-        getArtSourcesOptions({ path: { ...path, art_type: landing }, query: { season_id: null } }),
-      ),
-    );
+    fetches.push(queryClient.query(artSourcesOptions(itemId, landing, null)));
   }
   for (const fetch of fetches) fetch.catch(() => {});
 }

@@ -24,13 +24,6 @@ lazy from overture.jobs.registry import BackgroundJobRegistry
 lazy from overture.media_servers.adapters import ServerItem
 lazy from overture.repositories.libraries import LibraryRepository
 lazy from overture.repositories.terms import TermRepository
-lazy from overture.schemas.asset_manager import (
-    DeleteRequest,
-    DeleteStatus,
-    RenameItem,
-    RenameRequest,
-    RenameStatus,
-)
 lazy from overture.schemas.collection_presets import PresetExportRequest
 lazy from overture.schemas.collections import (
     CollectionCreate,
@@ -43,10 +36,17 @@ lazy from overture.schemas.collections import (
 )
 lazy from overture.schemas.library_filters import LibraryFilterMatchRequest
 lazy from overture.schemas.removal import AssetRemoval, RemovalTarget
-lazy from overture.services.asset_manager.service import AssetManagerService
+lazy from overture.schemas.renamer import (
+    DeleteRequest,
+    DeleteStatus,
+    RenameItem,
+    RenameRequest,
+    RenameStatus,
+)
 lazy from overture.services.collections.service import CollectionsService
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.removal import AssetRemover
+lazy from overture.services.renamer.service import RenamerService
 lazy from overture.services.sync.reconciler import LibraryReconciler
 lazy from overture.utils.time import utc_now
 lazy from tests.collection_helpers import library_rule
@@ -96,7 +96,7 @@ _LEAD = FilterGroup(
 class Bed:
     service: CollectionsService
     remover: AssetRemover
-    renamer: AssetManagerService
+    renamer: RenamerService
     jobs: BackgroundJobRegistry
     database: Database
     engine: AsyncEngine
@@ -191,7 +191,7 @@ async def bed(
     )
     _forbid_inside_writes(provider)
     jobs = BackgroundJobRegistry(NullEventPublisher())
-    renamer = AssetManagerService(
+    renamer = RenamerService(
         background_jobs=jobs,
         publisher=NullEventPublisher(),
         app_config=app_config,
@@ -289,10 +289,10 @@ def _misnamed(bed: Bed) -> list[tuple[Path, Path]]:
         (folder / "poster.jpg").unlink(missing_ok=True)
         (folder / "cover.jpg").write_bytes(JPEG)
         found.append((folder / "cover.jpg", folder / "poster.jpg"))
-    bed.jobs.asset_scan.save_snapshot(
-        "assets.scan.completed",
+    bed.jobs.renamer.save_snapshot(
+        "renamer.completed",
         job_event(
-            "assets.scan.completed",
+            "renamer.completed",
             {
                 "finished_at": FINISHED,
                 "issues": [scan_issue(str(file), str(name)) for file, name in found],

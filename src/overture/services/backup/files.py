@@ -71,6 +71,13 @@ def retained_backups(
             if key not in seen:
                 seen.add(key)
                 kept.add(backup.path)
+    upgrades: set[str] = set()
+    for backup in backups:
+        if len(upgrades) == retention.upgrades:
+            break
+        if backup.revision is not None and backup.revision not in upgrades:
+            upgrades.add(backup.revision)
+            kept.add(backup.path)
     return kept
 
 

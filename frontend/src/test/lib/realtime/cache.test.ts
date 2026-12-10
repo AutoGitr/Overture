@@ -157,12 +157,12 @@ describe("realtime REST cache policy", () => {
     ["sync.completed", ["library", "collections", "sync", "tmdb"]],
     ["sync.stopped", ["library", "collections", "sync", "tmdb"]],
     ["sync.failed", ["library", "collections", "sync", "tmdb"]],
-    ["match.completed", ["library"]],
-    ["match.stopped", ["library"]],
-    ["match.failed", ["library"]],
-    ["theme.completed", ["library", "collections"]],
-    ["theme.stopped", ["library", "collections"]],
-    ["theme.failed", ["library", "collections"]],
+    ["assets.art.completed", ["library"]],
+    ["assets.art.stopped", ["library"]],
+    ["assets.art.failed", ["library"]],
+    ["assets.themes.completed", ["library", "collections"]],
+    ["assets.themes.stopped", ["library", "collections"]],
+    ["assets.themes.failed", ["library", "collections"]],
   ] as const)("marks the data a %s event changes stale", (event, tags) => {
     applyRestCachePolicy(message(event, syncEvent()));
 

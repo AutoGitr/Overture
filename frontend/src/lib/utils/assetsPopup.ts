@@ -1,8 +1,8 @@
 import type {
   ArtSourceStep,
   ArtType,
-  BulkAssetsRequestInput,
-  BulkAssetsStopRequest,
+  AssetsRequestInput,
+  AssetsStopRequest,
   LibrarySectionRead,
   RecentUnit,
   ThemeSourceStep,
@@ -19,7 +19,7 @@ import {
 import type { JobStatus } from "../stores/jobLifecycleState.svelte";
 import { filterAvailableValues, selectedValuesForAll } from "./popupSelection";
 
-export type BulkAssetsRequest = BulkAssetsRequestInput;
+export type AssetsRequest = AssetsRequestInput;
 export type ArtAssetSource = ArtSourceStep;
 export type ThemeAssetSource = ThemeSourceStep;
 
@@ -56,7 +56,7 @@ export const DEFAULT_ART_SOURCE_ORDER: ArtAssetSource[] = [...GENERATED_ART_SOUR
 export const DEFAULT_THEME_SOURCE_ORDER: ThemeAssetSource[] = [...GENERATED_THEME_SOURCE_ORDER];
 
 /** Clamp a stored Assets-run threshold to the range the backend accepts. */
-export function clampBulkThreshold(value: number): number {
+export function clampThreshold(value: number): number {
   return Math.max(PERFECT_MATCH_ONLY, Math.min(MATCH_THRESHOLD_MAX, Math.round(value)));
 }
 
@@ -162,7 +162,7 @@ export function disabledSources(catalogEnabled: boolean): readonly string[] {
   return catalogEnabled ? [] : CATALOG_SOURCES;
 }
 
-export type BulkAssetsRequestParams = {
+export type AssetsRequestParams = {
   selectedLibraries: string[];
   /** The sidebar's items, which run alone. */
   itemIds?: number[];
@@ -184,8 +184,8 @@ export type BulkAssetsRequestParams = {
   activeThemeSources: ThemeAssetSource[];
 };
 
-/** Build the bulk-assets start request from the current popup configuration. */
-export function buildBulkAssetsRequest(params: BulkAssetsRequestParams): BulkAssetsRequest {
+/** Build the Assets start request from the current popup configuration. */
+export function buildAssetsRequest(params: AssetsRequestParams): AssetsRequest {
   // A sidebar snapshot runs alone; otherwise libraries and collections combine.
   const snapshot = params.itemIds !== undefined || params.sidebarCollectionIds !== undefined;
   const chosen = snapshot || params.allCollections;
@@ -215,11 +215,11 @@ export function buildBulkAssetsRequest(params: BulkAssetsRequestParams): BulkAss
   };
 }
 
-/** Build the bulk-assets stop request for whichever workflows are running. */
-export function buildBulkAssetsStopRequest(
+/** Build the Assets stop request for whichever workflows are running. */
+export function buildAssetsStopRequest(
   artRunning: boolean,
   themesRunning: boolean,
-): BulkAssetsStopRequest {
+): AssetsStopRequest {
   return { art: artRunning, themes: themesRunning };
 }
 
@@ -265,6 +265,6 @@ export function artTypeSummary(types: ArtType[]): string {
 }
 
 /** Render a short "Art + Themes" summary for a schedule's configured workflows. */
-export function workflowSummary(config: BulkAssetsRequest): string {
+export function workflowSummary(config: AssetsRequest): string {
   return [config.art ? "Art" : "", config.themes ? "Themes" : ""].filter(Boolean).join(" + ");
 }

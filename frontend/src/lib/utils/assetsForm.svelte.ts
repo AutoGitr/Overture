@@ -1,7 +1,7 @@
 import { SvelteSet } from "svelte/reactivity";
 import type {
   ArtType,
-  BulkAssetsScheduleResponse,
+  AssetsScheduleResponse,
   LibrarySectionRead,
 } from "../../generated/rest/types.gen";
 import { ASSETS_MATCH_THRESHOLD_DEFAULT, CURRENT_SELECTION } from "../../generated/settings";
@@ -10,8 +10,8 @@ import { assetsInScope } from "./artTypes";
 import {
   DEFAULT_ART_SOURCE_ORDER,
   DEFAULT_THEME_SOURCE_ORDER,
-  buildBulkAssetsRequest,
-  clampBulkThreshold,
+  buildAssetsRequest,
+  clampThreshold,
   disabledSources,
   enabledSources,
   moveOrderedSource,
@@ -22,7 +22,7 @@ import {
   selectedIncludesShowLibrary,
   type ArtAssetSource,
   type AssetsConfig,
-  type BulkAssetsRequest,
+  type AssetsRequest,
   type ThemeAssetSource,
 } from "./assetsPopup";
 import { DEFAULT_CRON_EXPRESSION } from "./cronPresets";
@@ -92,7 +92,7 @@ export class AssetsForm {
     },
     threshold: {
       default: ASSETS_MATCH_THRESHOLD_DEFAULT,
-      revive: clampBulkThreshold,
+      revive: clampThreshold,
     },
     skipRecentVal: 0,
     skipRecentUnit: "hours",
@@ -212,9 +212,9 @@ export class AssetsForm {
 
   readonly canRun = $derived(this.blocker === null);
 
-  request(): BulkAssetsRequest {
+  request(): AssetsRequest {
     const { config } = this;
-    return buildBulkAssetsRequest({
+    return buildAssetsRequest({
       selectedLibraries: this.selectedLibraries,
       itemIds:
         config.useSidebarItems && !this.collectionScope
@@ -302,7 +302,7 @@ export class AssetsForm {
   }
 
   /** Load a saved schedule's options into the form, to edit it. */
-  applySchedule(schedule: BulkAssetsScheduleResponse): void {
+  applySchedule(schedule: AssetsScheduleResponse): void {
     const { config } = this;
     const saved = schedule.config;
     config.useSidebarItems = false;
@@ -331,7 +331,7 @@ export class AssetsForm {
         DEFAULT_ART_SOURCE_ORDER,
         REQUIRED_SOURCES,
       );
-      config.threshold = clampBulkThreshold(saved.art.threshold);
+      config.threshold = clampThreshold(saved.art.threshold);
     }
     if (!saved.themes) {
       return;

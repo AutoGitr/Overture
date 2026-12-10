@@ -21,9 +21,11 @@ def test_job_run_summary_adds_up_jobs_and_spans_their_run() -> None:
 
     summary = job_run_summary(
         [
-            JobSnapshot("match.failed", job_event("match.failed", art)),
+            JobSnapshot("assets.art.failed", job_event("assets.art.failed", art)),
             None,
-            JobSnapshot("theme.completed", job_event("theme.completed", themes)),
+            JobSnapshot(
+                "assets.themes.completed", job_event("assets.themes.completed", themes)
+            ),
         ],
         {
             JobOutcome.QUEUED: "queued",

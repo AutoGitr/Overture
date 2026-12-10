@@ -237,3 +237,18 @@ def test_retention_never_prunes_the_newest_backup() -> None:
     assert retained_backups(
         [newest, older], BackupRetention(latest=1, daily=0, weekly=0, monthly=0)
     ) == {Path("newest")}
+
+
+def test_retention_keeps_the_backups_of_the_most_recent_upgrades() -> None:
+    def backup(day: int, revision: str | None = None) -> DatedBackup:
+        return DatedBackup(
+            datetime(2026, 10, day, tzinfo=UTC), Path(f"{day}"), revision
+        )
+
+    backups = [backup(9), backup(8, "c"), backup(7), backup(5, "b"), backup(3, "a")]
+    only = BackupRetention(latest=1, daily=0, weekly=0, monthly=0, upgrades=2)
+
+    assert retained_backups(backups, only) == {Path("9"), Path("8"), Path("5")}
+    assert retained_backups(backups, only.model_copy(update={"upgrades": 0})) == {
+        Path("9")
+    }

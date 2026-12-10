@@ -15,14 +15,14 @@
     stopScanMutation,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import ArtTypeFiltersCard from "../ArtTypeFiltersCard.svelte";
-  import AssetRenamerResultsPanel from "../AssetRenamerResultsPanel.svelte";
+  import RenamerResultsPanel from "../RenamerResultsPanel.svelte";
   import CardColumn from "../CardColumn.svelte";
   import FolderScopeCard from "../FolderScopeCard.svelte";
   import PendingButton from "../PendingButton.svelte";
   import JobFooter from "./JobFooter.svelte";
-  import { assetManagerState } from "../../stores/assetManagerState.svelte";
+  import { renamerState } from "../../stores/renamerState.svelte";
   import { confirmAction } from "../../stores/notificationState.svelte";
-  import { assetRenameRequests } from "../../utils/assetRenamerPopup";
+  import { assetRenameRequests } from "../../utils/renamerPopup";
   import { assetsInScope } from "../../utils/artTypes";
   import { errorMessage } from "../../utils/errors";
   import { createFolderScope } from "../../utils/folderScope.svelte";
@@ -55,15 +55,15 @@
             : null
           : "Choose a folder or the sidebar's titles"
         : "Loading the folders...",
-    results: () => ["asset_scan"],
-    stopping: () => assetManagerState.stopping,
+    results: () => ["renamer"],
+    stopping: () => renamerState.stopping,
   });
   const { feedback } = run;
   const startScanRequest = createMutation(() => startScanMutation());
   const stopScanRequest = createMutation(() => stopScanMutation());
   const renameRequest = createMutation(() => renameAssetsMutation());
   const deleteRequest = createMutation(() => deleteAssetsMutation());
-  let selectedIssues = $derived(assetManagerState.running ? [] : assetManagerState.selectedItems);
+  let selectedIssues = $derived(renamerState.running ? [] : renamerState.selectedItems);
   /** A conflict's slot is taken, so it can only be deleted. */
   let renameable = $derived(selectedIssues.filter((issue) => !issue.conflict));
   let busy = $derived(renameRequest.isPending || deleteRequest.isPending);
@@ -80,20 +80,20 @@
     return run.start(async () => {
       config.save();
       await startScanRequest.mutateAsync({ body: { art_types: artTypes, ...scope.request() } });
-      assetManagerState.markStartAccepted();
+      renamerState.markStartAccepted();
     }, "Asset scan failed");
   }
 
   async function stopScan() {
     return run.stop(async () => {
       await stopScanRequest.mutateAsync({});
-      assetManagerState.markStopRequested();
+      renamerState.markStopRequested();
     }, "Could not stop the scan. Please retry.");
   }
 
   async function renameSelected() {
     if (renameable.length === 0) return;
-    if (!assetManagerState.finished_at) {
+    if (!renamerState.finished_at) {
       feedback.warning("Wait for the asset scan to finish before renaming files.");
       return;
     }
@@ -102,17 +102,17 @@
       const { results } = await renameRequest.mutateAsync({
         body: {
           renames: assetRenameRequests(renameable),
-          snapshot_finished_at: assetManagerState.finished_at,
+          snapshot_finished_at: renamerState.finished_at,
         },
       });
-      assetManagerState.applyRenameResults(results);
+      renamerState.applyRenameResults(results);
     } catch (error) {
       feedback.error(errorMessage(error, "Rename failed"));
     }
   }
 
   async function deleteSelected() {
-    const finishedAt = assetManagerState.finished_at;
+    const finishedAt = renamerState.finished_at;
     if (selectedIssues.length === 0 || !finishedAt) return;
     const files = countOf(selectedIssues.length, "file");
     const confirmed = await confirmAction({
@@ -131,7 +131,7 @@
           snapshot_finished_at: finishedAt,
         },
       });
-      assetManagerState.applyRenameResults(results);
+      renamerState.applyRenameResults(results);
     } catch (error) {
       feedback.error(errorMessage(error, "Delete failed"));
     }
@@ -151,7 +151,7 @@
     />
   </CardColumn>
 {:else}
-  <AssetRenamerResultsPanel />
+  <RenamerResultsPanel />
 {/if}
 
 {#snippet renamerFooter()}
@@ -170,7 +170,7 @@
       </PendingButton>
     {/snippet}
     {#snippet finished()}
-      {#if assetManagerState.items.length > 0}
+      {#if renamerState.items.length > 0}
         <PendingButton
           class="btn btn-secondary"
           onclick={deleteSelected}

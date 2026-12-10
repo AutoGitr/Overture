@@ -242,7 +242,7 @@ test("all popups stay strictly inside the viewport and prevent overlay scrolling
         json: {
           enabled: false,
           cron_expression: "0 0 * * *",
-          retention: { latest: 3, daily: 0, weekly: 0, monthly: 0 },
+          retention: { latest: 3, daily: 0, weekly: 0, monthly: 0, upgrades: 3 },
         },
       });
     }

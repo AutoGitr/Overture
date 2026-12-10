@@ -19,7 +19,7 @@ lazy from ..utils.time import utc_now
 logger = logging.getLogger(__name__)
 
 #: Runs whose findings name servers' items and collections.
-_SERVER_RUNS = (JobKind.SERVER_AUDIT, JobKind.SERVER_AUDIT_FIX)
+_SERVER_RUNS = (JobKind.AUDIT, JobKind.AUDIT_FIX)
 
 
 def _claim(

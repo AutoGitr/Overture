@@ -73,7 +73,7 @@ lazy from overture.services.sync.reconciler import (
 lazy from overture.services.sync.staging import StagedListing
 lazy from overture.services.sync.tmdb_enrichment import TmdbEnrichment
 lazy from overture.services.sync.tmdb_seasons import TmdbSeasonSync
-lazy from tests.bulk_helpers import enable_catalog
+lazy from tests.asset_run_helpers import enable_catalog
 lazy from tests.factories import CatalogItemFactory
 lazy from tests.media_servers import TEST_SERVER, TEST_SERVER_ID, copy_ids, served_item
 lazy from tests.publishers import NullEventPublisher

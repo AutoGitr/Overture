@@ -14,14 +14,15 @@ off the host now and then.
 
 ## Retention
 
-**Backups to keep** keeps the latest few plus the newest of each recent day,
-week and month, applied after every backup and when saved. **Back up now**
-names any backup it removed.
+**Backups to keep** keeps the latest few, the newest of each recent day, week
+and month, and the backups taken before the most recent **Upgrades** (3 by
+default), applied after every backup and when saved. **Back up now** names any
+backup it removed.
 
 A pre-upgrade backup is named after the database version it holds, such as
-`overture_<time>_at_d7b3e9a1c524.db`. Writing it removes only an earlier backup
-of the same version, left by an upgrade that is tried again; later backups
-apply **Backups to keep** to it like any other.
+`overture_<time>_at_d7b3e9a1c524.db`, and is the only backup the previous
+release can open. Writing it removes only an earlier backup of the same
+version, left by an upgrade that is tried again.
 
 ## Restore
 

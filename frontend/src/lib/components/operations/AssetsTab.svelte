@@ -3,7 +3,7 @@
   import { createMutation, createQuery } from "@tanstack/svelte-query";
   import { onMount, type Snippet } from "svelte";
   import type {
-    BulkAssetsScheduleResponse,
+    AssetsScheduleResponse,
     LibrarySectionRead,
   } from "../../../generated/rest/types.gen";
   import CardColumn from "../CardColumn.svelte";
@@ -15,19 +15,19 @@
   import ScheduleSaveButton from "../ScheduleSaveButton.svelte";
   import JobFooter from "./JobFooter.svelte";
   import {
-    createBulkAssetsScheduleMutation,
-    deleteBulkAssetsScheduleMutation,
+    createAssetsScheduleMutation,
+    deleteAssetsScheduleMutation,
     getLibrariesOptions,
     getCatalogStatusOptions,
-    listBulkAssetsSchedulesOptions,
-    runBulkAssetsScheduleMutation,
-    startBulkAssetsMutation,
-    stopBulkAssetsMutation,
-    updateBulkAssetsScheduleMutation,
+    listAssetsSchedulesOptions,
+    runAssetsScheduleMutation,
+    startAssetsMutation,
+    stopAssetsMutation,
+    updateAssetsScheduleMutation,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import { settingsState } from "../../stores/settingsState.svelte";
-  import { matchState, themeJobState } from "../../stores/bulkJobState.svelte";
-  import { buildBulkAssetsStopRequest, type BulkAssetsRequest } from "../../utils/assetsPopup";
+  import { assetsArtState, assetsThemesState } from "../../stores/assetsJobState.svelte";
+  import { buildAssetsStopRequest, type AssetsRequest } from "../../utils/assetsPopup";
   import { errorMessage } from "../../utils/errors";
   import { OperationRun } from "../../utils/operationRun.svelte";
   import { AssetsForm } from "../../utils/assetsForm.svelte";
@@ -86,23 +86,23 @@
   const run = new OperationRun("assets", {
     blocker: () => form.blocker,
     results: () => [
-      ...(matchState.hasRun ? (["bulk_art"] as const) : []),
-      ...(themeJobState.hasRun ? (["bulk_theme"] as const) : []),
+      ...(assetsArtState.hasRun ? (["assets_art"] as const) : []),
+      ...(assetsThemesState.hasRun ? (["assets_themes"] as const) : []),
     ],
-    stopping: () => matchState.stopping || themeJobState.stopping,
+    stopping: () => assetsArtState.stopping || assetsThemesState.stopping,
   });
   const { feedback } = run;
-  const startJobRequest = createMutation(() => startBulkAssetsMutation());
-  const stopJobRequest = createMutation(() => stopBulkAssetsMutation());
-  const createScheduleRequest = createMutation(() => createBulkAssetsScheduleMutation());
-  const updateScheduleRequest = createMutation(() => updateBulkAssetsScheduleMutation());
-  const deleteScheduleRequest = createMutation(() => deleteBulkAssetsScheduleMutation());
-  const runScheduleRequest = createMutation(() => runBulkAssetsScheduleMutation());
+  const startJobRequest = createMutation(() => startAssetsMutation());
+  const stopJobRequest = createMutation(() => stopAssetsMutation());
+  const createScheduleRequest = createMutation(() => createAssetsScheduleMutation());
+  const updateScheduleRequest = createMutation(() => updateAssetsScheduleMutation());
+  const deleteScheduleRequest = createMutation(() => deleteAssetsScheduleMutation());
+  const runScheduleRequest = createMutation(() => runAssetsScheduleMutation());
   const schedulesQuery = createQuery(() => ({
-    ...listBulkAssetsSchedulesOptions(),
+    ...listAssetsSchedulesOptions(),
     enabled: isActive,
   }));
-  const scheduleController = new ScheduleController<BulkAssetsRequest, BulkAssetsScheduleResponse>({
+  const scheduleController = new ScheduleController<AssetsRequest, AssetsScheduleResponse>({
     list: schedulesQuery,
     create: createScheduleRequest,
     update: updateScheduleRequest,
@@ -139,7 +139,7 @@
     await scheduleController.save(config.scheduleCronExpression, form.request());
   }
 
-  function editSchedule(schedule: BulkAssetsScheduleResponse) {
+  function editSchedule(schedule: AssetsScheduleResponse) {
     scheduleController.beginEdit(schedule);
     form.applySchedule(schedule);
   }
@@ -151,21 +151,21 @@
       const messages: string[] = [];
       // An accepted run switches to results through its job state; a refused
       // one leaves the form exactly as it was.
-      if (result.art !== "not_requested") matchState.markStartAccepted();
-      if (result.themes !== "not_requested") themeJobState.markStartAccepted();
+      if (result.art !== "not_requested") assetsArtState.markStartAccepted();
+      if (result.themes !== "not_requested") assetsThemesState.markStartAccepted();
       if (result.art === "already_running") messages.push("Art is already running.");
       if (result.themes === "already_running") messages.push("Themes are already running.");
       if (messages.length > 0) feedback.info(messages.join(" "));
-    }, "Bulk assets failed");
+    }, "Assets failed to start");
   }
 
   async function stopJob() {
-    const body = buildBulkAssetsStopRequest(matchState.running, themeJobState.running);
+    const body = buildAssetsStopRequest(assetsArtState.running, assetsThemesState.running);
     if (!body.art && !body.themes) return;
     return run.stop(async () => {
       await stopJobRequest.mutateAsync({ body });
-      if (body.art) matchState.markStopRequested();
-      if (body.themes) themeJobState.markStopRequested();
+      if (body.art) assetsArtState.markStopRequested();
+      if (body.themes) assetsThemesState.markStopRequested();
     }, "Could not stop the assets job. Please retry.");
   }
 </script>

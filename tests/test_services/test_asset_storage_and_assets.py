@@ -10,7 +10,7 @@ lazy from overture.config import Settings
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.domain import ArtType, MediaType, ServerAsset, ServerType
-lazy from overture.services.asset_manager import scan
+lazy from overture.services.renamer import scan
 lazy from overture.services.storage import media_files
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.media_files import (
@@ -322,7 +322,7 @@ class TestMediaRootAndAssetSafety:
             assert is_safe_asset_target(path) is False
 
 
-class TestAssetManagerHelper:
+class TestRenamerHelper:
     def test_ratio_and_filename_helpers(self) -> None:
         assert infer_art_type(1000, 1500) == "poster"
         assert infer_art_type(1920, 1080) == "background"

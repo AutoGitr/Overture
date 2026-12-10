@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { LibrarySectionRead } from "../../../generated/rest/types.gen";
 import { AssetsForm } from "../../../lib/utils/assetsForm.svelte";
-import { bulkAssetsSchedule } from "../../helpers/fixtures";
+import { assetsSchedule } from "../../helpers/fixtures";
 import { showInSidebar } from "../../helpers/sidebar";
 
 const movies: LibrarySectionRead[] = [
@@ -98,7 +98,7 @@ describe("AssetsForm", () => {
 
   it("loads a saved schedule's options for editing", () => {
     const assets = form();
-    const schedule = bulkAssetsSchedule({
+    const schedule = assetsSchedule({
       config: {
         library_ids: ["2", "gone"],
         item_ids: null,
@@ -194,9 +194,9 @@ describe("collection theme scope", () => {
   it("loads a saved collection-group schedule into the Collections scope", () => {
     const assets = form();
     assets.applySchedule(
-      bulkAssetsSchedule({
+      assetsSchedule({
         config: {
-          ...bulkAssetsSchedule().config,
+          ...assetsSchedule().config,
           library_ids: [],
           collection_groups: ["Studios", "gone"],
         },

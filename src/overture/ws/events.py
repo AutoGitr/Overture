@@ -7,9 +7,9 @@ lazy from pydantic import BaseModel
 
 lazy from ..domain import JobKind
 lazy from ..jobs.kinds import LifecycleStatus
-lazy from ..schemas.asset_manager import AssetScanProgressEvent
+lazy from ..schemas.asset_runs import AssetsArtJobEvent, AssetsThemesJobEvent
+lazy from ..schemas.audit import AuditFixEvent, AuditProgressEvent
 lazy from ..schemas.backup import BackupJobEvent
-lazy from ..schemas.bulk import BulkArtJobEvent, BulkThemeJobEvent
 lazy from ..schemas.catalog import CatalogStatus, CatalogSyncEvent
 lazy from ..schemas.collections import (
     CollectionMonitoredEvent,
@@ -26,8 +26,8 @@ lazy from ..schemas.library import (
 )
 lazy from ..schemas.media_server import MediaServerStatus
 lazy from ..schemas.realtime import RealtimeSnapshot
+lazy from ..schemas.renamer import RenamerProgressEvent
 lazy from ..schemas.schedules import SchedulesChangedEvent
-lazy from ..schemas.server_audit import ServerAuditFixEvent, ServerAuditProgressEvent
 lazy from ..schemas.sync import SyncJobEvent
 
 
@@ -67,11 +67,11 @@ EVENT_REGISTRY: frozendict[str, WebSocketEventDefinition] = frozendict(
             "realtime.snapshot", RealtimeSnapshot
         ),
         **_lifecycle_events(JobKind.SYNC, SyncJobEvent),
-        **_lifecycle_events(JobKind.BULK_ART, BulkArtJobEvent),
-        **_lifecycle_events(JobKind.BULK_THEME, BulkThemeJobEvent),
-        **_lifecycle_events(JobKind.ASSET_SCAN, AssetScanProgressEvent),
-        **_lifecycle_events(JobKind.SERVER_AUDIT, ServerAuditProgressEvent),
-        **_lifecycle_events(JobKind.SERVER_AUDIT_FIX, ServerAuditFixEvent),
+        **_lifecycle_events(JobKind.ASSETS_ART, AssetsArtJobEvent),
+        **_lifecycle_events(JobKind.ASSETS_THEMES, AssetsThemesJobEvent),
+        **_lifecycle_events(JobKind.RENAMER, RenamerProgressEvent),
+        **_lifecycle_events(JobKind.AUDIT, AuditProgressEvent),
+        **_lifecycle_events(JobKind.AUDIT_FIX, AuditFixEvent),
         "download.started": WebSocketEventDefinition(
             "download.started", DownloadJobEvent
         ),

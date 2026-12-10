@@ -5,22 +5,22 @@ import {
   type LifecycleStatus,
   type WebSocketHandlerMap,
 } from "../../generated/ws";
-import { assetManagerState } from "../stores/assetManagerState.svelte";
-import { matchState, themeJobState } from "../stores/bulkJobState.svelte";
+import { renamerState } from "../stores/renamerState.svelte";
+import { assetsArtState, assetsThemesState } from "../stores/assetsJobState.svelte";
 import { backupState, catalogSyncState, syncState } from "../stores/jobStates.svelte";
-import { serverAuditFixState } from "../stores/serverAuditFixState.svelte";
+import { auditFixState } from "../stores/auditFixState.svelte";
 import { notify } from "../stores/notificationState.svelte";
-import { serverAuditState } from "../stores/serverAuditState.svelte";
+import { auditState } from "../stores/auditState.svelte";
 import { jobEventErrorMessage, type JobEventErrorLike } from "../utils/errors";
 
 /** Every job a popup follows, by its kind. Downloads are tracked per item. */
 export const JOB_STATES = {
   sync: syncState,
-  bulk_art: matchState,
-  bulk_theme: themeJobState,
-  asset_scan: assetManagerState,
-  server_audit: serverAuditState,
-  server_audit_fix: serverAuditFixState,
+  assets_art: assetsArtState,
+  assets_themes: assetsThemesState,
+  renamer: renamerState,
+  audit: auditState,
+  audit_fix: auditFixState,
   catalog_sync: catalogSyncState,
   backup: backupState,
 } as const;
@@ -79,13 +79,18 @@ export const JOB_PROJECTION_HANDLERS = Object.fromEntries(
 ) as unknown as Pick<WebSocketHandlerMap, JobEventName>;
 
 /**
- * Announce how a run ended when *event* is a live job lifecycle event. A
- * snapshot replays past endings to restore state, so only live messages call
- * this.
+ * What *event* has to announce once applied: how a run ended, when it ends a
+ * run this client has not yet seen end. A finished run's terminal event is
+ * sent again whenever its findings change, such as a Renamer file renamed or
+ * an audit row fixed, and a snapshot replays past endings; neither ends a run.
  */
-export function announceJobEvent(event: string, data: unknown): void {
+export function jobEventAnnouncement(event: string, data: unknown): (() => void) | null {
   const lifecycle = jobLifecycleOf(event);
-  if (lifecycle) announceEnding(lifecycle.kind, lifecycle.status, data as JobEventErrorLike);
+  if (!lifecycle) return null;
+  const ending = data as JobEventErrorLike & { finished_at?: string | null };
+  return ending.finished_at && JOB_STATES[lifecycle.kind].finished_at === ending.finished_at
+    ? null
+    : () => announceEnding(lifecycle.kind, lifecycle.status, ending);
 }
 
 /** Forget the job's last result, as the server announced. */

@@ -2,7 +2,7 @@ import { fireEvent, screen } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Header from "../../../lib/components/Header.svelte";
 import { session } from "../../../lib/auth/session.svelte";
-import { matchState, themeJobState } from "../../../lib/stores/bulkJobState.svelte";
+import { assetsArtState, assetsThemesState } from "../../../lib/stores/assetsJobState.svelte";
 import { getCatalogStatusOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import { queryClient } from "../../../lib/rest/queryClient";
 import { navigate, route } from "../../../lib/router/routes";
@@ -31,8 +31,8 @@ describe("Header", () => {
     browseCatalog(false);
     uiState.closePopup();
     uiState.mobileShowDetail = false;
-    matchState.reset();
-    themeJobState.reset();
+    assetsArtState.reset();
+    assetsThemesState.reset();
   });
 
   it("opens primary workflow popups from toolbar buttons", async () => {

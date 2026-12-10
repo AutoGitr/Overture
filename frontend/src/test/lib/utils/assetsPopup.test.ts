@@ -3,8 +3,8 @@ import type { LibrarySectionRead } from "../../../generated/rest/types.gen";
 import { buildScheduleWrite, formatScheduleDate } from "../../../lib/utils/schedules.svelte";
 import {
   artTypeSummary,
-  buildBulkAssetsRequest,
-  buildBulkAssetsStopRequest,
+  buildAssetsRequest,
+  buildAssetsStopRequest,
   disabledSources,
   enabledSources,
   libraryIds,
@@ -119,9 +119,9 @@ describe("source order helpers", () => {
   });
 });
 
-describe("buildBulkAssetsRequest", () => {
+describe("buildAssetsRequest", () => {
   it("omits art and themes when their workflow is disabled", () => {
-    const request = buildBulkAssetsRequest({
+    const request = buildAssetsRequest({
       selectedLibraries: ["m1"],
       includeUnmonitored: false,
       skipRecentVal: 0,
@@ -140,7 +140,7 @@ describe("buildBulkAssetsRequest", () => {
   });
 
   it("includes art and themes configuration when enabled", () => {
-    const request = buildBulkAssetsRequest({
+    const request = buildAssetsRequest({
       selectedLibraries: ["m1"],
       includeUnmonitored: true,
       skipRecentVal: 12,
@@ -162,10 +162,10 @@ describe("buildBulkAssetsRequest", () => {
   });
 });
 
-describe("buildBulkAssetsStopRequest", () => {
+describe("buildAssetsStopRequest", () => {
   it("mirrors which workflows are running", () => {
-    expect(buildBulkAssetsStopRequest(true, false)).toEqual({ art: true, themes: false });
-    expect(buildBulkAssetsStopRequest(false, false)).toEqual({ art: false, themes: false });
+    expect(buildAssetsStopRequest(true, false)).toEqual({ art: true, themes: false });
+    expect(buildAssetsStopRequest(false, false)).toEqual({ art: false, themes: false });
   });
 });
 

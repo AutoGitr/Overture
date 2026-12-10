@@ -117,12 +117,12 @@ const CACHE_POLICY: Partial<WebSocketHandlerMap> = {
   "sync.completed": AFTER_SYNC,
   "sync.stopped": AFTER_SYNC,
   "sync.failed": AFTER_SYNC,
-  "match.completed": AFTER_MATCH,
-  "match.stopped": AFTER_MATCH,
-  "match.failed": AFTER_MATCH,
-  "theme.completed": AFTER_THEMES,
-  "theme.stopped": AFTER_THEMES,
-  "theme.failed": AFTER_THEMES,
+  "assets.art.completed": AFTER_MATCH,
+  "assets.art.stopped": AFTER_MATCH,
+  "assets.art.failed": AFTER_MATCH,
+  "assets.themes.completed": AFTER_THEMES,
+  "assets.themes.stopped": AFTER_THEMES,
+  "assets.themes.failed": AFTER_THEMES,
 };
 
 /** Keep the REST caches consistent with one applied realtime event. */

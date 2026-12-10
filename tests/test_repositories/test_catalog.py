@@ -6,7 +6,7 @@ lazy from overture.domain import ArtType, MediaType
 lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.services.catalog.index import CatalogIndex
 lazy from overture.services.catalog.lookup import get_art_candidates, sources_for
-lazy from tests.bulk_helpers import enable_catalog
+lazy from tests.asset_run_helpers import enable_catalog
 lazy from tests.factories import CatalogItemFactory, MediaItemFactory
 lazy from tests.runtime_helpers import row_id
 

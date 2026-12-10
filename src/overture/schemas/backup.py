@@ -19,12 +19,15 @@ class BackupRetention(StrictBaseModel):
     ``latest`` keeps the newest backups outright, so the backup just taken is
     never pruned. Each period rule keeps the newest backup of each of that
     many most recent days, ISO weeks or months that have one; 0 turns it off.
+    ``upgrades`` keeps the backups taken before that many most recent
+    upgrades, the only ones a downgrade can open; 0 turns it off.
     """
 
     latest: Annotated[int, Field(ge=1, le=BACKUP_KEEP_MAX)] = 3
     daily: Annotated[int, Field(ge=0, le=BACKUP_KEEP_MAX)] = 7
     weekly: Annotated[int, Field(ge=0, le=BACKUP_KEEP_MAX)] = 4
     monthly: Annotated[int, Field(ge=0, le=BACKUP_KEEP_MAX)] = 6
+    upgrades: Annotated[int, Field(ge=0, le=BACKUP_KEEP_MAX)] = 3
 
 
 class BackupScheduleUpdate(StrictBaseModel):

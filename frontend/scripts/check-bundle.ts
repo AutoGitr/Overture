@@ -9,8 +9,11 @@ import { gzipSync } from "node:zlib";
 
 const ASSETS = fileURLToPath(new URL("../../src/overture/frontend/assets", import.meta.url));
 
-/** Compressed kilobytes; raise one only for a change that earns the weight. */
-const BUDGETS = { entry: 125, javascript: 230, css: 22 };
+/**
+ * Compressed kilobytes; raise one only for a change that earns the weight.
+ * JavaScript holds Svelte 5.60's runtime, whose fixes took 3 KB.
+ */
+const BUDGETS = { entry: 125, javascript: 235, css: 22 };
 
 const compressed = (name: string) =>
   gzipSync(readFileSync(path.join(ASSETS, name)), { level: 9 }).length / 1024;

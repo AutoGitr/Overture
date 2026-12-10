@@ -119,11 +119,11 @@ def test_a_body_past_the_limit_is_refused_before_anyone_signs_in(
 
 
 @pytest.mark.parametrize("content", ["", "null", "{}"])
-def test_bulk_stop_accepts_omitted_null_and_default_bodies(
+def test_assets_stop_accepts_omitted_null_and_default_bodies(
     authenticated_client: TestClient, auth_headers: dict[str, str], content: str
 ) -> None:
     response = authenticated_client.post(
-        "/api/bulk/assets/stop",
+        "/api/assets/stop",
         content=content,
         headers={**auth_headers, "Content-Type": "application/json"},
     )
@@ -204,7 +204,7 @@ def test_validation_errors_never_echo_what_was_sent(client: TestClient) -> None:
 
 def test_csrf_runs_before_authenticated_mutating_routes(client: TestClient) -> None:
     response = client.post(
-        "/api/asset-manager/scan",
+        "/api/renamer/scan",
         headers={"X-Request-ID": "rid-csrf"},
         json={},
     )
@@ -264,7 +264,7 @@ def test_mutating_route_with_valid_csrf_still_requires_auth(
 ) -> None:
     client.cookies.set(CSRF_COOKIE, "same-token")
     response = client.post(
-        "/api/asset-manager/scan",
+        "/api/renamer/scan",
         headers={CSRF_HEADER: "same-token"},
         json={},
     )

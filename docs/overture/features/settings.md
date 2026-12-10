@@ -29,7 +29,7 @@ database. Connections, sign-in and workers are
 | ------------------------------------------ | ---------------------------- | ---------------------------------------------------------------- |
 | **Aspect ratio control**                   | `Strict`                     | Flag art whose shape misses the slot: `Strict`, `Lenient`, `Off` |
 | **Skip TMDB images from media server**     | Off                          | Hide TMDB-hosted candidates your server returns                  |
-| **Disable fetching art from media server** | Off                          | Hide your server's current art from the candidates               |
+| **Disable fetching art from media server** | Off                          | Hide your server's art from the candidates until you load it     |
 | **TMDB image languages**                   | `English and undefined only` | Or `All languages`                                               |
 
 ## Themes

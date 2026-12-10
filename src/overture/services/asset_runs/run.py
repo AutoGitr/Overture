@@ -41,11 +41,11 @@ lazy from ...domain import (
     ServerAsset,
 )
 lazy from ...jobs.runner import JobContext, ManagedJob, run_managed_job
-lazy from ...jobs.tally import BulkAssetTally
+lazy from ...jobs.tally import AssetsTally
 lazy from ...repositories.collections import CollectionRepository
 lazy from ...repositories.media_items import MediaItemRepository
 lazy from ...repositories.seasons import SeasonRepository
-lazy from ...schemas.bulk import BulkMatchArtRequest, BulkThemeRequest
+lazy from ...schemas.asset_runs import ArtRunRequest, ThemeRunRequest
 lazy from ...utils.art_urls import public_art_url
 lazy from ...utils.concurrency import in_order
 lazy from ...utils.text import count_label
@@ -117,7 +117,7 @@ type _Outcome = _Keep | _Restore | Answer | Exception
 class _Run:
     """Collaborators shared by every target of one run."""
 
-    job: ManagedJob[BulkAssetTally]
+    job: ManagedJob[AssetsTally]
     params: RunParams
     sources: Sources
     downloads: DownloadService
@@ -131,7 +131,7 @@ class _Run:
 
     @property
     def themes(self) -> bool:
-        return isinstance(self.params, BulkThemeRequest)
+        return isinstance(self.params, ThemeRunRequest)
 
     def queue(
         self,
@@ -169,7 +169,7 @@ async def _load(run: _Run, batch: Batch) -> tuple[list[Target], BatchFacts]:
     async with run.database.read_session() as session:
         targets: list[Target] = []
         if batch.collections:
-            rows = await CollectionRepository(session).bulk_targets(
+            rows = await CollectionRepository(session).run_targets(
                 collection_ids=owner_ids, include_unmonitored=True
             )
             index = (
@@ -185,7 +185,7 @@ async def _load(run: _Run, batch: Batch) -> tuple[list[Target], BatchFacts]:
         else:
             # A refresh that completed a title may have unmonitored it; it
             # stays in the run that planned it.
-            items = await MediaItemRepository(session).list_bulk_targets(
+            items = await MediaItemRepository(session).list_run_targets(
                 item_ids=owner_ids, include_unmonitored=True
             )
             season_owners = [
@@ -498,9 +498,9 @@ async def _run(
     The total is fixed before the first target is visited; only planned
     visits have their files read and their sources asked.
     """
-    themes = isinstance(params, BulkThemeRequest)
+    themes = isinstance(params, ThemeRunRequest)
     with downloads.watch() as watch:
-        async with run_managed_job(context, BulkAssetTally(), database=database) as job:
+        async with run_managed_job(context, AssetsTally(), database=database) as job:
             run = _Run(
                 job=job,
                 params=params,
@@ -535,7 +535,7 @@ async def _run(
 
 async def run_art(
     context: JobContext,
-    params: BulkMatchArtRequest,
+    params: ArtRunRequest,
     *,
     downloads: DownloadService,
     art_matcher: ArtMatcher,
@@ -558,7 +558,7 @@ async def run_art(
 
 async def run_themes(
     context: JobContext,
-    params: BulkThemeRequest,
+    params: ThemeRunRequest,
     *,
     downloads: DownloadService,
     youtube_resolver: YouTubeResolver,

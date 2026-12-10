@@ -26,7 +26,7 @@ vi.mock("../../../generated/rest/sdk.gen", () => ({
 const schedule = {
   enabled: true,
   cron_expression: "0 4 * * *",
-  retention: { latest: 2, daily: 7, weekly: 4, monthly: 6 },
+  retention: { latest: 2, daily: 7, weekly: 4, monthly: 6, upgrades: 3 },
   next_run: null,
   updated_at: null,
 };
@@ -70,14 +70,14 @@ describe("BackupPopup", () => {
         body: {
           enabled: true,
           cron_expression: "0 6 * * *",
-          retention: { latest: 2, daily: 7, weekly: 4, monthly: 6 },
+          retention: { latest: 2, daily: 7, weekly: 4, monthly: 6, upgrades: 3 },
         },
         throwOnError: true,
       }),
     );
   });
 
-  it("saves how many latest, daily, weekly and monthly backups to keep", async () => {
+  it("saves how many latest, daily, weekly, monthly and upgrade backups to keep", async () => {
     renderWithQueryClient(BackupPopup);
     const monthly = await screen.findByRole("spinbutton", { name: "Monthly" });
     expect(screen.getByRole("spinbutton", { name: "Latest" })).toHaveValue(2);
@@ -85,13 +85,16 @@ describe("BackupPopup", () => {
     await fireEvent.input(screen.getByRole("spinbutton", { name: "Weekly" }), {
       target: { value: "0" },
     });
+    await fireEvent.input(screen.getByRole("spinbutton", { name: "Upgrades" }), {
+      target: { value: "5" },
+    });
     await fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
     await waitFor(() =>
       expect(updateBackupSchedule).toHaveBeenCalledWith({
         body: {
           enabled: true,
           cron_expression: "0 4 * * *",
-          retention: { latest: 2, daily: 7, weekly: 0, monthly: 12 },
+          retention: { latest: 2, daily: 7, weekly: 0, monthly: 12, upgrades: 5 },
         },
         throwOnError: true,
       }),

@@ -49,7 +49,8 @@
 
   .issue {
     display: grid;
-    grid-template-columns: 20px 1fr 24px;
+    /* The status takes the width of its word, so it never spills out. */
+    grid-template-columns: 20px minmax(0, 1fr) minmax(24px, auto);
     align-items: center;
     gap: var(--space-2);
     height: 100%;
@@ -86,6 +87,7 @@
 
   .status {
     justify-content: center;
+    white-space: nowrap;
   }
 
   .details {
@@ -95,11 +97,14 @@
     min-width: 0;
   }
 
+  /* A line too narrow for its badges cuts them at its column's edge rather
+     than run under the status. */
   .line {
     display: flex;
     align-items: center;
     gap: var(--space-2);
     min-width: 0;
+    overflow: clip;
   }
 
   /* The lines are the panels' snippets, so their shared parts are styled here.
