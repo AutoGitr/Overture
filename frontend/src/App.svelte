@@ -5,7 +5,7 @@
   import AppLoader from "./lib/components/AppLoader.svelte";
   import Notice from "./lib/components/Notice.svelte";
   import NotificationHost from "./lib/components/NotificationHost.svelte";
-  import PinnedNotices from "./lib/components/PinnedNotices.svelte";
+  import PinnedNotice from "./lib/components/PinnedNotice.svelte";
   import ProductBrand from "./lib/components/ProductBrand.svelte";
   import { applyStoredAppearance, DARK_QUERY } from "./lib/utils/appearance";
   import { delayedFlag } from "./lib/utils/delayedFlag.svelte";
@@ -55,15 +55,15 @@
   <Login onLogin={() => session.signedIn()} />
 {/if}
 
-<PinnedNotices>
-  {#if showOffline.current}
+{#if showOffline.current}
+  <PinnedNotice>
     <Notice
       tone="warning"
       title="You're offline"
       message="Overture will reconnect when the server is available."
     />
-  {/if}
-</PinnedNotices>
+  </PinnedNotice>
+{/if}
 
 <NotificationHost />
 

@@ -248,6 +248,8 @@ test("a popup's notifications take room from its body instead of covering its bu
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
   const save = dialog.getByRole("button", { name: "Save", exact: true });
+  // With nothing to show, the notifications take no room at all.
+  await expect(page.getByRole("region", { name: "Notifications" })).toHaveCount(0);
   await save.click();
   await expect(dialog.getByRole("alert")).toContainText("Disk full");
   await expect(save).toBeInViewport({ ratio: 1 });

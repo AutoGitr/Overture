@@ -605,6 +605,17 @@ test("a group opens from the sidebar as a page, and saves its defaults apart fro
     "scrollWidth",
     await page.locator("body").evaluate((element) => element.clientWidth),
   );
+  // With no notification showing, the buttons sit centred in the footer.
+  const [above, below] = await page
+    .getByRole("group", { name: "Save", exact: true })
+    .evaluate((row) => {
+      const footer = row.closest("footer")!;
+      const border = Number.parseFloat(getComputedStyle(footer).borderTopWidth);
+      const outer = footer.getBoundingClientRect();
+      const inner = row.getBoundingClientRect();
+      return [inner.top - outer.top - border, outer.bottom - inner.bottom];
+    });
+  expect(above).toBe(below);
   // Enter saves with Save, the form's first submit button, though the page's footer holds it.
   await page.getByRole("textbox", { name: "Sort title", exact: true }).press("Enter");
   // Saving writes in Overture alone; the group's next sync sends it.
