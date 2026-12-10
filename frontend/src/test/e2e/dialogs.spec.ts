@@ -233,7 +233,7 @@ test("settings cannot be saved until their server values have loaded", async ({ 
   await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
 });
 
-test("a popup's notifications take room from its body instead of covering its buttons", async ({
+test("a popup's notifications float over its body, above its buttons, moving nothing", async ({
   page,
 }) => {
   await page.route("**/api/settings", async (route) =>
@@ -248,10 +248,12 @@ test("a popup's notifications take room from its body instead of covering its bu
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
   const save = dialog.getByRole("button", { name: "Save", exact: true });
-  // With nothing to show, the notifications take no room at all.
+  const body = dialog.locator(".popup-body");
   await expect(page.getByRole("region", { name: "Notifications" })).toHaveCount(0);
+  const before = await body.boundingBox();
   await save.click();
   await expect(dialog.getByRole("alert")).toContainText("Disk full");
+  expect(await body.boundingBox()).toEqual(before);
   await expect(save).toBeInViewport({ ratio: 1 });
   await expectNotificationsAbove(page, save);
 });

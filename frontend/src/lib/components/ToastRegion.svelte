@@ -5,8 +5,9 @@
 
   /**
    * `window`: the app root's, pinned to the window's corner. `page` and
-   * `popup`: in flow above that surface's buttons, so it takes room from
-   * what scrolls instead of covering them. Only one region renders at a time.
+   * `popup`: floating over the corner of that surface's scrolling area, above
+   * its buttons, so it covers neither them nor moves what scrolls. Only one
+   * region renders at a time.
    */
   let { layer }: { layer: ToastLayer } = $props();
 
@@ -45,15 +46,15 @@
     max-height: calc(100dvh - var(--space-8));
   }
 
-  /* Right-aligned over the buttons, the primary one in the corner; the
-     surface pads it to line up with them. Its toasts sit in flow, not
-     floating, so they cast no shadow for the scrolling region to cut off. */
+  /* The surface positions this region over its scrolling area and sets the
+     insets that line it up with its buttons. */
   .toast-region:not(.window) {
-    --notice-shadow: none;
-    width: min(400px, 100%);
-    padding: var(--toast-region-padding, 0);
-    max-height: 40dvh;
-    margin-inline-start: auto;
+    position: absolute;
+    right: var(--toast-region-inset-inline);
+    bottom: var(--toast-region-inset-block);
+    z-index: 1;
+    width: min(400px, 100% - 2 * var(--toast-region-inset-inline));
+    max-height: calc(100% - 2 * var(--toast-region-inset-block));
   }
 
   @media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
@@ -65,7 +66,8 @@
     }
 
     .toast-region:not(.window) {
-      width: 100%;
+      left: var(--toast-region-inset-inline);
+      width: auto;
     }
   }
 </style>

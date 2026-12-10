@@ -75,7 +75,7 @@
     background: var(--bg-elevated);
     border: var(--border-muted);
     border-radius: var(--radius-md);
-    box-shadow: var(--notice-shadow, var(--shadow-lg));
+    box-shadow: var(--shadow-lg);
     pointer-events: auto;
   }
 

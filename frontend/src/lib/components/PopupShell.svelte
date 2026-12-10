@@ -106,7 +106,8 @@
       {@render tabs?.()}
     </div>
 
-    <div class="popup-body">
+    <div class="popup-main">
+      <div class="popup-body">
       {#if about && aboutOpen}
         <div class="popup-info" id={aboutId}>
           {@render about()}
@@ -120,16 +121,15 @@
       <div class="popup-body-content">
         {@render children()}
       </div>
+      </div>
+      <ToastRegion layer="popup" />
     </div>
 
-    <div class="popup-end">
-      <ToastRegion layer="popup" />
-      {#if footer}
-        <div class="popup-footer">
-          {@render footer()}
-        </div>
-      {/if}
-    </div>
+    {#if footer}
+      <div class="popup-footer">
+        {@render footer()}
+      </div>
+    {/if}
   </div>
 </dialog>
 
@@ -249,6 +249,17 @@
     overflow-wrap: anywhere;
   }
 
+  /* The body and the notifications floating over its corner, above the footer. */
+  .popup-main {
+    --toast-region-inset-block: var(--space-3);
+    --toast-region-inset-inline: var(--popup-pad);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
   /* The info strip spans the body's width and scrolls with it; only the
      content is padded. */
   .popup-body {
@@ -275,13 +286,8 @@
     min-height: 0;
   }
 
-  /* Notifications take room from the body, never covering the footer. */
-  .popup-end {
-    --toast-region-padding: var(--space-3) var(--popup-pad);
-    flex-shrink: 0;
-  }
-
   .popup-footer {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     flex-wrap: wrap;

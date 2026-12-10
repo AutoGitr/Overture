@@ -25,7 +25,7 @@ export type Toast = {
 
 /**
  * Where a toast region sits, lowest first. The window's region is pinned to its
- * corner, a page's and a popup's sit above their buttons; a modal popup makes
+ * corner, a page's and a popup's float above their buttons; a modal popup makes
  * everything outside it inert, so a popup's region is shown over a page's.
  */
 const TOAST_LAYERS = ["window", "page", "popup"] as const;

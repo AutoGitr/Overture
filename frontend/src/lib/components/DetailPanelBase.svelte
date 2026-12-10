@@ -42,7 +42,7 @@
     /** Actions beside the art tabs. */
     subtabActions?: Snippet;
     content: Snippet;
-    /** Actions pinned below the scrolling page, such as a form's Save, with notifications above them. */
+    /** Actions pinned below the scrolling page, such as a form's Save, with notifications floating above them. */
     footer?: Snippet;
   }
 
@@ -90,9 +90,12 @@
     tabs[next]?.focus();
     tabs[next]?.click();
   }
+
+  let actions = $derived(isEmpty ? undefined : footer);
 </script>
 
 <main class="detail-panel">
+  <div class="detail-body">
   <div class="detail-scroll">
     {#if isEmpty}
       <div class="detail-empty">
@@ -199,11 +202,12 @@
       </div>
     {/if}
   </div>
-  {#if footer && !isEmpty}
+  {#if actions}<ToastRegion layer="page" />{/if}
+  </div>
+  {#if actions}
     <!-- Below the scrolling page, so nothing scrolls under it or past it. -->
     <footer class="detail-footer">
-      <ToastRegion layer="page" />
-      {@render footer()}
+      {@render actions()}
     </footer>
   {/if}
 </main>
@@ -227,6 +231,17 @@
     background: var(--bg-root);
   }
 
+  /* The scrolling page and the notifications floating over its corner, above the footer. */
+  .detail-body {
+    --toast-region-inset-block: var(--space-3);
+    --toast-region-inset-inline: var(--gutter);
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
   .detail-scroll {
     flex: 1 1 auto;
     min-height: 0;
@@ -239,7 +254,6 @@
   }
 
   .detail-footer {
-    --toast-region-padding: 0 0 var(--space-3);
     flex-shrink: 0;
     padding: var(--space-3) var(--gutter);
     border-top: var(--border-subtle);
