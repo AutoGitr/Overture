@@ -166,7 +166,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install backend dependencies
         run: uv sync --locked --group dev
@@ -307,7 +307,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install backend dependencies
         run: uv sync --locked --group dev
@@ -332,7 +332,7 @@ jobs:
       - name: Compare the API with the latest release
         env:
           # renovate: datasource=docker depName=tufin/oasdiff
-          OASDIFF: tufin/oasdiff:v1.39.0@sha256:004bef22058ace818b61f0eb2f05efb89fc6a3882f68bf4db0b6a86f40723fe0
+          OASDIFF: tufin/oasdiff:v1.42.0@sha256:e40b7fc48900e9d25da18a3dfe0d81b6df2ffa15f3e118b93ee75292ce3b7f6e
         run: scripts/api-compat.sh
 
       # Overture vendors the catalog contract; a change made only in
@@ -385,7 +385,7 @@ jobs:
         run: bun run test:e2e
 
       - name: Set up uv for OIDC browser tests
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install the OIDC test backend
         run: uv sync --project .. --locked --group dev
@@ -529,7 +529,7 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           # renovate: datasource=github-releases depName=aquasecurity/trivy
-          version: v0.76.2
+          version: v0.77.0
           scan-type: image
           image-ref: overture:smoke
           scanners: vuln
