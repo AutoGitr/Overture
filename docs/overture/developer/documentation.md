@@ -45,6 +45,6 @@ bun install --frozen-lockfile
 bun run start        # http://localhost:3000/Overture/
 ```
 
-Before committing, run `bun run ci` in `docs/`: it type-checks, checks
-formatting and builds the site. The build fails on a broken link or anchor in
+`bun run ci` in `docs/` type-checks, checks formatting and builds the site;
+`scripts/pre-commit-check.sh` runs it when the docs change. The build fails on a broken link or anchor in
 either set of pages.

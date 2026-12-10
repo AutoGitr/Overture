@@ -148,5 +148,4 @@ messages and the changelog.
   something of the reader is 🚨 Breaking Changes); skip refactors, tests and CI, and never edit
   released sections. Within an area, put what matters most first.
 - Before finishing, run `scripts/pre-commit-check.sh --fix` (and OvertureDB's
-  when it changed) and `bun run ci` in `docs/` when docs changed. End with a
-  Conventional Commits message.
+  when it changed). End with a Conventional Commits message.

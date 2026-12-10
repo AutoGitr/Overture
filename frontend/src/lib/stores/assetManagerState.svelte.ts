@@ -1,6 +1,6 @@
 /** State for the Asset Renamer scan job. */
 import { ASSET_LABELS } from "../../generated/settings";
-import type { AssetRenameResult } from "../../generated/rest/types.gen";
+import type { AssetDeleteResult, AssetRenameResult } from "../../generated/rest/types.gen";
 import type { AssetIssue, AssetScanProgressEvent } from "../../generated/ws";
 
 import { CollectingJobState, type Selectable } from "./collectingJobState.svelte";
@@ -52,7 +52,7 @@ class AssetManagerState extends CollectingJobState<AssetScanProgressEvent, Asset
   }
 
   /** Show what a rename or delete did to each issue it was asked to fix. */
-  applyRenameResults(results: AssetRenameResult[]) {
+  applyRenameResults(results: (AssetRenameResult | AssetDeleteResult)[]) {
     const byPath = new Map(results.map((result) => [result.current_path, result]));
     this.items = this.items.map((issue) => {
       const result = byPath.get(issue.current_path);

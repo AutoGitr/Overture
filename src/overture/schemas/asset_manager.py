@@ -80,14 +80,13 @@ class RenameStatus(StrEnum):
     """What happened to one file an asset rename was asked to move."""
 
     RENAMED = "renamed"
-    DELETED = "deleted"
     #: Another file already holds the suggested name.
     CONFLICT = "conflict"
     ERROR = "error"
 
 
 class AssetRenameResult(StrictBaseModel):
-    """What renaming or deleting one file came to."""
+    """What renaming one file came to."""
 
     current_path: str
     suggested_path: str | None = None
@@ -96,6 +95,27 @@ class AssetRenameResult(StrictBaseModel):
 
 
 class AssetRenameResponse(StrictBaseModel):
-    """What renaming or deleting each file came to."""
+    """What renaming each file came to."""
 
     results: list[AssetRenameResult]
+
+
+class DeleteStatus(StrEnum):
+    """What happened to one file an asset delete was asked to remove."""
+
+    DELETED = "deleted"
+    ERROR = "error"
+
+
+class AssetDeleteResult(StrictBaseModel):
+    """What deleting one file came to."""
+
+    current_path: str
+    status: DeleteStatus
+    reason: PublicText | None = None
+
+
+class AssetDeleteResponse(StrictBaseModel):
+    """What deleting each file came to."""
+
+    results: list[AssetDeleteResult]

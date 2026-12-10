@@ -93,7 +93,7 @@
 - **Sync:** An incremental poll finds media added just as the previous poll started, which Plex stamps to the whole second, or on a server whose clock runs a little behind Overture's.
 - **Sync:** A library sync no longer fails when a server lists a library under its former type again, such as a library made a movie library again after it held shows.
 - **Sync:** Titles whose library was removed are hidden even when the server reuses the library's key for a library of the other type.
-- **Themes:** Theme downloads use yt-dlp 2026.11.23, which asks YouTube for its `tv` player by default instead of `main`, as setting `player_js_variant` to `tv` by hand did.
+- **Themes:** Theme downloads use yt-dlp 2026.12.6, which asks YouTube for its `tv` player by default instead of `main`, as setting `player_js_variant` to `tv` by hand did, and for the newer `tcl` player where `tv` does not fit.
 - **Themes:** A failed theme download names the error yt-dlp or ffmpeg reported, which their other output could push out.
 - **Themes:** YouTube search in Assets runs takes the first of the top 10 results within the theme duration limits, instead of failing when the top result is too long or short.
 - **Themes:** Theme downloads work when the config folder's name holds `%` sequences yt-dlp reads as its own.

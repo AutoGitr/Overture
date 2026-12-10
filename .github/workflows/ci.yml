@@ -110,7 +110,7 @@ jobs:
             echo "e2e=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if has_changed '^(src/|scripts/(contracts|generate_ws_types|generate_settings_defaults|catalog_contract|preset_contract|sync_skills)\.py$|openapi/|frontend/src/generated/|frontend/(package\.json|bun\.lock|openapi-ts\.config\.ts|\.prettierrc)$|pyproject\.toml$|uv\.lock$|\.python-version$|\.agents/|\.claude/)'; then
+          if has_changed '^(src/|scripts/api-compat\.sh$|scripts/(contracts|generate_ws_types|generate_settings_defaults|catalog_contract|preset_contract|sync_skills)\.py$|openapi/|frontend/src/generated/|frontend/(package\.json|bun\.lock|openapi-ts\.config\.ts|\.prettierrc)$|pyproject\.toml$|uv\.lock$|\.python-version$|\.agents/|\.claude/)'; then
             echo "contracts=true" >> "$GITHUB_OUTPUT"
           else
             echo "contracts=false" >> "$GITHUB_OUTPUT"
@@ -333,22 +333,7 @@ jobs:
         env:
           # renovate: datasource=docker depName=tufin/oasdiff
           OASDIFF: tufin/oasdiff:v1.39.0@sha256:004bef22058ace818b61f0eb2f05efb89fc6a3882f68bf4db0b6a86f40723fe0
-        run: |
-          set -euo pipefail
-          tag="$(git ls-remote --tags --refs origin 'v*' | sed 's#.*refs/tags/##' | sort -V | tail -1)"
-          git fetch --no-tags --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
-          git show "$tag:openapi/overture.json" > "$RUNNER_TEMP/released.json"
-          status=0
-          docker run --rm -v "$RUNNER_TEMP:/released:ro" -v "$PWD/openapi:/current:ro" \
-            "$OASDIFF" breaking --fail-on ERR /released/released.json /current/overture.json \
-            > "$RUNNER_TEMP/breaking.txt" || status=$?
-          if [ "$status" -eq 1 ]; then
-            echo "The API changes incompatibly since $tag:"
-            cat "$RUNNER_TEMP/breaking.txt"
-            uv run --locked python -m scripts.release_metadata --require-api-entry
-          elif [ "$status" -ne 0 ]; then
-            exit "$status"
-          fi
+        run: scripts/api-compat.sh
 
       # Overture vendors the catalog contract; a change made only in
       # OvertureDB must fail here rather than at the next catalog sync.

@@ -2,6 +2,7 @@
 
 lazy from ..dependencies import AssetManagerDep
 lazy from ..schemas.asset_manager import (
+    AssetDeleteResponse,
     AssetRenameResponse,
     DeleteRequest,
     RenameRequest,
@@ -46,6 +47,6 @@ async def rename_assets(
 async def delete_assets(
     body: DeleteRequest,
     asset_mgr: AssetManagerDep,
-) -> AssetRenameResponse:
+) -> AssetDeleteResponse:
     """Delete files a scan listed: JPEG, PNG and MP3 files Overture does not read."""
     return await asset_mgr.delete_assets(body)

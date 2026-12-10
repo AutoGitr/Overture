@@ -19,11 +19,6 @@
       "allowedVersions": "<5"
     },
     {
-      "description": "deepmerge 4.2.0-4.3.1 has an unpatched customMerge advisory (GHSA-gcqx-w48m-w2h4)",
-      "matchPackageNames": ["deepmerge"],
-      "allowedVersions": "<4.2 || >4.3.1"
-    },
-    {
       "description": "Finished rather than abandoned: deepmerge comes only through Vite's plugins and argon2-cffi is the reference Argon2 binding",
       "matchPackageNames": ["deepmerge", "argon2-cffi"],
       "abandonmentThreshold": null

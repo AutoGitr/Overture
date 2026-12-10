@@ -2,8 +2,10 @@
 set -euo pipefail
 
 # The full check runs what CI runs against the working tree, without rewriting
-# anything. --quick is the git pre-commit hook: it checks the staged changes
-# without tests or builds. --fix brings the lockfiles in line with their
+# anything, except the browser tests and the container and native builds; it
+# compares the API with the latest release only where Docker is available.
+# --quick is the git pre-commit hook: it checks the staged changes without
+# tests, builds or audits. --fix brings the lockfiles in line with their
 # manifests (never upgrading anything), formats and regenerates contracts first.
 QUICK=false
 FIX=false
@@ -21,6 +23,7 @@ if [ "$FIX" = true ]; then
     echo "=== Updating the Lockfiles ==="
     uv lock
     (cd frontend && bun install)
+    (cd docs && bun install)
 fi
 # Every uv command fails instead of silently rewriting a stale uv.lock.
 export UV_LOCKED=1
@@ -29,6 +32,7 @@ BACKEND_CHANGED=false
 FRONTEND_CHANGED=false
 CONTRACTS_CHANGED=false
 DUPLICATION_CHANGED=false
+DOCS_CHANGED=false
 
 if [ "$QUICK" = true ]; then
     CHANGED_FILES="$(git diff --cached --name-only)"
@@ -39,13 +43,15 @@ fi
 if echo "$CHANGED_FILES" | grep -Eq '^(src/|tests/|scripts/.+\.py$|packaging/.+\.py$|typings/|\.python-version$|pyproject\.toml$|uv\.lock$)'; then BACKEND_CHANGED=true; fi
 if echo "$CHANGED_FILES" | grep -Eq '^(frontend/|openapi/\.?redocly\.)'; then FRONTEND_CHANGED=true; fi
 if echo "$CHANGED_FILES" | grep -Eq '^(src/|frontend/src/|scripts/|docs/overture/|\.jscpd\.json$)'; then DUPLICATION_CHANGED=true; fi
-if echo "$CHANGED_FILES" | grep -Eq "^(src/|frontend/|scripts/(contracts|generate_ws_types|generate_settings_defaults|catalog_contract|preset_contract|sync_skills)\.py|openapi/(overture\.json|\.?redocly\..*)$|pyproject\.toml$)"; then CONTRACTS_CHANGED=true; fi
+if echo "$CHANGED_FILES" | grep -Eq '^(docs/|\.github/CHANGELOG\.md$|frontend/public/brand/)'; then DOCS_CHANGED=true; fi
+if echo "$CHANGED_FILES" | grep -Eq "^(src/|frontend/|scripts/api-compat\.sh$|scripts/(contracts|generate_ws_types|generate_settings_defaults|catalog_contract|preset_contract|sync_skills)\.py|openapi/(overture\.json|\.?redocly\..*)$|pyproject\.toml$)"; then CONTRACTS_CHANGED=true; fi
 
-if [ "$BACKEND_CHANGED" = false ] && [ "$FRONTEND_CHANGED" = false ] && [ "$CONTRACTS_CHANGED" = false ]; then
+if [ "$BACKEND_CHANGED" = false ] && [ "$FRONTEND_CHANGED" = false ] && [ "$CONTRACTS_CHANGED" = false ] && [ "$DOCS_CHANGED" = false ]; then
     BACKEND_CHANGED=true
     FRONTEND_CHANGED=true
     CONTRACTS_CHANGED=true
     DUPLICATION_CHANGED=true
+    DOCS_CHANGED=true
 fi
 
 echo "=== Checking the Lockfile and Release Metadata ==="
@@ -166,5 +172,31 @@ if [ "$FRONTEND_CHANGED" = true ]; then
     bun run check:bundle
     cd "$ROOT_DIR"
 fi
+
+if [ "$DOCS_CHANGED" = true ]; then
+    echo "=== Building the Documentation Site ==="
+    cd "$ROOT_DIR/docs"
+    if ! bun install --frozen-lockfile; then
+        echo "docs/bun.lock does not match docs/package.json. Run 'bun install' in docs and commit bun.lock." >&2
+        exit 1
+    fi
+    bun run ci
+    cd "$ROOT_DIR"
+fi
+
+if [ "$CONTRACTS_CHANGED" = true ]; then
+    echo "=== Comparing the API with the Latest Release ==="
+    if docker info > /dev/null 2>&1; then
+        OASDIFF="$(grep -oE 'tufin/oasdiff:[^[:space:]]+' .github/workflows/ci.yml)" scripts/api-compat.sh
+    else
+        echo "Docker is not available; CI compares the API with the latest release."
+    fi
+fi
+
+# Advisories are published without any change here, so every full check audits.
+echo "=== Auditing Locked Dependencies ==="
+uv audit --locked
+(cd "$ROOT_DIR/frontend" && bun audit)
+(cd "$ROOT_DIR/docs" && bun audit)
 
 echo "All checks passed successfully."

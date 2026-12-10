@@ -651,6 +651,32 @@ export type ArtUrl = string;
 export type AspectRatioTolerance = 'strict' | 'lenient' | 'off';
 
 /**
+ * AssetDeleteResponse
+ *
+ * What deleting each file came to.
+ */
+export type AssetDeleteResponse = {
+    /**
+     * Results
+     */
+    results: Array<AssetDeleteResult>;
+};
+
+/**
+ * AssetDeleteResult
+ *
+ * What deleting one file came to.
+ */
+export type AssetDeleteResult = {
+    /**
+     * Current Path
+     */
+    current_path: string;
+    reason: PublicText | null;
+    status: DeleteStatus;
+};
+
+/**
  * AssetDeliveryRead
  *
  * One place the asset has to be, and whether it holds the content.
@@ -804,7 +830,7 @@ export type AssetRemoval = {
 /**
  * AssetRenameResponse
  *
- * What renaming or deleting each file came to.
+ * What renaming each file came to.
  */
 export type AssetRenameResponse = {
     /**
@@ -816,7 +842,7 @@ export type AssetRenameResponse = {
 /**
  * AssetRenameResult
  *
- * What renaming or deleting one file came to.
+ * What renaming one file came to.
  */
 export type AssetRenameResult = {
     /**
@@ -4004,6 +4030,13 @@ export type DeleteRequest = {
 };
 
 /**
+ * DeleteStatus
+ *
+ * What happened to one file an asset delete was asked to remove.
+ */
+export type DeleteStatus = 'deleted' | 'error';
+
+/**
  * DeliveryChannel
  *
  * How an asset's content reaches one destination.
@@ -5923,7 +5956,7 @@ export type RenameRequest = {
  *
  * What happened to one file an asset rename was asked to move.
  */
-export type RenameStatus = 'renamed' | 'deleted' | 'conflict' | 'error';
+export type RenameStatus = 'renamed' | 'conflict' | 'error';
 
 export type RequiredGroupName = string;
 
@@ -7531,7 +7564,7 @@ export type DeleteAssetsResponses = {
     /**
      * Successful Response
      */
-    200: AssetRenameResponse;
+    200: AssetDeleteResponse;
 };
 
 export type DeleteAssetsResponse = DeleteAssetsResponses[keyof DeleteAssetsResponses];

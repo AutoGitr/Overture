@@ -26,6 +26,7 @@ lazy from overture.repositories.libraries import LibraryRepository
 lazy from overture.repositories.terms import TermRepository
 lazy from overture.schemas.asset_manager import (
     DeleteRequest,
+    DeleteStatus,
     RenameItem,
     RenameRequest,
     RenameStatus,
@@ -317,7 +318,7 @@ async def _renamer_delete(bed: Bed) -> None:
     response = await bed.renamer.delete_assets(
         DeleteRequest(paths=paths, snapshot_finished_at=FINISHED)
     )
-    assert {result.status for result in response.results} == {RenameStatus.DELETED}
+    assert {result.status for result in response.results} == {DeleteStatus.DELETED}
 
 
 #: Each operation, and how many statements it may take at any library size.

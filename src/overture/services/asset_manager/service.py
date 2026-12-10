@@ -17,9 +17,12 @@ lazy from ...media_servers.registry import ProviderRegistry
 lazy from ...repositories.copies import CopyRepository
 lazy from ...repositories.media_items import MediaItemRepository
 lazy from ...schemas.asset_manager import (
+    AssetDeleteResponse,
+    AssetDeleteResult,
     AssetRenameResponse,
     AssetRenameResult,
     DeleteRequest,
+    DeleteStatus,
     RenameItem,
     RenameRequest,
     RenameStatus,
@@ -41,6 +44,9 @@ lazy from ..storage.trusted_roots import (
 lazy from .scan import run_scan
 
 logger = logging.getLogger(__name__)
+
+#: What renaming or deleting one file came to.
+type FileOutcome = AssetRenameResult | AssetDeleteResult
 
 
 def _trusted_root(path: Path, allowed_roots: Sequence[str | Path]) -> str | None:
@@ -84,7 +90,7 @@ def _rename_asset(
     )
 
 
-def _delete_asset(path: str, allowed_roots: Sequence[str | Path]) -> AssetRenameResult:
+def _delete_asset(path: str, allowed_roots: Sequence[str | Path]) -> AssetDeleteResult:
     """Delete one listed file; never one Overture reads under its name."""
     current = Path(path)
     reason: str | None = None
@@ -99,14 +105,14 @@ def _delete_asset(path: str, allowed_roots: Sequence[str | Path]) -> AssetRename
         except (OSError, PathTraversalError) as exc:
             reason = str(exc)
     if reason is not None:
-        return AssetRenameResult(
-            current_path=path, status=RenameStatus.ERROR, reason=reason
+        return AssetDeleteResult(
+            current_path=path, status=DeleteStatus.ERROR, reason=reason
         )
-    return AssetRenameResult(current_path=path, status=RenameStatus.DELETED)
+    return AssetDeleteResult(current_path=path, status=DeleteStatus.DELETED)
 
 
 def patch_rename_snapshot(
-    payload: dict[str, Any], results: list[AssetRenameResult]
+    payload: dict[str, Any], results: Sequence[FileOutcome]
 ) -> dict[str, Any]:
     """Persist row-level asset rename outcomes in the terminal scan snapshot."""
     status_by_path = {result.current_path: result for result in results}
@@ -118,7 +124,7 @@ def patch_rename_snapshot(
         if result.status is RenameStatus.RENAMED:
             issue["renamed"] = True
             issue.pop("rename_error", None)
-        elif result.status is RenameStatus.DELETED:
+        elif result.status is DeleteStatus.DELETED:
             issue["deleted"] = True
             issue.pop("rename_error", None)
         elif result.status is RenameStatus.CONFLICT:
@@ -215,30 +221,32 @@ class AssetManagerService:
             owners[path] = owner
         return owners
 
-    async def _change(
-        self, path: str, owner: _Owner, change: Callable[[], AssetRenameResult]
-    ) -> tuple[_Owner, AssetRenameResult]:
+    async def _change[R: (AssetRenameResult, AssetDeleteResult)](
+        self, path: str, owner: _Owner, change: Callable[[], R]
+    ) -> tuple[_Owner, R]:
         """Run *change* to the file at *path* under its owner's asset lock."""
         key = owner.item_id or f"folder:{Path(path).parent}"
         async with self._asset_storage.asset_locks.acquire(key):
             return owner, await owned_thread(change)
 
     async def _refresh_servers(
-        self, renamed: Sequence[tuple[_Owner, AssetRenameResult]]
+        self, changed: Sequence[tuple[_Owner, FileOutcome]]
     ) -> None:
-        """Ask every server holding an item whose files were renamed to reload it.
+        """Ask every server holding an item whose files changed to reload it.
 
         Only the item-level assets that now carry their canonical name are
         unlocked; a season poster is the season's, so it unlocks nothing on
         the item. A refresh does not prove the server adopted the file.
         """
         assets: dict[int, set[ServerAsset]] = {}
-        for owner, outcome in renamed:
+        for owner, outcome in changed:
             if owner.item_id is None:
                 continue
             unlock = assets.setdefault(owner.item_id, set())
+            if not owner.item_folder or not isinstance(outcome, AssetRenameResult):
+                continue
             stem = Path(outcome.suggested_path or "").stem
-            if owner.item_folder and (asset := _ITEM_FOLDER_ASSETS.get(stem)):
+            if asset := _ITEM_FOLDER_ASSETS.get(stem):
                 unlock.add(asset)
         async with self._database.read_session() as session:
             copies = await CopyRepository(session).of_items(list(assets))
@@ -260,7 +268,7 @@ class AssetManagerService:
                         str(exc),
                     )
 
-    async def delete_assets(self, body: DeleteRequest) -> AssetRenameResponse:
+    async def delete_assets(self, body: DeleteRequest) -> AssetDeleteResponse:
         """Delete files the last scan listed and persist the outcomes in it.
 
         Only JPEG, PNG and MP3 files are deleted, and never a file Overture
@@ -288,7 +296,7 @@ class AssetManagerService:
             )
             for path in body.paths
         ]
-        await self._settle_files(outcomes, RenameStatus.DELETED, "assets.delete")
+        await self._settle_files(outcomes, DeleteStatus.DELETED, "assets.delete")
         results = [result for _, result in outcomes]
         await patch_snapshot(
             self._jobs.asset_scan,
@@ -298,12 +306,12 @@ class AssetManagerService:
             publisher=self._publisher,
             patcher=lambda payload: patch_rename_snapshot(payload, results),
         )
-        return AssetRenameResponse(results=results)
+        return AssetDeleteResponse(results=results)
 
     async def _settle_files(
         self,
-        outcomes: Sequence[tuple[_Owner, AssetRenameResult]],
-        done: RenameStatus,
+        outcomes: Sequence[tuple[_Owner, FileOutcome]],
+        done: RenameStatus | DeleteStatus,
         source: LibraryChangeSource,
     ) -> None:
         """Record the changed items' files and have their servers reload them."""

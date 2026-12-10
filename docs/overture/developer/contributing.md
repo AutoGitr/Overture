@@ -52,9 +52,12 @@ bash scripts/pre-commit-check.sh
 ```
 
 It runs what CI runs on the changed files: lockfiles, generated files,
-formatting, lint, types, tests with coverage, and builds. `--fix` first syncs
-the lockfiles to their manifests (never upgrading), formats and regenerates
-contracts. The Git hook runs the quick part on staged changes.
+formatting, lint, types, tests with coverage, builds and the documentation
+site, then audits every lockfile for known vulnerabilities. Where Docker is
+available, it also compares the API with the latest release, as CI does. It
+leaves out the end-to-end tests and the container and native builds. `--fix`
+first syncs the lockfiles to their manifests (never upgrading), formats and
+regenerates contracts. The Git hook runs the quick part on staged changes.
 
 | Task                                           | Command                                                       |
 | ---------------------------------------------- | ------------------------------------------------------------- |

@@ -1468,6 +1468,54 @@
         "title": "AspectRatioTolerance",
         "type": "string"
       },
+      "AssetDeleteResponse": {
+        "additionalProperties": false,
+        "description": "What deleting each file came to.",
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/AssetDeleteResult"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "results"
+        ],
+        "title": "AssetDeleteResponse",
+        "type": "object"
+      },
+      "AssetDeleteResult": {
+        "additionalProperties": false,
+        "description": "What deleting one file came to.",
+        "properties": {
+          "current_path": {
+            "title": "Current Path",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/DeleteStatus"
+          }
+        },
+        "required": [
+          "current_path",
+          "status",
+          "reason"
+        ],
+        "title": "AssetDeleteResult",
+        "type": "object"
+      },
       "AssetDeliveryRead": {
         "additionalProperties": false,
         "description": "One place the asset has to be, and whether it holds the content.",
@@ -1827,7 +1875,7 @@
       },
       "AssetRenameResponse": {
         "additionalProperties": false,
-        "description": "What renaming or deleting each file came to.",
+        "description": "What renaming each file came to.",
         "properties": {
           "results": {
             "items": {
@@ -1845,7 +1893,7 @@
       },
       "AssetRenameResult": {
         "additionalProperties": false,
-        "description": "What renaming or deleting one file came to.",
+        "description": "What renaming one file came to.",
         "properties": {
           "current_path": {
             "title": "Current Path",
@@ -9279,6 +9327,15 @@
         "title": "DeleteRequest",
         "type": "object"
       },
+      "DeleteStatus": {
+        "description": "What happened to one file an asset delete was asked to remove.",
+        "enum": [
+          "deleted",
+          "error"
+        ],
+        "title": "DeleteStatus",
+        "type": "string"
+      },
       "DeliveryChannel": {
         "description": "How an asset's content reaches one destination.",
         "enum": [
@@ -13372,7 +13429,6 @@
         "description": "What happened to one file an asset rename was asked to move.",
         "enum": [
           "renamed",
-          "deleted",
           "conflict",
           "error"
         ],
@@ -16238,7 +16294,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AssetRenameResponse"
+                  "$ref": "#/components/schemas/AssetDeleteResponse"
                 }
               }
             },
