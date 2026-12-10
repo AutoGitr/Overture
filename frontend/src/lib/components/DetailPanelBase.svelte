@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import { settingsState } from "../stores/settingsState.svelte";
   import FallbackImage from "./FallbackImage.svelte";
+  import ToastRegion from "./ToastRegion.svelte";
 
   type Props = {
     /** Show the empty/placeholder state instead of the full panel. */
@@ -41,6 +42,8 @@
     /** Actions beside the art tabs. */
     subtabActions?: Snippet;
     content: Snippet;
+    /** Actions pinned below the scrolling page, such as a form's Save, with notifications above them. */
+    footer?: Snippet;
   }
 
   let {
@@ -64,6 +67,7 @@
     sectionLinks,
     subtabActions,
     content,
+    footer,
   }: Props = $props();
 
   function navigateTabs(event: KeyboardEvent) {
@@ -89,109 +93,118 @@
 </script>
 
 <main class="detail-panel">
-  {#if isEmpty}
-    <div class="detail-empty">
-      <div class="empty-icon">
-        {@render emptyIcon()}
-      </div>
-      <p>{emptyMessage}</p>
-    </div>
-  {:else}
-    {#if backgroundUrl && settingsState.show_background_image}
-      <div class="detail-background">
-        {#key subjectKey}
-          <img src={backgroundUrl} alt="" fetchpriority="low" decoding="async" />
-        {/key}
-      </div>
-    {/if}
-
-    <!-- The whole panel scrolls, so the header gives its height back to the
-         content (art grids, theme results) as soon as you scroll. -->
-    <div class={["detail-header", { "no-poster": !showPoster }]}>
-      {#if showPoster}<svelte:element
-          this={posterHref ? "a" : "div"}
-          class={["detail-poster", { "is-link": !!posterHref }]}
-          href={posterHref ?? null}
-          target={posterHref ? "_blank" : null}
-          rel={posterHref ? "noopener noreferrer" : null}
-          title={posterLinkTitle ?? null}
-          aria-label={posterLinkTitle ?? null}
-        >
-          <!-- An image that fails to load (a file gone from disk) shows the
-             placeholder. The title is the heading beside it, so the image has
-             no alt text for a browser to draw in its place while it loads. -->
-          {#key subjectKey}
-            <FallbackImage
-              src={posterUrl}
-              alt=""
-              loading="eager"
-              fetchpriority="high"
-              placeholder={posterPlaceholder}
-            />
-          {/key}
-        </svelte:element>{/if}
-
-      <div class="detail-header-main">
-        <div class="detail-heading">
-          <div class="title-row">
-            <h2 class="detail-title">{title}</h2>
-            {#if meta}<div class="detail-meta">{@render meta()}</div>{/if}
-          </div>
-          <div class="id-badges">
-            {@render badges()}
-          </div>
-          {#if summary}
-            <p class="detail-summary">{summary}</p>
-          {/if}
+  <div class="detail-scroll">
+    {#if isEmpty}
+      <div class="detail-empty">
+        <div class="empty-icon">
+          {@render emptyIcon()}
         </div>
+        <p>{emptyMessage}</p>
+      </div>
+    {:else}
+      {#if backgroundUrl && settingsState.show_background_image}
+        <div class="detail-background">
+          {#key subjectKey}
+            <img src={backgroundUrl} alt="" fetchpriority="low" decoding="async" />
+          {/key}
+        </div>
+      {/if}
 
-        {#if tabs}<div class="detail-sections">
-            <div class="detail-tab-row">
-              <div
-                class="tab-bar"
-                role="tablist"
-                tabindex="-1"
-                aria-label="Detail modes"
-                onkeydown={navigateTabs}
-              >
-                {@render tabs()}
-              </div>
-              {#if recordActions}
-                <div class="tab-bar record-actions" role="group" aria-label="Record actions">
-                  {@render recordActions()}
-                </div>
-              {/if}
+      <!-- The header scrolls with the content, so it gives its height back to
+           the content (art grids, theme results) as soon as you scroll. -->
+      <div class={["detail-header", { "no-poster": !showPoster }]}>
+        {#if showPoster}<svelte:element
+            this={posterHref ? "a" : "div"}
+            class={["detail-poster", { "is-link": !!posterHref }]}
+            href={posterHref ?? null}
+            target={posterHref ? "_blank" : null}
+            rel={posterHref ? "noopener noreferrer" : null}
+            title={posterLinkTitle ?? null}
+            aria-label={posterLinkTitle ?? null}
+          >
+            <!-- An image that fails to load (a file gone from disk) shows the
+               placeholder. The title is the heading beside it, so the image has
+               no alt text for a browser to draw in its place while it loads. -->
+            {#key subjectKey}
+              <FallbackImage
+                src={posterUrl}
+                alt=""
+                loading="eager"
+                fetchpriority="high"
+                placeholder={posterPlaceholder}
+              />
+            {/key}
+          </svelte:element>{/if}
+
+        <div class="detail-header-main">
+          <div class="detail-heading">
+            <div class="title-row">
+              <h2 class="detail-title">{title}</h2>
+              {#if meta}<div class="detail-meta">{@render meta()}</div>{/if}
             </div>
-            <div class="detail-tab-row">
-              {#if sectionLinks}
-                <nav class="tab-bar" aria-label="Configure sections">
-                  {@render sectionLinks()}
-                </nav>
-              {/if}
-              {#if subtabs}
+            <div class="id-badges">
+              {@render badges()}
+            </div>
+            {#if summary}
+              <p class="detail-summary">{summary}</p>
+            {/if}
+          </div>
+
+          {#if tabs}<div class="detail-sections">
+              <div class="detail-tab-row">
                 <div
                   class="tab-bar"
                   role="tablist"
                   tabindex="-1"
-                  aria-label="Art categories"
+                  aria-label="Detail modes"
                   onkeydown={navigateTabs}
                 >
-                  {@render subtabs()}
+                  {@render tabs()}
                 </div>
-              {/if}
-              {#if subtabActions}
-                <div class="tab-bar" role="group" aria-label="Section actions">
-                  {@render subtabActions()}
-                </div>
-              {/if}
-            </div>
-          </div>{/if}
+                {#if recordActions}
+                  <div class="tab-bar record-actions" role="group" aria-label="Record actions">
+                    {@render recordActions()}
+                  </div>
+                {/if}
+              </div>
+              <div class="detail-tab-row">
+                {#if sectionLinks}
+                  <nav class="tab-bar" aria-label="Configure sections">
+                    {@render sectionLinks()}
+                  </nav>
+                {/if}
+                {#if subtabs}
+                  <div
+                    class="tab-bar"
+                    role="tablist"
+                    tabindex="-1"
+                    aria-label="Art categories"
+                    onkeydown={navigateTabs}
+                  >
+                    {@render subtabs()}
+                  </div>
+                {/if}
+                {#if subtabActions}
+                  <div class="tab-bar" role="group" aria-label="Section actions">
+                    {@render subtabActions()}
+                  </div>
+                {/if}
+              </div>
+            </div>{/if}
+        </div>
       </div>
-    </div>
 
-    <div class="detail-content">
-      {@render content()}
-    </div>
+      <div class="detail-content">
+        {@render content()}
+      </div>
+    {/if}
+  </div>
+  {#if footer && !isEmpty}
+    <!-- Below the scrolling page, so nothing scrolls under it or past it. -->
+    <footer class="detail-footer">
+      <ToastRegion layer="page" />
+      {@render footer()}
+    </footer>
   {/if}
 </main>
 
@@ -210,11 +223,26 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
+    overflow: hidden;
+    background: var(--bg-root);
+  }
+
+  .detail-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
     overflow-x: hidden;
     overflow-y: auto;
-    background: var(--bg-root);
     position: relative;
     z-index: 0;
+  }
+
+  .detail-footer {
+    --toast-region-padding: 0 0 var(--space-3);
+    flex-shrink: 0;
+    padding: var(--space-3) var(--gutter);
+    border-top: var(--border-subtle);
   }
 
   .detail-background {

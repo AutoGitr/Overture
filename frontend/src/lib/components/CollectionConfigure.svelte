@@ -1,3 +1,12 @@
+<script lang="ts" module>
+  import type { CollectionDraft as Draft } from "../utils/collectionDraft.svelte";
+  import type { CollectionEditor as Editor } from "../utils/collectionEditor.svelte";
+  import type { CollectionGroupEditor as GroupEditor } from "../utils/collectionGroupEditor.svelte";
+
+  /** What a configure form edits: a collection, a new collection or set, or a group. */
+  export type ConfigureEditor = Editor | Draft | GroupEditor;
+</script>
+
 <script lang="ts">
   import type {
     CollectionDetail,
@@ -24,10 +33,8 @@
   import DetailForm from "./DetailForm.svelte";
   import FieldRow from "./FieldRow.svelte";
   import WorkflowSections from "./WorkflowSections.svelte";
-  import PendingButton from "./PendingButton.svelte";
   import PresetUseNotice from "./PresetUseNotice.svelte";
   import DataStatus from "./DataStatus.svelte";
-  import ToastRegion from "./ToastRegion.svelte";
 
   let {
     collection,
@@ -38,8 +45,7 @@
     libraries,
   }: {
     collection?: CollectionDetail;
-    /** A collection, a new collection or set, or a group. */
-    editor: CollectionEditor | CollectionDraft | CollectionGroupEditor;
+    editor: ConfigureEditor;
     libraryItems?: MediaItemSummary[];
     groups?: string[];
     formId: string;
@@ -57,13 +63,6 @@
     if (draft?.kind === "set") return { form: draft.set, name: draft.setGroup };
     return null;
   });
-  /** Which save is running, for its pending label. */
-  let syncing = $state(false);
-  let syncTitle = $derived(
-    group
-      ? "Save, then open Sync in Operations with only this group chosen"
-      : "Save, then open Sync in Operations with only this collection chosen",
-  );
 
   // A section link may open this view, so show the section it names once it renders.
   $effect(() => {
@@ -91,10 +90,11 @@
     aria-label={`Configure ${noun.toLowerCase()}`}
     onsubmit={(event) => {
       event.preventDefault();
-      // Enter submits with the first button, Save.
+      // Enter submits with the first button, Save; the page's footer holds both.
       if (editor.blocker) return;
-      syncing = event.submitter instanceof HTMLButtonElement && event.submitter.value === "sync";
-      void editor.save(syncing);
+      void editor.save(
+        event.submitter instanceof HTMLButtonElement && event.submitter.value === "sync",
+      );
     }}
   >
     <section class="setup" id={`${formId}-setup`} aria-label={`${noun} setup`} tabindex="-1">
@@ -222,65 +222,17 @@
         <CollectionSchedule editor={collectionEditor} />
       {/if}
     </section>
-    <footer class="save-footer">
-      <ToastRegion layer="page" />
-      <div class="actions-row" role="group" aria-label="Save">
-        {#if editor.blocker}<span class="hint actions-start" role="status">{editor.blocker}</span
-          >{/if}
-        <PendingButton
-          type="submit"
-          class="btn btn-primary default-submit"
-          title={editor.blocker ?? "Save in Overture; its next sync sends it to the server"}
-          pending={editor.busy}
-          pendingLabel={syncing ? undefined : "Saving..."}
-          disabled={!!editor.blocker}
-        >
-          Save
-        </PendingButton>
-        <PendingButton
-          type="submit"
-          value="sync"
-          class="btn btn-secondary"
-          title={editor.blocker ?? syncTitle}
-          pending={editor.busy}
-          pendingLabel={syncing ? "Saving..." : undefined}
-          disabled={!!editor.blocker}
-        >
-          Save and Sync
-        </PendingButton>
-      </div>
-    </footer>
   </form>
 </WorkflowSections>
 
 <style>
-  /* Enter submits with the first button, Save, so it comes first and sits last, in the corner. */
-  .actions-row :global(.default-submit) {
-    order: 1;
-  }
   form {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
   }
-  /* Save stays in view at the bottom of the page, with notifications above
-     it instead of over it; the bar spans the page's gutters. */
-  .save-footer {
-    --toast-region-padding: 0 0 var(--space-3);
-    position: sticky;
-    bottom: 0;
-    z-index: 1;
-    margin-inline: calc(-1 * var(--gutter));
-    padding: var(--space-3) var(--gutter);
-    background: var(--bg-root);
-    border-top: var(--border-subtle);
-  }
   section {
     scroll-margin-block: var(--space-4);
-  }
-  /* Focusing a field scrolls it clear of the footer. */
-  section :global(:is(input, select, textarea, button, [tabindex])) {
-    scroll-margin-block-end: calc(var(--space-6) + 3rem);
   }
   .setup {
     display: flex;

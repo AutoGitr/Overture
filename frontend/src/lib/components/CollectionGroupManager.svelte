@@ -11,6 +11,7 @@
   import { CollectionGroupEditor } from "../utils/collectionGroupEditor.svelte";
   import { countOf } from "../utils/plural";
   import CollectionConfigure from "./CollectionConfigure.svelte";
+  import CollectionSaveBar from "./CollectionSaveBar.svelte";
   import ConfigureNavigation, { type ConfigureSection } from "./ConfigureNavigation.svelte";
   import ContributeIssueLink from "./ContributeIssueLink.svelte";
   import DataStatus from "./DataStatus.svelte";
@@ -55,6 +56,7 @@
   posterUrl={null}
   showPoster={false}
   tabs={configure}
+  footer={editor.saved.data ? saveBar : undefined}
 >
   {#snippet emptyIcon()}<Folder size={64} />{/snippet}
   {#snippet posterIcon()}<Folder size={48} />{/snippet}
@@ -111,6 +113,10 @@
     {/if}
   {/snippet}
 </DetailPanelBase>
+
+{#snippet saveBar()}
+  <CollectionSaveBar {editor} {formId} />
+{/snippet}
 
 {#snippet configure()}
   <StatusTab icon={Settings} label="Configure" active />

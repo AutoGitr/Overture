@@ -34,6 +34,7 @@
   import CollectionThemePanel from "./CollectionThemePanel.svelte";
   import ConfigureNavigation from "./ConfigureNavigation.svelte";
   import CollectionConfigure from "./CollectionConfigure.svelte";
+  import CollectionSaveBar from "./CollectionSaveBar.svelte";
   import CollectionAdopt from "./CollectionAdopt.svelte";
   import ArtSlotPanel from "./ArtSlotPanel.svelte";
   import ArtCategoryTabs from "./ArtCategoryTabs.svelte";
@@ -94,6 +95,8 @@
   let view = $derived(routedCollectionView());
   let artType = $derived(routedCollectionArtType());
   let managing = $derived(!!editor && (editor.creating || view === "configure"));
+  /** The configure form shows: a new collection, or a saved one once its details load. */
+  let configuring = $derived(managing && (editor instanceof CollectionDraft || !!detail));
   /** Until its details say which servers keep its theme, the configured servers decide. */
   let themeUnavailable = $derived(
     detail ? detail.theme_unavailable : settingsState.current.collection_themes_unavailable,
@@ -126,6 +129,7 @@
     ? serverLinkTitle(serverLinks.lead.serverId)
     : null}
   tabs={collection && actions ? tabs : undefined}
+  footer={configuring ? saveBar : undefined}
 >
   {#snippet emptyIcon()}<MEDIA_ICONS.collection size={64} />{/snippet}
   {#snippet posterIcon()}<MEDIA_ICONS.collection size={48} />{/snippet}
@@ -267,7 +271,7 @@
     {#if collection && !editor}
       <CollectionAdopt {collection} {groups} />
     {:else if managing && editor}
-      {#if editor instanceof CollectionDraft || detail}
+      {#if configuring}
         <CollectionConfigure
           collection={detail ?? undefined}
           {editor}
@@ -295,6 +299,10 @@
     {/if}
   {/snippet}
 </DetailPanelBase>
+
+{#snippet saveBar()}
+  {#if editor}<CollectionSaveBar {editor} {formId} />{/if}
+{/snippet}
 
 {#snippet tabs()}
   <StatusTab

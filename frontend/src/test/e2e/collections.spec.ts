@@ -605,10 +605,8 @@ test("a group opens from the sidebar as a page, and saves its defaults apart fro
     "scrollWidth",
     await page.locator("body").evaluate((element) => element.clientWidth),
   );
-  await page
-    .getByRole("group", { name: "Save", exact: true })
-    .getByRole("button", { name: "Save", exact: true })
-    .click();
+  // Enter saves with Save, the form's first submit button, though the page's footer holds it.
+  await page.getByRole("textbox", { name: "Sort title", exact: true }).press("Enter");
   // Saving writes in Overture alone; the group's next sync sends it.
   await expect(
     page.getByText('Saved "Weekend". Its collections get it with their next sync.'),
@@ -618,6 +616,17 @@ test("a group opens from the sidebar as a page, and saves its defaults apart fro
   const saveRow = page.getByRole("group", { name: "Save", exact: true });
   await expect(saveRow).toBeInViewport({ ratio: 1 });
   await expectNotificationsAbove(page, saveRow);
+  // The bar ends the panel below the scrolling page, at its end too: nothing shows below it.
+  const gaps = await saveRow.evaluate((row) => {
+    const panel = row.closest("main")!;
+    const page = panel.firstElementChild!;
+    const gap = () =>
+      panel.getBoundingClientRect().bottom - row.closest("footer")!.getBoundingClientRect().bottom;
+    const top = gap();
+    page.scrollTop = page.scrollHeight;
+    return [top, gap()];
+  });
+  expect(gaps).toEqual([0, 0]);
 });
 
 test("deleting a group from its page asks what happens to its collections", async ({ page }) => {
