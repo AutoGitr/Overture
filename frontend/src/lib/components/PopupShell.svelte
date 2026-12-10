@@ -122,13 +122,15 @@
       </div>
     </div>
 
-    {#if footer}
-      <div class="popup-footer">
-        {@render footer()}
-      </div>
-    {/if}
+    <div class="popup-end">
+      <ToastRegion layer="popup" />
+      {#if footer}
+        <div class="popup-footer">
+          {@render footer()}
+        </div>
+      {/if}
+    </div>
   </div>
-  <ToastRegion />
 </dialog>
 
 <style>
@@ -273,6 +275,12 @@
     min-height: 0;
   }
 
+  /* Notifications take room from the body, never covering the footer. */
+  .popup-end {
+    --toast-region-padding: var(--space-3) var(--popup-pad);
+    flex-shrink: 0;
+  }
+
   .popup-footer {
     display: flex;
     align-items: center;
@@ -280,7 +288,6 @@
     justify-content: flex-end;
     gap: var(--space-3);
     padding: var(--space-3) var(--popup-pad);
-    flex-shrink: 0;
     border-top: var(--border-subtle);
   }
 

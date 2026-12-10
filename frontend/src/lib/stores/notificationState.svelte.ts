@@ -23,6 +23,14 @@ export type Toast = {
   action?: NoticeAction;
 };
 
+/**
+ * Where a toast region sits, lowest first. The window's region is pinned to its
+ * corner, a page's and a popup's sit above their buttons; a modal popup makes
+ * everything outside it inert, so a popup's region is shown over a page's.
+ */
+const TOAST_LAYERS = ["window", "page", "popup"] as const;
+export type ToastLayer = (typeof TOAST_LAYERS)[number];
+
 export type ConfirmOptions = {
   title: string;
   message: string;
@@ -117,16 +125,14 @@ class NotificationState {
   /** Ongoing conditions rendered above the toasts until their owner unmounts. */
   pinned = $state<Snippet[]>([]);
   confirmRequest = $state<ConfirmRequest | null>(null);
-  /**
-   * Toast regions in mount order. A modal dialog makes everything outside it
-   * inert, so every modal hosts its own region and only the newest one renders.
-   */
-  private hosts = $state<symbol[]>([]);
+  /** Toast regions in mount order; only the newest of the highest layer renders. */
+  private hosts = $state<{ id: symbol; layer: number }[]>([]);
   private nextId = 1;
   private readonly clocks = new Map<number, ToastClock>();
 
   get activeHost(): symbol | undefined {
-    return this.hosts.at(-1);
+    const top = Math.max(...this.hosts.map((host) => host.layer));
+    return this.hosts.findLast((host) => host.layer === top)?.id;
   }
 
   show(tone: NoticeTone, message: string, options: ToastOptions = {}): number {
@@ -165,14 +171,13 @@ class NotificationState {
   }
 
   /**
-   * Register a toast region; returns its release callback. The app root's
-   * region always sits below modal regions, whatever order they mount in.
+   * Register a toast region; returns its release callback. A region shows
+   * below any of a higher layer, whatever order they mount in.
    */
-  host(id: symbol, root: boolean): () => void {
-    if (root) this.hosts.unshift(id);
-    else this.hosts.push(id);
+  host(id: symbol, layer: ToastLayer): () => void {
+    this.hosts.push({ id, layer: TOAST_LAYERS.indexOf(layer) });
     return () => {
-      this.hosts = this.hosts.filter((host) => host !== id);
+      this.hosts = this.hosts.filter((host) => host.id !== id);
     };
   }
 

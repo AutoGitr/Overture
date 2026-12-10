@@ -8,4 +8,4 @@
   <ConfirmDialog request={notificationState.confirmRequest} />
 {/if}
 
-<ToastRegion root />
+<ToastRegion layer="window" />

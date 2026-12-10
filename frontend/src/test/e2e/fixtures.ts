@@ -266,4 +266,13 @@ export async function assertRoute(page: Page, expectedPath: string) {
   expect(new URL(page.url()).hash).toBe("");
 }
 
+/** Assert the notifications sit wholly above the buttons they share a surface with. */
+export async function expectNotificationsAbove(page: Page, buttons: Locator) {
+  const region = await page.getByRole("region", { name: "Notifications" }).boundingBox();
+  const row = await buttons.boundingBox();
+  expect(region).not.toBeNull();
+  expect(row).not.toBeNull();
+  expect(region!.y + region!.height).toBeLessThanOrEqual(row!.y);
+}
+
 export { expect } from "@playwright/test";

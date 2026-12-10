@@ -1,4 +1,4 @@
-import { expect, logIn, test } from "./fixtures";
+import { expect, expectNotificationsAbove, logIn, test } from "./fixtures";
 import { appSettings, mediaSummary } from "../helpers/fixtures";
 
 test("the ID mismatch issue shows only items whose catalog IDs differ", async ({ page }) => {
@@ -231,6 +231,27 @@ test("settings cannot be saved until their server values have loaded", async ({ 
   await dialog.getByRole("button", { name: "Retry settings", exact: true }).click();
   await expect(dialog.getByRole("combobox", { name: "Workflow" })).toHaveText("Themes");
   await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+});
+
+test("a popup's notifications take room from its body instead of covering its buttons", async ({
+  page,
+}) => {
+  await page.route("**/api/settings", async (route) =>
+    route.fulfill(
+      route.request().method() === "PUT"
+        ? { status: 500, json: { detail: "Disk full" } }
+        : { json: appSettings() },
+    ),
+  );
+  await logIn(page);
+  await page.getByLabel("Open menu").click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const save = dialog.getByRole("button", { name: "Save", exact: true });
+  await save.click();
+  await expect(dialog.getByRole("alert")).toContainText("Disk full");
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await expectNotificationsAbove(page, save);
 });
 
 test("all popups stay strictly inside the viewport and prevent overlay scrolling", async ({
