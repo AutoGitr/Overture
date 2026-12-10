@@ -2,27 +2,74 @@
   import type { CollectionRead } from "../../generated/rest/types.gen";
   import { goToCollection } from "../router/routes";
   import { countOf } from "../utils/plural";
+  import Checklist, { type ChecklistGroup } from "./Checklist.svelte";
   import DetailForm from "./DetailForm.svelte";
 
   let {
     members,
     set,
+    candidates,
+    busy,
+    onadd,
   }: {
     members: readonly CollectionRead[];
     /** The group is a set, which creates its collections when it syncs. */
     set: boolean;
+    /** Collections in other groups that can join this one. */
+    candidates: readonly CollectionRead[];
+    busy: boolean;
+    /** Move the collections into the group; resolves the ids that failed to move. */
+    onadd: (ids: number[]) => Promise<number[]>;
   } = $props();
+
+  let filter = $state("");
+  /** The ids of the ticked candidates. */
+  let chosen = $state<string[]>([]);
+  let shown = $derived.by(() => {
+    const words = filter.trim().toLowerCase();
+    return candidates.filter((row) => row.title.toLowerCase().includes(words));
+  });
+  /** The shown candidates under the group each is in now. */
+  let checklist = $derived<ChecklistGroup[]>(
+    Object.entries(Object.groupBy(shown, (row) => row.collection_group ?? "")).map(
+      ([label, rows = []]) => ({
+        key: label,
+        label,
+        options: rows.map((row) => ({
+          id: String(row.id),
+          label: row.title,
+          checked: chosen.includes(String(row.id)),
+        })),
+      }),
+    ),
+  );
+
+  function toggle(id: string) {
+    chosen = chosen.includes(id) ? chosen.filter((each) => each !== id) : [...chosen, id];
+  }
+
+  function toggleShown(checked: boolean) {
+    const ids = new Set(shown.map((row) => String(row.id)));
+    chosen = checked
+      ? [...new Set([...chosen, ...ids])]
+      : chosen.filter((id) => !ids.has(id));
+  }
+
+  async function add() {
+    const failed = new Set((await onadd(chosen.map(Number))).map(String));
+    chosen = chosen.filter((id) => failed.has(id));
+  }
 </script>
 
 <DetailForm
   collapsible
   title="Members"
-  busy={false}
+  {busy}
   description={members.length > 0
     ? `${countOf(members.length, "collection")} in the group.`
     : set
       ? "None yet: sync the group to create its collections."
-      : "None yet: choose this group in a collection's Setup."}
+      : "None yet: add collections below, or choose this group in a collection's Setup."}
 >
   {#if members.length > 0}
     <ul class="members" aria-label="Collections in the group">
@@ -35,6 +82,29 @@
         </li>
       {/each}
     </ul>
+  {/if}
+  {#if !set && candidates.length > 0}
+    <div class="add">
+      <input
+        type="search"
+        class="filter"
+        placeholder="Filter collections"
+        aria-label="Filter collections to add"
+        bind:value={filter}
+      />
+      <Checklist
+        label="Add collections"
+        groups={checklist}
+        selectAllDisabled={shown.length === 0}
+        ontoggle={(_, id) => toggle(id)}
+        ontoggleall={toggleShown}
+      />
+      <div class="actions-row">
+        <button type="button" class="btn btn-secondary" disabled={chosen.length === 0} onclick={add}>
+          {chosen.length > 0 ? `Add ${countOf(chosen.length, "collection")}` : "Add collections"}
+        </button>
+      </div>
+    </div>
   {/if}
 </DetailForm>
 
@@ -56,7 +126,19 @@
     text-align: left;
   }
 
-  .member:hover {
-    background: var(--bg-hover);
+  @media (hover: hover) {
+    .member:hover {
+      background: var(--bg-hover);
+    }
+  }
+
+  .add {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .filter {
+    max-width: 20rem;
   }
 </style>

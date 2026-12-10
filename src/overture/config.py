@@ -578,6 +578,10 @@ class Settings(RuntimeSettings):
     # Above these, image hosts and YouTube rate-limit or block the address.
     ART_DOWNLOAD_WORKERS: Annotated[int, Field(ge=1, le=10)] = 1
     THEME_DOWNLOAD_WORKERS: Annotated[int, Field(ge=1, le=4)] = 1
+    #: A cookies.txt yt-dlp signs in to YouTube with, for an address YouTube
+    #: asks to confirm it is not a bot; empty for none. It is read at each
+    #: download, so a missing file fails theme downloads, not startup.
+    YOUTUBE_COOKIES_FILE: Annotated[str, AfterValidator(str.strip)] = ""
 
     @classmethod
     @override
@@ -764,6 +768,11 @@ class Settings(RuntimeSettings):
     def sonarr_configured(self) -> bool:
         """Return whether Sonarr access is configured."""
         return bool(self.SONARR_URL and self.SONARR_API_KEY)
+
+    @property
+    def youtube_cookies_file(self) -> Path | None:
+        """Return the cookies.txt yt-dlp signs in to YouTube with, if one is set."""
+        return Path(self.YOUTUBE_COOKIES_FILE) if self.YOUTUBE_COOKIES_FILE else None
 
     @property
     def tzinfo(self) -> zoneinfo.ZoneInfo:

@@ -48,13 +48,14 @@ lazy from ...utils.locks import KeyedLock
 lazy from ...utils.progress import ProgressCallback, ProgressUpdate
 lazy from ...utils.threads import owned_thread
 lazy from ...utils.time import utc_now
+lazy from ...utils.waiting import someone_waits, waited_on
 lazy from ..art.collection_art import CollectionArtService
 lazy from ..library.completion import auto_unmonitor_completed
 lazy from ..library.items import emit_library_item_upserted
 lazy from ..server_identity import ServerCopy, resolve_owners
-lazy from ..storage.assets import (
-    AssetStorage,
-    MissingLocalPathError,
+lazy from ..storage import media_files
+lazy from ..storage.assets import AssetStorage, MissingLocalPathError
+lazy from ..storage.media_files import (
     PathTraversalError,
     StoredFile,
     TargetDirectoryMissingError,
@@ -145,6 +146,8 @@ class _Staged:
 
     lanes: set[JobType] = field(default_factory=set[JobType])
     cancelled: list[TitledJob] = field(default_factory=list[TitledJob])
+    #: Jobs a request queued, which someone waits on.
+    waited_on: set[str] = field(default_factory=set[str])
 
 
 def _lock_key(job: DownloadJob) -> int | str:
@@ -194,6 +197,10 @@ class DownloadService:
         self._watches: set[DownloadWatch] = set()
         self._running_jobs: dict[str, asyncio.Task[None]] = {}
         self._committing_jobs: dict[str, asyncio.Task[bool]] = {}
+        #: Pending jobs someone waits on, such as art chosen by hand: a lane
+        #: claims them before the jobs a run queued, and their work goes
+        #: ahead of the run's.
+        self._waited_on: set[str] = set()
 
     @property
     def asset_locks(self) -> KeyedLock[int | str]:
@@ -249,7 +256,10 @@ class DownloadService:
         self._cancel(session, active)
         job = repository.create(created_at=utc_now(), **asdict(target))
         await session.flush()
-        self._staged(session).lanes.add(_LANE_OF[target.job_type])
+        staged = self._staged(session)
+        staged.lanes.add(_LANE_OF[target.job_type])
+        if someone_waits():
+            staged.waited_on.add(job.id)
         return QueuedJob(job.id, created=True)
 
     async def cancel_assets(self, session: AsyncSession, scope: AssetScope) -> None:
@@ -292,6 +302,7 @@ class DownloadService:
         staged: _Staged | None = session.info.pop(self, None)
         if staged is None:
             return
+        self._waited_on |= staged.waited_on
         await self._finish_cancelling(staged.cancelled)
         if staged.lanes:
             for lane in staged.lanes:
@@ -304,6 +315,7 @@ class DownloadService:
 
         tasks: list[Awaitable[object]] = []
         for job, _ in cancelled:
+            self._waited_on.discard(job.id)
             task = self._running_jobs.get(job.id)
             if task is not None and not task.done():
                 task.cancel()
@@ -466,7 +478,7 @@ class DownloadService:
             wake.clear()
             async with self._database.write_session() as session:
                 job_id = await DownloadJobRepository(session).claim_pending(
-                    _LANES[lane]
+                    _LANES[lane], first=self._waited_on
                 )
             if self._stopping:
                 return
@@ -493,7 +505,11 @@ class DownloadService:
         reports an outcome.
         """
         try:
-            await self._run_job(job_id)
+            if job_id in self._waited_on:
+                with waited_on():
+                    await self._run_job(job_id)
+            else:
+                await self._run_job(job_id)
         except Exception as original:
             logger.exception("Download %s failed unexpectedly", job_id)
             try:
@@ -516,6 +532,7 @@ class DownloadService:
             self._settle(job_id, "the download was cancelled", cancelled=True)
             raise
         finally:
+            self._waited_on.discard(job_id)
             self._settle(job_id, "the download did not run")
 
     async def _run_job(self, job_id: str) -> None:
@@ -716,17 +733,16 @@ class DownloadService:
         self, job: DownloadJob, downloaded: PreparedDownload, target: DownloadTarget
     ) -> _Placed:
         """Write the download into each of a title's paths that lacks these bytes."""
-        storage = self._asset_storage
         data_hash = downloaded.file_hash or compute_bytes_hash(downloaded.data)
         for path in target.paths:
-            await owned_thread(storage.validate_target, path, target.trusted_root)
+            await owned_thread(media_files.validate_target, path, target.trusted_root)
         written = False
         recorded: StoredFile | None = None
         for path in target.paths:
-            stored = await owned_thread(storage.identical_file, path, data_hash)
+            stored = await owned_thread(media_files.identical_file, path, data_hash)
             if stored is None:
                 written = True
-                stored = await storage.write_file_async(
+                stored = await media_files.write_file_async(
                     path, downloaded.data, target.trusted_root, file_hash=data_hash
                 )
             else:
@@ -768,7 +784,6 @@ class DownloadService:
             audio_bytes,
             downloaded,
             provider_registry=self.provider_registry,
-            asset_storage=self._asset_storage,
             publisher=self._publisher,
             database=self._database,
         )

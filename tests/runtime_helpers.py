@@ -227,9 +227,7 @@ def art_service(
     local_assets: LocalAssets | None = None,
 ) -> ArtService:
     """Build the artwork services from their collaborators, as the runtime does."""
-    uploads = ArtUploads(
-        database=database, image_cache=image_cache, image_workers=image_workers
-    )
+    uploads = ArtUploads(image_cache=image_cache, image_workers=image_workers)
     selector = ArtSelector(
         app_config=app_config,
         database=database,
@@ -373,6 +371,7 @@ class NoopDownloads(DownloadService):
     def __init__(self) -> None:
         self._asset_locks = KeyedLock[int | str]()
         self.theme_handler = unused(DownloadThemeHandler)
+        self._waited_on = set[str]()
 
     @property
     @override

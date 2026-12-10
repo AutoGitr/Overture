@@ -190,16 +190,10 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
         """Return where the server's web app opens items and collections."""
 
     @abstractmethod
-    async def _image_request(
-        self, server_item_id: str, art_type: ArtType, size: ImageSize | None
-    ) -> ProviderImageRequest:
-        """Return an authenticated image request, scaled to *size* if given."""
-
     async def build_provider_art_request(
         self, server_item_id: str, art_type: ArtType, size: ImageSize | None
     ) -> ProviderImageRequest:
-        """Return request details for provider art, scaled to *size* if given."""
-        return await self._image_request(server_item_id, art_type, size)
+        """Return an authenticated request for an item's art, scaled to *size*."""
 
     async def build_collection_image_request(
         self,
@@ -214,7 +208,7 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
         *current_url* is the image sync saw, for servers that address a
         collection's images by path rather than by item.
         """
-        return await self._image_request(server_item_id, art_type, size)
+        return await self.build_provider_art_request(server_item_id, art_type, size)
 
     def get_download_headers(self, url: str) -> dict[str, str]:
         """Return the server's credentials, for its own trusted URLs only."""

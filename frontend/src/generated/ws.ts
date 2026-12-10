@@ -89,6 +89,7 @@ export interface AssetIssue {
   season_num: number | null;
   potential_false_positive: boolean;
   renamed: boolean | null;
+  deleted: boolean | null;
   rename_error: PublicText | null;
 }
 
@@ -228,7 +229,7 @@ export interface BackupJobEvent {
   scheduled: boolean | null;
 }
 
-export type LibraryChangeSource = "sync" | "incremental_sync" | "download" | "art.save" | "art.remove" | "art.match" | "themes.select" | "themes.remove" | "library.monitored" | "library.deleted" | "assets.art" | "assets.themes" | "assets.rename" | "assets.scan" | "server.audit" | "tmdb.art" | "tmdb.theme";
+export type LibraryChangeSource = "sync" | "incremental_sync" | "download" | "art.save" | "art.remove" | "art.match" | "themes.select" | "themes.remove" | "library.monitored" | "library.deleted" | "assets.art" | "assets.themes" | "assets.rename" | "assets.delete" | "assets.scan" | "server.audit" | "tmdb.art" | "tmdb.theme";
 
 export interface LibraryItemUpsertedEvent {
   item: MediaItemRead;

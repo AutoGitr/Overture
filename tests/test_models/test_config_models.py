@@ -1,6 +1,7 @@
 """Configuration and model serialization coverage."""
 
 lazy from ipaddress import ip_address, ip_network
+lazy from pathlib import Path
 lazy from typing import Any
 
 lazy import pytest
@@ -94,6 +95,13 @@ class TestSettingsValidation:
         for overrides in invalid_cases:
             with pytest.raises(ValidationError):
                 Settings(**_settings_kwargs(**overrides))
+
+    def test_youtube_cookies_file_is_an_optional_path(self, tmp_path: Path) -> None:
+        cookies = tmp_path / "cookies.txt"
+
+        configured = Settings(**_settings_kwargs(YOUTUBE_COOKIES_FILE=f" {cookies} "))
+        assert configured.youtube_cookies_file == cookies
+        assert Settings(**_settings_kwargs()).youtube_cookies_file is None
 
     def test_media_server_tls_override_is_limited_to_the_configured_origin(
         self,

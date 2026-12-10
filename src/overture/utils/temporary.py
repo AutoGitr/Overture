@@ -16,8 +16,11 @@ def _clean_empty_root(config_dir: Path) -> None:
         (config_dir / _OPERATIONS_DIR).rmdir()
 
 
-class _OperationDirectory(tempfile.TemporaryDirectory[str]):
-    """An operation directory that cleans up the empty root on release."""
+class OperationDirectory(tempfile.TemporaryDirectory[str]):
+    """An operation directory whose owner controls its lifetime.
+
+    Releasing it removes the operations root too once that is empty.
+    """
 
     def __init__(self, config_dir: Path) -> None:
         self._config_dir = config_dir
@@ -34,13 +37,8 @@ class _OperationDirectory(tempfile.TemporaryDirectory[str]):
 @contextmanager
 def operation_directory(config_dir: Path) -> Generator[Path]:
     """Keep bulk temporary payloads on the persistent config filesystem."""
-    with create_operation_directory(config_dir) as name:
+    with OperationDirectory(config_dir) as name:
         yield Path(name)
-
-
-def create_operation_directory(config_dir: Path) -> tempfile.TemporaryDirectory[str]:
-    """Allocate an operation directory whose owner controls its lifetime."""
-    return _OperationDirectory(config_dir)
 
 
 def clean_abandoned_operations(config_dir: Path) -> None:

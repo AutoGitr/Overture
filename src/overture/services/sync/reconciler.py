@@ -53,8 +53,12 @@ lazy from ..downloads.service import DownloadService
 lazy from ..local_assets.service import LocalAssets
 lazy from ..storage.assets import AssetStorage
 lazy from .art_urls import resolve_provider_art_urls
-lazy from .item_sync import CopyPlace, ItemReconciler
-lazy from .season_sync import SeasonSynchronizer
+lazy from .item_sync import (
+    CopyPlace,
+    find_existing_item,
+    find_kept_items,
+    sync_item,
+)
 lazy from .staging import StagedListing
 
 logger = logging.getLogger(__name__)
@@ -131,7 +135,6 @@ class LibraryReconciler:
         self.publisher = publisher
         self.local_assets = local_assets
         self._downloads = downloads
-        self._items = ItemReconciler(SeasonSynchronizer())
 
     @property
     def asset_storage(self) -> AssetStorage:
@@ -268,9 +271,7 @@ class LibraryReconciler:
         """
         auto_unmonitor = await self._auto_unmonitor()
         async with self._database.read_session() as session:
-            kept = await self._items.find_kept_items(
-                session, turn.server_id, server_items
-            )
+            kept = await find_kept_items(session, turn.server_id, server_items)
         changed: list[int] = []
         stopped = False
         async with self._stamping(turn.server_id) as synced:
@@ -348,7 +349,7 @@ class LibraryReconciler:
         excluded: set[int] = set()
         for _ in range(500):
             async with self._database.read_session() as session:
-                candidate = await self._items.find_existing_item(
+                candidate = await find_existing_item(
                     session,
                     server_id,
                     server_item,
@@ -512,7 +513,7 @@ class LibraryReconciler:
             )
             async with self.asset_storage.asset_locks.acquire(lock_key):
                 async with self._database.write_session() as session:
-                    current = await self._items.find_existing_item(
+                    current = await find_existing_item(
                         session, turn.server_id, server_item, exclude_item_ids=excluded
                     )
                     if (current.id if current is not None else None) != expected_id:
@@ -524,7 +525,7 @@ class LibraryReconciler:
                         if current is not None
                         else None
                     )
-                    result = await self._items.sync_item(
+                    result = await sync_item(
                         session,
                         await turn.place(session, expected_id),
                         server_item,

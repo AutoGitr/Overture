@@ -48,17 +48,19 @@ lazy from overture.schemas.library import BulkItemOperation
 lazy from overture.schemas.records import DatabaseRecord
 lazy from overture.services.art.service import ArtService
 lazy from overture.services.downloads.service import DownloadService
-lazy from overture.services.image_workers import PHASH_HEX_LENGTH, ImageWorkers
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.library import service as library_module
 lazy from overture.services.library.service import LibraryService
 lazy from overture.services.removal import AssetRemover
-lazy from overture.services.storage.assets import AssetStorage, PathTraversalError
+lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
+lazy from overture.services.storage.media_files import PathTraversalError
 lazy from overture.services.themes.service import ThemesService
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.assets import season_poster_candidates
 lazy from overture.utils.errors import PublicServiceError
 lazy from overture.utils.hashing import compute_file_hash
+lazy from overture.utils.phash import PHASH_HEX_LENGTH
 lazy from overture.utils.time import utc_now
 lazy from overture.utils.types import JsonValue
 lazy from tests.factories import seed_asset, seed_theme

@@ -334,6 +334,58 @@ describe("ArtPanel request ownership", () => {
     );
   });
 
+  it("uploads an image file dropped on the art tab", async () => {
+    uploadArt.mockResolvedValue({ data: { upload_hash: "d".repeat(64), width: 10, height: 15 } });
+    saveArt.mockResolvedValue({ data: selected(null) });
+    renderArtTab();
+    const file = new File(["png"], "poster.png", { type: "image/png" });
+    const dataTransfer = { types: ["Files"], files: [file], getData: () => "" };
+
+    expect(await fireEvent.dragOver(document.body, { dataTransfer })).toBe(false);
+    await fireEvent.drop(document.body, { dataTransfer });
+
+    expect(uploadArt).toHaveBeenCalledWith(expect.objectContaining({ body: file }));
+    await waitFor(() =>
+      expect(saveArt).toHaveBeenCalledWith(
+        expect.objectContaining({ body: { upload_hash: "d".repeat(64), width: 10, height: 15 } }),
+      ),
+    );
+  });
+
+  it("saves the first link of an image dragged in from another page", async () => {
+    renderArtTab();
+    const links =
+      "# from a page\r\nhttps://images.test/dragged.jpg\r\nhttps://images.test/other.jpg";
+    await fireEvent.drop(document.body, {
+      dataTransfer: {
+        types: ["text/uri-list", "text/plain"],
+        files: [],
+        getData: (type: string) => (type === "text/uri-list" ? links : ""),
+      },
+    });
+
+    await waitFor(() =>
+      expect(saveArt).toHaveBeenCalledWith(
+        expect.objectContaining({ body: { url: "https://images.test/dragged.jpg" } }),
+      ),
+    );
+  });
+
+  it("saves nothing for a drag started on the page itself", async () => {
+    renderArtTab();
+    const dataTransfer = {
+      types: ["text/uri-list"],
+      files: [],
+      getData: () => "https://images.test/thumbnail.jpg",
+    };
+    await fireEvent.dragStart(document.body);
+    expect(await fireEvent.dragOver(document.body, { dataTransfer })).toBe(true);
+    await fireEvent.drop(document.body, { dataTransfer });
+    await fireEvent.dragEnd(document.body);
+
+    expect(saveArt).not.toHaveBeenCalled();
+  });
+
   it("warns instead of saving when the clipboard holds no image URL", async () => {
     stubClipboard(async () => "Alien (1979)");
     renderArtTab();

@@ -29,6 +29,8 @@ lazy from ...utils.assets import (
     ITEM_ASSET_CANDIDATES,
     THEME_FILENAME,
     infer_art_type,
+    is_theme_file,
+    name_words,
     parse_season_num,
     season_poster_candidates,
     season_poster_filename,
@@ -57,7 +59,6 @@ _SLOT_WORDS: frozendict[ServerAsset, frozenset[str]] = frozendict(
     {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
         ServerAsset.POSTER: frozenset({"poster", "folder", "cover"}),
         ServerAsset.BACKGROUND: frozenset({"background", "backdrop", "fanart", "art"}),
-        ServerAsset.THEME: frozenset({"theme"}),
     }
 )
 #: Words naming artwork Overture does not manage. A banner or a logo is
@@ -84,7 +85,7 @@ class _Candidate:
 
     @property
     def words(self) -> frozenset[str]:
-        return frozenset(re.findall(r"[a-z0-9]+", self.stem.casefold()))
+        return name_words(self.entry.name)
 
 
 def _list(folder: Path) -> list[os.DirEntry[str]]:
@@ -218,7 +219,7 @@ def _scan_theme_files(
         slot=ServerAsset.THEME,
         accepted=[THEME_FILENAME],
         suggest=lambda _candidate: THEME_FILENAME,
-        known=lambda candidate: bool(candidate.words & _SLOT_WORDS[ServerAsset.THEME]),
+        known=lambda candidate: is_theme_file(candidate.entry.name),
     )
 
 

@@ -115,7 +115,3 @@ export function followQuery<T>(
     else if (event.action.type === "error") onError(event.action.error);
   });
 }
-
-export function clearRestCache(): void {
-  queryClient.clear();
-}

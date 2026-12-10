@@ -41,7 +41,7 @@ lazy from ...repositories.collections import CollectionRepository
 lazy from ...utils.art_urls import art_refusals
 lazy from ...utils.errors import PublicServiceError
 lazy from ...utils.scratch import scratch_database
-lazy from ...utils.temporary import create_operation_directory
+lazy from ...utils.temporary import OperationDirectory
 lazy from ...utils.threads import owned_thread
 lazy from .entries import collection_poster_field
 
@@ -376,7 +376,7 @@ class _ArchiveResponse(FileResponse):
 
 async def export_archive(database: Database, config_dir: Path) -> FileResponse:
     """Export saved selections as a zip archive, without holding it in memory."""
-    directory = create_operation_directory(config_dir)
+    directory = OperationDirectory(config_dir)
     try:
         path = await export_selections(database, Path(directory.name))
         return _ArchiveResponse(path, directory)

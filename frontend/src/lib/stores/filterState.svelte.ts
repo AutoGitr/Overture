@@ -8,13 +8,12 @@ import {
   defaultTmdbFilters,
   type ArtFilterSlot,
   type CatalogFilters,
-  type MetadataIssue,
   type TmdbFilters,
 } from "../utils/sidebarFilters";
 import type { ArtSource } from "../utils/sidebarShared";
 import { keysOf } from "../utils/records";
 import { readJson, stringOption, writeJson } from "../utils/storage";
-import type { ThemeIdSource } from "../../generated/rest/types.gen";
+import type { MetadataIssue, ThemeIdSource } from "../../generated/rest/types.gen";
 import {
   CATALOG_SELECTION_FILTERS,
   SELECTION_AGREEMENTS,

@@ -120,12 +120,13 @@ async def _compare_server_art(
             f"{server_copy.provider.server.title} has no {art_type.label} for it",
         )
     result.server_image_present = True
-    copies = context.server_copies
     try:
-        server_phash = await copies.item_image(server_copy.provider, server_url)
+        server_phash = await context.server_copies.item_image(
+            server_copy.provider, server_url
+        )
     except READ_ERRORS as exc:
         return result.model_copy(update={"reason": str(exc)})
-    return image_finding(result, copies, local_phash, server_phash)
+    return image_finding(result, local_phash, server_phash)
 
 
 async def local_fingerprint(

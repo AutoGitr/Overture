@@ -141,14 +141,13 @@ async def _compare_collection_copy(
             f"{provider.server.title} has no {art_type.label} for it",
         )
     result.server_image_present = True
-    copies = context.server_copies
     try:
-        server_phash = await copies.collection_image(
+        server_phash = await context.server_copies.collection_image(
             provider, server_item_id, art_type, server_url
         )
     except READ_ERRORS as exc:
         return result.model_copy(update={"reason": str(exc)})
-    found = image_finding(result, copies, phash, server_phash)
+    found = image_finding(result, phash, server_phash)
     evidence = (
         Evidence.SAME if found.status is AuditStatus.PHASH_MATCH else Evidence.DIFFERENT
     )

@@ -30,11 +30,12 @@ lazy from overture.services.asset_runs.plan import AssetPlan, Target, slot
 lazy from overture.services.asset_runs.sources import BatchFacts
 lazy from overture.services.catalog.index import CatalogIndex
 lazy from overture.services.downloads.service import DownloadService
-lazy from overture.services.image_workers import PHASH_HEX_LENGTH, ImageWorkers
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.schedule_store import CATALOG_SCHEDULE, save_schedule
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.themes.youtube_resolver import YouTubeResolver
 lazy from overture.utils.audio import ThemeAudioMetadata
+lazy from overture.utils.phash import PHASH_HEX_LENGTH
 lazy from tests.factories import seed_asset
 lazy from tests.media_servers import served_item
 lazy from tests.publishers import NullEventPublisher

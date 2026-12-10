@@ -1827,7 +1827,7 @@
       },
       "AssetRenameResponse": {
         "additionalProperties": false,
-        "description": "Asset rename response.",
+        "description": "What renaming or deleting each file came to.",
         "properties": {
           "results": {
             "items": {
@@ -1845,7 +1845,7 @@
       },
       "AssetRenameResult": {
         "additionalProperties": false,
-        "description": "One asset rename result.",
+        "description": "What renaming or deleting one file came to.",
         "properties": {
           "current_path": {
             "title": "Current Path",
@@ -9255,6 +9255,30 @@
         "title": "DeleteCollectionThemeResponse",
         "type": "object"
       },
+      "DeleteRequest": {
+        "additionalProperties": false,
+        "description": "Files a scan listed, to delete.",
+        "properties": {
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Paths",
+            "type": "array"
+          },
+          "snapshot_finished_at": {
+            "format": "date-time",
+            "title": "Snapshot Finished At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paths",
+          "snapshot_finished_at"
+        ],
+        "title": "DeleteRequest",
+        "type": "object"
+      },
       "DeliveryChannel": {
         "description": "How an asset's content reaches one destination.",
         "enum": [
@@ -13348,6 +13372,7 @@
         "description": "What happened to one file an asset rename was asked to move.",
         "enum": [
           "renamed",
+          "deleted",
           "conflict",
           "error"
         ],
@@ -16191,6 +16216,118 @@
         "summary": "Upload Art",
         "tags": [
           "art"
+        ]
+      }
+    },
+    "/api/asset-manager/delete": {
+      "post": {
+        "description": "Delete files a scan listed: JPEG, PNG and MP3 files Overture does not read.",
+        "operationId": "delete_assets",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetRenameResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not text in the declared encoding"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The scan it names is stale; scan again"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The body is larger than the route accepts"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request breaks the schema or a rule"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Delete Assets",
+        "tags": [
+          "asset-manager"
         ]
       }
     },

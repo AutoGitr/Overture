@@ -1,5 +1,6 @@
-import { createQuery } from "@tanstack/svelte-query";
+import { createMutation, createQuery } from "@tanstack/svelte-query";
 import {
+  bulkOperateCollectionsMutation,
   getCollectionGroupPolicyOptions,
   listCollectionGroupsOptions,
   listCollectionsOptions,
@@ -11,6 +12,9 @@ import { confirmAction, createNotifier } from "../stores/notificationState.svelt
 import { CollectionExport } from "./collectionExport.svelte";
 import { CollectionGroupForm } from "./collectionGroupForm.svelte";
 import { CollectionGroupActions } from "./collectionGroups.svelte";
+import { runBulkCollections } from "./bulkCollections";
+import { errorMessage } from "./errors";
+import { countOf } from "./plural";
 import { openSync } from "./syncShortcut";
 
 /** A group's page: its defaults, its set, its collections, and what can be done to it. */
@@ -23,6 +27,7 @@ export class CollectionGroupEditor {
   readonly saved;
   private readonly collections = createQuery(() => listCollectionsOptions());
   private readonly groups = createQuery(() => listCollectionGroupsOptions());
+  private readonly assign = createMutation(() => bulkOperateCollectionsMutation());
   private readonly feedback = createNotifier();
 
   private readonly group: () => string;
@@ -51,6 +56,19 @@ export class CollectionGroupEditor {
       (row) => row.managed && row.kind !== "separator" && row.collection_group === this.name,
     );
   }
+  /**
+   * The collections Overture manages in other groups, which can join this one.
+   * A set's collections stay in its group, since the set would make them again.
+   */
+  get candidates(): CollectionRead[] {
+    return (this.collections.data ?? []).filter(
+      (row) =>
+        row.managed &&
+        row.kind !== "separator" &&
+        row.generated_value === null &&
+        row.collection_group !== this.name,
+    );
+  }
   get defaults() {
     return this.form.defaults;
   }
@@ -58,10 +76,37 @@ export class CollectionGroupEditor {
     return this.form.options.for(this.form.mediaTypes[0] ?? "movie");
   }
   get busy() {
-    return this.form.busy || this.actions.busy || this.exporter.busy;
+    return this.form.busy || this.actions.busy || this.exporter.busy || this.assign.isPending;
   }
   /** Nothing keeps a group from being saved. */
   readonly blocker = null;
+
+  /**
+   * Move the collections *ids* into this group, each saved at once.
+   *
+   * @returns The ids that failed to move, to try again.
+   */
+  async addMembers(ids: readonly number[]) {
+    const name = this.name;
+    const titles = Object.fromEntries(this.candidates.map((row) => [row.id, row.title]));
+    try {
+      const result = await runBulkCollections(
+        { collection_ids: [...ids], operation: "set_group", collection_group: name },
+        async (body) => this.assign.mutateAsync({ body }),
+      );
+      if (result.collection_ids.length > 0) {
+        this.feedback.success(
+          `Added ${countOf(result.collection_ids.length, "collection")} to "${name}". They get its settings with their next sync.`,
+        );
+      }
+      for (const [id, error] of Object.entries(result.errors))
+        this.feedback.error(`${titles[id] ?? id}: ${error}`);
+      return Object.keys(result.errors).map(Number);
+    } catch (error) {
+      this.feedback.error(errorMessage(error, "Could not add the collections"));
+      return [...ids];
+    }
+  }
 
   /** Start the form over from the saved group, as after a change saved elsewhere. */
   async reload() {

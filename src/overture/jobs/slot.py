@@ -14,6 +14,7 @@ lazy from ..db.models.job_result import JobRun
 lazy from ..db.session import Database
 lazy from ..schemas.common import JobEnvelope
 lazy from ..utils.time import utc_now
+lazy from ..utils.waiting import background_context
 lazy from .kinds import JOB_INTERNAL_KEYS, LifecycleStatus, SnapshotClearStatus
 lazy from .lifecycle import ManagedJobLifecycle, label
 lazy from .runner import JobContext, JobPersistence
@@ -182,7 +183,7 @@ class ManagedBackgroundJob:
             else None,
         )
         self._context = context
-        task = asyncio.create_task(job_factory(context))
+        task = asyncio.create_task(job_factory(context), context=background_context())
         self.task = task
         task.add_done_callback(self._on_done)
         return True

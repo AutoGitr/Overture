@@ -80,7 +80,6 @@
     cursor: pointer;
   }
 
-  /* Touch screens keep :hover after a tap, so only pointers that hover get it. */
   @media (hover: hover) {
     .toggle:hover {
       background: var(--disclosure-hover, transparent);

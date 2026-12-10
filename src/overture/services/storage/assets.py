@@ -1,10 +1,8 @@
-"""Local asset discovery, target resolution, and filesystem writes."""
+"""Local asset discovery and target resolution."""
 
 lazy import logging
 lazy import os
-lazy import stat
 lazy from collections.abc import Collection, Sequence
-lazy from dataclasses import dataclass
 lazy from pathlib import Path
 
 lazy from ...config import Settings
@@ -12,55 +10,17 @@ lazy from ...db.models.media_item import MediaItem
 lazy from ...db.models.season import Season
 lazy from ...domain import ITEM_ART_TYPES, ArtType, ServerType
 lazy from ...utils.assets import (
-    IMAGE_EXTENSIONS,
     ITEM_ASSET_CANDIDATES,
     THEME_FILENAME,
     season_poster_candidates,
     season_poster_filename,
 )
-lazy from ...utils.file import staged_file, sync_directory
-lazy from ...utils.hashing import compute_bytes_hash, compute_file_hash
+lazy from ...utils.hashing import compute_file_hash
 lazy from ...utils.locks import KeyedLock
-lazy from ...utils.path import same_revision
 lazy from ...utils.threads import owned_thread
+lazy from .media_files import TargetDirectoryMissingError
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class StoredFile:
-    """The hash and stat revision of one asset file, taken together."""
-
-    file_hash: str
-    mtime_ns: int
-    size: int
-
-
-_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-_JPEG_SIGNATURE = b"\xff\xd8\xff"
-
-
-def _is_managed(name: str, head: bytes) -> bool:
-    """Whether a file's name and leading bytes make it an image or MP3 theme."""
-    suffix = Path(name).suffix.lower()
-    if suffix == ".png":
-        return head.startswith(_PNG_SIGNATURE)
-    if suffix in IMAGE_EXTENSIONS:
-        return head.startswith(_JPEG_SIGNATURE)
-    if name.lower() == THEME_FILENAME:
-        # An ID3 tag, or straight away an MPEG audio frame's sync bits.
-        return head.startswith(b"ID3") or (
-            len(head) >= 2 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0
-        )
-    return False
-
-
-class PathTraversalError(Exception):
-    """Raised when a resolved path escapes allowed boundaries."""
-
-
-class TargetDirectoryMissingError(Exception):
-    """Raised when a file write target directory does not exist."""
 
 
 class MissingLocalPathError(Exception):
@@ -143,7 +103,7 @@ def _first_existing(
 
 
 class AssetStorage:
-    """Resolve, discover, and write managed local media assets."""
+    """Resolve and discover local media assets."""
 
     def __init__(self, *, app_config: Settings) -> None:
         self._app_config = app_config
@@ -276,7 +236,8 @@ class AssetStorage:
                 Path(item.folder_path), ITEM_ASSET_CANDIDATES[art_type], listing
             )
         if art_type is ArtType.SEASON_POSTER and season is not None:
-            return self._find_season_poster_path(item, season, listing)
+            paths = self.season_poster_paths(item, season, listing=listing)
+            return paths[0] if paths else None
         return None
 
     @staticmethod
@@ -288,11 +249,6 @@ class AssetStorage:
             return None
         path = Path(item.folder_path) / THEME_FILENAME
         return path if (listing or FolderListing()).is_file(path) else None
-
-    def _find_season_poster_path(
-        self, item: MediaItem, season: Season, listing: FolderListing
-    ) -> Path | None:
-        return next(iter(self.season_poster_paths(item, season, listing=listing)), None)
 
     def season_poster_paths(
         self, item: MediaItem, season: Season, *, listing: FolderListing | None = None
@@ -320,192 +276,6 @@ class AssetStorage:
                 folder / name for name in candidates if listing.is_file(folder / name)
             ]
         return list(dict.fromkeys(found))
-
-    @staticmethod
-    def _is_file(path: Path) -> bool:
-        """Only confirmed absence is absence; propagate unavailable storage."""
-        try:
-            return stat.S_ISREG(path.stat().st_mode)
-        except FileNotFoundError, NotADirectoryError:
-            return False
-
-    @staticmethod
-    def _validated_target(
-        target_path: str, trusted_root: str
-    ) -> tuple[Path, Path, Path]:
-        """Resolve a regular-file target beneath an existing trusted root."""
-        try:
-            root = Path(trusted_root).resolve(strict=True)
-            parent = Path(target_path).parent.resolve(strict=True)
-        except OSError as exc:
-            raise TargetDirectoryMissingError(
-                f"Target directory does not exist: {Path(target_path).parent!r}. "
-                "Download the media first so the folder is created by your "
-                "media manager."
-            ) from exc
-
-        target = parent / Path(target_path).name
-        if not root.is_dir() or not parent.is_dir():
-            raise TargetDirectoryMissingError(
-                f"Target directory does not exist: {Path(target_path).parent!r}. "
-                "Download the media first so the folder is created by your "
-                "media manager."
-            )
-        if not target.is_relative_to(root):
-            raise PathTraversalError(f"Path {target} escapes show root {root}")
-        if target.is_symlink() or (target.exists() and not target.is_file()):
-            raise PathTraversalError(f"Asset target is not a regular file: {target}")
-        return root, parent, target
-
-    @staticmethod
-    def _remove_alternate_images(target: Path) -> None:
-        suffix = target.suffix.lower()
-        if suffix not in IMAGE_EXTENSIONS:
-            return
-        for other in IMAGE_EXTENSIONS - {suffix}:
-            target.with_suffix(other).unlink(missing_ok=True)
-
-    def validate_target(self, target_path: str, trusted_root: str) -> None:
-        """Validate a persisted replacement intent without changing the filesystem."""
-        self._validated_target(target_path, trusted_root)
-
-    def write_file(
-        self,
-        target_path: str,
-        data: bytes,
-        trusted_root: str,
-        *,
-        file_hash: str | None = None,
-    ) -> StoredFile:
-        """Atomically replace *target_path* beneath *trusted_root*.
-
-        Raises:
-            TargetDirectoryMissingError: When the target directory is missing.
-            PathTraversalError: When the target escapes the trusted root.
-            OSError: When the file cannot be written or committed.
-        """
-        root, parent, target = self._validated_target(target_path, trusted_root)
-        with staged_file(parent) as staged:
-            staged.stream.write(data)
-            staged.finish()
-            # The folder may have been swapped for a link while it was written.
-            if self._validated_target(target_path, trusted_root) != (
-                root,
-                parent,
-                target,
-            ):
-                raise PathTraversalError(
-                    "Asset target changed while it was being written"
-                )
-            staged.place(target)
-
-        self._remove_alternate_images(target)
-        sync_directory(parent)
-
-        written = target.stat()
-        stored = StoredFile(
-            file_hash=file_hash or compute_bytes_hash(data),
-            mtime_ns=written.st_mtime_ns,
-            size=written.st_size,
-        )
-        logger.debug(
-            "Wrote %s (%d bytes, blake3 %s)",
-            target,
-            len(data),
-            stored.file_hash[:12],
-        )
-        return stored
-
-    async def write_file_async(
-        self,
-        target_path: str,
-        data: bytes,
-        trusted_root: str,
-        *,
-        file_hash: str | None = None,
-    ) -> StoredFile:
-        """Write an asset without blocking the event loop."""
-        return await owned_thread(
-            self.write_file,
-            target_path,
-            data,
-            trusted_root,
-            file_hash=file_hash,
-        )
-
-    @staticmethod
-    def stored_file(target_path: str | Path) -> StoredFile | None:
-        """Return the file's hash and stat revision, or ``None`` when absent.
-
-        Returns ``None`` too when the file changed while it was being hashed,
-        so the caller never pairs a hash with another revision's stat.
-        """
-        path = Path(target_path)
-        try:
-            before = path.stat()
-        except FileNotFoundError, NotADirectoryError:
-            return None
-        if not stat.S_ISREG(before.st_mode):
-            return None
-        file_hash = compute_file_hash(path)
-        try:
-            after = path.stat()
-        except FileNotFoundError, NotADirectoryError:
-            return None
-        if file_hash is None or not same_revision(before, after):
-            return None
-        return StoredFile(file_hash, before.st_mtime_ns, before.st_size)
-
-    def identical_file(self, target_path: str, file_hash: str) -> StoredFile | None:
-        """Return the target when it already holds exactly these bytes.
-
-        A target with a sibling image of another extension is not identical:
-        writing it is what removes the sibling.
-        """
-        target = Path(target_path)
-        if target.suffix.lower() in IMAGE_EXTENSIONS and any(
-            self._is_file(target.with_suffix(other))
-            for other in IMAGE_EXTENSIONS - {target.suffix.lower()}
-        ):
-            return None
-        stored = self.stored_file(target)
-        return stored if stored is not None and stored.file_hash == file_hash else None
-
-    @staticmethod
-    def delete_file(path: Path, trusted_root: str) -> bool:
-        """Delete the managed image or theme at *path* beneath *trusted_root*.
-
-        Only a regular file whose name and leading bytes say it is a JPEG or
-        PNG image, or an MP3 theme, is deleted: whatever else a media folder
-        holds stays. Returns whether there was a file to delete.
-
-        Raises:
-            PathTraversalError: When *path* escapes the root or names
-                anything but a managed image or theme.
-            OSError: When the file cannot be read or deleted.
-        """
-        root = Path(trusted_root).resolve(strict=True)
-        target = path.parent.resolve(strict=True) / path.name
-        if not target.is_relative_to(root):
-            raise PathTraversalError(f"Path {target} escapes the root {root}")
-        try:
-            info = target.lstat()
-        except FileNotFoundError:
-            return False
-        if not stat.S_ISREG(info.st_mode):
-            raise PathTraversalError(f"Asset is not a regular file: {target}")
-        with target.open("rb") as stream:
-            head = stream.read(len(_PNG_SIGNATURE))
-        if not _is_managed(target.name, head):
-            raise PathTraversalError(f"Not an image or MP3 theme: {target}")
-        target.unlink()
-        sync_directory(target.parent)
-        logger.info("Deleted %s", target)
-        return True
-
-    async def delete_file_async(self, path: Path, trusted_root: str) -> bool:
-        """Delete a managed asset without blocking the event loop."""
-        return await owned_thread(self.delete_file, path, trusted_root)
 
     @staticmethod
     async def file_hash_async(target_path: str | Path) -> str | None:

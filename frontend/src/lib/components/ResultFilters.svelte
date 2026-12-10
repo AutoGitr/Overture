@@ -83,8 +83,10 @@
     --filter-bg: var(--badge-muted-bg);
   }
 
-  .result-filter:hover {
-    border-color: var(--filter-colour);
+  @media (hover: hover) {
+    .result-filter:hover {
+      border-color: var(--filter-colour);
+    }
   }
 
   /* A hidden kind keeps its place and count, struck through and faded. */

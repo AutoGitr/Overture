@@ -1,6 +1,5 @@
 <script lang="ts">
   import X from "@lucide/svelte/icons/x";
-  import { MediaQuery } from "svelte/reactivity";
   import type { StatusTone } from "../utils/sidebarShared";
 
   let {
@@ -33,41 +32,12 @@
     clearDisabled?: boolean;
   } = $props();
 
-  // Touch screens have no hover preview, so only the already-open tab exposes
-  // its clear button; tapping an inactive tab always opens that tab instead.
-  const touchOnly = new MediaQuery("(hover: none)");
-  let showClear = $derived(Boolean(onclear) && (!touchOnly.current || active));
 </script>
 
-<!-- The icon carries the status. With something to remove it is its own
-     button, a cross on hover or focus; otherwise it belongs to the label. Both
-     forms are the same width, so the tab never moves. -->
+<!-- The icon carries the status. With something to clear, a button over the
+     icon clears it: a pointer that hovers sees it turn into a cross, and on a
+     touch screen only the open tab's icon clears, so a tap elsewhere opens. -->
 <div class={["tab-item status-tab", { active }]} role="presentation" title={note ?? undefined}>
-  {#if showClear}
-    <button
-      type="button"
-      class="status-tab-clear"
-      title={clearLabel}
-      aria-label={clearLabel}
-      disabled={clearDisabled}
-      onclick={onclear}
-    >
-      <Icon size={16} class="status-icon" data-status={status} />
-      <X size={16} class="clear-icon" />
-    </button>
-    {@render name(false)}
-  {:else}
-    {@render name(true)}
-  {/if}
-</div>
-
-{#snippet name(withIcon: boolean)}
-  {#snippet content()}
-    {#if withIcon}
-      <Icon size={16} class="status-icon" data-status={status} />
-    {/if}
-    <span>{label}</span>
-  {/snippet}
   {#if onselect}
     <button
       type="button"
@@ -84,16 +54,33 @@
       {@render content()}
     </span>
   {/if}
+  {#if onclear}
+    <button
+      type="button"
+      class="status-tab-clear"
+      title={clearLabel}
+      aria-label={clearLabel}
+      disabled={clearDisabled}
+      onclick={onclear}
+    >
+      <X size={16} />
+    </button>
+  {/if}
+</div>
+
+{#snippet content()}
+  <Icon size={16} class="status-icon" data-status={status} />
+  <span>{label}</span>
 {/snippet}
 
 <style>
   .status-tab {
+    position: relative;
     align-items: stretch;
     gap: 0;
     padding: 0;
   }
 
-  .status-tab-clear,
   .status-tab-label {
     display: flex;
     align-items: center;
@@ -101,44 +88,51 @@
     padding: 0 var(--space-3);
   }
 
-  /* Split, the halves keep the label's own icon-to-text gap between them. */
-  .status-tab-clear {
-    padding-right: var(--space-1);
-  }
-
-  .status-tab-clear + .status-tab-label {
-    padding-left: var(--space-1);
-  }
-
   .status-tab :global(.status-icon) {
     color: var(--tone, currentColor);
   }
 
-  .status-tab-clear :global(.clear-icon) {
-    display: none;
+  /* Covers the icon and the gap after it, the cross where the icon is. */
+  .status-tab-clear {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 var(--space-2) 0 var(--space-3);
     color: var(--danger);
+
+    & :global(svg) {
+      visibility: hidden;
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+    }
   }
 
-  .status-tab-clear:is(:hover, :focus-visible):not(:disabled) :global(.status-icon) {
-    display: none;
+  .status-tab-clear:focus-visible :global(svg) {
+    visibility: visible;
   }
 
-  .status-tab-clear:is(:hover, :focus-visible):not(:disabled) :global(.clear-icon) {
-    display: block;
+  .status-tab:has(.status-tab-clear:focus-visible) :global(.status-icon) {
+    visibility: hidden;
+  }
+
+  @media (hover: hover) {
+    .status-tab-clear:hover:not(:disabled) :global(svg) {
+      visibility: visible;
+    }
+
+    .status-tab:has(.status-tab-clear:hover:not(:disabled)) :global(.status-icon) {
+      visibility: hidden;
+    }
   }
 
   @media (hover: none) {
-    .status-tab-clear:not(:disabled) :global(.status-icon) {
+    .status-tab:not(.active) .status-tab-clear {
       display: none;
     }
-
-    .status-tab-clear:not(:disabled) :global(.clear-icon) {
-      display: block;
-    }
-  }
-
-  .status-tab-clear:disabled {
-    cursor: not-allowed;
   }
 
   span.status-tab-label {

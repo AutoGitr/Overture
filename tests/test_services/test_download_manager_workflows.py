@@ -40,7 +40,9 @@ lazy from overture.services.downloads.results import (
 )
 lazy from overture.services.downloads.service import DownloadService
 lazy from overture.services.image_workers import ImageWorkers
-lazy from overture.services.storage.assets import AssetStorage, StoredFile
+lazy from overture.services.storage import media_files
+lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.services.storage.media_files import StoredFile
 lazy from overture.services.themes.youtube_resolver import YouTubeResolver
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.image import (
@@ -818,7 +820,7 @@ async def test_shutdown_during_local_commit_preserves_completion(
     folder.mkdir(parents=True)
     commit_started = asyncio.Event()
     stop_requested = asyncio.Event()
-    original_write = asset_storage.write_file_async
+    original_write = media_files.write_file_async
 
     async def slow_write(
         target_path: str,
@@ -849,7 +851,7 @@ async def test_shutdown_during_local_commit_preserves_completion(
             ),
         )
 
-    monkeypatch.setattr(asset_storage, "write_file_async", slow_write)
+    monkeypatch.setattr(media_files, "write_file_async", slow_write)
     monkeypatch.setattr(service.art_handler, "download", fake_download)
     await service.start()
     with service.watch() as watch:

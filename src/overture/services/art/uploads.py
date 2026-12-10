@@ -1,22 +1,14 @@
 """Artwork people upload, kept for good apart from the image cache."""
 
-lazy import logging
 lazy import os
 
-lazy from sqlmodel import col, select
-
 lazy from ...db.ledger import ContentFacts
-lazy from ...db.models.asset import Asset
-lazy from ...db.models.download_job import DownloadJob
-lazy from ...db.session import Database
 lazy from ...schemas.art import ArtUploadResponse
 lazy from ...utils.errors import PublicServiceError
 lazy from ...utils.image import UnsupportedImageFormatError, inspect_saved_image
 lazy from ...utils.threads import owned_thread
 lazy from ..image_workers import ImageWorkers
 lazy from ..storage.image_cache import CachedOriginal, ImageCache
-
-logger = logging.getLogger(__name__)
 
 #: Why a selection names an upload Overture does not hold.
 UPLOAD_GONE = "The uploaded image is no longer kept; upload it again"
@@ -33,31 +25,11 @@ class ArtUploads:
     def __init__(
         self,
         *,
-        database: Database,
         image_cache: ImageCache,
         image_workers: ImageWorkers,
     ) -> None:
-        self._database = database
         self._image_cache = image_cache
         self._image_workers = image_workers
-
-    async def adopt_from_cache(self) -> None:
-        """Move the uploads an asset or queued download selects out of the cache."""
-        async with self._database.read_session() as session:
-            slots = await session.exec(
-                select(Asset.upload_hash).where(
-                    col(Asset.upload_hash).is_not(None),
-                    col(Asset.generated_style).is_(None),
-                )
-            )
-            queued = await session.exec(
-                select(DownloadJob.upload_hash).where(
-                    col(DownloadJob.upload_hash).is_not(None)
-                )
-            )
-            hashes = {upload for upload in (*slots, *queued) if upload}
-        if moved := await self._image_cache.adopt_uploads(hashes):
-            logger.info("Moved %d uploaded images out of the image cache", moved)
 
     async def store(self, data: bytes) -> ArtUploadResponse:
         """Keep an uploaded JPEG or PNG and render its thumbnail.

@@ -21,7 +21,6 @@ lazy from overture.services.needs import AssetNeeds
 lazy from overture.utils.errors import PublicServiceError
 lazy from tests.media_servers import attached_registry, configure
 lazy from tests.runtime_helpers import (
-    NoopProviderRegistry,
     database_for,
     one_session,
 )
@@ -257,21 +256,6 @@ async def test_update_settings_rejects_min_greater_than_max_duration(
 
     assert exc_info.value.status_code == 400
     assert "min_duration_seconds" in exc_info.value.message
-
-
-@pytest.mark.parametrize("connected", [True, False])
-async def test_connectivity_reports_whether_each_service_answers(
-    connected: bool,
-) -> None:
-    registry = NoopProviderRegistry(
-        FakeProvider(server_type=ServerType.JELLYFIN, connected=connected)
-    )
-
-    status = await module.check_connectivity(
-        registry, FakeTmdbClient(connected=not connected)
-    )
-
-    assert (status.media_server, status.tmdb) == (connected, not connected)
 
 
 @pytest.mark.parametrize("saved", [False, True])

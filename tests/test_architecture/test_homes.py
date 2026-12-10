@@ -29,6 +29,29 @@ HOMES: dict[str, tuple[re.Pattern[str], frozenset[str]]] = {
         ),
         frozenset({"utils/file.py", "utils/temporary.py"}),
     ),
+    "changes to files and folders": (
+        # Media folders change only through media_files, which checks each
+        # change; the other homes change only folders Overture owns.
+        re.compile(
+            r"\.(unlink|rmdir|mkdir|chmod|write_bytes|write_text|symlink_to|"
+            r"hardlink_to)\(|(?<!groups)\.rename\(|\bshutil\.(?!which\b)|"
+            r"\bos\.(remove|unlink|rename|replace|link|rmdir|makedirs|removedirs)\("
+        ),
+        frozenset(
+            {
+                "services/storage/media_files.py",
+                "utils/file.py",
+                "utils/temporary.py",
+                "services/storage/image_cache.py",
+                "services/backup/files.py",
+                # The config and data folders, made at startup.
+                "config.py",
+                "runtime.py",
+                # A run's copy of the cookies file, in its temporary folder.
+                "services/themes/youtube_resolver.py",
+            }
+        ),
+    ),
     "the clock": (
         re.compile(r"\bdatetime\.(now|utcnow|today)\(|\bdate\.today\("),
         frozenset({"utils/time.py"}),

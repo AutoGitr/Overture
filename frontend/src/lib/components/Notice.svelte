@@ -151,7 +151,9 @@
     color: var(--text-tertiary);
   }
 
-  .notice-dismiss:hover {
-    color: var(--text-primary);
+  @media (hover: hover) {
+    .notice-dismiss:hover {
+      color: var(--text-primary);
+    }
   }
 </style>

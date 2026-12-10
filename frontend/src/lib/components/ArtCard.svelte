@@ -73,9 +73,11 @@
       box-shadow 0.18s ease;
   }
 
-  .art-card:hover:not(:disabled) {
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-md);
+  @media (hover: hover) {
+    .art-card:hover:not(:disabled) {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-md);
+    }
   }
 
   .art-card:disabled {
@@ -104,12 +106,10 @@
     display: block;
   }
 
-  .art-card:hover .art-card-image img {
-    cursor: pointer;
-  }
-
-  .art-card:hover .card-overlays {
-    opacity: 0;
+  @media (hover: hover) {
+    .art-card:hover .card-overlays {
+      opacity: 0;
+    }
   }
 
   .card-overlays {

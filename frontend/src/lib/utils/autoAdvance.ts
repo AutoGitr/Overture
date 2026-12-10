@@ -45,10 +45,6 @@ export type NavigationTarget =
   | { type: "next_item" }
   | null;
 
-function getNavigableSeasons(seasons: SeasonRead[]): SeasonRead[] {
-  return seasons.toSorted((a, b) => a.season_num - b.season_num);
-}
-
 /**
  * Determine the next navigation target after selecting an artwork candidate.
  */
@@ -70,7 +66,8 @@ export function computeNextArtworkTarget(options: {
     return { type: "art", subtab: "background" };
   }
 
-  let remainingSeasons = item.media_type === "show" ? getNavigableSeasons(seasons) : [];
+  let remainingSeasons =
+    item.media_type === "show" ? seasons.toSorted((a, b) => a.season_num - b.season_num) : [];
   if (artType === "season_poster") {
     const index = remainingSeasons.findIndex((season) => season.id === seasonId);
     if (index === -1) return null;

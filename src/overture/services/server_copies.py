@@ -27,6 +27,7 @@ lazy from ..media_servers.registry import Provider
 lazy from ..utils.audio import audio_hash, downloaded_audio, ffprobe_duration
 lazy from ..utils.errors import PublicServiceError
 lazy from ..utils.image_fetch import fetch_image
+lazy from ..utils.phash import same_image
 lazy from .art.uploads import ArtUploads
 lazy from .image_workers import ImageWorkers
 
@@ -61,18 +62,6 @@ class ServerCopies:
         self._image_clients = image_clients
         self._uploads = uploads
         self._config_dir = config_dir
-
-    def distance(self, first: str, second: str) -> int:
-        """How far apart two image fingerprints are."""
-        return self._image_workers.hamming_distance(first, second)
-
-    def same_image(self, first: str, second: str) -> bool:
-        """Whether two fingerprints are the same image.
-
-        Servers re-encode what they are sent, so images are compared by sight,
-        not by bytes.
-        """
-        return self.distance(first, second) == 0
 
     async def _fingerprint(
         self,
@@ -206,7 +195,7 @@ class ServerCopies:
         except READ_ERRORS as exc:
             logger.debug("Could not check collection %s's %s: %s", row.id, kind, exc)
             return Evidence.UNKNOWN
-        return Evidence.SAME if self.same_image(held, shown) else Evidence.DIFFERENT
+        return Evidence.SAME if same_image(held, shown) else Evidence.DIFFERENT
 
     async def theme_evidence(
         self,

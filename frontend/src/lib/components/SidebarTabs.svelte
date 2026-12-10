@@ -111,9 +111,11 @@
     gap: var(--space-1);
   }
 
-  .tab:hover {
-    color: var(--text-secondary);
-    background: var(--bg-secondary);
+  @media (hover: hover) {
+    .tab:hover {
+      color: var(--text-secondary);
+      background: var(--bg-secondary);
+    }
   }
 
   .tab.active {
@@ -132,12 +134,22 @@
 
   /* A toggling tab previews the view it switches to. */
   .next,
-  .toggles:is(:hover, :focus-visible) .current {
+  .toggles:focus-visible .current {
     visibility: hidden;
   }
 
-  .toggles:is(:hover, :focus-visible) .next {
+  .toggles:focus-visible .next {
     visibility: visible;
+  }
+
+  @media (hover: hover) {
+    .toggles:hover .current {
+      visibility: hidden;
+    }
+
+    .toggles:hover .next {
+      visibility: visible;
+    }
   }
 
   .label {

@@ -9,6 +9,7 @@ lazy from ...schemas.server_audit import (
     AuditStatus,
     ServerAuditResult,
 )
+lazy from ...utils.phash import hamming_distance, same_image
 lazy from ..art.collection_art import CollectionArtService
 lazy from ..downloads.theme import DownloadThemeHandler
 lazy from ..image_workers import ImageWorkers
@@ -54,17 +55,17 @@ def finding(
 
 
 def image_finding(
-    result: ServerAuditResult, copies: ServerCopies, expected: str, shown: str
+    result: ServerAuditResult, expected: str, shown: str
 ) -> ServerAuditResult:
     """What comparing a copy's image with the one expected there found.
 
     The distance is the finding's ``hamming``, so its reason does not repeat it.
     """
-    if copies.same_image(expected, shown):
+    if same_image(expected, shown):
         return finding(
             result, AuditStatus.PHASH_MATCH, "The server shows this image", hamming=0
         )
-    distance = copies.distance(expected, shown)
+    distance = hamming_distance(expected, shown)
     return finding(
         result,
         AuditStatus.PHASH_MISMATCH,

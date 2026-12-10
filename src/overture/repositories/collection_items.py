@@ -158,11 +158,6 @@ def _in_libraries(
     ]
 
 
-def _labels(labels: Sequence[str], wanted: frozenset[str] | None) -> list[str]:
-    """A copy's labels, only those *wanted* case-folded when it says."""
-    return [label for label in labels if wanted is None or label.casefold() in wanted]
-
-
 class CollectionItemRepository:
     """Read-only projection queries for collection members, library items, and terms."""
 
@@ -356,7 +351,11 @@ class CollectionItemRepository:
             .where(*library)
         )
         for item_id, labels in rows.all():
-            if held := _labels(labels, wanted):
+            if held := [
+                label
+                for label in labels
+                if wanted is None or label.casefold() in wanted
+            ]:
                 found.setdefault(item_id, {})[TermKind.LABEL] = held
 
     async def term_counts(

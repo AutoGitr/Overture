@@ -113,8 +113,14 @@ class DownloadJobRepository:
         result = await self.session.exec(stmt)
         return [TitledJob(job, title) for job, title in result.all()]
 
-    async def claim_pending(self, types: tuple[JobType, ...]) -> str | None:
-        """Claim one durable job while the caller holds the writer lock."""
+    async def claim_pending(
+        self, types: tuple[JobType, ...], *, first: Collection[str] = ()
+    ) -> str | None:
+        """Claim one durable job while the caller holds the writer lock.
+
+        A job in *first* is claimed before the others; within each, the
+        oldest goes first.
+        """
         job = (
             await self.session.exec(
                 select(DownloadJob)
@@ -122,7 +128,11 @@ class DownloadJobRepository:
                     col(DownloadJob.status) == JobStatus.PENDING,
                     col(DownloadJob.job_type).in_(types),
                 )
-                .order_by(col(DownloadJob.created_at), col(DownloadJob.id))
+                .order_by(
+                    col(DownloadJob.id).in_(first).desc(),
+                    col(DownloadJob.created_at),
+                    col(DownloadJob.id),
+                )
                 .limit(1)
             )
         ).first()

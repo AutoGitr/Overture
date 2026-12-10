@@ -33,6 +33,13 @@ class RenameRequest(StrictBaseModel):
     snapshot_finished_at: datetime
 
 
+class DeleteRequest(StrictBaseModel):
+    """Files a scan listed, to delete."""
+
+    paths: UniqueList[str]
+    snapshot_finished_at: datetime
+
+
 class AssetIssue(StrictBaseModel):
     """One misnamed asset issue detected by an asset scan."""
 
@@ -55,6 +62,7 @@ class AssetIssue(StrictBaseModel):
         description="Only the file's shape suggests this slot; its name does not.",
     )
     renamed: bool | None = None
+    deleted: bool | None = None
     rename_error: PublicText | None = None
 
 
@@ -72,13 +80,14 @@ class RenameStatus(StrEnum):
     """What happened to one file an asset rename was asked to move."""
 
     RENAMED = "renamed"
+    DELETED = "deleted"
     #: Another file already holds the suggested name.
     CONFLICT = "conflict"
     ERROR = "error"
 
 
 class AssetRenameResult(StrictBaseModel):
-    """One asset rename result."""
+    """What renaming or deleting one file came to."""
 
     current_path: str
     suggested_path: str | None = None
@@ -87,6 +96,6 @@ class AssetRenameResult(StrictBaseModel):
 
 
 class AssetRenameResponse(StrictBaseModel):
-    """Asset rename response."""
+    """What renaming or deleting each file came to."""
 
     results: list[AssetRenameResult]

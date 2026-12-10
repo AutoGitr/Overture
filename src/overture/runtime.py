@@ -237,7 +237,6 @@ class RuntimeServices:
         await owned_thread(clean_abandoned_operations, self.config_dir)
         faulthandler.enable()
         await self.database.initialize(self.backups.backup_before_upgrade)
-        await self.art.uploads.adopt_from_cache()
         await MediaServerRoster(
             database=self.database, provider_registry=self.provider_registry
         ).reconcile()
@@ -487,7 +486,9 @@ def build_runtime(
     )
     tmdb = TMDBClient(app_config=app_config)
     youtube = YouTubeResolver(
-        config_dir, download_workers=app_config.THEME_DOWNLOAD_WORKERS
+        config_dir,
+        download_workers=app_config.THEME_DOWNLOAD_WORKERS,
+        cookies_file=app_config.youtube_cookies_file,
     )
     proxy_clients = ProxyClientManager(app_config=app_config)
     provider_registry = ProviderRegistry(app_config=app_config)
@@ -518,9 +519,7 @@ def build_runtime(
         provider_registry=provider_registry,
         database=database,
     )
-    art_uploads = ArtUploads(
-        database=database, image_cache=image_cache, image_workers=image_workers
-    )
+    art_uploads = ArtUploads(image_cache=image_cache, image_workers=image_workers)
     server_copies = ServerCopies(
         image_workers=image_workers,
         image_clients=proxy_clients,

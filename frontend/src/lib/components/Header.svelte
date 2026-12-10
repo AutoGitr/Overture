@@ -126,9 +126,11 @@
     color: var(--text-secondary);
   }
 
-  .header-action-btn:hover {
-    color: var(--text-primary);
-    background: var(--bg-hover);
+  @media (hover: hover) {
+    .header-action-btn:hover {
+      color: var(--text-primary);
+      background: var(--bg-hover);
+    }
   }
 
   .header-action-btn.active {
@@ -156,8 +158,10 @@
     cursor: pointer;
   }
 
-  .source-switch:hover {
-    border-color: var(--accent);
+  @media (hover: hover) {
+    .source-switch:hover {
+      border-color: var(--accent);
+    }
   }
 
   .source-switch:focus-visible {

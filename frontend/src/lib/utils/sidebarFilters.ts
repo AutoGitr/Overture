@@ -532,5 +532,3 @@ export function withoutCatalogFilters(filters: FilterState, defaults: FilterStat
   }
   return reset;
 }
-
-export { type MetadataIssue } from "../../generated/rest/types.gen";

@@ -322,7 +322,9 @@ describe("collection management", () => {
     goToCollectionView(detail, "art");
     renderWithQueryClient(CollectionPage);
     const clear = await screen.findByRole("button", { name: "Clear poster" });
-    expect(clear.querySelector("[data-status]")).toHaveAttribute("data-status", "success");
+    expect(
+      screen.getByRole("tab", { name: "Poster" }).querySelector("[data-status]"),
+    ).toHaveAttribute("data-status", "success");
     await fireEvent.click(clear);
     await answerConfirmation(true);
     await waitFor(() =>

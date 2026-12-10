@@ -27,13 +27,9 @@ lazy from ...utils.threads import owned_thread
 lazy from ...utils.time import utc_now
 lazy from ..image_workers import ImageWorkers
 lazy from ..library.completion import auto_unmonitor_completed
-lazy from ..storage.assets import (
-    AssetStorage,
-    FolderListing,
-    PathTraversalError,
-    require_folder_path,
-)
+lazy from ..storage.assets import AssetStorage, FolderListing, require_folder_path
 lazy from ..storage.image_cache import ImageCache
+lazy from ..storage.media_files import PathTraversalError
 
 logger = logging.getLogger(__name__)
 

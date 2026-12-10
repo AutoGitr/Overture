@@ -162,8 +162,10 @@
     color: var(--accent);
     font-size: var(--text-sm);
   }
-  .breadcrumb-link:hover {
-    text-decoration: underline;
+  @media (hover: hover) {
+    .breadcrumb-link:hover {
+      text-decoration: underline;
+    }
   }
 
   .breadcrumb-current {

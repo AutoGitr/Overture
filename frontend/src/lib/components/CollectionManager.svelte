@@ -328,7 +328,9 @@
 {/snippet}
 
 <style>
-  .set-link:hover {
-    color: var(--accent-hover);
+  @media (hover: hover) {
+    .set-link:hover {
+      color: var(--accent-hover);
+    }
   }
 </style>

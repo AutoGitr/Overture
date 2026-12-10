@@ -21,6 +21,29 @@ const SOURCES: Record<string, string> = Object.fromEntries(
   ).map(([path, source]) => [path.replace(/^\.\.\/\.\.\//, ""), source]),
 );
 
+/** A source's CSS: a component's style block, or a stylesheet, without comments. */
+function styleOf(source: string): string {
+  const style = /<style[^>]*>([\s\S]*?)<\/style>/.exec(source);
+  return (style?.[1] ?? source).replaceAll(/\/\*[\s\S]*?\*\//g, "");
+}
+
+/** *css* with every `@media (hover: hover)` block left out. */
+function withoutHoverMedia(css: string): string {
+  let rest = css;
+  for (let start = rest.indexOf("@media (hover: hover)"); start !== -1;) {
+    let depth = 0;
+    let end = rest.indexOf("{", start);
+    do {
+      if (rest[end] === "{") depth++;
+      if (rest[end] === "}") depth--;
+      end++;
+    } while (depth > 0);
+    rest = rest.slice(0, start) + rest.slice(end);
+    start = rest.indexOf("@media (hover: hover)");
+  }
+  return rest;
+}
+
 type Home = {
   pattern: RegExp;
   /** The files that may hold the concern, each with why when it is not the home. */
@@ -110,6 +133,16 @@ describe("homes", () => {
     for (const home of Object.keys(homes)) {
       expect(pattern.test(SOURCES[home] ?? ""), `${home} holds no ${concern}`).toBe(true);
     }
+  });
+
+  // A tap leaves a touch screen's :hover on what it touched until the next
+  // tap elsewhere, so a hover style there sticks as if the pointer stayed.
+  it("applies hover styles only where a pointer hovers", () => {
+    const unguarded = Object.entries(SOURCES)
+      .filter(([name]) => !name.endsWith(".ts"))
+      .filter(([, source]) => /:hover\b/.test(withoutHoverMedia(styleOf(source))))
+      .map(([name]) => name);
+    expect(unguarded).toEqual([]);
   });
 
   it("finds every source", () => {

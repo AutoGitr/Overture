@@ -86,7 +86,7 @@ lazy from overture.schemas.themes import (
     SearchRequest,
     SelectThemeRequest,
 )
-lazy from overture.services import settings as settings_service
+lazy from overture.services import health
 lazy from overture.services.art.targets import target_label
 lazy from overture.services.asset_runs.plan import kinds
 lazy from overture.services.server_audit.work import (
@@ -279,7 +279,7 @@ class TestRestResponseContracts:
         ) -> ConnectivityStatusResponse:
             return ConnectivityStatusResponse(media_server=True, tmdb=False)
 
-        monkeypatch.setattr(settings_service, "get_service_status", fake_status)
+        monkeypatch.setattr(health, "get_service_status", fake_status)
 
         runtime = make_runtime(
             config_dir=tmp_path, app_config=app_config, database=database

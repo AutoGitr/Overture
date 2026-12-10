@@ -1,6 +1,8 @@
 """Focused health and pHash service tests."""
 
+lazy import asyncio
 lazy import io
+lazy import threading
 lazy from concurrent.futures import ThreadPoolExecutor
 lazy from pathlib import Path
 
@@ -12,24 +14,21 @@ lazy from overture.domain import ServerType
 lazy from overture.schemas.settings import ConnectivityStatusResponse
 lazy from overture.services import health
 lazy from overture.services import image_workers as workers_module
-lazy from overture.services.image_workers import (
-    PHASH_HEX_LENGTH,
-    ImageWorkers,
-)
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.utils import phash as phash_utils
 lazy from overture.utils.phash import (
+    PHASH_HEX_LENGTH,
     compute_phash_from_bytes,
+    hamming_distance,
 )
+lazy from overture.utils.waiting import waited_on
 lazy from tests.runtime_helpers import NoopProviderRegistry
 
 
 def test_hamming_distance_counts_hex_bit_differences() -> None:
+    assert hamming_distance("0" * PHASH_HEX_LENGTH, "0" * PHASH_HEX_LENGTH) == 0
     assert (
-        ImageWorkers.hamming_distance("0" * PHASH_HEX_LENGTH, "0" * PHASH_HEX_LENGTH)
-        == 0
-    )
-    assert (
-        ImageWorkers.hamming_distance(
+        hamming_distance(
             "0" * PHASH_HEX_LENGTH,
             f"{'0' * (PHASH_HEX_LENGTH - 1)}1",
         )
@@ -37,38 +36,31 @@ def test_hamming_distance_counts_hex_bit_differences() -> None:
     )
     # Each step is eight differing bits, any part of one counting as a step.
     assert (
-        ImageWorkers.hamming_distance(
+        hamming_distance(
             "0" * PHASH_HEX_LENGTH,
             f"{'0' * (PHASH_HEX_LENGTH - 2)}ff",
         )
         == 1
     )
     assert (
-        ImageWorkers.hamming_distance(
+        hamming_distance(
             "0" * PHASH_HEX_LENGTH,
             f"{'0' * (PHASH_HEX_LENGTH - 3)}1ff",
         )
         == 2
     )
-    assert (
-        ImageWorkers.hamming_distance("f" * PHASH_HEX_LENGTH, "0" * PHASH_HEX_LENGTH)
-        == 32
-    )
+    assert hamming_distance("f" * PHASH_HEX_LENGTH, "0" * PHASH_HEX_LENGTH) == 32
 
 
 def test_hamming_distance_rejects_non_detailed_fingerprints() -> None:
     with pytest.raises(ValueError, match="Invalid pHash fingerprint"):
-        ImageWorkers.hamming_distance(
-            "0" * (PHASH_HEX_LENGTH - 1), "0" * PHASH_HEX_LENGTH
-        )
+        hamming_distance("0" * (PHASH_HEX_LENGTH - 1), "0" * PHASH_HEX_LENGTH)
     with pytest.raises(ValueError, match="Invalid pHash fingerprint"):
-        ImageWorkers.hamming_distance("-00000000000001", "0" * PHASH_HEX_LENGTH)
+        hamming_distance("-00000000000001", "0" * PHASH_HEX_LENGTH)
     with pytest.raises(ValueError, match="Invalid pHash fingerprint"):
-        ImageWorkers.hamming_distance("g" * PHASH_HEX_LENGTH, "0" * PHASH_HEX_LENGTH)
+        hamming_distance("g" * PHASH_HEX_LENGTH, "0" * PHASH_HEX_LENGTH)
     with pytest.raises(ValueError, match="Invalid pHash fingerprint"):
-        ImageWorkers.hamming_distance(
-            "0" * (PHASH_HEX_LENGTH - 1) + " ", "0" * PHASH_HEX_LENGTH
-        )
+        hamming_distance("0" * (PHASH_HEX_LENGTH - 1) + " ", "0" * PHASH_HEX_LENGTH)
 
 
 def test_computed_fingerprint_contains_detailed_phash() -> None:
@@ -84,7 +76,7 @@ def test_computed_fingerprint_contains_detailed_phash() -> None:
 
     assert len(black_hash) == PHASH_HEX_LENGTH
     # Solid black and solid white differ only in DC component vs background
-    assert ImageWorkers.hamming_distance(white_hash, black_hash) == 1
+    assert hamming_distance(white_hash, black_hash) == 1
 
 
 def test_computed_fingerprint_stabilizes_zero_dct_coefficients() -> None:
@@ -163,3 +155,68 @@ async def test_image_workers_recover_from_worker_control_flow(
     )
     assert await service.compute_from_bytes(_png_bytes())
     service.shutdown()
+
+
+def _blocking_hash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[list[bytes], threading.Event, threading.Event]:
+    """Hash in order, holding the image ``first`` until released."""
+    hashed: list[bytes] = []
+    started, release = threading.Event(), threading.Event()
+
+    def hash_bytes(data: bytes) -> str:
+        if data == b"first":
+            started.set()
+            release.wait(5)
+        hashed.append(data)
+        return "0" * PHASH_HEX_LENGTH
+
+    monkeypatch.setattr(workers_module, "compute_phash_from_bytes", hash_bytes)
+    return hashed, started, release
+
+
+async def test_waited_on_image_work_goes_before_queued_background_work(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hashed, started, release = _blocking_hash(monkeypatch)
+    service = ImageWorkers(1, executor=ThreadPoolExecutor(max_workers=1))
+
+    async def page() -> str:
+        with waited_on():
+            return await service.compute_from_bytes(b"page")
+
+    first = asyncio.create_task(service.compute_from_bytes(b"first"))
+    await asyncio.to_thread(started.wait, 5)
+    run = [
+        asyncio.create_task(service.compute_from_bytes(f"run {n}".encode()))
+        for n in range(3)
+    ]
+    await asyncio.sleep(0)
+    shown = asyncio.create_task(page())
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.gather(first, *run, shown)
+    service.shutdown()
+
+    assert hashed == [b"first", b"page", b"run 0", b"run 1", b"run 2"]
+
+
+async def test_cancelled_image_work_leaves_its_slot_to_the_next(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hashed, started, release = _blocking_hash(monkeypatch)
+    service = ImageWorkers(1, executor=ThreadPoolExecutor(max_workers=1))
+
+    first = asyncio.create_task(service.compute_from_bytes(b"first"))
+    await asyncio.to_thread(started.wait, 5)
+    dropped = asyncio.create_task(service.compute_from_bytes(b"dropped"))
+    kept = asyncio.create_task(service.compute_from_bytes(b"kept"))
+    await asyncio.sleep(0)
+    dropped.cancel()
+    release.set()
+    await asyncio.gather(first, kept)
+    assert await asyncio.wait_for(service.compute_from_bytes(b"after"), 5)
+    service.shutdown()
+
+    assert dropped.cancelled()
+    assert hashed == [b"first", b"kept", b"after"]

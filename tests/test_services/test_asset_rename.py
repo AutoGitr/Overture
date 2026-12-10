@@ -1,5 +1,6 @@
 """Asset rename validation, filesystem outcomes, and snapshot updates."""
 
+lazy import errno
 lazy from collections.abc import Collection
 lazy from pathlib import Path
 lazy from typing import Any
@@ -11,12 +12,13 @@ lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.domain import MediaType, ServerAsset
 lazy from overture.jobs.registry import BackgroundJobRegistry
-lazy from overture.schemas.asset_manager import RenameItem, RenameRequest
+lazy from overture.schemas.asset_manager import DeleteRequest, RenameItem, RenameRequest
 lazy from overture.services.asset_manager import service
 lazy from overture.services.asset_manager.service import AssetManagerService
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.errors import PublicServiceError
+lazy from tests.factories import JPEG, MP3
 lazy from tests.media_servers import served_item
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import (
@@ -111,11 +113,11 @@ async def test_rename_batch_preserves_conflicts_and_records_success(
     monkeypatch.setattr(service, "require_trusted_media_roots", roots)
     source = tmp_path / "cover.jpg"
     target = tmp_path / "poster.jpg"
-    source.write_bytes(b"poster")
+    source.write_bytes(JPEG + b"poster")
     conflict = tmp_path / "fanart.jpg"
-    conflict.write_bytes(b"replacement")
+    conflict.write_bytes(JPEG + b"replacement")
     background = tmp_path / "background.jpg"
-    background.write_bytes(b"existing")
+    background.write_bytes(JPEG + b"existing")
     publisher = NullEventPublisher()
     jobs = BackgroundJobRegistry(publisher)
     jobs.asset_scan.save_snapshot(
@@ -150,10 +152,10 @@ async def test_rename_batch_preserves_conflicts_and_records_success(
     )
 
     assert [result.status for result in response.results] == ["renamed", "conflict"]
-    assert target.read_bytes() == b"poster"
+    assert target.read_bytes() == JPEG + b"poster"
     assert not source.exists()
-    assert conflict.read_bytes() == b"replacement"
-    assert background.read_bytes() == b"existing"
+    assert conflict.read_bytes() == JPEG + b"replacement"
+    assert background.read_bytes() == JPEG + b"existing"
     assert jobs.asset_scan.final_snapshot is not None
     assert (
         jobs.asset_scan.final_snapshot.payload.model_dump(mode="json")["issues"][0][
@@ -169,10 +171,10 @@ async def test_rename_batch_preserves_conflicts_and_records_success(
         ("", "poster.jpg", "Missing paths"),
         ("cover.jpg", "", "Missing paths"),
         ("../outside.jpg", "poster.jpg", "Unauthorized current path"),
-        ("cover.jpg", "../poster.jpg", "Unauthorized suggested path"),
-        ("cover.jpg", "movie.mkv", "canonical asset name"),
-        ("cover.jpg", "nested/poster.jpg", "between directories"),
-        ("movie.mkv", "poster.jpg", "Unsupported source file extension"),
+        ("cover.jpg", "../poster.jpg", "between folders"),
+        ("cover.jpg", "movie.mkv", "Not an image or theme file name"),
+        ("cover.jpg", "nested/poster.jpg", "between folders"),
+        ("movie.mkv", "poster.jpg", "Not an image or MP3"),
         ("missing.jpg", "poster.jpg", "Source not found"),
     ],
 )
@@ -193,7 +195,7 @@ async def test_invalid_renames_leave_files_untouched(
     monkeypatch.setattr(service, "require_trusted_media_roots", roots)
     (tmp_path / "nested").mkdir()
     source = tmp_path / "cover.jpg"
-    source.write_bytes(b"original")
+    source.write_bytes(JPEG + b"original")
     (tmp_path / "movie.mkv").write_bytes(b"media")
     publisher = NullEventPublisher()
     jobs = BackgroundJobRegistry(publisher)
@@ -227,7 +229,7 @@ async def test_invalid_renames_leave_files_untouched(
     result = response.results[0]
     assert result.status == "error"
     assert reason in (result.reason or "")
-    assert source.read_bytes() == b"original"
+    assert source.read_bytes() == JPEG + b"original"
     assert not (tmp_path / "poster.jpg").exists()
 
 
@@ -242,13 +244,13 @@ async def test_rename_reports_filesystem_failure_without_changing_source(
     async def roots(_session: AsyncSession) -> list[Path]:
         return [tmp_path]
 
-    def fail_rename(*_args: object) -> None:
-        raise OSError("filesystem unavailable")
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise OSError(errno.EIO, "filesystem unavailable")
 
     source = tmp_path / "cover.jpg"
-    source.write_bytes(b"original")
+    source.write_bytes(JPEG + b"original")
     monkeypatch.setattr(service, "require_trusted_media_roots", roots)
-    monkeypatch.setattr(type(source), "rename", fail_rename)
+    monkeypatch.setattr(type(source), "rename", fail)
     publisher = NullEventPublisher()
     jobs = BackgroundJobRegistry(publisher)
     rename = RenameItem(
@@ -279,7 +281,9 @@ async def test_rename_reports_filesystem_failure_without_changing_source(
         ),
     )
     assert response.results[0].status == "error"
-    assert source.read_bytes() == b"original"
+    assert "filesystem unavailable" in (response.results[0].reason or "")
+    assert source.read_bytes() == JPEG + b"original"
+    assert not (tmp_path / "poster.jpg").exists()
 
 
 @pytest.mark.parametrize("symlink_source", [True, False])
@@ -297,14 +301,14 @@ async def test_rename_does_not_follow_source_or_destination_symlinks(
 
     monkeypatch.setattr(service, "require_trusted_media_roots", roots)
     original = tmp_path / "original.jpg"
-    original.write_bytes(b"original")
+    original.write_bytes(JPEG + b"original")
     source = tmp_path / "cover.jpg"
     target = tmp_path / "poster.jpg"
     try:
         if symlink_source:
             source.symlink_to(original)
         else:
-            source.write_bytes(b"source")
+            source.write_bytes(JPEG + b"source")
             target.symlink_to(tmp_path / "missing.jpg")
     except OSError:
         pytest.skip("Filesystem does not allow symlink creation")
@@ -337,8 +341,10 @@ async def test_rename_does_not_follow_source_or_destination_symlinks(
     )
 
     assert response.results[0].status == ("error" if symlink_source else "conflict")
-    assert original.read_bytes() == b"original"
-    assert source.read_bytes() == (b"original" if symlink_source else b"source")
+    assert original.read_bytes() == JPEG + b"original"
+    assert source.read_bytes() == (
+        JPEG + b"original" if symlink_source else JPEG + b"source"
+    )
     if not symlink_source:
         assert target.is_symlink()
 
@@ -353,7 +359,7 @@ async def test_rename_rejects_paths_not_returned_by_the_scan(
     authorised = tmp_path / "authorised.jpg"
     forged = tmp_path / "forged.jpg"
     target = tmp_path / "poster.jpg"
-    forged.write_bytes(b"unchanged")
+    forged.write_bytes(JPEG + b"unchanged")
     publisher = NullEventPublisher()
     jobs = BackgroundJobRegistry(publisher)
     jobs.asset_scan.save_snapshot(
@@ -385,7 +391,7 @@ async def test_rename_rejects_paths_not_returned_by_the_scan(
         )
 
     assert exc_info.value.status_code == 409
-    assert forged.read_bytes() == b"unchanged"
+    assert forged.read_bytes() == JPEG + b"unchanged"
 
 
 async def test_a_case_only_rename_succeeds_on_any_filesystem(
@@ -401,8 +407,8 @@ async def test_a_case_only_rename_succeeds_on_any_filesystem(
     monkeypatch.setattr(service, "require_trusted_media_roots", roots)
     movie = tmp_path / "Movie"
     movie.mkdir()
-    (movie / "Poster.jpg").write_bytes(b"poster")
-    (movie / "Theme.MP3").write_bytes(b"theme")
+    (movie / "Poster.jpg").write_bytes(JPEG + b"poster")
+    (movie / "Theme.MP3").write_bytes(MP3 + b"theme")
     jobs = BackgroundJobRegistry(NullEventPublisher())
     asset_service = _asset_service(
         jobs,
@@ -434,8 +440,8 @@ async def test_a_rename_never_leaves_a_slot_in_two_image_formats(
         return [tmp_path]
 
     monkeypatch.setattr(service, "require_trusted_media_roots", roots)
-    (tmp_path / "cover.jpg").write_bytes(b"cover")
-    (tmp_path / "poster.png").write_bytes(b"existing")
+    (tmp_path / "cover.jpg").write_bytes(JPEG + b"cover")
+    (tmp_path / "poster.png").write_bytes(JPEG + b"existing")
     jobs = BackgroundJobRegistry(NullEventPublisher())
     asset_service = _asset_service(
         jobs,
@@ -450,7 +456,7 @@ async def test_a_rename_never_leaves_a_slot_in_two_image_formats(
     )
 
     assert statuses == ["conflict"]
-    assert (tmp_path / "cover.jpg").read_bytes() == b"cover"
+    assert (tmp_path / "cover.jpg").read_bytes() == JPEG + b"cover"
     assert not (tmp_path / "poster.jpg").exists()
 
 
@@ -468,8 +474,8 @@ async def test_renames_refresh_the_owning_item_and_its_server_copy(
     show = tmp_path / "Show"
     season = show / "Season 01"
     season.mkdir(parents=True)
-    (show / "cover.jpg").write_bytes(b"poster")
-    (season / "folder.jpg").write_bytes(b"season poster")
+    (show / "cover.jpg").write_bytes(JPEG + b"poster")
+    (season / "folder.jpg").write_bytes(JPEG + b"season poster")
     async with database.write_session() as session:
         session.add(
             served_item(
@@ -511,3 +517,113 @@ async def test_renames_refresh_the_owning_item_and_its_server_copy(
     assert reconciled == [{"item_ids": {7}, "source": "assets.rename"}]
     # The show poster is unlocked; the season poster is not the show's.
     assert provider.refreshed == [("plex-7", ["poster"])]
+
+
+async def _delete(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *paths: Path,
+    app_config: Settings,
+    database: Database,
+) -> tuple[list[tuple[str, str | None]], list[dict[str, Any]]]:
+    """Delete files the last scan listed; return each outcome and the scan's rows."""
+
+    async def roots(_session: AsyncSession) -> list[Path]:
+        return [tmp_path / "media"]
+
+    monkeypatch.setattr(service, "require_trusted_media_roots", roots)
+    publisher = NullEventPublisher()
+    jobs = BackgroundJobRegistry(publisher)
+    jobs.asset_scan.save_snapshot(
+        "assets.scan.completed",
+        job_event(
+            "assets.scan.completed",
+            {
+                "finished_at": FINISHED,
+                "issues": [
+                    scan_issue(str(path), str(path.with_name("poster.jpg")))
+                    for path in paths
+                ],
+            },
+        ),
+    )
+    asset_service = _asset_service(
+        jobs, publisher, app_config=app_config, database=database, config_dir=tmp_path
+    )
+    response = await asset_service.delete_assets(
+        DeleteRequest(snapshot_finished_at=FINISHED, paths=[str(p) for p in paths])
+    )
+    snapshot = jobs.asset_scan.final_snapshot
+    assert snapshot is not None
+    return (
+        [(result.status, result.reason) for result in response.results],
+        snapshot.payload.model_dump(mode="json")["issues"],
+    )
+
+
+async def test_delete_removes_listed_images_and_records_it_in_the_scan(
+    tmp_path: Path,
+    db_session: AsyncSession,
+    database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+) -> None:
+    folder = tmp_path / "media" / "Movie"
+    folder.mkdir(parents=True)
+    extra = folder / "folder.jpg"
+    extra.write_bytes(JPEG + b"extra poster")
+    poster = folder / "poster.jpg"
+    poster.write_bytes(JPEG + b"poster")
+    notes = folder / "fanart.jpg"
+    notes.write_bytes(b"not an image")
+
+    outcomes, issues = await _delete(
+        tmp_path,
+        monkeypatch,
+        extra,
+        poster,
+        notes,
+        app_config=app_config,
+        database=database,
+    )
+
+    assert outcomes[0] == ("deleted", None)
+    assert outcomes[1] == (
+        "error",
+        "Overture reads this file; it is not deleted here",
+    )
+    assert outcomes[2][0] == "error"
+    assert "Not an image or MP3" in (outcomes[2][1] or "")
+    assert not extra.exists()
+    assert poster.exists()
+    assert notes.exists()
+    assert [issue.get("deleted") for issue in issues] == [True, None, None]
+
+
+async def test_delete_refuses_files_the_last_scan_did_not_list(
+    tmp_path: Path,
+    db_session: AsyncSession,
+    database: Database,
+    *,
+    app_config: Settings,
+) -> None:
+    folder = tmp_path / "media"
+    folder.mkdir()
+    other = folder / "cover.jpg"
+    other.write_bytes(JPEG + b"cover")
+    publisher = NullEventPublisher()
+    jobs = BackgroundJobRegistry(publisher)
+    jobs.asset_scan.save_snapshot(
+        "assets.scan.completed",
+        job_event("assets.scan.completed", {"finished_at": FINISHED, "issues": []}),
+    )
+    asset_service = _asset_service(
+        jobs, publisher, app_config=app_config, database=database, config_dir=tmp_path
+    )
+
+    with pytest.raises(PublicServiceError):
+        await asset_service.delete_assets(
+            DeleteRequest(snapshot_finished_at=FINISHED, paths=[str(other)])
+        )
+    assert other.exists()

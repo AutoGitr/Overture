@@ -38,6 +38,7 @@ lazy from overture.services.asset_runs import run as asset_run
 lazy from overture.services.asset_runs.plan import SAVED_SELECTION
 lazy from overture.services.asset_runs.sources import Sources
 lazy from overture.services.downloads.queue import JobTarget
+lazy from overture.services.storage import media_files
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.time import utc_now
 lazy from tests.bulk_helpers import (
@@ -797,7 +798,7 @@ async def test_adoption_keeps_a_selection_saved_while_the_file_was_compared(
     folder.mkdir()
     (folder / "poster.jpg").write_bytes(b"\xff\xd8\xff\xe0jpeg")
     storage = make_local_assets(app_config=app_config, database=database).asset_storage
-    stored = storage.stored_file(folder / "poster.jpg")
+    stored = media_files.stored_file(folder / "poster.jpg")
     assert stored is not None
     item = served_item(
         id=1, media_type=MediaType.MOVIE, title="Movie", folder_path=str(folder)

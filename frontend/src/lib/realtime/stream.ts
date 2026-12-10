@@ -23,10 +23,6 @@ function isDownloadMessage(message: ServerWebSocketDataMessage): message is Down
   return message.event.startsWith("download.");
 }
 
-function snapshotDownloads(snapshot: RealtimeSnapshot): DownloadJobEvent[] {
-  return snapshot.downloads;
-}
-
 /**
  * How far this client has followed the server's event stream.
  *
@@ -67,7 +63,7 @@ class RealtimeStream {
     this.epoch = snapshot.epoch;
     this.lastSeenEpoch = snapshot.epoch;
     this.sequence = snapshot.sequence;
-    this.downloads = snapshotDownloads(snapshot);
+    this.downloads = snapshot.downloads;
     projectRealtimeSnapshot(snapshot, continuing);
     refreshRemovedDownloadTargets(previous, this.downloads);
     storeCatalogStatus(snapshot.catalog_status);

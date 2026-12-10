@@ -425,30 +425,85 @@
     };
   });
 
-  // Ctrl/Cmd+V anywhere on the art tab saves a pasted image or URL, which also
-  // works over plain HTTP where the clipboard API is unavailable.
-  function handleDocumentPaste(event: ClipboardEvent) {
-    if (saving || manualEntry) return;
-    const target = event.target;
-    if (target instanceof Element && target.closest("input, textarea, [contenteditable], dialog")) {
-      return;
-    }
-    const image = [...(event.clipboardData?.files ?? [])].find((file) =>
+  /** Whether a paste or drop on *target* belongs to a field or dialog. */
+  function forField(target: EventTarget | null) {
+    return (
+      target instanceof Element && !!target.closest("input, textarea, [contenteditable], dialog")
+    );
+  }
+
+  /**
+   * Save the JPEG or PNG image *data* carries, or else the image URL it holds.
+   *
+   * @returns Whether it carried either.
+   */
+  function saveTransfer(data: DataTransfer | null) {
+    const image = [...(data?.files ?? [])].find((file) =>
       ["image/jpeg", "image/png"].includes(file.type),
     );
     if (image && uploadable) {
-      event.preventDefault();
       void uploadFile(image);
-      return;
+      return true;
     }
-    const url = parseArtUrl(event.clipboardData?.getData("text") ?? "");
-    if (!url) return;
-    event.preventDefault();
+    // A dragged link or image names its address in the URI list, whose lines
+    // starting with # are comments.
+    const link = data
+      ?.getData("text/uri-list")
+      .split(/\r?\n/)
+      .find((line) => line && !line.startsWith("#"));
+    const url = parseArtUrl(link ?? data?.getData("text") ?? "");
+    if (!url) return false;
     void saveArt({ url });
+    return true;
+  }
+
+  // Ctrl/Cmd+V anywhere on the art tab saves a pasted image or URL, which also
+  // works over plain HTTP where the clipboard API is unavailable.
+  function handleDocumentPaste(event: ClipboardEvent) {
+    if (saving || manualEntry || forField(event.target)) return;
+    if (saveTransfer(event.clipboardData)) event.preventDefault();
+  }
+
+  /** A drag started on the page itself, such as of a candidate's thumbnail, which is no choice. */
+  let draggingOwn = false;
+
+  /** Whether a drag brings in something the art tab can save. */
+  function carriesArt(event: DragEvent) {
+    const types = event.dataTransfer?.types ?? [];
+    return (
+      !draggingOwn &&
+      !forField(event.target) &&
+      (types.includes("Files") || types.includes("text/uri-list"))
+    );
+  }
+
+  // An image file or link dropped anywhere on the art tab is saved as a paste is.
+  function handleDocumentDragOver(event: DragEvent) {
+    if (!carriesArt(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = saving ? "none" : "copy";
+  }
+
+  function handleDocumentDrop(event: DragEvent) {
+    if (!carriesArt(event)) return;
+    // The browser would otherwise open a dropped file in place of the app.
+    event.preventDefault();
+    if (saving || manualEntry) return;
+    if (!saveTransfer(event.dataTransfer)) {
+      feedback.warning(
+        uploadable ? "Drop a JPEG or PNG image, or a link to one" : "Drop a link to an image",
+      );
+    }
   }
 </script>
 
-<svelte:document onpaste={handleDocumentPaste} />
+<svelte:document
+  onpaste={handleDocumentPaste}
+  ondragover={handleDocumentDragOver}
+  ondrop={handleDocumentDrop}
+  ondragstart={() => (draggingOwn = true)}
+  ondragend={() => (draggingOwn = false)}
+/>
 
 <div class="art-slot">
   <ArtMatchBar {match} {artType} {canMatch} {saving} pending={matchPending} onmatch={runMatch}>

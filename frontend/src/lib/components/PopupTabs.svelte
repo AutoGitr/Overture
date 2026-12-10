@@ -98,9 +98,11 @@
     cursor: pointer;
   }
 
-  .popup-tab:hover {
-    color: var(--text-primary);
-    background: var(--bg-hover);
+  @media (hover: hover) {
+    .popup-tab:hover {
+      color: var(--text-primary);
+      background: var(--bg-hover);
+    }
   }
 
   .popup-tab.active {

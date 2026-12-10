@@ -60,8 +60,10 @@
     color: var(--text-primary);
   }
 
-  .id-badge:hover {
-    background: var(--bg-tertiary);
+  @media (hover: hover) {
+    .id-badge:hover {
+      background: var(--bg-tertiary);
+    }
   }
 
   img {

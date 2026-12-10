@@ -6,32 +6,27 @@ description: Scheduled and manual database backups, retention, and how to restor
 
 # Backup and restore
 
-Backups go to `backups` in the config folder (`config/backups` for Docker,
-`/var/lib/overture/backups` for the service), by schedule or from the
-**Backup** menu. Overture also makes one before every database upgrade. They
-hold your library and choices; your media folders hold the files, and
-`uploads/` in the config folder the images you uploaded. Overture never
-deletes an upload, so a restored backup finds its own. Copy backups off the
-host now and then, together with `uploads/`.
+Backups of the database go to `backups` in the config folder
+(`config/backups` for Docker, `/var/lib/overture/backups` for the service), by
+schedule, from the **Backup** menu, and before every database upgrade. Your
+uploaded images are in `uploads/` beside it and are never deleted. Copy both
+off the host now and then.
 
 ## Retention
 
-**Backups to keep** decides which backups stay: the latest few, plus the
-newest backup of each recent day, week and month. Every backup, scheduled or
-manual, applies it once it is written, and so does saving it, so a new backup
-can leave the count unchanged when it replaces one the rules no longer keep.
-**Back up now** names any backup it removed. A backup made before an upgrade
-is named after the database version the copy is at, such as
-`overture_<time>_at_d7b3e9a1c524.db`: restoring it gives you the database as it
-was at that version, before the upgrade ran. It removes no other backup, except
-one at the same version: if an upgrade fails and Overture tries it again, only
-the latest backup of that database is kept.
+**Backups to keep** keeps the latest few plus the newest of each recent day,
+week and month, applied after every backup and when saved. **Back up now**
+names any backup it removed.
+
+A pre-upgrade backup is named after the database version it holds, such as
+`overture_<time>_at_d7b3e9a1c524.db`. Writing it removes only an earlier backup
+of the same version, left by an upgrade that is tried again; later backups
+apply **Backups to keep** to it like any other.
 
 ## Restore
 
-To restore, stop Overture, copy a backup over `overture.db` and delete its
-`-wal` and `-shm` files. Copy the current database first if you may need it.
-Restoring signs everyone out.
+Stop Overture, copy a backup over `overture.db` and delete its `-wal` and
+`-shm` files. Restoring signs everyone out.
 
 ```sh
 # Docker

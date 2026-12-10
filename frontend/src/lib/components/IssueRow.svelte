@@ -72,8 +72,10 @@
     cursor: pointer;
   }
 
-  .actionable:hover {
-    background: var(--bg-tertiary);
+  @media (hover: hover) {
+    .actionable:hover {
+      background: var(--bg-tertiary);
+    }
   }
 
   .checkbox,

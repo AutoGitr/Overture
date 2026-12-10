@@ -6,20 +6,17 @@ description: Install Overture as a systemd service from the self-contained archi
 
 # Linux service
 
-For Linux `x86_64` and `arm64` with systemd.
-
-The archive bundles its own Python, web interface, FFmpeg and Deno, so
-installation runs offline. It needs glibc 2.28 or newer, as in Debian 12+,
-Ubuntu 22.04+, RHEL 8+, Fedora or Arch; the installer checks this. Generated
-collection art lays out Arabic and Hebrew titles with the system's FriBiDi
-library (`libfribidi0` or `fribidi`), which most distributions install.
+For Linux `x86_64` and `arm64` with systemd and glibc 2.28 or newer (Debian
+12+, Ubuntu 22.04+, RHEL 8+, Fedora, Arch). The archive bundles Python, FFmpeg
+and Deno, so it installs offline. Generated art for Arabic and Hebrew titles
+uses the system's FriBiDi library (`libfribidi0` or `fribidi`).
 
 ## Steps
 
-1. Download the archive and its `.sha256` file from the
-   [latest release](https://github.com/AutoGitr/Overture/releases/latest), then
-   check and install it. Each archive also has a Sigstore bundle to
-   [verify](../administration/verify-a-release.md) it with.
+1. Download the archive for your `uname -m` and its `.sha256` from the
+   [latest release](https://github.com/AutoGitr/Overture/releases/latest)
+   (or [verify](../administration/verify-a-release.md) its Sigstore bundle),
+   then install it:
 
    ```sh
    sha256sum --check overture-<version>-linux-<arch>.tar.gz.sha256
@@ -27,24 +24,20 @@ library (`libfribidi0` or `fribidi`), which most distributions install.
    sudo bash overture-<version>-linux-<arch>/install.sh
    ```
 
-   Replace `<arch>` with `x86_64` or `arm64` to match `uname -m` (the installer
-   verifies the archive architecture automatically).
-
    Setup asks for your [media server](media-servers.mdx), its key, the sign-in
-   method and the address to listen on. The default, `127.0.0.1:5885`, is
-   reachable only from this machine; choose `0.0.0.0` to open it to your
-   network. To skip the questions, create `/etc/overture/overture.env` first.
+   method and the listening address: `127.0.0.1:5885` is local only, `0.0.0.0`
+   opens it to your network. Create `/etc/overture/overture.env` first to skip
+   the questions.
 
-2. The service runs as the `overture` user, which needs read and write access
-   to your media. Add it to a group with `--media-group <group>` when
-   installing, or use an ACL:
+2. Give the `overture` user read and write access to your media, with
+   `--media-group <group>` when installing or an ACL:
 
    ```sh
    sudo setfacl -R -m u:overture:rwX -m d:u:overture:rwX /srv/media
    ```
 
-3. Open `http://localhost:5885` on the host, or use its network address if you
-   changed the listening address. The installer enables and starts the service.
+3. Open `http://localhost:5885`, or the host's address if you opened it to
+   the network.
 
 ## Paths
 
@@ -56,14 +49,10 @@ library (`libfribidi0` or `fribidi`), which most distributions install.
 
 ## Settings file
 
-The service reads `/etc/overture/overture.env`. Edit it with `sudoedit` and
-restart the service, or run `sudo overture setup` again while the service is
-stopped (Enter keeps a saved secret). Variables set in the systemd unit
-override the file; add them with `sudo systemctl edit overture`. The unit sets
-`LOG_COLOUR=false`, since the journal stores plain text.
-
-Besides the [environment variables](environment-variables.md) every
-installation reads, the service also reads these:
+Edit `/etc/overture/overture.env` with `sudoedit` and restart, or run `sudo
+overture setup` with the service stopped (Enter keeps a saved secret).
+Variables set with `sudo systemctl edit overture` override the file. Besides
+the [environment variables](environment-variables.md), the service reads:
 
 | Variable               | Required | Default                      | Description                                                |
 | ---------------------- | -------- | ---------------------------- | ---------------------------------------------------------- |
@@ -74,6 +63,6 @@ installation reads, the service also reads these:
 
 ## Managing the service
 
-Use `systemctl` to start, stop or restart Overture, and `journalctl -u overture -f`
-to follow its log. `sudo -u overture overture check` tests the configuration,
-bundled tools and permissions. See [Logs and health](../administration/logs-and-health.md).
+Use `systemctl` to start, stop or restart it and `journalctl -u overture -f` to
+follow its log. `sudo -u overture overture check` tests the configuration,
+tools and permissions. See [Logs and health](../administration/logs-and-health.md).

@@ -54,10 +54,10 @@ lazy from ..server_identity import resolve_lead_owner
 lazy from ..storage.assets import (
     AssetStorage,
     MissingLocalPathError,
-    PathTraversalError,
     require_folder_path,
 )
 lazy from ..storage.image_cache import CachedOriginal, ImageCache
+lazy from ..storage.media_files import PathTraversalError
 lazy from ..storage.responses import cached_image_response
 lazy from ..themes.service import ThemesService
 lazy from .items import (

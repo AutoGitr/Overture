@@ -39,6 +39,7 @@ lazy from ...utils.threads import owned_thread
 lazy from ...utils.time import utc_now
 lazy from ..collections.destinations import collection_destinations
 lazy from ..collections.theme_files import collection_folder, inspect_theme_file
+lazy from ..storage import media_files
 lazy from ..storage.assets import AssetStorage
 lazy from ..themes.youtube_resolver import DownloadError
 lazy from .queue import complete_running_job
@@ -144,7 +145,6 @@ async def _deliver_collection_theme(
     fingerprint: str | None,
     duration: int | None,
     provider_registry: ProviderRegistry,
-    asset_storage: AssetStorage,
 ) -> list[Delivered]:
     """Send *audio_bytes* to every upload server and BoxSet folder for *row*."""
     delivered: list[Delivered] = []
@@ -164,7 +164,7 @@ async def _deliver_collection_theme(
             )
             delivered.append(Delivered(destination, ref=theme_id))
     for folder in await theme_folders(row, provider_registry):
-        stored = await asset_storage.write_file_async(
+        stored = await media_files.write_file_async(
             str(folder.path / THEME_FILENAME), audio_bytes, str(folder.path)
         )
         delivered.append(
@@ -201,7 +201,6 @@ async def store_collection_theme(
     downloaded: DownloadedTheme,
     *,
     provider_registry: ProviderRegistry,
-    asset_storage: AssetStorage,
     publisher: protocols.EventPublisher,
     database: Database,
 ) -> None:
@@ -224,7 +223,6 @@ async def store_collection_theme(
         fingerprint=downloaded.fingerprint,
         duration=downloaded.duration,
         provider_registry=provider_registry,
-        asset_storage=asset_storage,
     )
     await record_collection_theme(
         job,
@@ -299,7 +297,6 @@ async def reupload_collection_theme(
             fingerprint=content.fingerprint,
             duration=content.duration,
             provider_registry=provider_registry,
-            asset_storage=asset_storage,
         )
         async with database.write_session() as session:
             current = await CollectionRepository(session).get_listed(collection_id)

@@ -4,7 +4,7 @@ lazy import asyncio
 lazy import logging
 lazy import multiprocessing
 lazy import signal
-lazy import string
+lazy from collections import deque
 lazy from collections.abc import Callable
 lazy from concurrent.futures import Executor, ProcessPoolExecutor
 lazy from concurrent.futures.process import BrokenProcessPool
@@ -13,24 +13,53 @@ lazy from pathlib import Path
 lazy from ..domain import ArtStyle, ArtType
 lazy from ..utils.generated_art import render_art
 lazy from ..utils.image import render_thumb
-lazy from ..utils.phash import (
-    PHASH_SIZE,
-    compute_phash_from_bytes,
-    compute_phash_from_file,
-)
+lazy from ..utils.phash import compute_phash_from_bytes, compute_phash_from_file
 lazy from ..utils.threads import owned_thread
+lazy from ..utils.waiting import someone_waits
 
 #: Longest one image's decoding, hashing or drawing may take.
 WORK_TIMEOUT_SECONDS = 30.0
 #: Tasks a process runs before it is replaced: amortises its start while
 #: returning what decoders keep of the memory they took.
 TASKS_PER_WORKER = 1_000
-PHASH_DISTANCE_STEPS = 32
-PHASH_HEX_LENGTH = (PHASH_SIZE * PHASH_SIZE) // 4
-DISTANCE_SCALE = max(1, (PHASH_SIZE * PHASH_SIZE) // PHASH_DISTANCE_STEPS)
 logger = logging.getLogger(__name__)
 
-_HEX_DIGITS = frozenset(string.hexdigits)
+
+class _Slots:
+    """Worker slots, handed to waited-on work before background work.
+
+    A run can queue many images at once; a page waiting on one thumbnail
+    takes the next free slot instead of waiting behind all of them.
+    """
+
+    def __init__(self, size: int) -> None:
+        self._free = size
+        self._waiting: tuple[deque[asyncio.Future[None]], ...] = (deque(), deque())
+
+    async def acquire(self, *, waited_on: bool) -> None:
+        """Take a slot, waiting for one behind earlier work of the same kind."""
+        if self._free:
+            self._free -= 1
+            return
+        turn = asyncio.get_running_loop().create_future()
+        self._waiting[0 if waited_on else 1].append(turn)
+        try:
+            await turn
+        except asyncio.CancelledError:
+            # Handed a slot just as it was cancelled: pass the slot on.
+            if turn.done() and not turn.cancelled():
+                self.release()
+            raise
+
+    def release(self) -> None:
+        """Hand the slot to the next waiter, waited-on work first, or free it."""
+        for queue in self._waiting:
+            while queue:
+                turn = queue.popleft()
+                if not turn.done():
+                    turn.set_result(None)
+                    return
+        self._free += 1
 
 
 def _init_worker() -> None:
@@ -45,13 +74,6 @@ def _execute[T](function: Callable[..., T], *args: object) -> T:
         raise OSError(f"Image worker operation interrupted: {exc}") from exc
 
 
-def _parse_phash(value: str) -> int:
-    """Parse the pHash format stored by Overture."""
-    if len(value) != PHASH_HEX_LENGTH or any(c not in _HEX_DIGITS for c in value):
-        raise ValueError("Invalid pHash fingerprint")
-    return int(value, 16)
-
-
 class ImageWorkers:
     """Owns the killable processes every image is decoded, hashed and drawn in.
 
@@ -64,7 +86,7 @@ class ImageWorkers:
         """Run at most *size* processes, or the work in *executor*."""
         self._size = size
         self._executor = executor
-        self._slots = asyncio.Semaphore(size)
+        self._slots = _Slots(size)
         self._replacement_lock = asyncio.Lock()
         self._work: set[asyncio.Task[object]] = set()
         self._closed = False
@@ -137,11 +159,13 @@ class ImageWorkers:
         """Run in a worker slot, owning the work until the executor finishes it.
 
         Only the work holds a slot: callers fetch images before submitting, so
-        a slow download never keeps a worker idle.
+        a slow download never keeps a worker idle. Work someone waits on,
+        by :func:`~overture.utils.waiting.someone_waits`, takes a free slot
+        before background work.
         """
         if not self.healthy:
             raise OSError("Image workers are unavailable")
-        await self._slots.acquire()
+        await self._slots.acquire(waited_on=someone_waits())
         task = asyncio.create_task(self._compute(function, *args))
         self._work.add(task)
         task.add_done_callback(self._finished)
@@ -178,12 +202,6 @@ class ImageWorkers:
     ) -> bytes:
         """Draw *title*, under *subtitle* if given, as a PNG of *art_type*."""
         return await self._submit(render_art, art_type, style, title, subtitle)
-
-    @staticmethod
-    def hamming_distance(hash1: str, hash2: str) -> int:
-        """Compute a 32-step distance from perceptual hashes."""
-        detail_distance = (_parse_phash(hash1) ^ _parse_phash(hash2)).bit_count()
-        return (detail_distance + DISTANCE_SCALE - 1) // DISTANCE_SCALE
 
     def shutdown(self) -> None:
         """Prevent admission and terminate owned processes; safe to repeat."""

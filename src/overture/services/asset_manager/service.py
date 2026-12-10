@@ -1,8 +1,9 @@
 """Asset manager route-facing service operations."""
 
 lazy import logging
-lazy from collections.abc import Iterable, Sequence
+lazy from collections.abc import Callable, Iterable, Sequence
 lazy from dataclasses import dataclass
+lazy from functools import partial
 lazy from pathlib import Path
 lazy from typing import Any
 
@@ -18,21 +19,21 @@ lazy from ...repositories.media_items import MediaItemRepository
 lazy from ...schemas.asset_manager import (
     AssetRenameResponse,
     AssetRenameResult,
+    DeleteRequest,
     RenameItem,
     RenameRequest,
     RenameStatus,
     ScanRequest,
 )
 lazy from ...schemas.common import StatusResponse
-lazy from ...utils.assets import (
-    AUDIO_EXTENSIONS,
-    IMAGE_EXTENSIONS,
-    is_safe_asset_target,
-)
+lazy from ...schemas.library import LibraryChangeSource
+lazy from ...utils.assets import is_safe_asset_target
 lazy from ...utils.path import is_within_roots
 lazy from ...utils.threads import owned_thread
 lazy from ..job_snapshots import patch_snapshot, require_snapshot_keys
 lazy from ..local_assets.service import LocalAssets
+lazy from ..storage import media_files
+lazy from ..storage.media_files import PathTraversalError
 lazy from ..storage.trusted_roots import (
     require_trusted_media_roots,
     validate_folders_under_trusted_roots,
@@ -42,87 +43,66 @@ lazy from .scan import run_scan
 logger = logging.getLogger(__name__)
 
 
-def _validate_rename(
-    item: RenameItem, allowed_roots: Sequence[str | Path]
-) -> tuple[Path, Path]:
-    if not item.current_path or not item.suggested_path:
-        raise ValueError("Missing paths")
-    current = Path(item.current_path)
-    suggested = Path(item.suggested_path)
-    if current.is_symlink():
-        raise ValueError("Symlink sources cannot be renamed")
-    if not is_within_roots(current, allowed_roots):
-        raise ValueError("Unauthorized current path")
-    if not is_within_roots(suggested.parent, allowed_roots):
-        raise ValueError("Unauthorized suggested path")
-    if not is_safe_asset_target(suggested):
-        raise ValueError("Suggested filename is not a canonical asset name")
-    if current.parent.resolve() != suggested.parent.resolve():
-        raise ValueError("Rename cannot move files between directories")
-    if current.suffix.lower() not in IMAGE_EXTENSIONS | AUDIO_EXTENSIONS:
-        raise ValueError("Unsupported source file extension")
-    if not current.is_file():
-        raise ValueError("Source not found")
-    if any(_holds_other_file(path, current) for path in _slot_paths(suggested)):
-        raise FileExistsError("Target already exists")
-    return current, suggested
-
-
-def _slot_paths(target: Path) -> list[Path]:
-    """Return the target and, for an image, its names in other image formats.
-
-    Overture reads ``poster.jpg`` and ``poster.png`` as the same slot, so a
-    rename to one of them must not leave the other beside it.
-    """
-    if target.suffix.lower() not in IMAGE_EXTENSIONS:
-        return [target]
-    return [target, *(target.with_suffix(ext) for ext in sorted(IMAGE_EXTENSIONS))]
-
-
-def _holds_other_file(path: Path, current: Path) -> bool:
-    """Return whether *path* names a file other than the one being renamed.
-
-    On a case-insensitive filesystem, ``poster.jpg`` exists when only
-    ``Poster.jpg`` does: that is the source itself, so the case-only rename
-    goes ahead. A hard link has another name, so it still counts as taken.
-    """
-    if path.is_symlink():
-        return True
-    if not path.exists():
-        return False
-    return not (
-        path.name.casefold() == current.name.casefold() and path.samefile(current)
+def _trusted_root(path: Path, allowed_roots: Sequence[str | Path]) -> str | None:
+    """Return the trusted media root holding *path*, if any."""
+    return next(
+        (str(root) for root in allowed_roots if is_within_roots(path, [root])), None
     )
 
 
 def _rename_asset(
     item: RenameItem, allowed_roots: Sequence[str | Path]
 ) -> AssetRenameResult:
-    try:
-        current, suggested = _validate_rename(item, allowed_roots)
-        current.rename(suggested)
+    """Rename one listed file to the name the scan suggested."""
+    current = Path(item.current_path)
+    reason: str | None = None
+    if not item.current_path or not item.suggested_path:
+        reason = "Missing paths"
+    elif (root := _trusted_root(current, allowed_roots)) is None:
+        reason = "Unauthorized current path"
+    else:
         try:
-            suggested.chmod(0o644)
-        except OSError as exc:
-            logger.warning("Could not set permissions after a rename: %s", exc)
-        logger.info("Renamed asset %s to %s", current.name, suggested.name)
+            media_files.rename_file(current, Path(item.suggested_path), root)
+        except FileExistsError:
+            return AssetRenameResult(
+                current_path=item.current_path,
+                status=RenameStatus.CONFLICT,
+                reason="Target already exists",
+            )
+        except FileNotFoundError:
+            reason = "Source not found"
+        except (OSError, PathTraversalError) as exc:
+            reason = str(exc)
+    if reason is not None:
         return AssetRenameResult(
-            current_path=item.current_path,
-            suggested_path=item.suggested_path,
-            status=RenameStatus.RENAMED,
+            current_path=item.current_path, status=RenameStatus.ERROR, reason=reason
         )
-    except FileExistsError:
+    return AssetRenameResult(
+        current_path=item.current_path,
+        suggested_path=item.suggested_path,
+        status=RenameStatus.RENAMED,
+    )
+
+
+def _delete_asset(path: str, allowed_roots: Sequence[str | Path]) -> AssetRenameResult:
+    """Delete one listed file; never one Overture reads under its name."""
+    current = Path(path)
+    reason: str | None = None
+    if is_safe_asset_target(current):
+        reason = "Overture reads this file; it is not deleted here"
+    elif (root := _trusted_root(current, allowed_roots)) is None:
+        reason = "Unauthorized current path"
+    else:
+        try:
+            if not media_files.delete_file(current, root):
+                reason = "Source not found"
+        except (OSError, PathTraversalError) as exc:
+            reason = str(exc)
+    if reason is not None:
         return AssetRenameResult(
-            current_path=item.current_path,
-            status=RenameStatus.CONFLICT,
-            reason="Target already exists",
+            current_path=path, status=RenameStatus.ERROR, reason=reason
         )
-    except (OSError, ValueError) as exc:
-        return AssetRenameResult(
-            current_path=item.current_path,
-            status=RenameStatus.ERROR,
-            reason=str(exc),
-        )
+    return AssetRenameResult(current_path=path, status=RenameStatus.DELETED)
 
 
 def patch_rename_snapshot(
@@ -137,6 +117,9 @@ def patch_rename_snapshot(
             continue
         if result.status is RenameStatus.RENAMED:
             issue["renamed"] = True
+            issue.pop("rename_error", None)
+        elif result.status is RenameStatus.DELETED:
+            issue["deleted"] = True
             issue.pop("rename_error", None)
         elif result.status is RenameStatus.CONFLICT:
             issue["conflict"] = True
@@ -232,12 +215,13 @@ class AssetManagerService:
             owners[path] = owner
         return owners
 
-    async def _rename_one(
-        self, item: RenameItem, owner: _Owner, allowed_roots: Sequence[str | Path]
+    async def _change(
+        self, path: str, owner: _Owner, change: Callable[[], AssetRenameResult]
     ) -> tuple[_Owner, AssetRenameResult]:
-        key = owner.item_id or f"folder:{Path(item.current_path).parent}"
+        """Run *change* to the file at *path* under its owner's asset lock."""
+        key = owner.item_id or f"folder:{Path(path).parent}"
         async with self._asset_storage.asset_locks.acquire(key):
-            return owner, await owned_thread(_rename_asset, item, allowed_roots)
+            return owner, await owned_thread(change)
 
     async def _refresh_servers(
         self, renamed: Sequence[tuple[_Owner, AssetRenameResult]]
@@ -276,6 +260,65 @@ class AssetManagerService:
                         str(exc),
                     )
 
+    async def delete_assets(self, body: DeleteRequest) -> AssetRenameResponse:
+        """Delete files the last scan listed and persist the outcomes in it.
+
+        Only JPEG, PNG and MP3 files are deleted, and never a file Overture
+        reads under its name. Servers holding an item reload it, so one
+        that showed a deleted file shows Overture's.
+
+        Raises:
+            PublicServiceError: 409 when the scan named is not the last one,
+                or did not list a file.
+        """
+        await require_snapshot_keys(
+            self._jobs.asset_scan,
+            body.snapshot_finished_at,
+            collection="issues",
+            database=self._database,
+            requested=body.paths,
+            row_key=lambda row: row.get("current_path"),
+            stale_message="Asset scan results are stale; reopen the popup",
+        )
+        allowed_roots = await require_trusted_media_roots(self._database)
+        owners = await self._owners(body.paths)
+        outcomes = [
+            await self._change(
+                path, owners[path], partial(_delete_asset, path, allowed_roots)
+            )
+            for path in body.paths
+        ]
+        await self._settle_files(outcomes, RenameStatus.DELETED, "assets.delete")
+        results = [result for _, result in outcomes]
+        await patch_snapshot(
+            self._jobs.asset_scan,
+            body.snapshot_finished_at,
+            collection="issues",
+            database=self._database,
+            publisher=self._publisher,
+            patcher=lambda payload: patch_rename_snapshot(payload, results),
+        )
+        return AssetRenameResponse(results=results)
+
+    async def _settle_files(
+        self,
+        outcomes: Sequence[tuple[_Owner, AssetRenameResult]],
+        done: RenameStatus,
+        source: LibraryChangeSource,
+    ) -> None:
+        """Record the changed items' files and have their servers reload them."""
+        changed = [
+            (owner, result)
+            for owner, result in outcomes
+            if result.status is done and owner.item_id is not None
+        ]
+        if changed:
+            await self._local_assets.reconcile(
+                item_ids={owner.item_id for owner, _ in changed if owner.item_id},
+                source=source,
+            )
+            await self._refresh_servers(changed)
+
     async def rename_assets(
         self,
         body: RenameRequest,
@@ -296,21 +339,15 @@ class AssetManagerService:
         allowed_roots = await require_trusted_media_roots(self._database)
         owners = await self._owners(item.current_path for item in body.renames)
         outcomes = [
-            await self._rename_one(item, owners[item.current_path], allowed_roots)
+            await self._change(
+                item.current_path,
+                owners[item.current_path],
+                partial(_rename_asset, item, allowed_roots),
+            )
             for item in body.renames
         ]
         results = [result for _, result in outcomes]
-        renamed = [
-            (owner, result)
-            for owner, result in outcomes
-            if result.status is RenameStatus.RENAMED and owner.item_id is not None
-        ]
-        if renamed:
-            await self._local_assets.reconcile(
-                item_ids={owner.item_id for owner, _ in renamed if owner.item_id},
-                source="assets.rename",
-            )
-            await self._refresh_servers(renamed)
+        await self._settle_files(outcomes, RenameStatus.RENAMED, "assets.rename")
         response = AssetRenameResponse(results=results)
         await patch_snapshot(
             self._jobs.asset_scan,

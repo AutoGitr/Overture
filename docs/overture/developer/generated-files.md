@@ -26,9 +26,8 @@ description: What is generated, from what, and the command that regenerates it.
   contract back with `scripts.catalog_contract`. CI in both repositories fails
   while they differ, or while an OvertureDB preset is one Overture cannot add.
 - **Database migrations.** After changing a model in `src/overture/db/models/`,
-  run `uv run alembic revision --autogenerate -m "<summary>"`, review the
-  result and add a test in `tests/test_database/test_migrations.py`.
-  Migrations run when Overture starts.
+  run `uv run alembic revision --autogenerate -m "<summary>"` and review it;
+  see [Database migrations](architecture.md#database-migrations).
 - **Brand assets.** The repository owner regenerates them; see
   [MAINTAINING.md](https://github.com/AutoGitr/Overture/blob/main/.github/MAINTAINING.md#brand-assets).
 - **Agent skills.** `uv run python -m scripts.sync_skills` installs the skills

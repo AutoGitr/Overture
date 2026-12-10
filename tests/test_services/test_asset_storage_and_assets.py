@@ -11,8 +11,9 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.domain import ArtType, MediaType, ServerAsset, ServerType
 lazy from overture.services.asset_manager import scan
-lazy from overture.services.storage.assets import (
-    AssetStorage,
+lazy from overture.services.storage import media_files
+lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.services.storage.media_files import (
     PathTraversalError,
     TargetDirectoryMissingError,
 )
@@ -23,6 +24,7 @@ lazy from overture.utils.assets import (
     season_poster_filename,
 )
 lazy from overture.utils.path import is_within_roots
+lazy from tests.factories import JPEG, MP3, PNG
 lazy from tests.media_servers import configure, server_of
 
 
@@ -127,7 +129,7 @@ def test_plex_season_art_round_trips_in_the_show_root(
         )
 
         [target] = storage.resolve_art_paths(tmp, ArtType.SEASON_POSTER, season_num=1)
-        storage.write_file(target, b"season poster", tmp)
+        media_files.write_file(target, b"season poster", tmp)
 
         assert (
             storage.find_local_art_path(ArtType.SEASON_POSTER, item=item, season=season)
@@ -147,47 +149,67 @@ def test_probe_season_folder_prefers_common_sonarr_names(storage: AssetStorage) 
         assert storage.probe_season_folder(str(root), 2) is None
 
 
-def test_write_file_requires_existing_parent_and_returns_hash(
-    storage: AssetStorage,
-) -> None:
+def test_write_file_requires_existing_parent_and_returns_hash() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp) / "poster.jpg"
-        stored = storage.write_file(str(target), b"image-bytes", tmp)
+        stored = media_files.write_file(str(target), b"image-bytes", tmp)
 
         assert target.is_file()
         assert len(stored.file_hash) == 64
         assert stored.size == len(b"image-bytes")
         assert stored.mtime_ns == target.stat().st_mtime_ns
-        assert storage.stored_file(target) == stored
-        assert storage.identical_file(str(target), stored.file_hash) == stored
-        assert storage.identical_file(str(target), "0" * 64) is None
+        assert media_files.stored_file(target) == stored
+        assert media_files.identical_file(str(target), stored.file_hash) == stored
+        assert media_files.identical_file(str(target), "0" * 64) is None
 
         with pytest.raises(TargetDirectoryMissingError):
-            storage.write_file(str(Path(tmp) / "missing" / "poster.jpg"), b"x", tmp)
+            media_files.write_file(str(Path(tmp) / "missing" / "poster.jpg"), b"x", tmp)
 
 
-def test_write_file_leaves_one_file_per_art_slot(storage: AssetStorage) -> None:
+def test_write_file_leaves_one_file_per_art_slot() -> None:
     # Choosing a PNG where a JPEG was saved writes a different filename, so
     # without this both survive and readback - which probes candidates in a
     # fixed order - can hand back the replaced image.
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        (folder / "poster.jpg").write_bytes(b"old")
-        (folder / "background.jpg").write_bytes(b"other slot")
+        (folder / "poster.jpg").write_bytes(JPEG)
+        (folder / "background.jpg").write_bytes(JPEG)
 
-        storage.write_file(str(folder / "poster.png"), b"new", tmp)
+        media_files.write_file(str(folder / "poster.png"), PNG, tmp)
 
         assert not (folder / "poster.jpg").exists()
-        assert (folder / "poster.png").read_bytes() == b"new"
+        assert (folder / "poster.png").read_bytes() == PNG
         assert (folder / "background.jpg").is_file()
 
 
-def test_write_file_keeps_non_image_slots_intact(storage: AssetStorage) -> None:
+@pytest.mark.parametrize("data", [b"#!/bin/sh", b""])
+def test_write_file_never_deletes_a_slot_file_that_is_not_an_image(data: bytes) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        (folder / "poster.jpg").write_bytes(data)
+
+        with pytest.raises(PathTraversalError):
+            media_files.write_file(str(folder / "poster.png"), PNG, tmp)
+
+        assert (folder / "poster.jpg").read_bytes() == data
+        assert not (folder / "poster.png").exists()
+
+
+@pytest.mark.parametrize("name", ["movie.mkv", "notes.txt", "folder.jpg", "song.mp3"])
+def test_write_file_writes_only_image_and_theme_names(name: str) -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        with pytest.raises(PathTraversalError):
+            media_files.write_file(str(Path(tmp) / name), JPEG, tmp)
+
+        assert list(Path(tmp).iterdir()) == []
+
+
+def test_write_file_keeps_non_image_slots_intact() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         (folder / "theme.jpg").write_bytes(b"unrelated")
 
-        storage.write_file(str(folder / "theme.mp3"), b"audio", tmp)
+        media_files.write_file(str(folder / "theme.mp3"), MP3, tmp)
 
         assert (folder / "theme.jpg").is_file()
 
@@ -195,13 +217,13 @@ def test_write_file_keeps_non_image_slots_intact(storage: AssetStorage) -> None:
 @pytest.mark.parametrize(
     "operation",
     [
-        "overture.services.storage.assets.os.replace",
+        "overture.utils.file.os.replace",
         "pathlib.Path.chmod",
-        "overture.services.storage.assets.os.fsync",
+        "overture.utils.file.os.fsync",
     ],
 )
 def test_write_file_preserves_existing_file_when_precommit_fails(
-    storage: AssetStorage, operation: str
+    operation: str,
 ) -> None:
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp) / "poster.jpg"
@@ -211,18 +233,16 @@ def test_write_file_preserves_existing_file_when_precommit_fails(
             patch(operation, side_effect=OSError("write failed")),
             pytest.raises(OSError, match="write failed"),
         ):
-            storage.write_file(str(target), b"new", tmp)
+            media_files.write_file(str(target), b"new", tmp)
 
         assert target.read_bytes() == b"old"
         assert list(Path(tmp).glob(".poster.jpg.*.tmp")) == []
 
 
-def test_write_file_reports_an_alternate_image_cleanup_failure(
-    storage: AssetStorage,
-) -> None:
+def test_write_file_reports_an_alternate_image_cleanup_failure() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        (root / "poster.jpg").write_bytes(b"old")
+        (root / "poster.jpg").write_bytes(JPEG)
         target = root / "poster.png"
 
         with (
@@ -231,13 +251,34 @@ def test_write_file_reports_an_alternate_image_cleanup_failure(
             ),
             pytest.raises(PermissionError, match="cleanup blocked"),
         ):
-            storage.write_file(str(target), b"new", tmp)
+            media_files.write_file(str(target), b"new", tmp)
 
         assert target.read_bytes() == b"new"
-        assert (root / "poster.jpg").read_bytes() == b"old"
+        assert (root / "poster.jpg").read_bytes() == JPEG
 
 
-def test_write_file_rejects_an_untrusted_target(storage: AssetStorage) -> None:
+def test_write_file_never_makes_a_folder_removed_while_it_writes(
+    tmp_path: Path,
+) -> None:
+    movie = tmp_path / "Movie"
+    movie.mkdir()
+    staged = media_files.staged_file
+
+    def removed_first(directory: Path, **kwargs: int) -> object:
+        # Radarr deletes the title's folder after the check, before the write.
+        directory.rmdir()
+        return staged(directory, **kwargs)
+
+    with (
+        patch.object(media_files, "staged_file", removed_first),
+        pytest.raises(FileNotFoundError),
+    ):
+        media_files.write_file(str(movie / "poster.jpg"), JPEG, str(tmp_path))
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_write_file_rejects_an_untrusted_target() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "media"
         outside = Path(tmp) / "outside"
@@ -245,7 +286,7 @@ def test_write_file_rejects_an_untrusted_target(storage: AssetStorage) -> None:
         outside.mkdir()
 
         with pytest.raises(PathTraversalError):
-            storage.write_file(str(outside / "poster.jpg"), b"image", str(root))
+            media_files.write_file(str(outside / "poster.jpg"), b"image", str(root))
 
 
 class TestMediaRootAndAssetSafety:

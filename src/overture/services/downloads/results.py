@@ -18,7 +18,7 @@ lazy from ...domain import ArtType, ServerAsset, ThemeIdSource
 lazy from ...repositories.seasons import SeasonRepository
 lazy from ...utils.art_urls import PublicArtUrl
 lazy from ...utils.time import utc_now
-lazy from ..storage.assets import StoredFile
+lazy from ..storage.media_files import StoredFile
 lazy from ..themes.youtube_resolver import DownloadError
 
 

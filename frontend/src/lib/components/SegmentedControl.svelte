@@ -72,9 +72,11 @@
     text-overflow: ellipsis;
   }
 
-  .segment-btn:hover {
-    color: var(--text-secondary);
-    background: var(--bg-hover);
+  @media (hover: hover) {
+    .segment-btn:hover {
+      color: var(--text-secondary);
+      background: var(--bg-hover);
+    }
   }
 
   .segment-btn:has(:disabled) {
@@ -82,8 +84,10 @@
     opacity: 0.6;
   }
 
-  .segment-btn:has(:disabled):hover {
-    background: none;
+  @media (hover: hover) {
+    .segment-btn:has(:disabled):hover {
+      background: none;
+    }
   }
 
   .segment-btn.active {

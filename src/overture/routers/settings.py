@@ -12,6 +12,7 @@ lazy from ..schemas.settings import (
     AppSettingsUpdate,
     ConnectivityStatusResponse,
 )
+lazy from ..services import health
 lazy from ..services import settings as settings_service
 lazy from .auth import authenticated_router
 
@@ -51,4 +52,4 @@ async def check_connectivity(
     providers: ProviderRegistryDep, tmdb: TmdbDep
 ) -> ConnectivityStatusResponse:
     """Probe every external service and report which are reachable."""
-    return await settings_service.check_connectivity(providers, tmdb)
+    return await health.get_service_status(providers, tmdb)

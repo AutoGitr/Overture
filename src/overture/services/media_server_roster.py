@@ -106,7 +106,10 @@ class MediaServerRoster:
             await session.flush()
             left = [row for row in rows if row not in kept and row.removed_at is None]
             await _let_go(session, left)
-            await _restore(session, [row.id or 0 for row in kept])
+            # Show again every title a configured server lists, hide the rest.
+            await CopyRepository(session).refresh_presence(
+                [row.id or 0 for row in kept], utc_now()
+            )
         self._registry.attach({row.key or "": row.id or 0 for row in kept})
 
 
@@ -134,8 +137,3 @@ async def _let_go(session: AsyncSession, left: list[MediaServer]) -> None:
     await session.exec(
         update(JobRun).where(col(JobRun.kind).in_(_SERVER_RUNS)).values(cleared=True)
     )
-
-
-async def _restore(session: AsyncSession, server_ids: list[int]) -> None:
-    """Show again every title a configured server lists, hide the rest."""
-    await CopyRepository(session).refresh_presence(server_ids, utc_now())

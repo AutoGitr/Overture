@@ -5,7 +5,7 @@ import type { AuthConfig } from "../../generated/rest/types.gen";
 import { resetRealtimeProjection } from "../realtime/projector";
 import { realtimeTransport } from "../realtime/transport";
 import { forgetCache, restoreCache } from "../rest/persistedCache";
-import { clearRestCache } from "../rest/queryClient";
+import { queryClient } from "../rest/queryClient";
 import { sdkData } from "../rest/sdk";
 import { resetTransportSession, setUnauthorizedHandler } from "../rest/transport";
 import { settingsState } from "../stores/settingsState.svelte";
@@ -110,7 +110,7 @@ class Session {
   private clear(): void {
     resetTransportSession();
     realtimeTransport.disconnect();
-    clearRestCache();
+    queryClient.clear();
     forgetCache();
     resetRealtimeProjection();
     settingsState.reset();

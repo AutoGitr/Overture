@@ -1,6 +1,5 @@
 import type {
   ArtCandidate,
-  AssetRead,
   CollectionRead,
   MediaItemRead,
   MediaItemSummary,
@@ -33,11 +32,6 @@ export function remotePosterUrl(art: {
   poster_preview_url?: string | null;
 }): string | null {
   return art.poster_preview_url ?? art.poster_url ?? null;
-}
-
-/** How a stored remote selection is shown: by its preview when its source has one. */
-function assetPreviewUrl(asset: AssetRead): string | null {
-  return asset.preview_url ?? asset.url;
 }
 
 /**
@@ -132,7 +126,7 @@ export function seasonPosterUrls(
 
   if (localUrl) return { src: localUrl, fallbackSrc: serverUrl };
   // As for items, only a season of an item without a folder shows its remote choice.
-  const chosenUrl = item.has_folder ? null : assetPreviewUrl(season.poster);
+  const chosenUrl = item.has_folder ? null : (season.poster.preview_url ?? season.poster.url);
   return { src: serverUrl ?? chosenUrl, fallbackSrc: null };
 }
 

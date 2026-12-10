@@ -25,7 +25,7 @@ lazy from ...utils.time import utc_now
 lazy from ..library.completion import auto_unmonitor_completed
 lazy from ..needs import apply_needs
 lazy from .art_urls import ResolvedArtUrls, apply_provider_art_urls
-lazy from .season_sync import SeasonSynchronizer
+lazy from .season_sync import upsert_seasons
 lazy from .tmdb_enrichment import record_tmdb_facts
 
 
@@ -41,286 +41,275 @@ class CopyPlace:
     lead: bool
 
 
-class ItemReconciler:
-    """Match a server's items to titles, and record each as that server's copy."""
+def visible_item_fields(item: MediaItem) -> tuple[object, ...]:
+    """Return sidebar-relevant media-item fields for change detection."""
+    return (
+        item.media_type,
+        item.title,
+        item.year,
+        item.tmdb_id,
+        item.tvdb_id,
+        item.imdb_id,
+        item.folder_path,
+        item.monitored,
+        item.studio,
+        item.last_matched_at,
+        item.created_at,
+        item.server_added_at,
+        item.server_removed_at,
+    )
 
-    def __init__(
-        self,
-        season_sync: SeasonSynchronizer,
-    ) -> None:
-        self._season_sync = season_sync
 
-    @staticmethod
-    def visible_item_fields(item: MediaItem) -> tuple[object, ...]:
-        """Return sidebar-relevant media-item fields for change detection."""
-        return (
-            item.media_type,
-            item.title,
-            item.year,
-            item.tmdb_id,
-            item.tvdb_id,
-            item.imdb_id,
-            item.folder_path,
-            item.monitored,
-            item.studio,
-            item.last_matched_at,
-            item.created_at,
-            item.server_added_at,
-            item.server_removed_at,
+def visible_item_snapshot(item: MediaItem) -> tuple[object, ...]:
+    """Return sidebar-relevant item and asset fields for change detection."""
+    if item.id is None:
+        return (visible_item_fields(item), (), (), ())
+    return (
+        visible_item_fields(item),
+        *(_asset_fingerprint(item, kind) for kind in ITEM_ASSETS),
+    )
+
+
+async def sync_item(
+    session: AsyncSession,
+    place: CopyPlace,
+    server_item: ServerItem,
+    resolved: ResolvedArtUrls,
+    item: MediaItem | None,
+    *,
+    auto_unmonitor: AutoUnmonitor,
+) -> SyncItemResult:
+    """Reconcile one normalized provider item."""
+    if not item:
+        return await create_item(
+            session, place, server_item, resolved, auto_unmonitor=auto_unmonitor
         )
 
-    def visible_item_snapshot(self, item: MediaItem) -> tuple[object, ...]:
-        """Return sidebar-relevant item and asset fields for change detection."""
-        if item.id is None:
-            return (self.visible_item_fields(item), (), (), ())
-        return (
-            self.visible_item_fields(item),
-            *(_asset_fingerprint(item, kind) for kind in ITEM_ASSETS),
+    before_snapshot = visible_item_snapshot(item)
+    before_fields = visible_item_fields(item)
+    update = await update_item(
+        session, place, item, server_item, resolved, auto_unmonitor=auto_unmonitor
+    )
+    changes = tuple(
+        change
+        for change, happened in (
+            (
+                "metadata",
+                update.metadata_changed or before_fields != visible_item_fields(item),
+            ),
+            ("artwork selection from the server", update.art_pulled),
         )
+        if happened
+    )
+    return SyncItemResult(
+        item_id=item.id,
+        media_type=item.media_type,
+        visible_changed=bool(changes) or before_snapshot != visible_item_snapshot(item),
+        changes=changes,
+        left_libraries=update.left,
+    )
 
-    async def sync_item(
-        self,
-        session: AsyncSession,
-        place: CopyPlace,
-        server_item: ServerItem,
-        resolved: ResolvedArtUrls,
-        item: MediaItem | None,
-        *,
-        auto_unmonitor: AutoUnmonitor,
-    ) -> SyncItemResult:
-        """Reconcile one normalized provider item."""
-        if not item:
-            return await self.create_item(
-                session, place, server_item, resolved, auto_unmonitor=auto_unmonitor
-            )
 
-        before_snapshot = self.visible_item_snapshot(item)
-        before_fields = self.visible_item_fields(item)
-        update = await self.update_item(
-            session, place, item, server_item, resolved, auto_unmonitor=auto_unmonitor
-        )
-        changes = tuple(
-            change
-            for change, happened in (
-                (
-                    "metadata",
-                    update.metadata_changed
-                    or before_fields != self.visible_item_fields(item),
-                ),
-                ("artwork selection from the server", update.art_pulled),
-            )
-            if happened
-        )
-        return SyncItemResult(
-            item_id=item.id,
-            media_type=item.media_type,
-            visible_changed=bool(changes)
-            or before_snapshot != self.visible_item_snapshot(item),
-            changes=changes,
-            left_libraries=update.left,
-        )
+async def find_existing_item(
+    session: AsyncSession,
+    server_id: int,
+    server_item: ServerItem,
+    *,
+    exclude_item_ids: set[int] | None = None,
+    for_update: bool = True,
+) -> MediaItem | None:
+    """Find the title a server's item is a copy of.
 
-    @staticmethod
-    async def find_existing_item(
-        session: AsyncSession,
-        server_id: int,
-        server_item: ServerItem,
-        *,
-        exclude_item_ids: set[int] | None = None,
-        for_update: bool = True,
-    ) -> MediaItem | None:
-        """Find the title a server's item is a copy of.
+    The title the server already keeps it as comes first, unless the server
+    now names it another title; then the title in its folder; then one
+    with its IDs. A lookup that only identifies the row passes
+    ``for_update=False``.
+    """
+    media_items = MediaItemRepository(session)
+    item = await media_items.find_by_copy(
+        server_id,
+        server_item.id,
+        server_item.media_type,
+        exclude_item_ids=exclude_item_ids,
+        for_update=for_update,
+    )
+    if item is not None and not _has_metadata_conflict(item, server_item):
+        return item
 
-        The title the server already keeps it as comes first, unless the server
-        now names it another title; then the title in its folder; then one
-        with its IDs. A lookup that only identifies the row passes
-        ``for_update=False``.
-        """
-        media_items = MediaItemRepository(session)
-        item = await media_items.find_by_copy(
-            server_id,
-            server_item.id,
+    if server_item.folder_path:
+        item = await media_items.find_by_folder_path(
+            server_item.folder_path,
             server_item.media_type,
             exclude_item_ids=exclude_item_ids,
             for_update=for_update,
         )
-        if item is not None and not _has_metadata_conflict(item, server_item):
+        if item is not None:
             return item
 
-        if server_item.folder_path:
-            item = await media_items.find_by_folder_path(
-                server_item.folder_path,
-                server_item.media_type,
-                exclude_item_ids=exclude_item_ids,
-                for_update=for_update,
-            )
-            if item is not None:
-                return item
-
-        if server_item.guids:
-            return await media_items.find_by_external_guids(
-                server_item.guids,
-                server_item.media_type,
-                server_id=server_id,
-                folder_path=server_item.folder_path,
-                exclude_item_ids=exclude_item_ids,
-                for_update=for_update,
-            )
-        return None
-
-    @staticmethod
-    async def find_kept_items(
-        session: AsyncSession, server_id: int, server_items: Sequence[ServerItem]
-    ) -> dict[tuple[str, MediaType], MediaItem]:
-        """Return the titles the server keeps its items as, where it still names them.
-
-        For each item it is the title :meth:`find_existing_item` finds first,
-        found for many items in one read; the titles are only identified.
-        """
-        kept = await MediaItemRepository(session).find_by_copies(
-            server_id, [server_item.id for server_item in server_items]
-        )
-        return {
-            (server_item.id, server_item.media_type): item
-            for server_item in server_items
-            if (item := kept.get((server_item.id, server_item.media_type))) is not None
-            and not _has_metadata_conflict(item, server_item)
-        }
-
-    async def create_item(
-        self,
-        session: AsyncSession,
-        place: CopyPlace,
-        server_item: ServerItem,
-        resolved: ResolvedArtUrls,
-        *,
-        auto_unmonitor: AutoUnmonitor,
-    ) -> SyncItemResult:
-        """Create a title from the first server item found of it."""
-        item = MediaItem(
-            media_type=MediaType(server_item.media_type),
-            title=server_item.title,
-            year=server_item.year,
-            tmdb_id=guid_int(server_item.guids, "tmdb"),
-            tvdb_id=guid_int(server_item.guids, "tvdb"),
-            imdb_id=guid_text(server_item.guids, "imdb"),
+    if server_item.guids:
+        return await media_items.find_by_external_guids(
+            server_item.guids,
+            server_item.media_type,
+            server_id=server_id,
             folder_path=server_item.folder_path,
-            monitored=True,
-            created_at=utc_now(),
+            exclude_item_ids=exclude_item_ids,
+            for_update=for_update,
         )
-        session.add(item)
-        await session.flush()
-        place_local(item, ITEM_ASSETS, folder=item.folder_path is not None)
-        await record_copy(session, item, place.server_id, server_item)
-        await apply_server_metadata(session, item, server_item)
-        await apply_provider_collection(session, item, server_item)
+    return None
 
-        item.last_synced_at = utc_now()
-        apply_provider_art_urls(item, server_item, resolved, only_missing=False)
+
+async def find_kept_items(
+    session: AsyncSession, server_id: int, server_items: Sequence[ServerItem]
+) -> dict[tuple[str, MediaType], MediaItem]:
+    """Return the titles the server keeps its items as, where it still names them.
+
+    For each item it is the title :meth:`find_existing_item` finds first,
+    found for many items in one read; the titles are only identified.
+    """
+    kept = await MediaItemRepository(session).find_by_copies(
+        server_id, [server_item.id for server_item in server_items]
+    )
+    return {
+        (server_item.id, server_item.media_type): item
+        for server_item in server_items
+        if (item := kept.get((server_item.id, server_item.media_type))) is not None
+        and not _has_metadata_conflict(item, server_item)
+    }
+
+
+async def create_item(
+    session: AsyncSession,
+    place: CopyPlace,
+    server_item: ServerItem,
+    resolved: ResolvedArtUrls,
+    *,
+    auto_unmonitor: AutoUnmonitor,
+) -> SyncItemResult:
+    """Create a title from the first server item found of it."""
+    item = MediaItem(
+        media_type=MediaType(server_item.media_type),
+        title=server_item.title,
+        year=server_item.year,
+        tmdb_id=guid_int(server_item.guids, "tmdb"),
+        tvdb_id=guid_int(server_item.guids, "tvdb"),
+        imdb_id=guid_text(server_item.guids, "imdb"),
+        folder_path=server_item.folder_path,
+        monitored=True,
+        created_at=utc_now(),
+    )
+    session.add(item)
+    await session.flush()
+    place_local(item, ITEM_ASSETS, folder=item.folder_path is not None)
+    await record_copy(session, item, place.server_id, server_item)
+    await apply_server_metadata(session, item, server_item)
+    await apply_provider_collection(session, item, server_item)
+
+    item.last_synced_at = utc_now()
+    apply_provider_art_urls(item, server_item, resolved, only_missing=False)
+    if server_item.media_type == MediaType.SHOW:
+        await upsert_seasons(
+            session,
+            item,
+            server_item.seasons,
+            resolved,
+            server_id=place.server_id,
+            lead=True,
+            only_missing_art=False,
+        )
+    await apply_needs(session, items=[item])
+    await auto_unmonitor_completed(session, item, policy=auto_unmonitor)
+
+    session.add(item)
+    return SyncItemResult(
+        item_id=item.id,
+        media_type=item.media_type,
+        visible_changed=True,
+        created=True,
+    )
+
+
+async def update_item(
+    session: AsyncSession,
+    place: CopyPlace,
+    item: MediaItem,
+    server_item: ServerItem,
+    resolved: ResolvedArtUrls,
+    *,
+    auto_unmonitor: AutoUnmonitor,
+) -> ItemUpdate:
+    """Record a server's copy of a title, and let the lead copy describe it.
+
+    Only values that differ are written, so an unchanged item commits an
+    empty transaction; the caller stamps the item as synced.
+
+    An item chosen from TMDB has never been linked to a server item: its
+    selections are the user's, so the server only fills empty slots. On
+    the sync that first gives it a folder the server fills none, so every
+    selection it holds then is one to download.
+
+    """
+    copy = await record_copy(session, item, place.server_id, server_item)
+    item.server_removed_at = None
+    if item.folder_path is None and server_item.folder_path is not None:
+        resolved = {}
+    if not place.lead and item.folder_path is not None:
         if server_item.media_type == MediaType.SHOW:
-            await self._season_sync.upsert_seasons(
+            await upsert_seasons(
                 session,
                 item,
                 server_item.seasons,
                 resolved,
                 server_id=place.server_id,
-                lead=True,
-                only_missing_art=False,
+                lead=False,
+                only_missing_art=True,
             )
-        await apply_needs(session, items=[item])
-        await auto_unmonitor_completed(session, item, policy=auto_unmonitor)
-
         session.add(item)
-        return SyncItemResult(
-            item_id=item.id,
-            media_type=item.media_type,
-            visible_changed=True,
-            created=True,
+        return ItemUpdate(left=copy.left)
+    moved = item.folder_path != server_item.folder_path
+    item.folder_path = server_item.folder_path
+    place_local(item, ITEM_ASSETS, folder=item.folder_path is not None, moved=moved)
+
+    if server_item.title:
+        item.title = server_item.title
+    if server_item.year is not None and (item.year is None or copy.replaced):
+        item.year = server_item.year
+    changed = await apply_server_metadata(session, item, server_item)
+
+    tmdb, tvdb, imdb = _external_ids(server_item)
+    if place.lead and _ids_conflict(item, server_item):
+        # The lead server names the title, so a Fix Match there rematches
+        # it, and the IDs of its previous match go with it.
+        item.tmdb_id, item.tvdb_id, item.imdb_id = tmdb, tvdb, imdb
+    else:
+        item.tmdb_id = item.tmdb_id or tmdb
+        item.tvdb_id = item.tvdb_id or tvdb
+        item.imdb_id = item.imdb_id or imdb
+    await apply_provider_collection(session, item, server_item)
+
+    art_pulled = apply_provider_art_urls(
+        item, server_item, resolved, only_missing=not copy.replaced
+    )
+
+    if server_item.media_type == MediaType.SHOW:
+        await upsert_seasons(
+            session,
+            item,
+            server_item.seasons,
+            resolved,
+            server_id=place.server_id,
+            lead=place.lead,
+            only_missing_art=not copy.replaced,
+            moved=moved,
         )
 
-    async def update_item(
-        self,
-        session: AsyncSession,
-        place: CopyPlace,
-        item: MediaItem,
-        server_item: ServerItem,
-        resolved: ResolvedArtUrls,
-        *,
-        auto_unmonitor: AutoUnmonitor,
-    ) -> ItemUpdate:
-        """Record a server's copy of a title, and let the lead copy describe it.
-
-        Only values that differ are written, so an unchanged item commits an
-        empty transaction; the caller stamps the item as synced.
-
-        An item chosen from TMDB has never been linked to a server item: its
-        selections are the user's, so the server only fills empty slots. On
-        the sync that first gives it a folder the server fills none, so every
-        selection it holds then is one to download.
-
-        """
-        copy = await record_copy(session, item, place.server_id, server_item)
-        item.server_removed_at = None
-        if item.folder_path is None and server_item.folder_path is not None:
-            resolved = {}
-        if not place.lead and item.folder_path is not None:
-            if server_item.media_type == MediaType.SHOW:
-                await self._season_sync.upsert_seasons(
-                    session,
-                    item,
-                    server_item.seasons,
-                    resolved,
-                    server_id=place.server_id,
-                    lead=False,
-                    only_missing_art=True,
-                )
-            session.add(item)
-            return ItemUpdate(left=copy.left)
-        moved = item.folder_path != server_item.folder_path
-        item.folder_path = server_item.folder_path
-        place_local(item, ITEM_ASSETS, folder=item.folder_path is not None, moved=moved)
-
-        if server_item.title:
-            item.title = server_item.title
-        if server_item.year is not None and (item.year is None or copy.replaced):
-            item.year = server_item.year
-        changed = await apply_server_metadata(session, item, server_item)
-
-        tmdb, tvdb, imdb = _external_ids(server_item)
-        if place.lead and _ids_conflict(item, server_item):
-            # The lead server names the title, so a Fix Match there rematches
-            # it, and the IDs of its previous match go with it.
-            item.tmdb_id, item.tvdb_id, item.imdb_id = tmdb, tvdb, imdb
-        else:
-            item.tmdb_id = item.tmdb_id or tmdb
-            item.tvdb_id = item.tvdb_id or tvdb
-            item.imdb_id = item.imdb_id or imdb
-        await apply_provider_collection(session, item, server_item)
-
-        art_pulled = apply_provider_art_urls(
-            item, server_item, resolved, only_missing=not copy.replaced
-        )
-
-        if server_item.media_type == MediaType.SHOW:
-            await self._season_sync.upsert_seasons(
-                session,
-                item,
-                server_item.seasons,
-                resolved,
-                server_id=place.server_id,
-                lead=place.lead,
-                only_missing_art=not copy.replaced,
-                moved=moved,
-            )
-
-        await apply_needs(session, items=[item])
-        await auto_unmonitor_completed(session, item, policy=auto_unmonitor)
-        session.add(item)
-        return ItemUpdate(
-            art_pulled=art_pulled,
-            metadata_changed=TermKind.DIRECTOR in changed,
-            left=copy.left,
-        )
+    await apply_needs(session, items=[item])
+    await auto_unmonitor_completed(session, item, policy=auto_unmonitor)
+    session.add(item)
+    return ItemUpdate(
+        art_pulled=art_pulled,
+        metadata_changed=TermKind.DIRECTOR in changed,
+        left=copy.left,
+    )
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)

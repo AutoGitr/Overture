@@ -1,7 +1,9 @@
 """Writing the files Overture keeps, so a crash leaves each whole.
 
 Every file Overture keeps is written beside its destination, synced, and moved
-into place with a synced rename. Scratch files in an operation's own directory
+into place with a synced rename. None of this creates a folder: a media folder
+that disappears mid-write stays gone, so whoever owns a folder makes it first.
+Scratch files in an operation's own directory
 (:mod:`overture.utils.temporary`) need none of that.
 """
 
@@ -76,10 +78,9 @@ class StagedFile:
 
         The rename is synced to its directory before returning, so a crash
         leaves the old file or the new one, whole. *destination* must be on
-        the staging directory's filesystem.
+        the staging directory's filesystem, in a folder that exists.
         """
         self.finish()
-        destination.parent.mkdir(parents=True, exist_ok=True)
         self.path.replace(destination)
         self.placed = True
         sync_directory(destination.parent)
@@ -87,12 +88,11 @@ class StagedFile:
 
 @contextmanager
 def staged_file(directory: Path, *, mode: int = 0o644) -> Generator[StagedFile]:
-    """Open a new file in *directory* to write and then place somewhere.
+    """Open a new file in the existing *directory* to write and then place.
 
     Unless it was placed by the end of the block, it is removed, so neither a
     failure nor a crash leaves a partial file under a name anything reads.
     """
-    directory.mkdir(parents=True, exist_ok=True)
     descriptor, name = tempfile.mkstemp(
         dir=directory, prefix=_STAGED_PREFIX, suffix=_STAGED_SUFFIX
     )

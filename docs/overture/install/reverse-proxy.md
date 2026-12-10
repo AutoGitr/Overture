@@ -12,13 +12,9 @@ description: Serve Overture over HTTPS behind Caddy, Nginx or Traefik.
 3. Pass WebSocket upgrades on `/ws` and keep the browser's `Origin` header.
 4. Serve HTTP/2, so the browser loads many images at once.
 
-For direct HTTP access with password sign-in, leave `APP_URL` and
-`TRUSTED_PROXY_CIDRS` empty. OIDC still requires `APP_URL` and HTTPS, except
-on loopback.
-
-Browsers offer to install Overture as an app only over HTTPS, so a reverse
-proxy with a certificate is also what makes the
-[installable app](../features/getting-started.md#install-as-an-app) available.
+Without a proxy, leave both empty; OIDC still needs `APP_URL` and HTTPS,
+except on loopback. HTTPS also enables the
+[installable app](../features/getting-started.md#install-as-an-app).
 
 ## Caddy
 
@@ -66,6 +62,6 @@ services:
 
 ## Troubleshooting
 
-Sign-in loops and live updates that stop are almost always `APP_URL`, the
-proxy's WebSocket setup or `TRUSTED_PROXY_CIDRS`. See
+Sign-in loops and stalled live updates come from `APP_URL`, WebSocket
+forwarding or `TRUSTED_PROXY_CIDRS`; see
 [Troubleshooting](../administration/troubleshooting.md).

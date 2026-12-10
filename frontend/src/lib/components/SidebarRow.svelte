@@ -278,8 +278,10 @@
     background: var(--row-alt-bg);
   }
 
-  .sidebar-item:hover {
-    background: var(--bg-hover);
+  @media (hover: hover) {
+    .sidebar-item:hover {
+      background: var(--bg-hover);
+    }
   }
 
   .sidebar-item.active {
@@ -303,8 +305,10 @@
     cursor: pointer;
   }
 
-  a.item-poster:hover {
-    opacity: 0.8;
+  @media (hover: hover) {
+    a.item-poster:hover {
+      opacity: 0.8;
+    }
   }
 
   a.item-poster:focus-visible {

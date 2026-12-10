@@ -61,8 +61,10 @@
     border-radius: var(--radius-sm);
     cursor: pointer;
   }
-  .item-badge:hover {
-    background: oklch(from var(--tone, var(--text-tertiary)) l c h / 0.18);
+  @media (hover: hover) {
+    .item-badge:hover {
+      background: oklch(from var(--tone, var(--text-tertiary)) l c h / 0.18);
+    }
   }
   .item-badge:focus-visible {
     outline: 2px solid var(--tone, var(--text-tertiary));

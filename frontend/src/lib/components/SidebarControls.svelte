@@ -326,9 +326,11 @@
     border-radius: 50%;
   }
 
-  .search-clear-btn:hover {
-    color: var(--text-primary);
-    background: var(--bg-hover);
+  @media (hover: hover) {
+    .search-clear-btn:hover {
+      color: var(--text-primary);
+      background: var(--bg-hover);
+    }
   }
 
   .search-wrapper:focus-within .search-kbd {

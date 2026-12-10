@@ -922,6 +922,7 @@ export function assetIssue(overrides: Partial<AssetIssue> = {}): AssetIssue {
     season_num: null,
     potential_false_positive: false,
     renamed: null,
+    deleted: null,
     rename_error: null,
     ...overrides,
   };

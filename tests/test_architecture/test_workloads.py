@@ -3,6 +3,7 @@
 lazy import inspect
 lazy from collections.abc import Awaitable, Callable
 lazy from dataclasses import dataclass
+lazy from pathlib import Path
 lazy from typing import Any
 
 lazy import pytest
@@ -19,9 +20,16 @@ lazy from overture.domain import (
     TermKind,
 )
 lazy from overture.integrations.proxy import ProxyClientManager
+lazy from overture.jobs.registry import BackgroundJobRegistry
 lazy from overture.media_servers.adapters import ServerItem
 lazy from overture.repositories.libraries import LibraryRepository
 lazy from overture.repositories.terms import TermRepository
+lazy from overture.schemas.asset_manager import (
+    DeleteRequest,
+    RenameItem,
+    RenameRequest,
+    RenameStatus,
+)
 lazy from overture.schemas.collection_presets import PresetExportRequest
 lazy from overture.schemas.collections import (
     CollectionCreate,
@@ -34,19 +42,24 @@ lazy from overture.schemas.collections import (
 )
 lazy from overture.schemas.library_filters import LibraryFilterMatchRequest
 lazy from overture.schemas.removal import AssetRemoval, RemovalTarget
+lazy from overture.services.asset_manager.service import AssetManagerService
 lazy from overture.services.collections.service import CollectionsService
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.sync.reconciler import LibraryReconciler
 lazy from overture.utils.time import utc_now
 lazy from tests.collection_helpers import library_rule
+lazy from tests.factories import JPEG
 lazy from tests.media_servers import TEST_SERVER_ID, served_item
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import (
+    FINISHED,
     NoopDownloads,
     NoopProviderRegistry,
+    job_event,
     make_local_assets,
     make_remover,
+    scan_issue,
     unused,
 )
 lazy from tests.sync_helpers import sync_full
@@ -82,8 +95,12 @@ _LEAD = FilterGroup(
 class Bed:
     service: CollectionsService
     remover: AssetRemover
+    renamer: AssetManagerService
+    jobs: BackgroundJobRegistry
     database: Database
     engine: AsyncEngine
+    #: The library folder every title's folder is in.
+    media: Path
     regular: int
     smart: int
     next_id: int = 1
@@ -102,6 +119,7 @@ class Bed:
                     tmdb_id=item_id,
                     server_item_id=f"server-{item_id}",
                     library_id="1:movies",
+                    folder_path=str(self.media / f"Title {item_id}"),
                 )
                 for item_id in range(first, first + count)
             )
@@ -142,7 +160,10 @@ def app_config(app_config: Settings) -> Settings:
 
 @pytest.fixture
 async def bed(
-    database: Database, isolated_engine: AsyncEngine, app_config: Settings
+    database: Database,
+    isolated_engine: AsyncEngine,
+    app_config: Settings,
+    tmp_path: Path,
 ) -> Bed:
     provider = Provider(app_config)
     async with database.write_session() as session:
@@ -168,7 +189,19 @@ async def bed(
         sonarr=FakeArrClient(2, "anime"),
     )
     _forbid_inside_writes(provider)
-    bench = Bed(service, remover, database, isolated_engine, 0, 0)
+    jobs = BackgroundJobRegistry(NullEventPublisher())
+    renamer = AssetManagerService(
+        background_jobs=jobs,
+        publisher=NullEventPublisher(),
+        app_config=app_config,
+        config_dir=tmp_path / "config",
+        local_assets=make_local_assets(app_config=app_config, database=database),
+        provider_registry=registry,
+        database=database,
+    )
+    media = tmp_path / "media"
+    media.mkdir()
+    bench = Bed(service, remover, renamer, jobs, database, isolated_engine, media, 0, 0)
     await bench.stock(_TITLES)
     bench.regular = (
         await service.editor.create(
@@ -242,6 +275,51 @@ async def _preset_uses(bed: Bed) -> object:
     return await bed.service.preset_uses.list()
 
 
+def _misnamed(bed: Bed) -> list[tuple[Path, Path]]:
+    """Put a misnamed poster in three titles' folders, as a Renamer scan lists them.
+
+    Returns:
+        Each file and the name the scan suggests for it.
+    """
+    found: list[tuple[Path, Path]] = []
+    for item_id in (1, 2, 3):
+        folder = bed.media / f"Title {item_id}"
+        folder.mkdir(exist_ok=True)
+        (folder / "poster.jpg").unlink(missing_ok=True)
+        (folder / "cover.jpg").write_bytes(JPEG)
+        found.append((folder / "cover.jpg", folder / "poster.jpg"))
+    bed.jobs.asset_scan.save_snapshot(
+        "assets.scan.completed",
+        job_event(
+            "assets.scan.completed",
+            {
+                "finished_at": FINISHED,
+                "issues": [scan_issue(str(file), str(name)) for file, name in found],
+            },
+        ),
+    )
+    return found
+
+
+async def _renamer_rename(bed: Bed) -> None:
+    renames = [
+        RenameItem(current_path=str(file), suggested_path=str(name))
+        for file, name in _misnamed(bed)
+    ]
+    response = await bed.renamer.rename_assets(
+        RenameRequest(renames=renames, snapshot_finished_at=FINISHED)
+    )
+    assert {result.status for result in response.results} == {RenameStatus.RENAMED}
+
+
+async def _renamer_delete(bed: Bed) -> None:
+    paths = [str(file) for file, _ in _misnamed(bed)]
+    response = await bed.renamer.delete_assets(
+        DeleteRequest(paths=paths, snapshot_finished_at=FINISHED)
+    )
+    assert {result.status for result in response.results} == {RenameStatus.DELETED}
+
+
 #: Each operation, and how many statements it may take at any library size.
 OPERATIONS: dict[str, tuple[Operation, int]] = {
     # A rule sync reads its libraries' names once, for its log lines.
@@ -260,7 +338,13 @@ OPERATIONS: dict[str, tuple[Operation, int]] = {
         lambda bed: bed.service.themes.remove(bed.regular, AssetRemoval()),
         12,
     ),
+    "renamer rename": (_renamer_rename, 24),
+    "renamer delete": (_renamer_delete, 5),
 }
+
+#: Operations on titles' files, and how many title rows each loads: those of
+#: the titles holding the files, read again to refresh and announce them.
+_TITLE_ROWS = {"renamer rename": 12, "renamer delete": 6}
 
 
 async def _measure(bed: Bed, operation: Operation) -> Workload:
@@ -281,7 +365,7 @@ async def test_cost_does_not_grow_with_the_library(bed: Bed, name: str) -> None:
 
     assert large.counts == small.counts
     assert len(large.statements) <= statements, large.statements
-    assert not large.entities["MediaItem"], large.entities
+    assert large.entities["MediaItem"] <= _TITLE_ROWS.get(name, 0), large.entities
 
 
 @pytest.mark.parametrize("name", OPERATIONS)

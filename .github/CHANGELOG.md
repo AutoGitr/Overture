@@ -2,8 +2,21 @@
 
 ## Unreleased
 
+### 🚨 Breaking Changes
+
+- **Storage:** Coming from 0.3 or earlier, start 0.4, 0.5 or 0.6 once before this release, so your uploads move to `uploads/`; this release leaves them in the old `images/` folder.
+
+### 🚀 Features
+
+- **Collections:** **Add collections** on a group's page moves any number of collections from other groups into it at once, picked from a filterable list.
+- **Interface:** Dropping an image file anywhere on an art tab uploads it, and dropping a link or an image dragged from another page saves it, as pasting does.
+- **Operations:** **Delete** in Renamer deletes the images and theme MP3s you tick, after asking, such as a `folder.jpg` that cannot be renamed because a `poster.jpg` is beside it.
+- **Themes:** `YOUTUBE_COOKIES_FILE` signs theme downloads and YouTube search in to YouTube with cookies exported from your browser, for when YouTube asks to confirm you are not a bot. Overture reads a copy and never changes your file.
+
 ### 🐛 Bug fixes
 
+- **Assets:** Art or a theme saved while Radarr or Sonarr removes the title's folder fails, instead of making the folder again holding only that file.
+- **Assets:** Saving art in one image format never deletes a file in the slot's other format that is not an image, such as a `poster.png` holding something else; the save stops and names the file.
 - **Assets:** An Assets run no longer replaces a selection you save while it compares that art with a source, or a collection's generated art missing from a server, which the next sync draws and sends.
 - **Assets:** A failed source beside one whose art was below the match threshold is reported as an error, and the title is tried again on the next run instead of counted as checked.
 - **Assets:** Deleting a title's art or theme from Jellyfin or Emby, which deletes its file in the media folder too, records the file gone instead of showing it until the next scan.
@@ -34,6 +47,8 @@
 - **Downloads:** The daily clean-up of the image cache no longer deletes an old cached image a download is about to use, which failed the download.
 - **Emby:** Movies get their resolution and production countries, so resolution and country criteria match them.
 - **Emby:** Replacing a title's background removes the backdrops Emby downloaded, so Emby shows the new one, as Jellyfin does.
+- **Interface:** Thumbnails, uploads and art you choose by hand go ahead of the image work and downloads a running sync or Assets run has queued, instead of waiting minutes behind it, which made saving art hang and uploads seem to fail.
+- **Interface:** On a phone, art and theme tabs show their status colour instead of a red cross, and tapping the open tab's status icon asks what to remove; tapped buttons, tabs, cards and rows no longer stay highlighted as if hovered.
 - **Interface:** A run's log survives a brief loss of the live connection, and downloads that finished meanwhile refresh their titles, instead of the log emptying.
 - **Interface:** While the live connection is unavailable, Overture refreshes its data only when the server reports a change, instead of downloading the whole library every 5 seconds.
 - **Interface:** Saving a show's art no longer reports **Save failed** when only reading its seasons for auto-advance fails; the art is saved and the view stays.
@@ -50,9 +65,11 @@
 - **Interface:** Escape in a colour field closes only the colour picker, ArrowUp in a searchable list starts from its last option, and popup tabs move with the arrow keys, Home and End.
 - **Interface:** Sources in a source order move with ArrowUp and ArrowDown on their handle, and a person criterion keeps at least one credit role.
 - **Interface:** Deleting a custom filter asks first, and an earlier save or delete error clears when you try again.
+- **Jellyfin:** A show Jellyfin or Emby lists with two seasons under one number, such as an empty one beside the one holding the episodes, syncs instead of failing with `UNIQUE constraint failed: seasons.media_item_id, seasons.season_num`.
 - **Jellyfin:** A background replaced on Jellyfin or Emby shows in Overture instead of the browser's cached old one.
 - **Library:** Deleting several titles at once waits for a download saving to one of them, instead of the download failing or leaving its file unrecorded.
 - **Media servers:** A page read right after a change on a media server, such as a new poster, shows the change, instead of what a read started before it found.
+- **Operations:** Renamer renames only image and MP3 files, and never over a file already there.
 - **Operations:** A title or collection the media server fails to answer for, such as one deleted there since the last sync, is reported as an error and the server audit goes on, instead of the whole audit failing.
 - **Operations:** A sync schedule saved with every library selected covers libraries added later, instead of only the libraries there when it was saved.
 - **Operations:** A schedule's switch goes back when turning it on or off fails, **Run** is unavailable while the schedule runs, and editing a schedule deleted elsewhere saves it as new.
@@ -76,6 +93,7 @@
 - **Sync:** An incremental poll finds media added just as the previous poll started, which Plex stamps to the whole second, or on a server whose clock runs a little behind Overture's.
 - **Sync:** A library sync no longer fails when a server lists a library under its former type again, such as a library made a movie library again after it held shows.
 - **Sync:** Titles whose library was removed are hidden even when the server reuses the library's key for a library of the other type.
+- **Themes:** Theme downloads use yt-dlp 2026.11.23, which asks YouTube for its `tv` player by default instead of `main`, as setting `player_js_variant` to `tv` by hand did.
 - **Themes:** A failed theme download names the error yt-dlp or ffmpeg reported, which their other output could push out.
 - **Themes:** YouTube search in Assets runs takes the first of the top 10 results within the theme duration limits, instead of failing when the top result is too long or short.
 - **Themes:** Theme downloads work when the config folder's name holds `%` sequences yt-dlp reads as its own.

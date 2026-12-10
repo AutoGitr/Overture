@@ -23,7 +23,7 @@
     total={assetManagerState.items.length}
     itemSize={72}
     noun="issues"
-    subtitle="{selectedCount} selected for rename"
+    subtitle="{selectedCount} selected"
     emptyLabel="All assets are correctly named!"
     showEmpty={Boolean(assetManagerState.finished_at)}
     {selectedCount}
@@ -43,7 +43,7 @@
           {style}
           checked={issue.selected && assetManagerState.isActionable(issue)}
           disabled={assetManagerState.running || !assetManagerState.isActionable(issue)}
-          dimmed={issue.renamed}
+          dimmed={issue.renamed || issue.deleted}
           flagged={issue.conflict}
           ontoggle={(range) => assetManagerState.toggle(index, range)}
         >
@@ -75,6 +75,8 @@
           {#snippet status()}
             {#if issue.renamed}
               <span class="status-ok" title="Renamed successfully">OK</span>
+            {:else if issue.deleted}
+              <span class="status-ok" title="Deleted">Deleted</span>
             {:else if issue.conflict}
               <span
                 class="conflict"

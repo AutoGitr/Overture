@@ -141,11 +141,18 @@
     white-space: nowrap;
   }
 
-  .trigger:hover,
   .trigger.active {
     color: var(--accent);
     background: var(--accent-muted);
     border-color: var(--accent);
+  }
+
+  @media (hover: hover) {
+    .trigger:hover {
+      color: var(--accent);
+      background: var(--accent-muted);
+      border-color: var(--accent);
+    }
   }
 
   .trigger.attached {
@@ -154,9 +161,11 @@
     border-radius: var(--radius-sm) 0 0 var(--radius-sm);
   }
 
-  .trigger.attached:hover {
-    color: var(--text-primary);
-    background: var(--bg-hover);
+  @media (hover: hover) {
+    .trigger.attached:hover {
+      color: var(--text-primary);
+      background: var(--bg-hover);
+    }
   }
 
   .trigger.attached.active {

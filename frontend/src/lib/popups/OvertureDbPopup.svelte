@@ -273,10 +273,12 @@
     color: var(--accent);
     text-decoration: none;
   }
-  .catalog-link:hover {
-    color: var(--accent-hover);
-    text-decoration: underline;
-    text-underline-offset: 2px;
+  @media (hover: hover) {
+    .catalog-link:hover {
+      color: var(--accent-hover);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
   }
   .catalog-link:focus-visible {
     outline: 2px solid var(--accent);

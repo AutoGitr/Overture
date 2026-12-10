@@ -97,6 +97,16 @@ def infer_art_type(width: int, height: int) -> ArtType | None:
     return None
 
 
+def name_words(name: str | Path) -> frozenset[str]:
+    """Return the lower-case words of a file name, leaving out its extension."""
+    return frozenset(re.findall(r"[a-z0-9]+", Path(name).stem.casefold()))
+
+
+def is_theme_file(name: str | Path) -> bool:
+    """Return whether a file name says it is a theme, such as ``Theme Song.mp3``."""
+    return Path(name).suffix.lower() in AUDIO_EXTENSIONS and "theme" in name_words(name)
+
+
 def is_safe_asset_target(path: str | Path) -> bool:
     """Return whether a path uses an accepted managed-asset filename."""
     candidate = Path(path)

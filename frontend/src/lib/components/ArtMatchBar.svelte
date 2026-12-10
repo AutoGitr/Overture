@@ -145,10 +145,6 @@
     margin: 0;
   }
 
-  .threshold-input:hover {
-    border-color: var(--border-hover);
-  }
-
   .threshold-input:focus {
     border-color: var(--accent);
     box-shadow: 0 0 0 2px var(--accent-muted);

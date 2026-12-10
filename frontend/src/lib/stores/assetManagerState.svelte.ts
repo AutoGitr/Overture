@@ -10,7 +10,8 @@ export const FALSE_POSITIVE_LABEL = "Possible false positive";
 /** Where an issue stands, the most pressing first. */
 const ISSUE_STATUSES = {
   renamed: "Renamed",
-  failed: "Rename failed",
+  deleted: "Deleted",
+  failed: "Failed",
   conflict: "Conflict",
   false_positive: FALSE_POSITIVE_LABEL,
   ready: "Ready",
@@ -18,6 +19,7 @@ const ISSUE_STATUSES = {
 
 function issueStatus(issue: AssetIssue): keyof typeof ISSUE_STATUSES {
   if (issue.renamed) return "renamed";
+  if (issue.deleted) return "deleted";
   if (issue.rename_error) return "failed";
   if (issue.conflict) return "conflict";
   return issue.potential_false_positive ? "false_positive" : "ready";
@@ -43,21 +45,22 @@ class AssetManagerState extends CollectingJobState<AssetScanProgressEvent, Asset
       ],
       failureMessage: "Asset scan failed",
       // Only a suggestion named for its slot, with the slot free, is renamed
-      // without a second look.
-      preselect: (issue) => !issue.potential_false_positive,
-      actionable: (issue) => !issue.renamed && !issue.conflict,
+      // without a second look. A conflict can still be chosen, to delete it.
+      preselect: (issue) => !issue.potential_false_positive && !issue.conflict,
+      actionable: (issue) => !issue.renamed && !issue.deleted,
     });
   }
 
-  /** Show what a rename did to each issue it was asked to fix. */
+  /** Show what a rename or delete did to each issue it was asked to fix. */
   applyRenameResults(results: AssetRenameResult[]) {
     const byPath = new Map(results.map((result) => [result.current_path, result]));
     this.items = this.items.map((issue) => {
       const result = byPath.get(issue.current_path);
       if (!result) return issue;
       if (result.status === "renamed") return { ...issue, renamed: true, rename_error: null };
+      if (result.status === "deleted") return { ...issue, deleted: true, rename_error: null };
       if (result.status === "conflict") return { ...issue, conflict: true };
-      return { ...issue, rename_error: result.reason ?? "Rename failed" };
+      return { ...issue, rename_error: result.reason ?? "Failed" };
     });
   }
 }

@@ -7,6 +7,7 @@ while the same image at another size or encoding keeps nearly every bit.
 
 lazy import io
 lazy import math
+lazy import string
 lazy from pathlib import Path
 lazy from statistics import median
 
@@ -85,3 +86,35 @@ def compute_phash_from_bytes(data: bytes) -> str:
 def compute_phash_from_file(file_path: str | Path) -> str:
     """Compute the perceptual hash directly from an image file path."""
     return _open_and_compute(file_path)
+
+
+PHASH_HEX_LENGTH = (PHASH_SIZE * PHASH_SIZE) // 4
+#: Steps a distance is counted in, from 0 (the same image) up.
+_DISTANCE_STEPS = 32
+_DISTANCE_SCALE = (PHASH_SIZE * PHASH_SIZE) // _DISTANCE_STEPS
+
+
+def _parse_phash(value: str) -> int:
+    """Parse the pHash format stored by Overture."""
+    if len(value) != PHASH_HEX_LENGTH or any(c not in string.hexdigits for c in value):
+        raise ValueError("Invalid pHash fingerprint")
+    return int(value, 16)
+
+
+def hamming_distance(hash1: str, hash2: str) -> int:
+    """How far apart two perceptual hashes are, in 32 steps.
+
+    Raises:
+        ValueError: When either is not a hash Overture computes.
+    """
+    bits = (_parse_phash(hash1) ^ _parse_phash(hash2)).bit_count()
+    return (bits + _DISTANCE_SCALE - 1) // _DISTANCE_SCALE
+
+
+def same_image(first: str, second: str) -> bool:
+    """Whether two perceptual hashes are the same image.
+
+    Servers re-encode what they are sent, so images are compared by sight,
+    not by bytes.
+    """
+    return hamming_distance(first, second) == 0

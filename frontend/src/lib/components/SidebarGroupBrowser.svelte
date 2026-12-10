@@ -102,8 +102,10 @@
     font-size: var(--text-sm);
     text-align: left;
   }
-  .group-back:hover {
-    background: var(--bg-hover);
+  @media (hover: hover) {
+    .group-back:hover {
+      background: var(--bg-hover);
+    }
   }
   .group-open {
     display: flex;
@@ -113,8 +115,10 @@
     width: 100%;
     text-align: left;
   }
-  .group-open:hover {
-    color: var(--text-primary);
+  @media (hover: hover) {
+    .group-open:hover {
+      color: var(--text-primary);
+    }
   }
   .group-heading {
     padding: 0 var(--space-3) var(--space-2);

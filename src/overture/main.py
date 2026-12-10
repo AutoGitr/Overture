@@ -71,6 +71,7 @@ lazy from .utils.http_security import (
 )
 lazy from .utils.request_logging import request_logging_middleware
 lazy from .utils.time import utc_now
+lazy from .utils.waiting import AnswerFirst
 lazy from .version import APP_VERSION
 lazy from .ws.resync import send_client_resync
 
@@ -169,6 +170,7 @@ def create_app(
     app.state.runtime = runtime
     app.openapi = partial(_openapi, app.openapi)
     app.add_middleware(GZipMiddleware, minimum_size=1024)
+    app.add_middleware(AnswerFirst)
     app.middleware("http")(partial(security_middleware, app_config=config))
     # Registered second so request logging is outermost: it also records
     # requests rejected by CSRF validation and is the unhandled-error boundary.

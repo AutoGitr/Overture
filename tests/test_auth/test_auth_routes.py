@@ -47,6 +47,33 @@ def test_login_success_sets_session_and_csrf_cookies(
     assert response.headers["Strict-Transport-Security"] == "max-age=31536000"
 
 
+def test_signing_in_replaces_the_session_the_browser_came_with(
+    client: TestClient, test_app: FastAPI, app_config: Settings, database: Database
+) -> None:
+    def accept_password(_password: bytes, _hash: bytes) -> bool:
+        return True
+
+    service = AuthService(app_config, database, password_verifier=accept_password)
+    test_app.dependency_overrides[get_auth] = lambda: service
+    client.post("/api/auth/login", json={"password": "correct"})
+    first = client.cookies["overture_token"]
+
+    # The browser signs in again with the first token still in its cookies:
+    # a token planted before sign-in, or one left from an earlier session,
+    # never stays valid beside the new one.
+    client.post("/api/auth/login", json={"password": "correct"})
+    second = client.cookies["overture_token"]
+    assert second != first
+    assert client.get("/api/auth/me").json() == {"authenticated": True}
+
+    client.cookies.clear()
+    client.cookies.set("overture_token", first)
+    assert client.get("/api/auth/me").json() == {"authenticated": False}
+    client.cookies.clear()
+    client.cookies.set("overture_token", second)
+    assert client.get("/api/auth/me").json() == {"authenticated": True}
+
+
 @pytest.mark.parametrize("password", ["x" * 1025, "\u00e9" * 513, "\ud800"])
 def test_login_rejects_passwords_beyond_byte_limit(
     client: TestClient, password: str

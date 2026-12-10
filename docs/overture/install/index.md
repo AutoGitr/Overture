@@ -6,8 +6,7 @@ description: Requirements and the two supported ways to run Overture.
 
 # Installation
 
-Choose [Docker](docker.md) or a native [Linux service](linux-service.md). Both
-include the web interface and the tools needed to download artwork and themes.
+Run Overture with [Docker](docker.md) or as a [Linux service](linux-service.md).
 
 ## Requirements
 
@@ -19,20 +18,16 @@ Movies/Inception (2010)/Inception (2010).mkv
 Shows/Breaking Bad (2008)/Season 01/Breaking Bad - S01E01.mkv
 ```
 
-The Overture process needs read and write access to those folders at the exact
-paths your media server reports. Keep its database on a local disk; media on a
-network share must support locking and atomic renames. Run only one Overture
-instance against a given media or config folder.
-
-Each media server also needs its library, metadata and collection
-[settings](server-settings.mdx) set for Overture.
+Overture needs read and write access to those folders at the paths your
+media server reports. Keep its database on a local disk; a network share for
+media must support locking and atomic renames. Run one Overture per media and
+config folder.
 
 :::warning[Set up your media server first]
 
-Without the [Media server settings](server-settings.mdx), a server keeps
-showing the images it downloads itself and making its own collections, and
-titles without TMDB or IMDb IDs get no OvertureDB artwork. Apply them before
-the first sync.
+Apply the [media server settings](server-settings.mdx) before the first sync.
+Without them a server keeps showing the images it downloads and making its own
+collections, and titles without TMDB or IMDb IDs get no OvertureDB art.
 
 :::
 
@@ -49,9 +44,8 @@ to curate OvertureDB alone.
 4. Take the [first steps](../features/getting-started.md): sync the library and
    start choosing.
 
-Every setting that is read at start is listed under
-[Environment variables](environment-variables.md); everything else is configured
-in [Settings](../features/settings.md) in the web interface.
+Startup settings are [environment variables](environment-variables.md);
+everything else is in [Settings](../features/settings.md).
 
 ## What is tested
 

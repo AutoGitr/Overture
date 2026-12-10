@@ -147,7 +147,7 @@ describe("DetailPanel", () => {
     expect(screen.queryByRole("button", { name: /^Clear/ })).not.toBeInTheDocument();
   });
 
-  it("draws each section's status in the sidebar's tones, its icon clearing what it holds", () => {
+  it("draws each section's status in the sidebar's tones, each icon clearing what it holds", () => {
     renderWithQueryClient(DetailPanel, {
       item: mediaItem({
         id: 7,
@@ -166,10 +166,11 @@ describe("DetailPanel", () => {
     });
     const tone = (el: HTMLElement) => el.querySelector<HTMLElement>(".status-icon")?.dataset.status;
 
-    // Something to forget: the icon is its own button.
-    expect(tone(screen.getByRole("button", { name: "Clear all art" }))).toBe("warning");
-    expect(tone(screen.getByRole("button", { name: "Clear poster" }))).toBe("success");
-    // Nothing to forget: the icon belongs to the tab that opens the section.
+    expect(tone(screen.getByRole("tab", { name: "Art" }))).toBe("warning");
+    expect(screen.getByRole("button", { name: "Clear all art" })).toBeInTheDocument();
+    expect(tone(screen.getByRole("tab", { name: "Poster" }))).toBe("success");
+    expect(screen.getByRole("button", { name: "Clear poster" })).toBeInTheDocument();
+    // Nothing to clear: no clear button.
     expect(screen.queryByRole("button", { name: "Clear background" })).not.toBeInTheDocument();
     expect(tone(screen.getByRole("tab", { name: "Background" }))).toBe("danger");
     expect(screen.queryByRole("button", { name: "Clear theme" })).not.toBeInTheDocument();
@@ -408,7 +409,10 @@ describe("DetailPanel record actions", () => {
 
   it("forgets every season poster with one request", async () => {
     clearArt.mockResolvedValue({ data: { status: "cleared" } });
-    renderWithQueryClient(DetailPanel, { item: firefly });
+    renderWithQueryClient(DetailPanel, {
+      item: firefly,
+      view: { mode: "art", artSubTab: "seasons", drillSeasonNum: null },
+    });
 
     await fireEvent.click(await screen.findByRole("button", { name: "Clear seasons" }));
 

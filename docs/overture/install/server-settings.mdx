@@ -9,22 +9,15 @@ import TabItem from "@theme/TabItem";
 
 # Media server settings
 
-Set these up before your first sync. Overture writes artwork and themes
-beside your media and manages collections; a server left on its defaults keeps
-showing its own downloaded images and making its own collections, so your
-choices seem not to apply.
+Set these before your first sync. On its defaults, a server keeps showing its
+own downloaded images and making its own collections. Each server needs:
 
-Each server needs three things:
+1. **Libraries that show local files**, so Overture's files win.
+2. **TMDB, IMDb and TVDB IDs on every title**, which Overture matches titles,
+   catalog entries and lists by.
+3. **No automatic collections** where Overture manages collections.
 
-1. **Libraries that show local files**, so the files Overture writes win.
-2. **External IDs (TMDB, IMDb, TVDB) on every title**, which Overture matches
-   titles, catalog entries and lists by. A title without them gets no
-   OvertureDB art and cannot be found in lists.
-3. **No automatic collections** in libraries whose collections Overture
-   manages.
-
-Changes to a library's metadata settings apply to items the server adds or
-refreshes afterwards. Refresh the library's metadata once after changing them.
+Refresh each library's metadata once after changing its settings.
 
 <Tabs groupId="media-server" queryString>
   <TabItem value="plex" label="Plex" default>
@@ -73,9 +66,8 @@ Images Jellyfin saved beside your media earlier, such as `backdrop.jpg` or
 
 ## Collections library
 
-Jellyfin keeps collections (BoxSets) in a library of their own. Overture sets
-their titles, summaries and art on every sync, so Jellyfin should not fetch its
-own. In the **Collections** library's settings:
+Overture sets collection (BoxSet) titles, summaries and art on every sync, so
+Jellyfin should not fetch its own. In the **Collections** library's settings:
 
 | Setting                                              | Set to | Why                                                        |
 | ---------------------------------------------------- | ------ | ---------------------------------------------------------- |
@@ -110,9 +102,8 @@ Emby ships with TheMovieDb, TheTVDB, OMDb and FanArt; no plugins are needed.
 
 ## Collections library
 
-Emby keeps collections in a library of their own. Overture sets their titles,
-summaries and art on every sync, so Emby should not fetch its own. In the
-**Collections** library's settings, turn off every **Collection Metadata
+Overture sets collection titles, summaries and art on every sync, so Emby
+should not fetch its own. In the **Collections** library's settings, turn off every **Collection Metadata
 Downloader** and **Collection Image Fetcher**, and set **After the initial
 import, automatically refresh metadata from the Internet** to **Never**.
 
@@ -132,7 +123,6 @@ setting is on. Emby keeps no collection themes.
 
 ## Afterwards
 
-A managed collection takes over the server's collection of the same TMDB
-collection, or of the same title, instead of making a second one, so turning
-automatic collections off stops only new ones. Run a [sync](../features/operations.md)
-once the settings are in place.
+Run a [sync](../features/operations.md). Managed collections take over the
+server's existing collections of the same TMDB collection or title, so turning
+automatic collections off only stops new ones.

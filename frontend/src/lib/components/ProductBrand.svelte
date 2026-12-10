@@ -98,8 +98,10 @@
     cursor: pointer;
   }
 
-  a.product-brand:hover {
-    opacity: 0.8;
+  @media (hover: hover) {
+    a.product-brand:hover {
+      opacity: 0.8;
+    }
   }
 
   a.product-brand:focus-visible {

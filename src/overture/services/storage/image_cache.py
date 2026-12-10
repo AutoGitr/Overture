@@ -18,23 +18,22 @@ for good. Reading an original looks in the uploads first.
 
 lazy import os
 lazy import re
-lazy import shutil
 lazy import stat
 lazy from collections.abc import Collection
-lazy from contextlib import suppress
+lazy from contextlib import AbstractContextManager, suppress
 lazy from dataclasses import dataclass, field
 lazy from pathlib import Path
 
 lazy from ...domain import THUMB_BOUNDS
 lazy from ...utils.assets import SAVED_EXTENSIONS
-lazy from ...utils.file import staged_file, staged_leftovers
+lazy from ...utils.file import StagedFile, staged_file, staged_leftovers
 lazy from ...utils.hashing import compute_bytes_hash, compute_file_hash, copy_with_hash
 lazy from ...utils.image import SAVED_MEDIA_TYPES, THUMB_EXTENSION, inspect_saved_image
 lazy from ...utils.locks import KeyedLock
 lazy from ...utils.path import is_within_roots, real_path
 lazy from ...utils.threads import owned_thread
 lazy from ..image_workers import ImageWorkers
-lazy from .assets import PathTraversalError
+lazy from .media_files import PathTraversalError
 
 _ORIGINALS = "originals"
 _THUMBS = "thumbs"
@@ -43,8 +42,6 @@ _THUMBS = "thumbs"
 #: rename within one filesystem. Only entries are ever named by a hash.
 _STAGING = "staging"
 _UPLOAD_STAGING = ".staging"
-#: The cache's own folder in Overture 0.3 and earlier, which held the uploads.
-_LEGACY = "images"
 _HASH = re.compile(r"[0-9a-f]{64}")
 
 
@@ -161,12 +158,24 @@ class ImageCache:
         """Return the kept thumbnail and its stat, or ``None`` when there is none."""
         return await owned_thread(self._find_thumb, file_hash)
 
+    def _staged(self, *, upload: bool) -> AbstractContextManager[StagedFile]:
+        """Stage a new file in the uploads' or the cache's own staging folder."""
+        staging = self._uploads / _UPLOAD_STAGING if upload else self._root / _STAGING
+        staging.mkdir(parents=True, exist_ok=True)
+        return staged_file(staging)
+
+    @staticmethod
+    def _place(staged: StagedFile, destination: Path) -> None:
+        """Place a staged file, making its folder inside the cache or uploads."""
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        staged.place(destination)
+
     def _import_original(self, path: Path, root: Path) -> CachedOriginal:
         if not path.is_file():
             raise FileNotFoundError(path)
         if not is_within_roots(path, [real_path(root)]):
             raise PathTraversalError(f"Image {path} is outside {root}")
-        with staged_file(self._root / _STAGING) as staged:
+        with self._staged(upload=False) as staged:
             file_hash = copy_with_hash(path, staged.stream)
             staged.finish()
             image = inspect_saved_image(staged.path)
@@ -174,7 +183,7 @@ class ImageCache:
             # An entry is named by the hash of its bytes, so one already
             # there holds these.
             if not _touch(destination):
-                staged.place(destination)
+                self._place(staged, destination)
         return CachedOriginal(
             file_hash, destination, width=image.width, height=image.height
         )
@@ -194,12 +203,11 @@ class ImageCache:
     def _store(self, data: bytes, *, upload: bool) -> CachedOriginal:
         image = inspect_saved_image(data)
         file_hash = compute_bytes_hash(data)
-        if upload:
-            destination = self._upload_entry(file_hash, image.extension)
-            staging = self._uploads / _UPLOAD_STAGING
-        else:
-            destination = self._entry(_ORIGINALS, file_hash, image.extension)
-            staging = self._root / _STAGING
+        destination = (
+            self._upload_entry(file_hash, image.extension)
+            if upload
+            else self._entry(_ORIGINALS, file_hash, image.extension)
+        )
         # An upload is the only copy, so one that does not hold its bytes, as
         # a crash may leave, is written again; a cached copy can be fetched.
         if (
@@ -207,9 +215,9 @@ class ImageCache:
             if upload
             else not _touch(destination)
         ):
-            with staged_file(staging) as staged:
+            with self._staged(upload=upload) as staged:
                 staged.stream.write(data)
-                staged.place(destination)
+                self._place(staged, destination)
         return CachedOriginal(
             file_hash, destination, width=image.width, height=image.height
         )
@@ -234,50 +242,10 @@ class ImageCache:
         """
         return await owned_thread(self._store, data, upload=True)
 
-    def _adopt_uploads(self, hashes: Collection[str]) -> int:
-        legacy = self._root / _LEGACY
-        moved = 0
-        for file_hash in hashes:
-            if not _HASH.fullmatch(file_hash):
-                continue
-            for extension in SAVED_EXTENSIONS:
-                destination = self._upload_entry(file_hash, extension)
-                for cached in (
-                    legacy / _ORIGINALS / file_hash[:2] / f"{file_hash}{extension}",
-                    self._entry(_ORIGINALS, file_hash, extension),
-                ):
-                    if _regular_stat(cached) is None:
-                        continue
-                    # The cached copy may be the only one, so it goes only once
-                    # an upload holding its bytes is on disk; one a crash left
-                    # partly written is written again.
-                    if compute_file_hash(destination) != file_hash:
-                        if compute_file_hash(cached) != file_hash:
-                            continue
-                        with staged_file(self._uploads / _UPLOAD_STAGING) as staged:
-                            copy_with_hash(cached, staged.stream)
-                            staged.place(destination)
-                        moved += 1
-                    cached.unlink()
-        if legacy.is_dir():
-            for kind in (_ORIGINALS, _THUMBS):
-                if (legacy / kind).is_dir() and not (self._root / kind).exists():
-                    (legacy / kind).rename(self._root / kind)
-            shutil.rmtree(legacy)
-        return moved
-
-    async def adopt_uploads(self, hashes: Collection[str]) -> int:
-        """Move the uploads *hashes* names out of the cache; return how many moved.
-
-        Overture 0.3 and earlier kept uploads in the cache, in its own
-        ``images`` folder, which this also takes the rest of the cache out of.
-        """
-        return await owned_thread(self._adopt_uploads, hashes)
-
     def _keep_thumb(self, destination: Path, data: bytes) -> None:
-        with staged_file(self._root / _STAGING) as staged:
+        with self._staged(upload=False) as staged:
             staged.stream.write(data)
-            staged.place(destination)
+            self._place(staged, destination)
 
     async def thumb(self, original: CachedOriginal) -> Path:
         """Return the thumbnail of *original*, rendering it on first use.

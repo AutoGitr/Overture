@@ -804,7 +804,7 @@ export type AssetRemoval = {
 /**
  * AssetRenameResponse
  *
- * Asset rename response.
+ * What renaming or deleting each file came to.
  */
 export type AssetRenameResponse = {
     /**
@@ -816,7 +816,7 @@ export type AssetRenameResponse = {
 /**
  * AssetRenameResult
  *
- * One asset rename result.
+ * What renaming or deleting one file came to.
  */
 export type AssetRenameResult = {
     /**
@@ -3988,6 +3988,22 @@ export type DeleteCollectionThemeResponse = {
 };
 
 /**
+ * DeleteRequest
+ *
+ * Files a scan listed, to delete.
+ */
+export type DeleteRequest = {
+    /**
+     * Paths
+     */
+    paths: Array<string>;
+    /**
+     * Snapshot Finished At
+     */
+    snapshot_finished_at: string;
+};
+
+/**
  * DeliveryChannel
  *
  * How an asset's content reaches one destination.
@@ -5907,7 +5923,7 @@ export type RenameRequest = {
  *
  * What happened to one file an asset rename was asked to move.
  */
-export type RenameStatus = 'renamed' | 'conflict' | 'error';
+export type RenameStatus = 'renamed' | 'deleted' | 'conflict' | 'error';
 
 export type RequiredGroupName = string;
 
@@ -7474,6 +7490,51 @@ export type UploadArtResponses = {
 };
 
 export type UploadArtResponse = UploadArtResponses[keyof UploadArtResponses];
+
+export type DeleteAssetsData = {
+    body: DeleteRequest;
+    path?: never;
+    query?: never;
+    url: '/api/asset-manager/delete';
+};
+
+export type DeleteAssetsErrors = {
+    /**
+     * The body is not text in the declared encoding
+     */
+    400: ErrorResponse;
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * The scan it names is stale; scan again
+     */
+    409: ErrorResponse;
+    /**
+     * The body is larger than the route accepts
+     */
+    413: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type DeleteAssetsError = DeleteAssetsErrors[keyof DeleteAssetsErrors];
+
+export type DeleteAssetsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AssetRenameResponse;
+};
+
+export type DeleteAssetsResponse = DeleteAssetsResponses[keyof DeleteAssetsResponses];
 
 export type RenameAssetsData = {
     body: RenameRequest;

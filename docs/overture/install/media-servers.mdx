@@ -9,9 +9,8 @@ import TabItem from "@theme/TabItem";
 
 # Media servers
 
-Overture works with any number of Plex, Jellyfin and Emby servers at once.
-Name them in `MEDIA_SERVERS`, the lead first, and configure each with
-variables named after it:
+List your Plex, Jellyfin and Emby servers in `MEDIA_SERVERS`, the lead
+first, and configure each with variables named after it:
 
 ```bash
 MEDIA_SERVERS=Plex,Jellyfin
@@ -25,10 +24,9 @@ MEDIA_SERVER_JELLYFIN_URL=http://192.0.2.11:8096
 MEDIA_SERVER_JELLYFIN_API_KEY=<key>
 ```
 
-A name starts with a letter and holds letters, digits and single underscores;
-it is how the server is shown, with underscores as spaces (`Living_Room`
-shows as "Living Room"). Each server takes these variables, with
-`MEDIA_SERVER_<NAME>_` in front:
+A name starts with a letter and holds letters, digits and single
+underscores, shown as spaces (`Living_Room` is "Living Room"). Each server
+takes these variables, prefixed with `MEDIA_SERVER_<NAME>_`:
 
 | Variable           | Required | Description                                                                        |
 | ------------------ | -------- | ---------------------------------------------------------------------------------- |
@@ -39,8 +37,7 @@ shows as "Living Room"). Each server takes these variables, with
 | `PATH_MAP`         | No       | Where Overture sees the server's media folders; see [Path maps](#path-maps)        |
 | `COLLECTIONS_PATH` | No       | Jellyfin only: its collections directory, mounted into Overture, for BoxSet themes |
 
-Then apply each server's [Media server settings](server-settings.mdx), which
-Overture needs to show its files and manage collections.
+Then apply each server's [media server settings](server-settings.mdx).
 
 <Tabs groupId="media-server" queryString>
   <TabItem value="plex" label="Plex" default>
@@ -63,20 +60,17 @@ domain.
 2. Set `TYPE=jellyfin`, `URL=http://<server>:8096` and `API_KEY=<key>`.
 3. Apply the [Jellyfin settings](server-settings.mdx).
 
-Jellyfin always reads the images beside the media, but adds a local
-background after the ones it already has. When Overture writes a background
-it removes the backgrounds Jellyfin downloaded, so its file is shown first;
-files beside your media are never removed.
+Jellyfin lists a local background after those it downloaded, so when
+Overture writes one it removes Jellyfin's downloaded backgrounds. Files beside
+your media are never removed.
 
-To write themes for Jellyfin collections (BoxSets), mount Jellyfin's
-collections directory into Overture and name it in `COLLECTIONS_PATH`, such
-as `MEDIA_SERVER_JELLYFIN_COLLECTIONS_PATH=/jellyfin/config/data/collections`
-for a mount at that path. Without it, Jellyfin collections get no theme while
-other servers still do. A managed collection whose BoxSet folder has no theme
-gets its theme on its next sync.
+For collection (BoxSet) themes, mount Jellyfin's collections directory into
+Overture and name it in `COLLECTIONS_PATH`, such as
+`MEDIA_SERVER_JELLYFIN_COLLECTIONS_PATH=/jellyfin/config/data/collections`.
+Without it, Jellyfin collections get no theme.
 
-Jellyfin lists a collection's members only to a user, so Overture asks for
-them as one of its administrators; keep at least one.
+Overture reads collection members as a Jellyfin administrator; keep at least
+one.
 
   </TabItem>
   <TabItem value="emby" label="Emby">
@@ -91,45 +85,36 @@ them as one of its administrators; keep at least one.
 
 ## Path maps
 
-Overture writes artwork and themes into the media folders the servers report,
-so it must see those folders at the same paths. When Overture's container
-mounts your media at the paths every server reports, as when all of them use
-`/media/movies`, `PATH_MAP` is not needed.
-
-When a server sees the folders at another path, for example in its own
-container or on Windows, map the server's path to Overture's:
+Overture writes into the media folders the servers report. Mount your media
+at the same paths and no map is needed. When a server sees them elsewhere,
+such as in its own container or on Windows, map its paths to Overture's:
 
 ```bash
 MEDIA_SERVER_JELLYFIN_PATH_MAP=/data/movies=/media/movies,/data/tv=/media/tv
 ```
 
-Each entry is `server_path=local_path`, separated by commas; the longest
-matching server path wins, and Windows paths such as `D:\Movies` work too.
-Paths no entry matches are used as the server reports them. Sync matches a
-title across servers by its folder as Overture sees it, so every server's
-paths must lead to the same folder once mapped.
+Entries are `server_path=local_path`, separated by commas; the longest match
+wins, and Windows paths such as `D:\Movies` work. Unmatched paths are used as
+reported. Every server's paths must lead to the same folder once mapped, since
+Sync matches titles across servers by folder.
 
 ## Several servers
 
-Overture keeps one library across every server: a title several servers hold
-is one title, with one set of choices and files, and a copy on each server.
-Sync matches a server's item to a title by the copy it already knows, then by
-its folder, then by its IMDb, TMDB or TVDB ID.
+A title several servers hold is one title in Overture, with one set of
+choices and files and a copy on each server. Sync matches a server's item by
+the copy it knows, then its folder, then its IMDb, TMDB or TVDB ID.
 
-- **The lead server**, the first in `MEDIA_SERVERS` that lists a title, gives
-  its title, year, genres and other details. What each server holds of its
-  own, its library, labels, play state and rating, stays with its copy.
-- **Files** are written once, in the title's folder, under every name its
-  servers read, such as both `Season01.jpg` and `poster.jpg` for a season;
-  see [Files](../features/files.md) and [What servers share](#what-servers-share).
-- **Uploads and audits** reach every server holding the title. The Server
-  audit compares each server on its own and lists the server with each
-  result.
-- **Libraries** are named after their server wherever you choose them, such
-  as "Plex · Movies". Filters, collections and schedules take libraries from
-  any server.
-- **A server that does not answer** is left out of that sync, with a notice
-  naming it; the others sync as usual, and nothing it holds is removed.
+- **Details** (title, year, genres) come from the first server in
+  `MEDIA_SERVERS` that lists the title. Library, labels, play state and
+  rating stay per copy.
+- **Files** are written once, under every name the servers read, such as both
+  `Season01.jpg` and `poster.jpg`; see [Files](../features/files.md).
+- **Uploads and audits** reach every server holding the title; Server audit
+  names the server with each result.
+- **Libraries** carry their server's name, such as "Plex · Movies", and
+  filters, collections and schedules take them from any server.
+- **A server that does not answer** is skipped for that sync with a notice;
+  nothing it holds is removed.
 
 ### What servers share
 
@@ -143,22 +128,19 @@ Nothing is downloaded twice for another server:
 
 What a server already shows is reused the same way:
 
-- **A public image a server uses**, such as a TMDB poster, becomes the title's
-  saved choice on Sync when the slot has none, from the first server in
-  `MEDIA_SERVERS` that has one. Assets then downloads it once to the folder,
-  and the other servers show that file.
-- **An image only a server holds**, such as one uploaded to it directly,
-  appears among that server's candidates in the art panel. Choosing it fetches
-  it from that server once and writes or uploads it for all of them.
-- **A server image identical to a source's**, found by local-image matching,
-  is adopted with that source's link and nothing is downloaded.
-- **A local file** another program put beside the media is used as it is;
-  every server reads it.
+- **A public image a server uses**, such as a TMDB poster, becomes the saved
+  choice of an empty slot on Sync, from the first server that has one; Assets
+  then writes it once for all servers.
+- **An image only one server holds** appears among its candidates in the art
+  panel; choosing it fetches it once and sends it to all.
+- **A server image identical to a source's** is adopted with that source's
+  link, with nothing downloaded.
+- **A local file** beside the media is used as it is.
 
 ### Collections on several servers
 
-A collection may span libraries on any server: each server gets its own copy,
-kept alike. Options a server cannot keep give way on that server only:
+Each server gets its own copy of a collection, kept alike. Options a server
+cannot keep give way on that server only:
 
 - A smart collection is smart on Plex; other servers get a regular collection
   of the members Overture evaluates from the same criteria.
@@ -173,19 +155,16 @@ See [Collections across libraries](../features/collections/across-libraries.md).
 Change `MEDIA_SERVERS` and restart; Overture keeps your choices, files and
 collections throughout.
 
-- **Adding a server**: its first sync matches its items to your titles and
-  lists its libraries and collections.
-- **Removing a server**: its libraries are hidden, and titles only it held are
-  hidden with them. Collections it held that Overture does not manage are
-  forgotten; managed collections keep their settings for that server. Sync
-  schedules skip its libraries, and Server audit results are cleared.
-- **Bringing a server back**, or renaming one: a server at the same type and
-  address picks up where it left off, its libraries and copies included.
-- **Replacing a server**: remove the earlier one and add the new one. Its
-  first full sync moves collections, sets and schedules from a library no
-  server lists any more to the library its titles are now in, and a managed
-  collection takes over the new server's collection of the same title in that
-  library instead of making a second one. Sync once with every library before
+- **Add**: its first sync matches its items to your titles.
+- **Remove**: its libraries, and titles only it held, are hidden. Its
+  unmanaged collections are forgotten; managed ones keep their settings for
+  it. Schedules skip its libraries and its audit results are cleared.
+- **Bring back or rename**: a server with the same type and address picks up
+  where it left off.
+- **Replace**: remove the old one and add the new one. Its first full sync
+  moves collections, sets and schedules from vanished libraries to the
+  libraries their titles are now in, and managed collections take over the
+  new server's collections of the same title. Sync every library once before
   editing collections.
 
 ## No media server
@@ -201,9 +180,6 @@ reports a server as down.
 | TMDB art candidates and TMDB-only titles      | Yes                           | No      |
 
 ## How each server differs
-
-Overture evens out most differences, but some follow from the servers
-themselves:
 
 | Behaviour                                  | Plex                                                                                      | Jellyfin and Emby                                             |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------- |

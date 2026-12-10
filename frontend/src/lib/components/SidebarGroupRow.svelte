@@ -38,8 +38,10 @@
     width: 100%;
     text-align: left;
   }
-  .group-row:hover {
-    background: var(--bg-hover);
+  @media (hover: hover) {
+    .group-row:hover {
+      background: var(--bg-hover);
+    }
   }
   span {
     display: flex;

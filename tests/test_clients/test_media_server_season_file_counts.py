@@ -599,6 +599,48 @@ async def test_jellyfin_leaves_out_seasons_without_a_number(
     ]
 
 
+async def test_jellyfin_lists_one_season_per_number(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+) -> None:
+    provider = JellyfinProvider(
+        server=server_of(app_config, ServerType.JELLYFIN),
+        server_id=TEST_SERVER_ID,
+        app_config=app_config,
+    )
+
+    async def sections() -> list[dict[str, Any]]:
+        return [{"ItemId": "lib1", "CollectionType": "tvshows"}]
+
+    async def seasons(_parent_id: str) -> AsyncIterator[list[dict[str, Any]]]:
+        yield [
+            {"Id": "empty", "SeriesId": "show1", "IndexNumber": 1},
+            {"Id": "s1", "SeriesId": "show1", "IndexNumber": 1, "Name": "Season 1"},
+            {"Id": "s2", "SeriesId": "show1", "IndexNumber": 2},
+            {"Id": "stray", "SeriesId": "show1", "IndexNumber": 1},
+        ]
+
+    async def episode_counts(_parent_id: str) -> EpisodeTally:
+        return EpisodeTally(per_season=Counter({"s1": 8, "s2": 4, "stray": 1}))
+
+    async def items(
+        _section_id: str, _item_type: str
+    ) -> AsyncIterator[list[dict[str, Any]]]:
+        yield [{"Id": "show1", "Name": "Show"}]
+
+    monkeypatch.setattr(provider.client, "get_sections", sections)
+    monkeypatch.setattr(provider.client, "iter_seasons", seasons)
+    monkeypatch.setattr(provider.client, "tally_episodes", episode_counts)
+    monkeypatch.setattr(provider.client, "iter_section_items", items)
+
+    result = [item async for page in provider.iter_items(["1:lib1"]) for item in page]
+
+    assert [
+        (s.num, s.title, s.file_count, s.server_item_id) for s in result[0].seasons
+    ] == [(1, "Season 1", 9, "s1"), (2, None, 4, "s2")]
+
+
 async def test_emby_uses_prefixed_api_and_real_episode_counts(
     monkeypatch: pytest.MonkeyPatch,
     *,

@@ -22,12 +22,13 @@ lazy from overture.schemas.server_audit import (
 )
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.downloads.theme import DownloadThemeHandler
-lazy from overture.services.image_workers import PHASH_HEX_LENGTH, ImageWorkers
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.server_audit import compare as server_audit
 lazy from overture.services.server_audit import item_art
 lazy from overture.services.server_audit.context import AuditContext
 lazy from overture.services.server_audit.work import AuditTarget
 lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.utils.phash import PHASH_HEX_LENGTH
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import (
     JobProbe,

@@ -390,7 +390,7 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
         )
 
     @override
-    async def _image_request(
+    async def build_provider_art_request(
         self, server_item_id: str, art_type: ArtType, size: ImageSize | None
     ) -> ProviderImageRequest:
         path = f"/library/metadata/{server_item_id}/{_art_field(art_type)}"

@@ -43,6 +43,12 @@ lazy from overture.domain import (
 )
 lazy from overture.utils.art_urls import PublicArtUrl
 
+#: The leading bytes of a JPEG image, a PNG image and an MP3 with an ID3
+#: tag: enough for Overture to treat a file as the image or theme it is.
+JPEG = b"\xff\xd8\xff\xe0jpeg"
+PNG = b"\x89PNG\r\n\x1a\npng"
+MP3 = b"ID3\x04mp3"
+
 
 def build[Model: SQLModel](model: type[Model], **fields: Any) -> Model:
     """Construct a table row, refusing fields it does not have.

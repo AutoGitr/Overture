@@ -12,6 +12,7 @@ lazy from overture.domain import ArtType, AspectRatioTolerance, TmdbLanguageFilt
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.runtime import build_runtime
 lazy from overture.schemas.art import ArtCandidate
+lazy from overture.services.art import matcher as matcher_module
 lazy from overture.services.art.candidates import ArtCandidates, CandidatePolicy
 lazy from overture.services.art.matcher import ArtMatcher, ArtMatcherCache
 lazy from overture.services.image_workers import ImageWorkers
@@ -75,7 +76,7 @@ async def test_match_candidates_skips_images_narrower_than_the_reference(
         app_config=app_config,
     )
     monkeypatch.setattr(cache, "cached_url_phash", fake_cached_url_phash)
-    monkeypatch.setattr(image_workers, "hamming_distance", fake_distance)
+    monkeypatch.setattr(matcher_module, "hamming_distance", fake_distance)
 
     comparison = await ArtMatcher(
         image_workers=image_workers,

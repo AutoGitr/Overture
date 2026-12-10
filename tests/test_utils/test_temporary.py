@@ -3,8 +3,8 @@
 lazy from pathlib import Path
 
 lazy from overture.utils.temporary import (
+    OperationDirectory,
     clean_abandoned_operations,
-    create_operation_directory,
     operation_directory,
 )
 
@@ -20,11 +20,11 @@ def test_operation_directory_removes_root_when_empty(tmp_path: Path) -> None:
     assert not (tmp_path / ".tmp").exists()
 
 
-def test_create_operation_directory_cleanup_removes_root_when_empty(
+def test_an_operation_directory_released_by_its_owner_removes_the_empty_root(
     tmp_path: Path,
 ) -> None:
     assert not (tmp_path / ".tmp").exists()
-    op = create_operation_directory(tmp_path)
+    op = OperationDirectory(tmp_path)
     op_path = Path(op.name)
     assert op_path.is_dir()
     assert (tmp_path / ".tmp").is_dir()

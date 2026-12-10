@@ -26,6 +26,7 @@ lazy from ...repositories.seasons import SeasonRepository
 lazy from ...utils.art_urls import PublicArtUrl
 lazy from ...utils.threads import owned_thread
 lazy from ..library.completion import auto_unmonitor_completed
+lazy from ..storage import media_files
 lazy from ..storage.assets import AssetStorage
 
 
@@ -89,9 +90,7 @@ async def adopt_art(
             season=target.season,
         )
         stored = (
-            None
-            if path is None
-            else await owned_thread(asset_storage.stored_file, path)
+            None if path is None else await owned_thread(media_files.stored_file, path)
         )
         if stored is None or (stored.file_hash, stored.mtime_ns, stored.size) != (
             verified.file_hash,

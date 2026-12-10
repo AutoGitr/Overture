@@ -169,7 +169,6 @@
 
   /* -- Scrollbars -- */
   --scrollbar-thumb: oklch(85% 0.03 262 / 0.16);
-  --scrollbar-thumb-hover: oklch(85% 0.03 262 / 0.28);
 
   /* -- Layout -- */
   --safe-area-top: env(safe-area-inset-top, 0px);
@@ -245,7 +244,6 @@
   --shadow-lg: 0 14px 40px oklch(30% 0.02 84 / 0.16), 0 2px 8px oklch(30% 0.02 84 / 0.06);
 
   --scrollbar-thumb: oklch(35% 0.03 84 / 0.22);
-  --scrollbar-thumb-hover: oklch(35% 0.03 84 / 0.36);
 
   --row-alt-bg: oklch(35% 0.03 84 / 0.035);
 }
@@ -326,8 +324,10 @@ a {
   text-decoration: none;
 }
 
-a:where(:hover) {
-  color: var(--accent-hover);
+@media (hover: hover) {
+  a:where(:hover) {
+    color: var(--accent-hover);
+  }
 }
 
 /* Controls, labels and images never highlight from a click, double click or
@@ -387,11 +387,13 @@ textarea {
   min-height: var(--control-height);
 }
 
-:where(
-  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
-  textarea
-):where(:hover:not(:disabled, :focus)) {
-  border-color: var(--border-hover);
+@media (hover: hover) {
+  :where(
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
+    textarea
+  ):where(:hover:not(:disabled, :focus)) {
+    border-color: var(--border-hover);
+  }
 }
 
 :where(
@@ -454,8 +456,10 @@ input[type="checkbox"]:indeterminate::before {
   scale: 1;
 }
 
-input[type="checkbox"]:hover:not(:disabled) {
-  border-color: var(--accent);
+@media (hover: hover) {
+  input[type="checkbox"]:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
 }
 
 input[type="checkbox"]:focus-visible {
@@ -505,10 +509,6 @@ img {
 ::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
   border-radius: 3px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover);
 }
 
 /* ==============================================================
@@ -584,8 +584,10 @@ img {
   box-shadow: var(--shadow-sm);
 }
 
-.btn-primary:hover {
-  background: var(--accent-fill-hover);
+@media (hover: hover) {
+  .btn-primary:hover {
+    background: var(--accent-fill-hover);
+  }
 }
 
 .btn-secondary {
@@ -595,9 +597,11 @@ img {
   box-shadow: var(--shadow-sm);
 }
 
-.btn-secondary:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-hover);
+@media (hover: hover) {
+  .btn-secondary:hover {
+    background: var(--bg-hover);
+    border-color: var(--border-hover);
+  }
 }
 
 .btn-ghost {
@@ -606,9 +610,11 @@ img {
   padding: var(--space-1) var(--space-2);
 }
 
-.btn-ghost:hover {
-  color: var(--text-primary);
-  background: var(--bg-hover);
+@media (hover: hover) {
+  .btn-ghost:hover {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+  }
 }
 
 .btn-danger {
@@ -617,8 +623,10 @@ img {
   box-shadow: var(--shadow-sm);
 }
 
-.btn-danger:hover {
-  background: var(--danger-fill-hover);
+@media (hover: hover) {
+  .btn-danger:hover {
+    background: var(--danger-fill-hover);
+  }
 }
 
 .btn-sm {
@@ -633,8 +641,10 @@ img {
   border-radius: var(--radius-sm);
 }
 
-.btn-icon:hover {
-  background: var(--bg-hover);
+@media (hover: hover) {
+  .btn-icon:hover {
+    background: var(--bg-hover);
+  }
 }
 
 .btn:disabled {
@@ -728,12 +738,14 @@ img {
   box-shadow: var(--shadow-sm);
 }
 
-.card:hover {
-  border-color: var(--border-hover);
-}
-
 .card-interactive {
   cursor: pointer;
+}
+
+@media (hover: hover) {
+  .card-interactive:hover {
+    border-color: var(--border-hover);
+  }
 }
 
 /* ==============================================================
@@ -953,9 +965,14 @@ img {
   text-align: left;
   cursor: pointer;
 
-  &:hover:not([aria-disabled="true"]),
   &.active:not([aria-disabled="true"]) {
     background: var(--bg-hover);
+  }
+
+  @media (hover: hover) {
+    &:hover:not([aria-disabled="true"]) {
+      background: var(--bg-hover);
+    }
   }
 
   &:is([aria-selected="true"], [aria-checked="true"]) {
@@ -1009,9 +1026,11 @@ img {
   white-space: nowrap;
 }
 
-.tab-item:hover {
-  color: var(--text-primary);
-  background: var(--bg-hover);
+@media (hover: hover) {
+  .tab-item:hover {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+  }
 }
 
 .tab-item.active {

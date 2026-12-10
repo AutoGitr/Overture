@@ -315,7 +315,9 @@ describe("collection group page", () => {
       },
     });
     await openGroup();
-    await screen.findByText("None yet: choose this group in a collection's Setup.");
+    await screen.findByText(
+      "None yet: add collections below, or choose this group in a collection's Setup.",
+    );
     await fireEvent.click(screen.getByRole("button", { name: "Delete group" }));
     await answerConfirmation(true);
     await waitFor(() => expect(route.pathname).toBe("/collections"));

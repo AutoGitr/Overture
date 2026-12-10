@@ -1,6 +1,7 @@
 """Jellyfin media-server adapter and the MediaBrowser behaviour Emby shares."""
 
-lazy from collections.abc import AsyncIterator, Collection
+lazy from collections.abc import AsyncIterator, Collection, Iterable
+lazy from dataclasses import replace
 lazy from datetime import datetime
 lazy from typing import ClassVar, override
 
@@ -94,6 +95,25 @@ def _media_browser_item_folder(
     return str(server_path(path).parent)
 
 
+def _one_per_number(seasons: Iterable[ServerSeason]) -> list[ServerSeason]:
+    """Return one season per number, in the order the numbers are first listed.
+
+    Jellyfin and Emby can list two seasons of a show under one number, such as
+    an empty one beside the one holding the episodes. The one with the most
+    episodes, the first of equals, stands for the number and counts them all.
+    """
+    by_number: dict[int, list[ServerSeason]] = {}
+    for season in seasons:
+        by_number.setdefault(season.num, []).append(season)
+    return [
+        replace(
+            max(listed, key=lambda season: season.file_count),
+            file_count=sum(season.file_count for season in listed),
+        )
+        for listed in by_number.values()
+    ]
+
+
 class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
     """Adapt MediaBrowser (Jellyfin and Emby) responses to the shared contract."""
 
@@ -145,13 +165,13 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
         # episodes it could not place, has no number to key it by: 0 is Specials.
         return (
             {
-                show_id: [
+                show_id: _one_per_number(
                     self._server_season(
                         season, season_num, episodes.per_season[season["Id"]]
                     )
                     for season in show_seasons
                     if (season_num := season.get("IndexNumber")) is not None
-                ]
+                )
                 for show_id, show_seasons in rows.items()
             },
             episodes.resolutions,
@@ -327,7 +347,7 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
         return ServerWebLinks(item=link, collection=link)
 
     @override
-    async def _image_request(
+    async def build_provider_art_request(
         self, server_item_id: str, art_type: ArtType, size: ImageSize | None
     ) -> ProviderImageRequest:
         """Return an image request, scaled by the server when sized."""

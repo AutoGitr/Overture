@@ -217,9 +217,11 @@
     background: var(--accent-muted);
   }
 
-  .menu-option.danger:hover {
-    color: var(--danger);
-    background: var(--danger-muted);
+  @media (hover: hover) {
+    .menu-option.danger:hover {
+      color: var(--danger);
+      background: var(--danger-muted);
+    }
   }
 
   .menu-divider {

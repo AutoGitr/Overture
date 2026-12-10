@@ -16,6 +16,7 @@ lazy from ...domain import MATCH_THRESHOLD_DEFAULT, ArtSource, ArtType
 lazy from ...integrations.proxy import ProxyClientManager
 lazy from ...media_servers.registry import ProviderRegistry
 lazy from ...schemas.art import ArtCandidate, ArtMatchResponse, MatchReference
+lazy from ...utils.phash import hamming_distance
 lazy from ..image_workers import ImageWorkers
 lazy from ..local_assets.service import LocalAssets
 lazy from ..server_identity import resolve_lead_owner
@@ -128,9 +129,7 @@ class ArtMatcher:
             if candidate_phash is None:
                 return
             try:
-                distance = self.image_workers.hamming_distance(
-                    reference_phash, candidate_phash
-                )
+                distance = hamming_distance(reference_phash, candidate_phash)
             except ValueError as exc:
                 logger.debug("Could not compare a candidate: %s", exc)
                 return
@@ -277,7 +276,7 @@ class ArtMatcher:
         if remote is None:
             raise ValueError("could not compare with the art in place: unreadable")
         return ImageComparison(
-            distance=self.image_workers.hamming_distance(fingerprint, remote),
+            distance=hamming_distance(fingerprint, remote),
             identical=identical,
         )
 

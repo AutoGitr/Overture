@@ -6,11 +6,11 @@ description: Run Overture with Docker Compose.
 
 # Docker
 
-For Linux `amd64` and `arm64`. The image is `ghcr.io/autogitr/overture`, also
-on Docker Hub as `autogitr/overture`. A tag such as `1.2.3` is one release,
-`1.2` and `1` follow the newest release in that line, and `latest` follows the
-newest release. The supplied Compose file uses `0`, which gets every update
-without a breaking change.
+For Linux `amd64` and `arm64`: `ghcr.io/autogitr/overture`, or
+`autogitr/overture` on Docker Hub. `1.2.3` is one release, `1.2` and `1` follow
+their line, and `latest` the newest release. The supplied Compose file uses
+`0`: every 0.x release, so read the [changelog](../changelog.md) before you
+update.
 
 ## Steps
 
@@ -18,10 +18,9 @@ without a breaking change.
 2. Download [`.env.example`](https://github.com/AutoGitr/Overture/blob/main/.env.example),
    save it as `.env`, and configure your environment (see
    [Environment variables](environment-variables.md)).
-3. In `compose.yaml`, map your paths under `volumes`. Each container path must
-   match the path your media server reports: if Plex sees
-   `/media/Movies/Inception (2010)`, mount the folder that holds `Movies` at
-   `/media`.
+3. In `compose.yaml`, map your media under `volumes` at the path your media
+   server reports: if Plex sees `/media/Movies/Inception (2010)`, mount the
+   folder holding `Movies` at `/media`.
 
    ```yaml
    services:
@@ -31,16 +30,15 @@ without a breaking change.
          - "/path/to/media:/media"
    ```
 
-4. Create the config directory owned by the container user (`1000:1000` by
-   default), and give that user read and write access to your media folders. If
-   you change `user:` in Compose, use the same UID and GID here:
+4. Create the config directory owned by the container user (`1000:1000`, or
+   whatever `user:` says), and give that user read and write access to your
+   media:
 
    ```sh
    mkdir -p config && sudo chown 1000:1000 config
    ```
 
-5. Set up [authentication](authentication.md). The default is password sign-in;
-   generate and save `APP_PASSWORD_HASH` as described under
+5. Set `APP_PASSWORD_HASH` as described under
    [Password](authentication.md#password).
 
 6. Start Overture and open `http://localhost:5885`:
@@ -49,15 +47,13 @@ without a breaking change.
    docker compose up -d
    ```
 
-   The supplied Compose file binds to localhost. To reach it from another
-   machine, change the port mapping to `"5885:5885"` or configure a
-   [reverse proxy](reverse-proxy.md). Keep authentication enabled.
+   The port is bound to localhost. To reach it from elsewhere, publish
+   `"5885:5885"` or use a [reverse proxy](reverse-proxy.md).
 
 ## The Compose file
 
-The supplied file runs the container read-only as an unprivileged user with
-every capability dropped, limits its CPU, memory and process count, and keeps
-its logs small:
+The supplied file runs read-only as an unprivileged user without
+capabilities, with limited CPU, memory, processes and logs:
 
 ```yaml
 services:
@@ -97,29 +93,23 @@ services:
         soft: 65536
 ```
 
-The Docker image sets its own listening address and config folder; change the
-published port in `compose.yaml` instead. Runtime caches used by `yt-dlp` and
-Deno (`XDG_CACHE_HOME=/config/cache`, `DENO_DIR=/config/cache/deno`) persist
-inside `/config/cache` so theme lookups keep their challenge-solver cache across
-container restarts and upgrades while the root filesystem stays read-only.
+The image fixes its listening address and config folder; change the
+published port instead. yt-dlp's and Deno's caches live in `/config/cache`.
 
 ## NAS mounts and permissions
 
-- Keep `./config` on fast local disk rather than a network share: SQLite needs
-  reliable local file locking and suffers high latency over SMB/NFS.
-- Mount your media share on the Docker host first (or via a host bind mount) at
-  the exact container path reported by your media server, so Overture writes
-  artwork directly into each title folder and moves/renames atomically within
-  that mount.
-- Set `user: "<uid>:<gid>"` in `compose.yaml` (and match `chown` on `./config`)
-  to match the user and group owning the media folders on the host or NAS.
+- Keep `./config` on a local disk: SQLite needs reliable locking, which SMB and
+  NFS do not give.
+- Mount the media share on the host and bind it at the path your media server
+  reports.
+- Set `user:` to the owner of the media folders, and `chown` `./config` to
+  match.
 
 ## Docker secrets
 
 Any setting can come from a
 [Compose secret](https://docs.docker.com/compose/how-tos/use-secrets/) named
-after it in lowercase. Leave the setting empty in `.env`. Overture validates
-required settings after loading the mounted secrets.
+after it in lowercase; leave it empty in `.env`.
 
 ```yaml
 services:
@@ -132,6 +122,5 @@ secrets:
 
 ## Verify the image
 
-Each release is signed by its GitHub workflow with Sigstore. See
-[Verify a release](../administration/verify-a-release.md) to check the image
-before you run it.
+Releases are signed with Sigstore; see
+[Verify a release](../administration/verify-a-release.md).

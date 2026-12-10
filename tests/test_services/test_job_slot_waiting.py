@@ -8,6 +8,7 @@ lazy from overture.domain import JobKind
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import JobContext
 lazy from overture.jobs.slot import ManagedBackgroundJob
+lazy from overture.utils.waiting import someone_waits, waited_on
 lazy from tests.publishers import NullEventPublisher
 
 
@@ -84,3 +85,20 @@ async def test_run_when_idle_reports_a_failed_run() -> None:
         await asyncio.wait_for(slot.run_when_idle(broken), timeout=1)
     assert isinstance(failure.value.__cause__, OSError)
     await slot.shutdown()
+
+
+async def test_a_run_a_request_starts_is_background_work() -> None:
+    slot = ManagedBackgroundJob(
+        ManagedJobLifecycle(JobKind.BULK_ART), NullEventPublisher()
+    )
+    waited: list[bool] = []
+
+    async def run(_context: JobContext) -> None:
+        waited.append(someone_waits())
+
+    with waited_on():
+        assert slot.start_with_context(run) is True
+    if slot.task is not None:
+        await slot.task
+
+    assert waited == [False]

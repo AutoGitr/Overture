@@ -22,16 +22,6 @@ class _Lease:
     label: str
 
 
-def _conflicts(side: GateSide, other: GateSide) -> bool:
-    """Return whether runs of *side* and *other* must not overlap.
-
-    Runs of one operation share it, such as Assets' art and theme jobs.
-    Downloads stay outside: each writes under its item's asset lock, which a
-    sync takes too, into the folder the item has once the lock is held.
-    """
-    return side != other
-
-
 class LibraryGate:
     """Admit one operation at a time: a full sync, Assets, Renamer or Audit.
 
@@ -44,8 +34,11 @@ class LibraryGate:
 
     def blocker(self, side: GateSide) -> str | None:
         """Return what keeps *side* out right now, or ``None``."""
+        # Runs of one operation share the gate, such as Assets' art and theme
+        # jobs. Downloads stay outside: each writes under its item's asset
+        # lock, which a sync takes too.
         labels = dict.fromkeys(
-            lease.label for lease in self._leases if _conflicts(side, lease.side)
+            lease.label for lease in self._leases if lease.side != side
         )
         return ", ".join(labels) or None
 

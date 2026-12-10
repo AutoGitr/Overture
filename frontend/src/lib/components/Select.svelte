@@ -230,8 +230,10 @@
     color: var(--text-primary);
     text-align: left;
 
-    &:hover:not(:disabled, :focus-visible, [aria-expanded="true"]) {
-      border-color: var(--border-hover);
+    @media (hover: hover) {
+      &:hover:not(:disabled, :focus-visible, [aria-expanded="true"]) {
+        border-color: var(--border-hover);
+      }
     }
 
     &:focus-visible,

@@ -48,8 +48,10 @@ lazy from overture.services.downloads.results import DownloadedTheme
 lazy from overture.services.downloads.service import DownloadService
 lazy from overture.services.downloads.theme import DownloadThemeHandler
 lazy from overture.services.downloads.watch import DownloadOutcome
-lazy from overture.services.image_workers import PHASH_HEX_LENGTH, ImageWorkers
-lazy from overture.services.storage.assets import AssetStorage, StoredFile
+lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.storage import media_files
+lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.services.storage.media_files import StoredFile
 lazy from overture.services.themes.youtube_resolver import (
     DownloadError,
     ThemeAudio,
@@ -61,7 +63,9 @@ lazy from overture.utils.image_fetch import (
     FetchedImage,
     RateLimitedError,
 )
+lazy from overture.utils.phash import PHASH_HEX_LENGTH
 lazy from overture.utils.progress import ProgressCallback, ProgressUpdate
+lazy from overture.utils.waiting import someone_waits, waited_on
 lazy from tests.collection_helpers import stored_collection
 lazy from tests.factories import file_hash_of, file_of, theme_file_hash, theme_of
 lazy from tests.media_servers import TEST_SERVER_ID, configure, served_item, server_of
@@ -1399,10 +1403,9 @@ async def test_stop_during_file_write_finishes_file_and_metadata(
     write_finished = asyncio.Event()
     release_write = threading.Event()
     loop = asyncio.get_running_loop()
-    original_write = AssetStorage.write_file
+    original_write = media_files.write_file
 
     def blocked_write(
-        storage: AssetStorage,
         path: str,
         content: bytes,
         root: str,
@@ -1414,11 +1417,11 @@ async def test_stop_during_file_write_finishes_file_and_metadata(
             raise TimeoutError("test did not release the writer")
         if write_fails:
             raise OSError("disk unavailable")
-        stored = original_write(storage, path, content, root, file_hash=file_hash)
+        stored = original_write(path, content, root, file_hash=file_hash)
         loop.call_soon_threadsafe(write_finished.set)
         return stored
 
-    monkeypatch.setattr(AssetStorage, "write_file", blocked_write)
+    monkeypatch.setattr(media_files, "write_file", blocked_write)
     publisher = RecordingPublisher()
     manager = _download_manager(
         publisher,
@@ -1525,6 +1528,56 @@ async def test_idle_workers_sleep_without_claiming_or_delaying_shutdown(
         assert not manager.healthy
     finally:
         await manager.stop()
+
+
+async def test_a_job_a_request_queues_goes_first_and_is_waited_on(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    manager = _download_manager(
+        RecordingPublisher(),
+        provider=RefreshingProvider(),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
+        youtube_resolver=unused(YouTubeResolver),
+        app_config=app_config,
+        database=database,
+    )
+    ran: list[tuple[str, bool]] = []
+    both_ran = asyncio.Event()
+
+    async def run_job(job_id: str) -> None:
+        ran.append((job_id, someone_waits()))
+        if len(ran) == 2:
+            both_ran.set()
+
+    monkeypatch.setattr(manager, "_run_job", run_job)
+    await manager.start()
+    try:
+        async with database.write_session() as session:
+            session.add_all(
+                MediaItem(
+                    id=item_id, media_type=MediaType.MOVIE, title=f"Movie {item_id}"
+                )
+                for item_id in (1, 2)
+            )
+            await session.flush()
+            queued, _ = await manager.queue_job(
+                session,
+                JobTarget.art(1, ArtType.POSTER, "https://images.test/run.jpg"),
+            )
+            with waited_on():
+                chosen, _ = await manager.queue_job(
+                    session,
+                    JobTarget.art(2, ArtType.POSTER, "https://images.test/chosen.jpg"),
+                )
+        await manager.committed(session)
+        await asyncio.wait_for(both_ran.wait(), timeout=2)
+    finally:
+        await manager.stop()
+
+    assert ran == [(chosen, True), (queued, False)]
 
 
 async def test_the_snapshot_lists_active_jobs_in_queue_order(

@@ -62,7 +62,7 @@ lazy from overture.services.collections.theme_files import (
     collection_folder,
     inspect_theme_file,
 )
-lazy from overture.services.image_workers import PHASH_HEX_LENGTH, ImageWorkers
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.server_copies import ServerCopies
 lazy from overture.services.sync import tmdb_enrichment
 lazy from overture.services.sync.collection_sync import (
@@ -71,6 +71,7 @@ lazy from overture.services.sync.collection_sync import (
     by_row,
 )
 lazy from overture.services.sync.tmdb_enrichment import REFRESH_AFTER, TmdbEnrichment
+lazy from overture.utils.phash import PHASH_HEX_LENGTH
 lazy from overture.utils.time import utc_now
 lazy from tests.bulk_helpers import enable_catalog, make_bulk_downloads
 lazy from tests.collection_helpers import copy_id, managing_rule, stored_collection

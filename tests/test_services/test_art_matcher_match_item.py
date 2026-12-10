@@ -28,10 +28,11 @@ lazy from overture.services.art.matcher import (
     CandidateComparison,
 )
 lazy from overture.services.art.matcher_cache import ArtMatcherCache
-lazy from overture.services.image_workers import PHASH_HEX_LENGTH, ImageWorkers
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.hashing import compute_bytes_hash
 lazy from overture.utils.image_fetch import FetchedImage
+lazy from overture.utils.phash import PHASH_HEX_LENGTH
 lazy from tests.factories import file_hash_of, file_of, seed_asset
 lazy from tests.runtime_helpers import (
     NoopProviderRegistry,

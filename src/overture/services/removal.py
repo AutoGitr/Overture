@@ -4,7 +4,7 @@ Removing an asset can forget its selection, delete its file and delete the
 media server's copy, in any combination. This module owns the two deletions
 and says what each choice would change; the services that own a selection
 forget it. Overture only ever deletes images and MP3 themes:
-:meth:`AssetStorage.delete_file` checks every file it deletes, and the server
+:func:`media_files.delete_file` checks every file it deletes, and the server
 is only asked to delete images and theme songs.
 """
 
@@ -33,6 +33,7 @@ lazy from ..schemas.removal import (
 lazy from ..utils.assets import THEME_FILENAME
 lazy from ..utils.errors import PublicServiceError
 lazy from .server_identity import ServerCopy, resolve_owners
+lazy from .storage import media_files
 lazy from .storage.assets import AssetStorage
 
 #: The item art slots each removable asset names.
@@ -190,7 +191,7 @@ class AssetRemover:
             path = self._storage.find_local_art_path(
                 art_type, item=item, season=owner if isinstance(owner, Season) else None
             )
-            if path is not None and await self._storage.delete_file_async(
+            if path is not None and await media_files.delete_file_async(
                 path, item.folder_path
             ):
                 deleted.append(owner)
@@ -202,7 +203,7 @@ class AssetRemover:
         return (
             path is not None
             and item.folder_path is not None
-            and await self._storage.delete_file_async(path, item.folder_path)
+            and await media_files.delete_file_async(path, item.folder_path)
         )
 
     async def delete_item_art_on_server(
@@ -294,4 +295,4 @@ class AssetRemover:
         """
         if reason := self._collection_theme_file_unavailable():
             raise PublicServiceError(409, reason)
-        return await self._storage.delete_file_async(folder / THEME_FILENAME, str(root))
+        return await media_files.delete_file_async(folder / THEME_FILENAME, str(root))

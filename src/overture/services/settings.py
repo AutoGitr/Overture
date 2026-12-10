@@ -1,6 +1,5 @@
 """Application settings route-facing service operations."""
 
-lazy from .. import protocols
 lazy from ..config import Settings
 lazy from ..db.models.settings import AppSettings, get_app_settings
 lazy from ..db.session import Database
@@ -9,12 +8,10 @@ lazy from ..schemas.media_server import MediaServerRead
 lazy from ..schemas.settings import (
     AppSettingsRead,
     AppSettingsUpdate,
-    ConnectivityStatusResponse,
 )
 lazy from ..utils.errors import PublicServiceError
 lazy from ..utils.time import utc_now
 lazy from .downloads.collection_theme import collection_themes_unavailable
-lazy from .health import get_service_status
 lazy from .needs import AssetNeeds
 
 
@@ -97,10 +94,3 @@ async def update_settings(
 
     await needs.apply_all()
     return _read(settings_row, app_config, provider_registry)
-
-
-async def check_connectivity(
-    provider_registry: ProviderRegistry, tmdb_client: protocols.ConnectivityProbe
-) -> ConnectivityStatusResponse:
-    """Probe every external service and report which answer."""
-    return await get_service_status(provider_registry, tmdb_client)

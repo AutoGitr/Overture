@@ -154,7 +154,13 @@
 
     {#if groupEditor}
       <section id={`${formId}-members`} aria-label={`${noun} members`} tabindex="-1">
-        <CollectionGroupMembers members={groupEditor.members} set={!!groupEditor.form.generator} />
+        <CollectionGroupMembers
+          members={groupEditor.members}
+          set={!!groupEditor.form.generator}
+          candidates={groupEditor.candidates}
+          busy={groupEditor.busy}
+          onadd={async (ids) => groupEditor.addMembers(ids)}
+        />
       </section>
     {:else if collection && collectionEditor instanceof CollectionEditor}
       <section id={`${formId}-members`} aria-label={`${noun} members`} tabindex="-1">

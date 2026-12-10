@@ -20,14 +20,12 @@ Catalog corrections, dead links and wrong IDs go to
 
 To report a vulnerability or security problem, create a new
 [security advisory](https://github.com/AutoGitr/Overture/security/advisories/new)
-rather than a public issue. Fixes ship in a new release of the latest version;
-older versions are not patched.
+rather than a public issue.
 
 ## Supported releases
 
-The latest minor release of the latest major version gets security and bug
-fixes. Compatibility of settings, the database and the API is kept across
-minor and patch releases.
+Only the latest minor release of the latest major version gets security and
+bug fixes; see [Version lines](administration/upgrade.md#version-lines).
 
 ## What is tested
 

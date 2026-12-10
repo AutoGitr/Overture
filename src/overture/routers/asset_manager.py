@@ -1,7 +1,12 @@
 """Asset Renamer router - scan and rename misnamed art and theme files."""
 
 lazy from ..dependencies import AssetManagerDep
-lazy from ..schemas.asset_manager import AssetRenameResponse, RenameRequest, ScanRequest
+lazy from ..schemas.asset_manager import (
+    AssetRenameResponse,
+    DeleteRequest,
+    RenameRequest,
+    ScanRequest,
+)
 lazy from ..schemas.common import StatusResponse
 lazy from .auth import authenticated_router
 lazy from .responses import errors
@@ -33,3 +38,14 @@ async def rename_assets(
 ) -> AssetRenameResponse:
     """Rename a list of files. Never overwrites existing targets."""
     return await asset_mgr.rename_assets(body)
+
+
+@router.post(
+    "/delete", responses=errors({409: "The scan it names is stale; scan again"})
+)
+async def delete_assets(
+    body: DeleteRequest,
+    asset_mgr: AssetManagerDep,
+) -> AssetRenameResponse:
+    """Delete files a scan listed: JPEG, PNG and MP3 files Overture does not read."""
+    return await asset_mgr.delete_assets(body)

@@ -233,8 +233,10 @@
     border-bottom: none;
   }
 
-  .db-row:hover {
-    background: var(--bg-hover);
+  @media (hover: hover) {
+    .db-row:hover {
+      background: var(--bg-hover);
+    }
   }
 
   .db-key {

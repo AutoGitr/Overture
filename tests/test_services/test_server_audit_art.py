@@ -75,13 +75,13 @@ lazy from tests.runtime_helpers import (
 SERVER_URL = "http://plex.local:32400/library/metadata/s1/thumb/1"
 
 
-def _jpeg(*, flipped: bool = False) -> bytes:
+def _poster(*, flipped: bool = False, image_format: str = "JPEG") -> bytes:
     """A gradient poster; flipped, it looks nothing like the original."""
     image = Image.linear_gradient("L").convert("RGB")
     if flipped:
         image = image.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
     buffer = io.BytesIO()
-    image.save(buffer, format="JPEG")
+    image.save(buffer, format=image_format)
     return buffer.getvalue()
 
 
@@ -121,6 +121,7 @@ async def _audit(
     database: Database,
     image_workers: ImageWorkers,
     local: bytes | None = None,
+    local_name: str = "poster.jpg",
     server_url: str | None = SERVER_URL,
     served: httpx2.Response | None = None,
     server_item_id: str | None = "s1",
@@ -128,7 +129,7 @@ async def _audit(
     folder = tmp_path / "Alien (1979)"
     folder.mkdir()
     if local is not None:
-        (folder / "poster.jpg").write_bytes(local)
+        (folder / local_name).write_bytes(local)
     async with database.write_session() as session:
         session.add(
             served_item(
@@ -181,8 +182,8 @@ async def test_the_same_image_on_the_server_is_a_visual_match(
         app_config=app_config,
         database=database,
         image_workers=image_workers,
-        local=_jpeg(),
-        served=_image(_jpeg()),
+        local=_poster(),
+        served=_image(_poster()),
     )
 
     assert (result.status, result.reason, result.hamming) == (
@@ -194,6 +195,27 @@ async def test_the_same_image_on_the_server_is_a_visual_match(
     assert result.server_image_present
     assert result.local_path == str(tmp_path / "Alien (1979)" / "poster.jpg")
     assert [request.headers["X-Plex-Token"] for request in requests] == ["token"]
+
+
+async def test_a_png_poster_matches_the_servers_jpeg_of_it(
+    tmp_path: Path,
+    *,
+    app_config: Settings,
+    database: Database,
+    image_workers: ImageWorkers,
+) -> None:
+    result, _ = await _audit(
+        tmp_path,
+        app_config=app_config,
+        database=database,
+        image_workers=image_workers,
+        local=_poster(image_format="PNG"),
+        local_name="poster.png",
+        served=_image(_poster()),
+    )
+
+    assert (result.status, result.hamming) == (AuditStatus.PHASH_MATCH, 0)
+    assert result.local_path == str(tmp_path / "Alien (1979)" / "poster.png")
 
 
 async def test_a_different_image_on_the_server_reports_its_distance(
@@ -208,8 +230,8 @@ async def test_a_different_image_on_the_server_reports_its_distance(
         app_config=app_config,
         database=database,
         image_workers=image_workers,
-        local=_jpeg(),
-        served=_image(_jpeg(flipped=True)),
+        local=_poster(),
+        served=_image(_poster(flipped=True)),
     )
 
     assert result.status is AuditStatus.PHASH_MISMATCH
@@ -261,7 +283,7 @@ async def test_an_image_that_cannot_be_compared_says_why(
         app_config=app_config,
         database=database,
         image_workers=image_workers,
-        local=_jpeg() if has_local else None,
+        local=_poster() if has_local else None,
         server_item_id=server_item_id,
         server_url=server_url,
     )
@@ -282,7 +304,7 @@ async def test_a_server_image_that_fails_to_download_is_an_error(
         app_config=app_config,
         database=database,
         image_workers=image_workers,
-        local=_jpeg(),
+        local=_poster(),
         served=httpx2.Response(503),
     )
 
@@ -366,9 +388,7 @@ def _collection_art(
         image_clients=image_clients,
         image_cache=image_cache,
         selector=unused(ArtSelector),
-        uploads=ArtUploads(
-            database=database, image_cache=image_cache, image_workers=image_workers
-        ),
+        uploads=ArtUploads(image_cache=image_cache, image_workers=image_workers),
         remover=unused(AssetRemover),
         server_copies=unused(ServerCopies),
     )
@@ -493,8 +513,8 @@ async def test_a_collection_out_of_season_that_no_server_holds_is_not_audited(
 @pytest.mark.parametrize(
     ("served", "status"),
     [
-        (_jpeg(), AuditStatus.PHASH_MATCH),
-        (_jpeg(flipped=True), AuditStatus.PHASH_MISMATCH),
+        (_poster(), AuditStatus.PHASH_MATCH),
+        (_poster(flipped=True), AuditStatus.PHASH_MISMATCH),
     ],
 )
 async def test_a_collection_image_overture_uploaded_is_compared_with_the_servers(
@@ -509,7 +529,7 @@ async def test_a_collection_image_overture_uploaded_is_compared_with_the_servers
     result = await _audit_collection(
         tmp_path,
         served,
-        uploaded=_jpeg(),
+        uploaded=_poster(),
         app_config=app_config,
         database=database,
         image_workers=image_workers,
@@ -538,7 +558,7 @@ async def test_a_collection_without_an_upload_has_nothing_to_compare(
 ) -> None:
     result = await _audit_collection(
         tmp_path,
-        _jpeg(),
+        _poster(),
         uploaded=None,
         app_config=app_config,
         database=database,
@@ -557,8 +577,8 @@ async def test_a_collection_image_without_a_fingerprint_is_fingerprinted_from_it
 ) -> None:
     result = await _audit_collection(
         tmp_path,
-        _jpeg(),
-        uploaded=_jpeg(),
+        _poster(),
+        uploaded=_poster(),
         app_config=app_config,
         database=database,
         image_workers=image_workers,
@@ -571,7 +591,7 @@ async def test_a_collection_image_without_a_fingerprint_is_fingerprinted_from_it
     assert row is not None
     assert read_asset(
         row, ServerAsset.POSTER
-    ).fingerprint == await image_workers.compute_from_bytes(_jpeg())
+    ).fingerprint == await image_workers.compute_from_bytes(_poster())
 
 
 async def test_collection_audit_broadcasts_status_change_and_keeps_concurrent_upload(
@@ -598,7 +618,7 @@ async def test_collection_audit_broadcasts_status_change_and_keeps_concurrent_up
     image_cache = ImageCache(
         tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
     )
-    uploaded = _jpeg()
+    uploaded = _poster()
     kept = await image_cache.store_original(uploaded)
     fingerprint = await image_workers.compute_from_bytes(uploaded)
     async with database.write_session() as session:
@@ -622,7 +642,7 @@ async def test_collection_audit_broadcasts_status_change_and_keeps_concurrent_up
         session.add(row)
 
     publisher = RecordingPublisher()
-    factory, _ = mock_client_factory(lambda _req: _image(_jpeg(flipped=True)))
+    factory, _ = mock_client_factory(lambda _req: _image(_poster(flipped=True)))
     image_clients = StaticImageClients(factory())
     context = AuditContext(
         provider_registry=NoopProviderRegistry(CollectionProvider(SERVER_URL)),
@@ -718,7 +738,7 @@ async def test_a_cross_library_collection_copy_is_audited_once(
     image_cache = ImageCache(
         tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
     )
-    uploaded = _jpeg()
+    uploaded = _poster()
     kept = await image_cache.store_original(uploaded)
     fingerprint = await image_workers.compute_from_bytes(uploaded)
     async with database.write_session() as session:

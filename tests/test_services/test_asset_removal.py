@@ -14,9 +14,13 @@ lazy from overture.domain import ArtType, MediaType, ServerAsset
 lazy from overture.media_servers.adapters import ServerTheme
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.schemas.removal import AssetRemoval, RemovalTarget
-lazy from overture.services.storage.assets import AssetStorage, PathTraversalError
+lazy from overture.services.storage import media_files
+lazy from overture.services.storage.media_files import PathTraversalError
 lazy from overture.utils.errors import PublicServiceError
 lazy from tests.factories import (
+    JPEG,
+    MP3,
+    PNG,
     file_hash_of,
     seed_asset,
     seed_theme,
@@ -30,10 +34,6 @@ lazy from tests.runtime_helpers import (
     make_runtime,
     one_session,
 )
-
-JPEG = b"\xff\xd8\xff\xe0jpeg"
-PNG = b"\x89PNG\r\n\x1a\npng"
-MP3 = b"ID3\x04mp3"
 
 
 class Server:
@@ -68,16 +68,21 @@ class Server:
 
 @pytest.mark.parametrize(
     ("name", "data"),
-    [("poster.jpg", JPEG), ("poster.png", PNG), ("theme.mp3", MP3)],
+    [
+        ("poster.jpg", JPEG),
+        ("poster.png", PNG),
+        # Servers read an image whatever its extension says.
+        ("poster.png", JPEG),
+        ("theme.mp3", MP3),
+        ("Theme Song.mp3", MP3),
+    ],
 )
 def test_a_managed_image_or_theme_is_deleted(
-    tmp_path: Path, app_config: Settings, name: str, data: bytes
+    tmp_path: Path, name: str, data: bytes
 ) -> None:
     (tmp_path / name).write_bytes(data)
 
-    assert AssetStorage(app_config=app_config).delete_file(
-        tmp_path / name, str(tmp_path)
-    )
+    assert media_files.delete_file(tmp_path / name, str(tmp_path))
     assert not (tmp_path / name).exists()
 
 
@@ -86,38 +91,32 @@ def test_a_managed_image_or_theme_is_deleted(
     [
         # A file named like art whose bytes are something else stays.
         ("poster.jpg", b"#!/bin/sh"),
-        ("poster.png", JPEG),
         ("theme.mp3", b"RIFFwav"),
-        # Nothing but images and the theme is ever deleted, whatever it holds.
+        # Nothing but images and themes is ever deleted, whatever it holds.
         ("movie.mkv", JPEG),
         ("notes.mp3", MP3),
     ],
 )
-def test_anything_else_is_never_deleted(
-    tmp_path: Path, app_config: Settings, name: str, data: bytes
-) -> None:
+def test_anything_else_is_never_deleted(tmp_path: Path, name: str, data: bytes) -> None:
     (tmp_path / name).write_bytes(data)
 
     with pytest.raises(PathTraversalError):
-        AssetStorage(app_config=app_config).delete_file(tmp_path / name, str(tmp_path))
+        media_files.delete_file(tmp_path / name, str(tmp_path))
     assert (tmp_path / name).read_bytes() == data
 
 
-def test_a_link_or_a_path_outside_the_folder_is_never_deleted(
-    tmp_path: Path, app_config: Settings
-) -> None:
+def test_a_link_or_a_path_outside_the_folder_is_never_deleted(tmp_path: Path) -> None:
     folder, outside = tmp_path / "Movie", tmp_path / "Other"
     folder.mkdir()
     outside.mkdir()
     (outside / "poster.jpg").write_bytes(JPEG)
     (folder / "background.jpg").symlink_to(outside / "poster.jpg")
-    storage = AssetStorage(app_config=app_config)
 
     for path in (folder / "background.jpg", folder / ".." / "Other" / "poster.jpg"):
         with pytest.raises(PathTraversalError):
-            storage.delete_file(path, str(folder))
+            media_files.delete_file(path, str(folder))
     assert (outside / "poster.jpg").read_bytes() == JPEG
-    assert not storage.delete_file(folder / "poster.jpg", str(folder))
+    assert not media_files.delete_file(folder / "poster.jpg", str(folder))
 
 
 def _media_folder(folder: Path) -> None:

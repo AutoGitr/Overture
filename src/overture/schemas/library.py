@@ -368,6 +368,7 @@ type LibraryChangeSource = Literal[
     "assets.art",
     "assets.themes",
     "assets.rename",
+    "assets.delete",
     "assets.scan",
     "server.audit",
     "tmdb.art",

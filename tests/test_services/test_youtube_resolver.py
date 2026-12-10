@@ -706,3 +706,104 @@ async def test_youtube_requests_run_once_per_theme_download_worker(
     assert peak == 3
     release.set()
     assert await asyncio.gather(*searches) == [[]] * 5
+
+
+_COOKIES = (
+    "# Netscape HTTP Cookie File\n"
+    ".youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\texported\n"
+)
+
+
+def _cookies_file(tmp_path: Path) -> Path:
+    path = tmp_path / "cookies.txt"
+    path.write_text(_COOKIES)
+    return path
+
+
+async def test_search_signs_in_with_a_copy_of_the_cookies_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cookies = _cookies_file(tmp_path)
+    config_dir = tmp_path / "config"
+    read: list[str] = []
+
+    async def fake_exec(args: list[str], **_kwargs: object) -> ProcessResult:
+        copy = Path(args[args.index("--cookies") + 1])
+        read.append(await asyncio.to_thread(copy.read_text))
+        assert copy != cookies
+        assert copy.is_relative_to(config_dir)
+        # yt-dlp writes the cookies it ends with back to the file it read.
+        await asyncio.to_thread(copy.write_text, "# rotated\n")
+        return ProcessResult(0, b"", "")
+
+    monkeypatch.setattr(module, "run_process", fake_exec)
+
+    resolver = YouTubeResolver(config_dir, cookies_file=cookies)
+    assert await resolver.search("theme") == []
+    assert await resolver.search("theme") == []
+
+    assert read == [_COOKIES, _COOKIES]
+    assert cookies.read_text() == _COOKIES
+    assert not (config_dir / ".tmp").exists()
+
+
+async def test_search_without_cookies_makes_no_folder(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+
+    async def fake_exec(args: list[str], **_kwargs: object) -> ProcessResult:
+        assert "--cookies" not in args
+        assert list(config_dir.iterdir()) == []
+        return ProcessResult(0, b"", "")
+
+    monkeypatch.setattr(module, "run_process", fake_exec)
+
+    assert await YouTubeResolver(config_dir).search("theme") == []
+
+
+async def test_download_signs_every_yt_dlp_run_in_and_keeps_the_cookies_file(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    cookies = _cookies_file(tmp_path)
+    _fake_download(monkeypatch)
+    signed_in: list[bool] = []
+    run = module.run_process
+
+    async def record(args: list[str], **kwargs: Any) -> ProcessResult:
+        if args[:3] == [sys.executable, "-m", "yt_dlp"]:
+            signed_in.append("--cookies" in args)
+        return await run(args, **kwargs)
+
+    monkeypatch.setattr(module, "run_process", record)
+
+    audio = await YouTubeResolver(
+        tmp_path / "config", cookies_file=cookies
+    ).download_audio(
+        "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=False
+    )
+
+    assert audio.audio_bytes == b"mp3 audio"
+    assert signed_in == [True, True]
+    assert cookies.read_text() == _COOKIES
+
+
+async def test_an_unreadable_cookies_file_fails_downloads_and_searches_naming_it(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    _fake_download(monkeypatch)
+    resolver = YouTubeResolver(tmp_path, cookies_file=tmp_path / "gone.txt")
+
+    with pytest.raises(DownloadError, match="YOUTUBE_COOKIES_FILE"):
+        await resolver.download_audio(
+            "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=False
+        )
+    with pytest.raises(
+        ValueError, match="YouTube search failed: Could not read YOUTUBE_COOKIES_FILE"
+    ):
+        await resolver.search("theme")

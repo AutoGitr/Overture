@@ -7,11 +7,16 @@ import { assetManagerState } from "../../../../lib/stores/assetManagerState.svel
 import { uiState } from "../../../../lib/stores/uiState.svelte";
 import { renderWithQueryClient } from "../../../helpers/render";
 
-const { getFolderRoots, renameAssets } = vi.hoisted(() => ({
+const { deleteAssets, getFolderRoots, renameAssets } = vi.hoisted(() => ({
+  deleteAssets: vi.fn(),
   getFolderRoots: vi.fn(),
   renameAssets: vi.fn(),
 }));
-vi.mock("../../../../generated/rest/sdk.gen", () => ({ getFolderRoots, renameAssets }));
+vi.mock("../../../../generated/rest/sdk.gen", () => ({
+  deleteAssets,
+  getFolderRoots,
+  renameAssets,
+}));
 
 describe("RenamerTab results", () => {
   beforeEach(() => {
@@ -65,6 +70,47 @@ describe("RenamerTab results", () => {
         },
       }),
     );
+  });
+
+  it("deletes a conflicting file it cannot rename, once confirmed", async () => {
+    assetManagerState.handleCompleted(
+      assetScanEvent({
+        finished_at: "2026-09-05T12:00:00Z",
+        issues: [
+          assetIssue({
+            conflict: true,
+            conflict_with: "poster.jpg",
+            current_filename: "folder.jpg",
+            current_path: "/movies/Movie/folder.jpg",
+            folder: "/movies/Movie",
+            suggested_filename: "poster.jpg",
+            suggested_path: "/movies/Movie/poster.jpg",
+            potential_false_positive: false,
+          }),
+        ],
+      }),
+    );
+    deleteAssets.mockResolvedValue({
+      data: { results: [{ current_path: "/movies/Movie/folder.jpg", status: "deleted" }] },
+    });
+    renderWithQueryClient(OperationsPopup);
+
+    expect(await screen.findByRole("button", { name: "Delete 0 Files" })).toBeDisabled();
+    await fireEvent.click(screen.getByRole("checkbox", { name: /^folder[.]jpg/ }));
+    expect(screen.getByRole("button", { name: "Rename 0 Files" })).toBeDisabled();
+    await fireEvent.click(screen.getByRole("button", { name: "Delete 1 File" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+
+    await waitFor(() => expect(assetManagerState.items[0]?.deleted).toBe(true));
+    expect(deleteAssets).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: {
+          paths: ["/movies/Movie/folder.jpg"],
+          snapshot_finished_at: "2026-09-05T12:00:00Z",
+        },
+      }),
+    );
+    expect(renameAssets).not.toHaveBeenCalled();
   });
 
   it("selects renamer rows by range, and acts only on the kinds shown", async () => {

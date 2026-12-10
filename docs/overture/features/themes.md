@@ -6,55 +6,59 @@ description: Theme songs from OvertureDB, ThemerrDB and YouTube, saved as MP3.
 
 # Themes
 
-Choose OvertureDB or [ThemerrDB](https://github.com/LizardByte/ThemerrDB)
-picks, search YouTube with a duration limit, or paste a YouTube link. Every
-candidate has a preview. Saving a choice downloads it as `theme.mp3` beside the
-media, with optional loudness normalization. Each media server app plays it
-once its theme music setting is on; see
+Choose an OvertureDB or [ThemerrDB](https://github.com/LizardByte/ThemerrDB)
+pick, search YouTube, or paste a YouTube link; every candidate has a preview.
+Saving downloads it as `theme.mp3` beside the media, optionally
+loudness-normalized. Servers play it once theme music is on; see
 [Media server settings](../install/server-settings.mdx).
 
 ## YouTube search
 
-YouTube theme searches show up to 20 results within the theme duration
-limits, chosen from the first 50 videos YouTube finds. With **Auto-search
-themes on load** (Settings, on by default) a title's themes are searched for as
-soon as you open them; turn it off to search only when you choose **Search**.
+A search shows up to 20 results within the duration limits, from the first 50
+videos YouTube finds. **Auto-search themes on load** (Settings, on by default)
+searches as you open a title. `THEME_DOWNLOAD_WORKERS` keeps parallel
+downloads low, since YouTube blocks addresses that download too fast.
 
-YouTube blocks addresses that download too fast; `THEME_DOWNLOAD_WORKERS`
-keeps parallel downloads low.
+A failed download is logged with its cause and leaves the theme as it was; the
+next run, or **Download** on the theme tab, tries again.
 
-## Themes that failed to download
+## Sign in to YouTube
 
-A download that fails, such as when YouTube refuses it for a while, is logged
-with why, and the theme stays as it was. The next run, or **Download** on the
-title's theme tab, tries the same video again; yt-dlp retries within a
-download, and a rate limit pauses every download until YouTube answers again.
+When YouTube answers with **Sign in to confirm you're not a bot**:
+
+1. In a private browser window, sign in to YouTube and export the cookies in
+   Netscape `cookies.txt` format, for example with a local cookie-export
+   extension. Close the window without signing out.
+2. Save the file where Overture can read it, such as `/config/cookies.txt`.
+3. Set `YOUTUBE_COOKIES_FILE` to its path and restart Overture.
+
+Overture reads a copy at each download and never changes the file, so an
+export saved over it is used without a restart. Export it again when YouTube
+asks once more; while the file is missing or unreadable, theme downloads and
+YouTube searches fail with an error naming it. A busy account can be limited, so use one for nothing else.
+See yt-dlp's
+[notes on YouTube cookies](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies).
 
 ## No theme
 
-Some titles have no theme music. In the OvertureDB view, **No theme** drafts
-that a title has none; once the catalog carries the flag, the next OvertureDB
-sync brings it to your library, where the title's theme counts as complete and
-theme runs skip it. **Trust OvertureDB's No theme flag** under
-**Settings -> OvertureDB** controls this.
+Some titles have no theme music. **No theme** in the OvertureDB view drafts
+that flag; once the catalog has it, the title's theme counts as complete and
+theme runs skip it. **Settings → OvertureDB → Trust OvertureDB's No theme
+flag** controls this.
 
 ## Remove themes
 
-The clear button on the theme tab, and **Remove themes** for the filtered
-titles or collections, work like [removing artwork](artwork.md#remove-artwork):
-forget the selection, delete `theme.mp3` from the media folder, delete the
-server's copy, or any combination that applies.
+The theme tab's status icon, and **Remove themes** in **Filters &
+operations**, work like [removing artwork](artwork.md#remove-artwork).
 
 ## Collection themes
 
-Collections take themes too: search YouTube or paste a link on a collection's
-**Themes** tab, or let **Automatic theme** and **Assets** runs take OvertureDB
-and ThemerrDB picks in the configured order (automated YouTube search applies
-to movies and shows). On Jellyfin, BoxSet themes are written into the
-collections directory named by the server's `COLLECTIONS_PATH`.
+Search YouTube or paste a link on a collection's **Themes** tab, or let
+**Automatic theme** and Assets runs take OvertureDB and ThemerrDB picks in your
+order. On Jellyfin, collection themes are written to the server's
+`COLLECTIONS_PATH`.
 
 ## Contributing themes
 
-OvertureDB takes themes 20 seconds to 10 minutes long, so contributions leave
-out a chosen theme outside that and say why. See the
+OvertureDB takes themes from 20 seconds to 10 minutes long; see the
 [theme requirements](/overturedb/contributing/selection-guidelines#theme-requirements).

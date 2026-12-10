@@ -8,7 +8,8 @@ lazy import math
 lazy import re
 lazy import shutil
 lazy import sys
-lazy from collections.abc import Sequence
+lazy from collections.abc import AsyncGenerator, Sequence
+lazy from contextlib import asynccontextmanager
 lazy from dataclasses import dataclass
 lazy from pathlib import Path
 lazy from typing import Any, cast
@@ -59,6 +60,9 @@ _LOUDNORM_JSON_RE = re.compile(r'\{[^{}]*"input_i"[^{}]*\}')
 
 #: Marks yt-dlp's progress lines, so they stand out from its other output.
 _PROGRESS_PREFIX = "[progress]"
+
+#: The copy of the configured cookies one yt-dlp run reads, in its working folder.
+_COOKIES_COPY = "cookies.txt"
 
 _YTDLP_COMMAND = (
     sys.executable,
@@ -167,8 +171,16 @@ def _parse_search_output(stdout: bytes) -> list[ThemeSearchResult]:
 class YouTubeResolver:
     """Downloads audio from YouTube and transcodes it to VBR MP3."""
 
-    def __init__(self, config_dir: Path, *, download_workers: int = 1) -> None:
+    def __init__(
+        self,
+        config_dir: Path,
+        *,
+        download_workers: int = 1,
+        cookies_file: Path | None = None,
+    ) -> None:
+        """Work in *config_dir*, signed in to YouTube with *cookies_file* if given."""
         self._config_dir = config_dir
+        self._cookies_file = cookies_file
         self._pauses = RateLimitPause[str]()
         # yt-dlp metadata requests at once, searches included: two, so a search
         # need not wait behind a download, or one per theme download worker.
@@ -193,6 +205,31 @@ class YouTubeResolver:
         elif _is_rate_limited(result):
             pause = self._pauses.limited(_YOUTUBE)
             logger.warning("YouTube rate limit; pausing requests for %ss", pause)
+
+    @asynccontextmanager
+    async def _signed_in(self, failure: type[Exception]) -> AsyncGenerator[list[str]]:
+        """Yield the options that sign one yt-dlp run in to YouTube, if configured.
+
+        yt-dlp writes the cookies it ends with back to the file it read, so
+        each run reads its own copy: runs at once never write over each other,
+        and the configured file stays as it was exported. Without a cookies
+        file there is nothing to copy, and no folder is made.
+
+        Raises:
+            Exception: *failure*, when the configured cookies file cannot be read.
+        """
+        if self._cookies_file is None:
+            yield []
+            return
+        with operation_directory(self._config_dir) as folder:
+            copy = folder / _COOKIES_COPY
+            try:
+                await owned_thread(shutil.copyfile, self._cookies_file, copy)
+            except OSError as exc:
+                raise failure(
+                    f"Could not read YOUTUBE_COOKIES_FILE: {exc.strerror}"
+                ) from exc
+            yield ["--cookies", str(copy)]
 
     async def search(
         self,
@@ -223,18 +260,20 @@ class YouTubeResolver:
         if not targets:
             return []
 
-        cmd = [
-            *_YTDLP_COMMAND,
-            *targets,
-            "--dump-json",
-            "--flat-playlist",
-            "--no-download",
-            "--ignore-errors",
-        ]
         try:
             await self._await_pause(wait=wait)
-            async with self._requests:
-                result = await run_process(cmd, deadline=_INFO_TIMEOUT)
+            async with self._signed_in(OSError) as signed_in:
+                cmd = [
+                    *_YTDLP_COMMAND,
+                    *signed_in,
+                    *targets,
+                    "--dump-json",
+                    "--flat-playlist",
+                    "--no-download",
+                    "--ignore-errors",
+                ]
+                async with self._requests:
+                    result = await run_process(cmd, deadline=_INFO_TIMEOUT)
             self._note_result(result)
             if result.returncode != 0:
                 raise ValueError(f"YouTube search failed: {_failure_detail(result)}")
@@ -276,46 +315,49 @@ class YouTubeResolver:
         url = f"https://www.youtube.com/watch?v={youtube_id}"
 
         await progress.enter("checking")
-        info = await self._video_info(url)
-        duration = int(info.get("duration") or 0)
-        if duration < min_duration:
-            raise DurationError(
-                f"Duration {duration}s is below minimum {min_duration}s"
-            )
-        if duration > max_duration:
-            raise DurationError(f"Duration {duration}s exceeds maximum {max_duration}s")
+        async with self._signed_in(DownloadError) as signed_in:
+            info = await self._video_info(url, signed_in)
+            duration = int(info.get("duration") or 0)
+            if duration < min_duration:
+                raise DurationError(
+                    f"Duration {duration}s is below minimum {min_duration}s"
+                )
+            if duration > max_duration:
+                raise DurationError(
+                    f"Duration {duration}s exceeds maximum {max_duration}s"
+                )
 
-        title = info.get("title", "")
-        with operation_directory(self._config_dir) as tmp_dir:
-            source = await self._download_source(url, tmp_dir, progress)
-            mp3_path = await self._transcode(
-                source,
-                tmp_dir,
-                duration,
-                progress,
-                youtube_id=youtube_id,
-                title=title or None,
-                normalize_loudness=normalize_loudness,
-            )
-            if (await owned_thread(mp3_path.stat)).st_size > MAX_REMOTE_AUDIO_BYTES:
-                raise DownloadError("Theme output exceeds 50 MiB limit")
-            actual_duration = await ffprobe_duration(mp3_path)
-            if (
-                actual_duration is None
-                or not min_duration <= actual_duration <= max_duration
-            ):
-                raise DurationError("Downloaded audio has invalid duration")
-            duration = round(actual_duration)
-            await progress.enter("finalizing")
-            return ThemeAudio(
-                audio_bytes=await owned_thread(mp3_path.read_bytes),
-                title=title or None,
-                duration=duration,
-                fingerprint=await audio_hash(mp3_path),
-            )
+            with operation_directory(self._config_dir) as tmp_dir:
+                title = info.get("title", "")
+                source = await self._download_source(url, tmp_dir, progress, signed_in)
+                mp3_path = await self._transcode(
+                    source,
+                    tmp_dir,
+                    duration,
+                    progress,
+                    youtube_id=youtube_id,
+                    title=title or None,
+                    normalize_loudness=normalize_loudness,
+                )
+                if (await owned_thread(mp3_path.stat)).st_size > MAX_REMOTE_AUDIO_BYTES:
+                    raise DownloadError("Theme output exceeds 50 MiB limit")
+                actual_duration = await ffprobe_duration(mp3_path)
+                if (
+                    actual_duration is None
+                    or not min_duration <= actual_duration <= max_duration
+                ):
+                    raise DurationError("Downloaded audio has invalid duration")
+                duration = round(actual_duration)
+                await progress.enter("finalizing")
+                return ThemeAudio(
+                    audio_bytes=await owned_thread(mp3_path.read_bytes),
+                    title=title or None,
+                    duration=duration,
+                    fingerprint=await audio_hash(mp3_path),
+                )
 
-    async def _video_info(self, url: str) -> dict[str, Any]:
-        """Return yt-dlp's metadata for one video.
+    async def _video_info(self, url: str, signed_in: list[str]) -> dict[str, Any]:
+        """Return yt-dlp's metadata for one video, read with *signed_in*'s options.
 
         Raises:
             DownloadError: When the metadata cannot be fetched.
@@ -324,7 +366,7 @@ class YouTubeResolver:
             await self._await_pause(wait=True)
             async with self._requests:
                 result = await run_process(
-                    [*_YTDLP_COMMAND, "--dump-json", "--no-download", url],
+                    [*_YTDLP_COMMAND, *signed_in, "--dump-json", "--no-download", url],
                     deadline=_INFO_TIMEOUT,
                 )
         except TimeoutError as exc:
@@ -339,8 +381,11 @@ class YouTubeResolver:
         url: str,
         tmp_dir: Path,
         progress: StepProgress,
+        signed_in: list[str],
     ) -> Path:
         """Download the audio stream, reporting the progress yt-dlp prints.
+
+        *signed_in* are the options that sign the download in to YouTube.
 
         Raises:
             DownloadError: When the download fails, times out, or writes no file.
@@ -356,6 +401,7 @@ class YouTubeResolver:
             result = await run_process(
                 [
                     *_YTDLP_COMMAND,
+                    *signed_in,
                     "--max-filesize",
                     str(MAX_REMOTE_AUDIO_BYTES),
                     "-x",  # extract audio
