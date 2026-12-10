@@ -96,10 +96,8 @@ class AppSettingsUpdate(StrictBaseModel):
     overturedb_no_theme: bool | None = None
     overturedb_browse: bool | None = None
     tmdb_region: str | None = None
-    radarr_root_folder: str | None = None
     radarr_quality_profile_id: int | None = None
     radarr_search: bool | None = None
-    sonarr_root_folder: str | None = None
     sonarr_quality_profile_id: int | None = None
     sonarr_search: bool | None = None
     auto_match_art: bool | None = None

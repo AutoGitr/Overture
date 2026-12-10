@@ -545,7 +545,15 @@ class FakeArrClient(ArrClient):
         self._tag = ArrTag(id=tag_id, label=label)
         self._configured = True
         self.closed = False
-        self.held = [ArrTitle(id=1, tmdb_id=11, tvdb_id=None, tags=frozenset({77}))]
+        self.held = [
+            ArrTitle(
+                id=1,
+                tmdb_id=11,
+                tvdb_id=None,
+                tags=frozenset({77}),
+                path="/data/movies/Manual (2001)",
+            )
+        ]
         self.added: list[tuple[int, ArrRequest]] = []
         self.tag_edits: list[tuple[int, list[int], bool]] = []
         self.tag_labels: list[str] = []
@@ -571,7 +579,11 @@ class FakeArrClient(ArrClient):
 
     @override
     async def options(self) -> ArrOptions:
-        return ArrOptions(("/movies",), (ArrTag(id=4, label="HD"),))
+        return ArrOptions((ArrTag(id=4, label="HD"),))
+
+    @override
+    async def root_folders(self) -> list[str]:
+        return ["/data/kids/", "/data/movies/"]
 
     @override
     async def list_tags(self) -> list[ArrTag]:
@@ -3356,11 +3368,9 @@ def _chart(limit: int = 3) -> FilterGroup:
     return sources(TmdbChartSource(chart=TmdbChart.POPULAR, limit=limit))
 
 
-async def _set_requests(database: Database, *, folder: str = "/movies") -> None:
+async def _set_requests(database: Database) -> None:
     async with database.write_session() as session:
-        await session.merge(
-            settings_row(radarr_root_folder=folder, radarr_quality_profile_id=4)
-        )
+        await session.merge(settings_row(radarr_quality_profile_id=4))
 
 
 async def test_a_chart_keeps_its_order_for_its_region(manager: Manager) -> None:
@@ -3397,18 +3407,24 @@ async def test_missing_titles_list_and_request_what_the_library_lacks(
         (title.tmdb_id, title.title, title.requested) for title in missing.titles
     ] == [(99, "Missing 99", False)]
     assert missing.requestable
-    with pytest.raises(PublicServiceError, match="root folder"):
+    with pytest.raises(PublicServiceError, match="quality profile"):
         await manager.service.arr.request_missing(collection.id, CollectionRequest())
     await _set_requests(database)
+    radarr = manager.radarr
+    held = radarr.held
+    radarr.held = []
+    with pytest.raises(PublicServiceError, match="holds none of this library's movies"):
+        await manager.service.arr.request_missing(collection.id, CollectionRequest())
+    radarr.held = held
     result = await manager.service.arr.request_missing(
         collection.id, CollectionRequest()
     )
     assert (result.requested, result.present) == (1, 0)
-    radarr = manager.radarr
+    # The library's movie Radarr holds is in its movies folder, so requests go there.
     assert [
         (tmdb_id, request.root_folder, request.tag_ids)
         for tmdb_id, request in radarr.added
-    ] == [(99, "/movies", (77,))]
+    ] == [(99, "/data/movies/", (77,))]
     assert radarr.tag_labels == ["overture"]
     already = await manager.service.arr.request_missing(
         collection.id,

@@ -1003,7 +1003,7 @@ export const getCollectionArrOptionsQueryKey = (options: Options<GetCollectionAr
 /**
  * Get Collection Arr Options
  *
- * List where Radarr or Sonarr can put requested titles.
+ * List the quality profiles Radarr or Sonarr offers for requested titles.
  */
 export const getCollectionArrOptionsOptions = (options: Options<GetCollectionArrOptionsData>) => queryOptions<GetCollectionArrOptionsResponse, GetCollectionArrOptionsError, GetCollectionArrOptionsResponse, ReturnType<typeof getCollectionArrOptionsQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

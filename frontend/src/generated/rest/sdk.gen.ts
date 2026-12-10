@@ -497,7 +497,7 @@ export const createCollection = <ThrowOnError extends boolean = false>(options: 
 /**
  * Get Collection Arr Options
  *
- * List where Radarr or Sonarr can put requested titles.
+ * List the quality profiles Radarr or Sonarr offers for requested titles.
  */
 export const getCollectionArrOptions = <ThrowOnError extends boolean = false>(options: Options<GetCollectionArrOptionsData, ThrowOnError>): RequestResult<GetCollectionArrOptionsResponses, GetCollectionArrOptionsErrors, ThrowOnError> => (options.client ?? client).get<GetCollectionArrOptionsResponses, GetCollectionArrOptionsErrors, ThrowOnError>({ url: '/api/collections/arr-options', ...options });
 

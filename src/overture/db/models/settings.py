@@ -96,12 +96,10 @@ class AppSettingsBase(SQLModel):
     overturedb_no_theme: bool = True
     overturedb_browse: bool = True
     tmdb_region: str = Field(default="US", min_length=2, max_length=2)
-    radarr_root_folder: str = Field(default="", max_length=500)
     radarr_quality_profile_id: int | None = Field(
         default=None, ge=1, le=MAX_SAFE_INTEGER
     )
     radarr_search: bool = False
-    sonarr_root_folder: str = Field(default="", max_length=500)
     sonarr_quality_profile_id: int | None = Field(
         default=None, ge=1, le=MAX_SAFE_INTEGER
     )

@@ -2874,3 +2874,35 @@ def test_a_backup_schedule_keeps_the_backups_of_recent_upgrades() -> None:
             {"retention": retention},
             {"last_status": "never_synced"},
         ]
+
+
+def test_request_root_folder_settings_are_dropped_and_restored_empty() -> None:
+    with _at_revision("c9e4f1b7a2d3") as (conn, config):
+        conn.exec_driver_sql(
+            f"INSERT INTO app_settings ({', '.join(_SETTINGS_BEFORE_AUTO_ART)}) "  # noqa: S608 -- literal test values
+            f"VALUES ({', '.join(map(str, _SETTINGS_BEFORE_AUTO_ART.values()))})"
+        )
+        command.upgrade(config, "e4a9c2f7b158")
+        conn.exec_driver_sql(
+            "UPDATE app_settings SET radarr_root_folder = '/movies', "
+            "sonarr_root_folder = '/tv'"
+        )
+
+        def columns() -> set[str]:
+            return {
+                column["name"] for column in inspect(conn).get_columns("app_settings")
+            }
+
+        before = columns()
+
+        command.upgrade(config, "c3f7a1e9d264")
+        assert before - columns() == {"radarr_root_folder", "sonarr_root_folder"}
+        assert conn.exec_driver_sql("SELECT tmdb_region FROM app_settings").all() == [
+            ("US",)
+        ]
+
+        command.downgrade(config, "e4a9c2f7b158")
+        assert columns() == before
+        assert conn.exec_driver_sql(
+            "SELECT radarr_root_folder, sonarr_root_folder FROM app_settings"
+        ).all() == [("", "")]

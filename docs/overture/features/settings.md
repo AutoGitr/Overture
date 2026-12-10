@@ -55,8 +55,8 @@ or [itself](collections/managing.md) sets its own:
   `Generate`; off by default), **Generated colours**, **Generated poster
   group**, **OvertureDB posters** style order, **Background** and **Theme**
   requirements, and **Automatic theme**.
-- **Radarr / Sonarr:** **Request missing**, root folder, quality profile and
-  **Search when added**.
+- **Radarr / Sonarr:** **Request missing**, quality profile and **Search when
+  added**. Requests go to the root folder holding their library's titles.
 - **Display & titles:** **Sort**, Plex **Collection mode**, **Collection
   filtering**, visibility on **Library recommended**, **Home** and **Shared
   users' home**, **Sort title** and **Summary** templates, and **When

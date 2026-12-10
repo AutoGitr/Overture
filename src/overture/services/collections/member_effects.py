@@ -1,11 +1,11 @@
 """What a sync does beyond membership: requests, Radarr and Sonarr tags, Home order."""
 
+lazy from collections import Counter
 lazy from collections.abc import Sequence
-lazy from dataclasses import replace
 
 lazy from ...db.models.settings import AppSettings
 lazy from ...domain import ARR_ADDED_TAG, MediaType
-lazy from ...integrations.arr import ArrRequest, ArrTitle
+lazy from ...integrations.arr import ArrClient, ArrRequest, ArrTitle
 lazy from ...integrations.tmdb import TMDBClient
 lazy from ...repositories.collection_items import CollectionItem
 lazy from ...schemas.collections import (
@@ -87,33 +87,46 @@ class MemberEffects:
         )
 
     async def request(
-        self, media_type: MediaType, tmdb_ids: Sequence[int], settings: AppSettings
+        self,
+        media_type: MediaType,
+        tmdb_ids: Sequence[int],
+        library: Sequence[CollectionItem],
+        settings: AppSettings,
     ) -> CollectionRequestResult:
-        """Add titles to Radarr or Sonarr with the configured folder and profile.
+        """Add titles of one library to Radarr or Sonarr.
 
-        Every added title carries :data:`ARR_ADDED_TAG`, so Radarr and Sonarr
-        show which titles Overture requested.
+        Each goes to the root folder holding most of the library's titles there,
+        with the configured profile, and carries :data:`ARR_ADDED_TAG`, so
+        Radarr and Sonarr show which titles Overture requested.
         """
         arr = self._sources.arr(media_type)
-        request = _arr_request(media_type, settings)
-        held = _external_ids(await arr.titles(), media_type)
+        titles = await arr.titles()
+        held = _external_ids(titles, media_type)
+        request: ArrRequest | None = None
         result = CollectionRequestResult()
         for tmdb_id in tmdb_ids:
             try:
                 external = await self._external_id(media_type, tmdb_id)
-                if external is None:
-                    result.errors.append(f"TMDB {tmdb_id} has no TVDB ID for Sonarr")
-                elif external in held:
-                    result.present += 1
-                else:
-                    if not request.tag_ids:
-                        tag_ids = (await arr.tag_id(ARR_ADDED_TAG),)
-                        request = replace(request, tag_ids=tag_ids)
-                    await arr.add(external, request)
-                    held.add(external)
-                    result.requested += 1
             except PublicServiceError as exc:
                 result.errors.append(f"TMDB {tmdb_id}: {exc.message}")
+                continue
+            if external is None:
+                result.errors.append(f"TMDB {tmdb_id} has no TVDB ID for Sonarr")
+                continue
+            if external in held:
+                result.present += 1
+                continue
+            # Settled once, at the first title to add: what it lacks, every title lacks.
+            request = request or await _arr_request(
+                arr, media_type, titles, library, settings
+            )
+            try:
+                await arr.add(external, request)
+            except PublicServiceError as exc:
+                result.errors.append(f"TMDB {tmdb_id}: {exc.message}")
+                continue
+            held.add(external)
+            result.requested += 1
         return result
 
     async def tag(
@@ -154,24 +167,90 @@ class MemberEffects:
         return details.tvdb_id if details else None
 
 
-def _arr_request(media_type: MediaType, settings: AppSettings) -> ArrRequest:
+async def _arr_request(
+    arr: ArrClient,
+    media_type: MediaType,
+    titles: Sequence[ArrTitle],
+    library: Sequence[CollectionItem],
+    settings: AppSettings,
+) -> ArrRequest:
     movie = media_type is MediaType.MOVIE
-    folder = settings.radarr_root_folder if movie else settings.sonarr_root_folder
+    name = "Radarr" if movie else "Sonarr"
     profile = (
         settings.radarr_quality_profile_id
         if movie
         else settings.sonarr_quality_profile_id
     )
-    if not folder or profile is None:
-        name = "Radarr" if movie else "Sonarr"
+    if profile is None:
+        raise PublicServiceError(422, f"Choose a {name} quality profile in Settings")
+    folder = library_root_folder(
+        await arr.root_folders(), titles, _library_ids(library, media_type), media_type
+    )
+    if folder is None:
+        kind = "movies" if movie else "shows"
         raise PublicServiceError(
-            422, f"Choose a {name} root folder and quality profile in Settings"
+            422,
+            f"{name} holds none of this library's {kind} yet, so Overture can't "
+            f"tell which root folder to add them to; add one there first",
         )
     return ArrRequest(
         root_folder=folder,
         quality_profile_id=profile,
         search=settings.radarr_search if movie else settings.sonarr_search,
+        tag_ids=(await arr.tag_id(ARR_ADDED_TAG),),
     )
+
+
+def library_root_folder(
+    folders: Sequence[str],
+    titles: Sequence[ArrTitle],
+    library: set[int],
+    media_type: MediaType,
+) -> str | None:
+    """The root folder holding most of a library's titles in Radarr or Sonarr.
+
+    A library's titles share its folders, which Radarr or Sonarr see by their
+    own paths; matching titles by ID needs no mapping between the two.
+
+    Args:
+        folders: The server's root folders.
+        titles: Every title the server holds.
+        library: The library's TMDB IDs for Radarr, or TVDB IDs for Sonarr.
+        media_type: Which of the two.
+
+    Returns:
+        The folder, or ``None`` when the server holds none of the library's titles.
+    """
+    held = Counter(
+        folder
+        for title in titles
+        if title.path is not None
+        and _external_id(title, media_type) in library
+        and (folder := _root_folder(title.path, folders)) is not None
+    )
+    return held.most_common(1)[0][0] if held else None
+
+
+def _root_folder(path: str, folders: Sequence[str]) -> str | None:
+    """The deepest root folder *path* lies in, on Linux or Windows paths alike."""
+    within = [
+        folder
+        for folder in folders
+        if (root := folder.rstrip("/\\"))
+        and path.casefold().startswith(root.casefold())
+        and path[len(root) : len(root) + 1] in {"/", "\\"}
+    ]
+    return max(within, key=len, default=None)
+
+
+def _library_ids(library: Sequence[CollectionItem], media_type: MediaType) -> set[int]:
+    """The IDs Radarr (TMDB) or Sonarr (TVDB) knows the library's titles by."""
+    return {
+        external
+        for item in library
+        if (external := item.tmdb_id if media_type is MediaType.MOVIE else item.tvdb_id)
+        is not None
+    }
 
 
 def _external_id(title: ArrTitle, media_type: MediaType) -> int | None:

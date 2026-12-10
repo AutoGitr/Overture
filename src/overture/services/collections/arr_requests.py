@@ -42,10 +42,9 @@ class CollectionArr:
         return await self._sources.sonarr_tags()
 
     async def options(self, media_type: MediaType) -> CollectionArrOptions:
-        """The root folders and quality profiles Radarr or Sonarr offers."""
+        """The quality profiles Radarr or Sonarr offers."""
         options = await self._sources.arr(media_type).options()
         return CollectionArrOptions(
-            root_folders=list(options.root_folders),
             quality_profiles=[
                 ArrTagRead(id=profile.id, label=profile.label)
                 for profile in options.quality_profiles
@@ -139,7 +138,7 @@ class CollectionArr:
             tmdb_ids = await self._effects.missing_ids(
                 criteria, media_type, items, region=settings.tmdb_region
             )
-        result = await self._effects.request(media_type, tmdb_ids, settings)
+        result = await self._effects.request(media_type, tmdb_ids, items, settings)
         if result.errors and not result.requested:
             raise PublicServiceError(502, "; ".join(result.errors[:3]))
         return result

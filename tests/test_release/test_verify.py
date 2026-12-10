@@ -246,7 +246,7 @@ _FIXED: dict[str, Any] = {
     "/api/catalog/items/1/issue": _issue("movie.yml", "Alien"),
     "/api/catalog/items/2/issue": _issue("show.yml", "Aliens"),
     "/api/collections/tags/radarr": [{"id": 1, "label": "requests"}],
-    "/api/collections/arr-options": {"root_folders": [], "quality_profiles": []},
+    "/api/collections/arr-options": {"quality_profiles": []},
     "/api/collection-groups": [{"name": "Charts", "set": None}],
     "/api/library/items/1/record": {
         "stored": [

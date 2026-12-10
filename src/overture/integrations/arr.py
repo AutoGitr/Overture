@@ -49,13 +49,14 @@ class ArrTitle:
     tmdb_id: int | None
     tvdb_id: int | None
     tags: frozenset[int]
+    #: Its folder, as the Arr server sees it.
+    path: str | None
 
 
 @dataclass(frozen=True, slots=True)
 class ArrOptions:
-    """Where a requested title goes and how it is downloaded."""
+    """How a requested title is downloaded."""
 
-    root_folders: tuple[str, ...]
     quality_profiles: tuple[ArrTag, ...]
 
 
@@ -85,6 +86,7 @@ class _MediaRecord(BaseModel):
     tvdb_id: int | None = Field(default=None, validation_alias="tvdbId")
     imdb_id: str | None = Field(default=None, validation_alias="imdbId")
     tags: list[int] = Field(default_factory=list[int])
+    path: str | None = None
 
 
 _TAG_LIST = TypeAdapter(list[_TagRecord])
@@ -236,11 +238,8 @@ class ArrClient:
             ) from exc
 
     async def options(self) -> ArrOptions:
-        """The root folders and quality profiles requests can use, by name."""
+        """The quality profiles requests can use, by name."""
         try:
-            folders = _FOLDER_LIST.validate_python(
-                await self._request("GET", "/api/v3/rootfolder")
-            )
             profiles = _PROFILE_LIST.validate_python(
                 await self._request("GET", "/api/v3/qualityprofile")
             )
@@ -249,9 +248,6 @@ class ArrClient:
                 502, f"{self._label} returned unreadable options"
             ) from exc
         return ArrOptions(
-            root_folders=tuple(
-                sorted((folder.path for folder in folders), key=str.casefold)
-            ),
             quality_profiles=tuple(
                 sorted(
                     (ArrTag(id=profile.id, label=profile.name) for profile in profiles),
@@ -259,6 +255,18 @@ class ArrClient:
                 )
             ),
         )
+
+    async def root_folders(self) -> list[str]:
+        """The folders the server adds titles to."""
+        try:
+            folders = _FOLDER_LIST.validate_python(
+                await self._request("GET", "/api/v3/rootfolder")
+            )
+        except ValidationError as exc:
+            raise PublicServiceError(
+                502, f"{self._label} returned unreadable root folders"
+            ) from exc
+        return [folder.path for folder in folders]
 
     async def titles(self) -> list[ArrTitle]:
         """Every movie or series the server holds."""
@@ -276,6 +284,7 @@ class ArrClient:
                 tmdb_id=record.tmdb_id,
                 tvdb_id=record.tvdb_id,
                 tags=frozenset(record.tags),
+                path=record.path,
             )
             for record in records
             if record.id > 0

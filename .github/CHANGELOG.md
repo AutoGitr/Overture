@@ -11,6 +11,7 @@
 
 - **Backups:** **Backups to keep** keeps the backups taken before the 3 most recent upgrades, the ones an older release can open, which daily backups otherwise pruned within days; set **Upgrades** to keep more or none.
 - **Collections:** **Add collections** on a group's page moves any number of collections from other groups into it at once, picked from a filterable list.
+- **Collections:** **Request missing** adds each title to the root folder where Radarr or Sonarr already keep most of its library's titles, so libraries in different root folders each get their own; the root folder settings are gone.
 - **Interface:** With **Disable fetching art from media server** on, a title's art tab offers **Load from media servers**, for a title TMDB has too few images for, without changing the setting.
 - **Interface:** Dropping an image file anywhere on an art tab uploads it, and dropping a link or an image dragged from another page saves it, as pasting does.
 - **Operations:** **Delete** in Renamer deletes the images and theme MP3s you tick, after asking, such as a `folder.jpg` that cannot be renamed because a `poster.jpg` is beside it.

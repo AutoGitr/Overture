@@ -228,6 +228,10 @@ async def check_arr(
         folders = await probe(
             arr, folder_case := case("root folders"), "/api/v3/rootfolder"
         )
+        if folders is not None:
+            # Requests go where Radarr or Sonarr keep each library's titles.
+            folder_case.held = len(folders)
+            folder_case.members = [str(row.get("path")) for row in folders]
         lists = await probe(
             arr, list_case := case("import lists"), "/api/v3/importlist"
         )
@@ -251,13 +255,6 @@ async def check_arr(
                 {row["label"] for row in options["quality_profiles"]},
                 {row["name"] for row in profiles},
                 noun="profiles",
-            )
-        if folders is not None:
-            inventory(
-                folder_case,
-                set(options["root_folders"]),
-                {row["path"] for row in folders},
-                noun="folders",
             )
     except ApiError as exc:
         cases.append(Case(kind, "", kind, "Overture's options", error=str(exc)))

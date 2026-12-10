@@ -179,7 +179,7 @@ async def preview_collection(
 async def get_collection_arr_options(
     arr: CollectionArrDep, media_type: MediaTypeQuery
 ) -> CollectionArrOptions:
-    """List where Radarr or Sonarr can put requested titles."""
+    """List the quality profiles Radarr or Sonarr offers for requested titles."""
     return await arr.options(media_type)
 
 

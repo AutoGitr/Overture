@@ -765,10 +765,7 @@ describe("collection criteria", () => {
     );
     mockFetchRoutes({
       "/api/collections/capabilities": capabilities,
-      "/api/collections/arr-options": {
-        root_folders: ["/movies"],
-        quality_profiles: [{ id: 4, label: "HD" }],
-      },
+      "/api/collections/arr-options": { quality_profiles: [{ id: 4, label: "HD" }] },
     });
     const draft = $state(settingsState.toUpdatePayload());
     renderWithQueryClient(GlobalCollectionDefaults, { draft });
@@ -780,9 +777,9 @@ describe("collection criteria", () => {
     expect(draft.collection_mode_default).toBe("hide");
     await fireEvent.input(screen.getByLabelText("TMDB region"), { target: { value: "SE" } });
     expect(draft.tmdb_region).toBe("SE");
-    await chooseOption(screen.getByLabelText("Radarr root folder"), "/movies");
-    expect(draft.radarr_root_folder).toBe("/movies");
-    expect(screen.queryByLabelText("Sonarr root folder")).toBeNull();
+    await chooseOption(screen.getByLabelText("Radarr quality profile"), "HD");
+    expect(draft.radarr_quality_profile_id).toBe(4);
+    expect(screen.queryByLabelText("Sonarr quality profile")).toBeNull();
     await fireEvent.click(screen.getByLabelText("Sync mode"));
     expect(screen.queryByRole("option", { name: /^Default/ })).toBeNull();
   });

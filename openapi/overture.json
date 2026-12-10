@@ -312,12 +312,6 @@
             ],
             "title": "Radarr Quality Profile Id"
           },
-          "radarr_root_folder": {
-            "default": "",
-            "maxLength": 500,
-            "title": "Radarr Root Folder",
-            "type": "string"
-          },
           "radarr_search": {
             "default": false,
             "title": "Radarr Search",
@@ -345,12 +339,6 @@
               }
             ],
             "title": "Sonarr Quality Profile Id"
-          },
-          "sonarr_root_folder": {
-            "default": "",
-            "maxLength": 500,
-            "title": "Sonarr Root Folder",
-            "type": "string"
           },
           "sonarr_search": {
             "default": false,
@@ -427,10 +415,8 @@
           "overturedb_no_theme",
           "overturedb_browse",
           "tmdb_region",
-          "radarr_root_folder",
           "radarr_quality_profile_id",
           "radarr_search",
-          "sonarr_root_folder",
           "sonarr_quality_profile_id",
           "sonarr_search",
           "auto_match_art",
@@ -847,18 +833,6 @@
             ],
             "title": "Radarr Quality Profile Id"
           },
-          "radarr_root_folder": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Radarr Root Folder"
-          },
           "radarr_search": {
             "anyOf": [
               {
@@ -893,18 +867,6 @@
               }
             ],
             "title": "Sonarr Quality Profile Id"
-          },
-          "sonarr_root_folder": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sonarr Root Folder"
           },
           "sonarr_search": {
             "anyOf": [
@@ -4655,7 +4617,7 @@
       },
       "CollectionArrOptions": {
         "additionalProperties": false,
-        "description": "Where Radarr or Sonarr can put requested titles.",
+        "description": "How Radarr or Sonarr can download requested titles.",
         "properties": {
           "quality_profiles": {
             "items": {
@@ -4663,17 +4625,9 @@
             },
             "title": "Quality Profiles",
             "type": "array"
-          },
-          "root_folders": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Root Folders",
-            "type": "array"
           }
         },
         "required": [
-          "root_folders",
           "quality_profiles"
         ],
         "title": "CollectionArrOptions",
@@ -20591,7 +20545,7 @@
     },
     "/api/collections/arr-options": {
       "get": {
-        "description": "List where Radarr or Sonarr can put requested titles.",
+        "description": "List the quality profiles Radarr or Sonarr offers for requested titles.",
         "operationId": "get_collection_arr_options",
         "parameters": [
           {

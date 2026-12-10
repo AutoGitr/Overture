@@ -35,8 +35,14 @@ files are never deleted.
 ## Missing titles and requests
 
 A saved collection's **Missing** lists titles its lists hold that the library
-lacks; **Request** sends them to Radarr or Sonarr, as set under **Settings →
-Collections → Radarr / Sonarr**. Requested titles are tagged `overture`.
+lacks; **Request** sends them to Radarr or Sonarr, with the quality profile and
+search set under **Settings → Collections → Radarr / Sonarr**. Requested titles
+are tagged `overture`.
+
+Each title goes to the root folder where Radarr or Sonarr already keep most of
+its library's titles, so libraries in different root folders each get their
+own. Until Radarr or Sonarr hold at least one of a library's titles, its
+requests fail and ask you to add one there first.
 
 ## Member tags and labels
 

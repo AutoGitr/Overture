@@ -94,3 +94,27 @@ async def test_an_answer_that_is_not_a_lookup_is_reported_as_the_servers(
     finally:
         await client.close()
     assert refused.value.status_code == 502
+
+
+async def test_titles_and_root_folders_are_read_as_the_server_names_them() -> None:
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == "/api/v3/rootfolder":
+            return httpx2.Response(200, json=[{"path": "/data/movies/"}])
+        return httpx2.Response(
+            200,
+            json=[{"id": 7, "tmdbId": 603, "path": "/data/movies/The Matrix (1999)"}],
+        )
+
+    factory, _transport = mock_client_factory(handle)
+    client = ArrClient(
+        kind="radarr",
+        base_url="http://arr.test",
+        api_key=SecretStr("key"),
+        client_factory=factory,
+    )
+    try:
+        assert await client.root_folders() == ["/data/movies/"]
+        [title] = await client.titles()
+    finally:
+        await client.close()
+    assert (title.tmdb_id, title.path) == (603, "/data/movies/The Matrix (1999)")

@@ -972,9 +972,8 @@ class CollectionRequestResult(StrictBaseModel):
 
 
 class CollectionArrOptions(StrictBaseModel):
-    """Where Radarr or Sonarr can put requested titles."""
+    """How Radarr or Sonarr can download requested titles."""
 
-    root_folders: list[str]
     quality_profiles: list[ArrTagRead]
 
 

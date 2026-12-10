@@ -13,7 +13,6 @@
   import DataStatus from "./DataStatus.svelte";
   import FieldRow from "./FieldRow.svelte";
   import Select from "./Select.svelte";
-  import { toOptions } from "../utils/selectOptions";
   import { ARR_NAMES } from "../utils/collectionFormShared.svelte";
 
   let { draft = $bindable() }: { draft: SettingsDraft } = $props();
@@ -100,10 +99,12 @@
     arr={anyArr ? arrName : null}
   >
     {#snippet requests()}
-      <p class="hint">Where Request missing adds titles, and whether it searches for them.</p>
+      <p class="hint">
+        How Request missing adds titles. Each goes to the root folder holding most of its
+        library's titles there.
+      </p>
       {#each ARR as [mediaType, name, key] (key)}
         {@const options = mediaType === "movie" ? radarr : sonarr}
-        {@const folders = toOptions(options.data?.root_folders ?? [])}
         {@const profiles = (options.data?.quality_profiles ?? []).map((profile) => ({
           value: profile.id,
           label: profile.label,
@@ -117,14 +118,6 @@
             onretry={async () => options.refetch()}
           />
           <div class="options-col">
-            <FieldRow label={`${name} root folder`} for={`${id}-${key}-folder`}>
-              <Select
-                id={`${id}-${key}-folder`}
-                options={folders}
-                placeholder="Choose a folder"
-                bind:value={draft[`${key}_root_folder`]}
-              />
-            </FieldRow>
             <FieldRow label={`${name} quality profile`} for={`${id}-${key}-profile`}>
               <Select
                 id={`${id}-${key}-profile`}

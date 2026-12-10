@@ -210,10 +210,6 @@ export type AppSettingsRead = {
      */
     radarr_quality_profile_id: number | null;
     /**
-     * Radarr Root Folder
-     */
-    radarr_root_folder: string;
-    /**
      * Radarr Search
      */
     radarr_search: boolean;
@@ -229,10 +225,6 @@ export type AppSettingsRead = {
      * Sonarr Quality Profile Id
      */
     sonarr_quality_profile_id: number | null;
-    /**
-     * Sonarr Root Folder
-     */
-    sonarr_root_folder: string;
     /**
      * Sonarr Search
      */
@@ -386,10 +378,6 @@ export type AppSettingsUpdate = {
      */
     radarr_quality_profile_id?: number | null;
     /**
-     * Radarr Root Folder
-     */
-    radarr_root_folder?: string | null;
-    /**
      * Radarr Search
      */
     radarr_search?: boolean | null;
@@ -401,10 +389,6 @@ export type AppSettingsUpdate = {
      * Sonarr Quality Profile Id
      */
     sonarr_quality_profile_id?: number | null;
-    /**
-     * Sonarr Root Folder
-     */
-    sonarr_root_folder?: string | null;
     /**
      * Sonarr Search
      */
@@ -2211,17 +2195,13 @@ export type CollectionAdoptionRequest = {
 /**
  * CollectionArrOptions
  *
- * Where Radarr or Sonarr can put requested titles.
+ * How Radarr or Sonarr can download requested titles.
  */
 export type CollectionArrOptions = {
     /**
      * Quality Profiles
      */
     quality_profiles: Array<ArrTagRead>;
-    /**
-     * Root Folders
-     */
-    root_folders: Array<string>;
 };
 
 export type CollectionArtworkSource = 'overturedb' | 'tmdb';
