@@ -41,7 +41,7 @@
     /** Actions beside the art tabs. */
     subtabActions?: Snippet;
     content: Snippet;
-    /** Actions pinned below the scrolling page, such as a form's Save, notifications start above them. */
+    /** Actions pinned below the scrolling page, such as a form's Save. */
     footer?: Snippet;
   }
 
@@ -89,7 +89,6 @@
     tabs[next]?.focus();
     tabs[next]?.click();
   }
-
 </script>
 
 <main class="detail-panel">
@@ -237,9 +236,7 @@
     z-index: 0;
   }
 
-  /* Notifications start above it. */
   .detail-footer {
-    anchor-name: --action-bar;
     flex-shrink: 0;
     padding: var(--space-3) var(--gutter);
     border-top: var(--border-subtle);

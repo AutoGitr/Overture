@@ -133,8 +133,6 @@
 
 <style>
   .popup-overlay {
-    /* Its notifications start above its own footer, never a page's behind it. */
-    anchor-scope: --action-bar;
     --popup-margin: var(--space-3);
     /* Thinner on short screens, where every row of content counts. */
     --popup-margin-block: min(var(--popup-margin), 2dvh);
@@ -275,9 +273,7 @@
     min-height: 0;
   }
 
-  /* Notifications start above it. */
   .popup-footer {
-    anchor-name: --action-bar;
     flex-shrink: 0;
     display: flex;
     align-items: center;

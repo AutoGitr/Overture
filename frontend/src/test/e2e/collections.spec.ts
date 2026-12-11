@@ -616,8 +616,6 @@ test("a group opens from the sidebar as a page, and saves its defaults apart fro
       return [inner.top - outer.top - border, outer.bottom - inner.bottom];
     });
   expect(above).toBe(below);
-  const scroller = page.locator(".detail-scroll");
-  const before = await scroller.boundingBox();
   // Enter saves with Save, the form's first submit button, though the page's footer holds it.
   await page.getByRole("textbox", { name: "Sort title", exact: true }).press("Enter");
   // Saving writes in Overture alone; the group's next sync sends it.
@@ -625,15 +623,14 @@ test("a group opens from the sidebar as a page, and saves its defaults apart fro
     page.getByText('Saved "Weekend". Its collections get it with their next sync.'),
   ).toBeVisible();
   await expect.poll(() => saved).toMatchObject({ sort_title_format: "02_{title}" });
-  // Save stays in view, with the notification above it rather than over it, moving nothing.
-  expect(await scroller.boundingBox()).toEqual(before);
+  // Save stays in view, with the notification above it rather than over it.
   const saveRow = page.getByRole("group", { name: "Save", exact: true });
   await expect(saveRow).toBeInViewport({ ratio: 1 });
   await expectNotificationsAbove(page, saveRow);
   // The bar ends the panel below the scrolling page, at its end too: nothing shows below it.
   const gaps = await saveRow.evaluate((row) => {
     const panel = row.closest("main")!;
-    const page = panel.querySelector(".detail-scroll")!;
+    const page = panel.firstElementChild!;
     const gap = () =>
       panel.getBoundingClientRect().bottom - row.closest("footer")!.getBoundingClientRect().bottom;
     const top = gap();

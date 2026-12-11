@@ -29,15 +29,17 @@
 {/if}
 
 <style>
-  /* The window's bottom-right corner, for every surface. The open surface's
-     row of buttons along its bottom is anchored as --action-bar, and the
-     notifications start above it instead of covering it. */
+  /* One place for every surface: the window's bottom-right corner, above
+     the tallest row of buttons along the window's bottom: a full-height
+     popup's footer with touch-sized buttons, 12px of margin, 2 × 12px of
+     padding, a 44px button and a 1px border. */
   .toast-region {
     --corner: var(--space-4);
+    --buttons: 81px;
 
     position: fixed;
     top: calc(var(--corner) + var(--safe-area-top));
-    bottom: calc(max(var(--safe-area-bottom), anchor(--action-bar top, 0px)) + var(--corner));
+    bottom: calc(var(--buttons) + var(--corner) + var(--safe-area-bottom));
     right: calc(var(--corner) + var(--safe-area-right));
     z-index: var(--z-toast);
     width: min(400px, calc(100vw - 2 * var(--corner)));

@@ -53,7 +53,7 @@
 - **Emby:** Movies get their resolution and production countries, so resolution and country criteria match them.
 - **Emby:** Replacing a title's background removes the backdrops Emby downloaded, so Emby shows the new one, as Jellyfin does.
 - **Interface:** Thumbnails, uploads and art you choose by hand go ahead of the image work and downloads a running sync or Assets run has queued, instead of waiting minutes behind it, which made saving art hang and uploads seem to fail.
-- **Interface:** Notifications always appear in the window's bottom-right corner, just above a popup's buttons or a page's **Save** instead of covering them, and never move what is on screen; collection and group pages keep **Save** in view at the bottom while you scroll.
+- **Interface:** Notifications always appear in the same place, the window's bottom-right corner above the buttons along its bottom, such as a page's **Save**, instead of covering them, and never move what is on screen; collection and group pages keep **Save** in view at the bottom while you scroll.
 - **Interface:** On a phone, art and theme tabs show their status colour instead of a red cross, and tapping the open tab's status icon asks what to remove; tapped buttons, tabs, cards and rows no longer stay highlighted as if hovered.
 - **Interface:** A run's log survives a brief loss of the live connection, and downloads that finished meanwhile refresh their titles, instead of the log emptying.
 - **Interface:** While the live connection is unavailable, Overture refreshes its data only when the server reports a change, instead of downloading the whole library every 5 seconds.
