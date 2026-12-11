@@ -42,7 +42,7 @@
     "sv-router": "0.20.0"
   },
   "overrides": {
-    "cross-spawn": "7.1.2",
+    "cross-spawn": "8.0.0",
     "glob": "15.0.2",
     "js-yaml": "4.3.3"
   },
