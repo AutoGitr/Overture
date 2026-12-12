@@ -338,14 +338,17 @@ class JellyfinClient(MediaServerHttpClient):
         return self._item_pages(self._season_params(parent_id))
 
     async def tally_episodes(self, parent_id: str) -> EpisodeTally:
-        """Tally the episodes under a library or show.
+        """Tally the episodes with a file under a library or show.
 
         Episodes are counted by season, and resolutions and stream metadata are
-        aggregated per show.
+        aggregated per show. The server can also list missing and unaired
+        episodes, as Jellyfin's TheTVDB plugin adds them; those are virtual.
         """
         tally = EpisodeTally()
         async for page in self._item_pages(self._episode_params(parent_id)):
             for episode in page:
+                if episode.get("LocationType") == "Virtual":
+                    continue
                 if season_id := episode.get("SeasonId"):
                     tally.per_season[season_id] += 1
                 if show_id := episode.get("SeriesId"):

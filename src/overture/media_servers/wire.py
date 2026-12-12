@@ -227,6 +227,7 @@ class MediaBrowserItem(TypedDict, total=False):
     Etag: str | None
     SeriesId: str | None
     SeasonId: str | None
+    LocationType: str | None
     IndexNumber: int | None
     RunTimeTicks: int | None
     MediaSources: list[MediaBrowserMediaSource] | None

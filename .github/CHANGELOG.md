@@ -73,6 +73,7 @@
 - **Interface:** Sources in a source order move with ArrowUp and ArrowDown on their handle, and a person criterion keeps at least one credit role.
 - **Interface:** Deleting a custom filter asks first, and an earlier save or delete error clears when you try again.
 - **Jellyfin:** A show Jellyfin or Emby lists with two seasons under one number, such as an empty one beside the one holding the episodes, syncs instead of failing with `UNIQUE constraint failed: seasons.media_item_id, seasons.season_num`.
+- **Jellyfin:** Specials and future seasons holding only episodes Jellyfin or Emby lists as missing or unaired are left out of Overture, instead of counting as seasons that need a poster; run a full **Sync** after upgrading.
 - **Jellyfin:** A background replaced on Jellyfin or Emby shows in Overture instead of the browser's cached old one.
 - **Library:** Deleting several titles at once waits for a download saving to one of them, instead of the download failing or leaving its file unrecorded.
 - **Logs:** A request your browser cancels before Overture answers, such as an image it no longer needs, is logged as the client leaving instead of as a server error with a traceback.

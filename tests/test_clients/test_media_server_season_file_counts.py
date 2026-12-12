@@ -19,7 +19,7 @@ lazy from overture.media_servers.jellyfin.provider import JellyfinProvider
 lazy from overture.media_servers.plex.client import PlexClient
 lazy from overture.media_servers.plex.provider import PlexProvider
 lazy from tests.http_mock import mock_client_factory
-lazy from tests.media_servers import TEST_SERVER_ID, configure, server_of
+lazy from tests.media_servers import TEST_SERVER_ID, configure, media_client, server_of
 
 
 def _complete_listing(response: httpx2.Response) -> httpx2.Response:
@@ -639,6 +639,41 @@ async def test_jellyfin_lists_one_season_per_number(
     assert [
         (s.num, s.title, s.file_count, s.server_item_id) for s in result[0].seasons
     ] == [(1, "Season 1", 9, "s1"), (2, None, 4, "s2")]
+
+
+@pytest.mark.parametrize("client_type", [JellyfinClient, EmbyClient])
+async def test_episodes_without_a_file_are_not_tallied(
+    client_type: type[JellyfinClient],
+    *,
+    app_config: Settings,
+) -> None:
+    """A season of only missing or unaired episodes holds no files."""
+    server_type = ServerType.EMBY if client_type is EmbyClient else ServerType.JELLYFIN
+    configure(app_config, type=server_type)
+    configure(app_config, url="http://server.test:8096")
+    configure(app_config, api_key=SecretStr("token"))
+    on_disk = {"SeriesId": "show", "LocationType": "FileSystem", "Width": 1280}
+    missing = {"SeriesId": "show", "LocationType": "Virtual"}
+    episodes = [
+        {"Id": "s1e1", "SeasonId": "s1", **on_disk},
+        {"Id": "s1e2", "SeasonId": "s1", **missing},
+        {"Id": "s0e1", "SeasonId": "s0", **missing},
+        {"Id": "s2e1", "SeasonId": "s2", **missing},
+    ]
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.path.endswith("/Items")
+        return _complete_listing(httpx2.Response(200, json={"Items": episodes}))
+
+    factory, _ = mock_client_factory(handler)
+    client = media_client(client_type, app_config, client_factory=factory)
+    try:
+        tally = await client.tally_episodes("library")
+    finally:
+        await client.close()
+
+    assert tally.per_season == {"s1": 1}
+    assert tally.resolutions == {"show": {"720"}}
 
 
 async def test_emby_uses_prefixed_api_and_real_episode_counts(
