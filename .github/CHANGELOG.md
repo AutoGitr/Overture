@@ -4,10 +4,10 @@
 
 ### 🚨 Breaking Changes
 
+- **Collections:** **Audio codec** names DTS-HD Master Audio as DTS, as Plex's filter does, so **DCA-MA** is no longer offered: choose **DTS** in any collection that tests it, which otherwise matches nothing.
 - **Storage:** Coming from 0.3 or earlier, start 0.4, 0.5 or 0.6 once before this release, so your uploads move to `uploads/`; this release leaves them in the old `images/` folder.
 - **API:** Endpoints take their operation's name: `/api/asset-manager/` becomes `/api/renamer/`, `/api/server-audit/` becomes `/api/audit/`, and `/api/bulk/assets` becomes `/api/assets`. Live events follow: `match.*` becomes `assets.art.*`, `theme.*` `assets.themes.*`, `assets.scan.*` `renamer.*`, and `server.audit.*` `audit.*`. Job kinds `bulk_art`, `bulk_theme`, `asset_scan`, `server_audit` and `server_audit_fix` become `assets_art`, `assets_themes`, `renamer`, `audit` and `audit_fix`.
 - **API:** Settings no longer take `radarr_root_folder` or `sonarr_root_folder`, and `/api/collections/arr-options` returns only `quality_profiles`: requests go to the root folder that holds their library's titles.
-- **Collections:** **Audio codec** names DTS-HD Master Audio as DTS, as Plex's filter does, so **DCA-MA** is no longer offered: choose **DTS** in any collection that tests it, which otherwise matches nothing.
 
 ### 🚀 Features
 
