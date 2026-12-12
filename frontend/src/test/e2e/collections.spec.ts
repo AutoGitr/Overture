@@ -1,4 +1,4 @@
-import { chooseOption, expect, expectNotificationsAbove, logIn, test } from "./fixtures";
+import { chooseOption, expect, logIn, test } from "./fixtures";
 import {
   appSettings,
   collectionDetail,
@@ -623,10 +623,9 @@ test("a group opens from the sidebar as a page, and saves its defaults apart fro
     page.getByText('Saved "Weekend". Its collections get it with their next sync.'),
   ).toBeVisible();
   await expect.poll(() => saved).toMatchObject({ sort_title_format: "02_{title}" });
-  // Save stays in view, with the notification above it rather than over it.
+  // Save stays in view.
   const saveRow = page.getByRole("group", { name: "Save", exact: true });
   await expect(saveRow).toBeInViewport({ ratio: 1 });
-  await expectNotificationsAbove(page, saveRow);
   // The bar ends the panel below the scrolling page, at its end too: nothing shows below it.
   const gaps = await saveRow.evaluate((row) => {
     const panel = row.closest("main")!;

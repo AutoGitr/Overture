@@ -925,7 +925,7 @@
     "RequiredGroupName": {
       "maxLength": 200,
       "minLength": 1,
-      "pattern": "[^\\s.]|\\.{3}",
+      "pattern": "[^\\s\\x85\\uFEFF.]|\\.{3}",
       "type": "string"
     },
     "SeasonalDate": {

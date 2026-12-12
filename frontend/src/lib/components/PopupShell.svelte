@@ -128,7 +128,7 @@
       </div>
     {/if}
   </div>
-  <ToastRegion layer="popup" />
+  <ToastRegion />
 </dialog>
 
 <style>
@@ -274,13 +274,13 @@
   }
 
   .popup-footer {
-    flex-shrink: 0;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-3);
     padding: var(--space-3) var(--popup-pad);
+    flex-shrink: 0;
     border-top: var(--border-subtle);
   }
 

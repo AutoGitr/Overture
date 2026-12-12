@@ -23,14 +23,6 @@ export type Toast = {
   action?: NoticeAction;
 };
 
-/**
- * Which surface hosts a toast region, lowest first. Every region sits in the
- * window's corner; a modal popup makes everything outside it inert, so a
- * popup's region is shown instead of the window's.
- */
-const TOAST_LAYERS = ["window", "popup"] as const;
-export type ToastLayer = (typeof TOAST_LAYERS)[number];
-
 export type ConfirmOptions = {
   title: string;
   message: string;
@@ -125,14 +117,16 @@ class NotificationState {
   /** Ongoing conditions rendered above the toasts until their owner unmounts. */
   pinned = $state<Snippet[]>([]);
   confirmRequest = $state<ConfirmRequest | null>(null);
-  /** Toast regions in mount order; only the newest of the highest layer renders. */
-  private hosts = $state<{ id: symbol; layer: number }[]>([]);
+  /**
+   * Toast regions in mount order. A modal dialog makes everything outside it
+   * inert, so every modal hosts its own region and only the newest one renders.
+   */
+  private hosts = $state<symbol[]>([]);
   private nextId = 1;
   private readonly clocks = new Map<number, ToastClock>();
 
   get activeHost(): symbol | undefined {
-    const top = Math.max(...this.hosts.map((host) => host.layer));
-    return this.hosts.findLast((host) => host.layer === top)?.id;
+    return this.hosts.at(-1);
   }
 
   show(tone: NoticeTone, message: string, options: ToastOptions = {}): number {
@@ -171,13 +165,14 @@ class NotificationState {
   }
 
   /**
-   * Register a toast region; returns its release callback. A region shows
-   * below any of a higher layer, whatever order they mount in.
+   * Register a toast region; returns its release callback. The app root's
+   * region always sits below modal regions, whatever order they mount in.
    */
-  host(id: symbol, layer: ToastLayer): () => void {
-    this.hosts.push({ id, layer: TOAST_LAYERS.indexOf(layer) });
+  host(id: symbol, root: boolean): () => void {
+    if (root) this.hosts.unshift(id);
+    else this.hosts.push(id);
     return () => {
-      this.hosts = this.hosts.filter((host) => host.id !== id);
+      this.hosts = this.hosts.filter((host) => host !== id);
     };
   }
 

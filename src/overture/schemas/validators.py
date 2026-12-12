@@ -47,9 +47,13 @@ type CronExpression = Annotated[str, AfterValidator(validate_cron_expression)]
 
 #: Most characters a collection group name has.
 GROUP_NAME_LENGTH = 200
-#: A name with a character besides spaces and dots, or three dots in a row: a
+#: A character that is not blank. The server's regular expressions count U+0085
+#: as whitespace and JSON Schema's count U+FEFF, so both are named for a client
+#: to read the pattern as the server does.
+NOT_BLANK_PATTERN = r"[^\s\x85\uFEFF]"
+#: A name with a character besides blanks and dots, or three dots in a row: a
 #: group's name is a URL path segment, and a URL resolves "." and ".." away.
-GROUP_NAME_PATTERN = r"[^\s.]|\.{3}"
+GROUP_NAME_PATTERN = r"[^\s\x85\uFEFF.]|\.{3}"
 
 
 def check_group_name(name: str) -> str:
@@ -118,5 +122,7 @@ def collapse_name(value: str) -> str:
 
 #: A name someone gives a schedule or a saved filter.
 type DisplayName = Annotated[
-    str, Field(max_length=100, pattern=r"\S"), AfterValidator(collapse_name)
+    str,
+    Field(max_length=100, pattern=NOT_BLANK_PATTERN),
+    AfterValidator(collapse_name),
 ]

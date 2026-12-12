@@ -20,7 +20,7 @@
   import AppLoader from "./lib/components/AppLoader.svelte";
   import Header from "./lib/components/Header.svelte";
   import Notice from "./lib/components/Notice.svelte";
-  import PinnedNotice from "./lib/components/PinnedNotice.svelte";
+  import PinnedNotices from "./lib/components/PinnedNotices.svelte";
   import PopupShell from "./lib/components/PopupShell.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
 
@@ -170,8 +170,8 @@
 <div class="main-layout">
   <Header {onLogout} />
 
-  {#each loadErrors as { name, query } (name)}
-    <PinnedNotice>
+  <PinnedNotices>
+    {#each loadErrors as { name, query } (name)}
       <Notice
         tone="error"
         title="Couldn't load {name}"
@@ -185,10 +185,8 @@
           run: async () => query.refetch(),
         }}
       />
-    </PinnedNotice>
-  {/each}
-  {#each mediaServerState.down as server (server.server_id)}
-    <PinnedNotice>
+    {/each}
+    {#each mediaServerState.down as server (server.server_id)}
       <Notice
         tone="error"
         title={server.state === "rejected"
@@ -202,20 +200,16 @@
           run: async () => mediaServerState.check(),
         }}
       />
-    </PinnedNotice>
-  {/each}
-  {#if appUpdate.available}
-    <PinnedNotice>
+    {/each}
+    {#if appUpdate.available}
       <Notice
         tone="info"
         title="Overture was updated"
         message="Reload to use the new version; this page runs the one it opened with."
         action={{ label: "Reload", run: async () => appUpdate.apply() }}
       />
-    </PinnedNotice>
-  {/if}
-  {#if liveNotice && showLiveNotice.current}
-    <PinnedNotice>
+    {/if}
+    {#if liveNotice && showLiveNotice.current}
       <Notice
         {...liveNotice}
         action={{
@@ -225,8 +219,8 @@
           run: async () => realtimeTransport.retry(),
         }}
       />
-    </PinnedNotice>
-  {/if}
+    {/if}
+  </PinnedNotices>
 
   <div class={["main-content", { "show-detail": uiState.mobileShowDetail }]}>
     <Sidebar

@@ -19,11 +19,11 @@
 </script>
 
 <div class="actions-row" role="group" aria-label="Save">
-  {#if editor.blocker}<span class="hint actions-start" role="status">{editor.blocker}</span>{/if}
+  {#if editor.blocker}<span class="hint" role="status">{editor.blocker}</span>{/if}
   <PendingButton
     type="submit"
     form={formId}
-    class="btn btn-primary default-submit"
+    class="btn btn-primary"
     title={editor.blocker ?? "Save in Overture; its next sync sends it to the server"}
     pending={editor.busy}
     pendingLabel={syncing ? undefined : "Saving..."}
@@ -51,8 +51,8 @@
 </div>
 
 <style>
-  /* Enter submits with the first button, Save, so it comes first and sits last, in the corner. */
-  .actions-row :global(.default-submit) {
-    order: 1;
+  /* Clear of the notifications in the window's right corner. */
+  .actions-row {
+    justify-content: flex-start;
   }
 </style>

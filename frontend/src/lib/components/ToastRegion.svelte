@@ -1,74 +1,50 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { notificationState, type ToastLayer } from "../stores/notificationState.svelte";
+  import { notificationState } from "../stores/notificationState.svelte";
   import Toast from "./Toast.svelte";
 
-  /**
-   * Which surface hosts the region; every region sits in the same place. A
-   * modal popup makes everything outside it inert, so each popup hosts its
-   * own. Only one region renders at a time.
-   */
-  let { layer }: { layer: ToastLayer } = $props();
+  /** Set on the app root's region; every modal dialog mounts its own. */
+  let { root = false }: { root?: boolean } = $props();
 
+  // A modal makes everything outside it inert, so only the topmost modal's
+  // region renders: notifications stay visible and clickable above it.
   const id = Symbol("toast-region");
-  onMount(() => notificationState.host(id, layer));
+  onMount(() => notificationState.host(id, root));
   let active = $derived(notificationState.activeHost === id);
 </script>
 
 {#if active && (notificationState.pinned.length > 0 || notificationState.toasts.length > 0)}
   <section class="toast-region" aria-label="Notifications">
-    <div class="toast-stack">
-      {#each notificationState.pinned as content (content)}
-        {@render content()}
-      {/each}
-      {#each notificationState.toasts as toast (toast.id)}
-        <Toast {toast} />
-      {/each}
-    </div>
+    {#each notificationState.pinned as content (content)}
+      {@render content()}
+    {/each}
+    {#each notificationState.toasts as toast (toast.id)}
+      <Toast {toast} />
+    {/each}
   </section>
 {/if}
 
 <style>
-  /* One place for every surface: the window's bottom-right corner, above
-     the tallest row of buttons along the window's bottom: a full-height
-     popup's footer with touch-sized buttons, 12px of margin, 2 × 12px of
-     padding, a 44px button and a 1px border. */
   .toast-region {
-    --corner: var(--space-4);
-    --buttons: 81px;
-
     position: fixed;
-    top: calc(var(--corner) + var(--safe-area-top));
-    bottom: calc(var(--buttons) + var(--corner) + var(--safe-area-bottom));
-    right: calc(var(--corner) + var(--safe-area-right));
+    right: calc(var(--space-4) + var(--safe-area-right));
+    bottom: calc(var(--space-4) + var(--safe-area-bottom));
     z-index: var(--z-toast);
-    width: min(400px, calc(100vw - 2 * var(--corner)));
-    /* A scrolling box clips what lies past it: room for the toasts' shadows,
-       outside the corner's insets. */
-    box-sizing: content-box;
-    padding: var(--shadow-lg-reach);
-    margin: calc(-1 * var(--shadow-lg-reach));
     display: flex;
     flex-direction: column;
+    gap: var(--space-2);
+    width: min(400px, calc(100vw - var(--space-8)));
+    max-height: calc(100dvh - var(--space-8));
     overflow-y: auto;
     text-align: left;
     pointer-events: none;
   }
 
-  /* Down at the bottom; an auto margin, unlike flex-end, keeps the top of a
-     stack too tall for the window scrollable. */
-  .toast-stack {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    margin-top: auto;
-  }
-
   @media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
     .toast-region {
-      --corner: var(--space-2);
-
-      left: calc(var(--corner) + var(--safe-area-left));
+      left: calc(var(--space-2) + var(--safe-area-left));
+      right: calc(var(--space-2) + var(--safe-area-right));
+      bottom: calc(var(--space-2) + var(--safe-area-bottom));
       width: auto;
     }
   }

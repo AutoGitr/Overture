@@ -7,6 +7,7 @@ lazy from pydantic import Field, SecretStr, StringConstraints
 
 lazy from ..domain import AuthMode
 lazy from .base import StrictBaseModel
+lazy from .validators import NOT_BLANK_PATTERN
 
 
 class LoginRequest(StrictBaseModel):
@@ -50,7 +51,10 @@ class ApiKeyCreate(StrictBaseModel):
     name: Annotated[
         str,
         StringConstraints(
-            strip_whitespace=True, min_length=1, max_length=100, pattern=r"\S"
+            strip_whitespace=True,
+            min_length=1,
+            max_length=100,
+            pattern=NOT_BLANK_PATTERN,
         ),
     ]
 

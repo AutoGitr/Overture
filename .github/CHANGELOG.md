@@ -5,7 +5,7 @@
 ### 🚨 Breaking Changes
 
 - **Storage:** Coming from 0.3 or earlier, start 0.4, 0.5 or 0.6 once before this release, so your uploads move to `uploads/`; this release leaves them in the old `images/` folder.
-- **API:** Endpoints take their operation's name: `/api/asset-manager/` becomes `/api/renamer/`, `/api/server-audit/` becomes `/api/audit/`, and `/api/bulk/assets` becomes `/api/assets`. Live events and job kinds follow: `match.*` becomes `assets.art.*`, `theme.*` `assets.themes.*`, `assets.scan.*` `renamer.*`, and `server.audit.*` `audit.*`.
+- **API:** Endpoints take their operation's name: `/api/asset-manager/` becomes `/api/renamer/`, `/api/server-audit/` becomes `/api/audit/`, and `/api/bulk/assets` becomes `/api/assets`. Live events follow: `match.*` becomes `assets.art.*`, `theme.*` `assets.themes.*`, `assets.scan.*` `renamer.*`, and `server.audit.*` `audit.*`. Job kinds `bulk_art`, `bulk_theme`, `asset_scan`, `server_audit` and `server_audit_fix` become `assets_art`, `assets_themes`, `renamer`, `audit` and `audit_fix`.
 - **API:** Settings no longer take `radarr_root_folder` or `sonarr_root_folder`, and `/api/collections/arr-options` returns only `quality_profiles`: requests go to the root folder that holds their library's titles.
 
 ### 🚀 Features
@@ -40,7 +40,7 @@
 - **Collections:** An unmanaged collection you adopt while a new collection's first sync waits to take it over stays yours, instead of being deleted.
 - **Collections:** A collection taken off the servers keeps its copy on a server that is not configured right now, so that server's collection is managed again when it returns.
 - **Collections:** Renaming a collection to a title another collection in one of its libraries has is refused, as creating one is, instead of the two becoming one collection on the server.
-- **Collections:** **Set group** leaves a group's separator and the collections its set made in their group, and a separator can no longer be orphaned; either left a collection no one could manage.
+- **Collections:** **Assign group** leaves a group's separator and the collections its set made in their group, and a separator can no longer be orphaned; either left a collection no one could manage.
 - **Collections:** A number in criteria, such as a year, can be cleared and typed again, instead of turning into 0 as you clear it.
 - **Collections:** A set's preview shows only while it matches the set as you have it, instead of the collections an earlier version of the set would make.
 - **Collections:** A new collection's chosen preset stays shown in **Presets** when the presets reload, instead of the choice clearing while the form keeps it.
@@ -53,7 +53,7 @@
 - **Emby:** Movies get their resolution and production countries, so resolution and country criteria match them.
 - **Emby:** Replacing a title's background removes the backdrops Emby downloaded, so Emby shows the new one, as Jellyfin does.
 - **Interface:** Thumbnails, uploads and art you choose by hand go ahead of the image work and downloads a running sync or Assets run has queued, instead of waiting minutes behind it, which made saving art hang and uploads seem to fail.
-- **Interface:** Notifications always appear in the same place, the window's bottom-right corner above the buttons along its bottom, such as a page's **Save**, instead of covering them, and never move what is on screen; collection and group pages keep **Save** in view at the bottom while you scroll.
+- **Interface:** Collection and group pages keep **Save** in view at the bottom left while you scroll, where notifications do not cover it on a computer.
 - **Interface:** On a phone, art and theme tabs show their status colour instead of a red cross, and tapping the open tab's status icon asks what to remove; tapped buttons, tabs, cards and rows no longer stay highlighted as if hovered.
 - **Interface:** A run's log survives a brief loss of the live connection, and downloads that finished meanwhile refresh their titles, instead of the log emptying.
 - **Interface:** While the live connection is unavailable, Overture refreshes its data only when the server reports a change, instead of downloading the whole library every 5 seconds.

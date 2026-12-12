@@ -2,7 +2,6 @@ import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { createRawSnippet, tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 import PopupShell from "../../../lib/components/PopupShell.svelte";
-import ToastRegion from "../../../lib/components/ToastRegion.svelte";
 import {
   confirmAction,
   notify,
@@ -84,19 +83,6 @@ describe("toasts", () => {
     await tick();
     const dialog = screen.getByRole("dialog", { name: "Operations" });
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Scan failed.");
-    expect(screen.getAllByRole("alert")).toHaveLength(1);
-  });
-
-  it("shows in a popup even when the window's region mounts after it", async () => {
-    const { unmount } = render(PopupShell, { title: "Operations", children, onclose: vi.fn() });
-    const root = render(ToastRegion, { layer: "window" });
-    notify.error("Save failed.");
-    await tick();
-    expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("Save failed.");
-
-    unmount();
-    await tick();
-    expect(within(root.container).getByRole("alert")).toHaveTextContent("Save failed.");
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 });

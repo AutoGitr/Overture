@@ -15,7 +15,7 @@
           "name": {
             "maxLength": 100,
             "minLength": 1,
-            "pattern": "\\S",
+            "pattern": "[^\\s\\x85\\uFEFF]",
             "title": "Name",
             "type": "string"
           }
@@ -9494,7 +9494,7 @@
       },
       "DisplayName": {
         "maxLength": 100,
-        "pattern": "\\S",
+        "pattern": "[^\\s\\x85\\uFEFF]",
         "type": "string"
       },
       "DownloadJobEvent": {
@@ -13585,7 +13585,7 @@
       "RequiredGroupName": {
         "maxLength": 200,
         "minLength": 1,
-        "pattern": "[^\\s.]|\\.{3}",
+        "pattern": "[^\\s\\x85\\uFEFF.]|\\.{3}",
         "type": "string"
       },
       "SaveArtRequest": {
@@ -19746,7 +19746,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 1,
-              "pattern": "[^\\s.]|\\.{3}",
+              "pattern": "[^\\s\\x85\\uFEFF.]|\\.{3}",
               "title": "Name",
               "type": "string"
             }
@@ -19900,7 +19900,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 1,
-              "pattern": "[^\\s.]|\\.{3}",
+              "pattern": "[^\\s\\x85\\uFEFF.]|\\.{3}",
               "title": "Name",
               "type": "string"
             }
@@ -20019,7 +20019,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 1,
-              "pattern": "[^\\s.]|\\.{3}",
+              "pattern": "[^\\s\\x85\\uFEFF.]|\\.{3}",
               "title": "Name",
               "type": "string"
             }
@@ -20173,7 +20173,7 @@
             "schema": {
               "maxLength": 200,
               "minLength": 1,
-              "pattern": "[^\\s.]|\\.{3}",
+              "pattern": "[^\\s\\x85\\uFEFF.]|\\.{3}",
               "title": "Name",
               "type": "string"
             }
