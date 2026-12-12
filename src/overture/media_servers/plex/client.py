@@ -108,38 +108,27 @@ PLEX_COLLECTION_FILTERING: frozendict[CollectionFiltering, int] = frozendict(
 )
 
 
-#: Episode filter keys populating show-level tag sets: (query_key, attr, normalizer).
-_SHOW_TAG_FILTERS: tuple[tuple[str, str, Callable[[str, str], str | None]], ...] = (
-    (
-        "episode.audioLanguage",
-        "audio_languages",
-        stream_language_label,
-    ),
-    (
-        "episode.subtitleLanguage",
-        "subtitle_languages",
-        stream_language_label,
-    ),
-    (
-        "episode.videoCodec",
-        "video_codecs",
-        lambda title, _key: stream_codec_label(title),
-    ),
-    (
-        "episode.audioCodec",
-        "audio_codecs",
-        lambda title, _key: stream_codec_label(title),
-    ),
-    (
-        "episode.subtitleCodec",
-        "subtitle_codecs",
-        lambda title, _key: stream_codec_label(title),
-    ),
-    (
-        "episode.audioLayout",
-        "audio_layouts",
-        lambda title, _key: audio_layout_label(title),
-    ),
+def _codec_name(title: str, _key: str) -> str | None:
+    return stream_codec_label(title)
+
+
+def _layout_name(title: str, _key: str) -> str | None:
+    return audio_layout_label(title)
+
+
+#: The stream fields, whose values Plex names its own way (``dca``, ``Deutsch``),
+#: with the stream metadata each fills and how Overture names a value of it.
+_STREAM_FIELDS: frozendict[str, tuple[str, Callable[[str, str], str | None]]] = (
+    frozendict(
+        {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+            "audioLanguage": ("audio_languages", stream_language_label),
+            "subtitleLanguage": ("subtitle_languages", stream_language_label),
+            "videoCodec": ("video_codecs", _codec_name),
+            "audioCodec": ("audio_codecs", _codec_name),
+            "subtitleCodec": ("subtitle_codecs", _codec_name),
+            "audioLayout": ("audio_layouts", _layout_name),
+        }
+    )
 )
 #: Episode boolean filter keys: (query_key, attr).
 _SHOW_FLAG_FILTERS: tuple[tuple[str, str], ...] = (
@@ -153,6 +142,15 @@ _SHOW_FLAG_FILTERS: tuple[tuple[str, str], ...] = (
 #: Where an item's metadata lists a filter field's values, when not under the
 #: field's capitalised name.
 _TAG_LISTS = {"actor": "Role"}
+
+
+def plex_value_name(field: str, key: str, title: str) -> str | None:
+    """Name a value Plex lists for a filter field as synced items hold it.
+
+    ``None`` is a stream value items never hold, such as an unknown language.
+    """
+    stream = _STREAM_FIELDS.get(field.removeprefix("episode."))
+    return stream[1](title, key) if stream else title
 
 
 def _filter_key(key: str) -> str:
@@ -545,13 +543,11 @@ class PlexClient(MediaServerHttpClient):
     ) -> dict[str, StreamMetadata]:
         """Return episode stream metadata aggregated per show in *section_key*."""
         held: dict[str, StreamMetadata] = {}
-        for filter_key, attr, normalizer in _SHOW_TAG_FILTERS:
-            for key, title in await self.get_filter_choices(
+        for field, (attr, _) in _STREAM_FIELDS.items():
+            filter_key = f"episode.{field}"
+            for key, name in await self.get_filter_choices(
                 section_key, MediaType.SHOW, filter_key
             ):
-                label = normalizer(title, key)
-                if not label:
-                    continue
                 data = await self._get(
                     f"/library/sections/{section_key}/all",
                     params={
@@ -563,7 +559,7 @@ class PlexClient(MediaServerHttpClient):
                     meta = held.setdefault(
                         str(row["ratingKey"]), StreamMetadata(seen_media=True)
                     )
-                    getattr(meta, attr).add(label)
+                    getattr(meta, attr).add(name)
         for filter_key, attr in _SHOW_FLAG_FILTERS:
             data = await self._get(
                 f"/library/sections/{section_key}/all",
@@ -956,6 +952,9 @@ class PlexClient(MediaServerHttpClient):
         Plex filters by a collection's index and keeps each under the title it
         was made with, so collections are given by their rating key, which
         names them for good. Plex cannot filter by a smart collection.
+
+        A stream field's values are named as synced items hold them, so one
+        name can stand for several keys (``5.1`` and ``5.1(side)``).
         """
         if field == PLEX_COLLECTION_KEY:
             return [
@@ -976,9 +975,11 @@ class PlexClient(MediaServerHttpClient):
         )
         entries: list[object] = data["MediaContainer"].get("Directory") or []
         return [
-            (key, str(entry.get("title") or key))
+            (key, name)
             for entry in map(wire_object, entries)
-            if entry.get("key") is not None and (key := _filter_key(str(entry["key"])))
+            if entry.get("key") is not None
+            and (key := _filter_key(str(entry["key"])))
+            and (name := plex_value_name(field, key, str(entry.get("title") or key)))
         ]
 
     async def get_item_filter_choices(

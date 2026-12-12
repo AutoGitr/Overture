@@ -9,6 +9,7 @@ lazy from overture.domain import (
     CollectionOrder,
     MediaType,
 )
+lazy from overture.media_servers.plex.client import plex_value_name
 lazy from overture.media_servers.plex.query import (
     compile_plex_query,
     plex_field_keys,
@@ -417,7 +418,15 @@ class PlexServer(Server):
             labels = {str(row["value"]).casefold(): row["label"] for row in values}
             case = library.case("plex values", spec["label"])
             notes = [f"Overture offers {len(offered)}, Plex lists {len(held)}"]
-            missing = {name: key for name, key in held.items() if name not in offered}
+            # Overture offers a stream's values under its own names.
+            ours = {
+                name: value.casefold()
+                for name, key in held.items()
+                if (value := plex_value_name(entry["filter"], key, name))
+            }
+            missing = {
+                name: held[name] for name, value in ours.items() if value not in offered
+            }
             if unheld := await self.unheld(library, entry["filter"], missing):
                 notes.append(
                     f"no title holds {named([names[held[value]] for value in unheld])}"
@@ -436,7 +445,7 @@ class PlexServer(Server):
                     notes.append(f"{problem}: Overture offers TMDB's, Plex its own")
                 else:
                     case.error = problem
-            if unlisted := offered - set(held):
+            if unlisted := offered - set(ours.values()):
                 notes.append(
                     "Plex's list leaves out "
                     f"{named([labels[value] for value in unlisted])}; Overture "
@@ -488,7 +497,12 @@ class PlexServer(Server):
         key = plex.key_for(MediaType(library.media_type))
         found = f"{side} {title}"
         item = next((row for row in library.items if row["title"] == title), None)
-        if item is not None and (rating_key := item_copy_id(item, library.id)):
+        # An item lists its streams under its media, or its episodes'.
+        if (
+            item is not None
+            and plex.show_key is None
+            and (rating_key := item_copy_id(item, library.id))
+        ):
             rows = (await self.container(f"/library/metadata/{rating_key}")).get(
                 "Metadata", [{}]
             )
@@ -504,7 +518,12 @@ class PlexServer(Server):
                 f"/library/sections/{library.key}/{key.removeprefix('episode.')}",
                 PLEX_EPISODE if episode else PLEX_TYPES[library.media_type],
             )
-            if str(value).casefold() not in listed:
+            named_ours = {
+                label.casefold()
+                for name, listed_key in listed.items()
+                if (label := plex_value_name(key, listed_key, name))
+            }
+            if str(value).casefold() not in named_ours:
                 found += f"; Plex's {key} list does not name {value!r}"
         return found
 

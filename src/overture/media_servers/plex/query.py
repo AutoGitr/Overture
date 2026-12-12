@@ -218,6 +218,10 @@ def _field_pairs(
             return _tag(key, operator, keys)
         case "boolean":
             flag = bool(value) is (operator is FilterOperator.IS)
+            # A show matches "=0" by any one episode without it, and "!=1" only
+            # when no episode has it.
+            if not flag and key.startswith("episode."):
+                return [_op(key, "!=", 1)]
             return [(key, "1" if flag else "0")]
         case "integer" | "float" if plex.scale != 1:
             return _whole_units(key, operator, float(value), plex.scale)
@@ -429,7 +433,7 @@ class _Decompiler:
                     names.pop(),
                 )
             case "boolean":
-                # Plex writes "is false" as "!=1"; Overture writes it as "=0".
+                # Plex writes "is false" as "!=1", and reads "=0" as well.
                 return FilterOperator.IS, (value == "1") is (operator == "=")
             case "integer" | "float":
                 number = float(value) / plex.scale

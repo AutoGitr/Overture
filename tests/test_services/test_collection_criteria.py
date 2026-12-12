@@ -547,6 +547,7 @@ def test_plex_show_queries_test_media_fields_on_episodes() -> None:
         conditions=[
             _field(FilterField.RESOLUTION, FilterOperator.IS, "4K"),
             _field(FilterField.DOLBY_VISION, FilterOperator.IS, True),
+            _field(FilterField.HDR10_PLUS, FilterOperator.IS_NOT, True),
             _field(FilterField.AGE_RATING, FilterOperator.LT, 13),
         ]
     )
@@ -564,6 +565,9 @@ def test_plex_show_queries_test_media_fields_on_episodes() -> None:
         "episode.resolution=4k",
         "and=1",
         "episode.dovi=1",
+        "and=1",
+        # "=0" would match a show by any one episode without HDR10+.
+        "episode.hdr10plus%21=1",
         "and=1",
         "contentRatingAge%3C%3C=13",
     ]
@@ -620,7 +624,7 @@ def test_plex_tests_show_episodes_files_and_subtitles_in_its_own_units() -> None
     )
     assert movies.split("&") == [
         "sort=titleSort",
-        "mediaBitrate%3E=20000",
+        "mediaBitrate%3E=20000000",
         "and=1",
         "subtitleCodec=srt",
     ]

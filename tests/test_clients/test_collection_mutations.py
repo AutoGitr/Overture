@@ -575,6 +575,50 @@ async def test_plex_filter_choices_decode_the_keys_plex_encodes(
     ] == [("/library/sections/1/studio", "1"), ("/library/sections/2/resolution", "4")]
 
 
+@pytest.mark.parametrize(
+    ("field", "rows", "expected"),
+    [
+        (
+            "audioCodec",
+            [("dca", "dca"), ("aac", "aac")],
+            [("dca", "DTS"), ("aac", "AAC")],
+        ),
+        (
+            "episode.audioLayout",
+            [("5.1", "5.1"), ("5.1(side)", "5.1(side)")],
+            [("5.1", "5.1"), ("5.1(side)", "5.1")],
+        ),
+        (
+            "subtitleLanguage",
+            [("en-GB", "English (UK)"), ("da", "Dansk"), ("und", "Unknown")],
+            [("en-GB", "English"), ("da", "Danish")],
+        ),
+    ],
+)
+async def test_plex_stream_choices_are_named_as_synced_items_hold_them(
+    monkeypatch: pytest.MonkeyPatch,
+    app_config: Settings,
+    field: str,
+    rows: list[tuple[str, str]],
+    expected: list[tuple[str, str]],
+) -> None:
+    directory = [{"key": key, "title": title} for key, title in rows]
+    factory, _ = mock_client_factory(
+        lambda _r: httpx2.Response(
+            200, json={"MediaContainer": {"Directory": directory}}
+        )
+    )
+    client = PlexClient(
+        server=server_of(app_config), app_config=app_config, client_factory=factory
+    )
+    monkeypatch.setattr(PlexClient, "resolve_secure_url", keep_configured_plex_url)
+    try:
+        choices = await client.get_filter_choices("1", MediaType.MOVIE, field)
+    finally:
+        await client.close()
+    assert choices == expected
+
+
 async def test_plex_names_collections_by_their_rating_key_and_keys_them_by_index(
     monkeypatch: pytest.MonkeyPatch, app_config: Settings
 ) -> None:

@@ -34,6 +34,9 @@
 - **Collections:** When one server fails while collection art is saved or deleted, what the other servers already did is recorded, so the next sync finishes the rest.
 - **Collections:** A Radarr or Sonarr behind a proxy that answers with a sign-in page is reported as that server's error, instead of an internal server error.
 - **Collections:** A collection theme written to a Jellyfin collection's folder is recorded even when Jellyfin then fails to refresh, instead of failing the download.
+- **Collections:** A Plex smart collection that tests an audio or subtitle language, a codec or **Audio channels** holds every title with it, such as DTS or 5.1, instead of few or none where Plex names the value its own way.
+- **Collections:** A Plex smart collection that tests **Bitrate (Mbps)** compares it in the unit Plex filters by, instead of taking every movie for above the value.
+- **Collections:** A Plex smart collection of shows that are not HDR, Dolby Vision, HDR10+, Dolby Atmos or in progress leaves out shows with some episodes that are.
 - **Collections:** A Plex smart collection that tests **Collection** no longer tests another collection whose Plex number equals the chosen collection's ID.
 - **Collections:** Syncing one server's libraries keeps the titles a managed collection holds on your other servers.
 - **Collections:** Removing a library from a collection on Jellyfin or Emby keeps the collection there for its other libraries, instead of deleting it until the next sync made it again.

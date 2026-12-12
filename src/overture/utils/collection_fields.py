@@ -403,7 +403,7 @@ FIELDS: frozendict[FilterField, FieldSpec] = frozendict(
             _EVERY_SERVER,
             _media("subtitleCodec", "tag"),
         ),
-        # Plex counts sizes in bytes and bitrates in kilobits per second.
+        # Plex filters sizes in bytes and bitrates in bits per second.
         FilterField.FILE_SIZE: FieldSpec(
             "File size (GB)",
             FieldKind.NUMBER,
@@ -423,7 +423,10 @@ FIELDS: frozendict[FilterField, FieldSpec] = frozendict(
             _MOVIES,
             _EVERY_SERVER,
             PlexField(
-                "mediaBitrate", "integer", scale=1000, show_key="episode.mediaBitrate"
+                "mediaBitrate",
+                "integer",
+                scale=1_000_000,
+                show_key="episode.mediaBitrate",
             ),
             integer=True,
         ),
