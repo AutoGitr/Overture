@@ -356,6 +356,7 @@ async def test_plex_extracts_movie_and_show_stream_metadata(
                         {
                             "bitrate": 24500,
                             "audioChannels": 8,
+                            "audioCodec": "dca-ma",
                             "Part": [
                                 {
                                     "file": "/movies/Dune/Dune.mkv",
@@ -374,6 +375,11 @@ async def test_plex_extracts_movie_and_show_stream_metadata(
                                             "language": "English",
                                             "languageCode": "eng",
                                             "audioChannelLayout": "7.1",
+                                        },
+                                        {
+                                            "streamType": 2,
+                                            "codec": "dca",
+                                            "channels": 6,
                                         },
                                         {
                                             "streamType": 3,
@@ -400,6 +406,7 @@ async def test_plex_extracts_movie_and_show_stream_metadata(
                     {
                         "bitrate": 24500,
                         "audioChannels": 8,
+                        "audioCodec": "dca-ma",
                         "Part": [
                             {
                                 "file": "/movies/Dune/Dune.mkv",
@@ -419,6 +426,7 @@ async def test_plex_extracts_movie_and_show_stream_metadata(
                                         "languageCode": "eng",
                                         "audioChannelLayout": "7.1",
                                     },
+                                    {"streamType": 2, "codec": "dca", "channels": 6},
                                     {
                                         "streamType": 3,
                                         "codec": "hdmv_pgs_subtitle",
@@ -447,7 +455,7 @@ async def test_plex_extracts_movie_and_show_stream_metadata(
     dune, arcane = await _items(_provider(app_config, client))
 
     assert dune.video_codecs == ("HEVC",)
-    assert dune.audio_codecs == ("TrueHD",)
+    assert dune.audio_codecs == ("DTS", "TrueHD")
     assert dune.subtitle_codecs == ("PGS",)
     assert dune.audio_languages == ("English",)
     assert dune.subtitle_languages == ("French",)

@@ -49,8 +49,9 @@ class PlexField:
     type: PlexFieldType
     scale: int = 1
     show_key: str | None = None
-    #: Plex lists only ``=`` for some fields and ignores ``!=`` on them.
-    negatable: bool = True
+    #: The sections whose ``!=`` Plex honours: it lists only ``=`` for some
+    #: fields, and tests some show fields' ``!=`` on any one episode.
+    negatable: frozenset[MediaType] = _ALL_MEDIA
     #: Plex sorts by some fields its media queries cannot filter on.
     filterable: bool = True
     #: Sync stores the key Plex lists (``4k``), not its name (``4K``).
@@ -74,7 +75,11 @@ PLEX_COLLECTION_KEY = "collection"
 
 
 def _media(
-    key: str, kind: PlexFieldType, *, negatable: bool = True, keyed: bool = False
+    key: str,
+    kind: PlexFieldType,
+    *,
+    negatable: frozenset[MediaType] = _ALL_MEDIA,
+    keyed: bool = False,
 ) -> PlexField:
     """A field of the media files, which show sections test on their episodes."""
     return PlexField(
@@ -366,7 +371,7 @@ FIELDS: frozendict[FilterField, FieldSpec] = frozendict(
             FieldKind.TAG,
             _ALL_MEDIA,
             _EVERY_SERVER,
-            _media("resolution", "tag", negatable=False, keyed=True),
+            _media("resolution", "tag", negatable=frozenset(), keyed=True),
         ),
         FilterField.AUDIO_LANGUAGE: FieldSpec(
             "Audio language",
@@ -442,7 +447,7 @@ FIELDS: frozendict[FilterField, FieldSpec] = frozendict(
             FieldKind.BOOLEAN,
             _ALL_MEDIA,
             _EVERY_SERVER,
-            _media("hdr", "boolean"),
+            _media("hdr", "boolean", negatable=_MOVIES),
         ),
         FilterField.DOLBY_VISION: FieldSpec(
             "Dolby Vision",
@@ -581,7 +586,12 @@ FIELDS: frozendict[FilterField, FieldSpec] = frozendict(
             FieldKind.BOOLEAN,
             _ALL_MEDIA,
             _PLEX,
-            PlexField("inProgress", "boolean", show_key="episode.inProgress"),
+            PlexField(
+                "inProgress",
+                "boolean",
+                show_key="episode.inProgress",
+                negatable=_MOVIES,
+            ),
         ),
         FilterField.VERSIONS: FieldSpec(
             "Versions", FieldKind.NUMBER, _MOVIES, _PLEX, None, integer=True
@@ -694,11 +704,13 @@ OPERATORS: frozendict[FieldKind, tuple[FilterOperator, ...]] = frozendict(
 )
 
 
-def field_operators(field: FilterField, *, smart: bool) -> tuple[FilterOperator, ...]:
-    """The operators a collection evaluated by Overture, or by Plex if smart, takes."""
+def field_operators(
+    field: FilterField, *, smart: MediaType | None
+) -> tuple[FilterOperator, ...]:
+    """The operators *field* takes, in a Plex smart collection of type *smart*."""
     spec = FIELDS[field]
     operators = OPERATORS[spec.kind]
-    if smart and spec.plex is not None and not spec.plex.negatable:
+    if smart and spec.plex is not None and smart not in spec.plex.negatable:
         return tuple(op for op in operators if op is not FilterOperator.IS_NOT)
     return operators
 

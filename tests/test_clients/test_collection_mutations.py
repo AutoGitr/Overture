@@ -590,8 +590,19 @@ async def test_plex_filter_choices_decode_the_keys_plex_encodes(
         ),
         (
             "subtitleLanguage",
-            [("en-GB", "English (UK)"), ("da", "Dansk"), ("und", "Unknown")],
-            [("en-GB", "English"), ("da", "Danish")],
+            [
+                ("en-GB", "English (UK)"),
+                ("da", "Dansk"),
+                ("nb", "Norsk bokmål"),
+                ("nn", "Norsk nynorsk"),
+                ("und", "Unknown"),
+            ],
+            [
+                ("en-GB", "English"),
+                ("da", "Danish"),
+                ("nb", "Norwegian"),
+                ("nn", "Norwegian"),
+            ],
         ),
     ],
 )

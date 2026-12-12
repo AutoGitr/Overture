@@ -195,6 +195,7 @@ class CollectionDiscovery:
                 CollectionFieldRead.of(
                     field,
                     next(iter(local_on or servers)),
+                    media_type=media_type,
                     local=bool(local_on),
                     smart=smart,
                     labelled=smart and not tested,
@@ -213,7 +214,7 @@ class CollectionDiscovery:
         tmdb = self._app_config.tmdb_configured
         return sorted(
             (
-                CollectionFieldRead.of(field, available[0])
+                CollectionFieldRead.of(field, available[0], media_type=media_type)
                 for field, spec in FIELDS.items()
                 if (tmdb or not spec.tmdb)
                 and (

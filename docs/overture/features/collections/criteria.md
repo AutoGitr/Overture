@@ -23,6 +23,9 @@ searched by name or entered by ID.
 
 - **Resolution** matches any version of a movie or episode of a show, as Plex
   does.
+- Plex smart collections cannot test **Resolution** with **is not**, nor, for
+  shows, **HDR** or **In progress**, which Plex tests on any one episode; a
+  regular collection can.
 - Radarr tags and TMDB franchises are for movies, Sonarr tags for shows.
 - TMDB lists take IDs or links; TMDB title lists and MDBList lists can also be
   searched by name with their keys set.

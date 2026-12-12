@@ -155,7 +155,6 @@ def _record_audio_stream(
     codec: str | None,
     stream: PlexStream,
     text: str,
-    audio_channels: int | None,
 ) -> None:
     if codec:
         meta.audio_codecs.add(codec)
@@ -163,15 +162,15 @@ def _record_audio_stream(
         stream.get("language"), stream.get("languageCode")
     ):
         meta.audio_languages.add(lang)
-    if layout := audio_layout_label(stream.get("audioChannelLayout"), audio_channels):
+    # Plex's filter tests the layout it recorded, so none is guessed from the
+    # channel count.
+    if layout := audio_layout_label(stream.get("audioChannelLayout")):
         meta.audio_layouts.add(layout)
     if "atmos" in text:
         meta.atmos = True
 
 
-def _record_plex_stream(
-    meta: StreamMetadata, stream: PlexStream, audio_channels: int | None
-) -> None:
+def _record_plex_stream(meta: StreamMetadata, stream: PlexStream) -> None:
     """Fold one Plex media stream into *meta*."""
     stream_type = stream.get("streamType")
     codec = stream_codec_label(stream.get("codec"))
@@ -181,7 +180,7 @@ def _record_plex_stream(
     if stream_type == 1:
         _record_video_stream(meta, codec, stream, text)
     elif stream_type == 2:
-        _record_audio_stream(meta, codec, stream, text, audio_channels)
+        _record_audio_stream(meta, codec, stream, text)
     elif stream_type == 3:
         if codec:
             meta.subtitle_codecs.add(codec)
@@ -218,12 +217,7 @@ def _plex_stream_metadata(media: Sequence[PlexMedia]) -> StreamMetadata:
             meta.hdr = True
         streams = [stream for part in parts for stream in (part.get("Stream") or [])]
         for stream in streams:
-            _record_plex_stream(meta, stream, version.get("audioChannels"))
-        if not any(
-            stream.get("streamType") == 2 and stream.get("audioChannelLayout")
-            for stream in streams
-        ) and (layout := audio_layout_label(None, version.get("audioChannels"))):
-            meta.audio_layouts.add(layout)
+            _record_plex_stream(meta, stream)
     return meta
 
 

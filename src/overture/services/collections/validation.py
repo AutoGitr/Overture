@@ -122,7 +122,9 @@ class CollectionValidator:
                     else f"{label} is not available for "
                     f"{self._library_scope(library_id, media_type)}",
                 )
-            if condition.operator not in field_operators(condition.field, smart=smart):
+            if condition.operator not in field_operators(
+                condition.field, smart=media_type if smart else None
+            ):
                 raise PublicServiceError(
                     422,
                     f"{field_label(condition.field, server)} cannot be tested with "
@@ -156,7 +158,7 @@ class CollectionValidator:
                     f"{label} is not available for {media_type.plural} on "
                     f"{spoken_list(server.display_name for server in sorted(servers))}",
                 )
-            if condition.operator not in field_operators(condition.field, smart=False):
+            if condition.operator not in field_operators(condition.field, smart=None):
                 raise PublicServiceError(
                     422,
                     f"{label} cannot be tested with {condition.operator.label}",

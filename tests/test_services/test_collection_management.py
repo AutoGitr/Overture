@@ -4083,6 +4083,18 @@ def test_kind_recommendation_follows_what_plex_can_evaluate(
     )
 
 
+def test_shows_that_are_not_hdr_suit_a_regular_collection(manager: Manager) -> None:
+    criteria = where(FilterField.HDR, FilterOperator.IS_NOT, True)
+    found = recommend_kind(
+        criteria,
+        manager.service.discovery.capabilities(MediaType.SHOW),
+        media_type=MediaType.SHOW,
+        order=CollectionOrder.TITLE_ASC,
+    )
+    assert found is not None
+    assert found.kind is CollectionKind.REGULAR
+
+
 async def test_preview_counts_titles_tmdb_has_not_described_yet(
     manager: Manager, database: Database
 ) -> None:

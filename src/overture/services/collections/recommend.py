@@ -21,7 +21,9 @@ def _tests(
     """Whether a regular collection, or a smart one if *smart*, can test it."""
     return field_available(
         condition.field, server, media_type, smart=smart
-    ) and condition.operator in field_operators(condition.field, smart=smart)
+    ) and condition.operator in field_operators(
+        condition.field, smart=media_type if smart else None
+    )
 
 
 def _native(
@@ -30,7 +32,7 @@ def _native(
     """Whether Plex tests the condition itself, rather than Overture's label."""
     return plex_tests(
         condition.field, server, media_type
-    ) and condition.operator in field_operators(condition.field, smart=True)
+    ) and condition.operator in field_operators(condition.field, smart=media_type)
 
 
 def _named(condition: FieldCondition) -> str:

@@ -54,6 +54,7 @@ lazy from overture.utils.collection_fields import (
     dimension_available,
     field_available,
     field_label,
+    field_operators,
     labelled_field,
 )
 lazy from tests.collection_helpers import library_rule
@@ -585,6 +586,22 @@ def test_plex_show_queries_test_media_fields_on_episodes() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "field", [FilterField.HDR, FilterField.IN_PROGRESS, FilterField.RESOLUTION]
+)
+def test_plex_smart_collections_of_shows_cannot_negate_what_plex_tests_per_episode(
+    field: FilterField,
+) -> None:
+    assert FilterOperator.IS_NOT not in field_operators(field, smart=MediaType.SHOW)
+    assert FilterOperator.IS_NOT in field_operators(field, smart=None)
+    assert (FilterOperator.IS_NOT in field_operators(field, smart=MediaType.MOVIE)) is (
+        field is not FilterField.RESOLUTION
+    )
+    assert FilterOperator.IS_NOT in field_operators(
+        FilterField.DOLBY_VISION, smart=MediaType.SHOW
+    )
+
+
 def test_plex_tests_show_episodes_files_and_subtitles_in_its_own_units() -> None:
     shows = compile_plex_query(
         FilterGroup(
@@ -814,7 +831,7 @@ def test_the_contract_says_which_fields_match_ignoring_case(
     field: FilterField, asked: str
 ) -> None:
     """The editor reads ``ignores_case`` to list a value as the one it matches."""
-    read = CollectionFieldRead.of(field, ServerType.PLEX)
+    read = CollectionFieldRead.of(field, ServerType.PLEX, media_type=MediaType.MOVIE)
     assert read.ignores_case is True
     assert _matches(_item(), _field(field, FilterOperator.IS, asked))
 

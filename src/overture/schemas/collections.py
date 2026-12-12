@@ -1058,6 +1058,7 @@ class CollectionFieldRead(StrictBaseModel):
         field: FilterField,
         server: ServerType,
         *,
+        media_type: MediaType,
         local: bool = True,
         smart: bool = False,
         labelled: bool = False,
@@ -1068,8 +1069,10 @@ class CollectionFieldRead(StrictBaseModel):
             field=field,
             label=field_label(field, server),
             kind=spec.kind,
-            operators=list(field_operators(field, smart=False)),
-            smart_operators=list(field_operators(field, smart=True)) if smart else [],
+            operators=list(field_operators(field, smart=None)),
+            smart_operators=list(field_operators(field, smart=media_type))
+            if smart
+            else [],
             local=local,
             smart=smart,
             labelled=labelled,
