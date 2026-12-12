@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-12
+
 ### 🚨 Breaking Changes
 
 - **Collections:** **Audio codec** names DTS-HD Master Audio as DTS, as Plex's filter does, so **DCA-MA** is no longer offered: choose **DTS** in any collection that tests it, which otherwise matches nothing.
