@@ -9,10 +9,11 @@ them.
 lazy import asyncio
 lazy import ipaddress
 lazy import math
-lazy from collections.abc import AsyncGenerator
+lazy from collections.abc import AsyncGenerator, Generator
 lazy from contextlib import (
     AbstractAsyncContextManager,
     asynccontextmanager,
+    contextmanager,
     nullcontext,
 )
 lazy from dataclasses import dataclass
@@ -67,7 +68,13 @@ IMAGE_HOST_PAUSES = RateLimitPause[str]()
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
 
-MAX_SNIFF_BYTES = 256 * 1024
+#: How far into an image its size is looked for. Photoshop can write megabytes
+#: of metadata before it.
+MAX_SNIFF_BYTES = 4 * 1024 * 1024
+
+
+#: How long an image host may stay silent.
+IMAGE_TIMEOUT_SECONDS = 30.0
 
 
 MAX_IMAGE_REDIRECTS = 5
@@ -205,6 +212,17 @@ def is_valid_image_format(url: str) -> bool:
     return "." not in filename or filename.endswith((".jpg", ".jpeg", ".png"))
 
 
+@contextmanager
+def _naming_host(url: str) -> Generator[None]:
+    """Say which host did not answer, whatever the HTTP client raised."""
+    try:
+        yield
+    except (httpx2.HTTPError, httpx2.InvalidURL) as exc:
+        raise ImageHostUnreachableError(
+            f"Could not reach {_host(url)}: {str(exc) or type(exc).__name__}"
+        ) from exc
+
+
 @asynccontextmanager
 async def _image_response(
     url: str,
@@ -301,39 +319,45 @@ async def sniff_image_size(
     url: str,
     client: httpx2.AsyncClient,
     *,
+    request_timeout: float = IMAGE_TIMEOUT_SECONDS,
     allow_private: bool = False,
     headers: dict[str, str] | None = None,
 ) -> tuple[int, int]:
-    """Close the stream as soon as dimensions are available, within the sniff limit.
-
-    Returns ``(0, 0)`` when the image cannot be measured.
+    """Return an image's width and height, reading no further than it has to.
 
     Raises:
-        RateLimitedError: When the image host is rate-limiting Overture.
+        RateLimitedError: When the host is rate-limiting Overture.
+        ImageHostUnreachableError: When the host does not answer.
+        RemoteImageError: When it answers anything but an image Overture takes.
     """
-    try:
+    with _naming_host(url):
         async with _image_response(
             url,
             client,
-            request_timeout=5.0,
+            request_timeout=request_timeout,
             allow_private=allow_private,
             headers=headers,
         ) as response:
             _response_size(response, MAX_IMAGE_BYTES)
-            parser = ImageFile.Parser()
-            consumed = 0
-            async for chunk in response.aiter_bytes(chunk_size=1024):
-                consumed += len(chunk)
-                if consumed > MAX_SNIFF_BYTES:
-                    return 0, 0
-                parser.feed(chunk)
-                if parser.image:
-                    return parser.image.size
-    except RateLimitedError:
-        raise
-    except RemoteImageError, httpx2.HTTPError, httpx2.InvalidURL, OSError, ValueError:
-        return 0, 0
-    return 0, 0
+            return await _leading_image_size(response)
+
+
+async def _leading_image_size(response: httpx2.Response) -> tuple[int, int]:
+    """Read *response* until the image in it names its size."""
+    parser = ImageFile.Parser()
+    consumed = 0
+    # The parser reads what it holds from the start at every chunk.
+    async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+        consumed += len(chunk)
+        try:
+            parser.feed(chunk)
+        except (OSError, ValueError, Image.DecompressionBombError) as exc:
+            raise RemoteImageError("The image cannot be read") from exc
+        if parser.image:
+            return parser.image.size
+        if consumed >= MAX_SNIFF_BYTES:
+            break
+    raise RemoteImageError("The link holds no image whose size can be read")
 
 
 def normalise_content_type(content_type: str) -> str:
@@ -388,25 +412,22 @@ async def fetch_image(
     retries_left = rate_limit_retries
     while True:
         try:
-            return await _fetch_image_once(
-                url,
-                client,
-                allow_generic_image=allow_generic_image,
-                allow_private=allow_private,
-                headers=headers,
-                params=params,
-                max_bytes=max_bytes,
-                on_progress=on_progress,
-                transfer_slots=transfer_slots,
-            )
+            with _naming_host(url):
+                return await _fetch_image_once(
+                    url,
+                    client,
+                    allow_generic_image=allow_generic_image,
+                    allow_private=allow_private,
+                    headers=headers,
+                    params=params,
+                    max_bytes=max_bytes,
+                    on_progress=on_progress,
+                    transfer_slots=transfer_slots,
+                )
         except RateLimitedError:
             if not retries_left:
                 raise
             retries_left -= 1
-        except (httpx2.HTTPError, httpx2.InvalidURL) as exc:
-            raise ImageHostUnreachableError(
-                f"Could not reach {_host(url)}: {str(exc) or type(exc).__name__}"
-            ) from exc
 
 
 async def _fetch_image_once(
@@ -431,7 +452,7 @@ async def _fetch_image_once(
         async with _image_response(
             url,
             client,
-            request_timeout=30.0,
+            request_timeout=IMAGE_TIMEOUT_SECONDS,
             allow_private=allow_private,
             headers=headers,
             params=params,

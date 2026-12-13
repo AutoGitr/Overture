@@ -14,6 +14,10 @@
 
 ### 🐛 Bug fixes
 
+- **Artwork:** A link that cannot be saved is refused with the reason, such as what its host answered, instead of one message for every cause.
+- **Artwork:** A link to a JPEG that starts with a lot of metadata, as Photoshop writes, is saved instead of refused.
+- **Artwork:** A link to an image on a slow host is no longer refused after 5 seconds; the host gets 30, as it does for the download.
+- **Artwork:** An image host that rate-limits Overture no longer empties the list of alternatives Plex offers; the images it holds are listed without their size.
 - **Artwork:** Uploading an image of more than about 179 megapixels is refused with the reason, instead of failing with an internal server error.
 - **Collections:** **Request missing** goes on with the other titles when TMDB cannot answer for one, and names it, instead of ending the whole request.
 - **Docker:** A media-server secret in `/run/secrets` that links to a file outside that folder is skipped with a warning, as the other secrets are.

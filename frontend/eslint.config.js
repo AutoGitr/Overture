@@ -436,7 +436,11 @@ export default [
   // The build scripts run the project's own Bun.
   {
     files: ["scripts/**"],
-    rules: { "sonarjs/no-os-command-from-path": "off" },
+    rules: {
+      "sonarjs/no-os-command-from-path": "off",
+      // The bundle check reads what the build writes, which a checkout does not have.
+      "unicorn/no-missing-local-resource": ["error", { ignore: ["**/src/overture/frontend/**"] }],
+    },
   },
 
   // A benchmark measures and asserts nothing.

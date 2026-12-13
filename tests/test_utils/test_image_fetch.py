@@ -2,6 +2,7 @@
 
 lazy import asyncio
 lazy import base64
+lazy import io
 lazy import threading
 lazy from collections.abc import Iterator
 lazy from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -277,19 +278,9 @@ async def test_image_request_rejects_untrusted_private_redirect(
         transport=httpx2.MockTransport(handler),
         follow_redirects=True,
     ) as client:
-        if sniff:
-            assert await sniff_image_size(
-                "https://images.test/one.png",
-                client,
-                allow_private=True,
-            ) == (0, 0)
-        else:
-            with pytest.raises(RemoteImageError, match="Unsafe image redirect"):
-                await fetch_image(
-                    "https://images.test/one.png",
-                    client,
-                    allow_private=True,
-                )
+        request = sniff_image_size if sniff else fetch_image
+        with pytest.raises(RemoteImageError, match="Unsafe image redirect"):
+            await request("https://images.test/one.png", client, allow_private=True)
 
 
 async def test_sniff_image_size_rejects_a_private_initial_url(
@@ -303,7 +294,26 @@ async def test_sniff_image_size_rejects_a_private_initial_url(
 
     monkeypatch.setattr(image_mod, "is_private_url", private_url)
     async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
-        assert await sniff_image_size("http://127.0.0.1/poster.jpg", client) == (0, 0)
+        with pytest.raises(RemoteImageError, match="Private image URLs"):
+            await sniff_image_size("http://127.0.0.1/poster.jpg", client)
+
+
+async def test_an_image_is_measured_behind_a_megabyte_of_metadata() -> None:
+    encoded = io.BytesIO()
+    Image.new("RGB", (1000, 1500)).save(encoded, format="JPEG")
+    jpeg = encoded.getvalue()
+    # Photoshop writes its history as APP1 segments, ahead of the size.
+    segment = b"\xff\xe1" + (65_535).to_bytes(2) + bytes(65_533)
+    padded = jpeg[:2] + segment * 16 + jpeg[2:]
+
+    def handler(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200, headers={"content-type": "image/jpeg"}, content=padded
+        )
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+        size = await sniff_image_size("https://images.test/one.jpg", client)
+    assert size == (1000, 1500)
 
 
 async def test_sniff_strips_cross_origin_credentials_and_closes_response() -> None:
@@ -350,14 +360,9 @@ async def test_image_request_bounds_redirect_loops(
 
     monkeypatch.setattr(image_mod, "MAX_IMAGE_REDIRECTS", 2)
     async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
-        if sniff:
-            assert await sniff_image_size("https://images.test/one.png", client) == (
-                0,
-                0,
-            )
-        else:
-            with pytest.raises(RemoteImageError, match="Too many image redirects"):
-                await fetch_image("https://images.test/one.png", client)
+        request = sniff_image_size if sniff else fetch_image
+        with pytest.raises(RemoteImageError, match="Too many image redirects"):
+            await request("https://images.test/one.png", client)
 
     assert len(requests) == 3
 
@@ -472,12 +477,22 @@ async def test_a_failed_status_names_the_host_without_pausing_it() -> None:
 
 
 @pytest.mark.usefixtures("pause_clock")
-async def test_sniffing_reports_a_rate_limit_instead_of_no_size() -> None:
+async def test_measuring_says_what_the_host_answered() -> None:
+    page = httpx2.Response(200, headers={"content-type": "text/html"}, content=b"<p>")
+    cut = httpx2.Response(
+        200, headers={"content-type": "image/png"}, content=b"\x89PNG"
+    )
     transport = _host_handler(
-        {"tpdb.test": [httpx2.Response(404), httpx2.Response(429)]}
+        {"tpdb.test": [httpx2.Response(404), page, cut, httpx2.Response(429)]}
     )
     async with httpx2.AsyncClient(transport=transport) as client:
-        assert await sniff_image_size("https://tpdb.test/p.png", client) == (0, 0)
+        for reason in (
+            "returned HTTP 404",
+            "returned text/html",
+            "no image whose size",
+        ):
+            with pytest.raises(RemoteImageError, match=reason):
+                await sniff_image_size("https://tpdb.test/p.png", client)
         with pytest.raises(RateLimitedError, match="pausing them for 60s"):
             await sniff_image_size("https://tpdb.test/p.png", client)
 

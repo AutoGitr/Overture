@@ -38,7 +38,7 @@ lazy from overture.utils.errors import (
     NotFoundError,
     UnavailableError,
 )
-lazy from overture.utils.image_fetch import RateLimitedError
+lazy from overture.utils.image_fetch import RateLimitedError, RemoteImageError
 lazy from tests.factories import (
     MediaItemFactory,
     SeasonFactory,
@@ -545,6 +545,39 @@ async def test_save_art_reports_a_rate_limit_met_while_measuring(
             item_id=1,
             art_type=ArtType.POSTER,
             body=SaveArtRequest(url="https://image.tmdb.org/t/p/original/a.jpg"),
+        )
+
+
+async def test_save_art_says_why_a_link_is_refused(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    async def accept(_target_url: str, **_kwargs: object) -> None:
+        return None
+
+    async def sniff(*_args: object, **_kwargs: object) -> tuple[int, int]:
+        raise RemoteImageError("images.test returned HTTP 403")
+
+    monkeypatch.setattr(choice, "_validate_art_url", accept)
+    monkeypatch.setattr(choice, "sniff_image_size", sniff)
+
+    def no_headers(_url: str) -> dict[str, str]:
+        return {}
+
+    service = _art_service(
+        app_config=app_config,
+        database=database,
+        provider_registry=NoopProviderRegistry(
+            SimpleNamespace(get_download_headers=no_headers)
+        ),
+        image_clients=StaticImageClients(),
+    )
+    with pytest.raises(
+        InvalidRequestError, match=r"^images\.test returned HTTP 403\.$"
+    ):
+        await service.save(
+            item_id=1,
+            art_type=ArtType.POSTER,
+            body=SaveArtRequest(url="https://images.test/a.jpg"),
         )
 
 

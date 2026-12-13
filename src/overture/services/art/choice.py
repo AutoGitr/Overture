@@ -15,11 +15,10 @@ lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.art import SaveArtRequest
 lazy from overture.services.art.uploads import ArtUploads
 lazy from overture.utils.art_urls import PublicArtUrl, public_art_url
-lazy from overture.utils.errors import (
-    InvalidRequestError,
-)
+lazy from overture.utils.errors import InvalidRequestError, UnavailableError
 lazy from overture.utils.image import is_valid_aspect_ratio
 lazy from overture.utils.image_fetch import (
+    RemoteImageError,
     is_valid_image_format,
     raise_if_rate_limited,
     sniff_image_size,
@@ -103,23 +102,25 @@ class ArtSelector:
         """Return the image's dimensions, fetching them when the client omitted them.
 
         Raises:
-            InvalidRequestError: When the remote image cannot be measured.
+            InvalidRequestError: When the link does not lead to an image
+                Overture takes.
+            UnavailableError: When its host does not answer, or rate-limits.
         """
         if width is not None and height is not None:
             return width, height
 
         raise_if_rate_limited(target_url)
-        width, height = await sniff_image_size(
-            target_url,
-            await self._image_clients.get_client(target_url),
-            allow_private=trusted_media_server,
-            headers=self._provider_registry.download_headers(target_url),
-        )
-        if not width or not height:
-            raise InvalidRequestError(
-                "Could not validate remote image dimensions or content type.",
+        try:
+            return await sniff_image_size(
+                target_url,
+                await self._image_clients.get_client(target_url),
+                allow_private=trusted_media_server,
+                headers=self._provider_registry.download_headers(target_url),
             )
-        return width, height
+        except UnavailableError:
+            raise
+        except RemoteImageError as exc:
+            raise InvalidRequestError(f"{exc}.") from exc
 
     async def prepare(self, art_type: ArtType, body: SaveArtRequest) -> ArtSelection:
         """Validate the chosen artwork, measuring a link, before anything is recorded.

@@ -55,7 +55,7 @@ lazy from overture.utils.art_urls import (
     public_art_url,
 )
 lazy from overture.utils.collection_fields import PLEX_COLLECTION_KEY
-lazy from overture.utils.image_fetch import sniff_image_size
+lazy from overture.utils.image_fetch import RemoteImageError, sniff_image_size
 lazy from overture.utils.ssrf import LOOPBACK_HOSTS
 lazy from overture.version import APP_VERSION
 
@@ -72,6 +72,9 @@ _CLIENT_HEADERS = frozendict(
 )
 #: The port Plex listens on unless it is told otherwise.
 _PLEX_PORT = 32400
+#: How long a host may stay silent while a candidate is measured: a listing
+#: waits for every one, and shows an image without its size too.
+_SIZE_TIMEOUT_SECONDS = 5.0
 #: The artwork listing that offers each art type's alternatives.
 _ARTWORK_LISTING = frozendict(
     {
@@ -721,9 +724,13 @@ class PlexClient(MediaServerHttpClient):
 
         async def _get_size(candidate: ArtCandidate) -> None:
             async with sniff_slots:
-                candidate.width, candidate.height = await sniff_image_size(
-                    candidate.url, sniffer
-                )
+                try:
+                    candidate.width, candidate.height = await sniff_image_size(
+                        candidate.url, sniffer, request_timeout=_SIZE_TIMEOUT_SECONDS
+                    )
+                except RemoteImageError as exc:
+                    # Without its size the image is still one to choose.
+                    logger.debug("Could not measure an artwork candidate: %s", exc)
 
         await asyncio.gather(*(_get_size(result) for result in missing_sizes))
         return results
