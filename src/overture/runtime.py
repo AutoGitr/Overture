@@ -223,6 +223,13 @@ class RuntimeServices:
                 server.type.display_name,
                 server.url,
             )
+            for setting, folder in server.local_folders():
+                if not folder.is_dir():
+                    logger.warning(
+                        "%s names %s, which is not a folder here; check the mount",
+                        setting,
+                        folder,
+                    )
         logger.info(
             "App URL: %s",
             config.APP_URL or "not set; using the request host and HTTP cookies",

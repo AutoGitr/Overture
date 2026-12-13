@@ -282,7 +282,7 @@ async def test_jellyfin_restores_a_missing_or_replaced_theme_and_keeps_an_unchan
     else:
         stat = None
         recorded_hash = None
-    configure(app_config, collections_path=tmp_path)
+    configure(app_config, type=ServerType.JELLYFIN, collections_path=tmp_path)
     async with database.write_session() as session:
         row = await session.get(MediaCollection, 1)
         assert row is not None

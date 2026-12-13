@@ -537,7 +537,7 @@ async def test_jellyfin_detail_validates_the_mount_and_deleting_clears_file_fact
         ) -> None:
             refreshed.append(item_id)
 
-    configure(app_config, collections_path=tmp_path)
+    configure(app_config, type=ServerType.JELLYFIN, collections_path=tmp_path)
     async with database.write_session() as session:
         session.add(
             seed_theme(

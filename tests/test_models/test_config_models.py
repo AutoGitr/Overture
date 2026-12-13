@@ -157,6 +157,8 @@ class TestSettingsValidation:
         configured = Settings(
             **_settings_kwargs(
                 MEDIA_SERVERS="Emby",
+                MEDIA_SERVER_PLEX_URL="",
+                MEDIA_SERVER_PLEX_API_KEY="",
                 MEDIA_SERVER_EMBY_TYPE="emby",
                 MEDIA_SERVER_EMBY_URL="http://127.0.0.1:8096",
                 MEDIA_SERVER_EMBY_API_KEY="emby-key",
@@ -206,6 +208,36 @@ class TestSettingsValidation:
             ),
             ({"MEDIA_SERVERS": "plex,Plex"}, "more than once"),
             ({"MEDIA_SERVERS": "4k"}, "must start with a letter"),
+            (
+                {
+                    "MEDIA_SERVER_PLEX_TYPE": "plex",
+                    "MEDIA_SERVER_PLEX_URL": "http://127.0.0.1:32400",
+                    "MEDIA_SERVER_PLEX_API_KEY": "plex-token",
+                    "MEDIA_SERVER_PLEX_COLLECTIONS_PATH": "/collections",
+                },
+                "MEDIA_SERVER_PLEX_COLLECTIONS_PATH: applies only to Jellyfin",
+            ),
+            (
+                {
+                    "MEDIA_SERVER_PLEX_TYPE": "plex",
+                    "MEDIA_SERVER_PLEX_URL": "http://127.0.0.1:32400",
+                    "MEDIA_SERVER_PLEX_API_KEY": "plex-token",
+                    "MEDIA_SERVER_PLEX_PATHMAP": "/data=/media",
+                },
+                "MEDIA_SERVER_PLEX_PATHMAP is not a media server setting",
+            ),
+            (
+                {
+                    "MEDIA_SERVERS": "Plex,Plex_Again",
+                    "MEDIA_SERVER_PLEX_TYPE": "plex",
+                    "MEDIA_SERVER_PLEX_URL": "http://127.0.0.1:32400",
+                    "MEDIA_SERVER_PLEX_API_KEY": "plex-token",
+                    "MEDIA_SERVER_PLEX_AGAIN_TYPE": "plex",
+                    "MEDIA_SERVER_PLEX_AGAIN_URL": "http://127.0.0.1:32400/",
+                    "MEDIA_SERVER_PLEX_AGAIN_API_KEY": "plex-token",
+                },
+                "lists one server twice: Plex and Plex_Again",
+            ),
         ],
     )
     def test_refuses_misconfigured_servers_naming_what_to_fix(
@@ -218,6 +250,47 @@ class TestSettingsValidation:
         }
         with pytest.raises(ValidationError, match=message):
             Settings(**_settings_kwargs(**(defaults | variables)))
+
+    @pytest.mark.parametrize(
+        "pasted", [f"'{ARGON2_HASH}'", f"APP_PASSWORD_HASH='{ARGON2_HASH}'"]
+    )
+    def test_refuses_the_generated_line_where_only_the_hash_belongs(
+        self, pasted: str
+    ) -> None:
+        with pytest.raises(ValidationError, match="without the quotes"):
+            Settings(**_settings_kwargs(APP_PASSWORD_HASH=pasted))
+
+    def test_refuses_tmdb_api_key_in_place_of_the_read_access_token(self) -> None:
+        with pytest.raises(ValidationError, match="holds TMDB's API key"):
+            Settings(**_settings_kwargs(TMDB_READ_ACCESS_TOKEN="0123abcd" * 4))
+
+    def test_warns_of_a_server_with_settings_that_is_not_listed(self) -> None:
+        with pytest.warns(UserWarning, match="does not list JELLYFIN"):
+            Settings(
+                **_settings_kwargs(
+                    MEDIA_SERVER_JELLYFIN_TYPE="jellyfin",
+                    MEDIA_SERVER_JELLYFIN_URL="http://127.0.0.1:8096",
+                )
+            )
+
+    @pytest.mark.filterwarnings("error")
+    def test_listed_servers_sharing_a_prefix_and_a_lone_type_pass_quietly(
+        self,
+    ) -> None:
+        configured = Settings(
+            **_settings_kwargs(
+                MEDIA_SERVERS="Plex,Plex_4K",
+                MEDIA_SERVER_PLEX_4K_TYPE="plex",
+                MEDIA_SERVER_PLEX_4K_URL="http://127.0.0.1:32401",
+                MEDIA_SERVER_PLEX_4K_API_KEY="plex-4k-token",
+                MEDIA_SERVER_EMBY_TYPE="emby",
+            )
+        )
+
+        assert [server.name for server in configured.MEDIA_SERVERS] == [
+            "Plex",
+            "Plex_4K",
+        ]
 
 
 class TestAppSettingsModel:

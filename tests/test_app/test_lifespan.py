@@ -11,12 +11,13 @@ lazy from sqlalchemy.ext.asyncio import AsyncEngine
 lazy from overture import runtime as runtime_module
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import MediaServerState
+lazy from overture.domain import MediaServerState, ServerType
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.runtime import build_runtime
 lazy from overture.schemas.settings import ConnectivityStatusResponse
 lazy from overture.version import APP_VERSION
+lazy from tests.media_servers import configure
 lazy from tests.runtime_helpers import make_runtime
 
 
@@ -152,6 +153,38 @@ async def test_runtime_starts_and_stops_managers_in_order(
         "image_workers.shutdown",
         "engine.dispose",
     ]
+
+
+async def test_startup_warns_of_a_server_folder_that_is_not_mounted(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    collections = tmp_path / "collections"
+    collections.mkdir()
+    server = configure(
+        app_config,
+        type=ServerType.JELLYFIN,
+        path_map=f"/data/media={tmp_path / 'missing'}",
+        collections_path=collections,
+    )
+    runtime = build_runtime(
+        app_settings=app_config, database=database, config_dir=tmp_path / "config"
+    )
+    _stub_startup(runtime, monkeypatch, [], asyncio.Event())
+
+    with caplog.at_level(logging.WARNING, logger="overture.runtime"):
+        await runtime.start()
+    await runtime.stop()
+
+    missing = (
+        f"{server.variable('path_map')} names {tmp_path / 'missing'}, "
+        "which is not a folder here; check the mount"
+    )
+    assert [m for m in caplog.messages if "check the mount" in m] == [missing]
 
 
 async def test_no_media_server_is_announced_once_shutdown_begins(

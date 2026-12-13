@@ -59,6 +59,12 @@ workflow verifies the GHCR image and its signature without credentials, as a
 user would, so it stops when either package is private. A package created by
 the workflow can start private: make it public once and rerun the failed job.
 
+After the release is published, update the template in
+[`AutoGitr/unraid-templates`](https://github.com/AutoGitr/unraid-templates) if
+an environment variable, port, volume or the container user changed. Unraid
+reads it from that repository's `main`, so a change pushed before the release
+reaches users whose image does not support it yet.
+
 Never delete untagged versions of the `overture` package: a release is an
 index with one image and one attestation manifest per platform, and only the
 index is tagged.

@@ -249,7 +249,7 @@ async def test_jellyfin_collection_theme_is_written_to_the_boxset_folder(
 
     folder = tmp_path / "Star Wars [boxset]"
     folder.mkdir()
-    configure(app_config, collections_path=tmp_path)
+    configure(app_config, type=ServerType.JELLYFIN, collections_path=tmp_path)
     # Jellyfin names its own path for the folder; only the name carries over.
     await _listed_collection(database, "/config/data/collections/Star Wars [boxset]")
     service = _download_service(
@@ -330,7 +330,7 @@ async def test_a_jellyfin_folder_without_its_theme_file_is_found(
 
     folder = tmp_path / "Star Wars [boxset]"
     folder.mkdir()
-    configure(app_config, collections_path=tmp_path)
+    configure(app_config, type=ServerType.JELLYFIN, collections_path=tmp_path)
     await _listed_collection(database, "/config/data/collections/Star Wars [boxset]")
     publisher = RecordingPublisher()
     service = _download_service(

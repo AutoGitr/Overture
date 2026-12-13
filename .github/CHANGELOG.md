@@ -4,10 +4,14 @@
 
 ### 🚨 Breaking Changes
 
+- **Media servers:** Overture stops at start when a listed server has a misspelt variable, such as `MEDIA_SERVER_PLEX_PATHMAP`, when `MEDIA_SERVERS` lists one server twice under two names, or when a Plex or Emby server has `MEDIA_SERVER_<NAME>_COLLECTIONS_PATH`, which only Jellyfin uses: fix or remove what the log names.
+- **TMDB:** TMDB's API key in `TMDB_READ_ACCESS_TOKEN` stops Overture at start: use the API Read Access Token from the same page.
 - **API:** A request that breaks a rule is always answered with 422, where some answered 400; a schedule name already in use, and an action a media server has no support for, are answered with 409.
 
 ### 🌟 Enhancements
 
+- **Authentication:** A password hash pasted with its quotes or `APP_PASSWORD_HASH=`, as a container form keeps them, is refused with a message saying to remove them.
+- **Media servers:** The log warns when a server's URL or key is set but `MEDIA_SERVERS` does not list it, and when a path map or collections folder is not mounted.
 - **Operations:** The log line of a request that fails with a 5xx names the reason, such as which service did not answer.
 - **OvertureDB:** A failed catalog or preset download says why, such as the HTTP status or the connection error.
 - **TMDB:** A failed request says whether TMDB rejected the token, refused the request or could not be reached.

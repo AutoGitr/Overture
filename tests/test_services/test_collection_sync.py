@@ -395,7 +395,7 @@ async def test_jellyfin_collections_take_type_library_and_theme_from_disk(
     folder = tmp_path / "Saga [boxset]"
     folder.mkdir()
     (folder / "theme.mp3").write_bytes(b"mp3")
-    configure(app_config, collections_path=tmp_path)
+    configure(app_config, type=ServerType.JELLYFIN, collections_path=tmp_path)
 
     await _run(
         jellyfin(
@@ -655,6 +655,7 @@ async def test_an_unavailable_jellyfin_mount_preserves_theme_facts_and_provenanc
 
     configure(
         app_config,
+        type=ServerType.JELLYFIN,
         collections_path=tmp_path / "missing",
     )
     await _run(

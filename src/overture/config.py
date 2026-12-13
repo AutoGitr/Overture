@@ -29,6 +29,7 @@ lazy from pydantic import (
     SecretStr,
     UrlConstraints,
     ValidationError,
+    ValidationInfo,
     field_validator,
     model_validator,
 )
@@ -110,8 +111,16 @@ def normalise_origin(value: str) -> str:
 
 
 def _password_hash(value: SecretStr) -> SecretStr:
-    """Require the application's Argon2id encoding."""
-    return SecretStr(validate_hash(value.get_secret_value()))
+    """Require the application's Argon2id encoding, without the line around it."""
+    pasted = value.get_secret_value().strip()
+    if pasted.startswith(("'", '"', "APP_PASSWORD_HASH=")):
+        # A .env file strips the quotes `overture password hash` prints; a
+        # setting typed into a container form keeps them.
+        raise ValueError(
+            "APP_PASSWORD_HASH must hold only the hash, starting with $argon2id$, "
+            "without the quotes or APP_PASSWORD_HASH= around it"
+        )
+    return SecretStr(validate_hash(pasted))
 
 
 def _timezone_name(value: str) -> str:
@@ -196,6 +205,8 @@ def _lowercase(value: object) -> object:
 _SERVER_NAME = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*")
 #: Every variable that configures media servers starts with this.
 _SERVER_VARIABLE_PREFIX = "MEDIA_SERVER"
+#: TMDB's v3 API key, which its v4 read access token is not.
+_TMDB_API_KEY = re.compile(r"[0-9a-fA-F]{32}")
 #: The fields each server's ``MEDIA_SERVER_<NAME>_<FIELD>`` variables set.
 _SERVER_FIELDS = (
     "type",
@@ -270,6 +281,16 @@ class MediaServerConfig(BaseModel):
             raise ValueError("URL is required")
         return url
 
+    @field_validator("collections_path")
+    @classmethod
+    def jellyfin_collections_only(
+        cls, value: Path | None, info: ValidationInfo
+    ) -> Path | None:
+        """Refuse a collections folder for a server that keeps no theme files."""
+        if value is not None and info.data.get("type") is not ServerType.JELLYFIN:
+            raise ValueError("applies only to Jellyfin")
+        return value
+
     @field_validator("api_key")
     @classmethod
     def require_api_key(cls, value: SecretStr) -> SecretStr:
@@ -277,6 +298,13 @@ class MediaServerConfig(BaseModel):
         if not value.get_secret_value():
             raise ValueError("API_KEY is required")
         return value
+
+    def local_folders(self) -> list[tuple[str, Path]]:
+        """The folders this server's settings name, each with its variable."""
+        folders = [(self.variable("path_map"), Path(m.local)) for m in self.path_map]
+        if self.collections_path is not None:
+            folders.append((self.variable("collections_path"), self.collections_path))
+        return folders
 
     def variable(self, field: str) -> str:
         """Return the variable that sets *field* of this server."""
@@ -404,7 +432,9 @@ def parse_media_servers(variables: Mapping[str, str]) -> tuple[MediaServerConfig
     runs without a media server.
 
     Raises:
-        ValueError: When the servers are missing, repeated or misconfigured.
+        ValueError: When the servers are missing, repeated, misconfigured or
+            one server listed twice, or a listed server's variable names no
+            setting.
     """
     listed = _server_value(variables, "MEDIA_SERVERS")
     if not listed:
@@ -414,6 +444,7 @@ def parse_media_servers(variables: Mapping[str, str]) -> tuple[MediaServerConfig
             "or set it to 'none'"
         )
     if listed.strip().lower() == "none":
+        _check_server_variables(variables, [])
         return ()
     names = [part.strip() for part in listed.split(",") if part.strip()]
     keys = [name.lower() for name in names]
@@ -427,7 +458,61 @@ def parse_media_servers(variables: Mapping[str, str]) -> tuple[MediaServerConfig
                 "letters, digits and single underscores"
             )
         servers.append(_configured_server(name, variables))
+    _check_server_variables(variables, names)
+    named: dict[str, str] = {}
+    for server in servers:
+        if (other := named.setdefault(server.identity, server.name)) != server.name:
+            raise ValueError(
+                f"MEDIA_SERVERS lists one server twice: {other} and {server.name} "
+                "have the same type and URL"
+            )
     return tuple(servers)
+
+
+def _check_server_variables(variables: Mapping[str, str], names: list[str]) -> None:
+    """Refuse a misspelt setting of a listed server; warn of an unlisted one's.
+
+    Raises:
+        ValueError: When a listed server's variable names no setting.
+    """
+    fields = {field.upper() for field in _SERVER_FIELDS}
+    # The longest name first, so Plex_4K's variables are not read as Plex's.
+    prefixes = sorted(
+        (f"{_SERVER_VARIABLE_PREFIX}_{name.upper()}_" for name in names),
+        key=len,
+        reverse=True,
+    )
+    unlisted: set[str] = set()
+    for variable in variables:
+        prefix = next((p for p in prefixes if variable.startswith(p)), None)
+        setting = variable.removeprefix(prefix) if prefix else ""
+        if setting in fields:
+            continue
+        # Another server's variable ends in one of its settings; a misspelt
+        # setting of a listed server does not.
+        other = next(
+            (field for field in fields if variable.endswith(f"_{field}")), None
+        )
+        if other is None:
+            if prefix is not None:
+                raise ValueError(
+                    f"{variable} is not a media server setting; each server takes "
+                    + ", ".join(f"{prefix}{field}" for field in sorted(fields))
+                )
+            continue
+        if other in {"URL", "API_KEY"}:
+            unlisted.add(
+                variable.removeprefix(f"{_SERVER_VARIABLE_PREFIX}_").removesuffix(
+                    f"_{other}"
+                )
+            )
+    for name in sorted(unlisted):
+        warnings.warn(
+            f"{_server_variable(name, 'url')} or {_server_variable(name, 'api_key')} "
+            f"is set, but MEDIA_SERVERS does not list {name}; its settings are "
+            "ignored",
+            stacklevel=2,
+        )
 
 
 def _is_server_variable(name: str) -> bool:
@@ -648,6 +733,17 @@ class Settings(RuntimeSettings):
         if listed is not None and not isinstance(listed, str):
             return others | {"MEDIA_SERVERS": listed}
         return others | {"MEDIA_SERVERS": parse_media_servers(variables)}
+
+    @field_validator("TMDB_READ_ACCESS_TOKEN")
+    @classmethod
+    def refuse_tmdb_api_key(cls, value: SecretStr) -> SecretStr:
+        """Refuse TMDB's API key, which looks nothing like its read access token."""
+        if _TMDB_API_KEY.fullmatch(value.get_secret_value().strip()):
+            raise ValueError(
+                "TMDB_READ_ACCESS_TOKEN holds TMDB's API key; use the API Read "
+                "Access Token under Settings, API on themoviedb.org"
+            )
+        return value
 
     @field_validator("NOTIFY_URL")
     @classmethod

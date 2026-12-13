@@ -24,18 +24,24 @@ MEDIA_SERVER_JELLYFIN_URL=http://192.0.2.11:8096
 MEDIA_SERVER_JELLYFIN_API_KEY=<key>
 ```
 
-A name starts with a letter and holds letters, digits and single
+List as many servers as you run, several of one type included. A name
+starts with a letter and holds up to 40 letters, digits and single
 underscores, shown as spaces (`Living_Room` is "Living Room"). Each server
 takes these variables, prefixed with `MEDIA_SERVER_<NAME>_`:
 
-| Variable           | Required | Description                                                                        |
-| ------------------ | -------- | ---------------------------------------------------------------------------------- |
-| `TYPE`             | Yes      | `plex`, `jellyfin` or `emby`                                                       |
-| `URL`              | Yes      | Server address with protocol, port and any base path                               |
-| `API_KEY`          | Yes      | Server token or API key                                                            |
-| `VERIFY_TLS`       | No       | `true` by default; set `false` only for a self-signed certificate                  |
-| `PATH_MAP`         | No       | Where Overture sees the server's media folders; see [Path maps](#path-maps)        |
-| `COLLECTIONS_PATH` | No       | Jellyfin only: its collections directory, mounted into Overture, for BoxSet themes |
+| Variable           | Required | Description                                                                                                   |
+| ------------------ | -------- | ------------------------------------------------------------------------------------------------------------- |
+| `TYPE`             | Yes      | `plex`, `jellyfin` or `emby`                                                                                  |
+| `URL`              | Yes      | Server address with protocol, port and any base path                                                          |
+| `API_KEY`          | Yes      | Server token or API key                                                                                       |
+| `VERIFY_TLS`       | No       | `true` by default; set `false` only for a self-signed certificate                                             |
+| `PATH_MAP`         | No       | Where Overture sees the server's media folders; see [Path maps](#path-maps)                                   |
+| `COLLECTIONS_PATH` | No       | Jellyfin only, refused for other servers: its collections directory, mounted into Overture, for BoxSet themes |
+
+Overture refuses to start on a misspelt variable of a listed server or one
+server listed twice under two names. It warns in the log when a server's URL or
+key is set but `MEDIA_SERVERS` does not list it, and when a path map or
+collections folder is not mounted.
 
 Then apply each server's [media server settings](server-settings.mdx).
 
@@ -79,6 +85,9 @@ one.
 2. Set `TYPE=emby`, `URL=http://<server>:8096` (include a base path such as
    `/emby` if you use one) and `API_KEY=<key>`.
 3. Apply the [Emby settings](server-settings.mdx).
+
+As with Jellyfin, when Overture writes a background it removes Emby's
+downloaded backgrounds. Emby keeps no collection themes.
 
   </TabItem>
 </Tabs>
@@ -181,16 +190,18 @@ reports a server as down.
 
 ## How each server differs
 
-| Behaviour                                  | Plex                                                                                      | Jellyfin and Emby                                             |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Sort title of a collection                 | Saved and locked                                                                          | Saved; Emby also locks it, so a refresh keeps it              |
-| Metadata of a collection Overture makes    | Kept by Plex                                                                              | Locked, so a refresh never renames it after a TMDB collection |
-| Season poster file name                    | `Season01.jpg` in the season folder                                                       | `poster.jpg` in the season folder                             |
-| Deleting artwork through the API           | Not possible; delete the local file and Plex shows its agent's art after the next refresh | Supported                                                     |
-| Smart collections                          | Supported, evaluated by Plex, with labels for conditions Plex has no filter for           | Not available; Overture evaluates every collection            |
-| A collection across several libraries      | One collection in each library, kept alike by Overture                                    | One collection holding every library's members                |
-| Separators (empty heading collections)     | Offered                                                                                   | Not offered                                                   |
-| Visibility, collection mode and Home order | Supported                                                                                 | Not available                                                 |
+| Behaviour                                              | Plex                                                                          | Jellyfin                                                      | Emby                                                          |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------- |
+| Season poster file name                                | `Season01.jpg`                                                                | `poster.jpg`                                                  | `poster.jpg`                                                  |
+| Deleting artwork                                       | Not possible; delete the local file and Plex shows its agent's art on refresh | Supported                                                     | Supported                                                     |
+| Its own downloaded backgrounds                         | Kept; the local file is shown                                                 | Removed when Overture writes one                              | Removed when Overture writes one                              |
+| Collection themes                                      | Uploaded                                                                      | Written to its collections folder, with `COLLECTIONS_PATH`    | Not available                                                 |
+| Smart collections                                      | Evaluated by Plex, with labels for conditions it has no filter for            | Not available; Overture evaluates every collection            | Not available; Overture evaluates every collection            |
+| Member labels                                          | Supported                                                                     | Not available                                                 | Not available                                                 |
+| A collection across several libraries                  | One collection in each library, kept alike                                    | One collection holding every library's members                | One collection holding every library's members                |
+| Sort title of a collection                             | Saved and locked                                                              | Saved                                                         | Saved and locked                                              |
+| Metadata of a collection Overture makes                | Kept by Plex                                                                  | Locked, so a refresh never renames it after a TMDB collection | Locked, so a refresh never renames it after a TMDB collection |
+| Separators, visibility, collection mode and Home order | Supported                                                                     | Not available                                                 | Not available                                                 |
 
 See [Files](../features/files.md) for every file name and
 [Collections across libraries](../features/collections/across-libraries.md).

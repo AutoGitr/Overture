@@ -18,24 +18,24 @@ These set up connections, sign-in and the runtime; everything else is in
 `MEDIA_SERVERS=Plex,Living_Room` reads `MEDIA_SERVER_PLEX_URL` and
 `MEDIA_SERVER_LIVING_ROOM_URL`. See [Media servers](media-servers.mdx).
 
-| Variable                               | Required        | Default | Description                                                                                                  |
-| -------------------------------------- | --------------- | ------- | ------------------------------------------------------------------------------------------------------------ |
-| `MEDIA_SERVERS`                        | Yes             |         | Names of your media servers, comma-separated, the lead first; `none` for no server                           |
-| `MEDIA_SERVER_<NAME>_TYPE`             | For each server |         | `plex`, `jellyfin` or `emby`                                                                                 |
-| `MEDIA_SERVER_<NAME>_URL`              | For each server |         | Server address with protocol, port and any base path                                                         |
-| `MEDIA_SERVER_<NAME>_API_KEY`          | For each server |         | Server token or API key                                                                                      |
-| `MEDIA_SERVER_<NAME>_VERIFY_TLS`       | No              | `true`  | `false` only for a self-signed certificate; keep it on for Plex                                              |
-| `MEDIA_SERVER_<NAME>_PATH_MAP`         | No              |         | `server_path=local_path` pairs, comma-separated, for folders the server sees at another path                 |
-| `MEDIA_SERVER_<NAME>_COLLECTIONS_PATH` | No              |         | Jellyfin only: local mount of its collections directory, used to write BoxSet themes                         |
-| `TMDB_READ_ACCESS_TOKEN`               | No              |         | TMDB art, titles, lists and search: the **API Read Access Token** under **Settings → API** on themoviedb.org |
-| `MDBLIST_API_KEY`                      | No              |         | MDBList lists in collections                                                                                 |
-| `RADARR_URL`                           | No              |         | Radarr address with protocol, port and base path, such as `http://192.0.2.10:7878`                           |
-| `RADARR_API_KEY`                       | If using Radarr |         | Radarr API key                                                                                               |
-| `RADARR_VERIFY_TLS`                    | No              | `true`  | `false` only for a self-signed certificate                                                                   |
-| `SONARR_URL`                           | No              |         | Sonarr address with protocol, port and base path, such as `http://192.0.2.10:8989`                           |
-| `SONARR_API_KEY`                       | If using Sonarr |         | Sonarr API key                                                                                               |
-| `SONARR_VERIFY_TLS`                    | No              | `true`  | `false` only for a self-signed certificate                                                                   |
-| `NOTIFY_URL`                           | No              |         | Where finished runs are announced; see [Notifications](../features/notifications.md)                         |
+| Variable                               | Required        | Default | Description                                                                                                                          |
+| -------------------------------------- | --------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `MEDIA_SERVERS`                        | Yes             |         | Names of your media servers, comma-separated, the lead first; `none` for no server                                                   |
+| `MEDIA_SERVER_<NAME>_TYPE`             | For each server |         | `plex`, `jellyfin` or `emby`                                                                                                         |
+| `MEDIA_SERVER_<NAME>_URL`              | For each server |         | Server address with protocol, port and any base path                                                                                 |
+| `MEDIA_SERVER_<NAME>_API_KEY`          | For each server |         | Server token or API key                                                                                                              |
+| `MEDIA_SERVER_<NAME>_VERIFY_TLS`       | No              | `true`  | `false` only for a self-signed certificate; keep it on for Plex                                                                      |
+| `MEDIA_SERVER_<NAME>_PATH_MAP`         | No              |         | `server_path=local_path` pairs, comma-separated, for folders the server sees at another path                                         |
+| `MEDIA_SERVER_<NAME>_COLLECTIONS_PATH` | No              |         | Jellyfin only, refused for other servers: local mount of its collections directory, used to write BoxSet themes                      |
+| `TMDB_READ_ACCESS_TOKEN`               | No              |         | TMDB art, titles, lists and search: the **API Read Access Token** under **Settings → API** on themoviedb.org; the API key is refused |
+| `MDBLIST_API_KEY`                      | No              |         | MDBList lists in collections                                                                                                         |
+| `RADARR_URL`                           | No              |         | Radarr address with protocol, port and base path, such as `http://192.0.2.10:7878`                                                   |
+| `RADARR_API_KEY`                       | If using Radarr |         | Radarr API key                                                                                                                       |
+| `RADARR_VERIFY_TLS`                    | No              | `true`  | `false` only for a self-signed certificate                                                                                           |
+| `SONARR_URL`                           | No              |         | Sonarr address with protocol, port and base path, such as `http://192.0.2.10:8989`                                                   |
+| `SONARR_API_KEY`                       | If using Sonarr |         | Sonarr API key                                                                                                                       |
+| `SONARR_VERIFY_TLS`                    | No              | `true`  | `false` only for a self-signed certificate                                                                                           |
+| `NOTIFY_URL`                           | No              |         | Where finished runs are announced; see [Notifications](../features/notifications.md)                                                 |
 
 ## Sign-in
 

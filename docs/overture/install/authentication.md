@@ -27,7 +27,9 @@ Overture still refuses changes sent from another site's page.
 
 `overture password hash` asks for a password twice and prints a line such as
 `APP_PASSWORD_HASH='$argon2id$...'`. Paste the whole line, quotes included,
-into `.env` or `overture.env`. Use 15 characters or more. Other Argon2id
+into `.env` or `overture.env`. In a form such as Unraid's container settings,
+paste only the hash, starting with `$argon2id$`, without the quotes. Use 15
+characters or more. Other Argon2id
 hashes work too.
 
 ```sh

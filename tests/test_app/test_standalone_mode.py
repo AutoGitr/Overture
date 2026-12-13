@@ -14,6 +14,9 @@ lazy from overture.runtime import build_runtime
 lazy from overture.services.auth import AuthService
 lazy from overture.utils.http_security import CSRF_COOKIE
 
+#: Clears the test server's settings, which MEDIA_SERVERS=none would warn of.
+NO_PLEX = {"MEDIA_SERVER_PLEX_URL": "", "MEDIA_SERVER_PLEX_API_KEY": ""}
+
 
 def _settings(app_config: Settings, **values: object) -> Settings:
     fields = app_config.model_dump()
@@ -24,7 +27,7 @@ def _settings(app_config: Settings, **values: object) -> Settings:
 def test_none_needs_no_server_credentials_but_an_empty_value_is_an_error(
     app_config: Settings,
 ) -> None:
-    standalone = _settings(app_config, MEDIA_SERVERS="None")
+    standalone = _settings(app_config, MEDIA_SERVERS="None", **NO_PLEX)
     assert standalone.MEDIA_SERVERS == ()
     with pytest.raises(ValidationError, match="'none'"):
         _settings(app_config, MEDIA_SERVERS="")
@@ -46,7 +49,7 @@ async def test_standalone_starts_and_refuses_server_bound_routes(
     async def migrated(_before_upgrade: object) -> None:
         """The test database is created at head already."""
 
-    config = _settings(app_config, MEDIA_SERVERS="none")
+    config = _settings(app_config, MEDIA_SERVERS="none", **NO_PLEX)
     runtime = build_runtime(app_settings=config, database=database, config_dir=tmp_path)
     monkeypatch.setattr(database, "initialize", migrated)
 
