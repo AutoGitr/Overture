@@ -17,8 +17,29 @@
     toggleSelectedValue,
   } from "../utils/popupSelection";
   import { filterCatalogEntries } from "../utils/sidebarDomain";
-  import { ART_SLOT_LABELS, ART_SOURCES, CATALOG_FILTER_KEYS, CATALOG_FILTER_LABELS, FILTERS, FILTER_GROUPS, type FilterGroup, type FilterKey, THEME_SOURCES, TMDB_FILTER_LABELS, defaultCatalogFilters, defaultTmdbFilters, filterSections, metadataIssuesFor, tmdbFilterKeysFor, withoutCatalogFilters } from "../utils/sidebarFilters";
-  import { METADATA_ISSUES, SELECTED_ART_SOURCE_LABELS, THEME_ID_SOURCE_LABELS } from "../../generated/settings";
+  import {
+    ART_SLOT_LABELS,
+    ART_SOURCES,
+    CATALOG_FILTER_KEYS,
+    CATALOG_FILTER_LABELS,
+    FILTERS,
+    FILTER_GROUPS,
+    type FilterGroup,
+    type FilterKey,
+    THEME_SOURCES,
+    TMDB_FILTER_LABELS,
+    defaultCatalogFilters,
+    defaultTmdbFilters,
+    filterSections,
+    metadataIssuesFor,
+    tmdbFilterKeysFor,
+    withoutCatalogFilters,
+  } from "../utils/sidebarFilters";
+  import {
+    METADATA_ISSUES,
+    SELECTED_ART_SOURCE_LABELS,
+    THEME_ID_SOURCE_LABELS,
+  } from "../../generated/settings";
   import BulkOperationsCard from "../components/BulkOperationsCard.svelte";
   import CardColumn from "../components/CardColumn.svelte";
   import CatalogDraftsCard from "../components/CatalogDraftsCard.svelte";
@@ -252,9 +273,9 @@
     uiState.searchingTmdb
       ? JSON.stringify(tmdbDraft) === JSON.stringify(filterState.tmdb)
       : uiState.sidebarSource === "overturedb"
-      ? JSON.stringify(catalogDraft) === JSON.stringify(filterState.catalog) &&
-        catalogPosters === uiState.catalogPosters
-      : JSON.stringify(filters) === JSON.stringify(filterState.current),
+        ? JSON.stringify(catalogDraft) === JSON.stringify(filterState.catalog) &&
+          catalogPosters === uiState.catalogPosters
+        : JSON.stringify(filters) === JSON.stringify(filterState.current),
   );
 
   function apply() {
@@ -270,9 +291,7 @@
       return;
     }
     const applied = $state.snapshot(filters);
-    filterState.set(
-      catalogEnabled ? applied : withoutCatalogFilters(applied, defaultFilters()),
-    );
+    filterState.set(catalogEnabled ? applied : withoutCatalogFilters(applied, defaultFilters()));
     uiState.closePopup();
   }
 
@@ -284,7 +303,7 @@
 </script>
 
 {#snippet filter(key: FilterKey)}
-  {@const label = FILTERS[key].label}
+  {const label = $derived(FILTERS[key].label)}
   {#if key === "resolution"}
     <FieldRow {label}>
       <SegmentedControl
@@ -327,9 +346,9 @@
         (draft.artSource.sources = selectedValuesForAll(checked, ART_SOURCES))}
     />
   {:else if key === "collection"}
-    <FieldRow {label} for={`${id}-collection`}>
+    <FieldRow {label} for="{id}-collection">
       <Select
-        id={`${id}-collection`}
+        id="{id}-collection"
         options={collectionOptions}
         bind:value={() => filters.collectionId, (next) => (draft.collectionId = next)}
       />
@@ -452,7 +471,7 @@
       <CatalogDraftsCard entries={catalogEntries} />
     {:else}
       {#each groupedSections as [group, keys] (group)}
-        {@const title = FILTER_GROUPS[group]}
+        {const title = $derived(FILTER_GROUPS[group])}
         {#if title}
           <PopupSection label={title}>
             <!-- Status holds one-line choices only, evenly spaced as one run;
@@ -485,8 +504,8 @@
                 <LibraryOptions
                   {libraries}
                   selected={filters.libraryIds}
-                  ontoggle={(id) =>
-                    (draft.libraryIds = toggleSelectedValue(filters.libraryIds, id))}
+                  ontoggle={(libraryId) =>
+                    (draft.libraryIds = toggleSelectedValue(filters.libraryIds, libraryId))}
                   ontoggleall={(checked) =>
                     (draft.libraryIds = selectedValuesForAll(
                       checked,
@@ -498,10 +517,7 @@
           {/each}
         {/if}
         {#if group === "libraries" && uiState.sidebarMode === "items"}
-          <CustomFilterCard
-            bind:filterId={draft.customFilter}
-            mediaType={uiState.sidebarTab}
-          />
+          <CustomFilterCard bind:filterId={draft.customFilter} mediaType={uiState.sidebarTab} />
         {/if}
       {/each}
 
@@ -515,11 +531,17 @@
   </CardColumn>
 
   {#snippet footer()}
-    <button type="button" class="btn btn-secondary actions-start" onclick={clear} disabled={bulkActionBusy}
-      >Reset filters</button
+    <button
+      type="button"
+      class="btn btn-secondary actions-start"
+      onclick={clear}
+      disabled={bulkActionBusy}>Reset filters</button
     >
-    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}>Cancel</button>
-    <button type="button"
+    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}
+      >Cancel</button
+    >
+    <button
+      type="button"
       class="btn btn-primary"
       onclick={apply}
       disabled={bulkActionBusy || unchanged}

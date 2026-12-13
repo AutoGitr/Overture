@@ -1,8 +1,8 @@
 """Realtime snapshot route."""
 
-lazy from ..dependencies import RealtimeSnapshotDep, WebSocketsDep
-lazy from ..schemas.realtime import RealtimeSnapshot
-lazy from .auth import authenticated_router
+lazy from overture.dependencies import RealtimeSnapshotDep, WebSocketsDep
+lazy from overture.routers.auth import authenticated_router
+lazy from overture.schemas.realtime import RealtimeSnapshot
 
 router = authenticated_router(prefix="/realtime", tags=["realtime"])
 

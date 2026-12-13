@@ -208,7 +208,7 @@ def test_startup(benchmark: Benchmark) -> None:
         "from overture.main import create_app; create_app()",
     ]
     benchmark.pedantic(
-        lambda: subprocess.run(command, env=environment, check=True),  # noqa: S603 -- this interpreter, fixed arguments
+        lambda: subprocess.run(command, env=environment, check=True),  # ruff: ignore[subprocess-without-shell-equals-true] -- this interpreter, fixed arguments
         rounds=ROUNDS,
         warmup_rounds=1,
         iterations=1,

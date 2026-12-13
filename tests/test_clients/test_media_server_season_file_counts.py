@@ -261,7 +261,6 @@ async def test_plex_poll_reads_details_of_changed_shows_only(
 
 
 async def test_jellyfin_reads_seasons_and_episode_counts_once_per_library(
-    monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
 ) -> None:
@@ -677,7 +676,6 @@ async def test_episodes_without_a_file_are_not_tallied(
 
 
 async def test_emby_uses_prefixed_api_and_real_episode_counts(
-    monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
 ) -> None:

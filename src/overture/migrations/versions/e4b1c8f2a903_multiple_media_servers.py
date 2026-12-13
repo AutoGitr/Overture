@@ -75,7 +75,7 @@ def _rewrite_json(
 ) -> None:
     connection = op.get_bind()
     rows = connection.execute(
-        sa.text(f"SELECT rowid, {column_of} FROM {table} WHERE {column_of} IS NOT NULL")  # noqa: S608 -- names are constants
+        sa.text(f"SELECT rowid, {column_of} FROM {table} WHERE {column_of} IS NOT NULL")  # ruff: ignore[suspicious-sql-string-construction] -- names are constants
     ).all()
     for rowid, value in rows:
         stored = json.loads(value) if isinstance(value, str) else value
@@ -83,7 +83,7 @@ def _rewrite_json(
         if rewritten != stored:
             connection.execute(
                 sa.text(
-                    f"UPDATE {table} SET {column_of} = :value WHERE rowid = :rowid"  # noqa: S608 -- names are constants
+                    f"UPDATE {table} SET {column_of} = :value WHERE rowid = :rowid"  # ruff: ignore[suspicious-sql-string-construction] -- names are constants
                 ),
                 {"value": json.dumps(rewritten), "rowid": rowid},
             )

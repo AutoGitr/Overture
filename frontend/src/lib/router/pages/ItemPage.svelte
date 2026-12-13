@@ -73,8 +73,9 @@
   });
 
   $effect(() => {
-    if (isApiError(activeQuery.error) && activeQuery.error.status === 404)
+    if (isApiError(activeQuery.error) && activeQuery.error.status === 404) {
       goToLibrary(uiState.sidebarTab);
+    }
   });
 </script>
 

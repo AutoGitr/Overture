@@ -48,7 +48,7 @@ lazy from overture.schemas.collections import (
 )
 lazy from overture.services.catalog import issue as catalog_issue
 lazy from overture.services.collections.sources import source_integration
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import NotFoundError, UpstreamError
 lazy from tests.collection_helpers import library_rule
 lazy from tests.sync_helpers import RecordedReport
 lazy from tests.test_services import test_collection_management as management
@@ -288,7 +288,7 @@ async def test_the_gallery_lists_presets_by_category_with_what_keeps_them_from_u
     with patch(
         "overture.services.collections.presets.fetch_presets",
         AsyncMock(
-            side_effect=ValueError("OvertureDB's presets could not be downloaded")
+            side_effect=UpstreamError("OvertureDB's presets could not be downloaded")
         ),
     ):
         failed = await manager.service.presets.gallery()
@@ -571,13 +571,13 @@ async def test_only_a_preset_item_overturedb_publishes_is_tracked(
 ) -> None:
     _, [body] = _form_bodies(holidays(groups=[]))
     collection = await manager.service.editor.create(body)
-    with _gallery(holidays()), pytest.raises(PublicServiceError, match="no Easter"):
+    with _gallery(holidays()), pytest.raises(NotFoundError, match="no Easter"):
         await manager.service.preset_uses.record(
             PresetUseCreate(
                 preset_id="holidays", item="Easter", collection_id=collection.id
             )
         )
-    with pytest.raises(PublicServiceError, match="not saved from a preset"):
+    with pytest.raises(NotFoundError, match="not saved from a preset"):
         await manager.service.preset_uses.review(
             PresetUseReview(collection_id=collection.id, take=True)
         )

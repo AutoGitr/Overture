@@ -8,12 +8,11 @@ lazy from pathlib import Path
 lazy from typing import Any
 
 lazy from scripts.verify import __doc__ as verify_doc
-
-lazy from .checks import servers, verify_overture
-lazy from .common import api_key
-lazy from .report import report
-lazy from .services import check_services, found_sources
-lazy from .writes import WriteCheck, compare_writes
+lazy from scripts.verify.checks import servers, verify_overture
+lazy from scripts.verify.common import api_key
+lazy from scripts.verify.report import report
+lazy from scripts.verify.services import check_services, found_sources
+lazy from scripts.verify.writes import WriteCheck, compare_writes
 
 
 async def run(args: argparse.Namespace) -> int:

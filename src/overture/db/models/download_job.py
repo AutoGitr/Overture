@@ -6,11 +6,11 @@ lazy from typing import Any, ClassVar, Optional
 
 lazy from sqlmodel import Field, Index, Relationship, SQLModel
 
-lazy from ...domain import ArtType, CollectionPosterStyle, JobStatus, JobType
-lazy from ..columns import enum_type, typed_columns
-lazy from .media_collection import MediaCollection
-lazy from .media_item import MediaItem
-lazy from .season import Season
+lazy from overture.db.columns import enum_type, typed_columns
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.domain import ArtType, CollectionPosterStyle, JobStatus, JobType
 
 
 def _uuid() -> str:

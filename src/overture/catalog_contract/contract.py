@@ -132,7 +132,7 @@ _ART_SOURCES = (
     ),
 )
 _ART_SOURCE_BY_HOST: frozendict[str, _ArtSource] = frozendict(
-    {host: source for source in _ART_SOURCES for host in (source.host, *source.aliases)}  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {host: source for source in _ART_SOURCES for host in (source.host, *source.aliases)}
 )
 #: Hosts of the art sources catalog entries may link to.
 ART_HOSTS: frozenset[str] = frozenset(
@@ -140,7 +140,7 @@ ART_HOSTS: frozenset[str] = frozenset(
 )
 #: Width-to-height ratios artwork must match, by art type.
 ASPECT_RATIOS: frozendict[str, float] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "poster": 2 / 3,
         "background": 16 / 9,
     }
@@ -157,7 +157,7 @@ CATALOG_ART_SOURCE_LABELS: tuple[str, ...] = tuple(
 )
 #: How each art source is named to people, by its name.
 ART_SOURCE_LABELS: frozendict[str, str] = frozendict(
-    {source.name: source.label for source in _ART_SOURCES}  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {source.name: source.label for source in _ART_SOURCES}
 )
 
 
@@ -169,12 +169,15 @@ def _art_source_of(url: str) -> _ArtSource | None:
     return _ART_SOURCE_BY_HOST.get((hostname or "").rstrip("."))
 
 
+_UNSAFE_URL_CHARACTER = re.compile(r"[\x00-\x20\x7f\\]")
+
+
 def has_unsafe_url_characters(url: str) -> bool:
     """Whether *url* holds a space, a control character or a backslash.
 
     None belongs in a URL, and each is read differently by different parsers.
     """
-    return any(ord(char) <= 32 or ord(char) == 127 or char == "\\" for char in url)
+    return _UNSAFE_URL_CHARACTER.search(url) is not None
 
 
 def art_source(url: str) -> str | None:
@@ -210,7 +213,7 @@ def canonical_art_url(url: str) -> str:
     source = _ART_SOURCE_BY_HOST.get(parts.hostname.rstrip("."))
     if source is None:
         return url
-    if port not in (None, 80, 443):
+    if port not in {None, 80, 443}:
         raise ValueError(f"{source.label} artwork links must use the standard port")
     match = source.path.fullmatch(parts.path)
     if match is None:
@@ -318,7 +321,7 @@ type Identity = tuple[str, str, str | int]
 
 #: The folder under ``data/`` each media type's entries live in.
 ENTRY_FOLDERS: frozendict[str, str] = frozendict(
-    {"movie": "movies", "show": "shows", "collection": "collections"}  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {"movie": "movies", "show": "shows", "collection": "collections"}
 )
 
 
@@ -334,7 +337,7 @@ def entry_fields(media_type: str) -> tuple[str, ...]:
 
 #: Fields an entry of each media type may carry beyond the ones it requires.
 OPTIONAL_ENTRY_FIELDS: frozendict[str, tuple[str, ...]] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "movie": ("no_theme",),
         "show": ("no_theme",),
         "collection": ("no_theme",),
@@ -361,12 +364,12 @@ CONSISTENT_POSTER_SOURCES = ("tmdb", "tpdb")
 
 #: The issue form that contributes one entry of each media type.
 ISSUE_FORMS: frozendict[str, str] = frozendict(
-    {"movie": "movie.yml", "show": "show.yml", "collection": "collection.yml"}  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {"movie": "movie.yml", "show": "show.yml", "collection": "collection.yml"}
 )
 #: The issue form field each entry field fills; ``seasons`` takes one
 #: ``season_num=url`` line per season poster.
 ISSUE_FORM_FIELDS: frozendict[str, str] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "title": "item_title",
         "year": "year",
         "tmdb_id": "tmdb_id",
@@ -620,7 +623,7 @@ PRESET_ART_SOURCES = ("tmdb", "tpdb", "fanart", "tvdb", "overturedb")
 PRESET_ISSUE_FORM = "preset.yml"
 #: The issue form field each part of a preset contribution fills.
 PRESET_ISSUE_FORM_FIELDS: frozendict[str, str] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "id": "preset_id",
         "title": "preset_title",
         "description": "preset_description",
@@ -897,12 +900,12 @@ def preset_requires(preset: dict[str, Any]) -> list[str]:
     vocabulary = PRESET_VOCABULARY
     needs: set[str | None] = set()
     for _, _, group in _criteria(preset):
-        for condition in _conditions(group):
-            needs.add(
-                vocabulary["sources"][condition["source"]["type"]]["requires"]
-                if condition["kind"] == "source"
-                else vocabulary["fields"][condition["field"]]["requires"]
-            )
+        needs.update(
+            vocabulary["sources"][condition["source"]["type"]]["requires"]
+            if condition["kind"] == "source"
+            else vocabulary["fields"][condition["field"]]["requires"]
+            for condition in _conditions(group)
+        )
     for group in preset.get("groups", []):
         if (generator := group.get("generator")) is not None:
             needs.add(vocabulary["dimensions"][generator["dimension"]]["requires"])

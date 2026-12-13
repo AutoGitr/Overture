@@ -1,4 +1,3 @@
-import { appSettings, assetFile } from "../../helpers/fixtures";
 import { fireEvent, screen, waitFor } from "@testing-library/svelte";
 import { storeCatalogStatus } from "../../../lib/realtime/cache";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +6,7 @@ import { queryClient } from "../../../lib/rest/queryClient";
 import { ApiError } from "../../../lib/rest/transport";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
 import type { MediaItemRead, TmdbItemPreview } from "../../../generated/rest/types.gen";
-import { catalogStatus, mediaItem } from "../../helpers/fixtures";
+import { appSettings, assetFile, catalogStatus, mediaItem } from "../../helpers/fixtures";
 import { renderWithQueryClient } from "../../helpers/render";
 
 type Shown = { item: MediaItemRead | null; preview: TmdbItemPreview | null };

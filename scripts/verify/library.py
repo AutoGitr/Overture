@@ -1,6 +1,7 @@
 """The checks of one library in Overture and on its server."""
 
 lazy from collections.abc import Awaitable, Callable
+lazy from http import HTTPStatus
 lazy from typing import Any, Protocol
 lazy from urllib.parse import parse_qs, urlsplit
 
@@ -10,8 +11,7 @@ lazy from overture.catalog_contract.contract import ISSUE_FORMS
 lazy from overture.domain import CollectionOrder, MediaType, SourceType
 lazy from overture.schemas.collections import CollectionRuleWrite
 lazy from overture.services.collections.sources import selects_media
-
-lazy from .common import (
+lazy from scripts.verify.common import (
     ORDER_DEPTH,
     ApiError,
     Case,
@@ -30,7 +30,7 @@ lazy from .common import (
     named,
     single,
 )
-lazy from .services import source_label
+lazy from scripts.verify.services import source_label
 
 
 class DirectCheck(Protocol):
@@ -101,6 +101,7 @@ class Library:
         self,
         overture: Overture,
         server: str,
+        *,
         capabilities: dict[str, Any],
         media_type: str,
         library: dict[str, Any],
@@ -109,7 +110,6 @@ class Library:
         collections: list[dict[str, Any]],
         direct: DirectCheck | None,
         listing: Listing,
-        *,
         plex: PlexDiagnosis | None,
         lead: bool,
     ) -> None:
@@ -408,7 +408,7 @@ class Library:
                     )[:ORDER_DEPTH]
             if (
                 order != "random"
-                and len(members) == 2
+                and len(members) > 1
                 and members[False] != members[True]
             ):
                 case.note = "first members differ: Overture {}; Plex {}".format(
@@ -506,7 +506,7 @@ class Library:
         same group is evaluated by Plex as well.
         """
         titles = list(dict.fromkeys(item["title"] for item in self.items))[:2]
-        if len(titles) < 2:
+        if len(titles) <= 1:
             self.case("groups", "any, all and nested").note = "fewer than two titles"
             return
         first, second = (
@@ -604,7 +604,7 @@ class Library:
                     if digest
                     else (0, "no image recorded")
                 )
-                if status != 200 or not kind.startswith("image/"):
+                if status != HTTPStatus.OK or not kind.startswith("image/"):
                     lost.append(f"{owner['title']} {art} ({kind or status})")
         case = self.case("kept art", "uploaded and generated art")
         case.count = checked
@@ -767,7 +767,7 @@ class Library:
                     continue
                 case = self.case("image", f"{collection['title']} {art} {label}")
                 status, kind = await self.overture.status(url)
-                if status == 200 and kind.startswith("image/"):
+                if status == HTTPStatus.OK and kind.startswith("image/"):
                     continue
                 # A sync between the listing and the image can change the image.
                 now = await self.overture.get(base, media_type=self.media_type)

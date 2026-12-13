@@ -1,9 +1,9 @@
 """Missing titles of a collection's lists, and requesting them from Radarr or Sonarr."""
 
-lazy from ...db.models.settings import AppSettings, get_app_settings
-lazy from ...domain import MediaType
-lazy from ...repositories.collection_items import CollectionItem
-lazy from ...schemas.collections import (
+lazy from overture.db.models.settings import AppSettings, get_app_settings
+lazy from overture.domain import MediaType
+lazy from overture.repositories.collection_items import CollectionItem
+lazy from overture.schemas.collections import (
     ArrTagRead,
     CollectionArrOptions,
     CollectionMissing,
@@ -12,11 +12,11 @@ lazy from ...schemas.collections import (
     CollectionRequestResult,
     FilterGroup,
 )
-lazy from ...utils.errors import PublicServiceError
-lazy from .access import CollectionAccess
-lazy from .member_effects import MemberEffects
-lazy from .rules import criteria_of
-lazy from .sources import SourceResolver
+lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.member_effects import MemberEffects
+lazy from overture.services.collections.rules import criteria_of
+lazy from overture.services.collections.sources import SourceResolver
+lazy from overture.utils.errors import InvalidRequestError, UpstreamError
 
 
 class CollectionArr:
@@ -102,8 +102,7 @@ class CollectionArr:
                 continue
             if not self._sources.arr(media_type).configured:
                 if titles is not None:
-                    raise PublicServiceError(
-                        422,
+                    raise InvalidRequestError(
                         "Set up Radarr to request movies"
                         if media_type is MediaType.MOVIE
                         else "Set up Sonarr to request shows",
@@ -140,5 +139,5 @@ class CollectionArr:
             )
         result = await self._effects.request(media_type, tmdb_ids, items, settings)
         if result.errors and not result.requested:
-            raise PublicServiceError(502, "; ".join(result.errors[:3]))
+            raise UpstreamError("; ".join(result.errors[:3]))
         return result

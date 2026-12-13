@@ -11,26 +11,27 @@ lazy import httpx2
 lazy from sqlmodel import insert
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...catalog_contract.contract import (
+lazy from overture.catalog_contract.contract import (
     SCHEMA_VERSION,
     entry_identities,
     read_catalog,
 )
-lazy from ...config import Settings
-lazy from ...db.models.catalog import (
+lazy from overture.config import Settings
+lazy from overture.db.models.catalog import (
     CatalogCollection,
     CatalogItem,
     CatalogItemSeason,
 )
-lazy from ...db.session import PAGE_SIZE
-lazy from ...domain import CatalogMediaType
-lazy from ...integrations.http import create_client
-lazy from ...repositories.catalog import CatalogRepository
-lazy from ...schemas.catalog import CatalogSyncStats
-lazy from ...utils.hashing import Sha256
-lazy from ...utils.scratch import scratch_database
-lazy from ...utils.threads import owned_thread
-lazy from . import remote
+lazy from overture.db.session import PAGE_SIZE
+lazy from overture.domain import CatalogMediaType
+lazy from overture.integrations.http import create_client
+lazy from overture.repositories.catalog import CatalogRepository
+lazy from overture.schemas.catalog import CatalogSyncStats
+lazy from overture.services.catalog import remote
+lazy from overture.utils.errors import UpstreamError
+lazy from overture.utils.hashing import Sha256
+lazy from overture.utils.scratch import scratch_database
+lazy from overture.utils.threads import owned_thread
 
 
 async def _stream_gzip(
@@ -41,12 +42,11 @@ async def _stream_gzip(
     hasher = Sha256()
     compressed = expanded = 0
     with path.open("wb") as stream:
-        async with client.stream("GET", url) as response:
-            response.raise_for_status()
-            async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+        async with remote.download(client, url, name="The catalog") as chunks:
+            async for chunk in chunks:
                 compressed += len(chunk)
                 if compressed > remote.MAX_CATALOG_COMPRESSED_BYTES:
-                    raise ValueError("Catalog exceeds compressed size limit")
+                    raise UpstreamError("Catalog exceeds compressed size limit")
                 hasher.update(chunk)
                 pending = chunk
                 while pending:
@@ -54,10 +54,10 @@ async def _stream_gzip(
                     pending = decoder.unconsumed_tail
                     expanded += len(data)
                     if expanded > remote.MAX_CATALOG_UNCOMPRESSED_BYTES:
-                        raise ValueError("Catalog exceeds decompressed size limit")
+                        raise UpstreamError("Catalog exceeds decompressed size limit")
                     await owned_thread(stream.write, data)
     if not decoder.eof or decoder.unused_data:
-        raise ValueError("Catalog is not one complete gzip stream")
+        raise UpstreamError("Catalog is not one complete gzip stream")
     return compressed, expanded, hasher.hexdigest()
 
 
@@ -74,7 +74,7 @@ async def download(
         *previous_sha256* names.
 
     Raises:
-        ValueError: When the catalog or its checksum cannot be verified.
+        UpstreamError: When the catalog cannot be downloaded or verified.
     """
     url = remote.CATALOG_URL
     try:
@@ -83,10 +83,10 @@ async def download(
             if previous_sha256 is not None and expected == previous_sha256:
                 return None
             compressed, expanded, digest = await _stream_gzip(client, url, path)
-    except (httpx2.HTTPError, OSError, ValueError, zlib.error) as exc:
-        raise ValueError("catalog download failed") from exc
+    except zlib.error as exc:
+        raise UpstreamError("Catalog is not one complete gzip stream") from exc
     if digest != expected:
-        raise ValueError("Catalog failed SHA256SUMS verification")
+        raise UpstreamError("Catalog failed SHA256SUMS verification")
     stats.catalog_url = url
     stats.catalog_bytes = compressed
     stats.catalog_uncompressed_bytes = expanded
@@ -117,7 +117,9 @@ def _stage(path: Path, database: Path) -> int:
                 )
             stage.commit()
         except sqlite3.IntegrityError as exc:
-            raise ValueError("Duplicate catalog identity") from exc
+            raise UpstreamError("Duplicate catalog identity") from exc
+        except ValueError as exc:
+            raise UpstreamError(str(exc)) from exc
     return count
 
 

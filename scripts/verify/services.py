@@ -7,8 +7,7 @@ lazy from typing import Any
 lazy import httpx2
 
 lazy from scripts.json_values import is_array, is_object
-
-lazy from .common import (
+lazy from scripts.verify.common import (
     ORDER_DEPTH,
     ApiError,
     Case,

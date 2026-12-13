@@ -69,10 +69,8 @@ export function formatScheduleDate(value: string | null | undefined): string {
 export function formatRunSummary(summary: ScheduleRunSummary): string {
   const duration = formatDuration(summary.duration_seconds);
   const counts = Object.entries(summary.counts).map(([name, count]) => `${count} ${name}`);
-  const parts = [
-    summary.failed ? `failed${duration && ` after ${duration}`}` : duration,
-    ...counts,
-  ];
+  const failed = duration ? `failed after ${duration}` : "failed";
+  const parts = [summary.failed ? failed : duration, ...counts];
   const text = parts.filter(Boolean).join(", ") || "nothing to do";
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

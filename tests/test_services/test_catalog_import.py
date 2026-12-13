@@ -22,6 +22,7 @@ lazy from overture.services.catalog.service import CatalogService
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.schedule_store import CATALOG_SCHEDULE, load_schedule
 lazy from overture.services.scheduler import SchedulerService
+lazy from overture.utils.errors import UnavailableError, UpstreamError
 lazy from overture.utils.hashing import sha256_digest
 lazy from overture.utils.time import utc_now
 lazy from tests.publishers import NullEventPublisher
@@ -60,8 +61,31 @@ async def test_gzip_requires_one_complete_bounded_stream(
         return httpx2.AsyncClient(transport=transport)
 
     monkeypatch.setattr(staging, "create_client", mock_client)
-    with pytest.raises(ValueError, match="download failed"):
+    with pytest.raises(UpstreamError, match="not one complete gzip"):
         await staging.download(tmp_path / "catalog.jsonl", CatalogSyncStats())
+
+
+@pytest.mark.parametrize(
+    ("answer", "kind", "reason"),
+    [
+        (httpx2.Response(404), UpstreamError, "HTTP 404"),
+        (httpx2.ConnectError("refused"), UnavailableError, "ConnectError"),
+    ],
+)
+async def test_a_failed_download_says_what_failed_and_why(
+    answer: httpx2.Response | Exception, kind: type[UpstreamError], reason: str
+) -> None:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+        with pytest.raises(kind) as raised:
+            await remote.read_bounded(
+                client, "https://catalog.test/a", 10, name="The file"
+            )
+    assert str(raised.value) == f"The file could not be downloaded: {reason}"
 
 
 async def test_url_checks_deduplicate_urls_and_dns_with_bounded_concurrency(

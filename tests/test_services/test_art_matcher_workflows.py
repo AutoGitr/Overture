@@ -3,7 +3,6 @@
 lazy import asyncio
 lazy from pathlib import Path
 
-lazy import httpx2
 lazy import pytest
 
 lazy from overture.config import Settings
@@ -17,7 +16,11 @@ lazy from overture.services.art.candidates import ArtCandidates, CandidatePolicy
 lazy from overture.services.art.matcher import ArtMatcher, ArtMatcherCache
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.assets import AssetStorage
-lazy from overture.utils.image_fetch import FetchedImage
+lazy from overture.utils.image_fetch import (
+    FetchedImage,
+    ImageNotFoundError,
+    RemoteImageError,
+)
 lazy from tests.runtime_helpers import (
     NoopProviderRegistry,
     make_local_assets,
@@ -65,7 +68,7 @@ async def test_match_candidates_skips_images_narrower_than_the_reference(
             "https://ok.test/plex.jpg": "same",
         }.get(url)
 
-    def fake_distance(reference: str, candidate: str) -> int:
+    def fake_distance(_reference: str, candidate: str) -> int:
         return {"near": 3, "same": 0}[candidate]
 
     image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
@@ -198,7 +201,7 @@ async def test_cached_url_phash_returns_none_when_fetch_fails(
     )
 
     async def fake_fetch_match_image(*_args: object, **_kwargs: object) -> FetchedImage:
-        raise httpx2.HTTPError("not found")
+        raise ImageNotFoundError("not found")
 
     monkeypatch.setattr(cache, "fetch", fake_fetch_match_image)
 
@@ -235,7 +238,7 @@ async def test_cached_url_phash_keeps_waiters_serialized_after_a_failure(
             if calls == 1:
                 first_started.set()
                 await release_first.wait()
-                raise httpx2.HTTPError("temporary")
+                raise RemoteImageError("temporary")
             second_started.set()
             await release_second.wait()
             return FetchedImage(b"image", "image/jpeg")

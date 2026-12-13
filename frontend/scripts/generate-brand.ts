@@ -110,8 +110,10 @@ function themed(source: string, theme: Theme): string {
 }
 
 function adaptive(source: string): string {
-  const rules = (theme: Theme) =>
-    `:root{color:${themes[theme].text}}${themes[theme].tones.map((color, index) => `.tone-${index}{stroke:${color}}`).join("")}`;
+  const rules = (theme: Theme) => {
+    const tones = themes[theme].tones.map((color, index) => `.tone-${index}{stroke:${color}}`);
+    return `:root{color:${themes[theme].text}}${tones.join("")}`;
+  };
   let result = source;
   for (const [index, color] of themes.dark.tones.entries()) {
     result = result.replaceAll(`stroke="${color}"`, () => `class="tone-${index}"`);

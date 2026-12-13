@@ -4,10 +4,10 @@ lazy from collections.abc import Callable, Iterable
 lazy from dataclasses import dataclass, field
 lazy from typing import Self
 
-lazy from ...domain import JobOutcome
-lazy from ...jobs.progress_log import LogServer, Report
-lazy from ...media_servers.errors import MediaServerError
-lazy from .copies import CollectionCopy
+lazy from overture.domain import JobOutcome
+lazy from overture.jobs.progress_log import LogServer, Report
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.services.collections.copies import CollectionCopy
 
 
 def _titles(count: int) -> str:
@@ -39,7 +39,7 @@ class CopyChange:
     @classmethod
     def failed(cls, copy: CollectionCopy, exc: MediaServerError) -> Self:
         """The change a server that refused *copy*'s sync made: none."""
-        return cls(copy.server_id, copy.library_order, error=exc.message)
+        return cls(copy.server_id, copy.library_order, error=str(exc))
 
     def entry(self, libraries: str) -> tuple[JobOutcome, str]:
         """The outcome and reason of the change, *libraries* naming where it is."""

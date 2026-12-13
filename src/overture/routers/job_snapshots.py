@@ -6,17 +6,17 @@ lazy from typing import Annotated
 lazy from fastapi import Path, Query
 lazy from pydantic import AfterValidator
 
-lazy from ..dependencies import DatabaseDep, JobSlotsDep
-lazy from ..domain import JobKind, JobOutcome
-lazy from ..jobs import results as job_results
-lazy from ..jobs.lifecycle import label
-lazy from ..schemas.job_snapshots import (
+lazy from overture.dependencies import DatabaseDep, JobSlotsDep
+lazy from overture.domain import JobKind, JobOutcome
+lazy from overture.jobs import results as job_results
+lazy from overture.jobs.lifecycle import label
+lazy from overture.routers.auth import authenticated_router
+lazy from overture.schemas.job_snapshots import (
     JobLogPage,
     JobResults,
     JobSnapshotClearResponse,
 )
-lazy from ..services import job_snapshots
-lazy from .auth import authenticated_router
+lazy from overture.services import job_snapshots
 
 router = authenticated_router(prefix="/job-snapshots", tags=["job-snapshots"])
 
@@ -62,6 +62,7 @@ async def get_job_results(run_id: RunIdPath, database: DatabaseDep) -> JobResult
 async def get_job_log(
     run_id: RunIdPath,
     database: DatabaseDep,
+    *,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 200,
     outcome: Annotated[
@@ -78,6 +79,6 @@ async def get_job_log(
         run_id,
         offset,
         limit,
-        frozenset(outcome or ()),
-        frozenset(hide_server or ()),
+        outcomes=frozenset(outcome or ()),
+        hidden_servers=frozenset(hide_server or ()),
     )

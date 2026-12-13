@@ -38,7 +38,7 @@
 
 <PopupSection
   label="Bulk operations"
-  description={`For the ${countOf(entries.length, "entry", "entries")} the filters and search match.`}
+  description="For the {countOf(entries.length, 'entry', 'entries')} the filters and search match."
 >
   <button
     type="button"

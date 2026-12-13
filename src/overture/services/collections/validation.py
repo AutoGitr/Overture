@@ -2,7 +2,7 @@
 
 lazy from collections.abc import Collection, Iterable, Mapping
 
-lazy from ...domain import (
+lazy from overture.domain import (
     SMART_CUSTOM_ORDER,
     CollectionMode,
     CollectionOrder,
@@ -11,8 +11,8 @@ lazy from ...domain import (
     SetDimension,
     SourceType,
 )
-lazy from ...integrations.tmdb import chart_available
-lazy from ...schemas.collections import (
+lazy from overture.integrations.tmdb import chart_available
+lazy from overture.schemas.collections import (
     CollectionGeneratorBase,
     CollectionMembersUpdate,
     CollectionOptions,
@@ -21,7 +21,10 @@ lazy from ...schemas.collections import (
     FilterGroup,
     TmdbChartSource,
 )
-lazy from ...utils.collection_fields import (
+lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.policy import CollectionPolicy
+lazy from overture.services.collections.sources import SourceResolver
+lazy from overture.utils.collection_fields import (
     DIMENSIONS,
     available_orders,
     dimension_available,
@@ -32,11 +35,8 @@ lazy from ...utils.collection_fields import (
     library_field_available,
     smart_only_dimension,
 )
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.text import spoken_list
-lazy from .access import CollectionAccess
-lazy from .policy import CollectionPolicy
-lazy from .sources import SourceResolver
+lazy from overture.utils.errors import InvalidRequestError
+lazy from overture.utils.text import spoken_list
 
 _PLEX_ONLY_SMART = "Smart collections need a library on a Plex server"
 
@@ -80,9 +80,9 @@ class CollectionValidator:
             and not plex
             and _sets_plex_display(options)
         ):
-            raise PublicServiceError(422, "Visibility and home promotion require Plex")
+            raise InvalidRequestError("Visibility and home promotion require Plex")
         if smart and options.order_type is CollectionOrder.CUSTOM and plex:
-            raise PublicServiceError(422, SMART_CUSTOM_ORDER)
+            raise InvalidRequestError(SMART_CUSTOM_ORDER)
         if options.order_type is not None and not any(
             all(
                 options.order_type
@@ -93,8 +93,8 @@ class CollectionValidator:
             )
             for server in servers
         ):
-            raise PublicServiceError(
-                422, "None of the media servers can order collections this way"
+            raise InvalidRequestError(
+                "None of the media servers can order collections this way"
             )
 
     def criteria(
@@ -115,8 +115,7 @@ class CollectionValidator:
         for condition in criteria.field_conditions():
             if not field_available(condition.field, server, media_type, smart=smart):
                 label = field_label(condition.field, server)
-                raise PublicServiceError(
-                    422,
+                raise InvalidRequestError(
                     f"{label} is only available in Plex smart collections"
                     if field_available(condition.field, server, media_type, smart=True)
                     else f"{label} is not available for "
@@ -125,8 +124,7 @@ class CollectionValidator:
             if condition.operator not in field_operators(
                 condition.field, smart=media_type if smart else None
             ):
-                raise PublicServiceError(
-                    422,
+                raise InvalidRequestError(
                     f"{field_label(condition.field, server)} cannot be tested with "
                     f"{condition.operator.label}"
                     + (" in Plex smart collections" if smart else ""),
@@ -142,8 +140,9 @@ class CollectionValidator:
         """Require a library filter to test only what some of *servers*' titles can.
 
         Raises:
-            PublicServiceError: 422 for a field or operator the libraries'
-                titles cannot be tested with, or a source that is unavailable.
+            InvalidRequestError: For a field or operator the libraries'
+                titles cannot be tested with, or a source that is
+                unavailable.
         """
         for condition in criteria.field_conditions():
             available = [
@@ -153,14 +152,12 @@ class CollectionValidator:
             ]
             label = field_label(condition.field, next(iter(available or servers)))
             if not available:
-                raise PublicServiceError(
-                    422,
+                raise InvalidRequestError(
                     f"{label} is not available for {media_type.plural} on "
                     f"{spoken_list(server.display_name for server in sorted(servers))}",
                 )
             if condition.operator not in field_operators(condition.field, smart=None):
-                raise PublicServiceError(
-                    422,
+                raise InvalidRequestError(
                     f"{label} cannot be tested with {condition.operator.label}",
                 )
         self._sources_available(media_type, criteria)
@@ -171,8 +168,7 @@ class CollectionValidator:
             if isinstance(condition.source, TmdbChartSource) and not chart_available(
                 media_type, condition.source.chart
             ):
-                raise PublicServiceError(
-                    422,
+                raise InvalidRequestError(
                     f"TMDB has no {condition.source.chart.value.replace('_', ' ')} "
                     f"chart of {media_type.plural}",
                 )
@@ -187,7 +183,7 @@ class CollectionValidator:
         if smart and ServerType.PLEX not in self._access.servers.server_types(
             library_ids
         ):
-            raise PublicServiceError(422, _PLEX_ONLY_SMART)
+            raise InvalidRequestError(_PLEX_ONLY_SMART)
 
     def rule(
         self,
@@ -198,7 +194,7 @@ class CollectionValidator:
         """Check each library's criteria against what that library holds."""
         servers = self._access.servers.server_types(types)
         if rule.smart and ServerType.PLEX not in servers:
-            raise PublicServiceError(422, _PLEX_ONLY_SMART)
+            raise InvalidRequestError(_PLEX_ONLY_SMART)
         for library in rule.libraries:
             self.criteria(
                 library.library_id,
@@ -226,8 +222,7 @@ class CollectionValidator:
         if not dimension_available(
             generator.dimension, server, media_type, smart=smart
         ):
-            raise PublicServiceError(
-                422,
+            raise InvalidRequestError(
                 f"{dimension.label} need a set of Plex smart collections"
                 if dimension_available(
                     generator.dimension, server, media_type, smart=True
@@ -260,8 +255,7 @@ class CollectionValidator:
                 for condition in generator.criteria.field_conditions()
             )
         ):
-            raise PublicServiceError(
-                422,
+            raise InvalidRequestError(
                 f"Plex counts {dimension.label.casefold()}, so every collection's "
                 "conditions must be ones Plex tests itself",
             )

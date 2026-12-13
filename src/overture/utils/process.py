@@ -8,7 +8,8 @@ lazy import signal
 lazy from collections.abc import Awaitable, Callable, Sequence
 lazy from dataclasses import dataclass
 
-lazy from .windows_job import WindowsJob
+lazy from overture.utils.errors import OvertureError
+lazy from overture.utils.windows_job import WindowsJob
 
 logger = logging.getLogger(__name__)
 #: ffprobe and audio fingerprint processes at once; they are CPU bound.
@@ -126,7 +127,7 @@ async def _read(
             del tail[:-_TAIL_BYTES]
         if output is not None:
             if len(output) + len(chunk) > _MAX_OUTPUT:
-                raise ValueError("Subprocess output exceeds safety limit")
+                raise OvertureError("Subprocess output exceeds safety limit")
             output.extend(chunk)
         if progress is not None:
             pending.extend(chunk)
@@ -134,12 +135,12 @@ async def _read(
                 boundary = pending.index(b"\n")
                 line = pending.take_bytes(boundary + 1)[:-1]
                 if len(line) > _MAX_LINE:
-                    raise ValueError("Subprocess output line exceeds safety limit")
+                    raise OvertureError("Subprocess output line exceeds safety limit")
                 if progress.full():
                     progress.get_nowait()
                 progress.put_nowait(line.decode(errors="replace").strip())
             if len(pending) > _MAX_LINE:
-                raise ValueError("Subprocess output line exceeds safety limit")
+                raise OvertureError("Subprocess output line exceeds safety limit")
 
 
 async def _report(
@@ -233,7 +234,7 @@ async def run_process(
         if os.name == "nt":
             job = WindowsJob(proc.pid)
         if cancelled:
-            raise asyncio.CancelledError  # noqa: TRY301 -- the cancellation the spawn held back, raised where the process is cleaned up
+            raise asyncio.CancelledError  # ruff: ignore[raise-within-try] -- the cancellation the spawn held back, raised where the process is cleaned up
         reporter = asyncio.create_task(_report(progress, on_line))
         readers = [
             asyncio.create_task(

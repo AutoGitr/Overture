@@ -1,16 +1,16 @@
 """Renamer routes: scan for misnamed art and theme files, rename or delete them."""
 
-lazy from ..dependencies import RenamerDep
-lazy from ..schemas.common import StatusResponse
-lazy from ..schemas.renamer import (
+lazy from overture.dependencies import RenamerDep
+lazy from overture.routers.auth import authenticated_router
+lazy from overture.routers.responses import errors
+lazy from overture.schemas.common import StatusResponse
+lazy from overture.schemas.renamer import (
     AssetDeleteResponse,
     AssetRenameResponse,
     DeleteRequest,
     RenameRequest,
     ScanRequest,
 )
-lazy from .auth import authenticated_router
-lazy from .responses import errors
 
 router = authenticated_router(prefix="/renamer", tags=["renamer"])
 

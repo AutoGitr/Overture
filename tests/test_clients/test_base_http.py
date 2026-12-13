@@ -18,10 +18,10 @@ lazy from tests.media_servers import server_of
 async def test_create_client_applies_standard_timeout() -> None:
     client = create_client()
     try:
-        assert client.timeout.connect == 10.0
-        assert client.timeout.read == 30.0
-        assert client.timeout.write == 30.0
-        assert client.timeout.pool == 30.0
+        assert client.timeout.connect == pytest.approx(10.0)
+        assert client.timeout.read == pytest.approx(30.0)
+        assert client.timeout.write == pytest.approx(30.0)
+        assert client.timeout.pool == pytest.approx(30.0)
     finally:
         await client.aclose()
 
@@ -110,7 +110,7 @@ def test_idle_hosts_are_forgotten_once_past_the_window() -> None:
     registry: TimedRegistry[str, float] = TimedRegistry(maxsize=10, ttl_seconds=300.0)
     registry.set("stale.example.test", 1.0, now=0.0)
 
-    assert registry.get("stale.example.test", now=100.0) == 1.0
+    assert registry.get("stale.example.test", now=100.0) == pytest.approx(1.0)
     assert registry.get("stale.example.test", now=1_000.0) is None
 
 

@@ -53,7 +53,7 @@ def upgrade() -> None:
         stale = "SELECT id FROM media_collections WHERE server_type != :kept"
         for table in _COLLECTION_PARTS:
             conn.execute(
-                sa.text(f"DELETE FROM {table} WHERE collection_id IN ({stale})"),  # noqa: S608 -- table names are this module's constants
+                sa.text(f"DELETE FROM {table} WHERE collection_id IN ({stale})"),  # ruff: ignore[suspicious-sql-string-construction] -- table names are this module's constants
                 {"kept": kept},
             )
         conn.execute(

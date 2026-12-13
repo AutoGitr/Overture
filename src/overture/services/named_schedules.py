@@ -21,24 +21,24 @@ lazy from typing import Any
 
 lazy from pydantic import BaseModel
 
-lazy from .. import protocols
-lazy from ..config import Settings
-lazy from ..db.models.saved_schedule import SavedSchedule
-lazy from ..db.session import Database
-lazy from ..domain import JobOutcome, ScheduleKind
-lazy from ..jobs.gate import WaitReporter
-lazy from ..jobs.runner import JobBody, scheduled
-lazy from ..jobs.slot import JobSnapshot
-lazy from ..repositories.saved_schedules import SavedScheduleRepository
-lazy from ..schemas.common import Status, StatusResponse
-lazy from ..schemas.schedules import (
+lazy from overture import protocols
+lazy from overture.config import Settings
+lazy from overture.db.models.saved_schedule import SavedSchedule
+lazy from overture.db.session import Database
+lazy from overture.domain import JobOutcome, ScheduleKind
+lazy from overture.jobs.gate import WaitReporter
+lazy from overture.jobs.runner import JobBody, scheduled
+lazy from overture.jobs.slot import JobSnapshot
+lazy from overture.repositories.saved_schedules import SavedScheduleRepository
+lazy from overture.schemas.common import Status, StatusResponse
+lazy from overture.schemas.schedules import (
     ScheduleRunStatus,
     ScheduleRunSummary,
     ScheduleWrite,
 )
-lazy from ..utils.errors import PublicServiceError
-lazy from ..utils.time import utc_now
-lazy from .scheduler import SchedulerService
+lazy from overture.services.scheduler import SchedulerService
+lazy from overture.utils.errors import ConflictError, NotFoundError
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -159,7 +159,7 @@ class NamedSchedules[ConfigT: BaseModel, ResponseT: BaseModel]:
 
     @property
     def healthy(self) -> bool:
-        """Return whether queued runs are still being processed."""
+        """Whether queued runs are still being processed."""
         return self._worker is not None and not self._worker.done() and not self._closed
 
     async def start(self) -> None:
@@ -294,7 +294,7 @@ class NamedSchedules[ConfigT: BaseModel, ResponseT: BaseModel]:
     ) -> SavedSchedule:
         record = await repository.get(schedule_id)
         if record is None or record.kind != self.kind:
-            raise PublicServiceError(404, "Schedule not found")
+            raise NotFoundError("Schedule not found")
         return record
 
     async def _ensure_unique_name(
@@ -307,11 +307,11 @@ class NamedSchedules[ConfigT: BaseModel, ResponseT: BaseModel]:
         if await repository.name_exists(
             kind=self.kind, name=name, exclude_id=exclude_id
         ):
-            raise PublicServiceError(400, "A schedule with this name already exists")
+            raise ConflictError("A schedule with this name already exists")
 
     def _enqueue(self, schedule_id: int, *, by_hand: bool) -> None:
         if self._closed:
-            raise RuntimeError(f"{self.kind.capitalize()} schedules are stopping")
+            raise ConflictError(f"{self.kind.capitalize()} schedules are stopping")
         if schedule_id not in self._pending:
             self._pending.add(schedule_id)
             self._queue.put_nowait(_QueuedRun(schedule_id, by_hand))
@@ -341,7 +341,7 @@ class NamedSchedules[ConfigT: BaseModel, ResponseT: BaseModel]:
 
     def _ensure_worker(self) -> None:
         if self._closed:
-            raise RuntimeError(f"{self.kind.capitalize()} schedules are stopping")
+            raise ConflictError(f"{self.kind.capitalize()} schedules are stopping")
         if self._worker is None:
             self._worker = asyncio.create_task(self._worker_loop())
             self._worker.add_done_callback(self._worker_done)
@@ -358,16 +358,9 @@ class NamedSchedules[ConfigT: BaseModel, ResponseT: BaseModel]:
             self._pending.discard(item.schedule_id)
             try:
                 await self._run_saved(item)
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:  # noqa: BLE001 -- one schedule's failure must not stop the others
-                # A failed run has logged its traceback already; this says
-                # which schedule it belonged to.
-                logger.error(  # noqa: TRY400 -- the traceback is logged once, by the run
-                    "%s schedule %s failed: %s",
-                    self.kind.capitalize(),
-                    item.schedule_id,
-                    exc,
+            except Exception:
+                logger.exception(
+                    "%s schedule %s failed", self.kind.capitalize(), item.schedule_id
                 )
             finally:
                 self._queue.task_done()

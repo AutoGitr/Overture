@@ -84,12 +84,13 @@ export class CollectionActions {
         body: { youtube_id: videoId },
         path: { collection_id: target.id },
       });
-      if (result.job_id)
+      if (result.job_id) {
         downloadState.trackQueuedCollectionJob({
           jobId: result.job_id,
           collectionId: target.id,
           title: target.title,
         });
+      }
       // An inactive collection keeps the choice; the sync that restores it downloads it.
       else patchCollectionTheme(target.id, result.theme);
       handleRecordSelectionAdvance(collectionKey(target.id), "theme", advanceContext);
@@ -115,16 +116,17 @@ export class CollectionActions {
         what,
       );
       if (!removal) return;
-      if (artType === "all")
+      if (artType === "all") {
         await this.clearAllArtRequest.mutateAsync({
           path: { collection_id: collection.id },
           query: removal,
         });
-      else
+      } else {
         await this.clearArtRequest.mutateAsync({
           path: { collection_id: collection.id, art_type: artType },
           query: removal,
         });
+      }
       this.feedback.success(removedMessage(what, removal, artType === "all"));
     } catch (error) {
       this.feedback.error(errorMessage(error, "Remove artwork failed"));

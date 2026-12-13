@@ -11,7 +11,7 @@ lazy from overture.services.storage.trusted_roots import (
     trusted_media_roots,
     validate_folders_under_trusted_roots,
 )
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import ForbiddenError
 lazy from tests.factories import (
     MediaItemFactory,
 )
@@ -64,7 +64,7 @@ async def test_trusted_media_roots_include_symlinked_item_targets(
 
 def _top_level_folder() -> Path | None:
     """A folder directly under the filesystem root, where the host has one."""
-    folder = Path("/tmp")  # noqa: S108 -- only its place in the filesystem matters
+    folder = Path("/tmp")  # ruff: ignore[hardcoded-temp-file] -- only its place in the filesystem matters
     resolved = folder.resolve()
     return resolved if folder.is_dir() and resolved.parent == Path("/") else None
 
@@ -83,7 +83,7 @@ async def test_a_library_at_the_top_of_the_filesystem_trusts_only_itself(
 
     assert await trusted_media_roots(database) == [str(library)]
     assert await validate_folders_under_trusted_roots(database, [str(library)])
-    with pytest.raises(PublicServiceError):
+    with pytest.raises(ForbiddenError):
         await validate_folders_under_trusted_roots(database, ["/etc"])
 
 
@@ -102,10 +102,8 @@ async def test_trusted_media_roots_ignores_null_folder_paths(
 async def test_require_trusted_media_roots_raises_when_none_available(
     database: Database,
 ) -> None:
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(ForbiddenError):
         await require_trusted_media_roots(database)
-
-    assert exc_info.value.status_code == 403
 
 
 async def test_require_trusted_media_roots_returns_roots_when_present(
@@ -140,11 +138,10 @@ async def test_validate_folders_rejects_folder_outside_trusted_roots(
     outside_dir = tmp_path / "Outside"
     outside_dir.mkdir()
 
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(ForbiddenError) as exc_info:
         await validate_folders_under_trusted_roots(database, [str(outside_dir)])
 
-    assert exc_info.value.status_code == 403
-    assert "Invalid, untrusted, or non-existent folder" in exc_info.value.message
+    assert "Invalid, untrusted, or non-existent folder" in str(exc_info.value)
 
 
 async def test_validate_folders_rejects_nonexistent_folder(
@@ -161,7 +158,7 @@ async def test_validate_folders_rejects_nonexistent_folder(
 
     missing_dir = movie_dir.parent / "does-not-exist"
 
-    with pytest.raises(PublicServiceError):
+    with pytest.raises(ForbiddenError):
         await validate_folders_under_trusted_roots(database, [str(missing_dir)])
 
 

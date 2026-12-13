@@ -1,3 +1,7 @@
 [install]
 # Matches Renovate's minimum release age for dependency updates.
 minimumReleaseAge = "3d"
+
+[fmt]
+# Bun leaves Svelte components alone in a project with a Prettier config.
+svelte = true

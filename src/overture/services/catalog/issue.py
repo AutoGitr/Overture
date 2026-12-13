@@ -6,31 +6,39 @@ lazy from urllib.parse import urlencode
 lazy from sqlalchemy.orm import QueryableAttribute, selectinload
 lazy from sqlmodel import col, select
 
-lazy from ...catalog_contract.contract import (
+lazy from overture.catalog_contract.contract import (
     ISSUE_FORM_FIELDS,
     ISSUE_FORMS,
     PRESET_ISSUE_FORM,
     PRESET_ISSUE_FORM_FIELDS,
     validate_entry,
 )
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.session import Database
-lazy from ...repositories.catalog import CatalogRepository
-lazy from ...schemas.catalog import ContributionIssue
-lazy from ...schemas.collection_presets import PresetExport
-lazy from ...utils.errors import PublicServiceError
-lazy from .entries import catalog_collection_entry, catalog_item_entry
-lazy from .export import collection_entry, collection_refusals, item_entry, refusals
-lazy from .lookup import find_public_item
-lazy from .remote import OVERTUREDB_REPO_URL
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import Database
+lazy from overture.repositories.catalog import CatalogRepository
+lazy from overture.schemas.catalog import ContributionIssue
+lazy from overture.schemas.collection_presets import PresetExport
+lazy from overture.services.catalog.entries import (
+    catalog_collection_entry,
+    catalog_item_entry,
+)
+lazy from overture.services.catalog.export import (
+    collection_entry,
+    collection_refusals,
+    item_entry,
+    refusals,
+)
+lazy from overture.services.catalog.lookup import find_public_item
+lazy from overture.services.catalog.remote import OVERTUREDB_REPO_URL
+lazy from overture.utils.errors import NotFoundError
 
 #: The longest issue link GitHub opens; a longer one is refused outright.
 MAX_ISSUE_URL_LENGTH = 8000
 #: The kind each issue form's title starts with, as its template writes it.
 _TITLE_KINDS = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "movie": "Movie",
         "show": "Show",
         "collection": "Collection",
@@ -38,7 +46,7 @@ _TITLE_KINDS = frozendict(
 )
 #: How the reason for a modification names each field the issue replaces.
 _REPLACED = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "title": "title",
         "year": "year",
         "tmdb_id": "TMDB ID",
@@ -163,7 +171,7 @@ async def item_issue(item_id: int, *, database: Database) -> ContributionIssue:
             )
         ).first()
         if item is None:
-            raise PublicServiceError(404, "Item not found")
+            raise NotFoundError("Item not found")
         current = None
         if (public := await find_public_item(session, item)) is not None:
             seasons = await CatalogRepository(session).list_seasons(public.id or 0)
@@ -187,7 +195,7 @@ async def collection_issue(
     async with database.read_session() as session:
         row = await session.get(MediaCollection, collection_id)
         if row is None:
-            raise PublicServiceError(404, "Collection not found")
+            raise NotFoundError("Collection not found")
         if row.tmdb_collection_id is None:
             return ContributionIssue(
                 reason="Only collections matched to a TMDB collection are in OvertureDB"

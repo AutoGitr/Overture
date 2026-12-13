@@ -321,7 +321,7 @@ async def test_two_selections_completing_in_reverse_order_keeps_newest_choice(
     a_can_finish = asyncio.Event()
 
     async def fake_download(
-        job: DownloadJob, item: MediaItem, progress: Any
+        job: DownloadJob, _item: MediaItem, _progress: Any
     ) -> PreparedDownload:
         color = "red" if job.id == job_id_a else "blue"
         if color == "red":
@@ -409,7 +409,7 @@ async def test_clear_during_preparation_cancels_download_without_overwriting(
     can_finish = asyncio.Event()
 
     async def fake_download(
-        job: DownloadJob, item: MediaItem, progress: Any
+        _job: DownloadJob, _item: MediaItem, _progress: Any
     ) -> PreparedDownload:
         downloading.set()
         await can_finish.wait()
@@ -478,7 +478,7 @@ async def test_a_download_reaching_its_save_waits_for_a_cancel_being_committed(
     can_finish = asyncio.Event()
 
     async def fake_download(
-        job: DownloadJob, item: MediaItem, progress: Any
+        _job: DownloadJob, _item: MediaItem, _progress: Any
     ) -> PreparedDownload:
         downloading.set()
         await can_finish.wait()
@@ -701,7 +701,7 @@ async def test_a_download_is_written_into_the_folder_its_item_has_when_saved(
         )
 
     async def fake_download(
-        job: DownloadJob, item: MediaItem, progress: Any
+        _job: DownloadJob, _item: MediaItem, _progress: Any
     ) -> PreparedDownload:
         async with database.write_session() as session:
             moved = await session.get(MediaItem, 1)
@@ -754,7 +754,7 @@ async def test_identical_file_completes_unchanged_unless_cancelled(
         job_id, _ = await service.queue_job(session, target)
 
     async def fake_download(
-        job: DownloadJob, item: MediaItem, progress: Any
+        _job: DownloadJob, _item: MediaItem, _progress: Any
     ) -> PreparedDownload:
         if cancelled:
             async with database.write_session() as session:
@@ -836,7 +836,7 @@ async def test_shutdown_during_local_commit_preserves_completion(
         )
 
     async def fake_download(
-        job: DownloadJob, item: MediaItem, progress: Any
+        _job: DownloadJob, _item: MediaItem, _progress: Any
     ) -> PreparedDownload:
         return PreparedDownload(
             extension=".jpg",

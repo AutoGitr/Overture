@@ -2,13 +2,16 @@
 
 lazy import os
 
-lazy from ...db.ledger import ContentFacts
-lazy from ...schemas.art import ArtUploadResponse
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.image import UnsupportedImageFormatError, inspect_saved_image
-lazy from ...utils.threads import owned_thread
-lazy from ..image_workers import ImageWorkers
-lazy from ..storage.image_cache import CachedOriginal, ImageCache
+lazy from overture.db.ledger import ContentFacts
+lazy from overture.schemas.art import ArtUploadResponse
+lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.storage.image_cache import CachedOriginal, ImageCache
+lazy from overture.utils.errors import (
+    ConflictError,
+    UnsupportedMediaError,
+)
+lazy from overture.utils.image import UnsupportedImageFormatError, inspect_saved_image
+lazy from overture.utils.threads import owned_thread
 
 #: Why a selection names an upload Overture does not hold.
 UPLOAD_GONE = "The uploaded image is no longer kept; upload it again"
@@ -35,14 +38,14 @@ class ArtUploads:
         """Keep an uploaded JPEG or PNG and render its thumbnail.
 
         Raises:
-            PublicServiceError: 415 when the bytes are not a readable JPEG or
+            UnsupportedMediaError: When the bytes are not a readable JPEG or
                 PNG within the pixel limit.
         """
         try:
             original = await self._image_cache.store_upload(data)
             await self._image_cache.thumb(original)
         except UnsupportedImageFormatError as exc:
-            raise PublicServiceError(415, "Upload a JPEG or PNG image") from exc
+            raise UnsupportedMediaError("Upload a JPEG or PNG image") from exc
         return ArtUploadResponse(
             upload_hash=original.file_hash,
             width=original.width or 0,
@@ -54,14 +57,14 @@ class ArtUploads:
     ) -> tuple[CachedOriginal, os.stat_result]:
         original = await self._image_cache.original(upload_hash)
         if original is None or original.stat is None:
-            raise PublicServiceError(409, UPLOAD_GONE)
+            raise ConflictError(UPLOAD_GONE)
         return original, original.stat
 
     async def facts(self, upload_hash: str) -> ContentFacts:
         """Describe a kept upload or generated image as the content it is.
 
         Raises:
-            PublicServiceError: 409 when Overture does not hold it.
+            ConflictError: When Overture does not hold it.
         """
         original, _ = await self._original(upload_hash)
         image = await owned_thread(inspect_saved_image, original.path)
@@ -76,7 +79,7 @@ class ArtUploads:
         """Return a kept upload's or generated image's bytes and media type.
 
         Raises:
-            PublicServiceError: 409 when Overture does not hold it.
+            ConflictError: When Overture does not hold it.
         """
         original, _ = await self._original(upload_hash)
         return await owned_thread(original.path.read_bytes), original.media_type

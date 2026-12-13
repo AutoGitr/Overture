@@ -39,7 +39,7 @@
     id: number | null;
     name: string;
     criteria: FilterGroupOutput;
-  }
+  };
 
   const saved = createQuery(() => listSavedFiltersOptions());
   /** The saved filters every condition of which can test this media type's titles. */
@@ -149,12 +149,7 @@
 >
   <FieldRow label="Saved filter" for="custom-filter">
     <div class="pick">
-      <Select
-        id="custom-filter"
-        disabled={busy}
-        options={filterOptions}
-        bind:value={filterId}
-      />
+      <Select id="custom-filter" disabled={busy} options={filterOptions} bind:value={filterId} />
       <button type="button" class="btn btn-secondary btn-sm" onclick={startNew}>New</button>
       {#if selected}
         <button type="button" class="btn btn-secondary btn-sm" onclick={forget} disabled={busy}
@@ -175,7 +170,11 @@
   {#if draft}
     <div class="editor">
       <FieldRow label="Name" for="custom-filter-name">
-        <input id="custom-filter-name" bind:value={draft.name} maxlength={TEXT_LIMITS.displayName} />
+        <input
+          id="custom-filter-name"
+          bind:value={draft.name}
+          maxlength={TEXT_LIMITS.displayName}
+        />
       </FieldRow>
       {#if capabilities.data}
         <CriteriaEditor
@@ -184,7 +183,7 @@
           sources={capabilities.data.sources}
           {mediaType}
           libraryId={null}
-          scope={`${mediaType === "movie" ? "movies" : "shows"} on ${settingsState.media_server_name}`}
+          scope="{mediaType === 'movie' ? 'movies' : 'shows'} on {settingsState.media_server_name}"
           label="Custom filter conditions"
         />
       {:else if capabilities.isError}

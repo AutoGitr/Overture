@@ -22,6 +22,18 @@ vi.mock("../../../generated/rest/sdk.gen", () => ({
 }));
 
 describe("OperationsPopup tab navigation", () => {
+  beforeEach(() => {
+    queryClient.clear();
+    localStorage.clear();
+    uiState.openOperations("assets");
+    assetsArtState.reset();
+    assetsThemesState.reset();
+    syncState.reset();
+    renamerState.reset();
+    auditState.reset();
+    downloadState.replaceSnapshot([]);
+  });
+
   it("keeps each tab's purpose behind the help button", async () => {
     renderWithQueryClient(OperationsPopup);
 
@@ -38,18 +50,6 @@ describe("OperationsPopup tab navigation", () => {
 
     await fireEvent.click(help);
     expect(screen.queryByText(/Imports your media server's libraries/)).not.toBeInTheDocument();
-  });
-
-  beforeEach(() => {
-    queryClient.clear();
-    localStorage.clear();
-    uiState.openOperations("assets");
-    assetsArtState.reset();
-    assetsThemesState.reset();
-    syncState.reset();
-    renamerState.reset();
-    auditState.reset();
-    downloadState.replaceSnapshot([]);
   });
 
   it("offers no server operations without a media server", () => {

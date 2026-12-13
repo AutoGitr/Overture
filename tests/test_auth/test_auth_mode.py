@@ -19,7 +19,7 @@ lazy from overture.runtime import RuntimeServices, build_runtime
 lazy from overture.schemas.auth import LoginRequest
 lazy from overture.services.auth import AuthService
 lazy from overture.services.oidc import OIDCService
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import NotFoundError
 lazy from tests.media_servers import attach_servers
 lazy from tests.oidc_provider import TestOIDCProvider
 
@@ -157,14 +157,13 @@ async def test_none_mode_auth_service_methods(
     await service.require_token(SecretStr("any-token"))
     assert (await service.me_response(None)).authenticated is True
     assert (await service.me_response(SecretStr("any-token"))).authenticated is True
-    with pytest.raises(PublicServiceError) as err:
+    with pytest.raises(NotFoundError) as err:
         await service.login(
             LoginRequest(password=SecretStr("test")),
             socket_ip="127.0.0.1",
             x_forwarded_for="",
         )
-    assert err.value.status_code == 404
-    assert err.value.message == "Password login is disabled"
+    assert str(err.value) == "Password login is disabled"
 
 
 async def test_oidc_mode_auth_service_disables_password_login(
@@ -172,14 +171,13 @@ async def test_oidc_mode_auth_service_disables_password_login(
 ) -> None:
     config = make_oidc_config(app_config, AUTH_MODE="oidc")
     service = AuthService(config, database)
-    with pytest.raises(PublicServiceError) as err:
+    with pytest.raises(NotFoundError) as err:
         await service.login(
             LoginRequest(password=SecretStr("test")),
             socket_ip="127.0.0.1",
             x_forwarded_for="",
         )
-    assert err.value.status_code == 404
-    assert err.value.message == "Password login is disabled"
+    assert str(err.value) == "Password login is disabled"
 
 
 async def test_none_mode_logs_startup_warning(

@@ -36,7 +36,7 @@ def frozen_now(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 _TABLE_COUNT_QUERIES = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "media_items": text("select count(*) from media_items"),
         "seasons": text("select count(*) from seasons"),
         "assets": text("select count(*) from assets"),

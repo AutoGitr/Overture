@@ -22,6 +22,7 @@ lazy from overture.services.themes.youtube_resolver import (
 )
 lazy from overture.utils import progress as progress_module
 lazy from overture.utils import rate_limit
+lazy from overture.utils.errors import UnavailableError, UpstreamError
 lazy from overture.utils.process import ProcessResult
 lazy from overture.utils.progress import ProgressUpdate
 lazy from tests.pause_clock import PauseClock
@@ -204,7 +205,7 @@ async def test_search_reports_subprocess_failure(
 
     monkeypatch.setattr(module, "run_process", fake_exec)
 
-    with pytest.raises(ValueError, match="YouTube search failed"):
+    with pytest.raises(UpstreamError, match="YouTube search failed"):
         await YouTubeResolver(tmp_path).search("theme")
 
 
@@ -243,7 +244,7 @@ async def test_youtube_failures_preserve_the_reason(
         else resolver.download_audio("abcDEF123_4", 30, 300, normalize_loudness=False)
     )
     with pytest.raises(
-        ValueError if stage == "search" else DownloadError, match=r"failed|Failed"
+        UpstreamError if stage == "search" else DownloadError, match=r"failed|Failed"
     ) as exc:
         await operation
     message = str(exc.value)
@@ -262,7 +263,7 @@ async def test_youtube_errors_are_bounded(
         )
 
     monkeypatch.setattr(module, "run_process", run)
-    with pytest.raises(ValueError, match="YouTube search failed") as exc:
+    with pytest.raises(UpstreamError, match="YouTube search failed") as exc:
         await YouTubeResolver(tmp_path).search("theme")
     message = str(exc.value)
     assert message.startswith("YouTube search failed: ERROR: token=secret")
@@ -302,7 +303,7 @@ async def test_only_explicit_rate_limits_pause_later_requests(
     with pytest.raises(DownloadError) as exc:
         await resolver.download_audio("abcDEF123_4", 30, 300, normalize_loudness=False)
     assert ("YouTube is rate limiting requests" in str(exc.value)) == bool(waits)
-    with pytest.raises(ValueError, match="YouTube search failed"):
+    with pytest.raises(UpstreamError, match="YouTube search failed"):
         await resolver.search("theme")
     assert pause_clock.waits == waits
     assert calls == 2
@@ -319,7 +320,7 @@ async def test_repeated_rate_limits_back_off_until_a_request_succeeds(
     monkeypatch.setattr(module, "run_process", run)
     resolver = YouTubeResolver(tmp_path)
     for _ in range(9):
-        with contextlib.suppress(ValueError):
+        with contextlib.suppress(UpstreamError):
             await resolver.search("theme")
     assert pause_clock.waits == [60, 120, 240, 480, 900, 900, 60]
 
@@ -337,10 +338,12 @@ async def test_a_paused_search_without_wait_fails_at_once(
 
     monkeypatch.setattr(module, "run_process", run)
     resolver = YouTubeResolver(tmp_path)
-    with pytest.raises(ValueError, match="YouTube is rate limiting requests"):
+    with pytest.raises(UpstreamError, match="YouTube is rate limiting requests"):
         await resolver.search("theme")
     pause_clock.now += 30.5
-    with pytest.raises(ValueError, match=r"rate limiting requests; try again in 30s"):
+    with pytest.raises(
+        UnavailableError, match=r"rate limiting requests; try again in 30s"
+    ):
         await resolver.search("theme", wait=False)
     assert calls == 1
     pause_clock.now += 30
@@ -364,7 +367,7 @@ async def test_an_in_flight_rate_limit_extends_a_waiting_requests_pause(
         return _RATE_LIMITED if len(calls) == 2 else _SUCCEEDED
 
     async def limited_search() -> None:
-        with pytest.raises(ValueError, match="YouTube is rate limiting requests"):
+        with pytest.raises(UpstreamError, match="YouTube is rate limiting requests"):
             await resolver.search("theme")
 
     async def sleep(delay: float) -> None:
@@ -803,7 +806,5 @@ async def test_an_unreadable_cookies_file_fails_downloads_and_searches_naming_it
         await resolver.download_audio(
             "abcDEF123_4", min_duration=30, max_duration=300, normalize_loudness=False
         )
-    with pytest.raises(
-        ValueError, match="YouTube search failed: Could not read YOUTUBE_COOKIES_FILE"
-    ):
+    with pytest.raises(UpstreamError, match="Could not read YOUTUBE_COOKIES_FILE"):
         await resolver.search("theme")

@@ -4,6 +4,7 @@ lazy import argparse
 lazy import json
 lazy from dataclasses import replace
 lazy from pathlib import Path
+lazy from types import SimpleNamespace
 lazy from typing import Any, cast, override
 
 lazy import httpx2
@@ -639,8 +640,9 @@ async def test_overture_is_never_sent_a_request_that_could_change_it() -> None:
         await overture.client.aclose()
 
 
+@pytest.mark.usefixtures("requests")
 async def test_keys_and_credentials_are_required(
-    monkeypatch: pytest.MonkeyPatch, requests: Requests
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("OVERTURE_API_KEY", raising=False)
     with pytest.raises(SystemExit, match="OVERTURE_API_KEY"):
@@ -717,8 +719,10 @@ async def test_a_service_left_unchecked_is_named_with_its_variable(
     assert not [host for host, _, _, _ in requests if host == "api.themoviedb.org"]
 
 
+@pytest.mark.usefixtures("requests")
 async def test_a_refused_tmdb_token_is_named_once_with_the_token_tmdb_needs(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, requests: Requests
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     monkeypatch.setenv("OVERTURE_API_KEY", "plex-key")
     monkeypatch.setenv("TMDB_READ_ACCESS_TOKEN", "v3-key")
@@ -740,7 +744,7 @@ async def test_a_throttled_overture_read_is_sent_again_after_the_wait(
     async def wait(seconds: float) -> None:
         waits.append(seconds)
 
-    monkeypatch.setattr(common.asyncio, "sleep", wait)
+    monkeypatch.setattr(common, "asyncio", SimpleNamespace(sleep=wait))
     answers = iter(
         [
             httpx2.Response(429, headers={"Retry-After": "7"}),
@@ -772,8 +776,9 @@ async def test_a_throttled_overture_read_is_sent_again_after_the_wait(
         await overture.client.aclose()
 
 
+@pytest.mark.usefixtures("requests")
 async def test_an_arr_needs_its_key(
-    monkeypatch: pytest.MonkeyPatch, requests: Requests
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("OVERTURE_API_KEY", "plex-key")
     with pytest.raises(SystemExit, match="SONARR_API_KEY"):
@@ -1079,14 +1084,16 @@ async def test_the_years_are_narrowed_until_the_title_that_differs_is_named() ->
     library = verify_library.Library(
         cast("Any", previews),
         "Plex",
-        _capabilities("plex"),
-        "movie",
-        {"id": "1:1", "title": "Movies"},
-        set(),
-        [{"title": title, "year": year} for title, year in previews.titles.items()],
-        [],
-        None,
-        common.Listing(frozenset(), import_unmanaged=True),
+        capabilities=_capabilities("plex"),
+        media_type="movie",
+        library={"id": "1:1", "title": "Movies"},
+        regular=set(),
+        items=[
+            {"title": title, "year": year} for title, year in previews.titles.items()
+        ],
+        collections=[],
+        direct=None,
+        listing=common.Listing(frozenset(), import_unmanaged=True),
         plex=None,
         lead=True,
     )
@@ -1159,12 +1166,12 @@ async def test_the_character_plex_refuses_in_a_text_value_is_named(
 class _Offers:
     """An Overture that offers Drama alone and counts one title of each value."""
 
-    async def get(self, path: str, **params: Any) -> Any:
+    async def get(self, path: str, **_params: Any) -> Any:
         assert path == "/api/collections/field-values"
         return [{"value": "Drama", "label": "Drama", "count": 1}]
 
     async def preview(
-        self, rule: dict[str, Any], _collection_id: int | None = None
+        self, _rule: dict[str, Any], _collection_id: int | None = None
     ) -> list[dict[str, Any]]:
         return [{"library_id": "3:1", "member_count": 1, "members": ["Alien"]}]
 
@@ -1199,14 +1206,14 @@ async def test_a_server_that_does_not_lead_differs_in_details_but_not_in_labels(
     library = verify_library.Library(
         cast("Any", _Offers()),
         "Emby",
-        capabilities,
-        "movie",
-        {"id": "3:1", "title": "Movies"},
-        set(),
-        [],
-        [],
-        None,
-        common.Listing(frozenset(), import_unmanaged=True),
+        capabilities=capabilities,
+        media_type="movie",
+        library={"id": "3:1", "title": "Movies"},
+        regular=set(),
+        items=[],
+        collections=[],
+        direct=None,
+        listing=common.Listing(frozenset(), import_unmanaged=True),
         plex=None,
         lead=False,
     )
@@ -1454,14 +1461,14 @@ async def test_collection_assets_and_plex_themes_are_read_from_asset_deliveries(
     library = verify_library.Library(
         overture,
         "Plex",
-        _capabilities("plex"),
-        "movie",
-        {"id": "1:1", "title": "Movies"},
-        set(),
-        [],
-        collections,
-        plex_server,
-        common.Listing(frozenset(), import_unmanaged=True),
+        capabilities=_capabilities("plex"),
+        media_type="movie",
+        library={"id": "1:1", "title": "Movies"},
+        regular=set(),
+        items=[],
+        collections=collections,
+        direct=plex_server,
+        listing=common.Listing(frozenset(), import_unmanaged=True),
         plex=plex_server,
         lead=True,
     )

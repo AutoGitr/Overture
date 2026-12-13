@@ -24,14 +24,16 @@
   <Notice
     tone="warning"
     title="OvertureDB no longer publishes it"
-    message={`It came from the ${source}. What was saved stays as it is.`}
+    message="It came from the {source}. What was saved stays as it is."
     action={{ label: "Stop tracking", run: () => void review(false), pending: uses.busy }}
   />
 {:else if use?.changes.length}
   <Notice
     tone="info"
     title="OvertureDB changed its preset"
-    message={`The ${source} has new ${use.changes.join(", ")}. Taking them changes only those; everything else stays as you have it.`}
+    message="The {source} has new {use.changes.join(
+      ', ',
+    )}. Taking them changes only those; everything else stays as you have it."
     action={{ label: "Take changes", run: () => void review(true), pending: uses.busy }}
   >
     <button

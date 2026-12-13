@@ -128,5 +128,4 @@
     font-size: var(--text-sm);
     text-align: center;
   }
-
 </style>

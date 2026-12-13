@@ -16,63 +16,54 @@ lazy from typing import Any
 lazy from sqlmodel import col, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ... import protocols
-lazy from ...config import Settings
-lazy from ...db.ledger import read_asset
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.settings import get_app_settings
-lazy from ...db.session import PAGE_SIZE, Database
-lazy from ...domain import (
+lazy from overture import protocols
+lazy from overture.config import Settings
+lazy from overture.db.ledger import read_asset
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.session import PAGE_SIZE, Database
+lazy from overture.domain import (
     AutoUnmonitor,
     JobOutcome,
     MediaType,
     ServerAsset,
     media_sort_key,
 )
-lazy from ...jobs.progress_log import Report
-lazy from ...media_servers.adapters import (
+lazy from overture.jobs.progress_log import Report
+lazy from overture.media_servers.adapters import (
     ServerItem,
     ServerSection,
     SyncItemResult,
     SyncStopCheck,
 )
-lazy from ...media_servers.base import BaseMediaServerProvider
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...repositories.copies import CopyRepository
-lazy from ...repositories.libraries import LibraryRepository
-lazy from ...repositories.media_items import MediaItemRepository
-lazy from ...repositories.saved_schedules import SavedScheduleRepository
-lazy from ...schemas.library import LibraryChangeSource
-lazy from ...services.library.items import (
+lazy from overture.media_servers.base import BaseMediaServerProvider
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.repositories.copies import CopyRepository
+lazy from overture.repositories.libraries import LibraryRepository
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.repositories.saved_schedules import SavedScheduleRepository
+lazy from overture.schemas.library import LibraryChangeSource
+lazy from overture.services.downloads.selections import queue_saved_selection_downloads
+lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.library.items import (
     emit_library_item_removed,
     emit_library_items_upserted,
 )
-lazy from ...utils.time import utc_now
-lazy from ..downloads.selections import queue_saved_selection_downloads
-lazy from ..downloads.service import DownloadService
-lazy from ..local_assets.service import LocalAssets
-lazy from ..storage.assets import AssetStorage
-lazy from .art_urls import resolve_provider_art_urls
-lazy from .item_sync import (
+lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.services.sync.art_urls import resolve_provider_art_urls
+lazy from overture.services.sync.item_sync import (
     CopyPlace,
     find_existing_item,
     find_kept_items,
     sync_item,
 )
-lazy from .staging import StagedListing
+lazy from overture.services.sync.staging import StagedListing
+lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
-
-
-def _item_failure(server_item: ServerItem, exc: Exception) -> str:
-    """Return the reason the run reports for one item's failure.
-
-    The run's Error entry logs that reason; the traceback is debug detail.
-    """
-    logger.debug(
-        "Reconciling %s (%s) failed", server_item.title, server_item.id, exc_info=exc
-    )
-    return str(exc)
 
 
 def _sync_outcome(result: SyncItemResult) -> tuple[JobOutcome, str]:
@@ -138,7 +129,7 @@ class LibraryReconciler:
 
     @property
     def asset_storage(self) -> AssetStorage:
-        """Return the storage whose locks guard each item's files."""
+        """The storage whose locks guard each item's files."""
         return self.local_assets.asset_storage
 
     async def record_libraries(
@@ -361,7 +352,9 @@ class LibraryReconciler:
             if not await claimed(candidate.id):
                 return excluded, candidate
             excluded.add(candidate.id)
-        raise RuntimeError("Provider returned too many items matching one local asset")
+        raise MediaServerError(
+            "Provider returned too many items matching one local asset"
+        )
 
     async def _mark_missing_staged(
         self,
@@ -467,15 +460,20 @@ class LibraryReconciler:
         auto_unmonitor: AutoUnmonitor,
     ) -> SyncItemResult | str:
         """Find the row one provider item matches, then reconcile it."""
-        try:
+
+        async def reconcile() -> SyncItemResult | str:
             excluded, expected = await self._match(
                 server_item, turn.server_id, claimed, kept
             )
-        except Exception as exc:  # noqa: BLE001 -- one item's failure is reported; the rest go on
-            return _item_failure(server_item, exc)
-        outcome = await self._reconcile_matched(
-            server_item, turn, excluded, expected, auto_unmonitor=auto_unmonitor
+            return await self._reconcile_matched(
+                server_item, turn, excluded, expected, auto_unmonitor=auto_unmonitor
+            )
+
+        outcome = await attempt(
+            f"Reconciling {server_item.title} ({server_item.id})", reconcile()
         )
+        if isinstance(outcome, Failure):
+            return outcome.reason
         if isinstance(outcome, SyncItemResult):
             for left in outcome.left_libraries:
                 stats.library_moves[
@@ -503,70 +501,64 @@ class LibraryReconciler:
         the row only, and its artwork is read under the lock.
         *auto_unmonitor* is the completion policy the caller read for its batch.
         """
-        try:
-            resolved = await resolve_provider_art_urls(
-                server_item, app_config=self._app_config
-            )
-            expected_id = expected.id if expected is not None else None
-            lock_key = expected_id or (
-                f"sync:{turn.server_id}:{server_item.media_type}:{server_item.id}"
-            )
-            async with self.asset_storage.asset_locks.acquire(lock_key):
-                async with self._database.write_session() as session:
-                    current = await find_existing_item(
-                        session, turn.server_id, server_item, exclude_item_ids=excluded
-                    )
-                    if (current.id if current is not None else None) != expected_id:
-                        return "Media item changed during reconciliation"
-                    # The choice saved before this sync, not one the local
-                    # refresh below adopts from the file it finds.
-                    saved_theme = (
-                        read_asset(current, ServerAsset.THEME).youtube_id
-                        if current is not None
-                        else None
-                    )
-                    result = await sync_item(
-                        session,
-                        await turn.place(session, expected_id),
-                        server_item,
-                        resolved,
-                        current,
-                        auto_unmonitor=auto_unmonitor,
-                    )
-                if result.item_id is not None and (
-                    server_item.folder_path
-                    or (expected is not None and expected.folder_path)
-                ):
-                    if current is None:
-                        async with self.asset_storage.asset_locks.acquire(
-                            result.item_id
-                        ):
-                            changed = await self.local_assets.refresh(result.item_id)
-                    else:
-                        # Refreshed directly under the active item lock.
-                        changed = await self.local_assets.refresh_row(current)
-                    if changed:
-                        result.visible_changed = True
-                        if not result.created:
-                            result.changes = (*result.changes, "local files")
-                # A title with a newly discovered folder downloads its saved selections.
-                if (
-                    expected_id is not None
-                    and expected is not None
-                    and expected.folder_path is None
-                    and server_item.folder_path
-                    and await queue_saved_selection_downloads(
-                        expected_id,
-                        youtube_id=saved_theme,
-                        downloads=self._downloads,
-                        database=self._database,
-                    )
-                ):
-                    result.changes = (*result.changes, "saved selections downloading")
-        except Exception as exc:  # noqa: BLE001 -- one item's failure is reported; the rest go on
-            return _item_failure(server_item, exc)
-        else:
-            return result
+        resolved = await resolve_provider_art_urls(
+            server_item, app_config=self._app_config
+        )
+        expected_id = expected.id if expected is not None else None
+        lock_key = expected_id or (
+            f"sync:{turn.server_id}:{server_item.media_type}:{server_item.id}"
+        )
+        async with self.asset_storage.asset_locks.acquire(lock_key):
+            async with self._database.write_session() as session:
+                current = await find_existing_item(
+                    session, turn.server_id, server_item, exclude_item_ids=excluded
+                )
+                if (current.id if current is not None else None) != expected_id:
+                    return "Media item changed during reconciliation"
+                # The choice saved before this sync, not one the local
+                # refresh below adopts from the file it finds.
+                saved_theme = (
+                    read_asset(current, ServerAsset.THEME).youtube_id
+                    if current is not None
+                    else None
+                )
+                result = await sync_item(
+                    session,
+                    await turn.place(session, expected_id),
+                    server_item,
+                    resolved,
+                    current,
+                    auto_unmonitor=auto_unmonitor,
+                )
+            if result.item_id is not None and (
+                server_item.folder_path
+                or (expected is not None and expected.folder_path)
+            ):
+                if current is None:
+                    async with self.asset_storage.asset_locks.acquire(result.item_id):
+                        changed = await self.local_assets.refresh(result.item_id)
+                else:
+                    # Refreshed directly under the active item lock.
+                    changed = await self.local_assets.refresh_row(current)
+                if changed:
+                    result.visible_changed = True
+                    if not result.created:
+                        result.changes = (*result.changes, "local files")
+            # A title with a newly discovered folder downloads its saved selections.
+            if (
+                expected_id is not None
+                and expected is not None
+                and expected.folder_path is None
+                and server_item.folder_path
+                and await queue_saved_selection_downloads(
+                    expected_id,
+                    youtube_id=saved_theme,
+                    downloads=self._downloads,
+                    database=self._database,
+                )
+            ):
+                result.changes = (*result.changes, "saved selections downloading")
+        return result
 
     @staticmethod
     async def _report(

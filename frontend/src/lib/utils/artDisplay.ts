@@ -49,16 +49,18 @@ export function catalogLocalArtUrl(
 ): string | null {
   const hash = url ? entry.local_art[url] : undefined;
   if (!hash) return null;
-  if (entry.library_item_id !== null)
+  if (entry.library_item_id !== null) {
     return localItemImageUrl(
       { item_id: entry.library_item_id, art_type: artType },
       { t: hash, size: "display" },
     );
-  if (entry.library_collection_id !== null)
+  }
+  if (entry.library_collection_id !== null) {
     return localCollectionImageUrl(
       { collection_id: entry.library_collection_id, art_type: artType },
       { t: hash, size: "display" },
     );
+  }
   return null;
 }
 

@@ -27,8 +27,7 @@
     <input type="checkbox" bind:checked={draft.overturedb_no_theme} disabled={!enabled} />
   </label>
   <span class="hint"
-    >A title OvertureDB marks as having no theme music counts as complete, and theme runs skip
-    it.</span
+    >A title OvertureDB marks as having no theme music counts as complete, and theme runs skip it.</span
   >
   <label class="form-row justify-between">
     <span>Browse OvertureDB in the sidebar</span>

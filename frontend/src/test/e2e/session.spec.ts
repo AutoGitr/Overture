@@ -4,8 +4,8 @@ import { epoch, expect, logIn, realtimeSnapshot, test } from "./fixtures";
 for (const hidden of [false, true]) {
   test(`startup completes with suspended animation frames (hidden=${hidden})`, async ({ page }) => {
     await page.route("**/api/auth/login", async (route) => {
-      await page.evaluate((hidden) => {
-        Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+      await page.evaluate((value) => {
+        Object.defineProperty(document, "hidden", { configurable: true, value });
         window.requestAnimationFrame = () => 0;
       }, hidden);
       await route.fallback();
@@ -106,7 +106,9 @@ async function savedCache(page: Page): Promise<boolean> {
       new Promise<boolean>((resolve, reject) => {
         const fail = () => reject(new Error("IndexedDB failed"));
         const open = indexedDB.open("overture", 1);
-        open.addEventListener("upgradeneeded", () => open.result.createObjectStore("query-cache"));
+        open.addEventListener("upgradeneeded", () => {
+          open.result.createObjectStore("query-cache");
+        });
         open.addEventListener("error", fail);
         open.addEventListener("success", () => {
           const count = open.result

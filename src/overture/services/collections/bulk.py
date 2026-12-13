@@ -2,22 +2,23 @@
 
 lazy from collections.abc import Awaitable, Callable, Mapping
 
-lazy from ...db.models.collection_rule import CollectionRule
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...domain import UNMANAGED_REFUSAL
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...schemas.collections import (
+lazy from overture.db.models.collection_rule import CollectionRule
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.domain import UNMANAGED_REFUSAL
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.schemas.collections import (
     BulkCollectionOperation,
     BulkCollectionOperationResult,
     CollectionAdoptionRequest,
     CollectionOptions,
 )
-lazy from ..art.collection_art import CollectionArtService
-lazy from .access import CollectionAccess
-lazy from .adoption import CollectionAdoption
-lazy from .display import saved_options
-lazy from .editor import CollectionEditor, relinks
-lazy from .themes import CollectionThemes
+lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.adoption import CollectionAdoption
+lazy from overture.services.collections.display import saved_options
+lazy from overture.services.collections.editor import CollectionEditor, relinks
+lazy from overture.services.collections.themes import CollectionThemes
+lazy from overture.utils.failures import Failure, attempt
 
 type BulkHandler = Callable[[int, BulkCollectionOperation], Awaitable[object]]
 type OptionEdit = Callable[[CollectionOptions, BulkCollectionOperation], None]
@@ -52,7 +53,7 @@ def _apply_sort_title_format(
 
 #: Bulk operations that change one display option of each collection.
 OPTION_EDITS: Mapping[str, OptionEdit] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "set_group": _set_group,
         "set_order": _set_order,
         "set_visibility": _set_visibility,
@@ -119,11 +120,14 @@ class CollectionBulk:
                     else UNMANAGED_REFUSAL
                 )
                 continue
-            try:
-                await handler(collection_id, body)
+            done = await attempt(
+                f"{body.operation} of collection {collection_id}",
+                handler(collection_id, body),
+            )
+            if isinstance(done, Failure):
+                result.errors[collection_id] = done.reason
+            else:
                 result.collection_ids.append(collection_id)
-            except Exception as exc:  # noqa: BLE001 -- one collection's failure is reported; the rest go on
-                result.errors[collection_id] = str(exc)
         return result
 
     async def _edit_options(

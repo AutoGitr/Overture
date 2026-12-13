@@ -28,9 +28,8 @@ def test_retry_after_reads_only_delay_seconds(header: str, seconds: int | None) 
     assert retry_after_seconds(httpx2.Response(429, headers=headers)) == seconds
 
 
-def test_repeated_rate_limits_double_the_pause_up_to_the_maximum(
-    pause_clock: PauseClock,
-) -> None:
+@pytest.mark.usefixtures("pause_clock")
+def test_repeated_rate_limits_double_the_pause_up_to_the_maximum() -> None:
     pauses = RateLimitPause[str]()
     lengths = [pauses.limited("host") for _ in range(6)]
     assert lengths == [PAUSE_MIN, 120, 240, 480, PAUSE_MAX, PAUSE_MAX]
@@ -38,9 +37,8 @@ def test_repeated_rate_limits_double_the_pause_up_to_the_maximum(
     assert pauses.remaining("other") == 0
 
 
-def test_a_longer_retry_after_lengthens_the_pause_within_the_maximum(
-    pause_clock: PauseClock,
-) -> None:
+@pytest.mark.usefixtures("pause_clock")
+def test_a_longer_retry_after_lengthens_the_pause_within_the_maximum() -> None:
     pauses = RateLimitPause[str]()
     assert pauses.limited("host", retry_after=5) == PAUSE_MIN
     assert pauses.limited("other", retry_after=300) == 300

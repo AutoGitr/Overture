@@ -4,7 +4,7 @@ lazy from datetime import datetime
 
 lazy from pydantic import Field, computed_field
 
-lazy from .base import StrictBaseModel
+lazy from overture.schemas.base import StrictBaseModel
 
 
 def _percentage(part: int, whole: int) -> float:
@@ -40,19 +40,19 @@ class Coverage(StrictBaseModel):
     @computed_field
     @property
     def local_percentage(self) -> float:
-        """Return the share of assets with a local file."""
+        """The share of assets with a local file."""
         return _percentage(self.local_files, self.total)
 
     @computed_field
     @property
     def matched_percentage(self) -> float:
-        """Return the share of assets with a selection and a local file."""
+        """The share of assets with a selection and a local file."""
         return _percentage(self.matched_files, self.total)
 
     @computed_field
     @property
     def avg_size_bytes(self) -> int:
-        """Return the average size of a local file."""
+        """The average size of a local file."""
         return (
             round(self.total_size_bytes / self.local_files) if self.local_files else 0
         )

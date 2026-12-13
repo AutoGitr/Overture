@@ -10,8 +10,23 @@ lazy from fastapi.routing import APIRoute
 lazy from pydantic import SecretStr
 lazy from starlette.responses import RedirectResponse
 
-lazy from ..dependencies import AuthDep, WebSocketsDep, require_media_server
-lazy from ..schemas.auth import (
+lazy from overture.dependencies import AuthDep, WebSocketsDep, require_media_server
+lazy from overture.routers.parameters import (
+    ApiKeyHeader,
+    ApiKeyIdPath,
+    AuthTokenCookie,
+    ForwardedForHeader,
+)
+lazy from overture.routers.responses import (
+    AUTH_RESPONSES,
+    MEDIA_SERVER_RESPONSES,
+    NAME_TAKEN,
+    OIDC_OFF,
+    TOO_MANY_ATTEMPTS,
+    Responses,
+    errors,
+)
+lazy from overture.schemas.auth import (
     ApiKeyCreate,
     ApiKeyCreated,
     ApiKeyRead,
@@ -21,31 +36,21 @@ lazy from ..schemas.auth import (
     LogoutResponse,
     MeResponse,
 )
-lazy from ..schemas.common import StatusResponse
-lazy from ..services.auth import AuthService, LoginSession
-lazy from ..services.oidc import (
+lazy from overture.schemas.common import StatusResponse
+lazy from overture.services.auth import AuthService, LoginSession
+lazy from overture.services.oidc import (
     TRANSACTION_COOKIE,
     TRANSACTION_COOKIE_PATH,
     TRANSACTION_SECONDS,
     OIDCError,
 )
-lazy from ..utils.errors import PublicServiceError
-lazy from ..utils.http_security import CSRF_COOKIE, SESSION_COOKIE, SIGNED_OUT_PATH
-lazy from ..ws.connection_manager import ConnectionManager
-lazy from .parameters import (
-    ApiKeyHeader,
-    ApiKeyIdPath,
-    AuthTokenCookie,
-    ForwardedForHeader,
+lazy from overture.utils.errors import ForbiddenError, NotFoundError
+lazy from overture.utils.http_security import (
+    CSRF_COOKIE,
+    SESSION_COOKIE,
+    SIGNED_OUT_PATH,
 )
-lazy from .responses import (
-    AUTH_RESPONSES,
-    MEDIA_SERVER_RESPONSES,
-    OIDC_OFF,
-    TOO_MANY_ATTEMPTS,
-    Responses,
-    errors,
-)
+lazy from overture.ws.connection_manager import ConnectionManager
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger(__name__)
@@ -65,8 +70,8 @@ async def require_auth(
     """Require a live session, or an API key for a request that only reads.
 
     Raises:
-        PublicServiceError: 401 without valid credentials, 403 when an API key
-            asks for a change.
+        NotSignedInError: Without valid credentials.
+        ForbiddenError: When an API key asks for a change.
     """
     # Without sign-in a key adds nothing, so a stale one is no reason to refuse.
     if api_key is None or not auth.signs_in:
@@ -77,7 +82,7 @@ async def require_auth(
     if request.method not in _READ_METHODS and not (
         isinstance(route, APIRoute) and route.openapi_extra == READS_ONLY
     ):
-        raise PublicServiceError(403, "API keys can only read")
+        raise ForbiddenError("API keys can only read")
 
 
 def authenticated_router(
@@ -120,6 +125,7 @@ async def login(
     body: LoginRequest,
     request: Request,
     response: Response,
+    *,
     auth: AuthDep,
     websockets: WebSocketsDep,
     x_forwarded_for: ForwardedForHeader = None,
@@ -187,7 +193,7 @@ async def oidc_login(
 ) -> RedirectResponse:
     """Start a browser-bound authorization code flow with the trusted provider."""
     if auth.oidc is None:
-        raise PublicServiceError(404, "OIDC login is disabled")
+        raise NotFoundError("OIDC login is disabled")
     auth.check_oidc_rate(
         request.client.host if request.client else "unknown", x_forwarded_for or ""
     )
@@ -217,7 +223,7 @@ async def oidc_callback(
 ) -> RedirectResponse:
     """Validate a single-use authorization response and establish local cookies."""
     if auth.oidc is None:
-        raise PublicServiceError(404, "OIDC login is disabled")
+        raise NotFoundError("OIDC login is disabled")
     binding = request.cookies.get(TRANSACTION_COOKIE)
     if any(len(request.query_params.getlist(key)) != 1 for key in request.query_params):
         auth.oidc.discard(binding)
@@ -300,7 +306,7 @@ async def list_api_keys(auth: AuthDep) -> list[ApiKeyRead]:
 
 @api_keys_router.post(
     "",
-    responses=errors({409: "A key has that name already"}),
+    responses=NAME_TAKEN,
 )
 async def create_api_key(body: ApiKeyCreate, auth: AuthDep) -> ApiKeyCreated:
     """Create a read-only API key and return it, this once."""

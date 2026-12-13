@@ -48,7 +48,7 @@
   let selectedIndex = $derived(options.findIndex(isSelected));
   let shown = $derived.by(() => {
     const chosen = options.filter(isSelected);
-    return chosen.length > 1 ? `${chosen.length} selected` : chosen[0]?.label ?? null;
+    return chosen.length > 1 ? `${chosen.length} selected` : (chosen[0]?.label ?? null);
   });
   /** Options can change while the list is open; the highlight stays within them. */
   let activeIndex = $derived(active < options.length ? active : -1);

@@ -64,10 +64,7 @@ describe("CollectionPage", () => {
   });
 
   it("shows a cached sidebar collection and its images before its detail finishes loading", async () => {
-    let resolveDetail: (response: Response) => void = () => {};
-    const detail = new Promise<Response>((resolve) => {
-      resolveDetail = resolve;
-    });
+    const { promise: detail, resolve: resolveDetail } = Promise.withResolvers<Response>();
     queryClient.setQueryData(listCollectionsOptions().queryKey, [
       collectionRow({
         id: 12,

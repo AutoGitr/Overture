@@ -230,9 +230,9 @@ export function goToCatalogEntry(entry: CatalogTarget, view?: ItemView): void {
   };
   if (!view) void navigate(`${base}/:entrySlug`, options);
   else if (view.mode === "themes") void navigate(`${base}/:entrySlug/themes`, options);
-  else if (view.drillSeasonNum !== null && entry.media_type === "show")
+  else if (view.drillSeasonNum !== null && entry.media_type === "show") {
     void navigate("/overturedb/shows/:entrySlug/art/seasons/:seasonNum", options);
-  else void navigate(`${base}/:entrySlug/art/:subtab`, options);
+  } else void navigate(`${base}/:entrySlug/art/:subtab`, options);
 }
 
 /** The detail view the URL names; a bare item route opens the configured tab. */

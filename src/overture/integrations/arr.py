@@ -14,14 +14,14 @@ lazy from pydantic import (
     ValidationError,
 )
 
-lazy from ..utils.errors import PublicServiceError
-lazy from .http import (
+lazy from overture.integrations.http import (
     ClientFactory,
     LazyClient,
     RequestLimiter,
     create_client,
     request_with_retry,
 )
+lazy from overture.utils.errors import ConflictError, NotFoundError, UpstreamError
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,7 +141,7 @@ class ArrClient:
 
     @property
     def configured(self) -> bool:
-        """Return whether this Arr instance has a URL and API key."""
+        """Whether this Arr instance has a URL and API key."""
         return self._configured
 
     async def close(self) -> None:
@@ -151,8 +151,7 @@ class ArrClient:
     def _require_configured(self) -> None:
         if not self._configured:
             setting = "RADARR" if self._kind == "radarr" else "SONARR"
-            raise PublicServiceError(
-                409,
+            raise ConflictError(
                 f"Set {setting}_URL and {setting}_API_KEY to use {self._label} tags",
             )
 
@@ -169,9 +168,7 @@ class ArrClient:
             response.raise_for_status()
             records = _TAG_LIST.validate_python(response.json())
         except (httpx2.HTTPError, ValueError, ValidationError) as exc:
-            raise PublicServiceError(
-                502, f"{self._label} could not return its tag list"
-            ) from exc
+            raise UpstreamError(f"{self._label} could not return its tag list") from exc
         return sorted(
             (ArrTag(id=record.id, label=record.label.strip()) for record in records),
             key=lambda tag: tag.label.casefold(),
@@ -197,8 +194,7 @@ class ArrClient:
             response.raise_for_status()
             records = _MEDIA_LIST.validate_python(response.json())
         except (httpx2.HTTPError, ValueError, ValidationError) as exc:
-            raise PublicServiceError(
-                502,
+            raise UpstreamError(
                 f"{self._label} could not return its library; membership was kept",
             ) from exc
 
@@ -229,13 +225,11 @@ class ArrClient:
             )
             response.raise_for_status()
         except httpx2.HTTPError as exc:
-            raise PublicServiceError(502, f"{self._label} refused the request") from exc
+            raise UpstreamError(f"{self._label} refused the request") from exc
         try:
             return response.json() if response.content else None
         except ValueError as exc:
-            raise PublicServiceError(
-                502, f"{self._label} returned an unreadable answer"
-            ) from exc
+            raise UpstreamError(f"{self._label} returned an unreadable answer") from exc
 
     async def options(self) -> ArrOptions:
         """The quality profiles requests can use, by name."""
@@ -244,9 +238,7 @@ class ArrClient:
                 await self._request("GET", "/api/v3/qualityprofile")
             )
         except ValidationError as exc:
-            raise PublicServiceError(
-                502, f"{self._label} returned unreadable options"
-            ) from exc
+            raise UpstreamError(f"{self._label} returned unreadable options") from exc
         return ArrOptions(
             quality_profiles=tuple(
                 sorted(
@@ -263,8 +255,8 @@ class ArrClient:
                 await self._request("GET", "/api/v3/rootfolder")
             )
         except ValidationError as exc:
-            raise PublicServiceError(
-                502, f"{self._label} returned unreadable root folders"
+            raise UpstreamError(
+                f"{self._label} returned unreadable root folders"
             ) from exc
         return [folder.path for folder in folders]
 
@@ -275,8 +267,8 @@ class ArrClient:
                 await self._request("GET", self._endpoint)
             )
         except ValidationError as exc:
-            raise PublicServiceError(
-                502, f"{self._label} returned an unreadable library"
+            raise UpstreamError(
+                f"{self._label} returned an unreadable library"
             ) from exc
         return [
             ArrTitle(
@@ -313,15 +305,13 @@ class ArrClient:
                 or []
             )
         except ValidationError as exc:
-            raise PublicServiceError(
-                502, f"{self._label} returned an unreadable lookup"
-            ) from exc
+            raise UpstreamError(f"{self._label} returned an unreadable lookup") from exc
         found = next(
             (result for result in results if result.get(id_field) == external_id),
             None,
         )
         if found is None:
-            raise PublicServiceError(404, f"{self._label} does not know this title")
+            raise NotFoundError(f"{self._label} does not know this title")
         body: dict[str, Any] = {
             **found,
             "qualityProfileId": request.quality_profile_id,
@@ -344,9 +334,7 @@ class ArrClient:
                 await self._request("POST", "/api/v3/tag", json={"label": label})
             )
         except ValidationError as exc:
-            raise PublicServiceError(
-                502, f"{self._label} returned an unreadable tag"
-            ) from exc
+            raise UpstreamError(f"{self._label} returned an unreadable tag") from exc
         return created.id
 
     async def edit_tag(

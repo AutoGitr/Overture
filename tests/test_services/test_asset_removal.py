@@ -13,10 +13,11 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import ArtType, MediaType, ServerAsset
 lazy from overture.media_servers.adapters import ServerTheme
 lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.runtime import RuntimeServices
 lazy from overture.schemas.removal import AssetRemoval, RemovalTarget
 lazy from overture.services.storage import media_files
 lazy from overture.services.storage.media_files import PathTraversalError
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import ConflictError
 lazy from tests.factories import (
     JPEG,
     MP3,
@@ -54,7 +55,7 @@ class Server:
     async def delete_art(self, server_id: str, art_type: ArtType) -> None:
         self.deleted_art.append((server_id, art_type))
 
-    async def get_theme_songs(self, server_item_id: str) -> list[ServerTheme]:
+    async def get_theme_songs(self, _server_item_id: str) -> list[ServerTheme]:
         return self.themes
 
     async def delete_theme(self, server_item_id: str, theme_id: str | None) -> None:
@@ -157,7 +158,7 @@ async def _item(db_session: AsyncSession, folder: Path, **fields: Any) -> MediaI
 
 def _runtime(
     tmp_path: Path, db_session: AsyncSession, server: Server, app_config: Settings
-):
+) -> RuntimeServices:
     return make_runtime(
         config_dir=tmp_path / "config",
         provider_registry=NoopProviderRegistry(server),
@@ -238,12 +239,11 @@ async def test_a_server_that_cannot_delete_art_is_refused_before_anything_goes(
         app_config,
     )
 
-    with pytest.raises(PublicServiceError) as raised:
+    with pytest.raises(ConflictError):
         await runtime.art.remove(
             1, "art", AssetRemoval(delete_file=True, delete_from_server=True)
         )
 
-    assert raised.value.status_code == 409
     assert (folder / "poster.jpg").read_bytes() == JPEG
 
 

@@ -10,81 +10,82 @@ lazy from collections.abc import Awaitable, Callable
 lazy from dataclasses import dataclass, field
 lazy from pathlib import Path
 
+lazy from sqlalchemy.exc import SQLAlchemyError
 lazy from sqlmodel import text
 
-lazy from . import protocols
-lazy from .config import MediaServerConfig, Settings, load_configuration
-lazy from .db.session import Database
-lazy from .domain import JobKind, MediaServerState
-lazy from .integrations.mdblist import MDBListClient
-lazy from .integrations.proxy import ProxyClientManager
-lazy from .integrations.tmdb import TMDBClient
-lazy from .jobs.registry import BackgroundJobRegistry
-lazy from .jobs.results import interrupt_unfinished, latest_runs
-lazy from .jobs.slot import ManagedBackgroundJob
-lazy from .media_servers.health import MediaServerHealth
-lazy from .media_servers.registry import ProviderRegistry
-lazy from .runtime_paths import (
+lazy from overture import protocols
+lazy from overture.config import MediaServerConfig, Settings, load_configuration
+lazy from overture.db.session import Database
+lazy from overture.domain import JobKind, MediaServerState
+lazy from overture.integrations.mdblist import MDBListClient
+lazy from overture.integrations.proxy import ProxyClientManager
+lazy from overture.integrations.tmdb import TMDBClient
+lazy from overture.jobs.registry import BackgroundJobRegistry
+lazy from overture.jobs.results import interrupt_unfinished, latest_runs
+lazy from overture.jobs.slot import ManagedBackgroundJob
+lazy from overture.media_servers.health import MediaServerHealth
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.runtime_paths import (
     database_path,
     database_url,
     image_cache_path,
     uploads_path,
 )
-lazy from .schemas.common import JobEnvelope
-lazy from .schemas.media_server import media_server_status
-lazy from .schemas.settings import ConnectivityStatusResponse
-lazy from .services.art.candidates import ArtCandidates
-lazy from .services.art.choice import ArtSelector
-lazy from .services.art.collection_art import CollectionArtService
-lazy from .services.art.matcher import ArtMatcher
-lazy from .services.art.service import ArtService
-lazy from .services.art.uploads import ArtUploads
-lazy from .services.assets import AssetsService
-lazy from .services.audit.service import AuditService
-lazy from .services.auth import AuthService
-lazy from .services.backup.events import BackupEvents
-lazy from .services.backup.files import BackupStore
-lazy from .services.backup.service import BackupService
-lazy from .services.catalog.service import CatalogService
-lazy from .services.collections.service import CollectionsService
-lazy from .services.downloads import DownloadService
-lazy from .services.downloads.art import DownloadArtHandler
-lazy from .services.downloads.events import DownloadEventPublisher
-lazy from .services.downloads.theme import DownloadThemeHandler
-lazy from .services.health import get_service_status
-lazy from .services.image_workers import ImageWorkers
-lazy from .services.library.service import LibraryService
-lazy from .services.local_assets.service import LocalAssets
-lazy from .services.media_server_roster import MediaServerRoster
-lazy from .services.needs import AssetNeeds
-lazy from .services.notifications import (
+lazy from overture.schemas.common import JobEnvelope
+lazy from overture.schemas.media_server import media_server_status
+lazy from overture.schemas.settings import ConnectivityStatusResponse
+lazy from overture.services.art.candidates import ArtCandidates
+lazy from overture.services.art.choice import ArtSelector
+lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.art.matcher import ArtMatcher
+lazy from overture.services.art.service import ArtService
+lazy from overture.services.art.uploads import ArtUploads
+lazy from overture.services.assets import AssetsService
+lazy from overture.services.audit.service import AuditService
+lazy from overture.services.auth import AuthService
+lazy from overture.services.backup.events import BackupEvents
+lazy from overture.services.backup.files import BackupStore
+lazy from overture.services.backup.service import BackupService
+lazy from overture.services.catalog.service import CatalogService
+lazy from overture.services.collections.service import CollectionsService
+lazy from overture.services.downloads import DownloadService
+lazy from overture.services.downloads.art import DownloadArtHandler
+lazy from overture.services.downloads.events import DownloadEventPublisher
+lazy from overture.services.downloads.theme import DownloadThemeHandler
+lazy from overture.services.health import get_service_status
+lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.library.service import LibraryService
+lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.services.media_server_roster import MediaServerRoster
+lazy from overture.services.needs import AssetNeeds
+lazy from overture.services.notifications import (
     NotificationSettings,
     NotifyingPublisher,
     RunNotifier,
 )
-lazy from .services.realtime import RealtimeSnapshotBuilder
-lazy from .services.removal import AssetRemover
-lazy from .services.renamer.service import RenamerService
-lazy from .services.scheduler import SchedulerService
-lazy from .services.server_copies import ServerCopies
-lazy from .services.stats.service import StatsService
-lazy from .services.storage.assets import AssetStorage
-lazy from .services.storage.image_cache import ImageCache
-lazy from .services.sync.engine import SyncEngine
-lazy from .services.themes.service import ThemesService
-lazy from .services.themes.youtube_resolver import (
+lazy from overture.services.realtime import RealtimeSnapshotBuilder
+lazy from overture.services.removal import AssetRemover
+lazy from overture.services.renamer.service import RenamerService
+lazy from overture.services.scheduler import SchedulerService
+lazy from overture.services.server_copies import ServerCopies
+lazy from overture.services.stats.service import StatsService
+lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.services.storage.image_cache import ImageCache
+lazy from overture.services.sync.engine import SyncEngine
+lazy from overture.services.themes.service import ThemesService
+lazy from overture.services.themes.youtube_resolver import (
     YouTubeResolver,
     theme_runtime_available,
 )
-lazy from .services.tmdb_items import TmdbItemsService
-lazy from .utils.file import process_owner
-lazy from .utils.security import Redactor
-lazy from .utils.temporary import clean_abandoned_operations
-lazy from .utils.threads import owned_thread
-lazy from .version import APP_VERSION
-lazy from .ws.connection_manager import ConnectionManager
-lazy from .ws.emitter import WebSocketEventEmitter
-lazy from .ws.events import event_model
+lazy from overture.services.tmdb_items import TmdbItemsService
+lazy from overture.utils.file import process_owner
+lazy from overture.utils.security import Redactor
+lazy from overture.utils.temporary import clean_abandoned_operations
+lazy from overture.utils.threads import owned_thread
+lazy from overture.version import APP_VERSION
+lazy from overture.ws.connection_manager import ConnectionManager
+lazy from overture.ws.emitter import WebSocketEventEmitter
+lazy from overture.ws.events import event_model
 
 logger = logging.getLogger(__name__)
 
@@ -164,7 +165,7 @@ class RuntimeServices:
 
     @property
     def job_slots(self) -> dict[JobKind, ManagedBackgroundJob]:
-        """Return every job slot, by the kind of job it runs."""
+        """Every job slot, by the kind of job it runs."""
         slots = [
             self.sync.job,
             *self.background_jobs.values(),
@@ -363,9 +364,9 @@ class RuntimeServices:
             await task
         except asyncio.CancelledError:
             return
-        except Exception as exc:  # noqa: BLE001 -- one task's failure must not stop the others shutting down
+        except Exception:
             self._shutdown_errors.append(name)
-            logger.warning("The %s task failed during shutdown: %s", name, exc)
+            logger.exception("The %s task failed during shutdown", name)
 
     async def _shutdown_step(
         self,
@@ -402,7 +403,7 @@ class RuntimeServices:
                 async with self.database.engine.connect() as conn:
                     await conn.execute(text("SELECT 1"))
             checks["database"] = True
-        except Exception as exc:  # noqa: BLE001 -- readiness reports any failure as not ready
+        except (SQLAlchemyError, OSError) as exc:
             logger.warning("Readiness check could not reach the database: %s", exc)
         return checks
 
@@ -423,13 +424,7 @@ class RuntimeServices:
     async def _log_connectivity(self) -> None:
         """Report once, after startup, which external services answer."""
         config = self.app_settings
-        try:
-            status = await self.connectivity_probe(self.provider_registry, self.tmdb)
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # noqa: BLE001 -- a failed probe keeps the last health, whatever failed
-            logger.warning("Connectivity check failed: %s", exc)
-            return
+        status = await self.connectivity_probe(self.provider_registry, self.tmdb)
         # Without a media server, its health stays unknown and no notice shows.
         services = {
             provider.server.title: (

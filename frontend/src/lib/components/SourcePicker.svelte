@@ -111,8 +111,8 @@
       <input
         required={!onclear}
         pattern="\s*[1-9][0-9]*\s*"
-        title={`Pick a search result or enter a ${noun} ID`}
-        aria-label={`${label} ${noun} ID`}
+        title="Pick a search result or enter a {noun} ID"
+        aria-label="{label} {noun} ID"
         {placeholder}
         value={text}
         oninput={(event) => {
@@ -130,7 +130,7 @@
     {:else}
       <input
         type="search"
-        aria-label={`Search ${label} ${noun}s`}
+        aria-label="Search {label} {noun}s"
         {placeholder}
         value={text}
         oninput={(event) => (text = event.currentTarget.value)}
@@ -144,7 +144,7 @@
     <button
       type="button"
       class="btn btn-ghost btn-sm btn-icon"
-      aria-label={`Search ${label}`}
+      aria-label="Search {label}"
       disabled={!text.trim()}
       onclick={submit}><Search size={14} /></button
     >
@@ -155,7 +155,7 @@
   {:else if submitted && search.isSuccess && results.length === 0}
     <p class="hint">No matches.</p>
   {:else if submitted && results.length > 0}
-    <ul aria-label={`${label} results`}>
+    <ul aria-label="{label} results">
       {#each results.slice(0, 8) as result (result.id)}
         <li>
           <button

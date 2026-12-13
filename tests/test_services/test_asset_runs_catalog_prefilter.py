@@ -5,7 +5,6 @@ lazy from typing import Any
 lazy import pytest
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.config import Settings
 lazy from overture.db.models.catalog import CatalogItemSeason
 lazy from overture.db.models.download_job import DownloadJob
 lazy from overture.db.models.media_item import MediaItem
@@ -90,7 +89,6 @@ async def test_overturedb_only_drops_targets_the_catalog_cannot_serve(
     media_item_factory: MediaItemFactory,
     catalog_item_factory: CatalogItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     await enable_catalog(db_session)
@@ -127,7 +125,6 @@ async def test_saved_url_is_skipped_unless_its_file_is_missing(
     media_item_factory: MediaItemFactory,
     catalog_item_factory: CatalogItemFactory,
     *,
-    app_config: Settings,
     database: Database,
     missing: bool,
     served: bool,
@@ -169,7 +166,6 @@ async def test_partial_catalog_entry_drops_only_the_slots_it_lacks(
     season_factory: SeasonFactory,
     catalog_item_factory: CatalogItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     """Media-server URLs saved by sync never hide that the catalog lacks a slot."""
@@ -251,7 +247,6 @@ async def test_missing_catalog_entry_takes_precedence_over_recent_check(
     db_session: AsyncSession,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     await enable_catalog(db_session)
@@ -279,7 +274,6 @@ async def test_a_second_source_keeps_every_target(
     db_session: AsyncSession,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     """Local matching can still find artwork the catalog has never heard of."""
@@ -310,7 +304,6 @@ async def test_season_posters_are_matched_by_season_num(
     season_factory: SeasonFactory,
     catalog_item_factory: CatalogItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     await enable_catalog(db_session)
@@ -356,7 +349,6 @@ async def test_a_disabled_catalog_drops_every_target(
     media_item_factory: MediaItemFactory,
     catalog_item_factory: CatalogItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     """With the catalog off there is nothing for its rows to be read from."""
@@ -385,7 +377,6 @@ async def test_theme_run_drops_items_without_a_catalog_video_id(
     media_item_factory: MediaItemFactory,
     catalog_item_factory: CatalogItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     await enable_catalog(db_session)
@@ -460,7 +451,6 @@ async def test_saved_selection_that_is_the_catalog_choice_says_so(
     media_item_factory: MediaItemFactory,
     catalog_item_factory: CatalogItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     await enable_catalog(db_session)
@@ -499,7 +489,6 @@ async def test_a_disabled_catalog_skips_all_but_saved_restores(
     media_item_factory: MediaItemFactory,
     catalog_item_factory: CatalogItemFactory,
     *,
-    app_config: Settings,
     database: Database,
     mode: str,
 ) -> None:
@@ -601,7 +590,6 @@ async def test_themerrdb_only_run_names_the_switch_it_needs(
     db_session: AsyncSession,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     await disable_catalog(db_session)
@@ -623,7 +611,6 @@ async def test_a_theme_that_failed_to_download_is_offered_again(
     media_item_factory: MediaItemFactory,
     catalog_item_factory: CatalogItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     await enable_catalog(db_session)

@@ -1,25 +1,26 @@
 """Changing one collection: creating, editing, membership, rules and removal."""
 
 lazy from collections.abc import Collection, Iterable, Mapping, Sequence
+lazy from http import HTTPStatus
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...domain import (
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.domain import (
     AssetScope,
     CollectionKind,
     CollectionOrder,
     MediaType,
     ServerType,
 )
-lazy from ...media_servers.errors import MediaServerError
-lazy from ...media_servers.registry import ProviderRegistry
-lazy from ...repositories.collection_items import (
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.repositories.collection_items import (
     CollectionItem,
     CollectionItemRepository,
 )
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...schemas.collections import (
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.schemas.collections import (
     CollectionCreate,
     CollectionDeleteTarget,
     CollectionDetail,
@@ -29,27 +30,30 @@ lazy from ...schemas.collections import (
     CollectionRuleWrite,
     CollectionUpdate,
 )
-lazy from ...schemas.common import (
+lazy from overture.schemas.common import (
     BulkMonitorResponse,
     MonitoredResponse,
     Status,
     StatusResponse,
 )
-lazy from ...utils.collection_fields import available_orders, kept_order
-lazy from ...utils.collection_formats import literal_template
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.time import utc_now
-lazy from ..downloads.service import DownloadService
-lazy from ..needs import apply_needs
-lazy from . import COLLECTIONS_LOCK
-lazy from .access import CollectionAccess
-lazy from .copies import CollectionCopy, CopyKey, copy_keys, copy_libraries
-lazy from .criteria import order_items
-lazy from .destinations import place_collection
-lazy from .display import DISPLAY_OVERRIDES, CollectionDisplay, resolved_order
-lazy from .membership import Membership, resolve_members
-lazy from .reader import CollectionReader
-lazy from .rules import (
+lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.copies import (
+    CollectionCopy,
+    CopyKey,
+    copy_keys,
+    copy_libraries,
+)
+lazy from overture.services.collections.criteria import order_items
+lazy from overture.services.collections.destinations import place_collection
+lazy from overture.services.collections.display import (
+    DISPLAY_OVERRIDES,
+    CollectionDisplay,
+    resolved_order,
+)
+lazy from overture.services.collections.locks import COLLECTIONS_LOCK
+lazy from overture.services.collections.membership import Membership, resolve_members
+lazy from overture.services.collections.reader import CollectionReader
+lazy from overture.services.collections.rules import (
     ORDERED_SOURCES,
     apply_libraries,
     outdates_server,
@@ -58,8 +62,14 @@ lazy from .rules import (
     sole_franchise,
     title_taken,
 )
-lazy from .sync_outcome import CopyChange
-lazy from .validation import CollectionValidator
+lazy from overture.services.collections.sync_outcome import CopyChange
+lazy from overture.services.collections.validation import CollectionValidator
+lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.needs import apply_needs
+lazy from overture.utils.collection_fields import available_orders, kept_order
+lazy from overture.utils.collection_formats import literal_template
+lazy from overture.utils.errors import ConflictError, InvalidRequestError
+lazy from overture.utils.time import utc_now
 
 #: What a server copy holds: a title, or ``(server, item)`` for an item no
 #: sync has stored yet.
@@ -70,10 +80,10 @@ def _required_group(body: CollectionOptions) -> str:
     """The group a managed collection names; every one belongs to a group.
 
     Raises:
-        PublicServiceError: 422 when it names none.
+        InvalidRequestError: When it names none.
     """
     if body.collection_group is None:
-        raise PublicServiceError(422, "Choose a group for the collection")
+        raise InvalidRequestError("Choose a group for the collection")
     return body.collection_group
 
 
@@ -81,7 +91,7 @@ def _require_movies(
     tmdb_collection_id: int | None, media_types: Iterable[MediaType]
 ) -> None:
     if tmdb_collection_id is not None and MediaType.MOVIE not in media_types:
-        raise PublicServiceError(422, "TMDB collections hold movies only")
+        raise InvalidRequestError("TMDB collections hold movies only")
 
 
 def relinks(row: MediaCollection, body: CollectionOptions) -> bool:
@@ -244,17 +254,16 @@ class CollectionEditor:
             async with self._access.database.read_session() as session:
                 row = await self._access.require_managed(session, collection_id)
             if row.kind is CollectionKind.SEPARATOR:
-                raise PublicServiceError(
-                    422, "Its group keeps the separator; change the group instead"
+                raise InvalidRequestError(
+                    "Its group keeps the separator; change the group instead"
                 )
             if row.generated_value is not None:
                 if body.title != row.title:
-                    raise PublicServiceError(
-                        422, "Its collection set titles this collection; edit the set"
+                    raise InvalidRequestError(
+                        "Its collection set titles this collection; edit the set"
                     )
                 if body.rule is not None:
-                    raise PublicServiceError(
-                        422,
+                    raise InvalidRequestError(
                         "Its group's collection set decides its criteria; edit the set",
                     )
             libraries = (
@@ -302,7 +311,7 @@ class CollectionEditor:
         would become one there. The caller holds the listing lock.
 
         Raises:
-            PublicServiceError: 409 when the title is taken.
+            ConflictError: When the title is taken.
         """
         libraries = set(library_ids)
         async with self._access.database.read_session() as session:
@@ -313,7 +322,7 @@ class CollectionEditor:
             and not libraries.isdisjoint(row.library_ids)
             for row in existing
         ):
-            raise PublicServiceError(409, title_taken(title))
+            raise ConflictError(title_taken(title))
 
     async def update_locked(
         self, row: MediaCollection, body: CollectionOptions, *, push: bool
@@ -346,7 +355,7 @@ class CollectionEditor:
             row.kind is CollectionKind.SEPARATOR or row.generated_value is not None
         ):
             # Its group's set finds it by group, so in another it is no one's.
-            raise PublicServiceError(422, "Its group keeps it; it cannot move")
+            raise InvalidRequestError("Its group keeps it; it cannot move")
         if rule is not None:
             rule.sqlmodel_update(display)
         refused: list[CopyChange] = []
@@ -394,7 +403,7 @@ class CollectionEditor:
                     key.server_item_id
                 )
             except MediaServerError as exc:
-                if exc.upstream_status_code != 404:
+                if exc.upstream_status_code != HTTPStatus.NOT_FOUND:
                     raise
             deleted.append(key)
         return deleted
@@ -476,15 +485,15 @@ class CollectionEditor:
         """Delete a collection and cancel its assets, preserving all media.
 
         Raises:
-            PublicServiceError: 409 when its group's set made it, since the
-                set's next sync would make it again.
+            ConflictError: When its group's set made it, since the set's
+                next sync would make it again.
         """
         async with self._access.locked(collection_id):
             async with self._access.database.read_session() as session:
                 row = await self._access.require_managed(session, collection_id)
             if row.generated_value is not None:
-                raise PublicServiceError(
-                    409, "Its group's set made it; remove its value from the set"
+                raise ConflictError(
+                    "Its group's set made it; remove its value from the set"
                 )
             if target == "server":
                 await self.withhold_locked(row)
@@ -728,8 +737,8 @@ class CollectionEditor:
                 servers=self._access.servers.server_types(row.library_ids),
             )
             if row.kind is CollectionKind.SMART:
-                raise PublicServiceError(
-                    422, "Smart collection members are controlled by their criteria"
+                raise InvalidRequestError(
+                    "Smart collection members are controlled by their criteria"
                 )
             await self._store_members(
                 row, await self._chosen_members(row, body), body.order_type

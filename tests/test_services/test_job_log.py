@@ -17,7 +17,7 @@ lazy from overture.jobs.progress_log import log_entry
 lazy from overture.jobs.runner import run_managed_job
 lazy from overture.jobs.tally import AssetsTally, JobTally
 lazy from overture.schemas.base import StrictBaseModel
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import NotFoundError
 lazy from tests.runtime_helpers import JobProbe
 
 
@@ -147,7 +147,7 @@ async def test_a_quiet_run_pages_every_line_it_announced_before_writing_it(
 
         live = await job_results.log_page(database, run_id, 1, 10)
         errors = await job_results.log_page(
-            database, run_id, 0, 10, frozenset({JobOutcome.ERROR})
+            database, run_id, 0, 10, outcomes=frozenset({JobOutcome.ERROR})
         )
 
     assert (live.total, [entry.target for entry in live.items]) == (
@@ -229,9 +229,8 @@ async def test_a_cleared_run_has_no_log_to_page(database: Database) -> None:
         run.cleared = True
         session.add(run)
 
-    with pytest.raises(PublicServiceError) as raised:
+    with pytest.raises(NotFoundError):
         await job_results.log_page(database, "run-1", 0, 10)
-    assert raised.value.status_code == 404
 
 
 async def test_a_log_pages_by_outcome(
@@ -257,7 +256,7 @@ async def test_a_log_pages_by_outcome(
         "run-1",
         1,
         2,
-        frozenset({JobOutcome.ADDED, JobOutcome.ERROR}),
+        outcomes=frozenset({JobOutcome.ADDED, JobOutcome.ERROR}),
     )
 
     assert (page.total, page.offset) == (5, 1)

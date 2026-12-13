@@ -87,7 +87,7 @@
   />
   <form
     id={formId}
-    aria-label={`Configure ${noun.toLowerCase()}`}
+    aria-label="Configure {noun.toLowerCase()}"
     onsubmit={(event) => {
       event.preventDefault();
       // Enter submits with the first button, Save; the page's footer holds both.
@@ -97,9 +97,12 @@
       );
     }}
   >
-    <section class="setup" id={`${formId}-setup`} aria-label={`${noun} setup`} tabindex="-1">
+    <section class="setup" id="{formId}-setup" aria-label="{noun} setup" tabindex="-1">
       {#if groupEditor}
-        <PresetUseNotice subject={{ group: groupEditor.name }} onreviewed={async () => groupEditor.reload()} />
+        <PresetUseNotice
+          subject={{ group: groupEditor.name }}
+          onreviewed={async () => groupEditor.reload()}
+        />
       {:else if collectionEditor instanceof CollectionEditor}
         <PresetUseNotice
           subject={{ collection_id: collectionEditor.collectionId }}
@@ -114,9 +117,9 @@
     </section>
 
     {#if group?.form.current.generator}
-      {@const form = group.form}
-      {@const generator = group.form.current.generator}
-      <section id={`${formId}-content`} aria-label={`${noun} content`} tabindex="-1">
+      {const form = $derived(group.form)}
+      {const generator = $derived(group.form.current.generator)}
+      <section id="{formId}-content" aria-label="{noun} content" tabindex="-1">
         <DetailForm
           collapsible
           title="Content"
@@ -148,13 +151,13 @@
         </DetailForm>
       </section>
     {:else if !group && collectionEditor}
-      <section id={`${formId}-content`} aria-label={`${noun} content`} tabindex="-1">
+      <section id="{formId}-content" aria-label="{noun} content" tabindex="-1">
         <CollectionRulePanel editor={collectionEditor} {libraries} />
       </section>
     {/if}
 
     {#if groupEditor}
-      <section id={`${formId}-members`} aria-label={`${noun} members`} tabindex="-1">
+      <section id="{formId}-members" aria-label="{noun} members" tabindex="-1">
         <CollectionGroupMembers
           members={groupEditor.members}
           set={!!groupEditor.form.generator}
@@ -164,15 +167,15 @@
         />
       </section>
     {:else if collection && collectionEditor instanceof CollectionEditor}
-      <section id={`${formId}-members`} aria-label={`${noun} members`} tabindex="-1">
+      <section id="{formId}-members" aria-label="{noun} members" tabindex="-1">
         <CollectionMembers editor={collectionEditor} {libraryItems} {libraries} />
         {#if collection.lists_missing}<CollectionMissing {collection} />{/if}
       </section>
     {/if}
 
-    <section id={`${formId}-settings`} aria-label={`${noun} settings`} tabindex="-1">
+    <section id="{formId}-settings" aria-label="{noun} settings" tabindex="-1">
       {#if group}
-        {@const form = group.form}
+        {const form = $derived(group.form)}
         <DetailForm
           collapsible
           title="Settings"
@@ -204,7 +207,7 @@
       {/if}
     </section>
 
-    <section id={`${formId}-schedule`} aria-label={`${noun} schedule`} tabindex="-1">
+    <section id="{formId}-schedule" aria-label="{noun} schedule" tabindex="-1">
       {#if group}
         <DetailForm
           collapsible

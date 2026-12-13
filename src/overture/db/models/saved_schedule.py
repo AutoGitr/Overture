@@ -5,8 +5,8 @@ lazy from typing import Any, ClassVar
 
 lazy from sqlmodel import JSON, Field, Index, SQLModel, UniqueConstraint
 
-lazy from ...domain import ScheduleKind
-lazy from ..columns import enum_type, typed_columns
+lazy from overture.db.columns import enum_type, typed_columns
+lazy from overture.domain import ScheduleKind
 
 
 class SavedSchedule(SQLModel, table=True):

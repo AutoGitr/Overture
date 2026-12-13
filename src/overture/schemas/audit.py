@@ -6,11 +6,11 @@ lazy from typing import Literal, Self
 
 lazy from pydantic import Field, model_validator
 
-lazy from ..domain import ArtType, JobOutcome, ServerAsset
-lazy from ..jobs.progress_log import LogServer
-lazy from .base import PositiveId, PublicText, StrictBaseModel
-lazy from .common import JobEnvelope, MediaFolderScope
-lazy from .validators import UniqueList
+lazy from overture.domain import ArtType, JobOutcome, ServerAsset
+lazy from overture.jobs.progress_log import LogServer
+lazy from overture.schemas.base import PositiveId, PublicText, StrictBaseModel
+lazy from overture.schemas.common import JobEnvelope, MediaFolderScope
+lazy from overture.schemas.validators import UniqueList
 
 
 class AuditRequest(MediaFolderScope):
@@ -112,7 +112,7 @@ class AuditStatus(StrEnum):
 
     @property
     def label(self) -> str:
-        """Return how the finding is named in the audit's results."""
+        """How the finding is named in the audit's results."""
         return {
             "phash_match": "d=0 Match",
             "phash_mismatch": "Mismatch",
@@ -128,7 +128,7 @@ class AuditStatus(StrEnum):
 
     @property
     def outcome(self) -> JobOutcome:
-        """Return the outcome the audit's progress log reports for this finding."""
+        """The outcome the audit's progress log reports for this finding."""
         return _AUDIT_OUTCOMES[self]
 
     @property
@@ -138,7 +138,7 @@ class AuditStatus(StrEnum):
 
 
 _AUDIT_OUTCOMES: frozendict[AuditStatus, JobOutcome] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         AuditStatus.PHASH_MATCH: JobOutcome.MATCHED,
         AuditStatus.THEME_MATCH: JobOutcome.MATCHED,
         AuditStatus.PHASH_MISMATCH: JobOutcome.MISMATCH,

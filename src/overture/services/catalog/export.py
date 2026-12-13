@@ -12,7 +12,7 @@ lazy from sqlalchemy.orm import QueryableAttribute, selectinload
 lazy from sqlmodel import col, select
 lazy from starlette.types import Receive, Scope, Send
 
-lazy from ...catalog_contract.contract import (
+lazy from overture.catalog_contract.contract import (
     COLLECTION_POSTER_FIELDS,
     catalog_art_url,
     consistent_poster_problem,
@@ -21,29 +21,29 @@ lazy from ...catalog_contract.contract import (
     theme_length_problem,
     validate_entry,
 )
-lazy from ...db.ledger import read_asset
-lazy from ...db.models.asset import Asset, AssetDelivery
-lazy from ...db.models.catalog import CatalogCollection, CatalogDraft
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.session import PAGE_SIZE, Database
-lazy from ...domain import (
+lazy from overture.db.ledger import read_asset
+lazy from overture.db.models.asset import Asset, AssetDelivery
+lazy from overture.db.models.catalog import CatalogCollection, CatalogDraft
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import PAGE_SIZE, Database
+lazy from overture.domain import (
     CatalogMediaType,
     CollectionPosterStyle,
     MediaType,
     ServerAsset,
     ThemeRunSource,
 )
-lazy from ...repositories.catalog import CatalogRepository
-lazy from ...repositories.catalog_drafts import CatalogDraftRepository
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...utils.art_urls import art_refusals
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.scratch import scratch_database
-lazy from ...utils.temporary import OperationDirectory
-lazy from ...utils.threads import owned_thread
-lazy from .entries import collection_poster_field
+lazy from overture.repositories.catalog import CatalogRepository
+lazy from overture.repositories.catalog_drafts import CatalogDraftRepository
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.services.catalog.entries import collection_poster_field
+lazy from overture.utils.art_urls import art_refusals
+lazy from overture.utils.errors import InvalidRequestError
+lazy from overture.utils.scratch import scratch_database
+lazy from overture.utils.temporary import OperationDirectory
+lazy from overture.utils.threads import owned_thread
 
 
 def _initialize(directory: Path) -> None:
@@ -155,7 +155,7 @@ def _stage_batch(
     """Stage valid entries; a draft takes precedence over library selections.
 
     Raises:
-        PublicServiceError: When two staged entries claim one identity.
+        InvalidRequestError: When two staged entries claim one identity.
     """
     with scratch_database(directory / "export.sqlite") as connection:
         for entry in entries:
@@ -190,8 +190,8 @@ def _stage_batch(
                 )
                 connection.execute("INSERT INTO files VALUES (?, ?)", (path, content))
             except sqlite3.IntegrityError as exc:
-                raise PublicServiceError(
-                    422, "Resolve conflicting library selections before exporting"
+                raise InvalidRequestError(
+                    "Resolve conflicting library selections before exporting"
                 ) from exc
         if covered_identities:
             connection.executemany(

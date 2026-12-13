@@ -8,6 +8,7 @@ through each runner.
 lazy import asyncio
 lazy import logging
 lazy from collections.abc import Callable
+lazy from types import SimpleNamespace
 lazy from typing import Any
 
 lazy import pytest
@@ -35,6 +36,8 @@ lazy from overture.schemas.base import StrictBaseModel
 lazy from overture.schemas.common import JobEnvelope
 lazy from overture.schemas.downloads import DownloadJobEvent
 lazy from overture.schemas.renamer import AssetIssue
+lazy from overture.utils.errors import OvertureError
+lazy from overture.utils.failures import UNEXPECTED_FAILURE
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import JobProbe
 
@@ -393,7 +396,7 @@ async def test_failure_publishes_failed_counts_the_error_and_is_swallowed() -> N
     tally = _tally()
 
     async with run_managed_job(probe.context, tally):
-        raise ValueError("work blew up")
+        raise OvertureError("work blew up")
 
     payload = probe.terminal().payload.model_dump(mode="json")
     assert payload["job"]["status"] == "failed"
@@ -405,28 +408,21 @@ async def test_failure_publishes_failed_counts_the_error_and_is_swallowed() -> N
     )
 
 
-async def test_unexpected_exception_fails_the_owned_job() -> None:
+async def test_a_defect_fails_the_job_without_showing_its_message(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
     async with run_managed_job(probe.context, _tally()):
         raise KeyError("bug")
-    assert probe.terminal().payload.model_dump(mode="json")["job"]["status"] == "failed"
+    job = probe.terminal().payload.model_dump(mode="json")["job"]
+    assert job["status"] == "failed"
+    assert job["error"]["message"] == UNEXPECTED_FAILURE
+    [logged] = [record for record in caplog.records if record.exc_info]
+    assert logged.exc_info is not None
+    assert logged.exc_info[0] is KeyError
 
 
-async def test_the_catch_list_can_be_widened_per_runner() -> None:
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.SYNC))
-
-    async with run_managed_job(
-        probe.context,
-        JobTally(),
-        catch=(KeyError,),
-    ):
-        raise KeyError("handled here")
-
-    payload = probe.terminal().payload.model_dump(mode="json")
-    assert payload["job"]["status"] == "failed"
-
-
-async def test_default_catch_covers_the_database_error_runners_expect() -> None:
+async def test_a_database_error_is_shown_by_its_message() -> None:
     probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
 
     async with run_managed_job(probe.context, _tally()):
@@ -580,7 +576,7 @@ async def test_progress_without_new_results_is_persisted_at_most_once_a_second(
         persisted.append((kwargs["event"].rsplit(".", 1)[1], len(kwargs["results"])))
 
     monkeypatch.setattr(runner.job_results, "persist", persist)
-    monkeypatch.setattr(runner.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(runner, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     tally = RenamerTally()
 
     probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.RENAMER))

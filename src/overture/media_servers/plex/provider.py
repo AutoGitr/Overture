@@ -6,8 +6,8 @@ lazy from datetime import datetime
 lazy from functools import partial
 lazy from typing import ClassVar, Literal, override
 
-lazy from ...config import MediaServerConfig, Settings
-lazy from ...domain import (
+lazy from overture.config import MediaServerConfig, Settings
+lazy from overture.domain import (
     ArtType,
     CollectionOrder,
     ImageSize,
@@ -15,9 +15,7 @@ lazy from ...domain import (
     ServerAsset,
     ServerType,
 )
-lazy from ...utils.security import remove_sensitive_url_params
-lazy from ...utils.time import parse_calendar_date, parse_utc_datetime
-lazy from ..adapters import (
+lazy from overture.media_servers.adapters import (
     MAX_SEASONS_PER_SHOW,
     CollectionDetails,
     MemberWrite,
@@ -33,12 +31,15 @@ lazy from ..adapters import (
     stream_codec_label,
     stream_language_label,
 )
-lazy from ..base import BaseMediaServerProvider
-lazy from ..collections import ServerCollections, SmartCollections, UploadThemes
-lazy from ..errors import MediaServerError
-lazy from ..health import MediaServerHealthTracker
-lazy from ..wire import PlexDirector, PlexMedia, PlexMetadata, PlexStream
-lazy from .client import (
+lazy from overture.media_servers.base import BaseMediaServerProvider
+lazy from overture.media_servers.collections import (
+    ServerCollections,
+    SmartCollections,
+    UploadThemes,
+)
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.health import MediaServerHealthTracker
+lazy from overture.media_servers.plex.client import (
     PLEX_COLLECTION_FILTERING,
     PLEX_COLLECTION_MODES,
     PLEX_COLLECTION_SORTS,
@@ -46,11 +47,19 @@ lazy from .client import (
     PlexClient,
     plex_web_link,
 )
+lazy from overture.media_servers.wire import (
+    PlexDirector,
+    PlexMedia,
+    PlexMetadata,
+    PlexStream,
+)
+lazy from overture.utils.security import remove_sensitive_url_params
+lazy from overture.utils.time import parse_calendar_date, parse_utc_datetime
 
 #: The Plex field that holds each asset, as named by its ``<field>.locked`` flag.
 _PLEX_ASSET_FIELD: frozendict[ServerAsset, Literal["thumb", "art", "theme"]] = (
     frozendict(
-        {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        {
             ServerAsset.POSTER: "thumb",
             ServerAsset.SEASON_POSTER: "thumb",
             ServerAsset.BACKGROUND: "art",
@@ -60,22 +69,22 @@ _PLEX_ASSET_FIELD: frozendict[ServerAsset, Literal["thumb", "art", "theme"]] = (
 )
 #: Plex names its library types as Overture names media types.
 _PLEX_MEDIA_TYPES = frozendict(
-    {media_type.value: media_type for media_type in MediaType}  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {media_type.value: media_type for media_type in MediaType}
 )
 
 
 #: Plex lists a collection's preferences as the numbers it stores.
 _PLEX_COLLECTION_MODES = frozendict(
-    {str(n): mode for mode, n in PLEX_COLLECTION_MODES.items()}  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {str(n): mode for mode, n in PLEX_COLLECTION_MODES.items()}
 )
 _PLEX_COLLECTION_ORDERS = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         **{str(n): order for order, n in PLEX_COLLECTION_SORTS.items()},
         str(PLEX_CUSTOM_SORT): CollectionOrder.CUSTOM,
     }
 )
 _PLEX_COLLECTION_FILTERING = frozendict(
-    {str(n): mode for mode, n in PLEX_COLLECTION_FILTERING.items()}  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {str(n): mode for mode, n in PLEX_COLLECTION_FILTERING.items()}
 )
 
 
@@ -170,6 +179,10 @@ def _record_audio_stream(
         meta.atmos = True
 
 
+#: The numbers Plex gives the kinds of stream in a file.
+_VIDEO_STREAM, _AUDIO_STREAM, _SUBTITLE_STREAM = 1, 2, 3
+
+
 def _record_plex_stream(meta: StreamMetadata, stream: PlexStream) -> None:
     """Fold one Plex media stream into *meta*."""
     stream_type = stream.get("streamType")
@@ -177,11 +190,11 @@ def _record_plex_stream(meta: StreamMetadata, stream: PlexStream) -> None:
     text = " ".join(
         part for part in (stream.get("profile"), stream.get("displayTitle")) if part
     ).casefold()
-    if stream_type == 1:
+    if stream_type == _VIDEO_STREAM:
         _record_video_stream(meta, codec, stream, text)
-    elif stream_type == 2:
+    elif stream_type == _AUDIO_STREAM:
         _record_audio_stream(meta, codec, stream, text)
-    elif stream_type == 3:
+    elif stream_type == _SUBTITLE_STREAM:
         if codec:
             meta.subtitle_codecs.add(codec)
         if lang := stream_language_label(

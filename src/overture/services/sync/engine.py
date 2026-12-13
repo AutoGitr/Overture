@@ -8,52 +8,51 @@ lazy from datetime import datetime, timedelta
 lazy from pathlib import Path
 lazy from typing import Any
 
-lazy import httpx2
-lazy from sqlalchemy.exc import SQLAlchemyError
-
-lazy from ... import protocols
-lazy from ...config import Settings
-lazy from ...db.session import Database
-lazy from ...domain import JobKind, JobOutcome, ScheduleKind
-lazy from ...integrations.tmdb import TMDBClient
-lazy from ...jobs.gate import LibraryGate, WaitReporter
-lazy from ...jobs.kinds import LifecycleStatus
-lazy from ...jobs.lifecycle import ManagedJobLifecycle
-lazy from ...jobs.progress_log import OutcomeCounts
-lazy from ...jobs.runner import JobContext
-lazy from ...jobs.slot import ManagedBackgroundJob
-lazy from ...media_servers.errors import MediaServerError
-lazy from ...media_servers.registry import Provider, ProviderRegistry
-lazy from ...schemas.common import StatusResponse
-lazy from ...schemas.schedules import ScheduleRunSummary
-lazy from ...schemas.sync import (
+lazy from overture import protocols
+lazy from overture.config import Settings
+lazy from overture.db.session import Database
+lazy from overture.domain import JobKind, JobOutcome, ScheduleKind
+lazy from overture.integrations.tmdb import TMDBClient
+lazy from overture.jobs.gate import LibraryGate, WaitReporter
+lazy from overture.jobs.kinds import LifecycleStatus
+lazy from overture.jobs.lifecycle import ManagedJobLifecycle
+lazy from overture.jobs.progress_log import OutcomeCounts
+lazy from overture.jobs.runner import JobContext
+lazy from overture.jobs.slot import ManagedBackgroundJob
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.registry import Provider, ProviderRegistry
+lazy from overture.schemas.common import StatusResponse
+lazy from overture.schemas.schedules import ScheduleRunSummary
+lazy from overture.schemas.sync import (
     IncrementalSyncState,
     SyncRunRequest,
     SyncScheduleConfig,
     SyncScheduleResponse,
 )
-lazy from ...utils.time import format_duration, utc_now
-lazy from ..catalog.downloads import (
+lazy from overture.services.catalog.downloads import (
     QueuedDownloads,
     queue_overturedb_downloads_for_items,
 )
-lazy from ..downloads.service import DownloadService
-lazy from ..local_assets.service import LocalAssets
-lazy from ..named_schedules import (
+lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.services.named_schedules import (
     Attribution,
     NamedSchedule,
     NamedSchedules,
     ScheduleRunResult,
     job_run_summary,
 )
-lazy from ..scheduler import SchedulerService
-lazy from ..server_copies import ServerCopies
-lazy from .collection_sync import CollectionSync
-lazy from .reconciler import LibraryReconciler, ServerTurn
-lazy from .runner import CollectionGroupRunner
-lazy from .runner import run_sync as _run_sync
-lazy from .tmdb_enrichment import TmdbEnrichment
-lazy from .tmdb_seasons import TmdbSeasonSync
+lazy from overture.services.scheduler import SchedulerService
+lazy from overture.services.server_copies import ServerCopies
+lazy from overture.services.sync.collection_sync import CollectionSync
+lazy from overture.services.sync.reconciler import LibraryReconciler, ServerTurn
+lazy from overture.services.sync.runner import CollectionGroupRunner
+lazy from overture.services.sync.runner import run_sync as _run_sync
+lazy from overture.services.sync.tmdb_enrichment import TmdbEnrichment
+lazy from overture.services.sync.tmdb_seasons import TmdbSeasonSync
+lazy from overture.utils.errors import OvertureError
+lazy from overture.utils.failures import EXPECTED_ERRORS, failure_reason
+lazy from overture.utils.time import format_duration, utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +63,7 @@ POLL_OVERLAP = timedelta(minutes=5)
 
 #: The counters of a full sync, as its schedule shows them.
 _FULL_SYNC_COUNTERS = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         JobOutcome.ADDED: "added",
         JobOutcome.UPDATED: "updated",
         JobOutcome.REMOVED: "removed",
@@ -317,9 +316,10 @@ class SyncEngine:
             )
             tally.unreachable += 1
             return False
-        except (httpx2.HTTPError, SQLAlchemyError, OSError, ValueError) as exc:
-            raise RuntimeError(
-                f"Incremental sync of {provider.server.title} failed"
+        except EXPECTED_ERRORS as exc:
+            raise OvertureError(
+                f"Incremental sync of {provider.server.title} failed: "
+                f"{failure_reason(exc)}"
             ) from exc
         return tally.errors() == errors_before
 
@@ -329,7 +329,7 @@ class SyncEngine:
         Returns False if the slot is busy.
 
         Raises:
-            PublicServiceError: While Assets, Renamer or Audit is running.
+            ConflictError: While Assets, Renamer or Audit is running.
         """
         return self._library_gate.start(
             "sync", self.job, self._full_sync(body or SyncRunRequest())

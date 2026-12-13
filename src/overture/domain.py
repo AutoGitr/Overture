@@ -13,7 +13,7 @@ lazy from dataclasses import dataclass
 lazy from enum import StrEnum
 lazy from typing import Literal, NamedTuple
 
-lazy from .catalog_contract.contract import (
+lazy from overture.catalog_contract.contract import (
     ART_SOURCE_LABELS,
     ASPECT_RATIOS,
     ASPECT_TOLERANCE,
@@ -32,7 +32,7 @@ class MediaType(StrEnum):
 
     @property
     def plural(self) -> str:
-        """Return how its titles are named together, such as "movies"."""
+        """How its titles are named together, such as "movies"."""
         return f"{self.value}s"
 
 
@@ -124,12 +124,12 @@ class CollectionOrder(StrEnum):
 
     @property
     def label(self) -> str:
-        """Return how the order is named to users."""
+        """How the order is named to users."""
         return _ORDER_LABELS[self]
 
 
 _ORDER_LABELS: frozendict[CollectionOrder, str] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         CollectionOrder.CUSTOM: "Custom (manual or source order)",
         CollectionOrder.RELEASE_ASC: "Release date (oldest first)",
         CollectionOrder.RELEASE_DESC: "Release date (newest first)",
@@ -181,7 +181,7 @@ UNMANAGED_GROUP = "Unmanaged"
 #: Each collection policy setting with a global default, and the application
 #: setting that holds it; the others are set per group or collection only.
 POLICY_SETTINGS: frozendict[str, str] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "sync_mode": "collection_sync_mode",
         "minimum_items": "collection_minimum_items",
         "delete_below_minimum": "collection_delete_below_minimum",
@@ -396,17 +396,17 @@ class FilterOperator(StrEnum):
 
     @property
     def label(self) -> str:
-        """Return how a condition's operator reads, after its field."""
+        """How a condition's operator reads, after its field."""
         return _OPERATOR_LABELS[self]
 
     @property
     def membership_label(self) -> str | None:
-        """Return how the operator reads for a list or tag source; ``None`` if none."""
+        """How the operator reads for a list or tag source; ``None`` if none."""
         return {"is": "in", "is_not": "not in"}.get(self.value)
 
 
 _OPERATOR_LABELS: frozendict[FilterOperator, str] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         FilterOperator.IS: "is",
         FilterOperator.IS_NOT: "is not",
         FilterOperator.CONTAINS: "contains",
@@ -470,7 +470,7 @@ class ThemeIdSource(StrEnum):
 
     @property
     def label(self) -> str:
-        """Return how the source of a theme's ID is named to users."""
+        """How the source of a theme's ID is named to users."""
         return {
             "download": "Downloaded",
             "embedded_id": "File ID tag",
@@ -489,7 +489,7 @@ class AssetStatus(StrEnum):
 
 
 _MEDIA_TYPE_ORDER: frozendict[str, int] = frozendict(
-    {MediaType.MOVIE: 0, MediaType.SHOW: 1}  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {MediaType.MOVIE: 0, MediaType.SHOW: 1}
 )
 
 
@@ -525,12 +525,12 @@ class ServerAsset(StrEnum):
 
     @property
     def art_type(self) -> ArtType | None:
-        """Return the artwork slot this asset is, or ``None`` for the theme."""
+        """The artwork slot this asset is, or ``None`` for the theme."""
         return None if self is ServerAsset.THEME else ArtType(self.value)
 
     @property
     def label(self) -> str:
-        """Return how the asset is named to users."""
+        """How the asset is named to users."""
         return self.value.replace("_", " ").capitalize()
 
 
@@ -552,22 +552,22 @@ class ArtType(StrEnum):
 
     @property
     def owned_by_season(self) -> bool:
-        """Return whether this slot hangs off a season rather than an item."""
+        """Whether this slot hangs off a season rather than an item."""
         return self is ArtType.SEASON_POSTER
 
     @property
     def server_asset(self) -> ServerAsset:
-        """Return the media-server asset this slot is shown as."""
+        """The media-server asset this slot is shown as."""
         return ServerAsset(self.value)
 
     @property
     def aspect_ratio(self) -> float:
-        """Return the width-to-height ratio artwork in this slot should have."""
+        """The width-to-height ratio artwork in this slot should have."""
         return ASPECT_RATIOS["background" if self is ArtType.BACKGROUND else "poster"]
 
     @property
     def display_width(self) -> int:
-        """Return how wide, in device pixels, this slot's display rendition is.
+        """How wide, in device pixels, this slot's display rendition is.
 
         Twice the CSS width, for high-density screens: the 200x300px detail
         poster and the detail background banner.
@@ -576,14 +576,14 @@ class ArtType(StrEnum):
 
     @property
     def display_height(self) -> int:
-        """Return how tall, in device pixels, this slot's display rendition is."""
+        """How tall, in device pixels, this slot's display rendition is."""
         if self is ArtType.BACKGROUND:
             return self.display_width * 9 // 16
         return self.display_width * 3 // 2
 
     @property
     def label(self) -> str:
-        """Return how the slot is named in prose ("season poster")."""
+        """How the slot is named in prose ("season poster")."""
         return self.value.replace("_", " ")
 
 
@@ -669,7 +669,7 @@ class CollectionPosterStyle(StrEnum):
 
     @property
     def label(self) -> str:
-        """Return how the poster style is named to users."""
+        """How the poster style is named to users."""
         return self.value.capitalize()
 
 
@@ -686,7 +686,7 @@ class AutoArtSource(StrEnum):
 
     @property
     def art_source(self) -> ArtSource | None:
-        """Return the catalog source it takes art from; ``None`` for ``generate``."""
+        """The catalog source it takes art from; ``None`` for ``generate``."""
         return None if self is AutoArtSource.GENERATE else ArtSource(self.value)
 
 
@@ -724,7 +724,7 @@ class MetadataIssue(StrEnum):
 
 
 _METADATA_ISSUE_LABELS = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         MetadataIssue.NO_TMDB_ID: "No TMDB ID",
         MetadataIssue.NO_TVDB_ID: "No TVDB ID",
         MetadataIssue.NO_IMDB_ID: "No IMDb ID",
@@ -794,7 +794,7 @@ class ServerType(StrEnum):
 
     @property
     def display_name(self) -> str:
-        """Return how this media server is named to users."""
+        """How this media server is named to users."""
         return self.value.capitalize()
 
 
@@ -849,12 +849,12 @@ class JobType(StrEnum):
 
     @property
     def for_collection(self) -> bool:
-        """Return whether the job writes a collection's asset rather than an item's."""
+        """Whether the job writes a collection's asset rather than an item's."""
         return self in {JobType.COLLECTION_ART, JobType.COLLECTION_THEME}
 
     @property
     def is_art(self) -> bool:
-        """Return whether the job writes artwork rather than a theme."""
+        """Whether the job writes artwork rather than a theme."""
         return self in {JobType.ART, JobType.COLLECTION_ART}
 
 
@@ -909,12 +909,12 @@ class JobKind(StrEnum):
 
     @property
     def event_prefix(self) -> str:
-        """Return the prefix of this kind's WebSocket lifecycle events."""
+        """The prefix of this kind's WebSocket lifecycle events."""
         return _EVENT_PREFIXES[self]
 
     @property
     def label(self) -> str:
-        """Return how a run of this kind is named to users and in logs.
+        """How a run of this kind is named to users and in logs.
 
         It names the Operations tab that starts it, as the interface does.
         """
@@ -935,7 +935,7 @@ class JobKind(StrEnum):
 
 
 _EVENT_PREFIXES = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         JobKind.SYNC: "sync",
         JobKind.ASSETS_ART: "assets.art",
         JobKind.ASSETS_THEMES: "assets.themes",
@@ -948,7 +948,7 @@ _EVENT_PREFIXES = frozendict(
     }
 )
 _LABELS = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         JobKind.SYNC: "library sync",
         JobKind.ASSETS_ART: "Assets art run",
         JobKind.ASSETS_THEMES: "Assets theme run",
@@ -1059,7 +1059,7 @@ class AspectRatioTolerance(StrEnum):
 
     @property
     def fraction(self) -> float | None:
-        """Return how far off its slot's ratio artwork may be, or None to accept any.
+        """How far off its slot's ratio artwork may be, or None to accept any.
 
         ``strict`` only absorbs fractional-resolution rounding; ``lenient``
         allows slightly off-spec art.
@@ -1087,7 +1087,7 @@ class ArtRunSource(StrEnum):
 
     @property
     def label(self) -> str:
-        """Return how the source is named to users."""
+        """How the source is named to users."""
         return {"overturedb": "OvertureDB", "local_art_matching": "Local art matching"}[
             self.value
         ]
@@ -1107,7 +1107,7 @@ class ThemeRunSource(StrEnum):
 
     @property
     def label(self) -> str:
-        """Return how the source is named in job logs."""
+        """How the source is named in job logs."""
         return {
             "overturedb": "OvertureDB",
             "themerrdb": "ThemerrDB",
@@ -1124,7 +1124,7 @@ class IncrementalThemeOrder(StrEnum):
 
     @property
     def sources(self) -> tuple[ThemeRunSource, ...]:
-        """Return the catalogs this order asks, first to last."""
+        """The catalogs this order asks, first to last."""
         return tuple(
             ThemeRunSource(name) for name in self.value.split("_") if name != "off"
         )
@@ -1138,7 +1138,7 @@ class RecentUnit(StrEnum):
 
     @property
     def seconds(self) -> int:
-        """Return how many seconds one unit lasts."""
+        """How many seconds one unit lasts."""
         return 3600 if self is RecentUnit.HOURS else 86400
 
 

@@ -22,10 +22,11 @@ The description names both ways to sign in, `Session` (the cookie) and
 ## Conventions
 
 - Errors answer `{"detail": "..."}`; a 422 lists each schema issue and where
-  it is.
+  it is, or says which rule the request breaks.
 - 409 names what stands in the way, such as a missing setting or OvertureDB
-  being off. 502 and 503 mean a media server or YouTube failed; a 502 repeats
-  the server's answer.
+  being off, or a name in use. 502 and 503 mean another service, such as a
+  media server or TMDB, failed or cannot be reached; `detail` says which and
+  why.
 - Bodies over 1 MiB, or 20 MB for an image upload, get 413.
 - Required JSON bodies reject `null`.
 - A list's limit, such as 1,000 collections, counts repeats.

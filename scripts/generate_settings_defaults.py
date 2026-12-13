@@ -110,10 +110,12 @@ def render_settings_defaults() -> str:
     lines.extend(f"  {key}: {json.dumps(defaults[key])}," for key in sorted(defaults))
     # Checked against the settings contract rather than frozen, so a list
     # default is the list type the settings hold.
-    lines.append("} satisfies Required<AppSettingsUpdate>;")
-    lines.append("")
-    lines.append("export type AppSettingsDefaults = typeof DEFAULT_APP_SETTINGS;")
-    lines.append("")
+    lines += [
+        "} satisfies Required<AppSettingsUpdate>;",
+        "",
+        "export type AppSettingsDefaults = typeof DEFAULT_APP_SETTINGS;",
+        "",
+    ]
     lines.append(
         "// Shared constants, from overture.domain and overture.utils.http_security."
     )

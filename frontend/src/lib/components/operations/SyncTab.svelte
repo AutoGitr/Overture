@@ -36,10 +36,7 @@
   import { syncSelection } from "../../stores/syncSelection.svelte";
   import { collectionSummary } from "../../utils/assetsPopup";
   import { librarySummary } from "../../utils/libraries.svelte";
-  import {
-    choosableCollections,
-    collectionGroupNames,
-  } from "../../utils/collectionGroups.svelte";
+  import { choosableCollections, collectionGroupNames } from "../../utils/collectionGroups.svelte";
   import { errorMessage } from "../../utils/errors";
   import { OperationRun } from "../../utils/operationRun.svelte";
   import { formatInstant } from "../../utils/popupFormat";
@@ -95,10 +92,7 @@
   let libraries: ServerLibraryRead[] = $derived(librariesQuery.data ?? []);
   let libraryKeys = $derived(libraries.map((library) => library.key));
   let selectedLibraryIds = $derived(
-    filterAvailableValues(
-      syncSelection.libraries ?? libraryKeys,
-      libraryKeys,
-    ),
+    filterAvailableValues(syncSelection.libraries ?? libraryKeys, libraryKeys),
   );
   /** Results show exactly while a run exists, never ahead of the server's answer. */
   const run = new OperationRun("sync", {
@@ -205,8 +199,9 @@
     "include_collections" | "collection_groups" | "collection_ids" | "items"
   > {
     const items = hasSelectedLibraries || !collectionsChosen;
-    if (!collectionsSupported || includeCollections || !collectionsChosen)
+    if (!collectionsSupported || includeCollections || !collectionsChosen) {
       return { include_collections: includeCollections, items };
+    }
     return {
       include_collections: false,
       ...(selectedCollectionGroups.length > 0 && { collection_groups: selectedCollectionGroups }),
@@ -228,7 +223,9 @@
     return {
       mode: scheduleMode,
       // Polling only adds items, so it leaves collections alone.
-      ...(scheduleMode === "full" ? collectionScope() : { include_collections: includeCollections }),
+      ...(scheduleMode === "full"
+        ? collectionScope()
+        : { include_collections: includeCollections }),
       // Every library is saved as none named, so libraries added later sync too.
       library_ids: selectedLibraryIds.length === libraryKeys.length ? [] : selectedLibraryIds,
       download_overturedb_art: incremental && downloadOvertureDbArt,
@@ -327,18 +324,11 @@
               ? "Adds new items only; Run now always syncs fully."
               : undefined}
           >
-            <Select
-              id={scheduleTypeId}
-              options={MODE_OPTIONS}
-              bind:value={scheduleMode}
-            />
+            <Select id={scheduleTypeId} options={MODE_OPTIONS} bind:value={scheduleMode} />
           </FieldRow>
           {#if scheduleMode === "incremental"}
             <label
-              class={[
-                "form-row justify-between",
-                { "option-card-disabled": !catalogEnabled },
-              ]}
+              class={["form-row justify-between", { "option-card-disabled": !catalogEnabled }]}
             >
               <span>Download OvertureDB art for new media</span>
               <input
@@ -347,15 +337,10 @@
                 disabled={!catalogEnabled}
               />
             </label>
-            <div
-              class={[
-                "form-row justify-between",
-                { "option-card-disabled": !catalogEnabled },
-              ]}
-            >
-              <label for={`${scheduleTypeId}-themes`}>Download themes for new media</label>
+            <div class={["form-row justify-between", { "option-card-disabled": !catalogEnabled }]}>
+              <label for="{scheduleTypeId}-themes">Download themes for new media</label>
               <Select
-                id={`${scheduleTypeId}-themes`}
+                id="{scheduleTypeId}-themes"
                 compact
                 disabled={!catalogEnabled}
                 options={THEME_ORDER_OPTIONS}
@@ -369,7 +354,11 @@
           {#if catalogStatusError}
             <div class="heading-row">
               <span class="option-error">{catalogStatusError}</span>
-              <button type="button" class="btn btn-ghost btn-sm" onclick={async () => catalogStatusQuery.refetch()}>
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                onclick={async () => catalogStatusQuery.refetch()}
+              >
                 Retry
               </button>
             </div>

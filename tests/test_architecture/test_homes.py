@@ -72,6 +72,34 @@ HOMES: dict[str, tuple[re.Pattern[str], frozenset[str]]] = {
         re.compile(r"\bhttpx2\.AsyncClient\("),
         frozenset({"integrations/http.py"}),
     ),
+    "errors of the HTTP client": (
+        # Whoever calls another service translates its errors to Overture's, so
+        # nothing above them knows which library made the request.
+        re.compile(r"\bexcept\b[^:]*\bhttpx2\."),
+        frozenset(
+            {
+                "integrations/arr.py",
+                "integrations/mdblist.py",
+                "integrations/tmdb.py",
+                "media_servers/http_client.py",
+                "media_servers/plex/client.py",
+                "services/catalog/remote.py",
+                "services/notifications.py",
+                "services/oidc.py",
+                "services/provider_images.py",
+                "utils/audio.py",
+                "utils/image_fetch.py",
+            }
+        ),
+    ),
+    "failures raised with an HTTP status": (
+        # Code raises a kind from utils/errors.py; routers/errors.py gives it
+        # its status.
+        re.compile(r"\braise \w*HTTPException\("),
+        # A path that no route and no page has, which the frontend's fallback
+        # would otherwise answer.
+        frozenset({"main.py"}),
+    ),
     "routes that need a media server": (
         # The factory declares the 409, 502 and 503 such a route answers.
         re.compile(r"Depends\(require_media_server\)"),

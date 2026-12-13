@@ -1,17 +1,16 @@
 """A collection's display options: inherited from policy and sent to the server."""
 
-lazy from ...db.models.collection_rule import CollectionRule
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...domain import CollectionFiltering, CollectionKind, CollectionOrder
-lazy from ...media_servers.adapters import CollectionDetails
-lazy from ...media_servers.errors import MediaServerError
-lazy from ...schemas.collections import CollectionOptions
-lazy from ...utils.collection_fields import kept_order
-lazy from ...utils.collection_formats import format_sort_title, format_summary
-lazy from ...utils.errors import PublicServiceError
-lazy from .access import CollectionAccess
-lazy from .policy import CollectionPolicy, RuleOrPolicy
-lazy from .sync_outcome import CopyChange
+lazy from overture.db.models.collection_rule import CollectionRule
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.domain import CollectionFiltering, CollectionKind, CollectionOrder
+lazy from overture.media_servers.adapters import CollectionDetails
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.schemas.collections import CollectionOptions
+lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.policy import CollectionPolicy, RuleOrPolicy
+lazy from overture.services.collections.sync_outcome import CopyChange
+lazy from overture.utils.collection_fields import kept_order
+lazy from overture.utils.collection_formats import format_sort_title, format_summary
 
 #: Display options a rule records when a collection sets them explicitly.
 DISPLAY_OVERRIDES = frozenset(
@@ -58,7 +57,7 @@ def inherited_sort_title(
     """Return the sort title the collection takes from its options and *policy*.
 
     Raises:
-        PublicServiceError: The sort-title template cannot be filled in.
+        OvertureError: The sort-title template cannot be filled in.
     """
     template = (
         options.sort_title_format
@@ -69,14 +68,9 @@ def inherited_sort_title(
         return options.sort_title
     if not template:
         return options.sort_title
-    try:
-        return format_sort_title(
-            template,
-            title=options.title,
-            group=options.collection_group,
-        )
-    except ValueError as exc:
-        raise PublicServiceError(422, str(exc)) from exc
+    return format_sort_title(
+        template, title=options.title, group=options.collection_group
+    )
 
 
 def inherited_summary(
@@ -99,18 +93,15 @@ def inherited_summary(
         and "{summary}" not in template
     ):
         return options.summary
-    try:
-        return format_summary(
-            template,
-            title=options.title,
-            group=options.collection_group,
-            start_date=options.active_start_mmdd or policy.active_start_mmdd,
-            end_date=options.active_end_mmdd or policy.active_end_mmdd,
-            summary=options.summary,
-            source_summary=source_summary,
-        )
-    except ValueError as exc:
-        raise PublicServiceError(422, str(exc)) from exc
+    return format_summary(
+        template,
+        title=options.title,
+        group=options.collection_group,
+        start_date=options.active_start_mmdd or policy.active_start_mmdd,
+        end_date=options.active_end_mmdd or policy.active_end_mmdd,
+        summary=options.summary,
+        source_summary=source_summary,
+    )
 
 
 def _explicit[T](options: CollectionOptions, name: str, inherited: T) -> T:

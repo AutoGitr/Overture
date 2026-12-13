@@ -15,21 +15,26 @@ lazy from pathlib import Path
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...db.ledger import FileFacts, local_file, read_asset, record_file
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.session import Database
-lazy from ...domain import ITEM_ART_TYPES, ArtType
-lazy from ...repositories.seasons import SeasonRepository
-lazy from ...utils.image import UnsupportedImageFormatError
-lazy from ...utils.path import same_revision
-lazy from ...utils.threads import owned_thread
-lazy from ...utils.time import utc_now
-lazy from ..image_workers import ImageWorkers
-lazy from ..library.completion import auto_unmonitor_completed
-lazy from ..storage.assets import AssetStorage, FolderListing, require_folder_path
-lazy from ..storage.image_cache import ImageCache
-lazy from ..storage.media_files import PathTraversalError
+lazy from overture.db.ledger import FileFacts, local_file, read_asset, record_file
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import Database
+lazy from overture.domain import ITEM_ART_TYPES, ArtType
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.library.completion import auto_unmonitor_completed
+lazy from overture.services.storage.assets import (
+    AssetStorage,
+    FolderListing,
+    require_folder_path,
+)
+lazy from overture.services.storage.image_cache import ImageCache
+lazy from overture.services.storage.media_files import PathTraversalError
+lazy from overture.utils.failures import EXPECTED_ERRORS
+lazy from overture.utils.image import UnsupportedImageFormatError
+lazy from overture.utils.path import same_revision
+lazy from overture.utils.threads import owned_thread
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -115,7 +120,7 @@ class LocalArtInspector:
         if fingerprint is None:
             try:
                 fingerprint = await self._image_workers.compute_from_file(str(source))
-            except (OSError, ValueError, RuntimeError) as exc:
+            except EXPECTED_ERRORS as exc:
                 # The file exists and its bytes are known; only the image could
                 # not be decoded. Record that rather than pretending it is gone.
                 logger.warning("Could not fingerprint %s: %s", path, exc)

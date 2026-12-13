@@ -37,10 +37,7 @@
   import type { SelectOption } from "../utils/selectOptions";
   import { groupOptions } from "../utils/collectionGroups.svelte";
   import { CollectionExport } from "../utils/collectionExport.svelte";
-  import {
-    filterSidebarCollections,
-    filterSidebarItems,
-  } from "../utils/sidebarDomain";
+  import { filterSidebarCollections, filterSidebarItems } from "../utils/sidebarDomain";
   import { inCollectionGroup } from "../utils/sidebarShared";
   import type { FilterState } from "../stores/filterState.svelte";
 
@@ -49,7 +46,7 @@
     mutateAsync: (variables: { body: TBody }) => Promise<TResult>;
     isPending: boolean;
     variables: { body: TBody } | undefined;
-  }
+  };
 
   /** Operations on everything the filters and search currently match. */
   let {
@@ -180,8 +177,7 @@
       if (operation === "delete") {
         const confirmed = await confirmAction({
           title: `Delete ${target}?`,
-          message:
-            `Their saved records will be removed from Overture. Local files and ${settingsState.media_server_name}'s items are kept, so titles still there may return after a sync.`,
+          message: `Their saved records will be removed from Overture. Local files and ${settingsState.media_server_name}'s items are kept, so titles still there may return after a sync.`,
           confirmLabel: "Delete",
           destructive: true,
         });
@@ -274,11 +270,7 @@
         async (body) => collectionsRequest.mutateAsync({ body }),
       );
       feedback.success(
-        removedMessage(
-          `the ${what} of ${result.collection_ids.length} collections`,
-          removal,
-          true,
-        ),
+        removedMessage(`the ${what} of ${result.collection_ids.length} collections`, removal, true),
       );
       for (const [id, error] of Object.entries(result.errors)) feedback.error(`${id}: ${error}`);
     } catch (error) {
@@ -318,25 +310,25 @@
   /** The operations, by label, each disabled while it has no collections to act on. */
   let collectionOperations = $derived.by(() => {
     const operations: SelectOption<CollectionOperation>[] = [
-        { value: "export", label: "Export as a file", disabled: collections.length === 0 },
-        { value: "adopt", label: "Adopt unmanaged", disabled: unmanagedCollections.length === 0 },
-        { value: "orphan", label: "Orphan managed", disabled: collections.length === 0 },
-        { value: "set_group", label: "Assign group", disabled: collections.length === 0 },
-        { value: "set_order", label: "Set sort", disabled: collections.length === 0 },
-        {
-          value: "apply_sort_title_format",
-          label: "Format sort titles",
-          disabled: collections.length === 0,
-        },
-        ...(capabilities.data?.visibility
-          ? [
-              {
-                value: "set_visibility" as const,
-                label: "Set visibility",
-                disabled: collections.length === 0,
-              },
-            ]
-          : []),
+      { value: "export", label: "Export as a file", disabled: collections.length === 0 },
+      { value: "adopt", label: "Adopt unmanaged", disabled: unmanagedCollections.length === 0 },
+      { value: "orphan", label: "Orphan managed", disabled: collections.length === 0 },
+      { value: "set_group", label: "Assign group", disabled: collections.length === 0 },
+      { value: "set_order", label: "Set sort", disabled: collections.length === 0 },
+      {
+        value: "apply_sort_title_format",
+        label: "Format sort titles",
+        disabled: collections.length === 0,
+      },
+      ...(capabilities.data?.visibility
+        ? [
+            {
+              value: "set_visibility" as const,
+              label: "Set visibility",
+              disabled: collections.length === 0,
+            },
+          ]
+        : []),
       { value: "delete", label: "Delete collections", disabled: collections.length === 0 },
     ];
     return operations.toSorted((a, b) => a.label.localeCompare(b.label));
@@ -425,11 +417,13 @@
       }
     }
     try {
-      const result = await runBulkCollections(body, async (body) =>
-        collectionsRequest.mutateAsync({ body }),
+      const result = await runBulkCollections(body, async (part) =>
+        collectionsRequest.mutateAsync({ body: part }),
       );
       feedback.success(`Updated ${result.collection_ids.length} collections.`);
-      for (const [id, error] of Object.entries(result.errors)) feedback.error(`${id}: ${error}`);
+      for (const [failed, error] of Object.entries(result.errors)) {
+        feedback.error(`${failed}: ${error}`);
+      }
     } catch (error) {
       feedback.error(errorMessage(error, "Collection operation failed"));
     }
@@ -530,18 +524,18 @@
     label="Collection operations"
     description="For the collections the filters, search and open group match."
   >
-    <FieldRow label="Operation" for={`${id}-operation`}>
+    <FieldRow label="Operation" for="{id}-operation">
       <Select
-        id={`${id}-operation`}
+        id="{id}-operation"
         disabled={busy || !resultsReady || matchedCollections.length === 0}
         options={collectionOperations}
         bind:value={collectionOperation}
       />
     </FieldRow>
     {#if collectionOperation === "set_group" || collectionOperation === "adopt"}
-      <FieldRow label="Target group" for={`${id}-group`}>
+      <FieldRow label="Target group" for="{id}-group">
         <ValueCombobox
-          id={`${id}-group`}
+          id="{id}-group"
           maxlength={TEXT_LIMITS.groupName}
           placeholder="e.g. Franchises"
           options={targetGroups}
@@ -563,40 +557,43 @@
     {:else if collectionOperation === "apply_sort_title_format"}
       <FieldRow
         label="Sort title template"
-        for={`${id}-template`}
-        hint="Use &#123;title&#125; and &#123;group&#125;."
+        for="{id}-template"
+        hint="Use &lbrace;title&rbrace; and &lbrace;group&rbrace;."
       >
-        <input id={`${id}-template`} maxlength={TEXT_LIMITS.sortTitleFormat} bind:value={template} disabled={busy} />
+        <input
+          id="{id}-template"
+          maxlength={TEXT_LIMITS.sortTitleFormat}
+          bind:value={template}
+          disabled={busy}
+        />
       </FieldRow>
     {:else if collectionOperation === "set_order"}
       <FieldRow
         label="Sort"
-        for={`${id}-order`}
+        for="{id}-order"
         hint={capabilities.data?.smart ? "Smart collections cannot use a custom order." : undefined}
       >
-        <Select
-          id={`${id}-order`}
-          disabled={busy}
-          options={orderOptions}
-          bind:value={order}
-        />
+        <Select id="{id}-order" disabled={busy} options={orderOptions} bind:value={order} />
       </FieldRow>
     {:else if collectionOperation === "set_visibility"}
-      <FieldRow label="Visibility" for={`${id}-visibility`}>
+      <FieldRow label="Visibility" for="{id}-visibility">
         <Select
-          id={`${id}-visibility`}
+          id="{id}-visibility"
           disabled={busy}
           options={VISIBILITY_OPTIONS}
           bind:value={visibility}
         />
       </FieldRow>
-      <FieldRow label="Visible on home" for={`${id}-home`}>
-        <input id={`${id}-home`} type="checkbox" bind:checked={home} disabled={busy} />
+      <FieldRow label="Visible on home" for="{id}-home">
+        <input id="{id}-home" type="checkbox" bind:checked={home} disabled={busy} />
       </FieldRow>
     {/if}
     <button
       type="button"
-      class={["btn btn-sm self-end", collectionOperation === "delete" ? "btn-danger" : "btn-secondary"]}
+      class={[
+        "btn btn-sm self-end",
+        collectionOperation === "delete" ? "btn-danger" : "btn-secondary",
+      ]}
       disabled={busy || !resultsReady || operationTargets.length === 0 || needsGroup}
       onclick={() => void runCollectionOperation()}
       >Apply to <span class="operation-count">{operationTargets.length}</span> collections</button

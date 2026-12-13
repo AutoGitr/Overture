@@ -12,16 +12,16 @@ lazy from sqlmodel import and_, col, func, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from sqlmodel.sql.expression import Select
 
-lazy from ..db.models.media_collection import (
+lazy from overture.db.models.media_collection import (
     CollectionLibrary,
     MediaCollection,
     MediaCollectionMember,
 )
-lazy from ..db.models.media_item import MediaItem
-lazy from ..db.models.media_item_copy import MediaItemCopy
-lazy from ..db.models.term import MediaItemTerm, Term
-lazy from ..db.session import CHUNK_SIZE
-lazy from ..domain import MediaType, TermKind
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.media_item_copy import MediaItemCopy
+lazy from overture.db.models.term import MediaItemTerm, Term
+lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.domain import MediaType, TermKind
 
 
 class CollectionItem(NamedTuple):
@@ -84,7 +84,7 @@ _ROWS_PER_TURN = 10_000
 
 #: The fields of a :class:`CollectionItem` each server keeps for its own copy.
 _COPY_COLUMNS = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "library_id": "library_id",
         "server_item_id": "server_item_id",
         "user_rating": "user_rating",

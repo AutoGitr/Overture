@@ -20,8 +20,8 @@ lazy from sqlalchemy.pool import AsyncAdaptedQueuePool
 lazy from sqlmodel import col, func, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from .ledger import verify_flush
-lazy from .models.settings import SETTINGS_ROW_ID, AppSettings
+lazy from overture.db.ledger import verify_flush
+lazy from overture.db.models.settings import SETTINGS_ROW_ID, AppSettings
 
 logger = logging.getLogger(__name__)
 

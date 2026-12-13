@@ -3,10 +3,11 @@
 lazy from datetime import datetime
 lazy from typing import Any
 
+lazy from sqlalchemy import ScalarSelect
 lazy from sqlmodel import col, func, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...catalog_contract.contract import (
+lazy from overture.catalog_contract.contract import (
     ART_FIELDS,
     IDENTITY_FIELDS,
     OPTIONAL_ENTRY_FIELDS,
@@ -17,18 +18,19 @@ lazy from ...catalog_contract.contract import (
     parse_entry_file_stem,
     validate_entry,
 )
-lazy from ...db.models.catalog import (
-    CatalogCollection,
-    CatalogDraft,
-    CatalogItem,
+lazy from overture.db.models.catalog import CatalogCollection, CatalogDraft, CatalogItem
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.session import Database
+lazy from overture.domain import (
+    ArtType,
+    CatalogMediaType,
+    CollectionPosterStyle,
+    MediaType,
 )
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.session import Database
-lazy from ...domain import ArtType, CatalogMediaType, CollectionPosterStyle, MediaType
-lazy from ...repositories.catalog import CatalogRepository, same_title
-lazy from ...repositories.catalog_drafts import CatalogDraftRepository
-lazy from ...repositories.media_items import MediaItemRepository
-lazy from ...schemas.catalog import (
+lazy from overture.repositories.catalog import CatalogRepository, same_title
+lazy from overture.repositories.catalog_drafts import CatalogDraftRepository
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.schemas.catalog import (
     CatalogCounts,
     CatalogDraftsDiscard,
     CatalogDraftsDiscarded,
@@ -37,17 +39,21 @@ lazy from ...schemas.catalog import (
     CatalogEntryDetail,
     CatalogEntryRow,
 )
-lazy from ...utils.art_urls import art_preview_url, refused_art_host
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.time import utc_now
-lazy from ..schedule_store import catalog_enabled
-lazy from .entries import (
+lazy from overture.services.catalog.entries import (
     Entry,
     catalog_collection_entry,
     catalog_item_entry,
     collection_poster_field,
 )
-lazy from .issue import contribution_issue
+lazy from overture.services.catalog.issue import contribution_issue
+lazy from overture.services.schedule_store import catalog_enabled
+lazy from overture.utils.art_urls import art_preview_url, refused_art_host
+lazy from overture.utils.errors import (
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+)
+lazy from overture.utils.time import utc_now
 
 
 def _draft_entries(
@@ -85,11 +91,11 @@ def _canonical_art(entry: Entry) -> Entry:
     """Return the entry with every artwork link in the catalog's form.
 
     Raises:
-        PublicServiceError: When a link is not catalog artwork.
+        InvalidRequestError: When a link is not catalog artwork.
     """
     for name in ART_FIELDS:
         if reason := refused_art_host(entry.get(name)):
-            raise PublicServiceError(422, reason)
+            raise InvalidRequestError(reason)
     try:
         for name in ART_FIELDS:
             if entry.get(name):
@@ -98,7 +104,7 @@ def _canonical_art(entry: Entry) -> Entry:
         for season in seasons:
             season["poster_url"] = catalog_art_url(season["poster_url"])
     except ValueError as exc:
-        raise PublicServiceError(422, str(exc)) from exc
+        raise InvalidRequestError(str(exc)) from exc
     return entry
 
 
@@ -113,7 +119,7 @@ class CatalogBrowser:
         async with self._database.read_session() as session:
             await _require_enabled(session)
 
-            def items(kind: MediaType):
+            def items(kind: MediaType) -> ScalarSelect[int]:
                 return (
                     select(func.count())
                     .select_from(CatalogItem)
@@ -308,15 +314,15 @@ class CatalogBrowser:
         """Apply changes to an entry's draft; a draft equal to the entry goes away.
 
         Raises:
-            PublicServiceError: When the changed entry breaks the contract.
+            OvertureError: When the changed entry breaks the contract.
         """
         changes = body.model_dump(exclude_unset=True)
         fields = {*entry_fields(media_type), *OPTIONAL_ENTRY_FIELDS[media_type]}
         if changes.get("no_theme"):
             changes["youtube_id_overturedb"] = None
         if unknown := sorted(set(changes) - fields):
-            raise PublicServiceError(
-                422, f"A {media_type} entry has no {', '.join(unknown)}"
+            raise InvalidRequestError(
+                f"A {media_type} entry has no {', '.join(unknown)}"
             )
         async with self._database.write_session() as session:
             entry = await _entry(session, media_type, entry_key)
@@ -328,14 +334,12 @@ class CatalogBrowser:
             try:
                 validate_entry(proposed)
             except ValueError as exc:
-                raise PublicServiceError(422, str(exc)) from exc
+                raise InvalidRequestError(str(exc)) from exc
             conflicting = await repository.find(media_type, _identities(proposed))
             if conflicting is not None and (
                 draft is None or conflicting.id != draft.id
             ):
-                raise PublicServiceError(
-                    422, "Another draft already uses this identity"
-                )
+                raise ConflictError("Another draft already uses this identity")
             if proposed == entry:
                 if draft is not None:
                     await session.delete(draft)
@@ -382,9 +386,7 @@ class CatalogBrowser:
             for entry_key in dict.fromkeys(body.entry_keys):
                 try:
                     entry = await _entry(session, media_type, entry_key)
-                except PublicServiceError as exc:
-                    if exc.status_code != 404:
-                        raise
+                except NotFoundError:
                     continue
                 draft = await drafts.find(media_type, _identities(entry))
                 if draft is not None and _discardable(draft, body.exported_at):
@@ -416,13 +418,13 @@ async def _entry(
     """Return the catalog entry an entry name identifies.
 
     Raises:
-        PublicServiceError: When the name is malformed or nothing matches.
+        NotFoundError: When the name is malformed or nothing matches.
     """
     await _require_enabled(session)
     try:
         field, value = parse_entry_file_stem(entry_key)
     except ValueError as exc:
-        raise PublicServiceError(404, "Catalog entry not found") from exc
+        raise NotFoundError("Catalog entry not found") from exc
     catalog = CatalogRepository(session)
     if media_type is CatalogMediaType.COLLECTION:
         found = (
@@ -438,9 +440,9 @@ async def _entry(
             item,
             {s.season_num: s.poster_url for s in seasons if s.poster_url},
         )
-    raise PublicServiceError(404, "Catalog entry not found")
+    raise NotFoundError("Catalog entry not found")
 
 
 async def _require_enabled(session: AsyncSession) -> None:
     if not await catalog_enabled(session):
-        raise PublicServiceError(409, "OvertureDB is disabled")
+        raise ConflictError("OvertureDB is disabled")

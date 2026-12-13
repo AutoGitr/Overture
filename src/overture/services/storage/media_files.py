@@ -7,20 +7,22 @@ or removed.
 """
 
 lazy import logging
+lazy import re
 lazy import stat
 lazy from dataclasses import dataclass
 lazy from pathlib import Path
 
-lazy from ...utils.assets import (
+lazy from overture.utils.assets import (
     AUDIO_EXTENSIONS,
     IMAGE_EXTENSIONS,
     is_safe_asset_target,
     is_theme_file,
 )
-lazy from ...utils.file import staged_file, sync_directory
-lazy from ...utils.hashing import compute_bytes_hash, compute_file_hash
-lazy from ...utils.path import same_revision
-lazy from ...utils.threads import owned_thread
+lazy from overture.utils.errors import ConflictError, OvertureError
+lazy from overture.utils.file import staged_file, sync_directory
+lazy from overture.utils.hashing import compute_bytes_hash, compute_file_hash
+lazy from overture.utils.path import same_revision
+lazy from overture.utils.threads import owned_thread
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +40,10 @@ _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _JPEG_SIGNATURE = b"\xff\xd8\xff"
 
 
+#: The sync bits an MPEG audio frame starts with.
+_MPEG_FRAME = re.compile(rb"\xff[\xe0-\xff]")
+
+
 def _holds_asset(name: str, head: bytes) -> bool:
     """Whether a file's extension and leading bytes make it an image or MP3.
 
@@ -49,9 +55,7 @@ def _holds_asset(name: str, head: bytes) -> bool:
         return head.startswith((_PNG_SIGNATURE, _JPEG_SIGNATURE))
     if suffix in AUDIO_EXTENSIONS:
         # An ID3 tag, or straight away an MPEG audio frame's sync bits.
-        return head.startswith(b"ID3") or (
-            len(head) >= 2 and head[0] == 0xFF and head[1] & 0xE0 == 0xE0
-        )
+        return head.startswith(b"ID3") or _MPEG_FRAME.match(head) is not None
     return False
 
 
@@ -86,11 +90,11 @@ def _holds_other_file(path: Path, current: Path) -> bool:
     )
 
 
-class PathTraversalError(Exception):
+class PathTraversalError(OvertureError):
     """Raised when a resolved path escapes allowed boundaries."""
 
 
-class TargetDirectoryMissingError(Exception):
+class TargetDirectoryMissingError(ConflictError):
     """Raised when a file write target directory does not exist."""
 
 

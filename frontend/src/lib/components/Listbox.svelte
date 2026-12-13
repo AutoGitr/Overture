@@ -11,7 +11,7 @@
     selected: boolean;
     disabled?: boolean;
     group?: string;
-  }
+  };
 </script>
 
 <script lang="ts">
@@ -117,7 +117,7 @@
       <li class="caps-label group-label" role="presentation">{item.group}</li>
     {/if}
     <li
-      id={`${id}-${index}`}
+      id="{id}-{index}"
       role="option"
       aria-selected={item.selected}
       aria-disabled={item.disabled || undefined}
@@ -128,7 +128,9 @@
       onkeydown={(event) => {
         if ((event.key === "Enter" || event.key === " ") && !item.disabled) onchoose(index);
       }}
-    ><span>{item.label}</span>{#if item.detail}<span class="detail">{item.detail}</span>{/if}</li>
+    >
+      <span>{item.label}</span>{#if item.detail}<span class="detail">{item.detail}</span>{/if}
+    </li>
   {/each}
 </ul>
 

@@ -8,7 +8,7 @@ lazy from collections.abc import Awaitable, Callable, Mapping
 lazy from dataclasses import dataclass
 lazy from itertools import batched
 lazy from pathlib import Path
-lazy from typing import Any, cast
+lazy from typing import Any, cast, override
 
 lazy import pytest
 lazy from sqlalchemy.ext.asyncio import (
@@ -232,22 +232,26 @@ class SnapshotSource:
         )
 
 
-class RecordingSocket:
+class RecordingSocket(protocols.ClientConnection):
     """A browser connection that keeps the last message sent to it."""
 
     def __init__(self) -> None:
         self.message = ""
 
+    @override
     async def accept(self) -> None:
         return None
 
-    async def send_text(self, data: str) -> None:
+    @override
+    async def send_text(self, data: str, /) -> None:
         self.message = data
 
+    @override
     async def close(self, code: int = 1000) -> None:
         return None
 
-    async def send_json(self, _data: Any) -> None:
+    @override
+    async def send_json(self, data: Any, /) -> None:
         return None
 
 
@@ -259,9 +263,7 @@ async def realtime_snapshot(count: int) -> tuple[Scenario[None], RecordingSocket
     source = SnapshotSource(count)
 
     async def run() -> None:
-        await manager.send_realtime_snapshot(
-            cast("protocols.ClientConnection", socket), source
-        )
+        await manager.send_realtime_snapshot(socket, source)
 
     return Scenario(run, manager.close), socket
 

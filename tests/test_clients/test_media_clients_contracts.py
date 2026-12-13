@@ -19,7 +19,7 @@ lazy from overture.media_servers.plex.client import (
 )
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.art import ArtCandidate
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import ConflictError
 lazy from tests.http_mock import keep_configured_plex_url, mock_client_factory
 lazy from tests.media_servers import TEST_SERVER_ID, configure, server_of
 
@@ -29,7 +29,7 @@ def _normalised_base_url(client: httpx2.AsyncClient) -> str:
 
 
 def test_plex_deep_links_encode_metadata_and_collection_keys(
-    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+    *, app_config: Settings
 ) -> None:
     configure(app_config, url="http://plex.local:32400")
     assert (
@@ -44,7 +44,7 @@ def test_plex_deep_links_encode_metadata_and_collection_keys(
 
 
 def test_plex_connection_normalization_rejects_lookalikes_and_url_content(
-    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+    *, app_config: Settings
 ) -> None:
     configure(app_config, type=ServerType.PLEX)
     assert (
@@ -81,7 +81,7 @@ def test_plex_connection_normalization_rejects_lookalikes_and_url_content(
 
 
 async def test_plex_secure_origin_is_machine_verified_before_it_is_trusted(
-    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+    *, app_config: Settings
 ) -> None:
     configured = "http://plex.test:32400"
     secure = "https://server.example.plex.direct:32400"
@@ -367,7 +367,7 @@ async def test_plex_connects_once_a_server_that_was_down_comes_up(
 
 @pytest.mark.parametrize("candidate_status", [200, 302])
 async def test_plex_secure_origin_rejects_a_machine_identity_mismatch(
-    monkeypatch: pytest.MonkeyPatch, candidate_status: int, *, app_config: Settings
+    candidate_status: int, *, app_config: Settings
 ) -> None:
     configured = "http://plex.test:32400"
     secure = "https://server.example.plex.direct:32400"
@@ -418,9 +418,7 @@ async def test_plex_secure_origin_rejects_a_machine_identity_mismatch(
     assert not app_config.is_trusted_media_server_url(f"{secure}/library/metadata/1")
 
 
-def test_tmdb_extract_art_sorts_by_area_and_builds_preview_urls(
-    *, app_config: Settings
-) -> None:
+def test_tmdb_extract_art_sorts_by_area_and_builds_preview_urls() -> None:
     art = extract_art(
         {
             "posters": [
@@ -439,9 +437,7 @@ def test_tmdb_extract_art_sorts_by_area_and_builds_preview_urls(
     assert art[0].source == "tmdb"
 
 
-async def test_jellyfin_client_builds_auth_headers(
-    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
-) -> None:
+async def test_jellyfin_client_builds_auth_headers(*, app_config: Settings) -> None:
     configure(app_config, url="http://jellyfin.test")
     configure(app_config, api_key=SecretStr("jf-token"))
     client = JellyfinClient(server=server_of(app_config, ServerType.JELLYFIN))
@@ -478,7 +474,7 @@ async def test_emby_client_builds_prefixed_api_url_and_auth_headers(
 
 
 async def test_emby_client_supports_health_art_refresh_and_themes(
-    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+    *, app_config: Settings
 ) -> None:
     configure(app_config, type=ServerType.EMBY)
     configure(app_config, url="http://emby.test:8096")
@@ -566,7 +562,7 @@ async def test_emby_client_supports_health_art_refresh_and_themes(
 
 
 async def test_proxy_client_reuses_and_closes_shared_client(
-    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+    *, app_config: Settings
 ) -> None:
     configure(app_config, type=ServerType.JELLYFIN)
     manager = ProxyClientManager(app_config=app_config)
@@ -615,9 +611,8 @@ def test_registry_refuses_a_server_no_longer_configured(
 ) -> None:
     registry = _three_servers(app_config)
 
-    with pytest.raises(PublicServiceError) as refused:
+    with pytest.raises(ConflictError):
         registry.get(9)
-    assert refused.value.status_code == 409
 
 
 def test_registry_reuses_one_provider_instance_per_media_server(
@@ -630,7 +625,6 @@ def test_registry_reuses_one_provider_instance_per_media_server(
 
 
 def test_provider_download_headers_are_limited_to_trusted_origins(
-    monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
 ) -> None:
@@ -701,7 +695,7 @@ def test_server_item_defaults_are_safe_for_mapping() -> None:
 
 
 async def test_plex_client_uses_configured_headers_without_resolved_url(
-    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+    *, app_config: Settings
 ) -> None:
     configure(app_config, url="http://plex.test:32400")
     server = configure(app_config, api_key=SecretStr("plex-token"))

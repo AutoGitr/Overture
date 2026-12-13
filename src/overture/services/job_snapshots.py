@@ -7,14 +7,14 @@ lazy from typing import Any, cast
 
 lazy from sqlmodel import col, select
 
-lazy from .. import protocols
-lazy from ..db.models.job_result import JobResult
-lazy from ..db.session import PAGE_SIZE, Database
-lazy from ..domain import JobKind
-lazy from ..jobs import results as job_results
-lazy from ..jobs.slot import ManagedBackgroundJob
-lazy from ..schemas.job_snapshots import JobSnapshotClearResponse
-lazy from ..utils.errors import PublicServiceError
+lazy from overture import protocols
+lazy from overture.db.models.job_result import JobResult
+lazy from overture.db.session import PAGE_SIZE, Database
+lazy from overture.domain import JobKind
+lazy from overture.jobs import results as job_results
+lazy from overture.jobs.slot import ManagedBackgroundJob
+lazy from overture.schemas.job_snapshots import JobSnapshotClearResponse
+lazy from overture.utils.errors import ConflictError
 
 
 async def require_snapshot_keys(
@@ -30,7 +30,7 @@ async def require_snapshot_keys(
     """Require every requested action to belong to the named result snapshot."""
     final = job.final_for(finished_at)
     if final is None:
-        raise PublicServiceError(409, stale_message)
+        raise ConflictError(stale_message)
     missing = set(requested)
     if final.payload.run_id is not None:
         stored = await job_results.results(database, final.payload.run_id)
@@ -44,7 +44,7 @@ async def require_snapshot_keys(
                 if isinstance(row, dict)
             )
     if missing or not job.has_final_snapshot(finished_at):
-        raise PublicServiceError(409, stale_message)
+        raise ConflictError(stale_message)
 
 
 async def patch_snapshot(

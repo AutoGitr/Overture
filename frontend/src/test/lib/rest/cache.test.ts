@@ -454,11 +454,14 @@ describe("catalog draft cache", () => {
       entry: catalogEntry({ media_type: "show", tmdb_id: 12, tvdb_id: 81_189, seasons: [] }),
     });
     queryClient.setQueryData(oldKey, detail);
-    const movieKey = getCatalogEntryOptions({
+    const otherMovieKey = getCatalogEntryOptions({
       path: { media_type: "movie", entry_key: "tmdb-12" },
     }).queryKey;
-    const movie = catalogDetail({ entry_key: "tmdb-12", entry: catalogEntry({ tmdb_id: 12 }) });
-    queryClient.setQueryData(movieKey, movie);
+    const otherMovie = catalogDetail({
+      entry_key: "tmdb-12",
+      entry: catalogEntry({ tmdb_id: 12 }),
+    });
+    queryClient.setQueryData(otherMovieKey, otherMovie);
     const updated = {
       ...detail,
       draft: { ...detail.entry, poster_url: "https://image.test/new.jpg" },
@@ -468,6 +471,6 @@ describe("catalog draft cache", () => {
     expect(queryClient.getQueryData(getCatalogEntryOptions({ path: target }).queryKey)).toEqual(
       updated,
     );
-    expect(queryClient.getQueryData(movieKey)).toEqual(movie);
+    expect(queryClient.getQueryData(otherMovieKey)).toEqual(otherMovie);
   });
 });

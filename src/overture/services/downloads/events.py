@@ -3,22 +3,22 @@
 lazy import logging
 lazy from typing import Any
 
-lazy from ... import protocols
-lazy from ...catalog_contract.contract import ART_SOURCE_LABELS
-lazy from ...db.models.download_job import DownloadJob
-lazy from ...domain import ArtSource, JobKind, JobOutcome, JobStatus
-lazy from ...jobs.kinds import DownloadStatus
-lazy from ...jobs.lifecycle import build_job_payload, publish_job_lifecycle
-lazy from ...jobs.progress_log import asset_target, log_entry
-lazy from ...repositories.downloads import TitledJob
-lazy from ...schemas.downloads import DownloadJobEvent
-lazy from ...utils.art_urls import art_source_label
-lazy from .watch import UPLOADED, WRITTEN
+lazy from overture import protocols
+lazy from overture.catalog_contract.contract import ART_SOURCE_LABELS
+lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.domain import ArtSource, JobKind, JobOutcome, JobStatus
+lazy from overture.jobs.kinds import DownloadStatus
+lazy from overture.jobs.lifecycle import build_job_payload, publish_job_lifecycle
+lazy from overture.jobs.progress_log import asset_target, log_entry
+lazy from overture.repositories.downloads import TitledJob
+lazy from overture.schemas.downloads import DownloadJobEvent
+lazy from overture.services.downloads.watch import UPLOADED, WRITTEN
+lazy from overture.utils.art_urls import art_source_label
 
 logger = logging.getLogger(__name__)
 
 _STATUSES = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         JobStatus.PENDING: DownloadStatus.PENDING,
         JobStatus.RUNNING: DownloadStatus.PROGRESS,
         JobStatus.DONE: DownloadStatus.COMPLETED,

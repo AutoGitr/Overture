@@ -10,13 +10,13 @@ lazy import sys
 lazy from datetime import datetime, tzinfo
 lazy from typing import override
 
-lazy from ..config import Settings
-lazy from .security import Redactor
+lazy from overture.config import Settings
+lazy from overture.utils.security import Redactor
 
 _RESET = "\x1b[0m"
 _DIM = "\x1b[2m"
 _LEVEL_COLOURS = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         logging.DEBUG: _DIM,
         logging.INFO: "\x1b[32m",
         logging.WARNING: "\x1b[33m",

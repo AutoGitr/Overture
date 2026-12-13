@@ -497,7 +497,7 @@ async def test_plex_append_preserves_manual_remote_members(
 async def test_plex_labels_keep_the_labels_items_already_have(
     monkeypatch: pytest.MonkeyPatch, app_config: Settings
 ) -> None:
-    def handle(request: httpx2.Request) -> httpx2.Response:
+    def handle(_request: httpx2.Request) -> httpx2.Response:
         return httpx2.Response(200)
 
     factory, transport = mock_client_factory(handle)
@@ -545,7 +545,7 @@ async def test_plex_labels_keep_the_labels_items_already_have(
 async def test_plex_filter_choices_decode_the_keys_plex_encodes(
     monkeypatch: pytest.MonkeyPatch, app_config: Settings
 ) -> None:
-    def handle(request: httpx2.Request) -> httpx2.Response:
+    def handle(_request: httpx2.Request) -> httpx2.Response:
         directory = [
             {"key": "01%2520Start%2520Films", "title": "01 Start Films"},
             {"key": "16%2B", "title": "16+"},

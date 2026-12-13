@@ -6,7 +6,8 @@ lazy from pathlib import Path
 
 lazy from PIL import Image, ImageOps, UnidentifiedImageError
 
-lazy from ..domain import ArtType, AspectRatioTolerance
+lazy from overture.domain import ArtType, AspectRatioTolerance
+lazy from overture.utils.errors import InvalidRequestError
 
 #: AVIF is the most compact format every current browser decodes, and a
 #: thumbnail is encoded once per image and then kept.
@@ -25,16 +26,16 @@ _THUMB_QUALITY = 60
 MAX_IMAGE_PIXELS = 50_000_000
 
 
-class UnsupportedImageFormatError(ValueError):
-    """Raised when local image bytes use an unsupported encoded format."""
+class UnsupportedImageFormatError(InvalidRequestError):
+    """An image is unreadable, too large, or in a format Overture does not take."""
 
 
 #: The encoded formats Overture saves, with the extension each is saved under.
-SAVED_IMAGE_EXTENSIONS = frozendict({"JPEG": ".jpg", "PNG": ".png"})  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+SAVED_IMAGE_EXTENSIONS = frozendict({"JPEG": ".jpg", "PNG": ".png"})
 
 
 #: The media type each saved extension is served as.
-SAVED_MEDIA_TYPES = frozendict({".jpg": "image/jpeg", ".png": "image/png"})  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+SAVED_MEDIA_TYPES = frozendict({".jpg": "image/jpeg", ".png": "image/png"})
 
 
 def get_local_image_size(path: Path) -> tuple[int, int]:
@@ -42,7 +43,7 @@ def get_local_image_size(path: Path) -> tuple[int, int]:
     try:
         with Image.open(path) as image:
             return image.size
-    except UnidentifiedImageError, OSError, ValueError:
+    except Image.DecompressionBombError, UnidentifiedImageError, OSError, ValueError:
         return 0, 0
 
 
@@ -87,6 +88,10 @@ def _inspect_image(source: Path | BytesIO, unreadable: str) -> tuple[str, int, i
         with Image.open(source) as image:
             image_format = image.format
             width, height = image.size
+    except Image.DecompressionBombError as exc:
+        raise UnsupportedImageFormatError(
+            "Image dimensions exceed safety limit"
+        ) from exc
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise UnsupportedImageFormatError(unreadable) from exc
     if width * height > MAX_IMAGE_PIXELS:

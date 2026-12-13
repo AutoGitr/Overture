@@ -66,7 +66,7 @@ def upgrade() -> None:
         for column, nullable in columns.items():
             if nullable:
                 op.execute(
-                    f"UPDATE {table} SET {column} = NULL "  # noqa: S608 -- fixed table and column names
+                    f"UPDATE {table} SET {column} = NULL "  # ruff: ignore[suspicious-sql-string-construction] -- fixed table and column names
                     f"WHERE json_type({column}) = 'null'"
                 )
     _recreate_checks("json_valid({column}) AND json_type({column}) != 'null'")

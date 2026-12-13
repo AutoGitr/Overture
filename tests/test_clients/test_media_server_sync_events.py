@@ -24,10 +24,12 @@ lazy from overture.domain import (
     TermKind,
 )
 lazy from overture.media_servers.adapters import ServerItem, SyncItemResult
+lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.jellyfin import JellyfinProvider
 lazy from overture.repositories.terms import TermRepository
 lazy from overture.services.sync.reconciler import LibraryReconciler, ServerTurn
 lazy from overture.utils.audio import ThemeAudioMetadata
+lazy from overture.utils.failures import UNEXPECTED_FAILURE
 lazy from tests.factories import theme_file_hash
 lazy from tests.media_servers import TEST_SERVER_ID, copy_ids, served_item, server_of
 lazy from tests.publishers import NullEventPublisher
@@ -224,6 +226,52 @@ async def test_failed_stamp_never_replaces_the_sync_error(
     assert stamped == [{42}]
 
 
+async def test_an_items_failure_is_reported_and_the_rest_go_on(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    """An expected failure gives its reason; a bug's is in the log alone."""
+    reconciler = LibraryReconciler(
+        publisher=NullEventPublisher(),
+        local_assets=make_local_assets(app_config=app_config, database=database),
+        downloads=NoopDownloads(),
+        app_config=app_config,
+        database=database,
+    )
+    failures = {"a": MediaServerError("The server refused"), "b": KeyError("secret")}
+
+    async def match(item: ServerItem, *_args: object) -> tuple[set[int], None]:
+        if item.id in failures:
+            raise failures[item.id]
+        return set(), None
+
+    monkeypatch.setattr(reconciler, "_match", match)
+    reasons: list[str] = []
+
+    class Recording(RecordedReport):
+        @override
+        async def __call__(
+            self, outcome: JobOutcome, target: str, reason: str, /, **kwargs: Any
+        ) -> None:
+            await super().__call__(outcome, target, reason, **kwargs)
+            if outcome is JobOutcome.ERROR:
+                reasons.append(reason)
+
+    result, _ = await sync_full(
+        reconciler,
+        [_server_item(key, key) for key in ("a", "b", "c")],
+        report=Recording(),
+    )
+    assert len(result.created_item_ids) == 1
+    assert reasons == ["The server refused", UNEXPECTED_FAILURE]
+    [record] = [entry for entry in caplog.records if entry.levelname == "ERROR"]
+    assert record.exc_info is not None
+    assert record.exc_info[0] is KeyError
+
+
 @pytest.mark.parametrize("stop_after", [None, 2])
 async def test_sync_progress_and_result_share_partial_counters(
     stop_after: int | None,
@@ -310,7 +358,6 @@ async def test_recent_sync_processes_movies_then_shows_in_title_order(
 
 
 async def test_sync_keeps_distinct_server_items_with_identical_titles(
-    monkeypatch: pytest.MonkeyPatch,
     isolated_session_factory: async_sessionmaker[AsyncSession],
     *,
     app_config: Settings,
@@ -351,7 +398,6 @@ async def test_sync_keeps_distinct_server_items_with_identical_titles(
 
 
 async def test_sync_emits_targeted_upserts_and_removals(
-    monkeypatch: pytest.MonkeyPatch,
     isolated_session_factory: async_sessionmaker[AsyncSession],
     *,
     app_config: Settings,

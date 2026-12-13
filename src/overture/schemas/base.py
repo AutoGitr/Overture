@@ -4,8 +4,8 @@ lazy from typing import Annotated
 
 lazy from pydantic import BaseModel, ConfigDict, Field, PlainSerializer
 
-lazy from ..domain import MAX_SAFE_INTEGER
-lazy from ..utils.security import sanitise_error
+lazy from overture.domain import MAX_SAFE_INTEGER
+lazy from overture.utils.security import sanitise_error
 
 #: Free text a secret could reach: an error, a log reason, a server's message.
 #: It is redacted whenever it is serialised, so no response, event or stored

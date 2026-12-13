@@ -61,7 +61,7 @@ def _broken_checks(path: Path) -> list[str]:
             for constraint in table.constraints
             if isinstance(constraint, CheckConstraint)
             and connection.execute(
-                f"SELECT count(*) FROM {table.name} "  # noqa: S608 -- the metadata's own table and constraint
+                f"SELECT count(*) FROM {table.name} "  # ruff: ignore[suspicious-sql-string-construction] -- the metadata's own table and constraint
                 f"WHERE NOT ({constraint.sqltext})"
             ).fetchone()
             != (0,)

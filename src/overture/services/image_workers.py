@@ -11,13 +11,14 @@ lazy from concurrent.futures import Executor, ProcessPoolExecutor
 lazy from concurrent.futures.process import BrokenProcessPool
 lazy from pathlib import Path
 
-lazy from ..domain import ArtStyle, ArtType
-lazy from ..utils.generated_art import render_art
-lazy from ..utils.image import render_thumb
-lazy from ..utils.phash import compute_phash_from_bytes, compute_phash_from_file
-lazy from ..utils.process import child_environment
-lazy from ..utils.threads import owned_thread
-lazy from ..utils.waiting import someone_waits
+lazy from overture.domain import ArtStyle, ArtType
+lazy from overture.utils.errors import OvertureError
+lazy from overture.utils.generated_art import render_art
+lazy from overture.utils.image import render_thumb
+lazy from overture.utils.phash import compute_phash_from_bytes, compute_phash_from_file
+lazy from overture.utils.process import child_environment
+lazy from overture.utils.threads import owned_thread
+lazy from overture.utils.waiting import someone_waits
 
 #: Longest one image's decoding, hashing or drawing may take.
 WORK_TIMEOUT_SECONDS = 30.0
@@ -80,7 +81,7 @@ def _execute[T](function: Callable[..., T], *args: object) -> T:
     try:
         return function(*args)
     except (KeyboardInterrupt, SystemExit) as exc:
-        raise OSError(f"Image worker operation interrupted: {exc}") from exc
+        raise OvertureError(f"Image worker operation interrupted: {exc}") from exc
 
 
 class ImageWorkers:
@@ -104,7 +105,7 @@ class ImageWorkers:
     def _get_executor(self) -> Executor:
         """Return executor."""
         if not self.healthy:
-            raise OSError("Image workers are unavailable")
+            raise OvertureError("Image workers are unavailable")
         if self._executor is None:
             self._executor = ProcessPoolExecutor(
                 max_workers=self._size,
@@ -154,12 +155,12 @@ class ImageWorkers:
         except (BrokenProcessPool, TimeoutError) as exc:
             await self._retire(executor)
             logger.exception("Image worker failed; retired pool")
-            raise OSError("Image worker failed") from exc
+            raise OvertureError("Image worker failed") from exc
 
     async def _compute[T](self, function: Callable[..., T], *args: object) -> T:
         try:
             if not self.healthy:
-                raise OSError("Image workers are unavailable")
+                raise OvertureError("Image workers are unavailable")
             return await self._run(function, *args)
         finally:
             self._slots.release()
@@ -173,7 +174,7 @@ class ImageWorkers:
         before background work.
         """
         if not self.healthy:
-            raise OSError("Image workers are unavailable")
+            raise OvertureError("Image workers are unavailable")
         await self._slots.acquire(waited_on=someone_waits())
         task = asyncio.create_task(self._compute(function, *args))
         self._work.add(task)

@@ -61,15 +61,15 @@ async def test_renamer_streams_new_issues_and_terminal_counts(
     issue = _issue("/media/Movie/cover.jpg")
 
     def fake_build_scan_work(
-        _movie_folders: list[str], _show_folders: list[str], database: Path
+        _movie_folders: list[str], _show_folders: list[str], _database: Path
     ) -> int:
         return 1
 
-    def fake_scan_work_batch(database: Path, offset: int) -> list[tuple[Path, str]]:
+    def fake_scan_work_batch(_database: Path, offset: int) -> list[tuple[Path, str]]:
         return [(Path("/media/Movie"), "movie")] if offset == 0 else []
 
     def fake_scan_media_folder(
-        _folder: Path, _media_type: str, _art_types: list[str], *, app_config: Settings
+        _folder: Path, _media_type: str, _art_types: list[str], **_: object
     ) -> list[AssetIssue]:
         return [issue]
 
@@ -115,7 +115,7 @@ async def test_renamer_batches_many_issues_in_one_folder(
         return [(Path("/media/Movie"), "movie")] if offset == 0 else []
 
     def fake_scan_media_folder(
-        _folder: Path, _media_type: str, _art_types: list[str], *, app_config: Settings
+        _folder: Path, _media_type: str, _art_types: list[str], **_: object
     ) -> Iterator[AssetIssue]:
         for index in range(250):
             yield _issue(f"/media/Movie/{index}.jpg")

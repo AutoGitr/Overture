@@ -5,9 +5,9 @@ lazy from itertools import batched
 
 lazy from sqlmodel import col, select
 
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.session import CHUNK_SIZE
-lazy from ...domain import (
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.domain import (
     CollectionOrder,
     FilterField,
     FilterOperator,
@@ -15,39 +15,39 @@ lazy from ...domain import (
     ServerType,
     TermKind,
 )
-lazy from ...media_servers.plex.query import (
+lazy from overture.media_servers.plex.query import (
     choice_keys,
     compile_plex_query,
     plex_field,
     tag_keys,
 )
-lazy from ...repositories.collection_items import (
+lazy from overture.repositories.collection_items import (
     CollectionItem,
     CollectionItemRepository,
     TermSelection,
 )
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...repositories.copies import CopyRepository
-lazy from ...repositories.terms import TermRepository
-lazy from ...schemas.collections import FilterGroup
-lazy from ...utils.collection_fields import labelled_field
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.time import local_now
-lazy from .access import CollectionAccess, LibraryScope
-lazy from .criteria import (
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.repositories.copies import CopyRepository
+lazy from overture.repositories.terms import TermRepository
+lazy from overture.schemas.collections import FilterGroup
+lazy from overture.services.collections.access import CollectionAccess, LibraryScope
+lazy from overture.services.collections.criteria import (
     CriteriaContext,
     FieldValue,
     evaluate,
     field_value,
     order_items,
 )
-lazy from .rules import criteria_of
-lazy from .sources import (
+lazy from overture.services.collections.rules import criteria_of
+lazy from overture.services.collections.sources import (
     SOURCE_LABEL_PREFIX,
     SourceResolver,
     condition_label,
     source_label,
 )
+lazy from overture.utils.collection_fields import labelled_field
+lazy from overture.utils.errors import InvalidRequestError
+lazy from overture.utils.time import local_now
 
 
 def resolve_members(
@@ -56,12 +56,11 @@ def resolve_members(
     """Return the items *ids* name, in their order.
 
     Raises:
-        PublicServiceError: An ID repeats or names no item of *items*.
+        InvalidRequestError: An ID repeats or names no item of *items*.
     """
     by_id = {item.id: item for item in items}
     if len(set(ids)) != len(ids) or any(item_id not in by_id for item_id in ids):
-        raise PublicServiceError(
-            422,
+        raise InvalidRequestError(
             "Members must be distinct active server items in the selected library",
         )
     return [by_id[item_id] for item_id in ids]
@@ -339,7 +338,13 @@ class Membership:
                 )
                 await self.sync_label(library_id, media_type, label, wanted, items)
         return await self._compile(
-            library_id, media_type, criteria, order, limit, labels, items
+            library_id,
+            media_type,
+            criteria=criteria,
+            order=order,
+            limit=limit,
+            labels=labels,
+            items=items,
         )
 
     async def plex_filter(
@@ -355,13 +360,20 @@ class Membership:
         *items* are the library's, holding the values the criteria test.
         """
         return await self._compile(
-            library_id, media_type, criteria, order, None, {}, items
+            library_id,
+            media_type,
+            criteria=criteria,
+            order=order,
+            limit=None,
+            labels={},
+            items=items,
         )
 
     async def _compile(
         self,
         library_id: str,
         media_type: MediaType,
+        *,
         criteria: FilterGroup,
         order: CollectionOrder,
         limit: int | None,

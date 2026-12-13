@@ -4,9 +4,9 @@ lazy from typing import Literal, Self
 
 lazy from pydantic import Field, model_validator
 
-lazy from ..domain import ArtGeneration, ArtStyle, ArtType, CollectionPosterStyle
-lazy from .base import PublicText, StrictBaseModel
-lazy from .validators import ImageHash
+lazy from overture.domain import ArtGeneration, ArtStyle, ArtType, CollectionPosterStyle
+lazy from overture.schemas.base import PublicText, StrictBaseModel
+lazy from overture.schemas.validators import ImageHash
 
 
 class SaveArtRequest(StrictBaseModel):
@@ -93,7 +93,7 @@ class ArtCandidate(StrictBaseModel):
 
     @property
     def area(self) -> int:
-        """Return the image's pixel count, ``0`` when its size is unknown."""
+        """The image's pixel count, ``0`` when its size is unknown."""
         return (self.width or 0) * (self.height or 0)
 
 

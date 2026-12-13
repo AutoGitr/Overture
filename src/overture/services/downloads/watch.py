@@ -44,7 +44,7 @@ class DownloadWatch:
 
     @property
     def active_job_ids(self) -> list[str]:
-        """Return the IDs of download jobs currently tracked by this watch."""
+        """The IDs of download jobs currently tracked by this watch."""
         return list(self._targets)
 
     def tracking(self, target: str) -> Callable[[str], None]:

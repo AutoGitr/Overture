@@ -11,23 +11,26 @@ lazy from collections.abc import Awaitable, Callable, Collection, Mapping
 lazy from contextlib import aclosing
 lazy from pathlib import Path
 
-lazy from ... import protocols
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.session import PAGE_SIZE, Database
-lazy from ...domain import MediaType
-lazy from ...repositories.media_items import MediaItemRepository
-lazy from ...repositories.seasons import SeasonRepository
-lazy from ...schemas.library import LibraryChangeSource
-lazy from ...utils.concurrency import in_order
-lazy from ...utils.path import is_within_roots, real_path
-lazy from ...utils.threads import owned_thread
-lazy from ..image_workers import ImageWorkers
-lazy from ..library.items import emit_library_item_upserted, emit_library_items_upserted
-lazy from ..storage.assets import AssetStorage, FolderListing
-lazy from ..storage.image_cache import ImageCache
-lazy from .art import LocalArtInspector
-lazy from .theme import refresh_theme
+lazy from overture import protocols
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import PAGE_SIZE, Database
+lazy from overture.domain import MediaType
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.schemas.library import LibraryChangeSource
+lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.library.items import (
+    emit_library_item_upserted,
+    emit_library_items_upserted,
+)
+lazy from overture.services.local_assets.art import LocalArtInspector
+lazy from overture.services.local_assets.theme import refresh_theme
+lazy from overture.services.storage.assets import AssetStorage, FolderListing
+lazy from overture.services.storage.image_cache import ImageCache
+lazy from overture.utils.concurrency import in_order
+lazy from overture.utils.path import is_within_roots, real_path
+lazy from overture.utils.threads import owned_thread
 
 #: Items refreshed at once. A refresh mostly waits on the filesystem (a
 #: listing and a stat per file), which overlaps well; database writes happen
@@ -88,7 +91,7 @@ class LocalAssets:
 
     @property
     def inspector(self) -> LocalArtInspector:
-        """Return the artwork inspector, for comparing one file on demand."""
+        """The artwork inspector, for comparing one file on demand."""
         return self._art
 
     async def refresh(

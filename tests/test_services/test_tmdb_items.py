@@ -5,7 +5,6 @@ lazy from dataclasses import replace
 lazy from datetime import date
 lazy from typing import Literal, override
 
-lazy import httpx2
 lazy import pytest
 lazy from pydantic import SecretStr
 lazy from sqlmodel import col, select
@@ -56,7 +55,12 @@ lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.services.themes.service import ThemesService
 lazy from overture.services.tmdb_items import TmdbItemsService
 lazy from overture.utils.art_urls import PublicArtUrl
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import (
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+    UnavailableError,
+)
 lazy from overture.utils.locks import KeyedLock
 lazy from tests.asset_run_helpers import disable_catalog, enable_catalog
 lazy from tests.factories import (
@@ -392,11 +396,10 @@ async def test_catalog_member_artwork_requires_an_enabled_catalog(
     db_session: AsyncSession, *, tmdb_config: Settings, database: Database
 ) -> None:
     await disable_catalog(db_session)
-    with pytest.raises(PublicServiceError, match="disabled") as exc:
+    with pytest.raises(ConflictError, match="disabled"):
         await _service(app_config=tmdb_config, database=database).collection(
             2344, artwork_source=ArtSource.OVERTUREDB
         )
-    assert exc.value.status_code == 409
 
 
 async def test_the_preview_names_a_stored_item_matched_by_any_id(
@@ -454,7 +457,7 @@ async def test_a_refused_choice_stores_nothing(
 ) -> None:
     service = _service(app_config=tmdb_config, database=database)
 
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(InvalidRequestError):
         await service.save_art(
             MediaType.MOVIE,
             603,
@@ -463,7 +466,6 @@ async def test_a_refused_choice_stores_nothing(
             SaveArtRequest(url=f"{IMAGE}/wide.jpg", width=1920, height=1080),
         )
 
-    assert exc_info.value.status_code == 400
     assert await _items(db_session) == []
 
 
@@ -472,7 +474,7 @@ async def test_a_season_poster_stores_the_show_with_its_seasons(
 ) -> None:
     service = _service(app_config=tmdb_config, database=database)
 
-    with pytest.raises(PublicServiceError):
+    with pytest.raises(InvalidRequestError):
         await service.save_art(MediaType.SHOW, 1399, ArtType.SEASON_POSTER, 2, POSTER)
     response = await service.save_art(
         MediaType.SHOW, 1399, ArtType.SEASON_POSTER, 1, POSTER
@@ -539,23 +541,20 @@ async def test_unsaved_items_see_overturedb_artwork(
 async def test_tmdb_must_be_configured_and_reachable(
     app_config: Settings, database: Database
 ) -> None:
-    with pytest.raises(PublicServiceError) as unset:
+    with pytest.raises(ConflictError):
         await _service(app_config=app_config, database=database).search(
             MediaType.MOVIE, "matrix"
         )
     app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("test-key")
-    failing = FakeTmdb(error=httpx2.ConnectError("down"))
-    with pytest.raises(PublicServiceError) as down:
+    failing = FakeTmdb(error=UnavailableError("down"))
+    with pytest.raises(UnavailableError):
         await _service(app_config=app_config, database=database, tmdb=failing).preview(
             MediaType.MOVIE, 603
         )
-    with pytest.raises(PublicServiceError) as missing:
+    with pytest.raises(NotFoundError):
         await _service(app_config=app_config, database=database).preview(
             MediaType.MOVIE, 1
         )
-
-    assert (unset.value.status_code, down.value.status_code) == (409, 502)
-    assert missing.value.status_code == 404
 
 
 async def test_a_stored_item_without_a_folder_records_choices_only(
@@ -576,7 +575,7 @@ async def test_a_stored_item_without_a_folder_records_choices_only(
 
     art = await art_service.save(5, ArtType.POSTER, POSTER)
     theme = await themes.select(5, "abcDEF123_4")
-    with pytest.raises(PublicServiceError) as server_art:
+    with pytest.raises(InvalidRequestError):
         await art_service.save(
             5,
             ArtType.BACKGROUND,
@@ -592,7 +591,6 @@ async def test_a_stored_item_without_a_folder_records_choices_only(
         None,
         "selected",
     )
-    assert server_art.value.status_code == 400
     assert downloads.jobs == []
     (item,) = await _items(db_session)
     assert read_asset(item, ServerAsset.POSTER).url == POSTER.url
@@ -703,7 +701,7 @@ async def test_catalog_collection_art_uses_saved_candidate_policy(
         CatalogMediaType.COLLECTION, 10, ArtType.POSTER, None
     )
     assert [art.url for art in result.sources["tmdb"]] == [f"{IMAGE}/poster.jpg"]
-    with pytest.raises(PublicServiceError, match="Collections have no season posters"):
+    with pytest.raises(InvalidRequestError, match="Collections have no season posters"):
         await service.art_sources(
             CatalogMediaType.COLLECTION, 10, ArtType.SEASON_POSTER, 1
         )

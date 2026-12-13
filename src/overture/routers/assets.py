@@ -2,17 +2,18 @@
 
 lazy from fastapi import status
 
-lazy from ..dependencies import AssetsDep
-lazy from ..schemas.asset_runs import (
+lazy from overture.dependencies import AssetsDep
+lazy from overture.routers.auth import authenticated_router
+lazy from overture.routers.parameters import ScheduleIdPath
+lazy from overture.routers.responses import NAME_TAKEN
+lazy from overture.schemas.asset_runs import (
     AssetsRequest,
     AssetsRunResponse,
     AssetsScheduleResponse,
     AssetsScheduleWrite,
     AssetsStopRequest,
 )
-lazy from ..schemas.common import StatusResponse
-lazy from .auth import authenticated_router
-lazy from .parameters import ScheduleIdPath
+lazy from overture.schemas.common import StatusResponse
 
 router = authenticated_router(prefix="/assets", tags=["assets"])
 
@@ -39,7 +40,7 @@ async def list_assets_schedules(
     return await assets.schedules.all()
 
 
-@router.post("/schedules", status_code=status.HTTP_201_CREATED)
+@router.post("/schedules", status_code=status.HTTP_201_CREATED, responses=NAME_TAKEN)
 async def create_assets_schedule(
     body: AssetsScheduleWrite, assets: AssetsDep
 ) -> AssetsScheduleResponse:
@@ -47,7 +48,7 @@ async def create_assets_schedule(
     return await assets.schedules.create(body)
 
 
-@router.put("/schedules/{schedule_id}")
+@router.put("/schedules/{schedule_id}", responses=NAME_TAKEN)
 async def update_assets_schedule(
     schedule_id: ScheduleIdPath, body: AssetsScheduleWrite, assets: AssetsDep
 ) -> AssetsScheduleResponse:

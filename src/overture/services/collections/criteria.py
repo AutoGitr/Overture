@@ -8,16 +8,20 @@ lazy from dataclasses import dataclass
 lazy from datetime import UTC, date, datetime, timedelta
 lazy from itertools import chain
 
-lazy from ...domain import (
+lazy from overture.domain import (
     CollectionOrder,
     FieldKind,
     FilterField,
     FilterOperator,
     TermKind,
 )
-lazy from ...repositories.collection_items import CollectionItem, TermSelection
-lazy from ...schemas.collections import FieldCondition, FilterGroup, SourceCondition
-lazy from ...utils.collection_fields import FIELDS, order_field
+lazy from overture.repositories.collection_items import CollectionItem, TermSelection
+lazy from overture.schemas.collections import (
+    FieldCondition,
+    FilterGroup,
+    SourceCondition,
+)
+lazy from overture.utils.collection_fields import FIELDS, order_field
 
 type FieldValue = str | float | date | bool | Sequence[str] | None
 
@@ -62,7 +66,7 @@ type _Getter = Callable[[CollectionItem], FieldValue]
 
 #: The kind of value each tag field reads from an item's terms.
 TERM_FIELDS: Mapping[FilterField, TermKind] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         FilterField.GENRE: TermKind.GENRE,
         FilterField.ACTOR: TermKind.ACTOR,
         FilterField.DIRECTOR: TermKind.DIRECTOR,
@@ -151,7 +155,7 @@ _GETTERS: dict[FilterField, _Getter] = {
     FilterField.SHOW_STATUS: lambda item: _one(item.show_status),
     FilterField.LAST_AIRED: lambda item: item.last_aired,
 }
-_VALUES: frozendict[FilterField, _Getter] = frozendict(_GETTERS)  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+_VALUES: frozendict[FilterField, _Getter] = frozendict(_GETTERS)
 
 
 def field_value(

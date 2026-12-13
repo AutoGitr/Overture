@@ -224,7 +224,7 @@ export class CollectionDraft extends CollectionRuleForm {
   get setNotices(): SetNotice[] {
     const name = this.setGroup;
     if (this.kind !== "set" || !name) return [];
-    if (sameName(UNMANAGED_GROUP, name))
+    if (sameName(UNMANAGED_GROUP, name)) {
       return [
         {
           tone: "error",
@@ -232,9 +232,10 @@ export class CollectionDraft extends CollectionRuleForm {
           message: "Overture keeps it for the collections it does not manage; name another group.",
         },
       ];
+    }
     const sets = this.sets;
     const existing = sets.find((set) => sameName(set.group, name));
-    if (existing)
+    if (existing) {
       return [
         {
           tone: "error",
@@ -243,17 +244,20 @@ export class CollectionDraft extends CollectionRuleForm {
           group: existing.group,
         },
       ];
+    }
     const notices: SetNotice[] = [];
     const held = (this.collections.data ?? []).filter(
       (row) => row.managed && row.collection_group !== null && sameName(row.collection_group, name),
     );
-    if (held.length > 0)
+    if (held.length > 0) {
+      const others = held.length === 1 ? "a collection" : `${held.length} collections`;
       notices.push({
         tone: "info",
-        title: `"${held[0]?.collection_group}" already holds ${held.length === 1 ? "a collection" : `${held.length} collections`}`,
+        title: `"${held[0]?.collection_group}" already holds ${others}`,
         message:
           "They stay in the group beside the set's collections. A value whose title one of them has is skipped until one is renamed; the preview names those values.",
       });
+    }
     for (const set of sets) {
       const shared = set.library_ids.filter((id) => this.libraryIds.includes(id));
       if (set.dimension !== this.set.generator?.dimension || shared.length === 0) continue;
@@ -298,8 +302,9 @@ export class CollectionDraft extends CollectionRuleForm {
     const previous = this.set.dimensions.find(
       (entry) => entry.dimension === this.set.generator?.dimension,
     );
-    if (!this.collectionGroup.trim() || this.collectionGroup === previous?.label)
+    if (!this.collectionGroup.trim() || this.collectionGroup === previous?.label) {
       this.collectionGroup = dimension.label;
+    }
     this.set.chooseDimension(dimension);
   }
 
@@ -419,16 +424,18 @@ export class CollectionDraft extends CollectionRuleForm {
   private async applyArt(collectionId: number) {
     const art = this.presetArt;
     try {
-      if (art?.poster)
+      if (art?.poster) {
         await this.artRequest.mutateAsync({
           path: { collection_id: collectionId, art_type: "poster" },
           body: { url: art.poster.url, poster_style: art.poster.style },
         });
-      if (art?.background)
+      }
+      if (art?.background) {
         await this.artRequest.mutateAsync({
           path: { collection_id: collectionId, art_type: "background" },
           body: { url: art.background.url },
         });
+      }
     } catch (error) {
       this.feedback.error(errorMessage(error, "Saved the collection, but not its art"));
     }
@@ -486,10 +493,11 @@ export class CollectionDraft extends CollectionRuleForm {
     if (name === null) return false;
     goToGroup(name);
     if (sync) await openSync({ groups: [name] });
-    else
+    else {
       this.feedback.success(
         `Saved "${name}". Sync the group to put its collections on the server.`,
       );
+    }
     return true;
   }
 

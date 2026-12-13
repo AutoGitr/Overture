@@ -15,26 +15,31 @@ lazy from contextlib import suppress
 lazy from dataclasses import dataclass
 lazy from datetime import UTC, date, datetime, timedelta
 
-lazy from ...domain import (
+lazy from overture.domain import (
     SMART_CUSTOM_ORDER,
     CollectionOrder,
     FilterField,
     FilterOperator,
     MediaType,
 )
-lazy from ...schemas.collections import FieldCondition, FilterGroup, SourceCondition
-lazy from ...utils.collection_fields import (
+lazy from overture.schemas.collections import (
+    FieldCondition,
+    FilterGroup,
+    SourceCondition,
+)
+lazy from overture.utils.collection_fields import (
     FIELDS,
     PlexField,
     PlexFieldType,
     order_field,
 )
+lazy from overture.utils.errors import InvalidRequestError
 
 #: A key no Plex tag has, for names the section does not list.
 _MISSING_TAG = "-1"
 
 _STRING_OPERATORS: frozendict[FilterOperator, str] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         FilterOperator.IS: "==",
         FilterOperator.IS_NOT: "!==",
         FilterOperator.CONTAINS: "=",
@@ -48,7 +53,7 @@ _EXACT = frozenset({FilterOperator.IS, FilterOperator.IS_NOT})
 
 #: Plex lists ``>>=`` and ``<<=``; its ``>=`` and ``<=`` are the inclusive bounds.
 _NUMBER_OPERATORS: frozendict[FilterOperator, str] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         FilterOperator.IS: "=",
         FilterOperator.IS_NOT: "!=",
         FilterOperator.GT: ">>=",
@@ -67,7 +72,7 @@ def plex_field(field: FilterField) -> PlexField:
     """The Plex definition of a field smart collections can test."""
     plex = FIELDS[field].plex
     if plex is None or not plex.filterable:
-        raise ValueError(f"Plex smart collections cannot test {field}")
+        raise InvalidRequestError(f"Plex smart collections cannot test {field}")
     return plex
 
 
@@ -308,7 +313,7 @@ def plex_sort(order: CollectionOrder) -> str:
     field = order_field(order)
     plex = FIELDS[field].plex if field is not None else None
     if plex is None:
-        raise ValueError(SMART_CUSTOM_ORDER)
+        raise InvalidRequestError(SMART_CUSTOM_ORDER)
     key = "titleSort" if field is FilterField.TITLE else plex.key
     return f"{key}:desc" if order.value.endswith(".desc") else key
 
@@ -334,7 +339,7 @@ def compile_plex_query(
     return urllib.parse.urlencode(pairs, quote_via=urllib.parse.quote)
 
 
-class UnmappableFilterError(ValueError):
+class UnmappableFilterError(InvalidRequestError):
     """A Plex filter with terms Overture's criteria cannot express."""
 
     def __init__(self, terms: list[str]) -> None:
@@ -384,7 +389,7 @@ def _order(sort: str) -> CollectionOrder | None:
         try:
             if plex_sort(order) == sort:
                 return order
-        except ValueError:
+        except InvalidRequestError:
             continue
     return None
 
@@ -483,7 +488,7 @@ class _Decompiler:
 #: The year ranges a decade compiles to, by group mode and their operators.
 _DECADES: frozendict[tuple[str, FilterOperator, FilterOperator], FilterOperator] = (
     frozendict(
-        {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        {
             ("all", FilterOperator.GTE, FilterOperator.LTE): FilterOperator.IS,
             ("any", FilterOperator.LT, FilterOperator.GT): FilterOperator.IS_NOT,
         }
@@ -494,7 +499,7 @@ _DECADES: frozendict[tuple[str, FilterOperator, FilterOperator], FilterOperator]
 #: The ranges a whole-unit "is" and "is not" compile to, read back the same way.
 _UNIT_RANGES: frozendict[tuple[str, FilterOperator, FilterOperator], FilterOperator] = (
     frozendict(
-        {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        {
             ("all", FilterOperator.GTE, FilterOperator.LT): FilterOperator.IS,
             ("any", FilterOperator.LT, FilterOperator.GTE): FilterOperator.IS_NOT,
         }
@@ -502,15 +507,19 @@ _UNIT_RANGES: frozendict[tuple[str, FilterOperator, FilterOperator], FilterOpera
 )
 
 
+#: The conditions a range compiles to: its low end and its high end.
+_RANGE_ENDS = 2
+
+
 def _collapse(group: FilterGroup) -> _Term:
     """Read back the groups the compiler emits for one decade or negated tag."""
     conditions = [c for c in group.conditions if isinstance(c, FieldCondition)]
-    if group.groups or len(conditions) < 2 or len(conditions) != len(group.conditions):
+    if group.groups or len(conditions) <= 1 or len(conditions) != len(group.conditions):
         return group
     fields = {condition.field for condition in conditions}
     operators = [condition.operator for condition in conditions]
     values = [condition.value for condition in conditions]
-    if fields == {FilterField.YEAR} and len(conditions) == 2:
+    if fields == {FilterField.YEAR} and len(conditions) == _RANGE_ENDS:
         low, high = values
         decade = _DECADES.get((group.mode, operators[0], operators[1]))
         decade_start = isinstance(low, int) and low % 10 == 0 and high == low + 9
@@ -518,7 +527,7 @@ def _collapse(group: FilterGroup) -> _Term:
             return FieldCondition(field=FilterField.DECADE, operator=decade, value=low)
     (field, *others) = fields
     plex = plex_field(field)
-    if not others and plex.scale != 1 and len(conditions) == 2:
+    if not others and plex.scale != 1 and len(conditions) == _RANGE_ENDS:
         low, high = values
         unit = _UNIT_RANGES.get((group.mode, operators[0], operators[1]))
         if unit is not None and isinstance(low, int) and high == low + 1:

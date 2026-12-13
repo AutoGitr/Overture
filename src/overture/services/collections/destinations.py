@@ -1,10 +1,14 @@
 """Where each of a collection's assets has to be: one rule for every writer."""
 
-lazy from ...db.ledger import Destination, place
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...domain import ITEM_ASSETS, DeliveryChannel, ServerAsset
-lazy from ...media_servers.collections import FolderThemes, UploadThemes, theme_support
-lazy from ...media_servers.registry import ProviderRegistry
+lazy from overture.db.ledger import Destination, place
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.domain import ITEM_ASSETS, DeliveryChannel, ServerAsset
+lazy from overture.media_servers.collections import (
+    FolderThemes,
+    UploadThemes,
+    theme_support,
+)
+lazy from overture.media_servers.registry import ProviderRegistry
 
 
 def collection_destinations(

@@ -9,7 +9,7 @@ lazy from dataclasses import dataclass
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...db.ledger import (
+lazy from overture.db.ledger import (
     FileFacts,
     Selection,
     local_file,
@@ -18,16 +18,16 @@ lazy from ...db.ledger import (
     select_art,
     selection,
 )
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.session import Database
-lazy from ...domain import ArtType
-lazy from ...repositories.seasons import SeasonRepository
-lazy from ...utils.art_urls import PublicArtUrl
-lazy from ...utils.threads import owned_thread
-lazy from ..library.completion import auto_unmonitor_completed
-lazy from ..storage import media_files
-lazy from ..storage.assets import AssetStorage
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import Database
+lazy from overture.domain import ArtType
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.services.library.completion import auto_unmonitor_completed
+lazy from overture.services.storage import media_files
+lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.utils.art_urls import PublicArtUrl
+lazy from overture.utils.threads import owned_thread
 
 
 @dataclass(slots=True, frozen=True)

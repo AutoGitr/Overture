@@ -26,9 +26,9 @@
 </script>
 
 {#each links as link (link.serverId)}
-  {@const server = settingsState.server(link.serverId)}
+  {const server = $derived(settingsState.server(link.serverId))}
   {#if server}
-    {@const title = serverLinkTitle(link.serverId)}
+    {const title = $derived(serverLinkTitle(link.serverId))}
     <IdBadge href={link.href} {title} icon={LOGOS[server.type]} alt={title} />
   {/if}
 {/each}

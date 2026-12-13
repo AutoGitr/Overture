@@ -2,14 +2,14 @@
 
 lazy from fastapi import status
 
-lazy from ..dependencies import BackupsDep
-lazy from ..schemas.backup import (
+lazy from overture.dependencies import BackupsDep
+lazy from overture.routers.auth import authenticated_router
+lazy from overture.schemas.backup import (
     BackupCreatedResponse,
     BackupListResponse,
     BackupScheduleResponse,
     BackupScheduleUpdate,
 )
-lazy from .auth import authenticated_router
 
 router = authenticated_router(prefix="/backups", tags=["backups"])
 

@@ -41,8 +41,12 @@
     type="button"
     class={["tab", { active, toggles: next !== null }]}
     aria-pressed={active}
-    aria-label={next ? `${label} (${count}): show ${next.label.toLowerCase()}` : `${label} (${count})`}
-    title={next ? `Showing ${label.toLowerCase()}, click to show ${next.label.toLowerCase()}` : label}
+    aria-label={next
+      ? `${label} (${count}): show ${next.label.toLowerCase()}`
+      : `${label} (${count})`}
+    title={next
+      ? `Showing ${label.toLowerCase()}, click to show ${next.label.toLowerCase()}`
+      : label}
     {onclick}
   >
     <span class="label">{label}</span>
@@ -66,9 +70,9 @@
   {@render itemsTab("movie", "Movies", totalMovies)}
   {@render itemsTab("show", "Shows", totalShows)}
   {#if collectionsButton}
-    {@const collectionsView = { Icon: MEDIA_ICONS.collection, label: "Collections" }}
-    {@const groupsView = { Icon: Folder, label: "Groups" }}
-    {@const shown = groups ? groupsView : collectionsView}
+    {const collectionsView = $derived({ Icon: MEDIA_ICONS.collection, label: "Collections" })}
+    {const groupsView = $derived({ Icon: Folder, label: "Groups" })}
+    {const shown = $derived(groups ? groupsView : collectionsView)}
     {@render tab(
       shown.Icon,
       shown.label,

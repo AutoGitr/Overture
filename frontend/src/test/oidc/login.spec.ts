@@ -179,14 +179,9 @@ for (const scenario of ["success", "local_logout"]) {
     await expect(page.getByLabel("Open menu")).toBeVisible();
     await expect(page.locator(".startup-overlay")).toHaveCount(0);
 
-    let revoked!: (response: APIResponse) => void;
-    const revocation = new Promise<APIResponse>((resolve) => {
-      revoked = resolve;
-    });
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: revocation, resolve: revoked } = Promise.withResolvers<APIResponse>();
+    const { promise: released, resolve: release }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
     await page.route("**/api/auth/logout", async (route) => {
       const response = await route.fetch();
       revoked(response);

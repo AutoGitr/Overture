@@ -2,8 +2,9 @@
 
 lazy import os
 lazy import re
+lazy import warnings
 lazy import zoneinfo
-lazy from collections.abc import Iterable, Mapping
+lazy from collections.abc import Iterable, Iterator, Mapping
 lazy from ipaddress import (
     IPv4Address,
     IPv4Network,
@@ -40,12 +41,12 @@ lazy from pydantic_settings import (
     SettingsConfigDict,
 )
 
-lazy from .catalog_contract.contract import has_unsafe_url_characters
-lazy from .domain import AuthMode, ServerType
-lazy from .passwords import validate_hash
-lazy from .utils.file import staged_file
-lazy from .utils.hashing import compute_bytes_hash
-lazy from .utils.ssrf import LOOPBACK_HOSTS
+lazy from overture.catalog_contract.contract import has_unsafe_url_characters
+lazy from overture.domain import AuthMode, ServerType
+lazy from overture.passwords import validate_hash
+lazy from overture.utils.file import staged_file
+lazy from overture.utils.hashing import compute_bytes_hash
+lazy from overture.utils.ssrf import LOOPBACK_HOSTS
 
 API_PREFIX = "/api"
 """Path prefix of every REST endpoint; the frontend owns every other path."""
@@ -463,6 +464,26 @@ class _MediaServerVariables(PydanticBaseSettingsSource):
         return found
 
 
+def _server_secrets(folder: Path) -> Iterator[tuple[str, str]]:
+    """Yield the name and text of each media-server secret file in *folder*.
+
+    A file that links outside *folder* is left out with a warning, as
+    pydantic-settings leaves out the secrets it reads.
+    """
+    root = folder.resolve()
+    for path in folder.iterdir():
+        if not _is_server_variable(path.name.upper()):
+            continue
+        target = path.resolve()
+        if not target.is_relative_to(root):
+            warnings.warn(
+                f'Skipped secret file "{path}": it links outside "{folder}".',
+                stacklevel=2,
+            )
+        elif target.is_file():
+            yield path.name, target.read_text().strip()
+
+
 def _variables_of(source: PydanticBaseSettingsSource) -> dict[str, str]:
     """Return the media-server variables one source holds, upper-cased."""
     if isinstance(source, EnvSettingsSource):
@@ -470,11 +491,10 @@ def _variables_of(source: PydanticBaseSettingsSource) -> dict[str, str]:
     elif isinstance(source, SecretsSettingsSource):
         folders = source.secrets_dir
         entries = (
-            (path.name, path.read_text().strip())
+            entry
             for folder in (folders if isinstance(folders, (list, tuple)) else [folders])
             if folder is not None and Path(str(folder)).is_dir()
-            for path in Path(str(folder)).iterdir()
-            if path.is_file() and _is_server_variable(path.name.upper())
+            for entry in _server_secrets(Path(str(folder)))
         )
     else:
         return {}
@@ -751,32 +771,32 @@ class Settings(RuntimeSettings):
 
     @property
     def tmdb_configured(self) -> bool:
-        """Return whether TMDB access is configured."""
+        """Whether TMDB access is configured."""
         return bool(self.TMDB_READ_ACCESS_TOKEN)
 
     @property
     def mdblist_configured(self) -> bool:
-        """Return whether MDBList access is configured."""
+        """Whether MDBList access is configured."""
         return bool(self.MDBLIST_API_KEY)
 
     @property
     def radarr_configured(self) -> bool:
-        """Return whether Radarr access is configured."""
+        """Whether Radarr access is configured."""
         return bool(self.RADARR_URL and self.RADARR_API_KEY)
 
     @property
     def sonarr_configured(self) -> bool:
-        """Return whether Sonarr access is configured."""
+        """Whether Sonarr access is configured."""
         return bool(self.SONARR_URL and self.SONARR_API_KEY)
 
     @property
     def youtube_cookies_file(self) -> Path | None:
-        """Return the cookies.txt yt-dlp signs in to YouTube with, if one is set."""
+        """The cookies.txt yt-dlp signs in to YouTube with, if one is set."""
         return Path(self.YOUTUBE_COOKIES_FILE) if self.YOUTUBE_COOKIES_FILE else None
 
     @property
     def tzinfo(self) -> zoneinfo.ZoneInfo:
-        """Return the configured timezone object."""
+        """The configured timezone object."""
         return zoneinfo.ZoneInfo(self.TZ)
 
 

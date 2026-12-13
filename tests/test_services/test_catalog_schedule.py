@@ -1,6 +1,7 @@
 """Catalog and schedule helper coverage."""
 
 lazy import asyncio
+lazy from collections.abc import AsyncGenerator
 lazy from contextlib import asynccontextmanager
 lazy from datetime import UTC, datetime
 lazy from pathlib import Path
@@ -59,7 +60,7 @@ class TestCatalogHelper:
                 pass
 
         @asynccontextmanager
-        async def session_factory():
+        async def session_factory() -> AsyncGenerator[_Session]:
             yield _Session()
 
         async def fake_save(

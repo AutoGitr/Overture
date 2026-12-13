@@ -7,6 +7,8 @@ test the real signature - including which keyword arguments a factory takes
 and which model it builds.
 """
 
+lazy import struct
+lazy import zlib
 lazy from typing import Any, Protocol
 
 lazy from sqlmodel import SQLModel, inspect
@@ -48,6 +50,22 @@ lazy from overture.utils.art_urls import PublicArtUrl
 JPEG = b"\xff\xd8\xff\xe0jpeg"
 PNG = b"\x89PNG\r\n\x1a\npng"
 MP3 = b"ID3\x04mp3"
+
+
+def png_header(width: int, height: int) -> bytes:
+    """Return a PNG that claims *width* by *height* pixels and carries none."""
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        checksum = struct.pack(">I", zlib.crc32(kind + data))
+        return struct.pack(">I", len(data)) + kind + data + checksum
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(b""))
+        + chunk(b"IEND", b"")
+    )
 
 
 def build[Model: SQLModel](model: type[Model], **fields: Any) -> Model:

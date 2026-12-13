@@ -54,7 +54,10 @@
     ...listItemsOptions({ query: { media_type: "show" } }),
     enabled: needsItems,
   }));
-  let libraryItems = $derived([...(movieItems.data?.items ?? []), ...(showItems.data?.items ?? [])]);
+  let libraryItems = $derived([
+    ...(movieItems.data?.items ?? []),
+    ...(showItems.data?.items ?? []),
+  ]);
   const groupsQuery = createQuery(() => ({
     ...listCollectionGroupsOptions(),
     enabled:

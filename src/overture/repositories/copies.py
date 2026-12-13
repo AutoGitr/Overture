@@ -10,14 +10,14 @@ lazy from sqlmodel import col, exists, select, tuple_, update
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from sqlmodel.sql.expression import Select, SelectOfScalar
 
-lazy from ..db.models.library import Library
-lazy from ..db.models.media_item import MediaItem
-lazy from ..db.models.media_item_copy import MediaItemCopy, SeasonCopy
-lazy from ..db.models.media_server import MediaServer
-lazy from ..db.models.season import Season
-lazy from ..db.session import CHUNK_SIZE
-lazy from ..domain import MediaType, TermKind
-lazy from .terms import TermRepository
+lazy from overture.db.models.library import Library
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.media_item_copy import MediaItemCopy, SeasonCopy
+lazy from overture.db.models.media_server import MediaServer
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.domain import MediaType, TermKind
+lazy from overture.repositories.terms import TermRepository
 
 
 class ServerItemFacts(NamedTuple):

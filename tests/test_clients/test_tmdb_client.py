@@ -1,5 +1,6 @@
 """TMDB search, details and collection lookups parse what TMDB returns."""
 
+lazy import re
 lazy from typing import Any
 
 lazy import httpx2
@@ -10,6 +11,7 @@ lazy from overture.config import Settings
 lazy from overture.domain import ArtType, CatalogMediaType, MediaType
 lazy from overture.integrations.http import RequestLimiter
 lazy from overture.integrations.tmdb import TMDBClient, TmdbSeason
+lazy from overture.utils.errors import NotFoundError, UpstreamError
 lazy from tests.http_mock import mock_client_factory
 
 IMAGE = "https://image.tmdb.org/t/p/original"
@@ -172,10 +174,21 @@ async def test_missing_titles_and_collections_are_none(app_config: Settings) -> 
     await client.close()
 
 
-async def test_other_errors_reach_the_caller(app_config: Settings) -> None:
-    client, _transport = _client(app_config, {"/3/collection/1": httpx2.Response(401)})
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        (401, "TMDB rejected its token; check TMDB_READ_ACCESS_TOKEN"),
+        (422, "TMDB returned HTTP 422"),
+    ],
+)
+async def test_a_refusal_says_why(
+    app_config: Settings, status: int, reason: str
+) -> None:
+    client, _transport = _client(
+        app_config, {"/3/collection/1": httpx2.Response(status)}
+    )
 
-    with pytest.raises(httpx2.HTTPStatusError):
+    with pytest.raises(UpstreamError, match=f"^{re.escape(reason)}$"):
         await client.get_collection(1)
     await client.close()
 
@@ -294,7 +307,7 @@ async def test_missing_list_is_an_error_not_an_empty_membership(
 ) -> None:
     client, _transport = _client(app_config, {})
     try:
-        with pytest.raises(httpx2.HTTPStatusError):
+        with pytest.raises(NotFoundError):
             await client.get_list_ids(123, MediaType.MOVIE)
     finally:
         await client.close()

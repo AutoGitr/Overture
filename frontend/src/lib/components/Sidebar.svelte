@@ -88,7 +88,10 @@
     queryClient
       .query(getCollectionOptions({ path: { collection_id: collection.id } }))
       .catch(() => {});
-    preloadImages(collectionDetailImageUrls(collection, settingsState.show_background_image), "hover");
+    preloadImages(
+      collectionDetailImageUrls(collection, settingsState.show_background_image),
+      "hover",
+    );
   }
 
   function prefetchCatalogEntry(entry: CatalogEntryRow) {
@@ -132,8 +135,9 @@
   /** Each tab and mode keeps its own place in the list for the session. */
   let scrollKey = $derived.by(() => {
     if (uiState.sidebarMode !== "collections") return `overture_sidebar_scroll:${section}`;
+    const key = `overture_sidebar_scroll:${section}:${uiState.collectionListing}`;
     const group = uiState.collectionListing === "groups" ? sidebarGroup() : null;
-    return `overture_sidebar_scroll:${section}:${uiState.collectionListing}${group ? `:${group}` : ""}`;
+    return group ? `${key}:${group}` : key;
   });
   /**
    * Where the list was left, read as a list mounts: storage is not reactive,
@@ -176,16 +180,13 @@
     {index}
     active={routedItemId() === item.id}
     {item}
-    artStatus={statusTone(
-      item.art_status,
-      downloadState.isDownloadingType(item.id, "art"),
-    )}
+    artStatus={statusTone(item.art_status, downloadState.isDownloadingType(item.id, "art"))}
     themeStatus={statusTone(
       item.assets.theme.status,
       downloadState.isDownloadingType(item.id, "theme"),
     )}
     onSelect={() => openDetail(() => void goToItem(item))}
-    onOpenArt={() => openDetail(() => goToItemArt(item, { subtab: "poster" }))}
+    onOpenArt={() => openDetail(() => goToItemArt(item))}
     onOpenThemes={() => openDetail(() => goToItemThemes(item))}
     onPrefetch={() => prefetchItem(item)}
   />
@@ -279,17 +280,13 @@
     activeFilters={searchingTmdb
       ? tmdbFilterKeys.filter((key) => filterState.tmdb[key] !== "all").length
       : uiState.sidebarSource === "overturedb"
-      ? catalogFilterCount(filterState.catalog, uiState.sidebarTab)
-      : activeFilterCount(
-          filterState.current,
-          catalog.enabled,
-          uiState.sidebarMode,
-        )}
+        ? catalogFilterCount(filterState.catalog, uiState.sidebarTab)
+        : activeFilterCount(filterState.current, catalog.enabled, uiState.sidebarMode)}
     onResetFilters={() => {
       if (searchingTmdb) filterState.tmdb = defaultTmdbFilters();
-      else if (uiState.sidebarSource === "overturedb")
+      else if (uiState.sidebarSource === "overturedb") {
         filterState.catalog = defaultCatalogFilters();
-      else filterState.set(defaultFilters());
+      } else filterState.set(defaultFilters());
     }}
     searchQuery={uiState.searchQuery}
     searchField={uiState.searchField}
@@ -313,8 +310,7 @@
         class="btn btn-secondary btn-sm"
         aria-label="Create collection"
         title="Create collection"
-        onclick={() => openDetail(() => goToNewCollection())}
-        ><LayersPlus size={14} />Create</button
+        onclick={() => openDetail(() => goToNewCollection())}><LayersPlus size={14} />Create</button
       >
     </div>
   {/if}

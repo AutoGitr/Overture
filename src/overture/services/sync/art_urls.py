@@ -7,13 +7,13 @@ overwriting a value the app has already resolved unless explicitly allowed.
 
 lazy from collections.abc import Iterable, Mapping
 
-lazy from ...config import Settings
-lazy from ...db.ledger import Selection, read_asset, select_art, selection
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...domain import ArtType
-lazy from ...media_servers.adapters import ServerItem
-lazy from ...utils.art_urls import PublicArtUrl, public_art_url
+lazy from overture.config import Settings
+lazy from overture.db.ledger import Selection, read_asset, select_art, selection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.domain import ArtType
+lazy from overture.media_servers.adapters import ServerItem
+lazy from overture.utils.art_urls import PublicArtUrl, public_art_url
 
 #: Provider artwork URLs mapped to the public form they resolved to.
 type ResolvedArtUrls = Mapping[str, PublicArtUrl]

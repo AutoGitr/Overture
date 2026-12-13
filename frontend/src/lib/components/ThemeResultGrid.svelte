@@ -11,7 +11,7 @@
     disabled?: boolean;
     selectLabel?: (video: ThemeSearchResultItem) => string;
     onSelect: (video: ThemeSearchResultItem) => void | Promise<void>;
-  }
+  };
 
   function defaultSelectLabel(video: ThemeSearchResultItem): string {
     return currentYoutubeId === video.id ? "Overwrite" : "Select";
@@ -19,8 +19,7 @@
 
   function isSelected(video: ThemeSearchResultItem): boolean {
     return (
-      currentYoutubeId === video.id ||
-      video.badges.some((b) => b.label === "Currently selected")
+      currentYoutubeId === video.id || video.badges.some((b) => b.label === "Currently selected")
     );
   }
 
@@ -94,7 +93,8 @@
               {/if}
             </div>
 
-            <button type="button"
+            <button
+              type="button"
               class={[
                 "btn btn-sm",
                 {

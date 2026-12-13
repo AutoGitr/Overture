@@ -61,7 +61,7 @@ class FakePlexClient:
             yield self.pages[section_key]
 
     async def get_full_metadata(
-        self, rating_keys: list[str], *, children: bool
+        self, rating_keys: list[str], **_: object
     ) -> list[dict[str, Any]]:
         rows = (
             self.details
@@ -70,14 +70,14 @@ class FakePlexClient:
         )
         return [row for row in rows if str(row["ratingKey"]) in rating_keys]
 
-    async def get_in_progress_shows(self, section_key: str) -> set[str]:
+    async def get_in_progress_shows(self, _section_key: str) -> set[str]:
         return self.in_progress
 
-    async def get_show_resolutions(self, section_key: str) -> dict[str, set[str]]:
+    async def get_show_resolutions(self, _section_key: str) -> dict[str, set[str]]:
         return self.resolutions
 
     async def get_show_stream_metadata(
-        self, section_key: str
+        self, _section_key: str
     ) -> dict[str, StreamMetadata]:
         return self.stream_metadata
 

@@ -50,9 +50,7 @@
 
   function toggleShown(checked: boolean) {
     const ids = new Set(shown.map((row) => String(row.id)));
-    chosen = checked
-      ? [...new Set([...chosen, ...ids])]
-      : chosen.filter((id) => !ids.has(id));
+    chosen = checked ? [...new Set([...chosen, ...ids])] : chosen.filter((id) => !ids.has(id));
   }
 
   async function add() {
@@ -100,7 +98,12 @@
         ontoggleall={toggleShown}
       />
       <div class="actions-row">
-        <button type="button" class="btn btn-secondary" disabled={chosen.length === 0} onclick={add}>
+        <button
+          type="button"
+          class="btn btn-secondary"
+          disabled={chosen.length === 0}
+          onclick={add}
+        >
           {chosen.length > 0 ? `Add ${countOf(chosen.length, "collection")}` : "Add collections"}
         </button>
       </div>

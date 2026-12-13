@@ -961,7 +961,7 @@ class JobProbe:
 
     @property
     def events(self) -> list[tuple[str, Any]]:
-        """Return every broadcast event."""
+        """Every broadcast event."""
         return self.publisher.events
 
     def names(self) -> list[str]:

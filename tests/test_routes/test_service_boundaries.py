@@ -42,6 +42,7 @@ lazy from overture.utils.http_security import CSRF_COOKIE, CSRF_HEADER
 lazy from overture.utils.image_fetch import MAX_IMAGE_BYTES
 lazy from overture.utils.time import utc_now
 lazy from tests.collection_helpers import stored_collection
+lazy from tests.factories import png_header
 lazy from tests.media_servers import served_item
 lazy from tests.runtime_helpers import (
     NoopProviderRegistry,
@@ -361,6 +362,9 @@ async def test_art_uploads_take_the_image_file_as_the_body(
         refused = await client.post(
             "/api/art/uploads", content=b"not an image", headers=headers
         )
+        too_many_pixels = await client.post(
+            "/api/art/uploads", content=png_header(20_000, 20_000), headers=headers
+        )
         too_large = await client.post(
             "/api/art/uploads",
             content=b"\0" * (MAX_IMAGE_BYTES + 1),
@@ -373,4 +377,5 @@ async def test_art_uploads_take_the_image_file_as_the_body(
         image_cache_path(tmp_path), uploads_path(tmp_path), workers=ImageWorkers(1)
     ).has_original(kept.json()["upload_hash"])
     assert refused.status_code == 415
+    assert too_many_pixels.status_code == 415
     assert too_large.status_code == 413

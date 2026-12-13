@@ -111,7 +111,7 @@
   <div id={menuId} class={["menu-dropdown-container", { open: menuOpen }]} inert={!menuOpen}>
     <div class="menu-dropdown menu-surface">
       {#each ["renamer", "audit"] as const as tab (tab)}
-        {@const operation = OPERATIONS[tab]}
+        {const operation = $derived(OPERATIONS[tab])}
         <button
           type="button"
           class={["menu-option", { running: operation.running }]}

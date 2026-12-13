@@ -5,46 +5,46 @@ lazy from typing import Annotated
 lazy from fastapi import Depends
 lazy from starlette.requests import HTTPConnection
 
-lazy from .config import Settings
-lazy from .db.session import Database
-lazy from .domain import JobKind
-lazy from .integrations.tmdb import TMDBClient
-lazy from .jobs.slot import ManagedBackgroundJob
-lazy from .media_servers.registry import NO_MEDIA_SERVER, ProviderRegistry
-lazy from .runtime import RuntimeServices
-lazy from .services.art.collection_art import CollectionArtService
-lazy from .services.art.service import ArtService
-lazy from .services.art.uploads import ArtUploads
-lazy from .services.assets import AssetsService
-lazy from .services.audit.service import AuditService
-lazy from .services.auth import AuthService
-lazy from .services.backup.service import BackupService
-lazy from .services.catalog.service import CatalogService
-lazy from .services.collections.adoption import CollectionAdoption
-lazy from .services.collections.arr_requests import CollectionArr
-lazy from .services.collections.bulk import CollectionBulk
-lazy from .services.collections.discovery import CollectionDiscovery
-lazy from .services.collections.editor import CollectionEditor
-lazy from .services.collections.groups import CollectionGroups
-lazy from .services.collections.library_filters import LibraryFilters
-lazy from .services.collections.preset_uses import PresetUseTracker
-lazy from .services.collections.presets import CollectionPresets
-lazy from .services.collections.reader import CollectionReader
-lazy from .services.collections.saved_filters import SavedFilters
-lazy from .services.collections.set_runner import CollectionSets
-lazy from .services.collections.themes import CollectionThemes
-lazy from .services.library.service import LibraryService
-lazy from .services.needs import AssetNeeds
-lazy from .services.notifications import NotificationSettings
-lazy from .services.realtime import RealtimeSnapshotBuilder
-lazy from .services.removal import AssetRemover
-lazy from .services.renamer.service import RenamerService
-lazy from .services.stats.service import StatsService
-lazy from .services.sync.engine import SyncEngine
-lazy from .services.themes.service import ThemesService
-lazy from .services.tmdb_items import TmdbItemsService
-lazy from .utils.errors import PublicServiceError
-lazy from .ws.connection_manager import ConnectionManager
+lazy from overture.config import Settings
+lazy from overture.db.session import Database
+lazy from overture.domain import JobKind
+lazy from overture.integrations.tmdb import TMDBClient
+lazy from overture.jobs.slot import ManagedBackgroundJob
+lazy from overture.media_servers.registry import NO_MEDIA_SERVER, ProviderRegistry
+lazy from overture.runtime import RuntimeServices
+lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.art.service import ArtService
+lazy from overture.services.art.uploads import ArtUploads
+lazy from overture.services.assets import AssetsService
+lazy from overture.services.audit.service import AuditService
+lazy from overture.services.auth import AuthService
+lazy from overture.services.backup.service import BackupService
+lazy from overture.services.catalog.service import CatalogService
+lazy from overture.services.collections.adoption import CollectionAdoption
+lazy from overture.services.collections.arr_requests import CollectionArr
+lazy from overture.services.collections.bulk import CollectionBulk
+lazy from overture.services.collections.discovery import CollectionDiscovery
+lazy from overture.services.collections.editor import CollectionEditor
+lazy from overture.services.collections.groups import CollectionGroups
+lazy from overture.services.collections.library_filters import LibraryFilters
+lazy from overture.services.collections.preset_uses import PresetUseTracker
+lazy from overture.services.collections.presets import CollectionPresets
+lazy from overture.services.collections.reader import CollectionReader
+lazy from overture.services.collections.saved_filters import SavedFilters
+lazy from overture.services.collections.set_runner import CollectionSets
+lazy from overture.services.collections.themes import CollectionThemes
+lazy from overture.services.library.service import LibraryService
+lazy from overture.services.needs import AssetNeeds
+lazy from overture.services.notifications import NotificationSettings
+lazy from overture.services.realtime import RealtimeSnapshotBuilder
+lazy from overture.services.removal import AssetRemover
+lazy from overture.services.renamer.service import RenamerService
+lazy from overture.services.stats.service import StatsService
+lazy from overture.services.sync.engine import SyncEngine
+lazy from overture.services.themes.service import ThemesService
+lazy from overture.services.tmdb_items import TmdbItemsService
+lazy from overture.utils.errors import ConflictError
+lazy from overture.ws.connection_manager import ConnectionManager
 
 
 def get_runtime(connection: HTTPConnection) -> RuntimeServices:
@@ -295,7 +295,7 @@ def require_media_server(runtime: RuntimeDep) -> None:
     """Refuse server-bound routes while MEDIA_SERVERS=none.
 
     Raises:
-        PublicServiceError: 409 when no media server is configured.
+        ConflictError: When no media server is configured.
     """
     if not runtime.provider_registry.configured:
-        raise PublicServiceError(409, NO_MEDIA_SERVER)
+        raise ConflictError(NO_MEDIA_SERVER)

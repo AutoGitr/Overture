@@ -4,14 +4,18 @@ lazy from typing import Annotated
 
 lazy from fastapi import Query
 
-lazy from ..dependencies import ThemesDep
-lazy from ..schemas.common import StatusResponse
-lazy from ..schemas.library import ItemSelectionResponse
-lazy from ..schemas.removal import AssetRemoval
-lazy from ..schemas.themes import SearchRequest, SelectThemeRequest, ThemeSearchResponse
-lazy from .auth import authenticated_router
-lazy from .parameters import ItemIdPath
-lazy from .responses import errors
+lazy from overture.dependencies import ThemesDep
+lazy from overture.routers.auth import authenticated_router
+lazy from overture.routers.parameters import ItemIdPath
+lazy from overture.routers.responses import errors
+lazy from overture.schemas.common import StatusResponse
+lazy from overture.schemas.library import ItemSelectionResponse
+lazy from overture.schemas.removal import AssetRemoval
+lazy from overture.schemas.themes import (
+    SearchRequest,
+    SelectThemeRequest,
+    ThemeSearchResponse,
+)
 
 router = authenticated_router(tags=["themes"])
 

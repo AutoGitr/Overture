@@ -14,7 +14,7 @@ export async function chooseOption(control: HTMLElement, option: string | RegExp
  * Props reach the component as accessors, as with `bind:`, so components that
  * edit a bindable draft in place see it owned by the test, as by their parents.
  */
-export function renderWithQueryClient<Props extends Record<string, any>>(
+export function renderWithQueryClient<Props extends Record<string, unknown>>(
   component: Component<Props>,
   props: Props = {} as Props,
 ) {

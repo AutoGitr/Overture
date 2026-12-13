@@ -4,13 +4,13 @@ lazy from collections import Counter
 lazy from collections.abc import Collection, Mapping
 lazy from dataclasses import dataclass
 
-lazy from ...db.models.collection_group import CollectionGroup
-lazy from ...db.models.collection_rule import CollectionRule
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...domain import FilterOperator, JobOutcome, MediaType, SetDimension
-lazy from ...jobs.progress_log import Report
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...schemas.collections import (
+lazy from overture.db.models.collection_group import CollectionGroup
+lazy from overture.db.models.collection_rule import CollectionRule
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.domain import FilterOperator, JobOutcome, MediaType, SetDimension
+lazy from overture.jobs.progress_log import Report
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.schemas.collections import (
     CollectionCreate,
     CollectionGenerator,
     CollectionGeneratorBase,
@@ -21,18 +21,23 @@ lazy from ...schemas.collections import (
     FieldCondition,
     FilterGroup,
 )
-lazy from ...utils.collection_fields import DIMENSIONS, FIELDS, smart_only_dimension
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.time import utc_now
-lazy from .access import CollectionAccess
-lazy from .criteria import TERM_FIELDS, criteria_terms
-lazy from .display import saved_options
-lazy from .editor import CollectionEditor
-lazy from .membership import Membership
-lazy from .rules import rule_read, title_taken
-lazy from .sets import SetValue, count_values, set_values
-lazy from .sources import SourceResolver
-lazy from .validation import CollectionValidator
+lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.criteria import TERM_FIELDS, criteria_terms
+lazy from overture.services.collections.display import saved_options
+lazy from overture.services.collections.editor import CollectionEditor
+lazy from overture.services.collections.membership import Membership
+lazy from overture.services.collections.rules import rule_read, title_taken
+lazy from overture.services.collections.sets import SetValue, count_values, set_values
+lazy from overture.services.collections.sources import SourceResolver
+lazy from overture.services.collections.validation import CollectionValidator
+lazy from overture.utils.collection_fields import (
+    DIMENSIONS,
+    FIELDS,
+    smart_only_dimension,
+)
+lazy from overture.utils.errors import InvalidRequestError
+lazy from overture.utils.failures import EXPECTED_ERRORS, failure_reason
+lazy from overture.utils.time import utc_now
 
 
 @dataclass(slots=True)
@@ -105,9 +110,9 @@ class CollectionSets:
                 media_type,
                 body.generator,
                 library_id,
-                body.group,
-                minimum,
-                set(existing),
+                group=body.group,
+                minimum=minimum,
+                existing=set(existing),
             )
         ]
 
@@ -153,9 +158,9 @@ class CollectionSets:
                 media_type,
                 generator,
                 library_id,
-                group.name,
-                policy.minimum_items,
-                set(members),
+                group=group.name,
+                minimum=policy.minimum_items,
+                existing=set(members),
             ):
                 found = selected.setdefault(
                     value.value, _SetCollection(value.title, [], 0)
@@ -175,7 +180,14 @@ class CollectionSets:
             # policy's to withhold or keep when it syncs.
             if collection.count >= policy.minimum_items or value in members:
                 await self._apply_value(
-                    group, generator, value, collection, members, titles, rules, report
+                    group,
+                    generator,
+                    value,
+                    collection,
+                    members=members,
+                    titles=titles,
+                    rules=rules,
+                    report=report,
                 )
         async with self._access.database.write_session() as session:
             saved = await session.get(CollectionGroup, group.id)
@@ -214,6 +226,7 @@ class CollectionSets:
         media_type: MediaType,
         generator: CollectionGeneratorBase,
         library_id: str,
+        *,
         group: str | None,
         minimum: int,
         existing: Collection[str],
@@ -283,7 +296,7 @@ class CollectionSets:
         field = DIMENSIONS[generator.dimension].field
         plex = FIELDS[field].plex if field is not None else None
         if field is None or plex is None:
-            raise PublicServiceError(422, "Plex cannot count this dimension")
+            raise InvalidRequestError("Plex cannot count this dimension")
         smart = self._access.servers.smart(library_id)
         titles = sorted(
             {
@@ -335,6 +348,7 @@ class CollectionSets:
         generator: CollectionGenerator,
         value: str,
         collection: _SetCollection,
+        *,
         members: Mapping[str, MediaCollection],
         titles: set[tuple[str, str]],
         rules: Mapping[int, CollectionRule],
@@ -361,8 +375,8 @@ class CollectionSets:
                 titles.update((library_id, title) for library_id in library_ids)
                 return
             reason = title_taken(collection.title)
-        except Exception as exc:  # noqa: BLE001 -- one collection's failure is reported; the rest go on
-            reason = str(exc)
+        except EXPECTED_ERRORS as exc:
+            reason = failure_reason(exc)
         await report(
             JobOutcome.ERROR,
             collection.title,

@@ -7,18 +7,19 @@ lazy from itertools import batched
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...config import Settings
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.settings import get_app_settings
-lazy from ...db.session import Database
-lazy from ...domain import JobOutcome, MediaType, TermKind
-lazy from ...integrations.tmdb import TMDBClient, TmdbFacts
-lazy from ...jobs.runner import ManagedJob
-lazy from ...jobs.tally import JobTally
-lazy from ...repositories.media_items import MediaItemRepository, TmdbTarget
-lazy from ...repositories.terms import TermRepository
-lazy from ...utils.security import sanitise_error
-lazy from ...utils.time import utc_now
+lazy from overture.config import Settings
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.session import Database
+lazy from overture.domain import JobOutcome, MediaType, TermKind
+lazy from overture.integrations.tmdb import TMDBClient, TmdbFacts
+lazy from overture.jobs.runner import ManagedJob
+lazy from overture.jobs.tally import JobTally
+lazy from overture.repositories.media_items import MediaItemRepository, TmdbTarget
+lazy from overture.repositories.terms import TermRepository
+lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.security import sanitise_error
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -122,16 +123,18 @@ class TmdbEnrichment:
                     )
             results = await asyncio.gather(
                 *(
-                    self._tmdb.get_facts(target.media_type, target.tmdb_id, region)
+                    attempt(
+                        f"Reading the details of TMDB {target.tmdb_id}",
+                        self._tmdb.get_facts(target.media_type, target.tmdb_id, region),
+                    )
                     for target in chunk
-                ),
-                return_exceptions=True,
+                )
             )
             now = utc_now()
             async with self._database.write_session() as session:
                 for target, result in zip(chunk, results, strict=True):
-                    if isinstance(result, BaseException):
-                        failures.append(sanitise_error(str(result)))
+                    if isinstance(result, Failure):
+                        failures.append(sanitise_error(result.reason))
                         continue
                     item = await session.get(MediaItem, target.item_id)
                     # The title may have been rematched while TMDB answered.

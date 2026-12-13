@@ -46,9 +46,10 @@
     enabled: source.type === "tmdb_chart",
   }));
   let charts = $derived(
-    alphabetical(capabilities.data?.charts ?? [], (chart) => CHART_LABELS[chart]).map(
-      (chart) => ({ value: chart, label: CHART_LABELS[chart] }),
-    ),
+    alphabetical(capabilities.data?.charts ?? [], (chart) => CHART_LABELS[chart]).map((chart) => ({
+      value: chart,
+      label: CHART_LABELS[chart],
+    })),
   );
 
   const radarrTags = createQuery(() => ({
@@ -93,7 +94,7 @@
     />
   {:else if source.type === "tmdb_list"}
     <IdListInput
-      label={`${label} TMDB list IDs`}
+      label="{label} TMDB list IDs"
       placeholder="TMDB list IDs or links, e.g. 123, 456"
       ids={source.list_ids}
       onchange={(ids) => {
@@ -102,8 +103,8 @@
     />
   {:else if source.type === "tmdb_item"}
     <IdListInput
-      label={`${label} TMDB IDs`}
-      placeholder={`TMDB ${mediaType === "movie" ? "movie" : "show"} IDs or links, e.g. 550, 680`}
+      label="{label} TMDB IDs"
+      placeholder="TMDB {mediaType === 'movie' ? 'movie' : 'show'} IDs or links, e.g. 550, 680"
       ids={source.tmdb_ids}
       onchange={(ids) => {
         source.tmdb_ids = ids;
@@ -115,8 +116,9 @@
         {label}
         {mediaType}
         onpick={(id) => {
-          if (!source.tmdb_ids.includes(id))
+          if (!source.tmdb_ids.includes(id)) {
             source.tmdb_ids = [...source.tmdb_ids, id];
+          }
         }}
       />
     {/if}
@@ -132,14 +134,14 @@
       }}
     />
     <input
-      aria-label={`${label} person name`}
+      aria-label="{label} person name"
       placeholder="Name (optional)"
       value={source.person_name ?? ""}
       oninput={(event) => {
         source.person_name = event.currentTarget.value || null;
       }}
     />
-    <div role="group" aria-label={`${label} credits`}>
+    <div role="group" aria-label="{label} credits">
       <!-- A person source needs at least one role, so its last one cannot be cleared. -->
       <CheckboxList
         options={ROLES.map(([value, roleLabel]) => {
@@ -158,28 +160,25 @@
       />
     </div>
   {:else if source.type === "tmdb_chart"}
-    <Select
-      label={`${label} TMDB chart`}
-      options={charts}
-      bind:value={source.chart}
-    />
+    <Select label="{label} TMDB chart" options={charts} bind:value={source.chart} />
     <input
       type="number"
       required
       min="1"
       max="500"
-      aria-label={`${label} chart length`}
+      aria-label="{label} chart length"
       title="How many of the chart's top titles count"
       value={source.limit}
       oninput={(event) => {
-        if (event.currentTarget.value)
+        if (event.currentTarget.value) {
           source.limit = event.currentTarget.valueAsNumber;
+        }
       }}
     />
   {:else if source.type === "mdblist"}
     <input
       required
-      aria-label={`${label} MDBList lists`}
+      aria-label="{label} MDBList lists"
       placeholder="MDBList list URLs or IDs, or user/list, separated by commas"
       value={source.identifiers.join(", ")}
       onchange={(event) => {
@@ -190,14 +189,15 @@
       kind="mdblist"
       {label}
       onpick={(id) => {
-        if (!source.identifiers.includes(String(id)))
+        if (!source.identifiers.includes(String(id))) {
           source.identifiers = [...source.identifiers, String(id)];
+        }
       }}
     />
   {:else}
-    {@const selected = source.tags}
+    {const selected = $derived(source.tags)}
     {#if tags?.length}
-      <div role="group" aria-label={`${label} tags`}>
+      <div role="group" aria-label="{label} tags">
         {#each tagLabels as tag (tag)}
           <button
             type="button"
@@ -212,7 +212,7 @@
     {:else}
       <input
         required
-        aria-label={`${label} tags`}
+        aria-label="{label} tags"
         placeholder="Tag names, separated by commas"
         value={selected.join(", ")}
         onchange={(event) => {

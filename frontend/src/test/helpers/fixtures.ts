@@ -626,11 +626,11 @@ export function catalogRecordSeason(
 }
 
 export function catalogRecord(overrides: Partial<CatalogRecord> = {}): CatalogRecord {
-  const { item, seasons, collection, ...recordOverrides } = overrides;
+  const { item, seasons, ...recordOverrides } = overrides;
   return {
     found: true,
     item: item === undefined ? catalogRecordItem() : item,
-    collection: collection ?? null,
+    collection: null,
     seasons: seasons ?? [],
     ...recordOverrides,
   };

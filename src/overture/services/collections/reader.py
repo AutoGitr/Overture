@@ -2,31 +2,36 @@
 
 lazy from fastapi import Response
 
-lazy from ...catalog_contract.contract import entry_file_stem
-lazy from ...db.ledger import Destination, delivery, dimensions, read_asset
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.models.settings import get_app_settings
-lazy from ...domain import ITEM_ART_TYPES, ArtType, CollectionKind, ImageSize
-lazy from ...integrations.proxy import ProxyClientManager
-lazy from ...repositories.collection_items import CollectionItemRepository
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...repositories.records import RecordRepository
-lazy from ...schemas.collections import (
+lazy from overture.catalog_contract.contract import entry_file_stem
+lazy from overture.db.ledger import Destination, delivery, dimensions, read_asset
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.domain import ITEM_ART_TYPES, ArtType, CollectionKind, ImageSize
+lazy from overture.integrations.proxy import ProxyClientManager
+lazy from overture.repositories.collection_items import CollectionItemRepository
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.repositories.records import RecordRepository
+lazy from overture.schemas.collections import (
     CollectionDefaults,
     CollectionDetail,
     CollectionRead,
     collection_read,
 )
-lazy from ...schemas.records import DatabaseRecord
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.image import has_incorrect_aspect_ratio
-lazy from ..catalog.agreement import collection_agreement
-lazy from ..downloads.collection_theme import collection_theme_unavailable
-lazy from ..provider_images import proxy_provider_image
-lazy from .access import CollectionAccess, catalog_collections
-lazy from .membership import display_order
-lazy from .policy import resolve_policy
-lazy from .rules import criteria_of, rule_read
+lazy from overture.schemas.records import DatabaseRecord
+lazy from overture.services.catalog.agreement import collection_agreement
+lazy from overture.services.collections.access import (
+    CollectionAccess,
+    catalog_collections,
+)
+lazy from overture.services.collections.membership import display_order
+lazy from overture.services.collections.policy import resolve_policy
+lazy from overture.services.collections.rules import criteria_of, rule_read
+lazy from overture.services.downloads.collection_theme import (
+    collection_theme_unavailable,
+)
+lazy from overture.services.provider_images import proxy_provider_image
+lazy from overture.utils.errors import NotFoundError
+lazy from overture.utils.image import has_incorrect_aspect_ratio
 
 
 class CollectionReader:
@@ -101,12 +106,12 @@ class CollectionReader:
         """Return one collection with its members and catalog entry.
 
         Raises:
-            PublicServiceError: 404 for a separator, which only its group shows.
+            NotFoundError: For a separator, which only its group shows.
         """
         async with self._access.database.read_session() as session:
             row = await self._access.require(session, collection_id)
             if row.kind is CollectionKind.SEPARATOR:
-                raise PublicServiceError(404, "Collection not found")
+                raise NotFoundError("Collection not found")
             saved = row.rule
             members = display_order(
                 list(
@@ -181,18 +186,18 @@ class CollectionReader:
         """Proxy the lead copy's poster or background with bounded response size."""
         self._access.servers.require_collections()
         if art_type.owned_by_season:
-            raise PublicServiceError(404, "Collection image not found")
+            raise NotFoundError("Collection image not found")
         async with self._access.database.read_session() as session:
             row = await CollectionRepository(session).get(collection_id)
         lead = self._access.servers.lead(row) if row is not None else None
         if row is None or row.last_synced_at is None or lead is None:
-            raise PublicServiceError(404, "Collection not found")
+            raise NotFoundError("Collection not found")
         seen = delivery(
             read_asset(row, art_type.server_asset),
             Destination(lead.server_id, lead.server_item_id),
         )
         if seen is None or (current_url := seen.observed_ref) is None:
-            raise PublicServiceError(404, "Collection image not found")
+            raise NotFoundError("Collection image not found")
         request = await self._access.servers.provider(
             lead.server_id
         ).build_collection_image_request(

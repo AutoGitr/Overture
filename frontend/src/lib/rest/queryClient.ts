@@ -108,8 +108,9 @@ export function followQuery<T>(
   return queryClient.getQueryCache().subscribe((event) => {
     if (event.query.queryHash !== hash) return;
     // A query restored from the saved cache arrives with its data.
-    if (event.type === "added" && event.query.state.data !== undefined)
+    if (event.type === "added" && event.query.state.data !== undefined) {
       onData(event.query.state.data as T);
+    }
     if (event.type !== "updated") return;
     if (event.action.type === "success") onData(event.query.state.data as T);
     else if (event.action.type === "error") onError(event.action.error);

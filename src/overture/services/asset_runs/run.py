@@ -23,43 +23,28 @@ lazy from contextlib import aclosing
 lazy from dataclasses import dataclass, field
 lazy from functools import partial
 
-lazy from ...config import Settings
-lazy from ...db.ledger import (
-    Selection,
-    local_file,
-    missing_deliveries,
-    selection,
-)
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.models.season import Season
-lazy from ...db.models.settings import get_app_settings
-lazy from ...db.session import Database
-lazy from ...domain import (
+lazy from overture.config import Settings
+lazy from overture.db.ledger import Selection, local_file, missing_deliveries, selection
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.season import Season
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.session import Database
+lazy from overture.domain import (
     CURRENT_SELECTION_LABEL,
     CollectionPosterStyle,
     JobOutcome,
     ServerAsset,
 )
-lazy from ...jobs.runner import JobContext, ManagedJob, run_managed_job
-lazy from ...jobs.tally import AssetsTally
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...repositories.media_items import MediaItemRepository
-lazy from ...repositories.seasons import SeasonRepository
-lazy from ...schemas.asset_runs import ArtRunRequest, ThemeRunRequest
-lazy from ...utils.art_urls import public_art_url
-lazy from ...utils.concurrency import in_order
-lazy from ...utils.text import count_label
-lazy from ..art.collection_art import CollectionArtService
-lazy from ..art.matcher import ArtMatcher
-lazy from ..art.selection import adopt_art
-lazy from ..catalog.index import CatalogIndex
-lazy from ..downloads.collection_theme import collection_themes_unavailable
-lazy from ..downloads.service import DownloadService
-lazy from ..downloads.watch import DownloadWatch
-lazy from ..library.items import emit_library_item_upserted
-lazy from ..local_assets.service import LocalAssets
-lazy from ..themes.youtube_resolver import YouTubeResolver
-lazy from .plan import (
+lazy from overture.jobs.runner import JobContext, ManagedJob, run_managed_job
+lazy from overture.jobs.tally import AssetsTally
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.schemas.asset_runs import ArtRunRequest, ThemeRunRequest
+lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.art.matcher import ArtMatcher
+lazy from overture.services.art.selection import adopt_art
+lazy from overture.services.asset_runs.plan import (
     AssetPlan,
     Batch,
     RunParams,
@@ -69,8 +54,14 @@ lazy from .plan import (
     kept_reason,
     plan_run,
 )
-lazy from .sources import SOURCE_ERRORS, Answer, BatchFacts, Decision, Notes, Sources
-lazy from .support import (
+lazy from overture.services.asset_runs.sources import (
+    Answer,
+    BatchFacts,
+    Decision,
+    Notes,
+    Sources,
+)
+lazy from overture.services.asset_runs.support import (
     DECIDE_CONCURRENCY,
     LEFT_LIBRARY,
     NOT_PUBLIC_ART_URL,
@@ -81,6 +72,19 @@ lazy from .support import (
     refresh_scope,
     report_downloads,
 )
+lazy from overture.services.catalog.index import CatalogIndex
+lazy from overture.services.downloads.collection_theme import (
+    collection_themes_unavailable,
+)
+lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.downloads.watch import DownloadWatch
+lazy from overture.services.library.items import emit_library_item_upserted
+lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.services.themes.youtube_resolver import YouTubeResolver
+lazy from overture.utils.art_urls import public_art_url
+lazy from overture.utils.concurrency import in_order
+lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.text import count_label
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +114,7 @@ class _Restore:
 
 #: What deciding a target found: settled as it is, its saved selection to
 #: restore, the sources' decision and notes, or the error that stopped it.
-type _Outcome = _Keep | _Restore | Answer | Exception
+type _Outcome = _Keep | _Restore | Answer
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,28 +233,33 @@ async def _decide(
     Planning already skipped it if it was checked recently, unless it is a
     saved selection to restore, which then asks no source.
     """
-    try:
-        if (row := target.collection) is not None and target.kind is ServerAsset.THEME:
-            if run.themes_unavailable:
-                return target, _Keep(JobOutcome.SKIPPED, run.themes_unavailable)
-            target = dataclasses.replace(
-                target,
-                owner=await refresh_folder_themes(
-                    row, downloads=run.downloads, database=run.database
-                ),
-            )
-        holding = holds(target.asset)
-        sources = run.params.precedence.asked(holding=holding)
-        if holding and (
-            not sources or checked_recently(target.last_checked, run.params)
-        ):
-            return target, _kept(target, None)
-        answer = await run.sources.ask(target, facts, sources)
-        if answer.decision is not None or not holding:
-            return target, answer
-        return target, _kept(target, answer.notes)
-    except SOURCE_ERRORS as exc:
-        return target, exc
+    if (row := target.collection) is not None and target.kind is ServerAsset.THEME:
+        if run.themes_unavailable:
+            return target, _Keep(JobOutcome.SKIPPED, run.themes_unavailable)
+        target = dataclasses.replace(
+            target,
+            owner=await refresh_folder_themes(
+                row, downloads=run.downloads, database=run.database
+            ),
+        )
+    holding = holds(target.asset)
+    sources = run.params.precedence.asked(holding=holding)
+    if holding and (not sources or checked_recently(target.last_checked, run.params)):
+        return target, _kept(target, None)
+    answer = await run.sources.ask(target, facts, sources)
+    if answer.decision is not None or not holding:
+        return target, answer
+    return target, _kept(target, answer.notes)
+
+
+async def _decide_or_fail(
+    run: _Run, target: Target, *, facts: BatchFacts
+) -> tuple[Target, _Outcome | Failure]:
+    """Decide one target, returning what failed it instead of ending the run."""
+    decided = await attempt(
+        f"Deciding {target.label}", _decide(run, target, facts=facts)
+    )
+    return (target, decided) if isinstance(decided, Failure) else decided
 
 
 def _kept(target: Target, notes: Notes | None) -> _Keep | _Restore:
@@ -282,19 +291,20 @@ def _kept(target: Target, notes: Notes | None) -> _Keep | _Restore:
 async def _stamp(run: _Run, target: Target) -> None:
     """Record that the target's owner was checked, for the skip-recent window."""
     owner, title = target.owner, target.title
-    try:
-        if isinstance(owner, MediaCollection):
-            await run.stamper.add(collection_id=owner.id)
-        else:
-            await run.stamper.add(
-                item_id=title.id if title else None,
-                season_id=owner.id if isinstance(owner, Season) else None,
-            )
-    except SOURCE_ERRORS as exc:
+    stamped = await attempt(
+        f"Recording the check of {target.label}",
+        run.stamper.add(collection_id=owner.id)
+        if isinstance(owner, MediaCollection)
+        else run.stamper.add(
+            item_id=title.id if title else None,
+            season_id=owner.id if isinstance(owner, Season) else None,
+        ),
+    )
+    if isinstance(stamped, Failure):
         await run.job.report(
             JobOutcome.ERROR,
             target.label,
-            f"could not record the check time: {exc}",
+            f"could not record the check time: {stamped.reason}",
             finished=False,
         )
 
@@ -430,7 +440,11 @@ async def _run_batch(run: _Run, batch: Batch) -> None:
     # Sources are asked for a few targets at once; each is still reported and
     # acted on in plan order.
     async with aclosing(
-        in_order(targets, partial(_decide, run, facts=facts), limit=DECIDE_CONCURRENCY)
+        in_order(
+            targets,
+            partial(_decide_or_fail, run, facts=facts),
+            limit=DECIDE_CONCURRENCY,
+        )
     ) as decided:
         async for target, outcome in decided:
             if run.job.stop_requested():
@@ -438,37 +452,41 @@ async def _run_batch(run: _Run, batch: Batch) -> None:
             await _visit(run, target, outcome)
 
 
-async def _visit(run: _Run, target: Target, outcome: _Outcome) -> None:
+async def _visit(run: _Run, target: Target, outcome: _Outcome | Failure) -> None:
     """Report and act on one decided target, never failing the batch."""
+    visited = (
+        outcome
+        if isinstance(outcome, Failure)
+        else await attempt(f"Visiting {target.label}", _settle(run, target, outcome))
+    )
+    if isinstance(visited, Failure):
+        await run.job.report(JobOutcome.ERROR, target.label, visited.reason)
+
+
+async def _settle(run: _Run, target: Target, outcome: _Outcome) -> None:
+    """Report a decided target, and do what was decided."""
     job = run.job
-    try:
-        if isinstance(outcome, Exception):
-            raise outcome
-        if isinstance(outcome, _Keep | _Restore):
-            await _source_errors(run, target, outcome.notes)
-        if isinstance(outcome, _Keep):
-            await job.report(outcome.outcome, target.label, outcome.reason)
-        elif isinstance(outcome, _Restore):
-            saved = outcome.saved
-            await queue_and_report(
-                job,
-                target.label,
-                outcome.reason,
-                run.queue(
-                    target,
-                    saved.url or saved.youtube_id,
-                    upload_hash=saved.upload_hash,
-                    poster_style=target.asset.poster_style,
-                ),
-            )
-        elif outcome.decision is None:
-            await _undecided(run, target, outcome.notes)
-        else:
-            await _act(run, target, outcome.decision, outcome.notes)
-    except SOURCE_ERRORS as exc:
-        # The entry logs the error; its traceback is detail.
-        logger.debug("Assets decision for %s failed", target.label, exc_info=exc)
-        await job.report(JobOutcome.ERROR, target.label, str(exc))
+    if isinstance(outcome, _Keep | _Restore):
+        await _source_errors(run, target, outcome.notes)
+    if isinstance(outcome, _Keep):
+        await job.report(outcome.outcome, target.label, outcome.reason)
+    elif isinstance(outcome, _Restore):
+        saved = outcome.saved
+        await queue_and_report(
+            job,
+            target.label,
+            outcome.reason,
+            run.queue(
+                target,
+                saved.url or saved.youtube_id,
+                upload_hash=saved.upload_hash,
+                poster_style=target.asset.poster_style,
+            ),
+        )
+    elif outcome.decision is None:
+        await _undecided(run, target, outcome.notes)
+    else:
+        await _act(run, target, outcome.decision, outcome.notes)
 
 
 async def _visit_plan(run: _Run, plan: AssetPlan) -> None:

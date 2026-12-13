@@ -1,12 +1,9 @@
 """Audit router - compare local assets against media-server state."""
 
-lazy from ..dependencies import AuditDep
-lazy from ..schemas.audit import (
-    AuditRequest,
-    FixAuditRequest,
-)
-lazy from ..schemas.common import StatusResponse
-lazy from .auth import media_server_router
+lazy from overture.dependencies import AuditDep
+lazy from overture.routers.auth import media_server_router
+lazy from overture.schemas.audit import AuditRequest, FixAuditRequest
+lazy from overture.schemas.common import StatusResponse
 
 router = media_server_router(prefix="/audit", tags=["audit"])
 

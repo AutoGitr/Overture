@@ -377,7 +377,7 @@ async def test_art_source_matrix(
         return True
 
     async def compare(
-        url: str, *, fingerprint: str | None, content_hash: str | None
+        url: str, *, content_hash: str | None, **_: object
     ) -> ImageComparison:
         same = url == CATALOG_URL and content_hash == compute_bytes_hash(CATALOG_BYTES)
         return ImageComparison(distance=0 if same else 30, identical=same)

@@ -168,7 +168,8 @@ export function sidebarGroupNames(
   collections: readonly CollectionRead[],
 ): string[] {
   const names = new Set(saved.map((group) => group.name));
-  for (const row of collections)
+  for (const row of collections) {
     if (row.managed && row.collection_group) names.add(row.collection_group);
+  }
   return collections.some((row) => !row.managed) ? [...names, UNMANAGED_GROUP] : [...names];
 }

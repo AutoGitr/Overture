@@ -46,7 +46,7 @@
   {/snippet}
 
   {#each operationTabs as tab (tab)}
-    {@const Panel = PANELS[tab]}
+    {const Panel = $derived(PANELS[tab])}
     <div
       class="tab-panel"
       hidden={activeTab !== tab}
@@ -59,7 +59,7 @@
   {/each}
 
   {#snippet footer()}
-    {@const activeFooter = footers[activeTab]}
+    {const activeFooter = $derived(footers[activeTab])}
     {#if activeFooter}
       {@render activeFooter()}
     {/if}

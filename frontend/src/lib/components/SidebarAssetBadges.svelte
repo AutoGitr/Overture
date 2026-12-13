@@ -23,7 +23,7 @@
   <button
     type="button"
     class="item-badge"
-    aria-label={`Open art for ${title}`}
+    aria-label="Open art for {title}"
     title="Art"
     data-status={artStatus ?? "danger"}
     onclick={onart}><Image size={18} /></button
@@ -32,7 +32,7 @@
     <button
       type="button"
       class="item-badge"
-      aria-label={`Open themes for ${title}`}
+      aria-label="Open themes for {title}"
       title="Theme music"
       data-status={themeStatus ?? "danger"}
       onclick={onthemes}><Music size={18} /></button

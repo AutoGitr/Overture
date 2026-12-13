@@ -2,7 +2,7 @@
 
 lazy import asyncio
 lazy from pathlib import Path
-lazy from typing import Any, Literal, cast
+lazy from typing import Any, Literal, Never, cast
 
 lazy import pytest
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
@@ -26,6 +26,7 @@ lazy from overture.services.asset_runs import run as asset_run
 lazy from overture.services.asset_runs.plan import KEPT_IN_PLACE, SAVED_SELECTION
 lazy from overture.services.downloads.queue import JobTarget
 lazy from overture.services.themes.youtube_resolver import YouTubeResolver
+lazy from overture.utils.errors import UpstreamError
 lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import validate_event_payload
 lazy from tests.asset_run_helpers import (
@@ -63,8 +64,8 @@ async def test_source_failure_is_reported_even_when_a_later_source_matches(
         poster_url="https://public.test/poster.jpg" if fallback else None,
     )
 
-    async def fail(*_args: Any, **_kwargs: Any):
-        raise ValueError("source unavailable")
+    async def fail(*_args: Any, **_kwargs: Any) -> Never:
+        raise UpstreamError("source unavailable")
 
     async def queue(*_args: Any, **_kwargs: Any) -> bool:
         return True
@@ -73,7 +74,7 @@ async def test_source_failure_is_reported_even_when_a_later_source_matches(
     downloads = make_run_downloads(app_config=app_config, database=database)
 
     class FailedSearch:
-        async def search(self, query: str, limit: int = 10):
+        async def search(self, _query: str, **_: object) -> Never:
             return await fail()
 
     use_theme_work(monkeypatch, ThemeRunWork([item], "{title}", index))
@@ -281,7 +282,7 @@ async def test_assets_themes_skip_recent_suppresses_source_lookup(
 ) -> None:
     """A recently checked item is decided while planning: nothing is read."""
 
-    async def unexpected(*_args: object, **_kwargs: object):
+    async def unexpected(*_args: object, **_kwargs: object) -> Never:
         raise AssertionError("recently checked items are never read or searched")
 
     db_session.add_all(
@@ -328,7 +329,7 @@ async def test_assets_themes_items_without_catalog_theme_are_counted_in_one_step
 ) -> None:
     """Items no catalog serves are decided while planning, in one line."""
 
-    async def unexpected(*_args: object, **_kwargs: object):
+    async def unexpected(*_args: object, **_kwargs: object) -> Never:
         raise AssertionError("planned items are never read")
 
     db_session.add_all(
@@ -706,12 +707,14 @@ async def test_theme_searches_overlap_but_items_are_reported_in_plan_order(
     peak = 0
 
     class SlowSearch:
-        async def search(self, query: str, limit: int = 10) -> list[ThemeSearchResult]:
+        async def search(
+            self, query: str, **_options: object
+        ) -> list[ThemeSearchResult]:
             nonlocal running, peak
             running += 1
             peak = max(peak, running)
             # Earlier items take more event-loop turns, so they finish last.
-            for _ in range(6 - int(query.rsplit(" ", 1)[1])):
+            for _turn in range(6 - int(query.rsplit(" ", 1)[1])):
                 await asyncio.sleep(0)
             running -= 1
             return [ThemeSearchResult(id=f"video-{query}", title=query)]

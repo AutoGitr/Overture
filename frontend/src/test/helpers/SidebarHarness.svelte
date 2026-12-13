@@ -3,7 +3,7 @@
   import { QueryClientProvider, type QueryClient } from "@tanstack/svelte-query";
   import type { MediaItemRead, MediaItemSummary } from "../../generated/rest/types.gen";
   import Sidebar from "../../lib/components/Sidebar.svelte";
-  
+
   let {
     client,
     loading = false,
@@ -25,5 +25,11 @@
 </script>
 
 <QueryClientProvider {client}>
-  <Sidebar {loading} movies={normalize(movies)} {totalMovies} {totalShows} shows={normalize(shows)} />
+  <Sidebar
+    {loading}
+    movies={normalize(movies)}
+    {totalMovies}
+    {totalShows}
+    shows={normalize(shows)}
+  />
 </QueryClientProvider>

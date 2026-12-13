@@ -15,7 +15,10 @@
 </script>
 
 <!-- A media server, named as MEDIA_SERVERS names it now and coloured by its kind. -->
-<span class="server-badge" data-server={server?.type} title={server ? `${server.title} (${server.type})` : undefined}
+<span
+  class="server-badge"
+  data-server={server?.type}
+  title={server ? `${server.title} (${server.type})` : undefined}
   >{settingsState.serverTitle(serverId, name)}</span
 >
 

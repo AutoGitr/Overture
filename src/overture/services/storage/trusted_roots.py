@@ -2,11 +2,11 @@
 
 lazy from pathlib import Path
 
-lazy from ...db.session import Database
-lazy from ...repositories.media_items import MediaItemRepository
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.path import is_within_roots, real_path
-lazy from ...utils.threads import owned_thread
+lazy from overture.db.session import Database
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.utils.errors import ForbiddenError
+lazy from overture.utils.path import is_within_roots, real_path
+lazy from overture.utils.threads import owned_thread
 
 
 def _resolve_roots(folder_paths: list[str]) -> list[str]:
@@ -44,8 +44,7 @@ async def require_trusted_media_roots(database: Database) -> list[str]:
     """Return trusted media roots or raise a public authorization error."""
     roots = await trusted_media_roots(database)
     if not roots:
-        raise PublicServiceError(
-            403,
+        raise ForbiddenError(
             "No trusted media roots are available. Run a library sync first.",
         )
     return roots
@@ -71,8 +70,7 @@ async def validate_folders_under_trusted_roots(
     allowed_roots = await require_trusted_media_roots(database)
     invalid = await owned_thread(_first_invalid_folder, folders, allowed_roots)
     if invalid is not None:
-        raise PublicServiceError(
-            403,
+        raise ForbiddenError(
             f"Invalid, untrusted, or non-existent folder: {invalid}",
         )
     return allowed_roots

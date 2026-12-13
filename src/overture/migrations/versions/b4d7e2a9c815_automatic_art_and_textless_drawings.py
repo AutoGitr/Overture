@@ -238,7 +238,7 @@ _SPLIT_APPLICATION_AUTO_ART = (
 _SPLIT_AUTO_ART = (
     _SPLIT_APPLICATION_AUTO_ART,
     *(
-        f"UPDATE {table} SET auto_match_art = auto_art IN ('match', 'match_or_draw'), "  # noqa: S608 -- the two fixed policy tables
+        f"UPDATE {table} SET auto_match_art = auto_art IN ('match', 'match_or_draw'), "  # ruff: ignore[suspicious-sql-string-construction] -- the two fixed policy tables
         "auto_generate_art = auto_art IN ('draw', 'match_or_draw') "
         "WHERE auto_art IS NOT NULL"
         for table in _POLICY_TABLES

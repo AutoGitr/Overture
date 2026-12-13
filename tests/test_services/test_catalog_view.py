@@ -49,7 +49,11 @@ lazy from overture.services.schedule_store import (
     CATALOG_SCHEDULE,
     save_schedule,
 )
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import (
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+)
 lazy from overture.utils.hashing import text_digest
 lazy from overture.utils.time import utc_now
 lazy from tests.asset_run_helpers import enable_catalog
@@ -141,9 +145,8 @@ async def test_the_catalog_view_needs_overturedb_enabled(
     await db_session.commit()
     browser = CatalogBrowser(database=database)
 
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(ConflictError):
         await browser.list_entries(CatalogMediaType.MOVIE)
-    assert exc_info.value.status_code == 409
 
 
 async def test_rows_link_to_what_the_library_holds(
@@ -206,9 +209,8 @@ async def test_any_identity_finds_an_entry_under_its_canonical_name(
     assert detail.entry.seasons is not None
     assert [season.season_num for season in detail.entry.seasons] == [0, 1]
     for key in ("tmdb-949", "nonsense", "tmdb-0"):
-        with pytest.raises(PublicServiceError) as exc_info:
+        with pytest.raises(NotFoundError):
             await browser.get_entry(CatalogMediaType.SHOW, key)
-        assert exc_info.value.status_code == 404
 
 
 async def test_drafts_hold_valid_changes_until_they_match_the_entry(
@@ -233,13 +235,12 @@ async def test_drafts_hold_valid_changes_until_they_match_the_entry(
     assert row.poster_preview_url == "https://image.tmdb.org/t/p/w342/new.jpg"
     assert row.season_posters == 1
 
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(InvalidRequestError):
         await browser.save_draft(
             CatalogMediaType.SHOW,
             "tmdb-1396",
             CatalogDraftUpdate(youtube_id_overturedb="secondary12"),
         )
-    assert exc_info.value.status_code == 422
 
     reverted = await browser.save_draft(
         CatalogMediaType.SHOW,
@@ -258,7 +259,7 @@ async def test_drafts_hold_valid_changes_until_they_match_the_entry(
 async def test_collection_drafts_take_only_collection_fields(
     browser: CatalogBrowser,
 ) -> None:
-    with pytest.raises(PublicServiceError, match="no year"):
+    with pytest.raises(InvalidRequestError, match="no year"):
         await browser.save_draft(
             CatalogMediaType.COLLECTION, "tmdb-10", CatalogDraftUpdate(year=1977)
         )
@@ -300,7 +301,7 @@ async def test_collection_rows_show_the_poster_style_asked_for(
 
 
 async def test_a_collection_draft_has_no_plain_poster(browser: CatalogBrowser) -> None:
-    with pytest.raises(PublicServiceError, match="has no poster_url"):
+    with pytest.raises(InvalidRequestError, match="has no poster_url"):
         await browser.save_draft(
             CatalogMediaType.COLLECTION,
             "tmdb-10",
@@ -558,7 +559,6 @@ async def test_a_collection_needs_no_theme_its_catalog_or_settings_rule_out(
     themes: bool,
     needed: bool,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     """OvertureDB's trusted No theme flag, or its settings, leave it complete."""

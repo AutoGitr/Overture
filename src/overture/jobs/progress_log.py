@@ -19,9 +19,9 @@ lazy from typing import Any, Protocol
 
 lazy from pydantic import Field
 
-lazy from ..domain import JobOutcome
-lazy from ..schemas.base import PublicText, StrictBaseModel
-lazy from ..utils.time import utc_now
+lazy from overture.domain import JobOutcome
+lazy from overture.schemas.base import PublicText, StrictBaseModel
+lazy from overture.utils.time import utc_now
 
 #: Outcomes that changed something or found something to fix; a completed run
 #: with any of them has changes to announce.
@@ -42,7 +42,7 @@ CHANGE_OUTCOMES = frozenset(
 #: the run carries on. The download service logs each file it writes, so a
 #: run's ``Downloaded`` entry, which mirrors that write, stays at debug.
 _LOG_LEVELS: frozendict[JobOutcome, int] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         JobOutcome.STARTED: logging.DEBUG,
         JobOutcome.ADDED: logging.INFO,
         JobOutcome.UPDATED: logging.INFO,
@@ -86,7 +86,7 @@ class JobLogEntry(StrictBaseModel):
 
     @property
     def log_level(self) -> int:
-        """Return the container log level the entry's outcome is written at."""
+        """The container log level the entry's outcome is written at."""
         return _LOG_LEVELS[self.outcome]
 
     def format(self) -> str:
@@ -185,10 +185,13 @@ class OutcomeCounts:
         /,
         *,
         count: int = 1,
-        finished: bool = True,  # noqa: ARG002 -- a bare count tracks no progress
         server: LogServer | None = None,
+        **_: object,
     ) -> None:
-        """Count an outcome where no run's log is written, as :class:`Report` does."""
+        """Count an outcome where no run's log is written, as :class:`Report` does.
+
+        A bare count tracks no progress, so it takes *finished* and drops it.
+        """
         self.add(log_entry(outcome, target, reason, server=server, count=count))
 
     def payload(self) -> dict[str, Any]:

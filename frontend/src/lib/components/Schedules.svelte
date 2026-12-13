@@ -62,8 +62,7 @@
     return [
       schedule.cron_expression,
       `Next: ${formatScheduleDate(schedule.next_run)}`,
-      schedule.last_run_at &&
-        `Last run: ${formatScheduleDate(schedule.last_run_at)}`,
+      schedule.last_run_at && `Last run: ${formatScheduleDate(schedule.last_run_at)}`,
       schedule.last_run && `Result: ${formatRunSummary(schedule.last_run)}`,
     ]
       .filter(Boolean)
@@ -130,8 +129,8 @@
     {#if !controller.loading && controller.schedules.length > 0}
       <div class="schedule-list">
         {#each controller.schedules as schedule (schedule.id)}
-          {@const running = schedule.run_status === "running"}
-          {@const isEdited = controller.editingId === schedule.id}
+          {const running = $derived(schedule.run_status === "running")}
+          {const isEdited = $derived(controller.editingId === schedule.id)}
           <div class={["schedule-row", { edited: isEdited }]}>
             <div class="schedule-main">
               <div class="schedule-title-row">
@@ -142,8 +141,9 @@
                     onchange={async (event) => {
                       const box = event.currentTarget;
                       // A refused change leaves the box as the schedule is.
-                      if (!(await controller.setEnabled(schedule, checkedFromEvent(event))))
+                      if (!(await controller.setEnabled(schedule, checkedFromEvent(event)))) {
                         box.checked = schedule.enabled;
+                      }
                     }}
                   />
                   <span>{schedule.name}</span>

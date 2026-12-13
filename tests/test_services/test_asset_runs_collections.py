@@ -35,7 +35,7 @@ lazy from overture.services.art.perfect_match import PERFECT_MATCH_MAX_DISTANCE
 lazy from overture.services.asset_runs import run as asset_run
 lazy from overture.services.asset_runs.plan import AssetPlan, plan_run
 lazy from overture.utils.art_urls import PublicArtUrl
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import InvalidRequestError
 lazy from overture.utils.time import utc_now
 lazy from tests.asset_run_helpers import (
     Context,
@@ -73,7 +73,7 @@ async def _seed(database: Database) -> None:
 
 
 async def test_group_scope_resolves_to_the_groups_collections(
-    *, app_config: Settings, database: Database
+    *, database: Database
 ) -> None:
     await _seed(database)
 
@@ -90,7 +90,7 @@ async def test_group_scope_resolves_to_the_groups_collections(
 
 
 async def test_collection_art_plans_posters_and_backgrounds_with_item_rules(
-    *, app_config: Settings, database: Database
+    *, database: Database
 ) -> None:
     await _seed(database)
     async with database.write_session() as session:
@@ -124,7 +124,7 @@ async def test_collection_art_plans_posters_and_backgrounds_with_item_rules(
 
 
 async def test_slots_no_source_can_serve_are_decided_together_while_planning(
-    db_session: AsyncSession, *, app_config: Settings, database: Database
+    db_session: AsyncSession, *, database: Database
 ) -> None:
     await _seed(database)
     await disable_catalog(db_session)
@@ -442,7 +442,7 @@ async def test_collection_art_whose_upload_fails_is_an_error_of_the_run(
             art_type: ArtType,
             body: SaveCollectionArtRequest,
         ) -> StatusResponse:
-            raise PublicServiceError(400, "Invalid aspect ratio for poster.")
+            raise InvalidRequestError("Invalid aspect ratio for poster.")
 
     tally = await _run(
         ArtRunRequest(

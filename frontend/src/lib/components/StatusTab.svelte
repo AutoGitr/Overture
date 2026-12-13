@@ -31,7 +31,6 @@
     onclear?: (() => void) | null;
     clearDisabled?: boolean;
   } = $props();
-
 </script>
 
 <!-- The icon carries the status. With something to clear, a button over the

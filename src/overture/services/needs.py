@@ -13,17 +13,17 @@ lazy from collections.abc import Sequence
 lazy from sqlmodel import col, inspect, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ..db.ledger import set_needed
-lazy from ..db.models.media_collection import MediaCollection
-lazy from ..db.models.media_item import MediaItem
-lazy from ..db.models.settings import AppSettings, get_app_settings
-lazy from ..db.session import CHUNK_SIZE, Database
-lazy from ..domain import ServerAsset
-lazy from ..media_servers.registry import ProviderRegistry
-lazy from ..repositories.catalog import CatalogRepository
-lazy from .collections.destinations import place_collection
-lazy from .collections.policy import resolve_policy
-lazy from .schedule_store import catalog_enabled
+lazy from overture.db.ledger import set_needed
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.settings import AppSettings, get_app_settings
+lazy from overture.db.session import CHUNK_SIZE, Database
+lazy from overture.domain import ServerAsset
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.repositories.catalog import CatalogRepository
+lazy from overture.services.collections.destinations import place_collection
+lazy from overture.services.collections.policy import resolve_policy
+lazy from overture.services.schedule_store import catalog_enabled
 
 
 async def _trusts_no_theme(session: AsyncSession, settings: AppSettings) -> bool:

@@ -4,7 +4,7 @@ lazy import asyncio
 lazy import os
 lazy import sqlite3
 lazy import time
-lazy from collections.abc import Mapping
+lazy from collections.abc import Callable, Coroutine, Mapping
 lazy from pathlib import Path
 lazy from typing import Any, cast
 
@@ -41,7 +41,6 @@ def _rounds(default: int) -> int:
 
 async def test_concurrent_writes_reads_and_live_backups_remain_consistent(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rounds = _rounds(25)
     workers = 8
@@ -216,7 +215,9 @@ async def test_broadcast_and_reconnect_soak_drops_only_failed_clients() -> None:
     assert manager.active_connections == 0
 
 
-def _cooperative_job(running: asyncio.Event):
+def _cooperative_job(
+    running: asyncio.Event,
+) -> Callable[[JobContext], Coroutine[Any, Any, None]]:
     async def body(context: JobContext) -> None:
         async with run_managed_job(context, JobTally()) as job:
             await job.started(total=1)

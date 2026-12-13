@@ -14,16 +14,16 @@ lazy from datetime import timedelta
 lazy from sqlmodel import col, delete, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ..db.models.asset import Asset, AssetDelivery
-lazy from ..db.models.download_job import DownloadJob
-lazy from ..db.models.job_result import JobRun
-lazy from ..db.session import Database
-lazy from ..domain import JobStatus
-lazy from ..repositories.downloads import DownloadJobRepository
-lazy from ..repositories.media_items import MediaItemRepository
-lazy from ..repositories.terms import TermRepository
-lazy from ..utils.time import utc_now
-lazy from .storage.image_cache import ImageCache
+lazy from overture.db.models.asset import Asset, AssetDelivery
+lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.models.job_result import JobRun
+lazy from overture.db.session import Database
+lazy from overture.domain import JobStatus
+lazy from overture.repositories.downloads import DownloadJobRepository
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.repositories.terms import TermRepository
+lazy from overture.services.storage.image_cache import ImageCache
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +48,7 @@ class RetentionResult:
 
     @property
     def total(self) -> int:
-        """Return the number of rows deleted across the sweeps."""
+        """The number of rows deleted across the sweeps."""
         return self.download_jobs + self.media_items + self.terms
 
 

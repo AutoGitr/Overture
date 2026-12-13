@@ -20,8 +20,16 @@
       <Metric label="WAL File" value={formatBytes(stats.database.wal_size_bytes)} />
     {/if}
     <Metric label="Total DB Footprint" value={formatBytes(stats.database.total_size_bytes)} />
-    <Metric label="Pages" value={stats.database.page_count.toLocaleString()} detail={`${stats.database.page_size} B/page`} />
-    <Metric label="Freelist / Free" value={formatBytes(stats.database.free_size_bytes)} detail={`${stats.database.freelist_count} pages`} />
+    <Metric
+      label="Pages"
+      value={stats.database.page_count.toLocaleString()}
+      detail="{stats.database.page_size} B/page"
+    />
+    <Metric
+      label="Freelist / Free"
+      value={formatBytes(stats.database.free_size_bytes)}
+      detail="{stats.database.freelist_count} pages"
+    />
   </MetricGrid>
 </section>
 
@@ -57,18 +65,16 @@
   <MetricGrid>
     <Metric label="Total backups" value={String(stats.backups.total_backups)} />
     <Metric label="Backup storage" value={formatBytes(stats.backups.total_size_bytes)} />
-    <Metric label="Latest backup" value={stats.backups.latest_backup_at
+    <Metric
+      label="Latest backup"
+      value={stats.backups.latest_backup_at
         ? formatInstant(stats.backups.latest_backup_at)
-        : "None"} />
+        : "None"}
+    />
   </MetricGrid>
 </section>
 
 <style>
-
-
-
-
-
   .section-title-row {
     display: flex;
     align-items: center;

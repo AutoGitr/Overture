@@ -16,7 +16,7 @@ describe("jobSnapshots", () => {
       error: undefined,
       request: new Request("http://localhost"),
       response: new Response(),
-    } as any);
+    } as unknown as Awaited<ReturnType<typeof sdk.clearJobSnapshot>>);
 
     const cleared = await clearJobResult("audit");
     expect(cleared).toBe(true);
@@ -31,7 +31,7 @@ describe("jobSnapshots", () => {
       error: undefined,
       request: new Request("http://localhost"),
       response: new Response(),
-    } as any);
+    } as unknown as Awaited<ReturnType<typeof sdk.clearJobSnapshot>>);
 
     const cleared = await clearJobResult("audit");
     expect(cleared).toBe(false);

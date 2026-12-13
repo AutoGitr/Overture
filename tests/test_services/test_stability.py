@@ -5,10 +5,11 @@ lazy import os
 lazy import sys
 lazy import threading
 lazy import time
+lazy from collections.abc import Callable
 lazy from concurrent.futures import ThreadPoolExecutor
 lazy from io import BytesIO
 lazy from pathlib import Path
-lazy from typing import override
+lazy from typing import Any, override
 
 lazy import pytest
 lazy from PIL import Image
@@ -21,6 +22,7 @@ lazy from overture.jobs.slot import ManagedBackgroundJob
 lazy from overture.services import image_workers as workers_module
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.utils.cache import AsyncMemoizer
+lazy from overture.utils.errors import OvertureError
 lazy from overture.utils.image import UnsupportedImageFormatError
 lazy from overture.utils.process import run_process
 lazy from overture.utils.threads import owned_thread
@@ -144,7 +146,7 @@ async def test_image_worker_failure_retires_pool_and_allows_subsequent_work(
         monkeypatch.setattr(workers_module, "WORK_TIMEOUT_SECONDS", 1)
         started = tmp_path / "started"
         start = time.monotonic()
-        with pytest.raises(OSError, match="Image worker failed"):
+        with pytest.raises(OvertureError, match="Image worker failed"):
             await service.compute_from_bytes(os.fsencode(started))
         assert time.monotonic() - start < 10
         if failure == "timeout":
@@ -152,7 +154,7 @@ async def test_image_worker_failure_retires_pool_and_allows_subsequent_work(
         monkeypatch.setattr(workers_module, "compute_phash_from_bytes", original)
         monkeypatch.setattr(workers_module, "WORK_TIMEOUT_SECONDS", 30)
         # An invalid image is an operation failure, not another broken pool.
-        with pytest.raises(OSError, match="cannot identify image"):
+        with pytest.raises(UnsupportedImageFormatError, match="Unreadable image"):
             await service.compute_from_bytes(b"not an image")
         assert service.healthy
     finally:
@@ -186,7 +188,13 @@ async def test_finalization_holds_slot_until_terminal_projection_is_saved() -> N
 
     class Publisher(RecordingPublisher):
         @override
-        async def broadcast(self, event, payload=None, *, before_publish=None) -> None:
+        async def broadcast(
+            self,
+            event: str,
+            payload: Any = None,
+            *,
+            before_publish: Callable[[str, Any], None] | None = None,
+        ) -> None:
             entering.set()
             await release.wait()
             await super().broadcast(event, payload, before_publish=before_publish)

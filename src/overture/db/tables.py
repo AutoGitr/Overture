@@ -36,3 +36,11 @@ def table_description(model: type[SQLModel]) -> str:
     """The first line of the model's own docstring, never one it inherits."""
     doc = vars(model).get("__doc__")
     return inspect.cleandoc(doc).split("\n", 1)[0] if isinstance(doc, str) else ""
+
+
+table_models()
+
+#: Schema for every table the models declare. Depend on this rather than on
+#: ``SQLModel.metadata`` directly: reaching it through this module is what
+#: guarantees every model has been imported and registered its table.
+metadata = SQLModel.metadata

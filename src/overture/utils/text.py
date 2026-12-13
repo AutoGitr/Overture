@@ -11,6 +11,6 @@ def count_label(count: int, noun: str) -> str:
 def spoken_list(names: Iterable[str]) -> str:
     """Join *names* as a sentence lists them, such as "Plex, Jellyfin and Emby"."""
     listed = list(names)
-    if len(listed) < 2:
+    if len(listed) <= 1:
         return "".join(listed)
     return f"{', '.join(listed[:-1])} and {listed[-1]}"

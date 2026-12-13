@@ -1,35 +1,35 @@
 """Artwork download handling."""
 
 lazy from collections.abc import Collection
-lazy from urllib.parse import urlsplit
 
-lazy import httpx2
-
-lazy from ...config import Settings
-lazy from ...db.models.download_job import DownloadJob
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.session import Database
-lazy from ...domain import ServerType
-lazy from ...integrations.proxy import ProxyClientManager
-lazy from ...media_servers.registry import ProviderRegistry
-lazy from ...repositories.seasons import SeasonRepository
-lazy from ...utils.art_urls import PublicArtUrl, public_art_url
-lazy from ...utils.image import UnsupportedImageFormatError
-lazy from ...utils.image_fetch import (
+lazy from overture.config import Settings
+lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import Database
+lazy from overture.domain import ServerType
+lazy from overture.integrations.proxy import ProxyClientManager
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.services.downloads.results import (
+    DownloadedArt,
+    DownloadTarget,
+    PreparedDownload,
+)
+lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.storage.assets import AssetStorage, require_folder_path
+lazy from overture.services.storage.image_cache import ImageCache
+lazy from overture.services.themes.youtube_resolver import DownloadError
+lazy from overture.utils.art_urls import PublicArtUrl, public_art_url
+lazy from overture.utils.image_fetch import (
     RATE_LIMIT_RETRIES,
-    RemoteImageError,
+    ImageHostUnreachableError,
     fetch_image,
 )
-lazy from ...utils.progress import ProgressCallback, StepProgress
-lazy from ...utils.security import remove_sensitive_url_params
-lazy from ...utils.ssrf import is_private_url
-lazy from ...utils.threads import owned_thread
-lazy from ..image_workers import ImageWorkers
-lazy from ..storage.assets import AssetStorage, require_folder_path
-lazy from ..storage.image_cache import ImageCache
-lazy from ..themes.youtube_resolver import DownloadError
-lazy from .results import DownloadedArt, DownloadTarget, PreparedDownload
+lazy from overture.utils.progress import ProgressCallback, StepProgress
+lazy from overture.utils.security import remove_sensitive_url_params
+lazy from overture.utils.ssrf import is_private_url
+lazy from overture.utils.threads import owned_thread
 
 
 class DownloadArtHandler:
@@ -64,7 +64,8 @@ class DownloadArtHandler:
         """Download the chosen artwork, reporting the bytes as they arrive.
 
         Raises:
-            DownloadError: When the URL is private, or the fetch fails.
+            DownloadError: When the URL is private, or its media server is down.
+            RemoteImageError: When the fetch fails.
         """
         if not trusted_media_server and await is_private_url(target_url):
             raise DownloadError(
@@ -86,15 +87,10 @@ class DownloadArtHandler:
                 transfer_slots=None,
                 rate_limit_retries=RATE_LIMIT_RETRIES,
             )
-        except RemoteImageError as exc:
-            raise DownloadError(str(exc)) from exc
-        except httpx2.HTTPError as exc:
+        except ImageHostUnreachableError as exc:
             if server is not None and server.health.current.down:
                 raise DownloadError(server.health.current.message) from exc
-            detail = str(exc) or type(exc).__name__
-            raise DownloadError(
-                f"Could not reach {urlsplit(target_url).hostname}: {detail}"
-            ) from exc
+            raise
         return fetched.data
 
     async def _uploaded_image(self, upload_hash: str, progress: StepProgress) -> bytes:
@@ -202,11 +198,8 @@ class DownloadArtHandler:
         await progress.enter("writing")
         # Kept before anything is written beside the media, so the slot that
         # records this image never lacks its cached copy.
-        try:
-            original = await self._image_cache.store_original(image_data)
-            await self._image_cache.thumb(original)
-        except UnsupportedImageFormatError as exc:
-            raise DownloadError(str(exc)) from exc
+        original = await self._image_cache.store_original(image_data)
+        await self._image_cache.thumb(original)
         return PreparedDownload(
             data=image_data,
             file_hash=original.file_hash,

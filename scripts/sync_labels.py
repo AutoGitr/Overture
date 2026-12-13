@@ -13,6 +13,10 @@ lazy from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[1]
 
 
+#: The longest description GitHub takes for a label.
+_MAX_DESCRIPTION = 100
+
+
 class Label(TypedDict, closed=True):
     """A repository label, as ``.github/labels.json`` lists it."""
 
@@ -73,7 +77,7 @@ def load_labels(root: Path = ROOT) -> list[Label]:
     for label in labels:
         if not re.fullmatch(r"[0-9a-f]{6}", label["color"]):
             raise ValueError(f"Invalid color for {label['name']}")
-        if not label["description"] or len(label["description"]) > 100:
+        if not label["description"] or len(label["description"]) > _MAX_DESCRIPTION:
             raise ValueError(f"Invalid description for {label['name']}")
         name = label["name"]
         if not name or name != name.strip() or name.casefold() in names:

@@ -15,7 +15,7 @@ type ListOptions = {
 /** Renders the controls with the fields the sidebar passes for a list. */
 function renderControls(props: Partial<ComponentProps<typeof SidebarControls>> & ListOptions = {}) {
   const { mode = "items", tab = "movie", tmdbConfigured = false, ...rest } = props;
-  const searchField = rest.searchField ?? "title";
+  const searchField: Parameters<typeof searchPlaceholder>[2] = rest.searchField ?? "title";
   const handlers = {
     onOpenFilters: vi.fn(),
     onResetFilters: vi.fn(),

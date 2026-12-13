@@ -28,8 +28,7 @@
   import { CatalogBrowsing } from "../utils/catalogBrowsing.svelte";
   import { ItemRecordActions } from "../utils/itemRecordActions.svelte";
   import { catalogStatus, statusTone } from "../utils/sidebarShared";
-  import { holdsSomething } from "../utils/assetDeliveries";
-  import { deliveryNote } from "../utils/assetDeliveries";
+  import { deliveryNote, holdsSomething } from "../utils/assetDeliveries";
   import CollectionBadge from "./CollectionBadge.svelte";
   import ContributeIssueLink from "./ContributeIssueLink.svelte";
   import ArtPanel from "./ArtPanel.svelte";
@@ -148,7 +147,7 @@
     artTarget
       ? (artPreviewState.previewFor(artTarget, "poster") ?? itemArtDisplayUrl(artTarget, "poster"))
       : catalogEntry
-        ? (detail && catalogLocalArtUrl(detail, catalogPoster, "poster")) ?? catalogPoster
+        ? ((detail && catalogLocalArtUrl(detail, catalogPoster, "poster")) ?? catalogPoster)
         : preview
           ? remotePosterUrl(preview)
           : null,
@@ -173,7 +172,7 @@
   }
 
   async function clearArt(tab: ArtSubTab | "all") {
-    if (!catalog)
+    if (!catalog) {
       return tab === "all"
         ? actions.clearAllArt()
         : actions.clearArt(
@@ -182,12 +181,13 @@
               ? (seasons.find((season) => season.season_num === view.drillSeasonNum)?.id ?? null)
               : null,
           );
+    }
     void catalog.draft.save(
       tab === "all"
         ? {
             [catalog.posterField]: null,
             background_url: null,
-            ...((catalog.entry.media_type === "show") && { seasons: [] }),
+            ...(catalog.entry.media_type === "show" && { seasons: [] }),
           }
         : tab === "seasons"
           ? {
@@ -206,17 +206,18 @@
 
   function openLibrary() {
     if (!detail || !catalogEntry) return;
-    if (detail.library_item_id && catalogEntry.media_type !== "collection")
+    if (detail.library_item_id && catalogEntry.media_type !== "collection") {
       void goToItem({
         id: detail.library_item_id,
         title: catalogEntry.title,
         media_type: catalogEntry.media_type,
       });
-    else if (detail.library_collection_id)
+    } else if (detail.library_collection_id) {
       goToCollection({
         id: detail.library_collection_id,
         title: catalogEntry.title,
       });
+    }
   }
 </script>
 
@@ -226,9 +227,7 @@
   recordActions={item || catalog ? recordActions : undefined}
   {backgroundUrl}
   posterHref={serverLinks.lead?.href ?? null}
-  posterLinkTitle={serverLinks.lead
-    ? serverLinkTitle(serverLinks.lead.serverId)
-    : null}
+  posterLinkTitle={serverLinks.lead ? serverLinkTitle(serverLinks.lead.serverId) : null}
   emptyMessage={emptyMessage ??
     `Select a ${
       uiState.sidebarMode === "collections"
@@ -241,13 +240,14 @@
   title={subject?.title ?? ""}
 >
   {#snippet emptyIcon()}
-    {@const Icon =
-      MEDIA_ICONS[uiState.sidebarMode === "collections" ? "collection" : uiState.sidebarTab]}
+    {const Icon = $derived(
+      MEDIA_ICONS[uiState.sidebarMode === "collections" ? "collection" : uiState.sidebarTab],
+    )}
     <Icon size={64} />
   {/snippet}
 
   {#snippet posterIcon()}
-    {@const Icon = MEDIA_ICONS[subject?.media_type ?? "collection"]}
+    {const Icon = $derived(MEDIA_ICONS[subject?.media_type ?? "collection"])}
     <Icon size={48} />
   {/snippet}
 
@@ -262,12 +262,13 @@
     <ServerLinkBadges links={serverLinks.others} />
     <ExternalLinkBadges {subject} mode={view.mode} {artType} season={drillSeason} />
     {#if item?.catalog_entry_key && catalogBrowsing.browsable}
-      {@const entryKey = item.catalog_entry_key}
+      {const entryKey = $derived(item.catalog_entry_key)}
       <IdBadge
         title="Open in OvertureDB"
         icon="/brand/overturedb-logo.svg"
         alt="OvertureDB"
-        onselect={() => goToCatalogEntry({ media_type: item.media_type, entry_key: entryKey }, view)}
+        onselect={() =>
+          goToCatalogEntry({ media_type: item.media_type, entry_key: entryKey }, view)}
       />
     {/if}
     {#if detail?.library_item_id ?? detail?.library_collection_id}
@@ -286,7 +287,8 @@
       />
     {/if}
     <ContributeIssueLink issue={detail ? detail.draft_issue : item ? itemIssue.data : null} />
-    {#if detail?.draft}<button type="button"
+    {#if detail?.draft}<button
+        type="button"
         class="btn btn-ghost btn-sm"
         disabled={catalog?.draft.busy}
         onclick={async () => catalog?.draft.discard()}>Discard draft</button

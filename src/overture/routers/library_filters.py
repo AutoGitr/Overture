@@ -1,19 +1,16 @@
 """Custom library filters: what they test, what they match, and saved ones."""
 
-lazy from ..dependencies import (
-    LibraryFiltersDep,
-    SavedFiltersDep,
-)
-lazy from ..schemas.common import StatusResponse
-lazy from ..schemas.library_filters import (
+lazy from overture.dependencies import LibraryFiltersDep, SavedFiltersDep
+lazy from overture.routers.auth import READS_ONLY, media_server_router
+lazy from overture.routers.parameters import MediaTypeQuery, SavedFilterIdPath
+lazy from overture.schemas.common import StatusResponse
+lazy from overture.schemas.library_filters import (
     LibraryFilterCapabilities,
     LibraryFilterMatch,
     LibraryFilterMatchRequest,
     SavedFilterRead,
     SavedFilterWrite,
 )
-lazy from .auth import READS_ONLY, media_server_router
-lazy from .parameters import MediaTypeQuery, SavedFilterIdPath
 
 router = media_server_router(prefix="/library/filters", tags=[])
 

@@ -21,7 +21,7 @@ lazy from overture.services.catalog.issue import (
     item_issue,
 )
 lazy from overture.utils.art_urls import PublicArtUrl
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import NotFoundError
 lazy from overture.utils.time import utc_now
 lazy from tests.collection_helpers import stored_collection
 lazy from tests.factories import seed_theme
@@ -86,7 +86,7 @@ async def test_an_item_without_selections_has_no_issue(
     issue = await item_issue(movie.id, database=database)
 
     assert (issue.url, issue.reason) == (None, "Nothing is selected to contribute")
-    with pytest.raises(PublicServiceError, match="Item not found"):
+    with pytest.raises(NotFoundError, match="Item not found"):
         await item_issue(movie.id + 1, database=database)
 
 

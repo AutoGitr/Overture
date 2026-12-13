@@ -33,9 +33,9 @@
     <MEDIA_ICONS.collection size={30} aria-hidden="true" />
   </IdBadge>
 {:else if entry}
-  {@const entryKey = entry.entry_key}
+  {const entryKey = $derived(entry.entry_key)}
   <IdBadge
-    title={`Open its collection, ${entry.entry.title}, in OvertureDB`}
+    title="Open its collection, {entry.entry.title}, in OvertureDB"
     onselect={() => goToCatalogEntry({ media_type: "collection", entry_key: entryKey })}
   >
     <MEDIA_ICONS.collection size={30} aria-hidden="true" />

@@ -63,11 +63,11 @@ def _known(column: str, values: tuple[str, ...]) -> str:
 
 def upgrade() -> None:
     """Drop unreadable rows, then admit only each enum's values."""
-    unknown_runs = f"SELECT id FROM job_runs WHERE NOT {_known('kind', _KINDS)}"  # noqa: S608 -- fixed values
+    unknown_runs = f"SELECT id FROM job_runs WHERE NOT {_known('kind', _KINDS)}"  # ruff: ignore[suspicious-sql-string-construction] -- fixed values
     for table in ("job_log_lines", "job_results"):
-        op.execute(f"DELETE FROM {table} WHERE run_id IN ({unknown_runs})")  # noqa: S608 -- fixed table names
+        op.execute(f"DELETE FROM {table} WHERE run_id IN ({unknown_runs})")  # ruff: ignore[suspicious-sql-string-construction] -- fixed table names
     for table, column, _, values in _COLUMNS:
-        op.execute(f"DELETE FROM {table} WHERE NOT {_known(column, values)}")  # noqa: S608 -- fixed table and column names
+        op.execute(f"DELETE FROM {table} WHERE NOT {_known(column, values)}")  # ruff: ignore[suspicious-sql-string-construction] -- fixed table and column names
     for table, column, name, values in _COLUMNS:
         with op.batch_alter_table(table) as batch:
             batch.alter_column(

@@ -123,7 +123,7 @@ export function splitList(text: string): string[] {
 }
 
 /** A TMDB page's URL ends in its ID, alone or before a slug: `/list/8136-best`. */
-const TMDB_URL_ID = /\/([1-9]\d*)(?:-[^/]*)?\/?(?:[?#].*)?$/;
+const TMDB_URL_ID = /\/([1-9]\d*)(?:-[^/?#]*)?\/?(?:[?#].*)?$/;
 
 /** TMDB IDs typed as numbers or TMDB page URLs, and the entries that are neither. */
 export function parseIds(text: string): { ids: number[]; invalid: string[] } {

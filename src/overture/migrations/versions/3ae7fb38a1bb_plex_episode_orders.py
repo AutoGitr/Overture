@@ -94,7 +94,7 @@ def downgrade() -> None:
                 continue
             old = _DOWNGRADED.get(new)
             conn.exec_driver_sql(
-                f"UPDATE {table} SET {column} = ? WHERE {column} = ?",  # noqa: S608 -- fixed table and column names
+                f"UPDATE {table} SET {column} = ? WHERE {column} = ?",  # ruff: ignore[suspicious-sql-string-construction] -- fixed table and column names
                 (old or (None if inherits else _DEFAULT), new),
             )
     _retype(_BEFORE, _ORDERS)

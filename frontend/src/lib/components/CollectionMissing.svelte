@@ -4,10 +4,7 @@
     getCollectionMissingOptions,
     requestCollectionMissingMutation,
   } from "../../generated/rest/@tanstack/svelte-query.gen";
-  import type {
-    CollectionDetail,
-    CollectionRequestTitle,
-  } from "../../generated/rest/types.gen";
+  import type { CollectionDetail, CollectionRequestTitle } from "../../generated/rest/types.gen";
   import { createNotifier } from "../stores/notificationState.svelte";
   import { getSectionView } from "../stores/sectionState.svelte";
   import { settingsState } from "../stores/settingsState.svelte";
@@ -58,7 +55,7 @@
     onretry={async () => missing.refetch()}
   />
   {#if missing.data}
-    {@const data = missing.data}
+    {const data = $derived(missing.data)}
     {#if data.titles.length > 0}
       <ul class="missing">
         {#each data.titles as title (`${title.media_type}:${title.tmdb_id}`)}
@@ -71,7 +68,7 @@
                 type="button"
                 class="btn btn-ghost btn-sm"
                 disabled={request.isPending}
-                aria-label={`Request ${title.title} from ${ARR_NAMES[title.media_type]}`}
+                aria-label="Request {title.title} from {ARR_NAMES[title.media_type]}"
                 onclick={() =>
                   void requestTitles([{ tmdb_id: title.tmdb_id, media_type: title.media_type }])}
                 >Request</button

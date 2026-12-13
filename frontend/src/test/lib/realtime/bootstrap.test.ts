@@ -16,7 +16,7 @@ describe("loadRealtimeSnapshot", () => {
       error: undefined,
       request: new Request("http://localhost"),
       response: new Response(),
-    } as any);
+    } as unknown as Awaited<ReturnType<typeof sdk.getRealtimeSnapshot>>);
 
     const controller = new AbortController();
     await loadRealtimeSnapshot(controller.signal);
@@ -34,7 +34,7 @@ describe("loadRealtimeSnapshot", () => {
       error: undefined,
       request: new Request("http://localhost"),
       response: new Response(),
-    } as any);
+    } as unknown as Awaited<ReturnType<typeof sdk.getRealtimeSnapshot>>);
 
     await expect(loadRealtimeSnapshot(controller.signal)).rejects.toThrow();
   });

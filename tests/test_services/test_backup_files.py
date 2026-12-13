@@ -14,6 +14,7 @@ lazy from overture.services.backup.files import (
     DatedBackup,
     retained_backups,
 )
+lazy from overture.utils.errors import OvertureError
 
 _LATEST_TWO = BackupRetention(latest=2, daily=0, weekly=0, monthly=0)
 
@@ -112,7 +113,7 @@ async def test_backup_without_retention_keeps_existing_backups(tmp_path: Path) -
 
 
 async def test_create_backup_reports_missing_database(tmp_path: Path) -> None:
-    with pytest.raises(RuntimeError):
+    with pytest.raises(OvertureError):
         await _store(tmp_path).create(retention=BackupRetention())
 
 

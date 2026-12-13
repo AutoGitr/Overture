@@ -2,13 +2,13 @@
 
 lazy from collections.abc import Sequence
 
-lazy from ...config import Settings
-lazy from ...domain import FilterOperator, Integration, MediaType, SourceType
-lazy from ...integrations.arr import ArrClient
-lazy from ...integrations.mdblist import MDBListClient, MdblistList
-lazy from ...integrations.tmdb import TMDBClient
-lazy from ...repositories.collection_items import CollectionItem
-lazy from ...schemas.collections import (
+lazy from overture.config import Settings
+lazy from overture.domain import FilterOperator, Integration, MediaType, SourceType
+lazy from overture.integrations.arr import ArrClient
+lazy from overture.integrations.mdblist import MDBListClient, MdblistList
+lazy from overture.integrations.tmdb import TMDBClient
+lazy from overture.repositories.collection_items import CollectionItem
+lazy from overture.schemas.collections import (
     ArrTagRead,
     CollectionLibraryCriteria,
     CollectionSource,
@@ -24,11 +24,15 @@ lazy from ...schemas.collections import (
     TmdbListSource,
     TmdbPersonSource,
 )
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.hashing import text_digest
+lazy from overture.utils.errors import (
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+)
+lazy from overture.utils.hashing import text_digest
 
 SOURCE_LABELS: frozendict[SourceType, str] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         SourceType.TMDB_COLLECTION: "TMDB franchise",
         SourceType.TMDB_LIST: "TMDB list",
         SourceType.TMDB_ITEM: "TMDB title list",
@@ -48,7 +52,7 @@ _SHOW_SOURCES = frozenset({SourceType.SONARR_TAG})
 
 #: What to set up before a source that reads an integration can be used.
 _SETUP: frozendict[Integration, str] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         Integration.TMDB: "Set TMDB_READ_ACCESS_TOKEN to use TMDB",
         Integration.MDBLIST: "Set MDBLIST_API_KEY to use MDBList",
         Integration.RADARR: "Set RADARR_URL and RADARR_API_KEY to use Radarr",
@@ -183,7 +187,7 @@ class SourceResolver:
     def require(self, source: SourceType, media_type: MediaType) -> None:
         """Reject a source that cannot select items of the media type."""
         if reason := self.unavailable(source, media_type):
-            raise PublicServiceError(422, reason)
+            raise InvalidRequestError(reason)
 
     def arr(self, media_type: MediaType) -> ArrClient:
         """Radarr for movies, Sonarr for shows."""
@@ -213,10 +217,10 @@ class SourceResolver:
         """Public MDBList lists named like *query*.
 
         Raises:
-            PublicServiceError: 409 without an MDBList key.
+            ConflictError: Without an MDBList key.
         """
         if not self._config.mdblist_configured:
-            raise PublicServiceError(409, "Set MDBLIST_API_KEY to search MDBList")
+            raise ConflictError("Set MDBLIST_API_KEY to search MDBList")
         return await self._mdblist.search_lists(query)
 
     async def summary(
@@ -329,8 +333,8 @@ class SourceResolver:
             case TmdbCollectionSource():
                 franchise = await self._tmdb.get_collection(source.collection_id)
                 if franchise is None:
-                    raise PublicServiceError(
-                        404, "TMDB collection not found; membership was kept"
+                    raise NotFoundError(
+                        "TMDB collection not found; membership was kept"
                     )
                 return [part.tmdb_id for part in franchise.parts]
 

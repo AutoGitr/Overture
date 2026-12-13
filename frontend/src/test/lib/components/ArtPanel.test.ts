@@ -1,4 +1,3 @@
-import { appSettings } from "../../helpers/fixtures";
 import { fireEvent, screen, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +9,13 @@ import { goToItemArt, route } from "../../../lib/router/routes";
 import { artPreviewState } from "../../../lib/stores/artPreviewState.svelte";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
 import type { MediaItemRead, TmdbItemPreview } from "../../../generated/rest/types.gen";
-import { artCandidate, artMatchResponse, mediaItem, season } from "../../helpers/fixtures";
+import {
+  appSettings,
+  artCandidate,
+  artMatchResponse,
+  mediaItem,
+  season,
+} from "../../helpers/fixtures";
 import { renderWithQueryClient } from "../../helpers/render";
 
 const {
@@ -119,14 +124,6 @@ function selected(jobId: string | null) {
   return { selection: { job_id: jobId, status: jobId ? "enqueued" : "selected" }, item: saved };
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((complete) => {
-    resolve = complete;
-  });
-  return { promise, resolve };
-}
-
 describe("ArtPanel request ownership", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -216,7 +213,7 @@ describe("ArtPanel request ownership", () => {
         auto_advance: "slots_and_items",
       }),
     );
-    const pending = deferred<{ data: ReturnType<typeof selected> }>();
+    const pending = Promise.withResolvers<{ data: ReturnType<typeof selected> }>();
     saveArt.mockReturnValueOnce(pending.promise);
     renderArtTab();
     await pasteUrl("https://images.test/poster.jpg");
@@ -229,8 +226,8 @@ describe("ArtPanel request ownership", () => {
 
   it("matches the selected slot independently of a previous pending match", async () => {
     settingsState.current.auto_match_art = true;
-    const first = deferred<{ data: object }>();
-    const second = deferred<{ data: object }>();
+    const first = Promise.withResolvers<{ data: object }>();
+    const second = Promise.withResolvers<{ data: object }>();
     matchArt.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     const { rerender, props } = renderArtTab();
     await waitFor(() => expect(matchArt).toHaveBeenCalledTimes(1));
@@ -257,7 +254,7 @@ describe("ArtPanel request ownership", () => {
   });
 
   it("keeps a queued download attached to the season that requested it", async () => {
-    const pending = deferred<{ data: ReturnType<typeof selected> }>();
+    const pending = Promise.withResolvers<{ data: ReturnType<typeof selected> }>();
     saveArt.mockReturnValue(pending.promise);
     getSeasons.mockResolvedValue({
       data: [
@@ -472,7 +469,7 @@ describe("ArtPanel request ownership", () => {
         },
       },
     });
-    const accepted = deferred<{ data: ReturnType<typeof selected> }>();
+    const accepted = Promise.withResolvers<{ data: ReturnType<typeof selected> }>();
     saveArt.mockReturnValueOnce(accepted.promise);
     const item = mediaItem({ id: 1 });
     renderArtTab({ item });
@@ -505,7 +502,7 @@ describe("ArtPanel request ownership", () => {
 
     const label = await screen.findByText(/Distance/);
     expect(label).toBeInTheDocument();
-    expect(label.textContent).toContain("\u{2264}");
+    expect(label.textContent).toContain("≤");
 
     const thresholdInput = screen.getByLabelText(/Distance/);
     expect(thresholdInput).toBeInTheDocument();

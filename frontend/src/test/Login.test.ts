@@ -133,7 +133,7 @@ describe("Login", () => {
     renderWithQueryClient(Login, { onLogin: vi.fn() });
 
     expect(screen.getByRole("heading", { name: "Overture" })).toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent("Over\u{E8}ture");
+    expect(document.body).not.toHaveTextContent("Overèture");
   });
 
   it("calls the login API and parent callback on success", async () => {

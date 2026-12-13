@@ -2,14 +2,19 @@
 
 lazy from collections.abc import Iterable, Sequence
 
-lazy from ...catalog_contract.contract import catalog_art_url
-lazy from ...db.ledger import AssetFacts, HoldsAssets, read_asset
-lazy from ...db.models.catalog import CatalogCollection, CatalogItem
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.models.season import Season
-lazy from ...domain import Agreement, CollectionPosterStyle, MediaType, ServerAsset
-lazy from ...schemas.catalog import CatalogSelections
-lazy from .entries import (
+lazy from overture.catalog_contract.contract import catalog_art_url
+lazy from overture.db.ledger import AssetFacts, HoldsAssets, read_asset
+lazy from overture.db.models.catalog import CatalogCollection, CatalogItem
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.season import Season
+lazy from overture.domain import (
+    Agreement,
+    CollectionPosterStyle,
+    MediaType,
+    ServerAsset,
+)
+lazy from overture.schemas.catalog import CatalogSelections
+lazy from overture.services.catalog.entries import (
     catalog_collection_entry,
     catalog_collection_poster,
     collection_poster_field,

@@ -42,13 +42,8 @@ describe("ArtMatch", () => {
   });
 
   it("ignores a second run while one is in flight", async () => {
-    let finish!: (value: ArtMatchResponse) => void;
-    const request = vi.fn(
-      async () =>
-        new Promise<ArtMatchResponse>((resolve) => {
-          finish = resolve;
-        }),
-    );
+    const { promise, resolve: finish } = Promise.withResolvers<ArtMatchResponse>();
+    const request = vi.fn(async () => promise);
     const match = new ArtMatch(request);
 
     const first = match.run(7, "poster", null);

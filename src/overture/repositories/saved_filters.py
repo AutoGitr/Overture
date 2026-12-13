@@ -3,7 +3,7 @@
 lazy from sqlmodel import col, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ..db.models.saved_filter import SavedFilter
+lazy from overture.db.models.saved_filter import SavedFilter
 
 
 class SavedFilterRepository:

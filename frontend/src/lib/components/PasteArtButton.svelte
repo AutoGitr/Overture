@@ -20,7 +20,7 @@
   <button
     type="button"
     class="tab-item"
-    aria-label={`Paste URL & save as ${target.label}`}
+    aria-label="Paste URL &amp; save as {target.label}"
     title={hint}
     onclick={async () => target.paste()}
     disabled={target.busy}

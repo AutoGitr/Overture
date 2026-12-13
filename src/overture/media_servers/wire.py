@@ -9,7 +9,7 @@ lazy from typing import Annotated, Any, Required, TypedDict
 
 lazy from pydantic import Field, TypeAdapter, ValidationError
 
-lazy from .errors import MediaServerError
+lazy from overture.media_servers.errors import MediaServerError
 
 type Identifier = Annotated[str, Field(min_length=1)]
 type Count = Annotated[int, Field(ge=0)]

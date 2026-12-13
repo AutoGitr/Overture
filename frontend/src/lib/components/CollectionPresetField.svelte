@@ -86,7 +86,7 @@
      fields beside it to another row. -->
 <FieldRow
   label="Presets"
-  for={`${id}-preset`}
+  for="{id}-preset"
   hint={several
     ? "Each is saved as choosing it alone and saving would: in every library of its kind, with your defaults."
     : draft.preset?.listing.preset
@@ -96,7 +96,7 @@
   <div class="preset-choice">
     <div class="preset-select">
       <Select
-        id={`${id}-preset`}
+        id="{id}-preset"
         {options}
         placeholder={draft.presets.isFetching ? "Loading presets..." : "Start from presets"}
         bind:values={() => picked, pick}
@@ -131,8 +131,8 @@
       {/each}
       {#if draft.presetGroup}
         <p class="hint">
-          Saving gives the group "{draft.presetGroup.name}" the preset's defaults wherever it
-          leaves one at Default.
+          Saving gives the group "{draft.presetGroup.name}" the preset's defaults wherever it leaves
+          one at Default.
         </p>
       {/if}
     {/if}

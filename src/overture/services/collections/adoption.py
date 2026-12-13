@@ -3,18 +3,17 @@
 lazy import urllib.parse
 lazy from collections.abc import Awaitable, Callable
 
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...domain import CollectionKind
-lazy from ...media_servers.plex.query import (
-    UnmappableFilterError,
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.domain import CollectionKind
+lazy from overture.media_servers.plex.query import (
     decompile_plex_query,
     plex_field,
     plex_field_keys,
     plex_term_key,
 )
-lazy from ...repositories.collection_items import CollectionItemRepository
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...schemas.collections import (
+lazy from overture.repositories.collection_items import CollectionItemRepository
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.schemas.collections import (
     CollectionAdoptionPlan,
     CollectionAdoptionRequest,
     CollectionDetail,
@@ -22,14 +21,18 @@ lazy from ...schemas.collections import (
     CollectionRuleRead,
     CollectionRuleWrite,
 )
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.time import utc_now
-lazy from ..needs import apply_needs
-lazy from .access import CollectionAccess
-lazy from .destinations import place_collection
-lazy from .membership import Membership
-lazy from .reader import CollectionReader
-lazy from .rules import criteria_of, member_criteria, shared_franchise
+lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.destinations import place_collection
+lazy from overture.services.collections.membership import Membership
+lazy from overture.services.collections.reader import CollectionReader
+lazy from overture.services.collections.rules import (
+    criteria_of,
+    member_criteria,
+    shared_franchise,
+)
+lazy from overture.services.needs import apply_needs
+lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.time import utc_now
 
 type SaveRuleCallback = Callable[
     [MediaCollection, CollectionRuleWrite], Awaitable[CollectionRuleRead]
@@ -60,13 +63,13 @@ class CollectionAdoption:
         TMDB collection keep it as their source, and it gives them art and a theme.
 
         Raises:
-            PublicServiceError: 409 when it already has a rule, 422 when its
-                Plex filter has terms criteria cannot express.
+            ConflictError: When it already has a rule.
+            InvalidRequestError: When its Plex filter has terms criteria cannot express.
         """
         async with self._access.database.read_session() as session:
             row = await self._access.require(session, collection_id)
             if row.rule is not None:
-                raise PublicServiceError(409, "Overture already manages it")
+                raise ConflictError("Overture already manages it")
             members = await CollectionItemRepository(session).members(collection_id)
         franchise = shared_franchise(members)
         # Only TMDB can list a franchise's parts on each sync.
@@ -116,8 +119,8 @@ class CollectionAdoption:
         their own.
 
         Raises:
-            PublicServiceError: 409 when it has no server copy to keep, it is
-                its group's separator, its group's set made it, or its Plex
+            ConflictError: When it has no server copy to keep, it is its
+                group's separator, its group's set made it, or its Plex
                 filter reads Overture's labels.
         """
         async with self._access.locked(collection_id):
@@ -137,19 +140,17 @@ class CollectionAdoption:
             row = await self._access.require(session, collection_id)
             rule = row.rule
             if rule is None:
-                raise PublicServiceError(409, "Overture does not manage it")
+                raise ConflictError("Overture does not manage it")
             lead = self._access.servers.lead(row)
             if lead is None:
-                raise PublicServiceError(
-                    409, "It is not on the media server; delete it instead"
-                )
+                raise ConflictError("It is not on the media server; delete it instead")
             if row.kind is CollectionKind.SEPARATOR:
-                raise PublicServiceError(
-                    409, "Its group keeps the separator; change the group instead"
+                raise ConflictError(
+                    "Its group keeps the separator; change the group instead"
                 )
             if row.generated_value is not None and not set_removed:
-                raise PublicServiceError(
-                    409, "Its group's set made it; remove its value from the set"
+                raise ConflictError(
+                    "Its group's set made it; remove its value from the set"
                 )
             if rule.smart and any(
                 self._membership.labels(
@@ -158,8 +159,7 @@ class CollectionAdoption:
                 for part in row.libraries
                 if part.criteria is not None
             ):
-                raise PublicServiceError(
-                    409,
+                raise ConflictError(
                     "Its Plex filter reads labels only Overture keeps; "
                     "make it a regular collection first",
                 )
@@ -188,7 +188,7 @@ class CollectionAdoption:
     async def _smart_adoption_rule(self, row: MediaCollection) -> CollectionRuleWrite:
         part = self._access.servers.lead(row)
         if part is None or part.server_item_id is None:
-            raise PublicServiceError(409, "The collection has no server copy")
+            raise ConflictError("The collection has no server copy")
         media_type = part.media_type
         query = await self._access.servers.smart(part.library_id).filter_of(
             part.server_item_id
@@ -204,10 +204,7 @@ class CollectionAdoption:
                 part.library_id, media_type, key
             )
             names[key] = dict(choices)
-        try:
-            decompiled = decompile_plex_query(query, media_type=media_type, names=names)
-        except UnmappableFilterError as exc:
-            raise PublicServiceError(422, str(exc)) from exc
+        decompiled = decompile_plex_query(query, media_type=media_type, names=names)
         return CollectionRuleWrite(
             libraries=[
                 CollectionLibraryCriteria(

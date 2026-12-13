@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import SourceOrderList from "../../../lib/components/SourceOrderList.svelte";
 
 const labels = { tmdb: "TMDB", fanart: "Fanart.tv", overturedb: "OvertureDB" };
@@ -30,15 +30,6 @@ function layOutRows() {
 }
 
 describe("SourceOrderList", () => {
-  beforeEach(() => {
-    // jsdom has no pointer capture; a drag only needs the call to succeed.
-    HTMLElement.prototype.setPointerCapture = () => {};
-  });
-
-  afterEach(() => {
-    delete (HTMLElement.prototype as Partial<HTMLElement>).setPointerCapture;
-  });
-
   it("lists the sources in order with their selection", async () => {
     const { ontoggle } = renderList();
 

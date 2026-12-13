@@ -65,7 +65,7 @@
 
   <div class="header-actions">
     {#each ["assets", "sync"] as const as tab (tab)}
-      {@const operation = OPERATIONS[tab]}
+      {const operation = $derived(OPERATIONS[tab])}
       <button
         type="button"
         class={["btn btn-ghost header-action-btn", { active: operation.running }]}

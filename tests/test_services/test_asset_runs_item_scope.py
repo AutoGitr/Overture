@@ -4,7 +4,6 @@ lazy import pytest
 lazy from pydantic import ValidationError
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     CURRENT_SELECTION,
@@ -62,7 +61,6 @@ async def test_both_workflows_use_only_explicit_items_and_their_seasons(
     media_item_factory: MediaItemFactory,
     season_factory: SeasonFactory,
     *,
-    app_config: Settings,
     database: Database,
     include_unmonitored: bool,
 ) -> None:
@@ -154,7 +152,6 @@ async def test_fully_saved_chunk_does_not_hide_later_missing_slots(
     db_session: AsyncSession,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     complete = seed_theme(
@@ -203,7 +200,6 @@ async def test_both_workflows_visit_movies_then_shows_by_title(
     db_session: AsyncSession,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     # Saved in the opposite order of the listing, so row order cannot pass.

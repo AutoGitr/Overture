@@ -9195,7 +9195,7 @@
         "description": "How many of some assets Overture holds locally and has matched.",
         "properties": {
           "avg_size_bytes": {
-            "description": "Return the average size of a local file.",
+            "description": "The average size of a local file.",
             "readOnly": true,
             "title": "Avg Size Bytes",
             "type": "integer"
@@ -9206,7 +9206,7 @@
             "type": "integer"
           },
           "local_percentage": {
-            "description": "Return the share of assets with a local file.",
+            "description": "The share of assets with a local file.",
             "readOnly": true,
             "title": "Local Percentage",
             "type": "number"
@@ -9217,7 +9217,7 @@
             "type": "integer"
           },
           "matched_percentage": {
-            "description": "Return the share of assets with a selection and a local file.",
+            "description": "The share of assets with a selection and a local file.",
             "readOnly": true,
             "title": "Matched Percentage",
             "type": "number"
@@ -16459,6 +16459,16 @@
             },
             "description": "An API key asked for a change, or the CSRF token is missing"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Another has that name already"
+          },
           "413": {
             "content": {
               "application/json": {
@@ -16675,6 +16685,16 @@
               }
             },
             "description": "Nothing has the ID or key the path names"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Another has that name already"
           },
           "413": {
             "content": {
@@ -17463,7 +17483,7 @@
                 }
               }
             },
-            "description": "A key has that name already"
+            "description": "Another has that name already"
           },
           "413": {
             "content": {
@@ -20598,7 +20618,7 @@
                 }
               }
             },
-            "description": "A setting it needs is not set"
+            "description": "A setting the service needs is not set"
           },
           "422": {
             "content": {
@@ -20625,7 +20645,7 @@
                 }
               }
             },
-            "description": "A media server failed the request"
+            "description": "The service failed the request"
           },
           "503": {
             "content": {
@@ -20635,7 +20655,7 @@
                 }
               }
             },
-            "description": "A media server is unavailable"
+            "description": "The service is unavailable"
           }
         },
         "security": [
@@ -21381,7 +21401,7 @@
                 }
               }
             },
-            "description": "A setting it needs is not set"
+            "description": "A setting the service needs is not set"
           },
           "422": {
             "content": {
@@ -21408,7 +21428,7 @@
                 }
               }
             },
-            "description": "A media server failed the request"
+            "description": "The service failed the request"
           },
           "503": {
             "content": {
@@ -21418,7 +21438,7 @@
                 }
               }
             },
-            "description": "A media server is unavailable"
+            "description": "The service is unavailable"
           }
         },
         "security": [
@@ -22752,7 +22772,7 @@
                 }
               }
             },
-            "description": "A setting it needs is not set"
+            "description": "A setting the service needs is not set"
           },
           "502": {
             "content": {
@@ -22762,7 +22782,7 @@
                 }
               }
             },
-            "description": "A media server failed the request"
+            "description": "The service failed the request"
           },
           "503": {
             "content": {
@@ -22772,7 +22792,7 @@
                 }
               }
             },
-            "description": "A media server is unavailable"
+            "description": "The service is unavailable"
           }
         },
         "security": [
@@ -22836,7 +22856,7 @@
                 }
               }
             },
-            "description": "A setting it needs is not set"
+            "description": "A setting the service needs is not set"
           },
           "502": {
             "content": {
@@ -22846,7 +22866,7 @@
                 }
               }
             },
-            "description": "A media server failed the request"
+            "description": "The service failed the request"
           },
           "503": {
             "content": {
@@ -22856,7 +22876,7 @@
                 }
               }
             },
-            "description": "A media server is unavailable"
+            "description": "The service is unavailable"
           }
         },
         "security": [
@@ -29831,7 +29851,27 @@
                 }
               }
             },
-            "description": "A setting it needs is not set"
+            "description": "A setting the service needs is not set"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service is unavailable"
           }
         },
         "security": [
@@ -30834,7 +30874,7 @@
                 }
               }
             },
-            "description": "No media server is configured"
+            "description": "Another has that name already"
           },
           "413": {
             "content": {
@@ -31111,7 +31151,7 @@
                 }
               }
             },
-            "description": "No media server is configured"
+            "description": "Another has that name already"
           },
           "413": {
             "content": {
@@ -31655,7 +31695,7 @@
                 }
               }
             },
-            "description": "A setting it needs is not set"
+            "description": "A setting the service needs is not set"
           },
           "422": {
             "content": {
@@ -31673,6 +31713,26 @@
               }
             },
             "description": "The request breaks the schema or a rule"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service is unavailable"
           }
         },
         "security": [
@@ -31745,7 +31805,7 @@
                 }
               }
             },
-            "description": "A setting it needs is not set"
+            "description": "A setting the service needs is not set"
           },
           "422": {
             "content": {
@@ -31763,6 +31823,26 @@
               }
             },
             "description": "The request breaks the schema or a rule"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service is unavailable"
           }
         },
         "security": [
@@ -31856,7 +31936,7 @@
                 }
               }
             },
-            "description": "A setting it needs is not set"
+            "description": "A setting the service needs is not set"
           },
           "422": {
             "content": {
@@ -31874,6 +31954,26 @@
               }
             },
             "description": "The request breaks the schema or a rule"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service is unavailable"
           }
         },
         "security": [
@@ -31968,7 +32068,7 @@
                 }
               }
             },
-            "description": "A setting it needs is not set"
+            "description": "A setting the service needs is not set"
           },
           "422": {
             "content": {
@@ -31986,6 +32086,26 @@
               }
             },
             "description": "The request breaks the schema or a rule"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service is unavailable"
           }
         },
         "security": [
@@ -32162,6 +32282,26 @@
               }
             },
             "description": "The request breaks the schema or a rule"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service is unavailable"
           }
         },
         "security": [
@@ -32285,7 +32425,7 @@
                 }
               }
             },
-            "description": "A setting it needs is not set"
+            "description": "A setting the service needs is not set"
           },
           "422": {
             "content": {
@@ -32303,6 +32443,26 @@
               }
             },
             "description": "The request breaks the schema or a rule"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service is unavailable"
           }
         },
         "security": [
@@ -32397,7 +32557,7 @@
                 }
               }
             },
-            "description": "A setting it needs is not set"
+            "description": "A setting the service needs is not set"
           },
           "422": {
             "content": {
@@ -32415,6 +32575,26 @@
               }
             },
             "description": "The request breaks the schema or a rule"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service is unavailable"
           }
         },
         "security": [
@@ -32529,7 +32709,7 @@
                 }
               }
             },
-            "description": "A setting it needs is not set"
+            "description": "A setting the service needs is not set"
           },
           "413": {
             "content": {
@@ -32562,6 +32742,26 @@
               }
             },
             "description": "The request breaks the schema or a rule"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The service is unavailable"
           }
         },
         "security": [

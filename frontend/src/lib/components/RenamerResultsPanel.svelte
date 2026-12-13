@@ -36,9 +36,9 @@
     onToggleGroup={(key) => renamerState.toggleGroup(key)}
   >
     {#snippet row(idx: number, style: string)}
-      {@const shown = renamerState.shown[idx]}
+      {const shown = $derived(renamerState.shown[idx])}
       {#if shown}
-        {@const { index, item: issue } = shown}
+        {const { index, item: issue } = $derived(shown)}
         <IssueRow
           {style}
           checked={issue.selected && renamerState.isActionable(issue)}

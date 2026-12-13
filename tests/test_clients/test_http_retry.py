@@ -15,7 +15,7 @@ class TestClientRetry:
                 self.calls = 0
 
             async def request(
-                self, method: str, url: str, **kwargs: Any
+                self, method: str, url: str, **_kwargs: Any
             ) -> httpx2.Response:
                 self.calls += 1
                 request = httpx2.Request(method, url)
@@ -37,7 +37,7 @@ class TestClientRetry:
     async def test_raises_last_exception_after_retry_exhaustion(self) -> None:
         class FakeClient:
             async def request(
-                self, method: str, url: str, **kwargs: Any
+                self, _method: str, _url: str, **_kwargs: Any
             ) -> httpx2.Response:
                 raise httpx2.ConnectTimeout("timed out")
 

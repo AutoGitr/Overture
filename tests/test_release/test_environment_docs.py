@@ -53,7 +53,7 @@ def test_documented_defaults_are_the_ones_settings_use() -> None:
             str(default).lower()
             if isinstance(default, bool)
             else ""
-            if default in ("", None, ())
+            if default in {"", None, ()}
             else str(default)
         )
         shown = re.match(r"`([^`]*)`", documented[name])

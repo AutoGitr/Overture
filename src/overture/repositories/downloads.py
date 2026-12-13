@@ -7,9 +7,9 @@ lazy from typing import NamedTuple
 lazy from sqlmodel import col, delete, func, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ..db.models.download_job import DownloadJob
-lazy from ..db.models.media_item import MediaItem
-lazy from ..domain import (
+lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.domain import (
     ACTIVE_JOB_STATUSES,
     ArtType,
     AssetScope,

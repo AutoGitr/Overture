@@ -57,5 +57,4 @@
     flex: 1;
     min-width: min(200px, 100%);
   }
-
 </style>

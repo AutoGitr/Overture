@@ -188,9 +188,7 @@
         <PendingButton
           class="btn btn-primary"
           onclick={renameSelected}
-          title={renameable.length > 0
-            ? undefined
-            : "Select files without a conflict to rename"}
+          title={renameable.length > 0 ? undefined : "Select files without a conflict to rename"}
           disabled={renameable.length === 0 || busy}
           pending={renameRequest.isPending}
         >

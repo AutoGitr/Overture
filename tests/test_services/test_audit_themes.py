@@ -78,7 +78,7 @@ class ThemeProvider:
         assert server_item_id == "s1"
         return self.themes
 
-    def get_download_headers(self, url: str) -> dict[str, str]:
+    def get_download_headers(self, _url: str) -> dict[str, str]:
         return {}
 
 
@@ -178,7 +178,7 @@ async def _audit(
         theme_handler=unused(DownloadThemeHandler),
         publisher=NullEventPublisher(),
     )
-    _, results = await audit_target(AuditTarget(1), context=context)
+    results = await audit_target(AuditTarget(1), context=context)
     actionable = differences(results)
     return (actionable or results)[0], actionable
 
@@ -210,6 +210,7 @@ async def test_a_served_theme_of_the_local_audio_matches_whatever_its_tags(
     assert probed == []
 
 
+@pytest.mark.usefixtures("hashed")
 @pytest.mark.parametrize(
     ("served", "reason", "server_duration"),
     [
@@ -228,7 +229,6 @@ async def test_a_served_theme_of_the_local_audio_matches_whatever_its_tags(
 async def test_a_served_theme_of_other_audio_differs_and_both_files_are_timed(
     tmp_path: Path,
     probed: list[bytes],
-    hashed: list[bytes],
     served: bytes,
     reason: str,
     server_duration: float,
@@ -247,16 +247,15 @@ async def test_a_served_theme_of_other_audio_differs_and_both_files_are_timed(
     assert actionable == [result]
     assert result.status == "theme_mismatch"
     assert result.reason == reason
-    assert result.local_duration == 60.0
+    assert result.local_duration == pytest.approx(60.0)
     assert result.server_duration == server_duration
     assert result.theme_id == "s1"
     assert probed == [served, LOCAL_AUDIO]
 
 
+@pytest.mark.usefixtures("hashed", "probed")
 async def test_a_theme_that_cannot_be_downloaded_is_unknown(
     tmp_path: Path,
-    probed: list[bytes],
-    hashed: list[bytes],
     *,
     app_config: Settings,
     database: Database,
@@ -268,13 +267,12 @@ async def test_a_theme_that_cannot_be_downloaded_is_unknown(
     assert actionable == [result]
     assert result.status == "theme_unknown"
     assert result.reason == "Could not download the media-server theme"
-    assert result.local_duration == 60.0
+    assert result.local_duration == pytest.approx(60.0)
 
 
+@pytest.mark.usefixtures("hashed", "probed")
 async def test_a_served_theme_without_readable_audio_is_unknown(
     tmp_path: Path,
-    probed: list[bytes],
-    hashed: list[bytes],
     *,
     app_config: Settings,
     database: Database,
@@ -290,12 +288,12 @@ async def test_a_served_theme_without_readable_audio_is_unknown(
     assert actionable == [result]
     assert result.status == "theme_unknown"
     assert result.reason == "Could not read the media-server theme audio"
-    assert result.local_duration == 60.0
+    assert result.local_duration == pytest.approx(60.0)
 
 
+@pytest.mark.usefixtures("probed")
 async def test_a_local_theme_without_readable_audio_is_unknown_without_download(
     tmp_path: Path,
-    probed: list[bytes],
     hashed: list[bytes],
     *,
     app_config: Settings,
@@ -359,8 +357,9 @@ async def test_a_theme_played_from_another_path_differs_whatever_its_length(
     assert probed == [LOCAL_AUDIO]
 
 
+@pytest.mark.usefixtures("probed")
 async def test_a_theme_without_a_reported_file_is_unknown(
-    tmp_path: Path, probed: list[bytes], *, app_config: Settings, database: Database
+    tmp_path: Path, *, app_config: Settings, database: Database
 ) -> None:
     result, actionable = await _audit(
         tmp_path,
@@ -374,8 +373,9 @@ async def test_a_theme_without_a_reported_file_is_unknown(
     assert result.reason == "Media server did not report the theme's file"
 
 
+@pytest.mark.usefixtures("probed")
 async def test_a_missing_server_theme_shows_the_local_duration(
-    tmp_path: Path, probed: list[bytes], *, app_config: Settings, database: Database
+    tmp_path: Path, *, app_config: Settings, database: Database
 ) -> None:
     result, actionable = await _audit(
         tmp_path, app_config=app_config, database=database, themes=[]
@@ -383,7 +383,7 @@ async def test_a_missing_server_theme_shows_the_local_duration(
 
     assert actionable == [result]
     assert result.status == "theme_server_missing"
-    assert result.local_duration == 60.0
+    assert result.local_duration == pytest.approx(60.0)
 
 
 async def test_the_recorded_length_of_an_unchanged_file_is_not_probed_again(
@@ -413,7 +413,7 @@ async def test_a_file_changed_since_it_was_recorded_is_probed(
         recorded_size=1,
     )
 
-    assert result.local_duration == 60.0
+    assert result.local_duration == pytest.approx(60.0)
     assert probed == [LOCAL_AUDIO]
 
 
@@ -547,7 +547,7 @@ async def test_plex_collection_theme_audit_checks_served_audio_and_updates_deliv
         publisher=publisher,
         theme_handler=unused(DownloadThemeHandler),
     )
-    _, [result] = await audit_target(
+    [result] = await audit_target(
         CollectionAuditTarget(1, ServerAsset.THEME), context=context
     )
     assert result.status is expected_status
@@ -645,7 +645,7 @@ async def test_jellyfin_collection_theme_audit_inspects_folder_and_updates_deliv
         publisher=publisher,
         theme_handler=unused(DownloadThemeHandler),
     )
-    _, [result] = await audit_target(
+    [result] = await audit_target(
         CollectionAuditTarget(1, ServerAsset.THEME), context=context
     )
     assert result.status is expected_status
@@ -721,12 +721,12 @@ async def test_local_theme_reuses_recorded_fingerprint_until_file_changes(
         publisher=NullEventPublisher(),
     )
 
-    _, [result] = await audit_target(AuditTarget(1), context=context)
+    [result] = await audit_target(AuditTarget(1), context=context)
     assert result.status is AuditStatus.THEME_MATCH
     assert hashed == [RETAGGED_AUDIO]
 
     hashed.clear()
     theme.write_bytes(RETAGGED_AUDIO)
-    _, [changed] = await audit_target(AuditTarget(1), context=context)
+    [changed] = await audit_target(AuditTarget(1), context=context)
     assert changed.status is AuditStatus.THEME_MATCH
     assert hashed == [RETAGGED_AUDIO, RETAGGED_AUDIO]

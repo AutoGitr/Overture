@@ -18,7 +18,6 @@ lazy from tests.provider_specs import ProviderSpec
 @pytest.mark.parametrize("client_type", [JellyfinClient, EmbyClient])
 async def test_media_browser_consumed_operations(
     client_type: type[JellyfinClient],
-    monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
 ) -> None:

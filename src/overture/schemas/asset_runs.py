@@ -7,7 +7,7 @@ lazy from typing import Annotated, Any, Literal, Self
 
 lazy from pydantic import AfterValidator, Field, model_validator
 
-lazy from ..domain import (
+lazy from overture.domain import (
     ASSETS_MATCH_THRESHOLD_DEFAULT,
     CURRENT_SELECTION,
     CURRENT_SELECTION_LABEL,
@@ -24,10 +24,10 @@ lazy from ..domain import (
     ThemeRunSource,
     ThemeSourceStep,
 )
-lazy from .base import PositiveId, StrictBaseModel
-lazy from .common import JobEnvelope
-lazy from .schedules import ScheduleResponseBase, ScheduleWrite
-lazy from .validators import GroupNames, LibraryIds, UniqueList
+lazy from overture.schemas.base import PositiveId, StrictBaseModel
+lazy from overture.schemas.common import JobEnvelope
+lazy from overture.schemas.schedules import ScheduleResponseBase, ScheduleWrite
+lazy from overture.schemas.validators import GroupNames, LibraryIds, UniqueList
 
 AssetRunStatus = Literal["started", "already_running", "not_requested"]
 

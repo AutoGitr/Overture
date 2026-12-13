@@ -7,10 +7,8 @@ lazy import pytest
 lazy from sqlalchemy.exc import SQLAlchemyError
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.config import Settings
 lazy from overture.db.ledger import set_needed
 lazy from overture.db.models.media_item import MediaItem
-lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     IncrementalThemeOrder,
@@ -84,8 +82,7 @@ class FakeIndex:
         self,
         item: MediaItem,
         art_type: str,
-        *,
-        season: Season | None = None,
+        **_: object,
     ) -> str | None:
         if self._raises_for_item_id is not None and item.id == self._raises_for_item_id:
             raise ValueError("boom")
@@ -114,9 +111,7 @@ def _bind_index(monkeypatch: pytest.MonkeyPatch, index: FakeIndex) -> None:
     monkeypatch.setattr(module, "CatalogIndex", _Builder)
 
 
-async def test_returns_default_stats_when_item_ids_empty(
-    *, app_config: Settings, database: Database
-) -> None:
+async def test_returns_default_stats_when_item_ids_empty(*, database: Database) -> None:
     stats = await module.queue_overturedb_downloads_for_items(
         [],
         include_art=True,
@@ -129,7 +124,7 @@ async def test_returns_default_stats_when_item_ids_empty(
 
 
 async def test_returns_default_stats_when_no_flags_enabled(
-    *, app_config: Settings, database: Database
+    *, database: Database
 ) -> None:
     stats = await module.queue_overturedb_downloads_for_items(
         [1],
@@ -143,9 +138,7 @@ async def test_returns_default_stats_when_no_flags_enabled(
 
 
 async def test_missing_item_is_skipped(
-    db_session: AsyncSession,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     downloads = FakeDownloads()
@@ -167,7 +160,6 @@ async def test_queues_poster_and_background_for_incomplete_movie(
     monkeypatch: pytest.MonkeyPatch,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     item = media_item_factory(
@@ -208,7 +200,6 @@ async def test_skips_art_type_that_is_already_complete(
     monkeypatch: pytest.MonkeyPatch,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     item = media_item_factory(
@@ -243,7 +234,6 @@ async def test_no_candidates_means_no_job_queued(
     monkeypatch: pytest.MonkeyPatch,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     item = media_item_factory(
@@ -276,7 +266,6 @@ async def test_show_seasons_are_queued_and_zero_file_count_skipped(
     media_item_factory: MediaItemFactory,
     season_factory: SeasonFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     item = media_item_factory(
@@ -331,7 +320,6 @@ async def test_created_false_does_not_increment_stats(
     monkeypatch: pytest.MonkeyPatch,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     item = media_item_factory(
@@ -365,7 +353,6 @@ async def test_theme_is_queued_when_incomplete(
     monkeypatch: pytest.MonkeyPatch,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     item = media_item_factory(
@@ -400,7 +387,6 @@ async def test_existing_local_theme_is_never_replaced(
     media_item_factory: MediaItemFactory,
     youtube_id: str | None,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     """Polling fills missing files only, even when the file's source is unknown."""
@@ -437,7 +423,6 @@ async def test_theme_not_queued_when_no_youtube_id_found(
     monkeypatch: pytest.MonkeyPatch,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     item = media_item_factory(
@@ -469,7 +454,6 @@ async def test_theme_priority_ordering(
     monkeypatch: pytest.MonkeyPatch,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     item = media_item_factory(
@@ -531,7 +515,6 @@ async def test_theme_priority_fallback(
     monkeypatch: pytest.MonkeyPatch,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     item = media_item_factory(
@@ -571,7 +554,6 @@ async def test_error_for_one_item_is_recorded_and_loop_continues(
     monkeypatch: pytest.MonkeyPatch,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     broken = media_item_factory(
@@ -632,7 +614,6 @@ async def test_a_title_without_a_theme_gets_none_from_another_source(
     monkeypatch: pytest.MonkeyPatch,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     item = media_item_factory(
@@ -664,7 +645,6 @@ async def test_a_title_matched_again_meanwhile_gets_nothing_picked_for_before(
     monkeypatch: pytest.MonkeyPatch,
     media_item_factory: MediaItemFactory,
     *,
-    app_config: Settings,
     database: Database,
 ) -> None:
     item = media_item_factory(

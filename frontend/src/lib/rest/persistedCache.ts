@@ -31,7 +31,9 @@ async function settled<T>(request: IDBRequest<T>): Promise<T> {
 
 async function openDatabase(): Promise<IDBDatabase> {
   const request = indexedDB.open(DATABASE, 1);
-  request.addEventListener("upgradeneeded", () => request.result.createObjectStore(STORE));
+  request.addEventListener("upgradeneeded", () => {
+    request.result.createObjectStore(STORE);
+  });
   return settled(request);
 }
 
@@ -78,8 +80,9 @@ function followChanges(): void {
       event.type !== "updated" ||
       event.action.type !== "success" ||
       !kept(event.query.queryKey as QueryKey)
-    )
+    ) {
       return;
+    }
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
       save().catch((error: unknown) => console.warn("Could not save the cache", error));

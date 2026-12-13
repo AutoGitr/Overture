@@ -7,7 +7,7 @@
     /** Shows its state but cannot be toggled; `title` says why. */
     disabled?: boolean;
     title?: string;
-  }
+  };
 
   export type ChecklistGroup<T extends string = string> = {
     key: string;
@@ -16,7 +16,7 @@
     /** The media server the group's options belong to, shown as its badge. */
     serverId?: number;
     options: ChecklistOption<T>[];
-  }
+  };
 </script>
 
 <script lang="ts" generics="T extends string">
@@ -71,9 +71,15 @@
     {@render notice()}
   {:else}
     {#each shownGroups as group (group.key)}
-      <div class="group" role={group.label ? "group" : undefined} aria-label={group.label || undefined}>
+      <div
+        class="group"
+        role={group.label ? "group" : undefined}
+        aria-label={group.label || undefined}
+      >
         {#if group.serverId !== undefined && group.label}
-          <span class="server-heading" aria-hidden="true"><ServerBadge serverId={group.serverId} /></span>
+          <span class="server-heading" aria-hidden="true"
+            ><ServerBadge serverId={group.serverId} /></span
+          >
         {:else if group.label}
           <span class="caps-label" aria-hidden="true">{group.label}</span>
         {/if}

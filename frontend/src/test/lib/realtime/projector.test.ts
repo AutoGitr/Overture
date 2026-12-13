@@ -135,7 +135,6 @@ describe("OvertureDB sync liveness", () => {
       event(
         "catalog.sync.started",
         catalogSyncEvent({ job: jobMetadata("catalog_sync", "started") }),
-        1,
       ),
     );
     expect(catalogSyncState.running).toBe(true);
@@ -174,7 +173,6 @@ describe("OvertureDB sync liveness", () => {
       event(
         "catalog.sync.started",
         catalogSyncEvent({ job: jobMetadata("catalog_sync", "started") }),
-        1,
       ),
     );
     projectRealtimeMessage(

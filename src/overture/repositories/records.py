@@ -7,11 +7,11 @@ lazy from sqlalchemy import ColumnElement
 lazy from sqlmodel import SQLModel, Table, col, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ..db.models.download_job import DownloadJob
-lazy from ..db.models.library import Library
-lazy from ..db.models.media_server import MediaServer
-lazy from ..db.tables import table_models, table_of
-lazy from ..utils.types import JsonValue
+lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.models.library import Library
+lazy from overture.db.models.media_server import MediaServer
+lazy from overture.db.tables import table_models, table_of
+lazy from overture.utils.types import JsonValue
 
 #: One stored row: its table's name and its values.
 type StoredValues = tuple[str, dict[str, JsonValue]]

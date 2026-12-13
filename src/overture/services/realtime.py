@@ -4,16 +4,16 @@ lazy from collections.abc import Collection
 lazy from dataclasses import dataclass
 lazy from typing import cast
 
-lazy from ..jobs.slot import ManagedBackgroundJob
-lazy from ..media_servers.registry import ProviderRegistry
-lazy from ..schemas.catalog import CatalogStatus
-lazy from ..schemas.downloads import DownloadJobEvent
-lazy from ..schemas.media_server import MediaServerStatus, media_server_status
-lazy from ..schemas.realtime import RealtimeJobSnapshot, RealtimeSnapshot
-lazy from ..utils.time import utc_now
-lazy from ..utils.types import JsonValue
-lazy from .catalog.service import CatalogService
-lazy from .downloads import DownloadService
+lazy from overture.jobs.slot import ManagedBackgroundJob
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.schemas.catalog import CatalogStatus
+lazy from overture.schemas.downloads import DownloadJobEvent
+lazy from overture.schemas.media_server import MediaServerStatus, media_server_status
+lazy from overture.schemas.realtime import RealtimeJobSnapshot, RealtimeSnapshot
+lazy from overture.services.catalog.service import CatalogService
+lazy from overture.services.downloads import DownloadService
+lazy from overture.utils.time import utc_now
+lazy from overture.utils.types import JsonValue
 
 
 def _job_snapshot(job: ManagedBackgroundJob) -> RealtimeJobSnapshot | None:

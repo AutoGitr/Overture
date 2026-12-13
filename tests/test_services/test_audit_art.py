@@ -91,10 +91,10 @@ class ArtProvider:
     def __init__(self, url: str | None) -> None:
         self.url = url
 
-    async def find_item_id(self, item: MediaItem) -> str | None:
+    async def find_item_id(self, _item: MediaItem) -> str | None:
         return None
 
-    def get_download_headers(self, url: str) -> dict[str, str]:
+    def get_download_headers(self, _url: str) -> dict[str, str]:
         return {"X-Plex-Token": "token"}
 
 
@@ -162,7 +162,7 @@ async def _audit(
         theme_handler=unused(DownloadThemeHandler),
         publisher=NullEventPublisher(),
     )
-    _, [result] = await audit_target(AuditTarget(1, ArtType.POSTER), context=context)
+    [result] = await audit_target(AuditTarget(1, ArtType.POSTER), context=context)
     return result, transport.requests
 
 
@@ -339,7 +339,7 @@ async def test_an_item_gone_from_the_library_is_an_error(
         publisher=NullEventPublisher(),
     )
 
-    _, [result] = await audit_target(AuditTarget(404, ArtType.POSTER), context=context)
+    [result] = await audit_target(AuditTarget(404, ArtType.POSTER), context=context)
 
     assert (result.status, result.reason) == (AuditStatus.ERROR, "Item not found")
 
@@ -350,16 +350,16 @@ class CollectionProvider(ArtProvider):
     server_type = ServerType.PLEX
 
     async def get_collection_image_url(
-        self, server_collection_id: str, art_type: ArtType
+        self, server_collection_id: str, _art_type: ArtType
     ) -> str | None:
         assert server_collection_id == "box"
         return self.url
 
     async def build_collection_image_request(
         self,
-        server_item_id: str,
-        art_type: ArtType,
-        size: ImageSize | None,
+        _server_item_id: str,
+        _art_type: ArtType,
+        _size: ImageSize | None,
         *,
         current_url: str,
     ) -> ProviderImageRequest:
@@ -367,7 +367,7 @@ class CollectionProvider(ArtProvider):
 
 
 def _collection_art(
-    tmp_path: Path,
+    _tmp_path: Path,
     image_cache: ImageCache,
     *,
     app_config: Settings,
@@ -469,7 +469,7 @@ async def _audit_collection(
     assert planned == (
         [CollectionAuditTarget(1, ServerAsset.POSTER)] if uploaded is not None else []
     )
-    _, [result] = await audit_target(
+    [result] = await audit_target(
         CollectionAuditTarget(1, ServerAsset.POSTER), context=context
     )
     return result
@@ -670,7 +670,7 @@ async def test_collection_audit_broadcasts_status_change_and_keeps_concurrent_up
         theme_handler=unused(DownloadThemeHandler),
     )
 
-    _, [mismatch] = await audit_target(
+    [mismatch] = await audit_target(
         CollectionAuditTarget(1, ServerAsset.POSTER), context=context
     )
     assert mismatch.status is AuditStatus.PHASH_MISMATCH
@@ -807,7 +807,7 @@ async def test_a_cross_library_collection_copy_is_audited_once(
         publisher=NullEventPublisher(),
     )
 
-    _, results = await audit_target(
+    results = await audit_target(
         CollectionAuditTarget(1, ServerAsset.POSTER), context=context
     )
 

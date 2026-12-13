@@ -10,9 +10,9 @@ lazy from urllib.parse import urlsplit
 
 lazy import httpx2
 
-lazy from ..utils.cache import TimedRegistry
-lazy from ..utils.locks import KeyedLock
-lazy from ..utils.rate_limit import retry_after_seconds
+lazy from overture.utils.cache import TimedRegistry
+lazy from overture.utils.locks import KeyedLock
+lazy from overture.utils.rate_limit import retry_after_seconds
 
 logger = logging.getLogger(__name__)
 
@@ -163,33 +163,42 @@ async def retrying[T](
     label: str,
     retry_delays: tuple[float, ...] = _RETRY_DELAYS,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    transient: tuple[type[Exception], ...] = _RETRYABLE_ERRORS,
     retry_result: Callable[[T, float], Awaitable[Retry | None]] | None = None,
 ) -> T:
     """Run *operation*, retrying transient failures with backoff.
 
-    Transient network errors are always retried; *retry_result* may also ask
-    for another attempt after a result. Whatever the last attempt returns or
+    The *transient* errors are retried; *retry_result* may also ask for
+    another attempt after a result. Whatever the last attempt returns or
     raises is the answer.
+
+    Raises:
+        httpx2.ReadTimeout: When the attempts take too long in all.
     """
     deadline = time.monotonic() + _RETRY_BUDGET_SECONDS
-    async with asyncio.timeout(_RETRY_BUDGET_SECONDS):
-        for number, delay in enumerate(retry_delays, start=1):
-            try:
-                result = await operation()
-            except _RETRYABLE_ERRORS as exc:
-                retry = Retry(delay, f"failed ({str(exc) or type(exc).__name__})")
-            else:
-                verdict = await retry_result(result, delay) if retry_result else None
-                if verdict is None:
-                    return result
-                retry = verdict
-            logger.warning(
-                "%s %s; retry %d in %.0fs", label, retry.reason, number, retry.wait
-            )
-            if time.monotonic() + retry.wait >= deadline:
-                raise httpx2.ReadTimeout("HTTP retry deadline exceeded")
-            await sleep(retry.wait)
-        return await operation()
+    try:
+        async with asyncio.timeout(_RETRY_BUDGET_SECONDS):
+            for number, delay in enumerate(retry_delays, start=1):
+                try:
+                    result = await operation()
+                except transient as exc:
+                    retry = Retry(delay, f"failed ({str(exc) or type(exc).__name__})")
+                else:
+                    verdict = (
+                        await retry_result(result, delay) if retry_result else None
+                    )
+                    if verdict is None:
+                        return result
+                    retry = verdict
+                logger.warning(
+                    "%s %s; retry %d in %.0fs", label, retry.reason, number, retry.wait
+                )
+                if time.monotonic() + retry.wait >= deadline:
+                    raise httpx2.ReadTimeout("HTTP retry deadline exceeded")
+                await sleep(retry.wait)
+            return await operation()
+    except TimeoutError as exc:
+        raise httpx2.ReadTimeout("HTTP retry deadline exceeded") from exc
 
 
 async def _retry_response(response: httpx2.Response, delay: float) -> Retry | None:

@@ -13,12 +13,12 @@ lazy from ipaddress import IPv4Address, IPv6Address
 lazy from pydantic import SecretStr
 lazy from sqlmodel import col, delete, select
 
-lazy from ..config import Settings
-lazy from ..db.models.api_key import ApiKey
-lazy from ..db.models.auth_session import AuthSession
-lazy from ..db.session import Database
-lazy from ..passwords import MAX_PASSWORD_BYTES, verify_password
-lazy from ..schemas.auth import (
+lazy from overture.config import Settings
+lazy from overture.db.models.api_key import ApiKey
+lazy from overture.db.models.auth_session import AuthSession
+lazy from overture.db.session import Database
+lazy from overture.passwords import MAX_PASSWORD_BYTES, verify_password
+lazy from overture.schemas.auth import (
     ApiKeyCreated,
     ApiKeyRead,
     AuthConfig,
@@ -26,21 +26,28 @@ lazy from ..schemas.auth import (
     LoginResponse,
     MeResponse,
 )
-lazy from ..schemas.common import Status, StatusResponse
-lazy from ..utils.cache import TimedRegistry
-lazy from ..utils.errors import PublicServiceError
-lazy from ..utils.hashing import text_digest
-lazy from ..utils.http_security import new_csrf_token
-lazy from ..utils.locks import KeyedLock
-lazy from ..utils.threads import owned_thread
-lazy from ..utils.time import utc_now
-lazy from .oidc import OIDCService
+lazy from overture.schemas.common import Status, StatusResponse
+lazy from overture.services.oidc import OIDCService
+lazy from overture.utils.cache import TimedRegistry
+lazy from overture.utils.errors import (
+    ConflictError,
+    NotFoundError,
+    NotSignedInError,
+    TooManyAttemptsError,
+)
+lazy from overture.utils.hashing import text_digest
+lazy from overture.utils.http_security import new_csrf_token
+lazy from overture.utils.locks import KeyedLock
+lazy from overture.utils.threads import owned_thread
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
 _RATE_LIMIT = 5
 _RATE_WINDOW = 60
 _MAX_TRACKED_IPS = 1000
+#: The length of a session token or API key: 32 random bytes in URL-safe Base64.
+_TOKEN_LENGTH = 43
 
 
 @dataclass(slots=True, frozen=True)
@@ -93,7 +100,7 @@ class AuthService:
 
     async def token_expiry(self, token: SecretStr) -> datetime | None:
         """Look up a live session; never cache authorization across requests."""
-        if len(token.get_secret_value()) != 43:
+        if len(token.get_secret_value()) != _TOKEN_LENGTH:
             return None
         async with self._database.read_session() as session:
             stored = await session.get(AuthSession, self.token_hash(token))
@@ -147,7 +154,7 @@ class AuthService:
 
     async def revoke(self, token: SecretStr | None) -> str | None:
         """Revoke atomically before provider I/O and return a valid logout hint."""
-        if token is None or len(token.get_secret_value()) != 43:
+        if token is None or len(token.get_secret_value()) != _TOKEN_LENGTH:
             return None
         async with self._database.write_session() as session:
             stored = await session.get(AuthSession, self.token_hash(token))
@@ -162,7 +169,7 @@ class AuthService:
         now = self._clock()
         attempts = self._recent_attempts(key, now)
         if len(attempts) >= _RATE_LIMIT:
-            raise PublicServiceError(429, "Too many login attempts. Try again later.")
+            raise TooManyAttemptsError("Too many login attempts. Try again later.")
         self._login_attempts.set(key, [*attempts, now], now)
 
     def close(self) -> None:
@@ -210,14 +217,12 @@ class AuthService:
     ) -> LoginSession:
         """Authenticate while serializing checks and failures for each client."""
         if not self._config.password_enabled:
-            raise PublicServiceError(404, "Password login is disabled")
+            raise NotFoundError("Password login is disabled")
         client_ip = self._client_ip(socket_ip, x_forwarded_for)
         async with self._login_locks.acquire(client_ip):
             if len(self._recent_attempts(client_ip, self._clock())) >= _RATE_LIMIT:
                 logger.warning("Sign-in from %s refused: too many attempts", client_ip)
-                raise PublicServiceError(
-                    429, "Too many login attempts. Try again later."
-                )
+                raise TooManyAttemptsError("Too many login attempts. Try again later.")
             async with self._password_slots:
                 password_valid = await owned_thread(
                     self._password_matches, body.password.get_secret_value()
@@ -230,7 +235,7 @@ class AuthService:
                     now,
                 )
                 logger.warning("Sign-in from %s failed: wrong password", client_ip)
-                raise PublicServiceError(401, "Invalid credentials")
+                raise NotSignedInError("Invalid credentials")
         return await self.new_session()
 
     @property
@@ -243,9 +248,9 @@ class AuthService:
         if not self.signs_in:
             return
         if not token:
-            raise PublicServiceError(401, "Not authenticated")
+            raise NotSignedInError("Not authenticated")
         if await self.token_expiry(token) is None:
-            raise PublicServiceError(401, "Invalid or expired session")
+            raise NotSignedInError("Invalid or expired session")
 
     async def require_api_key(self, key: SecretStr) -> None:
         """Require a stored API key; never cache authorization across requests."""
@@ -256,7 +261,7 @@ class AuthService:
                 )
             ).first()
         if stored is None:
-            raise PublicServiceError(401, "Invalid API key")
+            raise NotSignedInError("Invalid API key")
 
     async def api_keys(self) -> list[ApiKeyRead]:
         """Return the stored API keys, oldest first."""
@@ -272,7 +277,7 @@ class AuthService:
             if (
                 await session.exec(select(ApiKey.id).where(ApiKey.name == name))
             ).first() is not None:
-                raise PublicServiceError(409, "An API key with that name exists")
+                raise ConflictError("An API key with that name exists")
             session.add(row)
             await session.flush()
             created = ApiKeyRead.model_validate(row)
@@ -283,7 +288,7 @@ class AuthService:
         async with self._database.write_session() as session:
             row = await session.get(ApiKey, key_id)
             if row is None:
-                raise PublicServiceError(404, "API key not found")
+                raise NotFoundError("API key not found")
             await session.delete(row)
         return StatusResponse(status=Status.DELETED)
 

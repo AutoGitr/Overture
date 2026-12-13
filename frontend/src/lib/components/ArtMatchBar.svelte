@@ -58,7 +58,7 @@
     <div class="controls">
       <div
         class="threshold"
-        title={`Maximum perceptual hash distance (0-${MATCH_THRESHOLD_MAX}). Lower is stricter.`}
+        title="Maximum perceptual hash distance (0-{MATCH_THRESHOLD_MAX}). Lower is stricter."
       >
         <label for={thresholdId} class="threshold-label">Distance &le;</label>
         <input
@@ -72,7 +72,12 @@
           onchange={() => match.saveThreshold()}
         />
       </div>
-      <button type="button" class="btn btn-primary btn-sm" onclick={onmatch} disabled={saving || pending}>
+      <button
+        type="button"
+        class="btn btn-primary btn-sm"
+        onclick={onmatch}
+        disabled={saving || pending}
+      >
         Match {ASSET_LABELS[artType].toLowerCase()}
       </button>
     </div>

@@ -1,15 +1,20 @@
 """Custom library filters saved under a name."""
 
-lazy from ...db.models.saved_filter import SavedFilter
-lazy from ...domain import MediaType
-lazy from ...repositories.saved_filters import SavedFilterRepository
-lazy from ...schemas.collections import FilterGroup
-lazy from ...schemas.common import Status, StatusResponse
-lazy from ...schemas.library_filters import SavedFilterRead, SavedFilterWrite
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.time import utc_now
-lazy from .access import CollectionAccess
-lazy from .validation import CollectionValidator
+lazy from overture.db.models.saved_filter import SavedFilter
+lazy from overture.domain import MediaType
+lazy from overture.repositories.saved_filters import SavedFilterRepository
+lazy from overture.schemas.collections import FilterGroup
+lazy from overture.schemas.common import Status, StatusResponse
+lazy from overture.schemas.library_filters import SavedFilterRead, SavedFilterWrite
+lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.validation import CollectionValidator
+lazy from overture.utils.errors import (
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+    OvertureError,
+)
+lazy from overture.utils.time import utc_now
 
 _NOT_FOUND = "Saved filter not found"
 
@@ -38,8 +43,9 @@ class SavedFilters:
         """Save a custom filter.
 
         Raises:
-            PublicServiceError: 409 when a filter has the name; 422 when no
-                media type's titles can be tested by all its conditions.
+            ConflictError: When a filter has the name.
+            InvalidRequestError: When no media type's titles can be tested
+                by all its conditions.
         """
         self._require_applicable(body)
         now = utc_now()
@@ -61,15 +67,16 @@ class SavedFilters:
         """Rename a saved filter or change its criteria.
 
         Raises:
-            PublicServiceError: 404 when there is no such filter; 409 and 422
-                as :meth:`create` raises them.
+            NotFoundError: When there is no such filter.
+            ConflictError: As :meth:`create` raises it.
+            InvalidRequestError: As :meth:`create` raises it.
         """
         self._require_applicable(body)
         async with self._access.database.write_session() as session:
             repo = SavedFilterRepository(session)
             row = await repo.get(filter_id)
             if row is None:
-                raise PublicServiceError(404, _NOT_FOUND)
+                raise NotFoundError(_NOT_FOUND)
             await self._require_free_name(repo, body, exclude_id=filter_id)
             row.name = body.name
             row.media_type = _named_type(body)
@@ -82,12 +89,12 @@ class SavedFilters:
         """Forget a saved filter.
 
         Raises:
-            PublicServiceError: 404 when there is no such filter.
+            NotFoundError: When there is no such filter.
         """
         async with self._access.database.write_session() as session:
             row = await SavedFilterRepository(session).get(filter_id)
             if row is None:
-                raise PublicServiceError(404, _NOT_FOUND)
+                raise NotFoundError(_NOT_FOUND)
             await session.delete(row)
         return StatusResponse(status=Status.OK)
 
@@ -103,14 +110,14 @@ class SavedFilters:
                 continue
             try:
                 self._validator.library_criteria(media_type, criteria, servers)
-            except PublicServiceError as error:
-                unavailable[media_type] = error.message
+            except OvertureError as error:
+                unavailable[media_type] = str(error)
         return unavailable
 
     def _require_applicable(self, body: SavedFilterWrite) -> None:
         unavailable = self._unavailable(body.criteria, _named_type(body))
         if len(unavailable) == len(MediaType):
-            raise PublicServiceError(422, "; ".join(unavailable.values()))
+            raise InvalidRequestError("; ".join(unavailable.values()))
 
     def _read(self, row: SavedFilter) -> SavedFilterRead:
         criteria = FilterGroup.model_validate(row.criteria)
@@ -134,6 +141,4 @@ class SavedFilters:
         exclude_id: int | None = None,
     ) -> None:
         if await repo.name_exists(body.name, exclude_id=exclude_id):
-            raise PublicServiceError(
-                409, f"A saved filter is already named {body.name}"
-            )
+            raise ConflictError(f"A saved filter is already named {body.name}")

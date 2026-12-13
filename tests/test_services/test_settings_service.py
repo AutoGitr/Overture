@@ -18,7 +18,7 @@ lazy from overture.domain import (
 lazy from overture.schemas.settings import AppSettingsUpdate
 lazy from overture.services import settings as module
 lazy from overture.services.needs import AssetNeeds
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import InvalidRequestError
 lazy from tests.media_servers import attached_registry, configure
 lazy from tests.runtime_helpers import (
     database_for,
@@ -140,7 +140,7 @@ async def test_get_settings_returns_existing_row_without_recreating(
 
 
 async def test_update_settings_creates_row_when_absent_and_applies_all_fields(
-    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+    db_session: AsyncSession, *, app_config: Settings
 ) -> None:
     database = database_for(one_session(db_session))
     body = AppSettingsUpdate(
@@ -185,7 +185,7 @@ async def test_update_settings_creates_row_when_absent_and_applies_all_fields(
 
 
 async def test_update_settings_with_no_fields_preserves_existing_row(
-    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+    db_session: AsyncSession, *, app_config: Settings
 ) -> None:
     database = database_for(one_session(db_session))
     await module.get_settings(
@@ -242,7 +242,7 @@ async def test_update_settings_rejects_min_greater_than_max_duration(
         ),
     )
 
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(InvalidRequestError) as exc_info:
         await module.update_settings(
             update,
             app_config=app_config,
@@ -254,8 +254,7 @@ async def test_update_settings_rejects_min_greater_than_max_duration(
             ),
         )
 
-    assert exc_info.value.status_code == 400
-    assert "min_duration_seconds" in exc_info.value.message
+    assert "min_duration_seconds" in str(exc_info.value)
 
 
 @pytest.mark.parametrize("saved", [False, True])

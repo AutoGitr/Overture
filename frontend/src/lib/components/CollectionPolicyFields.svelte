@@ -9,7 +9,6 @@
     SyncMode,
   } from "../../generated/rest/types.gen";
   import type { PolicyData } from "../utils/collectionFormShared.svelte";
-  
 
   /**
    * Where settings are edited. Global defaults always hold a value; groups and
@@ -129,9 +128,9 @@
     hint="Sync removes members that stop matching; Append keeps them."
   />
 
-  <FieldRow label="Minimum members" for={`${id}-minimum`}>
+  <FieldRow label="Minimum members" for="{id}-minimum">
     <input
-      id={`${id}-minimum`}
+      id="{id}-minimum"
       type="number"
       min="1"
       max="100"
@@ -224,11 +223,11 @@
   {#if inherits && memberLabels}
     <FieldRow
       label="Member label"
-      for={`${id}-member-label`}
-      hint={`Members get this server label and others lose it. Text or ${TAG_PLACEHOLDERS}.`}
+      for="{id}-member-label"
+      hint="Members get this server label and others lose it. Text or {TAG_PLACEHOLDERS}."
     >
       <input
-        id={`${id}-member-label`}
+        id="{id}-member-label"
         maxlength={TEXT_LIMITS.memberTagFormat}
         value={policy.member_label ?? ""}
         placeholder={defaults?.member_label || "None"}
@@ -244,16 +243,16 @@
       bind:value={policy.request_missing}
       inherited={defaults?.request_missing}
       options={ON_OFF}
-      hint={`After a sync, asks ${arr} for list titles the library lacks, and tags each title it adds overture.`}
+      hint="After a sync, asks {arr} for list titles the library lacks, and tags each title it adds overture."
     />
     {#if inherits}
       <FieldRow
-        label={`${arr} tag`}
-        for={`${id}-arr-tag`}
-        hint={`Members get this ${arr} tag; other titles lose it unless a collection with the same tag holds them. Text or ${TAG_PLACEHOLDERS}, written as a-z, 0-9 and -; overture is Overture's own.`}
+        label="{arr} tag"
+        for="{id}-arr-tag"
+        hint="Members get this {arr} tag; other titles lose it unless a collection with the same tag holds them. Text or {TAG_PLACEHOLDERS}, written as a-z, 0-9 and -; overture is Overture's own."
       >
         <input
-          id={`${id}-arr-tag`}
+          id="{id}-arr-tag"
           maxlength={TEXT_LIMITS.memberTagFormat}
           value={policy.arr_tag ?? ""}
           placeholder={defaults?.arr_tag || "None"}
@@ -317,11 +316,11 @@
   {#if inherits && sync}
     <FieldRow
       label="Home order"
-      for={`${id}-home-order`}
+      for="{id}-home-order"
       hint="Promoted rows with a lower number come first."
     >
       <input
-        id={`${id}-home-order`}
+        id="{id}-home-order"
         type="number"
         min="1"
         max="999"
@@ -339,11 +338,11 @@
 <h4 class="caps-label">Titles</h4>
 <FieldRow
   label="Sort title"
-  for={`${id}-sort-title`}
+  for="{id}-sort-title"
   hint={"Text or a template with {title} and {group}, such as 01_{title}."}
 >
   <input
-    id={`${id}-sort-title`}
+    id="{id}-sort-title"
     maxlength={TEXT_LIMITS.sortTitleFormat}
     value={policy.sort_title_format ?? ""}
     placeholder={defaults?.sort_title_format || (inherits ? "Default" : "The server's")}
@@ -351,18 +350,18 @@
   />
 </FieldRow>
 <div class="summary-field">
-  <label class="summary-label" for={`${id}-summary`}>Summary</label>
+  <label class="summary-label" for="{id}-summary">Summary</label>
   <textarea
-    id={`${id}-summary`}
+    id="{id}-summary"
     maxlength={TEXT_LIMITS.summaryFormat}
     rows="3"
     value={policy.summary_format ?? ""}
     placeholder={defaults?.summary_format || (inherits ? "Default" : "The server's")}
     oninput={(event) => (policy.summary_format = event.currentTarget.value || null)}></textarea>
   <span class="hint"
-    >Text or a template with &#123;title&#125;, &#123;group&#125;, &#123;start_date&#125;,
-    &#123;end_date&#125;, &#123;summary&#125; (the server's) and &#123;source_summary&#125; (the
-    first list's description or person's biography).</span
+    >Text or a template with &lbrace;title&rbrace;, &lbrace;group&rbrace;,
+    &lbrace;start_date&rbrace;, &lbrace;end_date&rbrace;, &lbrace;summary&rbrace; (the server's) and
+    &lbrace;source_summary&rbrace; (the first list's description or person's biography).</span
   >
 </div>
 

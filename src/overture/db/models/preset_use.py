@@ -4,7 +4,7 @@ lazy from typing import Any, ClassVar
 
 lazy from sqlmodel import JSON, CheckConstraint, Field, SQLModel
 
-lazy from ..columns import typed_columns
+lazy from overture.db.columns import typed_columns
 
 
 class PresetUse(SQLModel, table=True):

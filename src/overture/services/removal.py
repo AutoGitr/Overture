@@ -11,34 +11,34 @@ is only asked to delete images and theme songs.
 lazy from collections.abc import Sequence
 lazy from pathlib import Path
 
-lazy from ..db.models.media_collection import MediaCollection
-lazy from ..db.models.media_item import MediaItem
-lazy from ..db.models.season import Season
-lazy from ..db.session import Database
-lazy from ..domain import ArtType, ServerAsset
-lazy from ..media_servers.collections import (
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import Database
+lazy from overture.domain import ArtType, ServerAsset
+lazy from overture.media_servers.collections import (
     CollectionSupport,
     FolderThemes,
     UploadThemes,
 )
-lazy from ..media_servers.registry import ProviderRegistry
-lazy from ..repositories.copies import CopyRepository
-lazy from ..repositories.removal import RemovalCounts, RemovalRepository
-lazy from ..schemas.removal import (
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.repositories.copies import CopyRepository
+lazy from overture.repositories.removal import RemovalCounts, RemovalRepository
+lazy from overture.schemas.removal import (
     ItemArtAsset,
     RemovalOption,
     RemovalOptions,
     RemovalTarget,
 )
-lazy from ..utils.assets import THEME_FILENAME
-lazy from ..utils.errors import PublicServiceError
-lazy from .server_identity import ServerCopy, resolve_owners
-lazy from .storage import media_files
-lazy from .storage.assets import AssetStorage
+lazy from overture.services.server_identity import ServerCopy, resolve_owners
+lazy from overture.services.storage import media_files
+lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.utils.assets import THEME_FILENAME
+lazy from overture.utils.errors import ConflictError
 
 #: The item art slots each removable asset names.
 ITEM_ART: frozendict[ItemArtAsset, tuple[ArtType, ...]] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         **{art_type: (art_type,) for art_type in ArtType},
         "art": tuple(ArtType),
     }
@@ -155,10 +155,10 @@ class AssetRemover:
         """Refuse a removal no configured server's API can carry out.
 
         Raises:
-            PublicServiceError: 409 when no server can delete artwork.
+            ConflictError: When no server can delete artwork.
         """
         if (reason := self.art_deletion_unavailable) is not None:
-            raise PublicServiceError(409, reason)
+            raise ConflictError(reason)
 
     async def _item_copies(self, item_id: int) -> list[ServerCopy]:
         """Each configured server's ID of a title its sync found there."""
@@ -215,7 +215,7 @@ class AssetRemover:
         file's removal reaches it at its next refresh.
 
         Raises:
-            PublicServiceError: 409 when no server can delete artwork.
+            ConflictError: When no server can delete artwork.
         """
         self.require_art_deletion()
         for owner in owners:
@@ -265,7 +265,7 @@ class AssetRemover:
                 theirs known.
 
         Raises:
-            PublicServiceError: 409 when no server can delete artwork.
+            ConflictError: When no server can delete artwork.
         """
         self.require_art_deletion()
         for copy in self._collection_copies(row):
@@ -277,10 +277,10 @@ class AssetRemover:
         """Delete the theme Plex keeps for each of the collection's Plex copies.
 
         Raises:
-            PublicServiceError: 409 when no server keeps themes to delete.
+            ConflictError: When no server keeps themes to delete.
         """
         if reason := self._collection_theme_server_unavailable():
-            raise PublicServiceError(409, reason)
+            raise ConflictError(reason)
         for copy in self._collection_copies(row):
             if copy.provider.collections is not None and isinstance(
                 themes := copy.provider.collections.themes, UploadThemes
@@ -291,8 +291,8 @@ class AssetRemover:
         """Delete the theme file Jellyfin plays from the collection's folder.
 
         Raises:
-            PublicServiceError: 409 when the server keeps no theme files.
+            ConflictError: When the server keeps no theme files.
         """
         if reason := self._collection_theme_file_unavailable():
-            raise PublicServiceError(409, reason)
+            raise ConflictError(reason)
         return await media_files.delete_file_async(folder / THEME_FILENAME, str(root))

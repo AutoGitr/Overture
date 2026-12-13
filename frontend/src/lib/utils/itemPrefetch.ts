@@ -40,8 +40,9 @@ export function prefetchItemPage(itemId: number, landing: ItemLanding): void {
     fetches.push(queryClient.query(getSeasonsOptions({ path })));
   } else if (landing === "themes") {
     // The theme tab reads OvertureDB's candidates only while it is enabled.
-    if (queryClient.getQueryData(getCatalogStatusOptions().queryKey)?.enabled)
+    if (queryClient.getQueryData(getCatalogStatusOptions().queryKey)?.enabled) {
       fetches.push(queryClient.query(getCatalogSourcesOptions({ path })));
+    }
   } else {
     fetches.push(queryClient.query(artSourcesOptions(itemId, landing, null)));
   }

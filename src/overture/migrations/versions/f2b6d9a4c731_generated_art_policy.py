@@ -59,7 +59,7 @@ def _rename(old: int, new: int) -> None:
         for names in _GENERATING:
             op.execute(
                 sa.text(
-                    f"UPDATE {table} SET {auto_art} = :new WHERE {auto_art} = :old"  # noqa: S608 -- fixed table and column names
+                    f"UPDATE {table} SET {auto_art} = :new WHERE {auto_art} = :old"  # ruff: ignore[suspicious-sql-string-construction] -- fixed table and column names
                 ).bindparams(old=names[old], new=names[new])
             )
         with op.batch_alter_table(table) as batch:

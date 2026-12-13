@@ -68,7 +68,7 @@ def _merge_groups(connection: sa.Connection) -> None:
         )
     taken = {name for _, name in by_name}
     for (server, name), rows in by_name.items():
-        if len(rows) < 2:
+        if len(rows) <= 1:
             continue
         kept, other = rows
         fields = set(kept) - _GROUP_IDENTITY
@@ -106,7 +106,7 @@ def _merge_groups(connection: sa.Connection) -> None:
         if merged:
             assignments = ", ".join(f"{field} = :{field}" for field in merged)
             connection.execute(
-                sa.text(f"UPDATE collection_groups SET {assignments} WHERE id = :id"),  # noqa: S608 -- field names come from the table itself
+                sa.text(f"UPDATE collection_groups SET {assignments} WHERE id = :id"),  # ruff: ignore[suspicious-sql-string-construction] -- field names come from the table itself
                 {**merged, "id": kept["id"]},
             )
         connection.execute(
@@ -119,7 +119,7 @@ def _delete_collections(connection: sa.Connection, ids: Sequence[int]) -> None:
     for collection_id in ids:
         for table in _COLLECTION_CHILDREN:
             connection.execute(
-                sa.text(f"DELETE FROM {table} WHERE collection_id = :id"),  # noqa: S608 -- literal table names
+                sa.text(f"DELETE FROM {table} WHERE collection_id = :id"),  # ruff: ignore[suspicious-sql-string-construction] -- literal table names
                 {"id": collection_id},
             )
         connection.execute(
@@ -288,7 +288,7 @@ def downgrade() -> None:
 
     def first(column: str, owner: str) -> str:
         return (
-            f"(SELECT {column} FROM collection_libraries l "  # noqa: S608 -- literal names
+            f"(SELECT {column} FROM collection_libraries l "  # ruff: ignore[suspicious-sql-string-construction] -- literal names
             f"WHERE l.collection_id = {owner} ORDER BY l.id LIMIT 1)"
         )
 
@@ -297,7 +297,7 @@ def downgrade() -> None:
     connection = op.get_bind()
     connection.execute(
         sa.text(
-            "UPDATE media_collections SET "  # noqa: S608 -- literal names
+            "UPDATE media_collections SET "  # ruff: ignore[suspicious-sql-string-construction] -- literal names
             f"server_item_id = {first('server_item_id', row)}, "
             f"library_id = {first('library_id', row)}, "
             f"media_type = COALESCE({first('media_type', row)}, 'movie')"
@@ -305,7 +305,7 @@ def downgrade() -> None:
     )
     connection.execute(
         sa.text(
-            "UPDATE collection_rules SET criteria_json = "  # noqa: S608 -- literal names
+            "UPDATE collection_rules SET criteria_json = "  # ruff: ignore[suspicious-sql-string-construction] -- literal names
             f"COALESCE({first('criteria_json', rule)}, '{{}}')"
         )
     )
@@ -317,7 +317,7 @@ def downgrade() -> None:
     names = ", ".join(column["name"] for column in columns)
     connection.execute(
         sa.text(
-            f"INSERT INTO collection_groups ({names}, media_type) "  # noqa: S608 -- column names come from the table itself
+            f"INSERT INTO collection_groups ({names}, media_type) "  # ruff: ignore[suspicious-sql-string-construction] -- column names come from the table itself
             f"SELECT {names}, 'show' FROM collection_groups g WHERE EXISTS ("
             "SELECT 1 FROM media_collections c WHERE c.media_type = 'show' "
             "AND c.collection_group = g.name AND c.server_type = g.server_type)"

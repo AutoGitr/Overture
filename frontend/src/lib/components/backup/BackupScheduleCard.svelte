@@ -76,7 +76,7 @@
     inert={saveScheduleRequest.isPending}
   >
     {#if draft.current}
-      {@const schedule = draft.current}
+      {const schedule = $derived(draft.current)}
       <div class="schedule-fields">
         <label class="form-row justify-between">
           <span>Enable scheduled backups</span>
@@ -188,5 +188,4 @@
     color: var(--text-tertiary);
     margin-bottom: var(--space-3);
   }
-
 </style>

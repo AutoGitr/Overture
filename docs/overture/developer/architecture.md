@@ -88,6 +88,21 @@ and everything may use `domain`, `utils` and `catalog_contract`. `domain`,
 - Work over many rows commits per item or per bounded chunk, so one failure
   rolls back only itself and the rest is counted.
 
+### Failures
+
+- Code raises a kind from `utils/errors.py` that says what went wrong, such as
+  `NotFoundError` or `ConflictError`, with a message the user may read. A
+  module whose callers tell its failures apart subclasses a kind. Only
+  `routers/errors.py` gives a kind its HTTP status.
+- Whoever calls a library or another service translates its errors there, with
+  `raise … from exc`, so nothing above it knows which library was used.
+- Catch only what can be acted on. Anything that is not an expected failure is
+  a defect: it is logged with its traceback where the request
+  (`RequestLogging`) or the run (`run_managed_job`) ends, and shown only as an
+  unexpected error.
+- A run goes on past a step that fails by awaiting it through
+  `attempt` in `utils/failures.py`. Cancellation always goes through.
+
 ### Security
 
 Remote fetches go through the private-address guards (`utils/ssrf.py` and the

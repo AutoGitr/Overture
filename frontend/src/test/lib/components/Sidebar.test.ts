@@ -1,4 +1,3 @@
-import { appSettings, mediaServers, assetFile } from "../../helpers/fixtures";
 import { QueryClient } from "@tanstack/svelte-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,7 +14,13 @@ import { navigate, route, searchText } from "../../../lib/router/routes";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
 import { sidebarState } from "../../../lib/stores/sidebarState.svelte";
 import { uiState } from "../../../lib/stores/uiState.svelte";
-import { collection, mediaItem } from "../../helpers/fixtures";
+import {
+  appSettings,
+  assetFile,
+  collection,
+  mediaItem,
+  mediaServers,
+} from "../../helpers/fixtures";
 import SidebarHarness from "../../helpers/SidebarHarness.svelte";
 import { filterState } from "../../../lib/stores/filterState.svelte";
 
@@ -467,7 +472,7 @@ describe("Sidebar", () => {
 
     await waitFor(() => {
       const imgs = container.querySelectorAll(":scope .item-poster img");
-      expect(imgs.length).toBe(3);
+      expect(imgs).toHaveLength(3);
     });
 
     const initialImgs = [...container.querySelectorAll(":scope .item-poster img")];
@@ -486,7 +491,7 @@ describe("Sidebar", () => {
 
     // Movie 2 and Movie 3 should immediately retain their rendered img elements without flashing to placeholders
     const posterEls = [...container.querySelectorAll(".item-poster")];
-    expect(posterEls.length).toBe(2);
+    expect(posterEls).toHaveLength(2);
 
     const movie2Img = posterEls[0]?.querySelector("img");
     const movie3Img = posterEls[1]?.querySelector("img");

@@ -120,6 +120,9 @@ secrets:
     file: ./secrets/media_server_plex_api_key
 ```
 
+A secret that is a link to a file outside `/run/secrets` in the container is
+skipped with a warning.
+
 ## Verify the image
 
 Releases are signed with Sigstore; see

@@ -184,9 +184,7 @@ def test_selected_art_source_is_the_catalog_host(
     assert selected_art_source(url) == expected
 
 
-def test_tmdb_candidates_are_canonical_and_skip_unusable_files(
-    *, app_config: Settings
-) -> None:
+def test_tmdb_candidates_are_canonical_and_skip_unusable_files() -> None:
     art = extract_art(
         {"posters": [{"file_path": "/a.jpg"}, {"file_path": "/logo.svg"}, {}]},
         ArtType.POSTER,

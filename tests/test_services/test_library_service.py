@@ -59,7 +59,7 @@ lazy from overture.services.storage.media_files import PathTraversalError
 lazy from overture.services.themes.service import ThemesService
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.assets import season_poster_candidates
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import InvalidRequestError, NotFoundError
 lazy from overture.utils.hashing import compute_file_hash
 lazy from overture.utils.phash import PHASH_HEX_LENGTH
 lazy from overture.utils.time import utc_now
@@ -564,9 +564,8 @@ async def test_set_monitored_sets_the_flag_and_rejects_unknown_items(
     assert (await runtime.library.set_monitored(1, monitored=False)).monitored is False
     assert (await runtime.library.set_monitored(1, monitored=True)).monitored is True
 
-    with pytest.raises(PublicServiceError) as exc:
+    with pytest.raises(NotFoundError):
         await runtime.library.set_monitored(404, monitored=True)
-    assert exc.value.status_code == 404
 
 
 async def test_get_seasons_hides_empty_rows(
@@ -888,14 +887,13 @@ async def test_local_image_is_not_cached_for_another_version_or_a_changed_file(
     # Replaced outside Overture before the original was cached: the unverified
     # media-folder file must not be served under the old recorded hash.
     _write_jpeg(folder / "poster.jpg", 640, 960, color="blue")
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(NotFoundError):
         await library_service.serve_local_image(
             item_id=1,
             art_type=ArtType.POSTER,
             size=ImageSize.DISPLAY,
             version=file_hash,
         )
-    assert exc_info.value.status_code == 404
 
     # Restore matching file and request with an older version query parameter.
     _write_jpeg(folder / "poster.jpg", 600, 900, color="red")
@@ -956,15 +954,13 @@ async def test_local_image_rejects_season_artwork_for_an_item(
     folder = tmp_path / "Movie"
     await _poster_movie(db_session, folder)
 
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(InvalidRequestError):
         await library_service.serve_local_image(
             item_id=1,
             art_type=ArtType.SEASON_POSTER,
             size=None,
             version=None,
         )
-
-    assert exc_info.value.status_code == 422
 
 
 async def test_local_image_rejects_an_unreadable_file_when_sized(
@@ -986,15 +982,13 @@ async def test_local_image_rejects_an_unreadable_file_when_sized(
     cached_original.parent.mkdir(parents=True, exist_ok=True)
     cached_original.write_bytes(b"not an image")
 
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(InvalidRequestError):
         await library_service.serve_local_image(
             item_id=1,
             art_type=ArtType.POSTER,
             size=ImageSize.DISPLAY,
             version=file_hash,
         )
-
-    assert exc_info.value.status_code == 422
 
 
 async def test_local_season_poster_is_downscaled_and_cached_while_current(
@@ -1367,14 +1361,13 @@ async def test_item_provider_art_is_proxied_by_its_server_id(
     assert response.body == b"image"
     assert server.art_requests == [("s1", ArtType.POSTER, ImageSize.DISPLAY)]
     assert proxied == ["http://plex.local/s1"]
-    for item_id, art_type, status in (
-        (1, ArtType.SEASON_POSTER, 422),
-        (2, ArtType.POSTER, 404),
-        (404, ArtType.POSTER, 404),
+    for item_id, art_type, kind in (
+        (1, ArtType.SEASON_POSTER, InvalidRequestError),
+        (2, ArtType.POSTER, NotFoundError),
+        (404, ArtType.POSTER, NotFoundError),
     ):
-        with pytest.raises(PublicServiceError) as exc_info:
+        with pytest.raises(kind):
             await library.proxy_item_provider_art(item_id, art_type, None)
-        assert exc_info.value.status_code == status
 
 
 async def test_season_provider_art_is_proxied_by_the_season_server_id(
@@ -1395,9 +1388,8 @@ async def test_season_provider_art_is_proxied_by_the_season_server_id(
 
     assert server.art_requests == [("s1-2", ArtType.SEASON_POSTER, None)]
     assert proxied == ["http://plex.local/s1-2"]
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(NotFoundError):
         await library.proxy_season_provider_art(11, None)
-    assert exc_info.value.status_code == 404
 
 
 async def test_an_item_record_names_its_copies_and_leaves_out_its_jobs(

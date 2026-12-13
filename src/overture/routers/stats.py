@@ -1,8 +1,8 @@
 """Stats router - application metrics and storage statistics."""
 
-lazy from ..dependencies import StatsDep
-lazy from ..schemas.stats import StatsResponse
-lazy from .auth import authenticated_router
+lazy from overture.dependencies import StatsDep
+lazy from overture.routers.auth import authenticated_router
+lazy from overture.schemas.stats import StatsResponse
 
 router = authenticated_router(prefix="/stats", tags=["stats"])
 

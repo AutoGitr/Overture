@@ -6,51 +6,64 @@ lazy from dataclasses import dataclass
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ... import protocols
-lazy from ...config import Settings
-lazy from ...db.models.catalog import CatalogCollection
-lazy from ...db.models.collection_group import CollectionGroup
-lazy from ...db.models.media_collection import CollectionLibrary, MediaCollection
-lazy from ...db.models.settings import get_app_settings
-lazy from ...db.session import Database
-lazy from ...domain import (
+lazy from overture import protocols
+lazy from overture.config import Settings
+lazy from overture.db.models.catalog import CatalogCollection
+lazy from overture.db.models.collection_group import CollectionGroup
+lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.session import Database
+lazy from overture.domain import (
     UNMANAGED_REFUSAL,
     MediaType,
     ServerType,
     TermKind,
     library_server,
 )
-lazy from ...jobs.progress_log import LogServer
-lazy from ...media_servers.collections import ServerCollections, SmartCollections
-lazy from ...media_servers.registry import (
+lazy from overture.jobs.progress_log import LogServer
+lazy from overture.media_servers.collections import ServerCollections, SmartCollections
+lazy from overture.media_servers.registry import (
     CollectionProvider,
     ProviderRegistry,
     log_server,
 )
-lazy from ...repositories.catalog import CatalogRepository
-lazy from ...repositories.collection_items import (
+lazy from overture.repositories.catalog import CatalogRepository
+lazy from overture.repositories.collection_items import (
     CollectionItem,
     CollectionItemRepository,
     TermSelection,
 )
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...repositories.libraries import LibraryRepository
-lazy from ...schemas.collections import (
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.repositories.libraries import LibraryRepository
+lazy from overture.schemas.collections import (
     CollectionGroupPolicy,
     CollectionLibraryCriteria,
     FilterGroup,
 )
-lazy from ...utils.collection_fields import PLEX_COLLECTION_KEY
-lazy from ...utils.collection_formats import is_within_active_window
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.locks import KeyedLock
-lazy from ...utils.time import local_now
-lazy from ..needs import AssetNeeds
-lazy from ..schedule_store import catalog_enabled
-lazy from . import COLLECTIONS_LOCK
-lazy from .copies import CollectionCopy, held_copies, lead_part, server_copies
-lazy from .criteria import criteria_terms
-lazy from .policy import CollectionPolicy, RuleOrPolicy, resolve_policy
+lazy from overture.services.collections.copies import (
+    CollectionCopy,
+    held_copies,
+    lead_part,
+    server_copies,
+)
+lazy from overture.services.collections.criteria import criteria_terms
+lazy from overture.services.collections.locks import COLLECTIONS_LOCK
+lazy from overture.services.collections.policy import (
+    CollectionPolicy,
+    RuleOrPolicy,
+    resolve_policy,
+)
+lazy from overture.services.needs import AssetNeeds
+lazy from overture.services.schedule_store import catalog_enabled
+lazy from overture.utils.collection_fields import PLEX_COLLECTION_KEY
+lazy from overture.utils.collection_formats import is_within_active_window
+lazy from overture.utils.errors import (
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+)
+lazy from overture.utils.locks import KeyedLock
+lazy from overture.utils.time import local_now
 
 
 @dataclass(slots=True, frozen=True)
@@ -90,24 +103,22 @@ class CollectionServers:
         """Refuse to serve collections where no server has any.
 
         Raises:
-            PublicServiceError: When no configured server has collections.
+            ConflictError: When no configured server has collections.
         """
         if not self.supported:
-            raise PublicServiceError(
-                400, "No configured media server supports collections."
-            )
+            raise ConflictError("No configured media server supports collections.")
 
     def provider(self, server_id: int) -> CollectionProvider:
         """Return a configured server's provider when it supports collections.
 
         Raises:
-            PublicServiceError: When that server is not configured or has no
+            ConflictError: When that server is not configured or has no
                 collections.
         """
         provider = self.provider_registry.get(server_id)
         if provider.collections is None:
-            raise PublicServiceError(
-                400, f"{provider.server.title} does not support collections."
+            raise ConflictError(
+                f"{provider.server.title} does not support collections."
             )
         return provider
 
@@ -115,7 +126,7 @@ class CollectionServers:
         """Return the collections of a configured server that keeps them.
 
         Raises:
-            PublicServiceError: When that server is not configured or has no
+            OvertureError: When that server is not configured or has no
                 collections.
         """
         return self.provider_registry.collections(server_id)
@@ -124,12 +135,12 @@ class CollectionServers:
         """Return the filters of the server holding a library.
 
         Raises:
-            PublicServiceError: When its server evaluates no filters of its own.
+            ConflictError: When its server evaluates no filters of its own.
         """
         smart = self.collections(self._server_of(library_id)).smart
         if smart is None:
             title = self.library_provider(library_id).server.title
-            raise PublicServiceError(400, f"{title} has no smart filters.")
+            raise ConflictError(f"{title} has no smart filters.")
         return smart
 
     def log_server(self, server_id: int) -> LogServer:
@@ -140,7 +151,7 @@ class CollectionServers:
         """Return the provider of the server holding a library.
 
         Raises:
-            PublicServiceError: When its server is not configured or has no
+            OvertureError: When its server is not configured or has no
                 collections.
         """
         return self.provider(self._server_of(library_id))
@@ -204,7 +215,7 @@ class CollectionServers:
         try:
             return library_server(library_id)
         except ValueError as exc:
-            raise PublicServiceError(422, str(exc)) from exc
+            raise InvalidRequestError(str(exc)) from exc
 
 
 class CollectionLibraries:
@@ -218,7 +229,7 @@ class CollectionLibraries:
         """What each of the servers' libraries holds.
 
         Raises:
-            PublicServiceError: 422 when no configured server lists such a library.
+            InvalidRequestError: When no configured server lists such a library.
         """
         requested = list(library_ids)
         wanted = set(requested)
@@ -228,7 +239,7 @@ class CollectionLibraries:
                 for library in await LibraryRepository(session).listed(wanted)
             }
         if wanted - types.keys():
-            raise PublicServiceError(422, "Select one of the servers' libraries")
+            raise InvalidRequestError("Select one of the servers' libraries")
         return {library_id: types[library_id] for library_id in requested}
 
     async def libraries_of(self, media_type: MediaType) -> list[str]:
@@ -253,9 +264,7 @@ class CollectionLibraries:
             held is not media_type
             for held in (await self.library_types(library_ids)).values()
         ):
-            raise PublicServiceError(
-                422, "Select a library of the collection's media type"
-            )
+            raise InvalidRequestError("Select a library of the collection's media type")
 
     async def library_items(
         self,
@@ -421,12 +430,12 @@ class CollectionAccess:
         """Return a listed collection.
 
         Raises:
-            PublicServiceError: When the last sync listed no such collection.
+            NotFoundError: When the last sync listed no such collection.
         """
         self.servers.require_collections()
         row = await CollectionRepository(session).get_listed(collection_id)
         if row is None:
-            raise PublicServiceError(404, "Collection not found")
+            raise NotFoundError("Collection not found")
         return row
 
     async def require_managed(
@@ -435,11 +444,11 @@ class CollectionAccess:
         """Return a listed collection Overture manages; only adoption changes others.
 
         Raises:
-            PublicServiceError: 409 when the collection has not been adopted.
+            ConflictError: When the collection has not been adopted.
         """
         row = await self.require(session, collection_id)
         if row.rule is None:
-            raise PublicServiceError(409, UNMANAGED_REFUSAL)
+            raise ConflictError(UNMANAGED_REFUSAL)
         return row
 
     @staticmethod

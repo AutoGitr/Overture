@@ -2,7 +2,8 @@
 
 lazy from sqlmodel import JSON, Field, SQLModel
 
-lazy from ...domain import (
+lazy from overture.db.columns import enum_type
+lazy from overture.domain import (
     ArtStyle,
     AutoArtSource,
     CollectionFiltering,
@@ -11,7 +12,6 @@ lazy from ...domain import (
     CollectionPosterStyle,
     SyncMode,
 )
-lazy from ..columns import enum_type
 
 
 class PolicyOverrides(SQLModel):

@@ -10,21 +10,24 @@ lazy from typing import Any, ClassVar, cast
 
 lazy import httpx2
 
-lazy from ..config import MediaServerConfig
-lazy from ..domain import ArtType, MediaServerState
-lazy from ..integrations.http import (
+lazy from overture.config import MediaServerConfig
+lazy from overture.domain import ArtType, MediaServerState
+lazy from overture.integrations.http import (
     ClientFactory,
     LazyClient,
     create_client,
     request_with_retry,
 )
-lazy from ..schemas.art import ArtCandidate
-lazy from ..utils.cache import AsyncMemoizer
-lazy from ..utils.security import sanitise_error
-lazy from .adapters import ItemIdentity, ServerTheme
-lazy from .errors import MediaServerError
-lazy from .health import MediaServerHealthTracker
-lazy from .wire import Page
+lazy from overture.media_servers.adapters import ItemIdentity, ServerTheme
+lazy from overture.media_servers.errors import (
+    MediaServerError,
+    MediaServerUnavailableError,
+)
+lazy from overture.media_servers.health import MediaServerHealthTracker
+lazy from overture.media_servers.wire import Page
+lazy from overture.schemas.art import ArtCandidate
+lazy from overture.utils.cache import AsyncMemoizer
+lazy from overture.utils.security import sanitise_error
 
 logger = logging.getLogger(__name__)
 #: Statuses a proxy or a server that is down answers with; any other status
@@ -144,7 +147,7 @@ class MediaServerHttpClient(ABC):
     @property
     @abstractmethod
     def auth_headers(self) -> dict[str, str]:
-        """Return the headers that authenticate a request to the server."""
+        """The headers that authenticate a request to the server."""
 
     @abstractmethod
     async def _create_client(self) -> httpx2.AsyncClient:
@@ -202,7 +205,7 @@ class MediaServerHttpClient(ABC):
                     f"{self.server.title} rejected its credentials; "
                     f"check {self.server.variable('api_key')}"
                 )
-                self.health.record(MediaServerState.REJECTED, error.message)
+                self.health.record(MediaServerState.REJECTED, str(error))
                 return error
             if status not in _UNAVAILABLE_STATUS:
                 # The server answered: one request failed, not the server.
@@ -215,13 +218,12 @@ class MediaServerHttpClient(ABC):
                     f"(HTTP {status})" + (f": {answer}" if answer else ""),
                     upstream_status_code=status,
                 )
-        error = MediaServerError(
+        unavailable = MediaServerUnavailableError(
             f"{self.server.title} is unavailable; check "
-            f"{self.server.variable('url')} and that the server is running",
-            status_code=503,
+            f"{self.server.variable('url')} and that the server is running"
         )
-        self.health.record(MediaServerState.UNREACHABLE, error.message)
-        return error
+        self.health.record(MediaServerState.UNREACHABLE, str(unavailable))
+        return unavailable
 
     async def _request(
         self,

@@ -99,8 +99,9 @@ export class CollectionGroupEditor {
           `Added ${countOf(result.collection_ids.length, "collection")} to "${name}". They get its settings with their next sync.`,
         );
       }
-      for (const [id, error] of Object.entries(result.errors))
+      for (const [id, error] of Object.entries(result.errors)) {
         this.feedback.error(`${titles[id] ?? id}: ${error}`);
+      }
       return Object.keys(result.errors).map(Number);
     } catch (error) {
       this.feedback.error(errorMessage(error, "Could not add the collections"));

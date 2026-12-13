@@ -1,6 +1,6 @@
 """Theme search, selection and clearing through the owning service."""
 
-lazy from collections.abc import Callable, Collection, Sequence
+lazy from collections.abc import Callable, Sequence
 lazy from pathlib import Path
 lazy from typing import Any, cast, override
 
@@ -11,7 +11,7 @@ lazy from overture.config import Settings
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import Database
-lazy from overture.domain import MediaType, ServerAsset
+lazy from overture.domain import MediaType
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.schemas.themes import (
@@ -22,7 +22,7 @@ lazy from overture.schemas.themes import (
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.themes.youtube_resolver import YouTubeResolver
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import NotFoundError
 lazy from tests.factories import seed_theme, theme_file_hash, theme_of
 lazy from tests.media_servers import served_item
 lazy from tests.runtime_helpers import (
@@ -168,7 +168,6 @@ async def test_theme_search_explicit_video_ids_bypass_duration_limits(
 async def test_theme_download_creates_job_and_reuses_existing(
     tmp_path: Path,
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
 ) -> None:
@@ -217,9 +216,7 @@ async def test_theme_clear_forgets_the_selection_keeps_the_file_and_broadcasts(
     events: list[tuple[str, object]] = []
 
     class Provider:
-        async def refresh_item(
-            self, item_id: str, *, unlock: Collection[ServerAsset]
-        ) -> None:
+        async def refresh_item(self, item_id: str, **_: object) -> None:
             refreshed.append(item_id)
 
     class RecordingPublisher:
@@ -298,6 +295,5 @@ async def test_theme_download_missing_item_returns_404(
     runtime = make_runtime(
         config_dir=tmp_path, app_config=app_config, database=database
     )
-    with pytest.raises(PublicServiceError) as exc:
+    with pytest.raises(NotFoundError):
         await runtime.themes.select(404, "abcDEF123_4")
-    assert exc.value.status_code == 404

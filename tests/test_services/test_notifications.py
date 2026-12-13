@@ -20,7 +20,7 @@ lazy from overture.services.notifications import (
     NotifyingPublisher,
     RunNotifier,
 )
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import ConflictError, UpstreamError
 lazy from tests.http_mock import mock_client_factory
 lazy from tests.media_servers import configure
 lazy from tests.publishers import NullEventPublisher
@@ -192,7 +192,7 @@ async def test_settings_list_every_kind_and_a_test_reports_what_the_service_said
     assert read.service is None
     assert [rule.kind for rule in read.rules] == list(NOTIFIABLE_KINDS)
     assert JobKind.DOWNLOAD not in NOTIFIABLE_KINDS
-    with pytest.raises(PublicServiceError, match="Set NOTIFY_URL"):
+    with pytest.raises(ConflictError, match="Set NOTIFY_URL"):
         await unset.test()
 
     factory, _transport = mock_client_factory(lambda _request: httpx2.Response(403))
@@ -201,7 +201,7 @@ async def test_settings_list_every_kind_and_a_test_reports_what_the_service_said
     notifier = RunNotifier(app_config=app_config, database=database)
     refused = NotificationSettings(database=database, notifier=notifier)
     assert (await refused.get()).service_label == "Discord"
-    with pytest.raises(PublicServiceError, match="HTTP 403"):
+    with pytest.raises(UpstreamError, match="HTTP 403"):
         await refused.test()
     await notifier.close()
 

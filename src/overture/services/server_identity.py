@@ -2,13 +2,13 @@
 
 lazy from dataclasses import dataclass
 
-lazy from ..db.models.media_item import MediaItem
-lazy from ..db.models.season import Season
-lazy from ..db.session import Database
-lazy from ..domain import ArtType
-lazy from ..media_servers.registry import Provider, ProviderRegistry
-lazy from ..repositories.copies import CopyRepository
-lazy from ..repositories.seasons import SeasonRepository
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import Database
+lazy from overture.domain import ArtType
+lazy from overture.media_servers.registry import Provider, ProviderRegistry
+lazy from overture.repositories.copies import CopyRepository
+lazy from overture.repositories.seasons import SeasonRepository
 
 
 @dataclass(slots=True, frozen=True)

@@ -94,7 +94,7 @@ def _frontend(scratch: Path) -> Figures:
 def _bundle() -> Figures:
     _run(["bun", "run", "build"], FRONTEND)
     measured = subprocess.run(
-        ["bun", "scripts/check-bundle.ts", "--json"],  # noqa: S607 -- Bun from PATH
+        ["bun", "scripts/check-bundle.ts", "--json"],  # ruff: ignore[start-process-with-partial-path] -- Bun from PATH
         cwd=FRONTEND,
         check=True,
         capture_output=True,

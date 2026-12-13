@@ -84,13 +84,16 @@
   const editor = unmanaged
     ? null
     : untrack(() => collection)
-      ? new CollectionEditor(current, () => detail, () => libraries)
+      ? new CollectionEditor(
+          current,
+          () => detail,
+          () => libraries,
+        )
       : new CollectionDraft(
           () => libraries,
           () => seed,
         );
-  const actions =
-    editor instanceof CollectionEditor ? new CollectionActions(current) : null;
+  const actions = editor instanceof CollectionEditor ? new CollectionActions(current) : null;
   const exporter = new CollectionExport();
   let view = $derived(routedCollectionView());
   let artType = $derived(routedCollectionArtType());
@@ -125,9 +128,7 @@
   showPoster={!!collection}
   backgroundUrl={collectionArtDisplayUrl(collection, "background")}
   posterHref={serverLinks.lead?.href ?? null}
-  posterLinkTitle={serverLinks.lead
-    ? serverLinkTitle(serverLinks.lead.serverId)
-    : null}
+  posterLinkTitle={serverLinks.lead ? serverLinkTitle(serverLinks.lead.serverId) : null}
   tabs={collection && actions ? tabs : undefined}
   footer={configuring ? saveBar : undefined}
 >
@@ -179,11 +180,12 @@
           icon="/brand/overturedb-logo.svg"
           alt="OvertureDB"
           onselect={() => {
-            if (detail.catalog_entry_key)
+            if (detail.catalog_entry_key) {
               goToCatalogEntry({
                 media_type: "collection",
                 entry_key: detail.catalog_entry_key,
               });
+            }
           }}
         />
       {/if}
@@ -222,7 +224,8 @@
           <button
             type="button"
             class="tab-item"
-            title={editor.orphanBlocker ?? "Orphan collection: stop managing it, keeping it on the server"}
+            title={editor.orphanBlocker ??
+              "Orphan collection: stop managing it, keeping it on the server"}
             aria-label="Orphan collection"
             disabled={editor.busy || !!editor.orphanBlocker}
             onclick={() => void editor.orphan()}
@@ -247,7 +250,9 @@
         }}
         clearable={{
           poster: !!(collection.assets.poster.source || collection.server_poster_version),
-          background: !!(collection.assets.background.source || collection.server_background_version),
+          background: !!(
+            collection.assets.background.source || collection.server_background_version
+          ),
         }}
         clearDisabled={actions.clearingArt}
         onclear={(tab) => {
@@ -266,7 +271,8 @@
         onopen={(target) => goToCollectionView(detail, "configure", "poster", target)}
       />{/if}
   {/snippet}
-  {#snippet subtabActions()}{#if actions && view === "art"}<PasteArtButton /><UploadArtButton />{/if}{/snippet}
+  {#snippet subtabActions()}{#if actions && view === "art"}<PasteArtButton /><UploadArtButton
+      />{/if}{/snippet}
   {#snippet content()}
     {#if collection && !editor}
       <CollectionAdopt {collection} {groups} />

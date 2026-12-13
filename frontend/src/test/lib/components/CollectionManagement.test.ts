@@ -61,8 +61,9 @@ async function addTmdbTitles() {
 async function onlyLibrary(scope: Pick<typeof screen, "getByRole">, name: string) {
   const libraries = within(scope.getByRole("group", { name: "Libraries" }));
   const chosen = libraries.getByRole("checkbox", { name });
-  for (const box of libraries.getAllByRole<HTMLInputElement>("checkbox"))
+  for (const box of libraries.getAllByRole<HTMLInputElement>("checkbox")) {
     if (box.checked !== (box === chosen)) await fireEvent.click(box);
+  }
 }
 
 describe("collection management", () => {
@@ -264,8 +265,9 @@ describe("collection management", () => {
     await navigate("/collections/new");
     renderWithQueryClient(CollectionPage);
     await screen.findByRole("checkbox", { name: "Other" });
-    for (const name of ["Movies", "Other"])
+    for (const name of ["Movies", "Other"]) {
       expect(screen.getByRole("checkbox", { name })).not.toBeChecked();
+    }
   });
 
   it("edits an explicit TMDB ID without matching or automatic voting controls", async () => {
@@ -935,11 +937,10 @@ describe("collection management", () => {
         tmdb_configured: false,
       }),
     );
-    const rule = collectionRule();
     mockFetchRoutes({
       "/api/collections/defaults": {},
       "/api/collections/capabilities": capabilities,
-      "/api/collections/12": { ...detail, rule, lists_missing: true },
+      "/api/collections/12": { ...detail, rule: collectionRule(), lists_missing: true },
       "/api/collection-groups": [],
       "/api/library/libraries": [],
       "/api/library/items": { items: members, total: 2 },

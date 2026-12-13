@@ -6,10 +6,10 @@ lazy from dataclasses import dataclass
 lazy from sqlmodel import col, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...db.ledger import local_file, place_local, read_asset, selection
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.media_item_copy import MediaItemCopy
-lazy from ...domain import (
+lazy from overture.db.ledger import local_file, place_local, read_asset, selection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.media_item_copy import MediaItemCopy
+lazy from overture.domain import (
     ITEM_ASSETS,
     AutoUnmonitor,
     MediaType,
@@ -18,15 +18,22 @@ lazy from ...domain import (
     guid_int,
     guid_text,
 )
-lazy from ...media_servers.adapters import ServerItem, SyncItemResult, image_version
-lazy from ...repositories.media_items import MediaItemRepository
-lazy from ...repositories.terms import TermRepository
-lazy from ...utils.time import utc_now
-lazy from ..library.completion import auto_unmonitor_completed
-lazy from ..needs import apply_needs
-lazy from .art_urls import ResolvedArtUrls, apply_provider_art_urls
-lazy from .season_sync import upsert_seasons
-lazy from .tmdb_enrichment import record_tmdb_facts
+lazy from overture.media_servers.adapters import (
+    ServerItem,
+    SyncItemResult,
+    image_version,
+)
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.repositories.terms import TermRepository
+lazy from overture.services.library.completion import auto_unmonitor_completed
+lazy from overture.services.needs import apply_needs
+lazy from overture.services.sync.art_urls import (
+    ResolvedArtUrls,
+    apply_provider_art_urls,
+)
+lazy from overture.services.sync.season_sync import upsert_seasons
+lazy from overture.services.sync.tmdb_enrichment import record_tmdb_facts
+lazy from overture.utils.time import utc_now
 
 
 @dataclass(slots=True, frozen=True)

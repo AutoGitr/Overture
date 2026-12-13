@@ -271,7 +271,7 @@ describe("sidebar item filters", () => {
     ];
     const filtered = (filters: Partial<FilterState>) =>
       filterItems(items, { filters: withFilters(filters) });
-    const sources = (sources: string[]) => sources as FilterState["artSource"]["sources"];
+    const sources = (names: string[]) => names as FilterState["artSource"]["sources"];
 
     expect(
       filtered({ artSource: { artType: "season_posters", sources: sources(["tmdb"]) } }),

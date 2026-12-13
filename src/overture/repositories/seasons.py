@@ -6,10 +6,10 @@ lazy from itertools import batched
 lazy from sqlmodel import col, or_, select, update
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ..db.models.media_item import MediaItem
-lazy from ..db.models.season import Season
-lazy from ..db.session import CHUNK_SIZE
-lazy from ..domain import ArtType
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.domain import ArtType
 
 #: Seasons whose artwork counts: those with video files, and every season of
 #: an item without a local folder, whose seasons come from TMDB.

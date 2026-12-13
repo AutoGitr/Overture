@@ -37,7 +37,7 @@ export function formatThemeDuration(seconds: number | null | undefined): string 
   const wholeSeconds = Math.floor(seconds);
   const minutes = Math.floor(wholeSeconds / 60);
   const remainder = wholeSeconds % 60;
-  return `${minutes}:${remainder.toString().padStart(2, "0")}`;
+  return `${minutes}:${String(remainder).padStart(2, "0")}`;
 }
 
 export function youtubeEmbedUrl(videoId: string): string {

@@ -11,11 +11,16 @@ lazy import string
 lazy from pathlib import Path
 lazy from statistics import median
 
-lazy from PIL import Image
+lazy from PIL import Image, UnidentifiedImageError
+
+lazy from overture.utils.image import UnsupportedImageFormatError
 
 PHASH_SIZE = 16
 IMG_SIZE = 64
 MAX_PHASH_PIXELS = 50_000_000
+
+#: A frequency this weak is rounding error: zero in a flat or symmetric image.
+_NEGLIGIBLE = 1e-4
 
 # Precompute the low-frequency rows of the 64-point DCT-II matrix.
 # C[k, n] = 2.0 * cos(pi * k * (2 * n + 1) / (2 * N)) for k in [0..15], n in [0..63]
@@ -32,7 +37,7 @@ def compute_phash(image: Image.Image) -> str:
     """Compute a 256-bit perceptual hash formatted as a 64-character hex string."""
     width, height = image.size
     if width <= 0 or height <= 0 or width * height > MAX_PHASH_PIXELS:
-        raise ValueError("Image dimensions exceed the pHash safety limit")
+        raise UnsupportedImageFormatError("Image dimensions exceed safety limit")
 
     # Pillow's size annotation includes an optional, untyped NumPy array alias.
     # This call uses only a tuple; NumPy is deliberately not a dependency.
@@ -58,8 +63,9 @@ def compute_phash(image: Image.Image) -> str:
         for weights in _C
     ]
 
-    # Stabilize mathematically zero frequencies for flat/symmetric images.
-    coefficients = [0.0 if abs(value) < 1e-4 else value for value in coefficients]
+    coefficients = [
+        0.0 if abs(value) < _NEGLIGIBLE else value for value in coefficients
+    ]
     threshold = median(coefficients)
 
     # Pack 64 bits row-major, including the DC coefficient in the median.
@@ -71,11 +77,22 @@ def compute_phash(image: Image.Image) -> str:
 
 
 def _open_and_compute(source: str | Path | io.BytesIO) -> str:
+    """Hash the image *source* holds.
+
+    Raises:
+        UnsupportedImageFormatError: When it is no image Pillow reads, or too
+            large a one.
+        OSError: When it cannot be read, or ends early.
+    """
     try:
         with Image.open(source) as img:
             return compute_phash(img)
     except Image.DecompressionBombError as exc:
-        raise ValueError("Image dimensions exceed the pHash safety limit") from exc
+        raise UnsupportedImageFormatError(
+            "Image dimensions exceed safety limit"
+        ) from exc
+    except (UnidentifiedImageError, ValueError) as exc:
+        raise UnsupportedImageFormatError("Unreadable image") from exc
 
 
 def compute_phash_from_bytes(data: bytes) -> str:

@@ -14,16 +14,16 @@ lazy from pydantic import (
     model_validator,
 )
 
-lazy from ..config import Settings
-lazy from ..domain import MediaType
-lazy from ..utils.errors import PublicServiceError
-lazy from .http import (
+lazy from overture.config import Settings
+lazy from overture.domain import MediaType
+lazy from overture.integrations.http import (
     ClientFactory,
     LazyClient,
     RequestLimiter,
     create_client,
     request_with_retry,
 )
+lazy from overture.utils.errors import ConflictError, UpstreamError
 
 
 def mdblist_identifier(value: str) -> str:
@@ -53,6 +53,10 @@ def mdblist_identifier(value: str) -> str:
     if not re.fullmatch(r"[1-9][0-9]*|[A-Za-z0-9_-]+/[A-Za-z0-9_-]+", value):
         raise ValueError("Use an MDBList list ID or user/list identifier")
     return value
+
+
+#: The most titles MDBList lists in one page.
+_PAGE_SIZE = 1000
 
 
 class _ListItem(BaseModel):
@@ -122,7 +126,7 @@ class MDBListClient:
         """Return the public lists MDBList names like *query*.
 
         Raises:
-            PublicServiceError: 502 when MDBList cannot answer.
+            UpstreamError: When MDBList cannot answer.
         """
         try:
             response = await request_with_retry(
@@ -135,13 +139,13 @@ class MDBListClient:
             response.raise_for_status()
             return _LIST_RESULTS.validate_python(response.json())
         except (httpx2.HTTPError, ValueError, ValidationError) as exc:
-            raise PublicServiceError(502, "MDBList could not search lists") from exc
+            raise UpstreamError("MDBList could not search lists") from exc
 
     async def description(self, identifier: str) -> str | None:
         """Return a list's description, if its author wrote one and a key is set.
 
         Raises:
-            PublicServiceError: 502 when MDBList cannot answer.
+            UpstreamError: When MDBList cannot answer.
         """
         if not self._config.mdblist_configured:
             return None
@@ -155,9 +159,7 @@ class MDBListClient:
             response.raise_for_status()
             found = _LIST_INFO.validate_python(response.json())
         except (httpx2.HTTPError, ValueError, ValidationError) as exc:
-            raise PublicServiceError(
-                502, "MDBList could not describe the list"
-            ) from exc
+            raise UpstreamError("MDBList could not describe the list") from exc
         return (
             next((info.description.strip() for info in found if info.description), None)
             or None
@@ -166,20 +168,18 @@ class MDBListClient:
     async def tmdb_ids(self, identifier: str, media_type: MediaType) -> list[int]:
         """Return a complete list or fail before destructive membership changes."""
         if not self._config.MDBLIST_API_KEY.get_secret_value():
-            raise PublicServiceError(
-                409, "Set MDBLIST_API_KEY to sync MDBList collections"
-            )
+            raise ConflictError("Set MDBLIST_API_KEY to sync MDBList collections")
         identifier = mdblist_identifier(identifier)
         ids: dict[int, None] = {}
         previous: tuple[int, ...] | None = None
-        for offset in range(0, 100000, 1000):
+        for offset in range(0, 100 * _PAGE_SIZE, _PAGE_SIZE):
             try:
                 response = await request_with_retry(
                     await self._client.get(),
                     "GET",
                     f"/lists/{identifier}/items",
                     params={
-                        "limit": 1000,
+                        "limit": _PAGE_SIZE,
                         "offset": offset,
                         "unified": "false",
                         "sort": "rank",
@@ -190,19 +190,17 @@ class MDBListClient:
                 response.raise_for_status()
                 page = _ListPage.model_validate(response.json())
             except (httpx2.HTTPError, ValueError, ValidationError) as exc:
-                raise PublicServiceError(
-                    502, "MDBList could not return a complete list; membership was kept"
+                raise UpstreamError(
+                    "MDBList could not return a complete list; membership was kept"
                 ) from exc
             items = page.movies if media_type is MediaType.MOVIE else page.shows
             current = tuple(item.id for item in items)
             if current and current == previous:
-                raise PublicServiceError(
-                    502, "MDBList repeated a page; membership was kept"
-                )
+                raise UpstreamError("MDBList repeated a page; membership was kept")
             ids.update(dict.fromkeys(current))
-            if len(page.movies) + len(page.shows) < 1000:
+            if len(page.movies) + len(page.shows) < _PAGE_SIZE:
                 return list(ids)
             previous = current
-        raise PublicServiceError(
-            502, "MDBList exceeded the supported list size; membership was kept"
+        raise UpstreamError(
+            "MDBList exceeded the supported list size; membership was kept"
         )

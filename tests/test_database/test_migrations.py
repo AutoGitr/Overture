@@ -15,14 +15,23 @@ lazy from alembic.script import ScriptDirectory
 lazy from sqlalchemy.engine import Connection
 lazy from sqlalchemy.exc import IntegrityError
 lazy from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
-lazy from sqlmodel import CheckConstraint, String, create_engine, insert, inspect, text
+lazy from sqlmodel import (
+    CheckConstraint,
+    MetaData,
+    String,
+    Table,
+    create_engine,
+    insert,
+    inspect,
+    text,
+)
 
 lazy from overture.db import metadata
 lazy from overture.db import session as session_module
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database, alembic_config, run_migrations
 lazy from overture.domain import MediaType
-lazy from overture.migrations import versions_at_head
+lazy from overture.migrations.head import versions_at_head
 lazy from overture.schemas.sync import SyncScheduleConfig
 lazy from overture.utils.collection_formats import (
     SORT_TITLE_FORMAT_LENGTH,
@@ -251,7 +260,7 @@ def test_autogenerate_finds_no_unapplied_changes() -> None:
 
 
 def test_every_model_check_constraint_exists_at_head() -> None:
-    """Autogenerate ignores CHECK constraints, so compare them by name and rule."""
+    """Autogenerate compares CHECK constraints by name only, so compare their rules."""
     with _at_revision("head") as (conn, _config):
         inspector = inspect(conn)
         migrated = {
@@ -307,14 +316,15 @@ def test_saved_presets_are_dropped_and_the_table_comes_back_empty() -> None:
 
 def test_a_movies_director_becomes_the_first_of_its_directors_and_back() -> None:
     with _at_revision("b3a91c4e5f27") as (conn, config):
-        for item_id, director in ((1, "'Ridley Scott'"), (2, "NULL")):
+        for item_id, director in ((1, "Ridley Scott"), (2, None)):
             conn.exec_driver_sql(
-                "INSERT INTO media_items (id, media_type, title, monitored, "  # noqa: S608 -- literal test values
+                "INSERT INTO media_items (id, media_type, title, monitored, "
                 "genres, actors, writers, producers, countries, labels, "
                 "origin_countries, tmdb_keywords, companies, networks, streaming, "
                 "theme_provenance_cleared, director, director_etag) VALUES "
-                f"({item_id}, 'movie', 'Movie', 1, '[]', '[]', '[]', '[]', '[]', "
-                f"'[]', '[]', '[]', '[]', '[]', '[]', 0, {director}, 'v1')"
+                "(?, 'movie', 'Movie', 1, '[]', '[]', '[]', '[]', '[]', "
+                "'[]', '[]', '[]', '[]', '[]', '[]', 0, ?, 'v1')",
+                (item_id, director),
             )
         conn.exec_driver_sql(
             "INSERT INTO media_collections (id, media_type, server_type, kind, "
@@ -562,14 +572,15 @@ def test_movies_and_shows_keep_only_their_own_fields() -> None:
     with _at_revision("f3b8d2a61c47") as (conn, config):
         for item_id, media_type in ((1, "movie"), (2, "show")):
             conn.exec_driver_sql(
-                "INSERT INTO media_items (id, media_type, title, monitored, "  # noqa: S608 -- literal test values
+                "INSERT INTO media_items (id, media_type, title, monitored, "
                 "genres, actors, writers, producers, countries, labels, "
                 "origin_countries, tmdb_keywords, companies, networks, streaming, "
                 "theme_provenance_cleared, directors, show_status, last_aired, "
                 "edition, versions, tmdb_collection_id) VALUES "
-                f"({item_id}, '{media_type}', 'Title', 1, '[]', '[]', '[]', '[]', "
+                "(?, ?, 'Title', 1, '[]', '[]', '[]', '[]', "
                 "'[]', '[]', '[]', '[]', '[]', '[\"HBO\"]', '[]', 0, '[]', "
-                "'Released', '2020-01-01', 'Cut', 2, 10)"
+                "'Released', '2020-01-01', 'Cut', 2, 10)",
+                (item_id, media_type),
             )
 
         command.upgrade(config, "a4d7c1e93f20")
@@ -617,23 +628,24 @@ def test_collections_reference_group_rows_and_name_them_again_on_downgrade() -> 
             "VALUES (7, 'plex', 'Sagas', 3)"
         )
         for collection_id, group in (
-            (1, "'Sagas'"),
-            (2, "'Studios'"),
-            (3, "NULL"),
-            (4, "'Leftover'"),
+            (1, "Sagas"),
+            (2, "Studios"),
+            (3, None),
+            (4, "Leftover"),
         ):
             conn.exec_driver_sql(
-                "INSERT INTO media_collections (id, server_type, kind, title, "  # noqa: S608 -- literal test values
+                "INSERT INTO media_collections (id, server_type, kind, title, "
                 "order_type, visible_home, visible_shared, visible_library, "
                 "child_count, monitored, unsynced, deselected, collection_group) "
-                f"VALUES ({collection_id}, 'plex', 'regular', 'C{collection_id}', "
-                f"'release.asc', 0, 0, 0, 0, 1, 0, 0, {group})"
+                "VALUES (?, 'plex', 'regular', ?, "
+                "'release.asc', 0, 0, 0, 0, 1, 0, 0, ?)",
+                (collection_id, f"C{collection_id}", group),
             )
         # Collections 1-3 are managed; 4 is not, so it belongs to no group.
         for collection_id in (1, 2, 3):
             conn.exec_driver_sql(
-                "INSERT INTO collection_rules (collection_id, smart) "  # noqa: S608 -- literal test values
-                f"VALUES ({collection_id}, 0)"
+                "INSERT INTO collection_rules (collection_id, smart) VALUES (?, 0)",
+                (collection_id,),
             )
 
         command.upgrade(config, "c2f9a7d4e815")
@@ -702,13 +714,13 @@ def test_list_columns_become_shared_terms_in_order_and_come_back() -> None:
             (2, "show", '["Action"]', '["Ignored"]'),
         ):
             conn.exec_driver_sql(
-                "INSERT INTO media_items (id, media_type, title, monitored, "  # noqa: S608 -- literal test values
+                "INSERT INTO media_items (id, media_type, title, monitored, "
                 "genres, actors, writers, producers, countries, labels, "
                 "origin_countries, tmdb_keywords, companies, networks, streaming, "
                 "theme_provenance_cleared, directors) VALUES "
-                f"({item_id}, '{media_type}', 'Title', 1, '{genres}', '[]', '[]', "
-                "'[]', '[]', '[]', '[]', '[]', '[]', '[]', '[]', 0, "
-                f"'{directors}')"
+                "(?, ?, 'Title', 1, ?, '[]', '[]', "
+                "'[]', '[]', '[]', '[]', '[]', '[]', '[]', '[]', 0, ?)",
+                (item_id, media_type, genres, directors),
             )
 
         command.upgrade(config, "e5b2d8f1a346")
@@ -820,10 +832,10 @@ def test_drawn_art_and_separators_are_added_and_separators_go_on_downgrade() -> 
 #: An application settings row as the revision before automatic art stores it.
 _SETTINGS_BEFORE_AUTO_ART = {
     "id": 1,
-    "collection_sync_mode": "'sync'",
-    "collection_mode_default": "'default'",
-    "collection_order_default": "'release.asc'",
-    "collection_filtering_default": "'user'",
+    "collection_sync_mode": "sync",
+    "collection_mode_default": "default",
+    "collection_order_default": "release.asc",
+    "collection_filtering_default": "user",
     "collection_visible_home": 0,
     "collection_visible_shared": 0,
     "collection_visible_library": 0,
@@ -832,44 +844,47 @@ _SETTINGS_BEFORE_AUTO_ART = {
     "collection_auto_match_art": 1,
     "collection_auto_generate_art": 0,
     "collection_auto_match_theme": 0,
-    "collection_sort_title_format": "''",
-    "collection_summary_format": "''",
+    "collection_sort_title_format": "",
+    "collection_summary_format": "",
     "collection_delete_when_inactive": 1,
-    "collection_sync_schedule": "'0 3 * * *'",
+    "collection_sync_schedule": "0 3 * * *",
     "collection_sync_enabled": 1,
     "collection_request_missing": 0,
     "collection_import_unmanaged": 1,
     "overturedb_no_theme": 1,
     "overturedb_browse": 1,
-    "tmdb_region": "'US'",
-    "radarr_root_folder": "''",
+    "tmdb_region": "US",
+    "radarr_root_folder": "",
     "radarr_search": 0,
-    "sonarr_root_folder": "''",
+    "sonarr_root_folder": "",
     "sonarr_search": 0,
     "auto_match_art": 0,
-    "workflow": "'art_and_themes'",
-    "theme_search_format": "'{title}'",
+    "workflow": "art_and_themes",
+    "theme_search_format": "{title}",
     "min_duration_seconds": 20,
     "max_duration_seconds": 600,
     "normalize_theme_loudness": 1,
     "skip_media_server_tmdb_urls": 0,
     "disable_media_server_art": 0,
-    "aspect_ratio_tolerance": "'strict'",
-    "tmdb_language_filter": "'en_null'",
-    "auto_advance": "'slots_and_items'",
+    "aspect_ratio_tolerance": "strict",
+    "tmdb_language_filter": "en_null",
+    "auto_advance": "slots_and_items",
     "auto_advance_skip_completed": 1,
-    "auto_unmonitor": "'art_and_theme'",
+    "auto_unmonitor": "art_and_theme",
 }
+
+
+def _seed_settings(conn: Connection) -> None:
+    """Store the settings row as it was before ``auto_art`` replaced the switches."""
+    settings = Table("app_settings", MetaData(), autoload_with=conn)
+    conn.execute(insert(settings).values(_SETTINGS_BEFORE_AUTO_ART))
 
 
 def test_automatic_art_combines_each_tiers_switches_and_schedules_move_to_sync() -> (
     None
 ):
     with _at_revision("c9e4f1b7a2d3") as (conn, config):
-        conn.exec_driver_sql(
-            f"INSERT INTO app_settings ({', '.join(_SETTINGS_BEFORE_AUTO_ART)}) "  # noqa: S608 -- literal test values
-            f"VALUES ({', '.join(map(str, _SETTINGS_BEFORE_AUTO_ART.values()))})"
-        )
+        _seed_settings(conn)
         conn.exec_driver_sql(
             "INSERT INTO collection_groups (id, server_type, name, separator, "
             "auto_generate_art, sync_schedule) VALUES "
@@ -933,10 +948,7 @@ def test_matching_becomes_overturedb_then_tmdb_and_rules_and_theme_search_appear
     None
 ):
     with _at_revision("c9e4f1b7a2d3") as (conn, config):
-        conn.exec_driver_sql(
-            f"INSERT INTO app_settings ({', '.join(_SETTINGS_BEFORE_AUTO_ART)}) "  # noqa: S608 -- literal test values
-            f"VALUES ({', '.join(map(str, _SETTINGS_BEFORE_AUTO_ART.values()))})"
-        )
+        _seed_settings(conn)
         command.upgrade(config, "b4d7e2a9c815")
         conn.exec_driver_sql(
             "INSERT INTO collection_groups (id, server_type, name, separator, "
@@ -981,10 +993,7 @@ def test_matching_becomes_overturedb_then_tmdb_and_rules_and_theme_search_appear
 
 def test_collections_start_with_their_own_posters_and_keep_consistent_ones() -> None:
     with _at_revision("c9e4f1b7a2d3") as (conn, config):
-        conn.exec_driver_sql(
-            f"INSERT INTO app_settings ({', '.join(_SETTINGS_BEFORE_AUTO_ART)}) "  # noqa: S608 -- literal test values
-            f"VALUES ({', '.join(map(str, _SETTINGS_BEFORE_AUTO_ART.values()))})"
-        )
+        _seed_settings(conn)
         command.upgrade(config, "e8a3c5d1f702")
         conn.exec_driver_sql(
             "INSERT INTO public_dataset_collections (tmdb_id, title, no_theme) "
@@ -1161,10 +1170,7 @@ def test_catalog_rows_runs_rules_and_schedule_take_the_catalog_name() -> None:
 
 def test_automatic_art_choices_and_colours_take_the_generated_name() -> None:
     with _at_revision("c9e4f1b7a2d3") as (conn, config):
-        conn.exec_driver_sql(
-            f"INSERT INTO app_settings ({', '.join(_SETTINGS_BEFORE_AUTO_ART)}) "  # noqa: S608 -- literal test values
-            f"VALUES ({', '.join(map(str, _SETTINGS_BEFORE_AUTO_ART.values()))})"
-        )
+        _seed_settings(conn)
         command.upgrade(config, "c9e4b1a7d385")
         conn.exec_driver_sql(
             "UPDATE app_settings SET collection_auto_art = 'overturedb_tmdb_draw', "
@@ -1210,10 +1216,7 @@ _V3_COLLECTION_DRAFT = {
 
 def test_collection_poster_styles_split_into_individual_matte_and_overlay() -> None:
     with _at_revision("c9e4f1b7a2d3") as (conn, config):
-        conn.exec_driver_sql(
-            f"INSERT INTO app_settings ({', '.join(_SETTINGS_BEFORE_AUTO_ART)}) "  # noqa: S608 -- literal test values
-            f"VALUES ({', '.join(map(str, _SETTINGS_BEFORE_AUTO_ART.values()))})"
-        )
+        _seed_settings(conn)
         command.upgrade(config, "f2b6d9a4c731")
         conn.exec_driver_sql(
             "UPDATE app_settings SET collection_overturedb_posters = 'consistent'"
@@ -1465,10 +1468,7 @@ def test_show_orders_are_admitted_and_fall_back_to_older_ones_on_downgrade() -> 
 
 def test_automatic_art_and_overturedb_posters_become_ordered_lists() -> None:
     with _at_revision("c9e4f1b7a2d3") as (conn, config):
-        conn.exec_driver_sql(
-            f"INSERT INTO app_settings ({', '.join(_SETTINGS_BEFORE_AUTO_ART)}) "  # noqa: S608 -- literal test values
-            f"VALUES ({', '.join(map(str, _SETTINGS_BEFORE_AUTO_ART.values()))})"
-        )
+        _seed_settings(conn)
         command.upgrade(config, "3ae7fb38a1bb")
         conn.exec_driver_sql(
             "UPDATE app_settings SET collection_auto_art = "
@@ -1953,35 +1953,35 @@ def test_slots_and_themes_become_assets_with_deliveries_and_come_back() -> None:
             )
         }
         # The poster file is the selection's; the theme file was replaced.
-        assert assets[("item", 1, "poster")][:2] == ("complete", "poster")
-        assert assets[("item", 1, "background")][:2] == ("missing", None)
-        assert assets[("item", 1, "theme")][:2] == ("partial", "theme")
+        assert assets["item", 1, "poster"][:2] == ("complete", "poster")
+        assert assets["item", 1, "background"][:2] == ("missing", None)
+        assert assets["item", 1, "theme"][:2] == ("partial", "theme")
         # An unselected local theme keeps its duration on the file delivery only.
-        assert assets[("item", 2, "theme")][:3] == ("partial", None, None)
+        assert assets["item", 2, "theme"][:3] == ("partial", None, None)
         assert conn.exec_driver_sql(
             "SELECT duration FROM asset_deliveries WHERE asset_id = ?",
-            (assets[("item", 2, "theme")][3],),
+            (assets["item", 2, "theme"][3],),
         ).one() == (30,)
         # Season poster migrates with its local file delivery.
-        assert assets[("season", 1, "season_poster")][:2] == ("complete", "s1")
+        assert assets["season", 1, "season_poster"][:2] == ("complete", "s1")
         # The uploaded poster is on the collection's copies; only lead gets ref.
-        assert assets[("collection", 2, "poster")][:2] == ("complete", "up")
+        assert assets["collection", 2, "poster"][:2] == ("complete", "up")
         # An image the server shows that Overture never chose starts the asset.
-        assert assets[("collection", 2, "background")][:2] == ("partial", None)
+        assert assets["collection", 2, "background"][:2] == ("partial", None)
         # A Plex theme Overture uploaded is named by its video, on every copy.
-        assert assets[("collection", 2, "theme")][:2] == (
+        assert assets["collection", 2, "theme"][:2] == (
             "complete",
             "youtube:yt-saga",
         )
-        assert assets[("item", 3, "theme")][:2] == ("missing", None)
+        assert assets["item", 3, "theme"][:2] == ("missing", None)
         assert conn.exec_driver_sql(
             "SELECT youtube_id_source, theme_found_by FROM assets WHERE id = ?",
-            (assets[("collection", 2, "theme")][3],),
+            (assets["collection", 2, "theme"][3],),
         ).one() == ("download", "themerrdb")
         theme_deliveries = conn.exec_driver_sql(
             "SELECT server_id, server_item_id, channel, observed_hash, observed_ref "
             "FROM asset_deliveries WHERE asset_id = ? ORDER BY server_id",
-            (assets[("collection", 2, "theme")][3],),
+            (assets["collection", 2, "theme"][3],),
         ).all()
         assert theme_deliveries == [
             (1, "box", "upload", "youtube:yt-saga", "/theme/1"),
@@ -2079,11 +2079,13 @@ def test_assets_without_folders_or_on_other_servers_convert_and_come_back() -> N
 
         command.upgrade(config, "c3e8a1f5d927")
 
+        assets = Table("assets", MetaData(), autoload_with=conn)
+
         def asset(owner: str, owner_id: int, kind: str) -> tuple[object, ...]:
-            return conn.exec_driver_sql(
-                f"SELECT id, status, content_hash FROM assets "  # noqa: S608 -- the test's own column names
-                f"WHERE {owner} = ? AND kind = ?",
-                (owner_id, kind),
+            return conn.execute(
+                assets.select()
+                .with_only_columns(assets.c.id, assets.c.status, assets.c.content_hash)
+                .where(assets.c[owner] == owner_id, assets.c.kind == kind)
             ).one()
 
         def deliveries(asset_id: object) -> list[tuple[object, ...]]:
@@ -2878,10 +2880,7 @@ def test_a_backup_schedule_keeps_the_backups_of_recent_upgrades() -> None:
 
 def test_request_root_folder_settings_are_dropped_and_restored_empty() -> None:
     with _at_revision("c9e4f1b7a2d3") as (conn, config):
-        conn.exec_driver_sql(
-            f"INSERT INTO app_settings ({', '.join(_SETTINGS_BEFORE_AUTO_ART)}) "  # noqa: S608 -- literal test values
-            f"VALUES ({', '.join(map(str, _SETTINGS_BEFORE_AUTO_ART.values()))})"
-        )
+        _seed_settings(conn)
         command.upgrade(config, "e4a9c2f7b158")
         conn.exec_driver_sql(
             "UPDATE app_settings SET radarr_root_folder = '/movies', "

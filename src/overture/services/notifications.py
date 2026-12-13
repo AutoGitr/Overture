@@ -14,33 +14,33 @@ lazy import httpx2
 lazy from sqlmodel import select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from .. import protocols
-lazy from ..config import Settings
-lazy from ..db.models.notification import NotificationRule
-lazy from ..db.session import Database
-lazy from ..domain import JobKind, JobOutcome, NotifyCompleted
-lazy from ..integrations.http import create_client
-lazy from ..integrations.notify import NotifyLevel, NotifyMessage, NotifyService
-lazy from ..jobs.kinds import NOTIFIABLE_KINDS, LifecycleStatus
-lazy from ..jobs.lifecycle import label
-lazy from ..jobs.progress_log import CHANGE_OUTCOMES
-lazy from ..schemas.common import JobEnvelope, Status, StatusResponse
-lazy from ..schemas.notifications import (
+lazy from overture import protocols
+lazy from overture.config import Settings
+lazy from overture.db.models.notification import NotificationRule
+lazy from overture.db.session import Database
+lazy from overture.domain import JobKind, JobOutcome, NotifyCompleted
+lazy from overture.integrations.http import create_client
+lazy from overture.integrations.notify import NotifyLevel, NotifyMessage, NotifyService
+lazy from overture.jobs.kinds import NOTIFIABLE_KINDS, LifecycleStatus
+lazy from overture.jobs.lifecycle import label
+lazy from overture.jobs.progress_log import CHANGE_OUTCOMES
+lazy from overture.schemas.common import JobEnvelope, Status, StatusResponse
+lazy from overture.schemas.notifications import (
     NotificationRuleRead,
     NotificationRuleWrite,
     NotificationSettingsRead,
     NotificationSettingsUpdate,
 )
-lazy from ..utils.errors import PublicServiceError
-lazy from ..utils.security import sanitise_error
-lazy from ..ws.events import EVENT_REGISTRY
+lazy from overture.utils.errors import ConflictError, UnavailableError, UpstreamError
+lazy from overture.utils.security import sanitise_error
+lazy from overture.ws.events import EVENT_REGISTRY
 
 logger = logging.getLogger(__name__)
 
 _TERMINAL = (LifecycleStatus.COMPLETED, LifecycleStatus.STOPPED, LifecycleStatus.FAILED)
 #: The events that end a run, and the kind and ending of each.
 _ENDINGS: Mapping[str, tuple[JobKind, LifecycleStatus]] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         f"{kind.event_prefix}.{status}": (kind, status)
         for kind in NOTIFIABLE_KINDS
         for status in _TERMINAL
@@ -145,26 +145,36 @@ class RunNotifier:
             return
         try:
             await self.send(message)
-        except httpx2.HTTPError as exc:
-            # The URL holds its credentials, so only the error type is logged.
-            logger.warning(
-                "Could not send the %s notification: %s",
-                kind.label,
-                type(exc).__name__,
-            )
+        except UpstreamError as exc:
+            logger.warning("Could not send the %s notification: %s", kind.label, exc)
 
     async def send(self, message: NotifyMessage) -> None:
         """Send *message* to ``NOTIFY_URL``.
 
         Raises:
-            PublicServiceError: 409 without ``NOTIFY_URL``.
-            httpx2.HTTPError: when the service cannot be reached or refuses it.
+            ConflictError: Without ``NOTIFY_URL``.
+            UpstreamError: When the service refuses it.
+            UnavailableError: When the service cannot be reached.
         """
         if self.service is None:
-            raise PublicServiceError(409, "Set NOTIFY_URL to send notifications")
+            raise ConflictError("Set NOTIFY_URL to send notifications")
         self._client = self._client or create_client()
-        response = await self._client.post(self._url, **self.service.request(message))
-        response.raise_for_status()
+        # The URL holds its credentials, so a failure names only the status, or
+        # the kind of error.
+        try:
+            response = await self._client.post(
+                self._url, **self.service.request(message)
+            )
+            response.raise_for_status()
+        except httpx2.HTTPStatusError as exc:
+            status = exc.response.status_code
+            raise UpstreamError(
+                f"The service refused the notification: HTTP {status}"
+            ) from exc
+        except httpx2.HTTPError as exc:
+            raise UnavailableError(
+                f"Could not reach the service: {type(exc).__name__}"
+            ) from exc
 
     async def close(self) -> None:
         """Let notifications being sent finish, then close the client."""
@@ -213,25 +223,15 @@ class NotificationSettings:
         """Send a test notification and say whether the service took it.
 
         Raises:
-            PublicServiceError: 409 without ``NOTIFY_URL``, 502 when the service
-                cannot be reached or refuses it.
+            ConflictError: Without ``NOTIFY_URL``.
+            UpstreamError: When the service cannot be reached or refuses it.
         """
         message = NotifyMessage(
             title="Test notification",
             body="Notifications reach this service.",
             level=NotifyLevel.SUCCESS,
         )
-        try:
-            await self._notifier.send(message)
-        except httpx2.HTTPStatusError as exc:
-            status = exc.response.status_code
-            raise PublicServiceError(
-                502, f"The service refused the notification: HTTP {status}"
-            ) from exc
-        except httpx2.HTTPError as exc:
-            raise PublicServiceError(
-                502, f"Could not reach the service: {type(exc).__name__}"
-            ) from exc
+        await self._notifier.send(message)
         return StatusResponse(status=Status.OK)
 
 

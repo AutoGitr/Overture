@@ -12,7 +12,10 @@ lazy from overture.config import Settings
 lazy from overture.domain import ArtType, MediaServerState, ServerType
 lazy from overture.integrations.http import request_with_retry
 lazy from overture.media_servers.emby.client import EmbyClient
-lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.errors import (
+    MediaServerError,
+    MediaServerUnavailableError,
+)
 lazy from overture.media_servers.health import MediaServerHealth
 lazy from overture.media_servers.jellyfin.client import JellyfinClient
 lazy from overture.media_servers.plex.client import PlexClient
@@ -81,26 +84,30 @@ async def test_missing_resource_preserves_upstream_status_for_idempotent_deletio
         [Callable[[httpx2.Request], httpx2.Response]], PlexClient | JellyfinClient
     ],
 ) -> None:
-    client = provider_factory(lambda request: httpx2.Response(404))
+    client = provider_factory(lambda _request: httpx2.Response(404))
     try:
         with pytest.raises(MediaServerError) as exc:
             await listing(client)
         assert exc.value.upstream_status_code == 404
-        assert exc.value.status_code == 502
     finally:
         await client.close()
 
 
 @pytest.mark.parametrize(
-    ("status", "expected"), [(401, 502), (403, 502), (302, 502), (503, 503)]
+    ("status", "expected"),
+    [
+        (401, MediaServerError),
+        (403, MediaServerError),
+        (302, MediaServerError),
+        (503, MediaServerUnavailableError),
+    ],
 )
 async def test_failed_reads_are_safe_errors_without_following_redirects(
     provider_factory: Callable[
         [Callable[[httpx2.Request], httpx2.Response]], PlexClient | JellyfinClient
     ],
     status: int,
-    expected: int,
-    monkeypatch: pytest.MonkeyPatch,
+    expected: type[MediaServerError],
 ) -> None:
     calls = 0
 
@@ -118,7 +125,7 @@ async def test_failed_reads_are_safe_errors_without_following_redirects(
     try:
         with pytest.raises(MediaServerError) as exc:
             await listing(provider_client)
-        assert exc.value.status_code == expected
+        assert type(exc.value) is expected
         assert "test-secret" not in str(exc.value)
         assert calls == (3 if status == 503 else 1)
     finally:
@@ -129,7 +136,6 @@ async def test_timeout_is_unavailable_after_bounded_retries(
     provider_factory: Callable[
         [Callable[[httpx2.Request], httpx2.Response]], PlexClient | JellyfinClient
     ],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = 0
 
@@ -140,9 +146,8 @@ async def test_timeout_is_unavailable_after_bounded_retries(
 
     provider_client = provider_factory(handler)
     try:
-        with pytest.raises(MediaServerError) as exc:
+        with pytest.raises(MediaServerUnavailableError):
             await listing(provider_client)
-        assert exc.value.status_code == 503
         assert calls == 3
     finally:
         await provider_client.close()
@@ -152,7 +157,6 @@ async def test_failed_mutation_is_not_retried_or_reported_as_success(
     provider_factory: Callable[
         [Callable[[httpx2.Request], httpx2.Response]], PlexClient | JellyfinClient
     ],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = 0
 
@@ -193,7 +197,6 @@ async def test_incomplete_or_malformed_snapshot_cannot_be_reconciled(
         [Callable[[httpx2.Request], httpx2.Response]], PlexClient | JellyfinClient
     ],
     failure: str,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = 0
     plex = False
@@ -248,7 +251,7 @@ async def test_incomplete_or_malformed_snapshot_cannot_be_reconciled(
 
 @pytest.mark.parametrize("status", [200, 404, 401])
 async def test_active_art_is_absent_only_on_not_found(
-    status: int, monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+    status: int, *, app_config: Settings
 ) -> None:
     configure(app_config, url="https://server.test")
     factory, transport = mock_client_factory(lambda _: httpx2.Response(status))
@@ -344,7 +347,7 @@ async def test_each_request_records_whether_the_server_answers(
     state: MediaServerState,
     field: str | None,
 ) -> None:
-    client = provider_factory(lambda request: httpx2.Response(status))
+    client = provider_factory(lambda _request: httpx2.Response(status))
     # Each failure names the variable of this server to check.
     hint = client.server.variable(field) if field else ""
     changes: list[MediaServerHealth] = []
@@ -352,9 +355,9 @@ async def test_each_request_records_whether_the_server_answers(
     try:
         with pytest.raises(MediaServerError) as exc:
             await listing(client)
-        assert hint in exc.value.message
+        assert hint in str(exc.value)
         assert client.health.current == MediaServerHealth(
-            state, hint and exc.value.message
+            state, hint and str(exc.value)
         )
         # A repeated outcome is no change, so it is announced once.
         with pytest.raises(MediaServerError):

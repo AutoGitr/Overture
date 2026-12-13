@@ -10,10 +10,11 @@ lazy from fastapi.testclient import TestClient
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.dependencies import get_auth
+lazy from overture.routers.errors import status_of
 lazy from overture.schemas.auth import LoginRequest
 lazy from overture.services.auth import AuthService
 lazy from overture.services.oidc import OIDCError
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import OvertureError
 lazy from overture.utils.http_security import CSRF_COOKIE
 
 
@@ -113,9 +114,7 @@ async def test_concurrent_failed_logins_share_one_rate_limit(
     assert len(password_checks) == 5
     assert (
         sorted(
-            result.status_code
-            for result in results
-            if isinstance(result, PublicServiceError)
+            status_of(result) for result in results if isinstance(result, OvertureError)
         )
         == [401] * 5 + [429] * 7
     )

@@ -18,7 +18,7 @@ readme = ".github/README.md"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE", "licenses/*"]
 authors = [{name = "Overture"}]
-requires-python = "==3.15.2"
+requires-python = "==3.15.*" # .python-version names the patch release
 
 dependencies = [
     "aiosqlite==0.22.1",
@@ -26,7 +26,7 @@ dependencies = [
     "argon2-cffi==25.1.0",
     "authlib==1.9.11",
     "blake3==1.0.12",
-    "fastapi==0.166.0",
+    "fastapi==0.168.0",
     "fonttools==4.69.1",
     "httpx2==2.18.1",
     "joserfc==1.8.0",
@@ -43,7 +43,7 @@ dependencies = [
     "uvicorn==0.56.0",
     "uvloop==0.24.0; sys_platform != 'win32' and sys_platform != 'cygwin' and platform_python_implementation != 'PyPy'",
     "websockets==17.4",
-    "yt-dlp[default]==2026.12.6",
+    "yt-dlp[default]==2026.12.12",
 ]
 
 [project.urls]
@@ -60,10 +60,10 @@ dev = [
     "pytest-asyncio==1.5.0",
     "pytest-benchmark==5.3.1",
     "pytest-cov==7.1.0",
-    "pytest-xdist==3.8.0",
+    "pytest-xdist==3.9.0",
     # The release tests read the GitHub workflow files.
     "pyyaml==6.0.4",
-    "ruff==0.17.6",
+    "ruff==0.17.7",
     "schemathesis==4.35.3",
     "types-jsonschema==4.26.0.20261006",
     "vulture==2.16",
@@ -74,10 +74,10 @@ dev = [
 script_location = "%(here)s/src/overture/migrations"
 
 [tool.uv]
-required-version = "0.13.13"
+required-version = "0.13.15"
 
 [tool.pytest]
-minversion = "9.1"
+minversion = "9.2"
 testpaths = ["tests"]
 # pytest's own patterns, and the benchmarks, which run only when named:
 # `uv run python -m scripts.benchmarks`.
@@ -168,10 +168,11 @@ preview = true
 explicit-preview-rules = true
 select = [
     "A",      # flake8-builtins: prevent shadowing Python built-ins
+    "ANN",    # flake8-annotations: every function says what it takes and returns
     "ARG",    # flake8-unused-arguments: parameters a function never reads
     "ASYNC",  # flake8-async: async/await hazard detection
     "B",      # flake8-bugbear: common bugs, anti-patterns, and design flaws
-    "BLE",    # flake8-blind-except: every `except Exception` names why it is a boundary
+    "BLE",    # flake8-blind-except: an `except Exception` logs the traceback or raises again
     "C4",     # flake8-comprehensions: optimal list/set/dict comprehension syntax
     "C90",    # mccabe: cyclomatic complexity check
     "D",      # pydocstyle: a docstring's one-line summary and layout, by the Google convention
@@ -219,26 +220,89 @@ select = [
     "W",      # pycodestyle warnings: standard style warnings
     "YTT",    # flake8-2020: catch sys.version misuses
     # Preview rules, each chosen by name:
-    "ASYNC119", # a yield inside a context manager of an async generator skips its cleanup
-    "PLE1141",  # unpacking a dict in iteration without .items()
-    "PLR0916",  # too many Boolean expressions in one condition: name its parts
-    "PLR1702",  # too many nested blocks
-    "PLR6301",  # a method that never uses self belongs on the module
-    "PLW1514",  # text I/O without an explicit encoding reads the locale's
+    "bad-dunder-method-name",
+    "class-as-data-structure", # a class that only holds data, better a dataclass
+    "consecutive-global-or-nonlocal-statements",
+    "context-manager-iterator",
+    "delattr-with-constant",
+    "delete-full-slice",
+    "deprecated-abc-decorator",
+    "dict-iter-missing-items",
+    "extraneous-docstring-parameter",
+    "extraneous-docstring-returns-section",
+    "extraneous-docstring-yields-section",
+    "f-string-percent-format",
+    "fallible-context-manager", # a context manager that skips its cleanup on an exception
+    "falsy-dict-get-fallback",
+    "float-equality-comparison",
+    "for-loop-set-mutations",
+    "hardcoded-math-constant",
+    "hardcoded-string-charset",
+    "implicit-class-var-in-dataclass", # a dataclass attribute without an annotation, shared by every instance
+    "import-private-name", # a private name imported from another package
+    "incorrect-decorator-order",
+    "incorrect-docstring-section-order",
+    "incorrectly-parenthesized-tuple-in-subscript",
+    "indented-form-feed",
+    "logging-eager-conversion",
+    "loop-iterator-mutation",
+    "manual-path-read",
+    "manual-path-write",
+    "meta-class-abc-meta",
+    "method-receiver-default",
+    "method-without-parameters",
+    "modified-iterating-set",
+    "needless-else",
+    "non-augmented-assignment",
+    "non-decorator-classmethod",
+    "non-decorator-staticmethod",
+    "non-empty-init-module", # code in an __init__ module, which every import of the package runs
+    "noqa-comments", # noqa comments: ruff: ignore takes rule names
+    "property-docstring-starts-with-verb", # a property's docstring names the value, not the act of returning it
+    "property-without-return",
+    "pytest-raises-exception-group", # pytest.raises given an exception group: pytest.RaisesGroup checks its members
+    "pytest-warns-without-warning",
+    "quoted-type-alias",
+    "redefined-slots-in-subclass",
+    "redundant-bool-literal",
+    "renamed-rule",
+    "repeated-append",
+    "return-in-generator",
+    "rule-codes-in-selectors", # a rule code in this file: its name says what it is
+    "rule-codes-in-suppression-comments", # a rule code in a suppression comment: its name says what it is
+    "shared-clock-mock", # a patch of time or asyncio itself, which other threads and tasks use too
+    "slice-copy",
+    "subclass-builtin",
+    "suspicious-ftplib-import",
+    "suspicious-pickle-import", # pickle and its relatives, which run code on load
+    "suspicious-telnetlib-import",
+    "swap-with-temporary-variable",
+    "tarfile-ignore-zeros-true",
+    "too-many-boolean-expressions", # too many Boolean expressions in one condition: name its parts
+    "too-many-nested-blocks",
+    "unnecessary-assign-before-yield",
+    "unnecessary-dunder-call",
+    "unnecessary-enumerate",
+    "unnecessary-if",
+    "unnecessary-regular-expression",
+    "unnecessary-regular-expression-compile",
+    "unraw-re-pattern",
+    "unspecified-encoding", # text I/O without an explicit encoding reads the locale's
+    "unused-self", # a method that never uses self belongs on the module
+    "used-dummy-variable",
+    "useless-finally",
+    "while-one",
+    "yield-in-context-manager-in-async-generator", # a yield inside a context manager of an async generator skips its cleanup
 ]
 
 ignore = [
-    "D105",    # undocumented-magic-method: Python defines what each magic method does
-    "D107",    # undocumented-public-init: the Google style documents construction on the class
-    "TRY003",  # raise-vanilla-args: an exception's message is written where it is raised, saying what happened there
-    "TRY004",  # type-check-without-type-error: Pydantic validators must raise ValueError, which it reads as a validation error
-    "TID252",  # relative-parent-imports: allowed because the package uses modular relative imports across domain packages
-    "PLR0911", # too-many-return-statements: complex validation and decision trees use multiple return guards
-    "PLR0912", # too-many-branches: covered by McCabe cyclomatic complexity limit (max-complexity = 12), which counts paths rather than each else
-    "PLR0913", # too-many-arguments: FastAPI route handlers and service dependencies routinely require >5 injected parameters
-    "PLR0915", # too-many-statements: covered by McCabe cyclomatic complexity limit (max-complexity = 12)
-    "PLR0917", # too-many-positional-arguments: redundant duplicate of PLR0913 for modern Python functions
-    "PLR2004", # magic-value-comparison: flagging standard HTTP status codes (200, 404) and timeouts creates noisy constants
+    "any-type", # JSON, keyword arguments passed on and SQLAlchemy's columns have no narrower type
+    "undocumented-magic-method", # Python defines what each magic method does
+    "undocumented-public-init", # the Google style documents construction on the class
+    "raise-exception-with-message", # an exception's message is written where it is raised, saying what happened there
+    "type-check-without-type-error", # data of the wrong shape is a ValueError, which Pydantic reads as a validation error
+    "too-many-return-statements", # complex validation and decision trees use multiple return guards
+    "too-many-parameters", # FastAPI route handlers and service dependencies routinely require >5 injected parameters
 ]
 
 
@@ -249,31 +313,31 @@ convention = "google"
 max-complexity = 12
 
 [tool.ruff.lint.per-file-ignores]
-# Tests use assertions for validation, frequently use dummy credentials, and are not an installed package.
-# Fakes and fixtures take the arguments of the interfaces they stand in for.
+# Tests assert, each assertion counting as a statement, and use dummy credentials.
+# Pytest passes parameters by name, so a long or Boolean one is never bare.
 # Fakes keep the signatures of what they stand in for, bound methods included,
 # and test classes group tests that need no instance. A test's name says what
 # holds, and its fakes and fixtures are named for what they stand in for.
-"tests/**" = ["S101", "S105", "S106", "INP001", "ARG", "FBT", "PLR6301", "D1"]
+"tests/**" = ["assert", "hardcoded-password-string", "hardcoded-password-argument", "FBT", "unused-self", "D1", "too-many-statements", "magic-value-comparison", "too-many-positional-parameters"]
 # Command-line tools report status directly to stdout/stderr and run external processes.
-"scripts/**/*.py" = ["T201", "S101", "S310", "S603"]
+"scripts/**/*.py" = ["print", "assert", "suspicious-url-open-usage", "subprocess-without-shell-equals-true"]
 # The native packager runs build tools from PATH inside the image build.
-"packaging/linux/build.py" = ["INP001", "T201", "S603", "S607"]
+"packaging/linux/build.py" = ["implicit-namespace-package", "print", "subprocess-without-shell-equals-true", "start-process-with-partial-path"]
 # Autogenerated by `alembic revision --autogenerate` from Alembic's own template.
 # Revisions are SQLAlchemy Core by design: frozen snapshots, independent of the models.
 # Alembic calls upgrade() and downgrade(), which the revision's docstring describes.
-"src/overture/migrations/versions/*.py" = ["TC003", "TID251", "TID254", "INP001", "FBT", "D103"]
+"src/overture/migrations/versions/*.py" = ["typing-only-standard-library-import", "banned-api", "lazy-import-mismatch", "implicit-namespace-package", "FBT", "undocumented-public-function", "too-many-statements"]
 # The command reports to the terminal and runs the fixed theme tools in its checks.
-"src/overture/cli.py" = ["S603", "T201"]
+"src/overture/cli.py" = ["subprocess-without-shell-equals-true", "print"]
 # Importing the models is what registers their tables on the shared metadata.
-"src/overture/db/__init__.py" = ["TID254"]
+"src/overture/db/__init__.py" = ["lazy-import-mismatch"]
 # Relationship targets stay quoted for SQLAlchemy to resolve by name: evaluating
 # them would import the mutually referencing models while they are being defined.
-"src/overture/db/models/*.py" = ["UP037", "UP045"]
-# Local stubs carry a module docstring naming what they cover and why they exist.
-"typings/**/*.pyi" = ["PYI021"]
+"src/overture/db/models/*.py" = ["quoted-annotation", "non-pep604-annotation-optional"]
 
 [tool.ruff.lint.flake8-tidy-imports]
+# A module has one name wherever it is imported, so a search for it finds every use.
+ban-relative-imports = "all"
 # Every module-level import is deferred to first use (PEP 810), which also makes
 # TYPE_CHECKING blocks unnecessary: an import used only in annotations never loads.
 require-lazy = "all"

@@ -169,7 +169,7 @@ describe("a catalog page", () => {
       entry,
       posterField: "poster_url_matte",
       target: { media_type: "collection", entry_key: "tmdb-1" },
-      draft: {} as CatalogContext["draft"],
+      draft: {} as unknown as CatalogContext["draft"],
       seasons: [],
     });
     expect(page.slots.find(({ slot }) => slot === "poster")?.complete).toBe(true);

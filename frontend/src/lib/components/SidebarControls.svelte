@@ -8,10 +8,7 @@
   import X from "@lucide/svelte/icons/x";
   import type { SidebarSearchField, SearchFieldGroup } from "../utils/sidebarSearches";
   import type { MenuEntry, SidebarSortDir } from "../utils/sidebarShared";
-  import {
-    defaultSortDir,
-    type SidebarSortField,
-  } from "../utils/sidebarSorts";
+  import { defaultSortDir, type SidebarSortField } from "../utils/sidebarSorts";
   import MenuButton from "./MenuButton.svelte";
   import MenuOption from "./MenuOption.svelte";
 
@@ -94,28 +91,28 @@
 <div class="sidebar-controls">
   {#if sortFields.length > 0}
     <div class={["filters", { active: activeFilters > 0 }]}>
-    <button
-      type="button"
-      class="btn btn-ghost btn-icon filter-btn"
-      onclick={onOpenFilters}
-      aria-label="Open filters"
-      aria-haspopup="dialog"
-      aria-expanded={filtersOpen}
-      title={activeFilters ? `Filters (${activeFilters} active)` : "Filters"}
-    >
-      <!-- A filled funnel marks active filters, with how many. -->
-      <Funnel size={16} fill={activeFilters ? "currentColor" : "none"} />
-      {#if activeFilters}<span class="filter-count" aria-hidden="true">{activeFilters}</span>{/if}
-    </button>
-    {#if activeFilters}
       <button
         type="button"
-        class="btn btn-ghost btn-icon reset-btn"
-        onclick={onResetFilters}
-        aria-label="Reset filters"
-        title="Reset filters"><X size={12} /></button
+        class="btn btn-ghost btn-icon filter-btn"
+        onclick={onOpenFilters}
+        aria-label="Open filters"
+        aria-haspopup="dialog"
+        aria-expanded={filtersOpen}
+        title={activeFilters ? `Filters (${activeFilters} active)` : "Filters"}
       >
-    {/if}
+        <!-- A filled funnel marks active filters, with how many. -->
+        <Funnel size={16} fill={activeFilters ? "currentColor" : "none"} />
+        {#if activeFilters}<span class="filter-count" aria-hidden="true">{activeFilters}</span>{/if}
+      </button>
+      {#if activeFilters}
+        <button
+          type="button"
+          class="btn btn-ghost btn-icon reset-btn"
+          onclick={onResetFilters}
+          aria-label="Reset filters"
+          title="Reset filters"><X size={12} /></button
+        >
+      {/if}
     </div>
   {/if}
 

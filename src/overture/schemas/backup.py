@@ -5,9 +5,9 @@ lazy from typing import Annotated
 
 lazy from pydantic import Field
 
-lazy from .base import StrictBaseModel
-lazy from .common import JobEnvelope
-lazy from .validators import CronExpression
+lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.common import JobEnvelope
+lazy from overture.schemas.validators import CronExpression
 
 #: The most backups one retention rule may keep.
 BACKUP_KEEP_MAX = 365

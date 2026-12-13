@@ -7,28 +7,23 @@ lazy from itertools import batched
 lazy from sqlmodel import col, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ... import protocols
-lazy from ...catalog_contract.contract import IDENTITY_FIELDS, entry_file_stem
-lazy from ...db.ledger import HoldsAssets, dimensions, read_asset
-lazy from ...db.models.catalog import CatalogItem
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.models.settings import get_app_settings
-lazy from ...db.session import CHUNK_SIZE, Database
-lazy from ...domain import (
-    ArtType,
-    AspectRatioTolerance,
-    MediaType,
-    TermKind,
-)
-lazy from ...repositories.assets import AssetRepository
-lazy from ...repositories.catalog import CatalogRepository
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...repositories.copies import CopyRepository
-lazy from ...repositories.media_items import MediaItemRepository
-lazy from ...repositories.seasons import SeasonRepository
-lazy from ...repositories.terms import TermRepository
-lazy from ...schemas.library import (
+lazy from overture import protocols
+lazy from overture.catalog_contract.contract import IDENTITY_FIELDS, entry_file_stem
+lazy from overture.db.ledger import HoldsAssets, dimensions, read_asset
+lazy from overture.db.models.catalog import CatalogItem
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.session import CHUNK_SIZE, Database
+lazy from overture.domain import ArtType, AspectRatioTolerance, MediaType, TermKind
+lazy from overture.repositories.assets import AssetRepository
+lazy from overture.repositories.catalog import CatalogRepository
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.repositories.copies import CopyRepository
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.repositories.terms import TermRepository
+lazy from overture.schemas.library import (
     ItemFacts,
     LibraryChangeSource,
     MediaItemRead,
@@ -36,9 +31,9 @@ lazy from ...schemas.library import (
     media_item_read_from_model,
     media_item_summary_from_model,
 )
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.image import has_incorrect_aspect_ratio
-lazy from ..catalog.agreement import item_agreement
+lazy from overture.services.catalog.agreement import item_agreement
+lazy from overture.utils.errors import NotFoundError
+lazy from overture.utils.image import has_incorrect_aspect_ratio
 
 
 def _catalog_complete(item: CatalogItem, *, trust_no_theme: bool) -> bool:
@@ -239,7 +234,7 @@ async def require_item(db: AsyncSession, item_id: int) -> MediaItem:
     """Return the media item, or raise the public 404 every caller wants."""
     item = await db.get(MediaItem, item_id)
     if not item:
-        raise PublicServiceError(404, "Item not found")
+        raise NotFoundError("Item not found")
     return item
 
 
@@ -306,7 +301,7 @@ async def library_item_read(item_id: int, *, database: Database) -> MediaItemRea
     """Return the item as the library API shows it.
 
     Raises:
-        PublicServiceError: When the item does not exist.
+        OvertureError: When the item does not exist.
     """
     async with database.read_session() as db:
         (read,) = await media_item_reads_with_catalog_status(

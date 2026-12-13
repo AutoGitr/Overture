@@ -1,5 +1,5 @@
 """Stats service package."""
 
-lazy from .service import StatsService
+lazy from overture.services.stats.service import StatsService
 
 __all__ = ["StatsService"]

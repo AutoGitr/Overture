@@ -625,7 +625,7 @@ def _convert() -> None:
             if row["season_id"] is not None
             else ("collection_id", row["collection_id"])
         )
-        slots[(owner[0], owner[1], row["art_type"])] = row
+        slots[owner[0], owner[1], row["art_type"]] = row
 
     def art(owner: str, owner_id: int, kind: str) -> dict[str, object]:
         row = slots.get((owner, owner_id, kind))

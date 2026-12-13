@@ -8,15 +8,15 @@ lazy from sqlmodel import and_, case, col, func, or_, select, text
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from sqlmodel.sql.expression import Select
 
-lazy from ...db.models.asset import Asset, AssetDelivery
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.session import Database
-lazy from ...db.tables import table_description, table_models, table_of
-lazy from ...domain import AssetStatus, DeliveryChannel, MediaType, ServerAsset
-lazy from ...repositories.seasons import TRACKED_SEASON
-lazy from ...schemas.collections import CollectionRead
-lazy from ...schemas.stats import (
+lazy from overture.db.models.asset import Asset, AssetDelivery
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import Database
+lazy from overture.db.tables import table_description, table_models, table_of
+lazy from overture.domain import AssetStatus, DeliveryChannel, MediaType, ServerAsset
+lazy from overture.repositories.seasons import TRACKED_SEASON
+lazy from overture.schemas.collections import CollectionRead
+lazy from overture.schemas.stats import (
     ArtTypeStats,
     BackupStats,
     Coverage,
@@ -28,12 +28,12 @@ lazy from ...schemas.stats import (
     StorageSummary,
     ThemeStats,
 )
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.threads import owned_thread
-lazy from ...utils.time import utc_now
-lazy from ..backup.service import BackupService
-lazy from ..collections.reader import CollectionReader
-lazy from ..storage.image_cache import ImageCache
+lazy from overture.services.backup.service import BackupService
+lazy from overture.services.collections.reader import CollectionReader
+lazy from overture.services.storage.image_cache import ImageCache
+lazy from overture.utils.errors import OvertureError
+lazy from overture.utils.threads import owned_thread
+lazy from overture.utils.time import utc_now
 
 #: A title the library lists: one its servers have not removed.
 _LISTED_TITLE = col(MediaItem.server_removed_at).is_(None)
@@ -176,7 +176,7 @@ class StatsService:
         """The synced collections, or ``None`` when the media server has none."""
         try:
             return await self._collections_reader.listed()
-        except PublicServiceError:
+        except OvertureError:
             return None
 
     @staticmethod

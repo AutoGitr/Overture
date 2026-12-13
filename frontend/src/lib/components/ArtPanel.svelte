@@ -38,12 +38,13 @@
   );
 
   let slot = $derived.by((): ArtSlotTarget | null => {
-    if (catalog)
+    if (catalog) {
       return {
         kind: "catalog",
         catalog,
         seasonNum: drillSeasonNum,
       };
+    }
     if (artType === "season_poster" && !drillSeason) return null;
     if (item) return { kind: "item", itemId: item.id, seasonId };
     if (!preview) return null;
@@ -83,13 +84,13 @@
   }
 
   function openSeasons(season: { season_num: number } | null = null) {
-    if (catalog)
+    if (catalog) {
       goToCatalogEntry(catalog.target, {
         mode: "art",
         artSubTab: "seasons",
         drillSeasonNum: season?.season_num ?? null,
       });
-    else {
+    } else {
       const title = item ?? preview;
       if (title) {
         if (season) goToSeason(title, season);
@@ -116,16 +117,20 @@
           >{subject.title}</button
         >
         <ChevronRight size={12} />
-        <span class="breadcrumb-current">{drillSeason.title || `Season ${drillSeason.season_num}`}</span>
+        <span class="breadcrumb-current"
+          >{drillSeason.title || `Season ${drillSeason.season_num}`}</span
+        >
       </nav>
       {#if artType === "season_poster"}
         <div class="nav-buttons">
-          <button type="button"
+          <button
+            type="button"
             class="btn btn-secondary btn-sm"
             disabled={!canGoPrev}
             onclick={() => goToOffset(-1)}>Prev</button
           >
-          <button type="button"
+          <button
+            type="button"
             class="btn btn-secondary btn-sm"
             disabled={!canGoNext}
             onclick={() => goToOffset(1)}>Next</button

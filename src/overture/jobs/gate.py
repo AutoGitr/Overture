@@ -5,9 +5,9 @@ lazy from collections.abc import Callable, Coroutine
 lazy from dataclasses import dataclass
 lazy from typing import Any, Literal
 
-lazy from ..utils.errors import PublicServiceError
-lazy from .runner import JobContext
-lazy from .slot import ManagedBackgroundJob
+lazy from overture.jobs.runner import JobContext
+lazy from overture.jobs.slot import ManagedBackgroundJob
+lazy from overture.utils.errors import ConflictError
 
 #: The operation a run belongs to; ``sync`` is a full sync.
 type GateSide = Literal["sync", "assets", "renamer", "audit"]
@@ -51,10 +51,10 @@ class LibraryGate:
         """Start a run in *job* now, returning ``False`` when the slot is busy.
 
         Raises:
-            PublicServiceError: When a conflicting operation holds the gate.
+            ConflictError: When a conflicting operation holds the gate.
         """
         if (blocker := self.blocker(side)) is not None:
-            raise PublicServiceError(409, f"Wait for {blocker} to finish")
+            raise ConflictError(f"Wait for {blocker} to finish")
         if not job.start_with_context(job_factory):
             return False
         task = job.task

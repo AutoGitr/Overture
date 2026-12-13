@@ -3,12 +3,11 @@
 lazy import asyncio
 lazy import logging
 
-lazy import httpx2
-
-lazy from ...domain import PERFECT_MATCH_ONLY
-lazy from ...schemas.art import ArtCandidate
-lazy from ...utils.hashing import compute_bytes_hash
-lazy from .matcher_cache import ArtMatcherCache
+lazy from overture.domain import PERFECT_MATCH_ONLY
+lazy from overture.schemas.art import ArtCandidate
+lazy from overture.services.art.matcher_cache import ArtMatcherCache
+lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.hashing import compute_bytes_hash
 
 #: Previews can differ slightly from identical originals, so only candidates
 #: this close are fetched in full and compared byte for byte.
@@ -55,9 +54,7 @@ async def remote_matches_file(
     """Return whether the original image at *url* has the bytes *content_hash* names.
 
     Raises:
-        httpx2.HTTPError: When the image cannot be fetched.
-        OSError: When the image cannot be read.
-        ValueError: When the response is not a usable image.
+        RemoteImageError: When it cannot be fetched, or is not a usable image.
     """
     image = await cache.fetch(url)
     return compute_bytes_hash(image.data) == content_hash
@@ -81,16 +78,18 @@ async def annotate_perfect_matches(
         and match.url
     ]
     outcomes = await asyncio.gather(
-        *(remote_matches_file(match.url, content_hash, cache=cache) for match in close),
-        return_exceptions=True,
+        *(
+            attempt(
+                "Perfect match check",
+                remote_matches_file(match.url, content_hash, cache=cache),
+            )
+            for match in close
+        )
     )
     errors: list[str] = []
     for match, outcome in zip(close, outcomes, strict=True):
-        if isinstance(outcome, httpx2.HTTPError | OSError | ValueError):
-            errors.append(f"perfect-match verification failed: {outcome!s}")
-            logger.debug("Perfect match check failed: %s", outcome)
-        elif isinstance(outcome, BaseException):
-            raise outcome
+        if isinstance(outcome, Failure):
+            errors.append(f"perfect-match verification failed: {outcome.reason}")
         elif outcome:
             match.perfect_match = True
     return errors

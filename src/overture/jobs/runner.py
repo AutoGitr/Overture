@@ -1,6 +1,7 @@
 """Running one managed job body: its context, progress and terminal event."""
 
 lazy import asyncio
+lazy import logging
 lazy import time
 lazy from collections.abc import AsyncGenerator, Callable, Coroutine, Mapping
 lazy from contextlib import asynccontextmanager
@@ -10,39 +11,44 @@ lazy from functools import partial
 lazy from typing import Any
 lazy from uuid import uuid4
 
-lazy from sqlalchemy.exc import SQLAlchemyError
-
-lazy from .. import protocols
-lazy from ..db.session import CHUNK_SIZE, Database
-lazy from ..domain import JobOutcome
-lazy from ..schemas.base import StrictBaseModel
-lazy from ..schemas.common import JobEnvelope
-lazy from ..utils.time import utc_now
-lazy from . import results as job_results
-lazy from .kinds import INTERRUPTED_MESSAGE, JOB_STREAMED_KEYS, LifecycleStatus
-lazy from .lifecycle import (
+lazy from overture import protocols
+lazy from overture.db.session import CHUNK_SIZE, Database
+lazy from overture.domain import JobOutcome
+lazy from overture.jobs import results as job_results
+lazy from overture.jobs.kinds import (
+    INTERRUPTED_MESSAGE,
+    JOB_STREAMED_KEYS,
+    LifecycleStatus,
+)
+lazy from overture.jobs.lifecycle import (
     ManagedJobLifecycle,
     label,
     log_job_event,
     publish_job_lifecycle,
 )
-lazy from .progress_log import JobLogEntry, LogServer, OutcomeCounts, log_entry
-lazy from .tally import JobTally
+lazy from overture.jobs.progress_log import (
+    JobLogEntry,
+    LogServer,
+    OutcomeCounts,
+    log_entry,
+)
+lazy from overture.jobs.tally import JobTally
+lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.common import JobEnvelope
+lazy from overture.utils.failures import (
+    EXPECTED_ERRORS,
+    UNEXPECTED_FAILURE,
+    failure_reason,
+)
+lazy from overture.utils.time import utc_now
+
+logger = logging.getLogger(__name__)
 
 #: Seconds between persisted summaries of progress that brings no new results.
 #: Results are written as they arrive; the counters and log lines wait for the
 #: first event after this, as a write per visited target would cost more than
 #: the visit itself. The log reads its waiting lines meanwhile.
 _PROGRESS_SUMMARY_INTERVAL = 1.0
-
-#: Exceptions a background job body is expected to survive. Runners that also
-#: perform HTTP work extend this with their client's error type.
-DEFAULT_JOB_ERRORS: tuple[type[BaseException], ...] = (
-    SQLAlchemyError,
-    OSError,
-    ValueError,
-    RuntimeError,
-)
 
 
 class JobPersistence:
@@ -323,7 +329,6 @@ async def run_managed_job[TallyT: JobTally](
     *,
     terminal_extras: Callable[[TallyT], Mapping[str, Any]] | None = None,
     database: Database | None = None,
-    catch: tuple[type[BaseException], ...] = DEFAULT_JOB_ERRORS,
 ) -> AsyncGenerator[ManagedJob[TallyT]]:
     """Run a background job body and publish its terminal event exactly once.
 
@@ -345,11 +350,14 @@ async def run_managed_job[TallyT: JobTally](
     except asyncio.CancelledError:
         await job.publish_terminal(LifecycleStatus.STOPPED)
         raise
-    except Exception as exc:  # noqa: BLE001 -- a job's failure ends it, whatever raised
-        safe_message = (
-            str(exc) if isinstance(exc, catch) else "Background operation failed"
+    except EXPECTED_ERRORS as exc:
+        await job.publish_terminal(
+            LifecycleStatus.FAILED, exc=exc, error=failure_reason(exc)
         )
-        await job.publish_terminal(LifecycleStatus.FAILED, exc=exc, error=safe_message)
+    except Exception:
+        # Its message may say anything, so only the log has it.
+        logger.exception("%s failed unexpectedly", label(context.lifecycle.kind.label))
+        await job.publish_terminal(LifecycleStatus.FAILED, error=UNEXPECTED_FAILURE)
     else:
         await job.publish_terminal(
             LifecycleStatus.STOPPED

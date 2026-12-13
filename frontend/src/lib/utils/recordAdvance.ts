@@ -103,8 +103,10 @@ export function handleRecordSelectionAdvance(
   const target = nextRecordTarget(saved, current, settings);
   if (!target) return;
   scheduleAutoAdvance(
-    () =>
-      target === "next" ? openNextRecord(key, context.records, settings) : record.open(target),
+    () => {
+      if (target === "next") openNextRecord(key, context.records, settings);
+      else record.open(target);
+    },
     context,
     AUTO_ADVANCE_DELAY_MS,
   );
@@ -122,8 +124,9 @@ export function preloadNextCollection(collectionId: number, settings: AutoAdvanc
     if (shownSlots(record, settings).every(({ complete }) => skip && complete)) continue;
     if (!record.key.startsWith("collection:")) return;
     const next = findCachedCollection(Number(record.key.slice("collection:".length)));
-    if (next)
+    if (next) {
       preloadImages(collectionDetailImageUrls(next, settingsState.show_background_image), "next");
+    }
     return;
   }
 }
@@ -151,8 +154,9 @@ export function collectionRecord(row: CollectionRead): AdvanceRecord {
 
 function catalogView(slot: RecordSlot): ItemView {
   if (slot === "theme") return { mode: "themes", artSubTab: "poster", drillSeasonNum: null };
-  if (slot === "poster" || slot === "background")
+  if (slot === "poster" || slot === "background") {
     return { mode: "art", artSubTab: slot, drillSeasonNum: null };
+  }
   const season = slot === "seasons" ? null : Number(slot.slice("season:".length));
   return { mode: "art", artSubTab: "seasons", drillSeasonNum: season };
 }
@@ -195,7 +199,7 @@ export function catalogRowRecord(row: CatalogEntryRow): AdvanceRecord {
 export function catalogPageRecord(catalog: CatalogContext): AdvanceRecord {
   const posters = new Set(
     (catalog.entry.seasons ?? [])
-      .filter((season) => !!season.poster_url)
+      .filter((season) => season.poster_url)
       .map((season) => season.season_num),
   );
   return catalogRecord(

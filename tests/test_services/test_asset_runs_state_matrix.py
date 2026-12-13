@@ -56,7 +56,7 @@ lazy from tests.runtime_helpers import make_local_assets, unused
 
 #: The words each per-target action's log line starts with and contains.
 ACTION_LINES: frozendict[str, tuple[str, str]] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "queued": ("Queued ", "OvertureDB"),
         "restored": ("Queued ", "restores the saved selection"),
         "kept_saved": ("Skipped ", "saved selection kept"),
@@ -144,7 +144,7 @@ async def test_catalog_only_state_matrix(
         return True
 
     async def compare(
-        url: str, *, fingerprint: str | None, content_hash: str | None
+        url: str, *, content_hash: str | None, **_: object
     ) -> ImageComparison:
         assert url == "https://public.test/image.jpg"
         same = content_hash == compute_bytes_hash(CATALOG_BYTES)

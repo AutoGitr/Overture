@@ -1,29 +1,26 @@
 """The collections feature, assembled from its focused parts."""
 
-lazy from ... import protocols
-lazy from ...config import Settings
-lazy from ...db.session import Database
-lazy from ...integrations.arr import ArrClient
-lazy from ...integrations.mdblist import MDBListClient
-lazy from ...integrations.proxy import ProxyClientManager
-lazy from ...integrations.tmdb import TMDBClient
-lazy from ...media_servers.registry import ProviderRegistry
-lazy from ..art.collection_art import CollectionArtService
-lazy from ..downloads.service import DownloadService
-lazy from ..needs import AssetNeeds
-lazy from ..removal import AssetRemover
-lazy from .access import CollectionAccess
-lazy from .adoption import CollectionAdoption
-lazy from .arr_requests import CollectionArr
-lazy from .bulk import CollectionBulk
-lazy from .discovery import CollectionDiscovery
-lazy from .display import CollectionDisplay
-lazy from .editor import CollectionEditor
-lazy from .groups import CollectionGroups
-lazy from .library_filters import LibraryFilters
-lazy from .member_effects import MemberEffects
-lazy from .membership import Membership
-lazy from .post_sync import (
+lazy from overture import protocols
+lazy from overture.config import Settings
+lazy from overture.db.session import Database
+lazy from overture.integrations.arr import ArrClient
+lazy from overture.integrations.mdblist import MDBListClient
+lazy from overture.integrations.proxy import ProxyClientManager
+lazy from overture.integrations.tmdb import TMDBClient
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.adoption import CollectionAdoption
+lazy from overture.services.collections.arr_requests import CollectionArr
+lazy from overture.services.collections.bulk import CollectionBulk
+lazy from overture.services.collections.discovery import CollectionDiscovery
+lazy from overture.services.collections.display import CollectionDisplay
+lazy from overture.services.collections.editor import CollectionEditor
+lazy from overture.services.collections.groups import CollectionGroups
+lazy from overture.services.collections.library_filters import LibraryFilters
+lazy from overture.services.collections.member_effects import MemberEffects
+lazy from overture.services.collections.membership import Membership
+lazy from overture.services.collections.post_sync import (
     AutoAssets,
     HomeOrder,
     MemberLabel,
@@ -31,16 +28,19 @@ lazy from .post_sync import (
     PostSync,
     RequestMissing,
 )
-lazy from .preset_uses import PresetUseTracker
-lazy from .presets import CollectionPresets
-lazy from .reader import CollectionReader
-lazy from .rule_sync import RuleSync
-lazy from .saved_filters import SavedFilters
-lazy from .separators import CollectionSeparators
-lazy from .set_runner import CollectionSets
-lazy from .sources import SourceResolver
-lazy from .themes import CollectionThemes
-lazy from .validation import CollectionValidator
+lazy from overture.services.collections.preset_uses import PresetUseTracker
+lazy from overture.services.collections.presets import CollectionPresets
+lazy from overture.services.collections.reader import CollectionReader
+lazy from overture.services.collections.rule_sync import RuleSync
+lazy from overture.services.collections.saved_filters import SavedFilters
+lazy from overture.services.collections.separators import CollectionSeparators
+lazy from overture.services.collections.set_runner import CollectionSets
+lazy from overture.services.collections.sources import SourceResolver
+lazy from overture.services.collections.themes import CollectionThemes
+lazy from overture.services.collections.validation import CollectionValidator
+lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.needs import AssetNeeds
+lazy from overture.services.removal import AssetRemover
 
 
 class CollectionsService:

@@ -3,7 +3,7 @@
 lazy from collections.abc import Callable
 lazy from dataclasses import dataclass
 
-lazy from ..domain import MediaServerState
+lazy from overture.domain import MediaServerState
 
 
 @dataclass(slots=True, frozen=True)

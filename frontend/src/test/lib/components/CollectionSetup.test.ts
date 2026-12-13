@@ -114,10 +114,11 @@ const SEASONAL = {
 
 /** Choose exactly one library in Setup's Libraries. */
 async function onlyLibrary(scope: Pick<typeof screen, "getByRole">, name: string) {
-  const libraries = within(scope.getByRole("group", { name: "Libraries" }));
-  const chosen = libraries.getByRole("checkbox", { name });
-  for (const box of libraries.getAllByRole<HTMLInputElement>("checkbox"))
+  const picker = within(scope.getByRole("group", { name: "Libraries" }));
+  const chosen = picker.getByRole("checkbox", { name });
+  for (const box of picker.getAllByRole<HTMLInputElement>("checkbox")) {
     if (box.checked !== (box === chosen)) await fireEvent.click(box);
+  }
 }
 
 describe("collection setup flow", () => {
@@ -147,8 +148,9 @@ describe("collection setup flow", () => {
     expect(setup.queryByLabelText("Title")).toBeNull();
     expect(setup.getByRole("combobox", { name: /^Group/ })).toBeRequired();
     // Both kinds share their sections; a set's Title is a template.
-    for (const name of ["Collection content", "Collection settings", "Collection schedule"])
+    for (const name of ["Collection content", "Collection settings", "Collection schedule"]) {
       expect(screen.getByRole("region", { name })).toBeInTheDocument();
+    }
     expect(setup.getByLabelText(/^Title template/)).toHaveValue("{value}s");
     // Create comes first, then Split by, which names the group.
     const labels = setup
@@ -383,8 +385,9 @@ describe("collection setup flow", () => {
     goToCollectionView(detail, "art");
     renderWithQueryClient(CollectionPage);
     await fireEvent.click(await screen.findByRole("link", { name: "Settings" }));
-    for (const name of ["Setup", "Content"])
+    for (const name of ["Setup", "Content"]) {
       expect(await screen.findByRole("button", { name })).toHaveAttribute("aria-expanded", "true");
+    }
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Settings" })).toHaveAttribute(
         "aria-expanded",
@@ -566,8 +569,9 @@ describe("collection setup flow", () => {
     const adopt = await screen.findByRole("button", { name: "Adopt" });
     // Every collection Overture manages joins a group.
     expect(adopt).toBeDisabled();
-    for (const name of ["Collection setup", "Collection content", "Collection settings"])
+    for (const name of ["Collection setup", "Collection content", "Collection settings"]) {
       expect(screen.queryByRole("region", { name })).toBeNull();
+    }
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete collection" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Orphan collection" })).toBeNull();

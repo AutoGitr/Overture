@@ -44,7 +44,7 @@
   busy={editor.busy}
 >
   {#if draft}
-    {@const form = draft}
+    {const form = $derived(draft)}
     <CollectionPresetField draft={form} />
     <FieldRow label="Create">
       <SegmentedControl
@@ -65,7 +65,7 @@
     <LibraryOptions
       {libraries}
       selected={editor.libraryIds}
-      ontoggle={(id) => editor.setLibrary(id, !editor.libraryIds.includes(id))}
+      ontoggle={(libraryId) => editor.setLibrary(libraryId, !editor.libraryIds.includes(libraryId))}
       ontoggleall={(checked) => {
         for (const library of libraries) {
           if (editor.libraryIds.includes(library.id) !== checked) {
@@ -84,9 +84,9 @@
   </fieldset>
 
   {#if !creatingSet}
-    <FieldRow label="Title" for={`${id}-title`}>
+    <FieldRow label="Title" for="{id}-title">
       <input
-        id={`${id}-title`}
+        id="{id}-title"
         required
         maxlength={TEXT_LIMITS.collectionTitle}
         bind:value={editor.title}
@@ -97,7 +97,7 @@
   {/if}
   <FieldRow
     label="Group"
-    for={`${id}-group`}
+    for="{id}-group"
     hint={creatingSet
       ? "A set is a group whose collections it creates; Split by names it. A group that holds collections can become a set; one that already is a set cannot."
       : editor.generated
@@ -107,7 +107,7 @@
   >
     <fieldset class="group" disabled={editor.generated}>
       <ValueCombobox
-        id={`${id}-group`}
+        id="{id}-group"
         maxlength={TEXT_LIMITS.groupName}
         placeholder={creatingSet ? "e.g. Decades" : "e.g. Franchises"}
         bind:value={editor.collectionGroup}

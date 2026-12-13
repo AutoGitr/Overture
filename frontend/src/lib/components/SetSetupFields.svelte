@@ -23,11 +23,11 @@
 <SetDimensionField value={generator.dimension} {dimensions} {onchoose} />
 <FieldRow
   label="Title template"
-  for={`${id}-title`}
+  for="{id}-title"
   hint={"{value} becomes each value, such as 1990 or Action."}
 >
   <input
-    id={`${id}-title`}
+    id="{id}-title"
     required
     maxlength={TEXT_LIMITS.setTitleFormat}
     bind:value={generator.title_format}

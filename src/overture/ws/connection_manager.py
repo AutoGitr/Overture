@@ -17,8 +17,8 @@ lazy from uuid import uuid4
 
 lazy from fastapi import WebSocketDisconnect
 
-lazy from ..protocols import ClientConnection
-lazy from ..utils.types import JsonValue
+lazy from overture.protocols import ClientConnection
+lazy from overture.utils.types import JsonValue
 
 logger = logging.getLogger(__name__)
 _SEND_TIMEOUT_SECONDS = 5.0
@@ -256,15 +256,15 @@ class ConnectionManager:
 
     @property
     def active_connections(self) -> int:
-        """Return the number of active WebSocket connections."""
+        """The number of active WebSocket connections."""
         return len(self._connections)
 
     @property
     def epoch(self) -> str:
-        """Return the process-local event stream epoch."""
+        """The process-local event stream epoch."""
         return self._epoch
 
     @property
     def sequence(self) -> int:
-        """Return the latest event stream watermark."""
+        """The latest event stream watermark."""
         return self._sequence

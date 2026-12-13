@@ -12,19 +12,19 @@ lazy from dataclasses import dataclass, field
 lazy from datetime import datetime, timedelta
 lazy from itertools import batched
 
-lazy from ...db.ledger import (
+lazy from overture.db.ledger import (
     Selection,
     missing_deliveries,
     read_asset,
     selection,
     shows_something,
 )
-lazy from ...db.models.asset import Asset
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.session import CHUNK_SIZE, PAGE_SIZE, Database
-lazy from ...domain import (
+lazy from overture.db.models.asset import Asset
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import CHUNK_SIZE, PAGE_SIZE, Database
+lazy from overture.domain import (
     CURRENT_SELECTION_LABEL,
     ArtRunSource,
     CollectionPosterStyle,
@@ -36,16 +36,21 @@ lazy from ...domain import (
     ThemeRunSource,
     media_sort_key,
 )
-lazy from ...jobs.progress_log import asset_target
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...repositories.media_items import MediaItemRepository
-lazy from ...repositories.seasons import SeasonRepository
-lazy from ...schemas.asset_runs import ArtRunRequest, ThemeRunRequest
-lazy from ...utils.text import count_label
-lazy from ...utils.time import utc_now
-lazy from ..art.targets import target_label
-lazy from ..catalog.index import NO_THEME, THEME_NOT_NEEDED, CatalogIndex, CatalogPick
-lazy from ..downloads.queue import JobTarget
+lazy from overture.jobs.progress_log import asset_target
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.schemas.asset_runs import ArtRunRequest, ThemeRunRequest
+lazy from overture.services.art.targets import target_label
+lazy from overture.services.catalog.index import (
+    NO_THEME,
+    THEME_NOT_NEEDED,
+    CatalogIndex,
+    CatalogPick,
+)
+lazy from overture.services.downloads.queue import JobTarget
+lazy from overture.utils.text import count_label
+lazy from overture.utils.time import utc_now
 
 type RunParams = ArtRunRequest | ThemeRunRequest
 
@@ -434,7 +439,7 @@ class AssetPlan:
 
     def decide(self, target: Target, outcome: PlannedOutcome) -> None:
         """Count one target decided while planning."""
-        self.decided[(target.collection is not None, *outcome)] += 1
+        self.decided[target.collection is not None, *outcome] += 1
 
     def visit(self, owner: MediaItem | MediaCollection, slots: list[Slot]) -> None:
         """Keep *owner*'s *slots* for a visit, in the order they are given."""

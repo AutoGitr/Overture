@@ -8,7 +8,7 @@ has none and the user has not cleared it.
 lazy import os
 lazy from pathlib import Path
 
-lazy from ...db.ledger import (
+lazy from overture.db.ledger import (
     FileFacts,
     local_file,
     read_asset,
@@ -16,16 +16,16 @@ lazy from ...db.ledger import (
     record_file,
     select_theme,
 )
-lazy from ...db.models.asset import Asset
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.session import Database
-lazy from ...domain import ServerAsset
-lazy from ...utils.audio import ThemeAudioMetadata, ffprobe_theme_metadata
-lazy from ...utils.path import same_revision
-lazy from ...utils.threads import owned_thread
-lazy from ...utils.time import utc_now
-lazy from ..library.completion import auto_unmonitor_completed
-lazy from ..storage.assets import AssetStorage, FolderListing
+lazy from overture.db.models.asset import Asset
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.session import Database
+lazy from overture.domain import ServerAsset
+lazy from overture.services.library.completion import auto_unmonitor_completed
+lazy from overture.services.storage.assets import AssetStorage, FolderListing
+lazy from overture.utils.audio import ThemeAudioMetadata, ffprobe_theme_metadata
+lazy from overture.utils.path import same_revision
+lazy from overture.utils.threads import owned_thread
+lazy from overture.utils.time import utc_now
 
 
 def _theme(item: MediaItem) -> Asset:

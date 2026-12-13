@@ -30,20 +30,20 @@
     type="button"
     class="toggle"
     aria-expanded={open}
-    aria-controls={`${id}-body`}
-    aria-labelledby={`${id}-title`}
+    aria-controls="{id}-body"
+    aria-labelledby="{id}-title"
     aria-describedby={description ? `${id}-description` : undefined}
     onclick={() => ontoggle(!open)}
   >
     <span class="text">
-      <span id={`${id}-title`} class="title">{title}</span>
-      {#if description}<span id={`${id}-description`} class="description">{description}</span>{/if}
+      <span id="{id}-title" class="title">{title}</span>
+      {#if description}<span id="{id}-description" class="description">{description}</span>{/if}
     </span>
     <ChevronDown size={16} class={["chevron", { open }]} />
   </button>
 </svelte:element>
 <div
-  id={`${id}-body`}
+  id="{id}-body"
   class="body"
   hidden={!open}
   oninvalidcapture={() => {

@@ -4,18 +4,21 @@ lazy import logging
 lazy from collections.abc import Callable, Mapping
 lazy from typing import Any
 
-lazy from ..config import MediaServerConfig, Settings
-lazy from ..domain import ArtType, ServerType
-lazy from ..jobs.progress_log import LogServer
-lazy from ..utils.errors import PublicServiceError
-lazy from .adapters import ServerSection, ServerWebLinks
-lazy from .base import BaseMediaServerProvider
-lazy from .collections import ServerCollections
-lazy from .emby import EmbyProvider
-lazy from .errors import MediaServerError
-lazy from .health import MediaServerHealth, MediaServerHealthTracker
-lazy from .jellyfin import JellyfinProvider
-lazy from .plex import PlexProvider
+lazy from overture.config import MediaServerConfig, Settings
+lazy from overture.domain import ArtType, ServerType
+lazy from overture.jobs.progress_log import LogServer
+lazy from overture.media_servers.adapters import ServerSection, ServerWebLinks
+lazy from overture.media_servers.base import BaseMediaServerProvider
+lazy from overture.media_servers.collections import ServerCollections
+lazy from overture.media_servers.emby import EmbyProvider
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.health import (
+    MediaServerHealth,
+    MediaServerHealthTracker,
+)
+lazy from overture.media_servers.jellyfin import JellyfinProvider
+lazy from overture.media_servers.plex import PlexProvider
+lazy from overture.utils.errors import ConflictError
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +40,7 @@ def log_server(provider: Provider) -> LogServer:
 _PROVIDERS: frozendict[
     ServerType, type[PlexProvider | JellyfinProvider | EmbyProvider]
 ] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         ServerType.PLEX: PlexProvider,
         ServerType.JELLYFIN: JellyfinProvider,
         ServerType.EMBY: EmbyProvider,
@@ -89,18 +92,18 @@ class ProviderRegistry:
         """Return the provider of the server the database numbers *server_id*.
 
         Raises:
-            PublicServiceError: 409 when that server is not configured.
+            ConflictError: When that server is not configured.
         """
         if (provider := self._providers.get(server_id)) is not None:
             return provider
         if not self.configured:
-            raise PublicServiceError(409, NO_MEDIA_SERVER)
+            raise ConflictError(NO_MEDIA_SERVER)
         server = next(
             (server for server in self.servers if self._id(server) == server_id), None
         )
         if server is None:
-            raise PublicServiceError(
-                409, "That media server is no longer configured in MEDIA_SERVERS"
+            raise ConflictError(
+                "That media server is no longer configured in MEDIA_SERVERS"
             )
         provider = _PROVIDERS[server.type](
             server=server,
@@ -128,13 +131,12 @@ class ProviderRegistry:
         """Return the collections of a configured server that keeps them.
 
         Raises:
-            PublicServiceError: 409 when that server is not configured, 400 when
-                it keeps no collections.
+            ConflictError: When that server is not configured, or keeps no collections.
         """
         provider = self.get(server_id)
         if provider.collections is None:
-            raise PublicServiceError(
-                400, f"{provider.server.title} does not support collections."
+            raise ConflictError(
+                f"{provider.server.title} does not support collections."
             )
         return provider.collections
 
@@ -189,7 +191,7 @@ class ProviderRegistry:
             try:
                 await self.require_reachable(provider.server_id)
             except MediaServerError as exc:
-                logger.warning("%s left out: %s", provider.server.title, exc.message)
+                logger.warning("%s left out: %s", provider.server.title, exc)
                 failure = exc
                 continue
             reachable.append(provider)
@@ -291,6 +293,6 @@ class ProviderRegistry:
         for server in self.servers:
             if self._id(server) == server_id:
                 return server
-        raise PublicServiceError(
-            409, "That media server is no longer configured in MEDIA_SERVERS"
+        raise ConflictError(
+            "That media server is no longer configured in MEDIA_SERVERS"
         )

@@ -144,10 +144,11 @@ describe("catalog detail drafts", () => {
     "shares artwork sources and badges for catalog %s drafts",
     async (mediaType) => {
       settingsState.load(appSettings({ tmdb_configured: true }));
-      if (mediaType === "collection")
+      if (mediaType === "collection") {
         await navigate("/overturedb/collections/:entrySlug/art/:subtab", {
           params: { entrySlug: "tmdb-348", subtab: "poster" },
         });
+      }
       const original = "https://image.tmdb.org/t/p/original/catalog.jpg";
       // A collection's poster tab shows the style chosen, Individual by default.
       const field = mediaType === "collection" ? "poster_url_individual" : "poster_url";
@@ -389,27 +390,23 @@ describe("catalog detail drafts", () => {
   it("holds discard and clear actions while an artwork draft is saving", async () => {
     settingsState.load(appSettings({ tmdb_configured: true }));
     const initial = catalogDetail({ draft: catalogEntry({ poster_url: poster }) });
-    let finish: ((response: Response) => void) | undefined;
+    const { promise, resolve: finish } = Promise.withResolvers<Response>();
     mockFetchRoutes({
       "/api/catalog/catalog/movie/tmdb-348": initial,
       "/api/tmdb/movie/348/art/poster/sources": {
         sources: { tmdb: [artCandidate({ url: poster })] },
       },
-      "/api/catalog/catalog/movie/tmdb-348/draft": async () =>
-        new Promise<Response>((resolve) => {
-          finish = resolve;
-        }),
+      "/api/catalog/catalog/movie/tmdb-348/draft": async () => promise,
     });
     renderWithQueryClient(CatalogEntryPage);
     await fireEvent.click(
       await screen.findByRole("button", { name: "Use artwork 1000x1500 from TMDB" }),
     );
     await waitFor(() => {
-      expect(finish).toBeDefined();
       expect(screen.getByRole("button", { name: "Discard draft" })).toBeDisabled();
       expect(screen.getByRole("button", { name: "Clear poster" })).toBeDisabled();
     });
-    finish?.(Response.json(initial));
+    finish(Response.json(initial));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Discard draft" })).toBeEnabled(),
     );

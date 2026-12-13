@@ -4,13 +4,13 @@ lazy from collections.abc import Mapping, Sequence
 
 lazy from pydantic import BaseModel, Field
 
-lazy from ..db.models.asset import Asset, AssetDelivery
-lazy from ..db.models.media_collection import CollectionLibrary
-lazy from ..db.models.media_item_copy import MediaItemCopy
-lazy from ..db.models.season import Season
-lazy from ..domain import TermKind
-lazy from ..utils.types import JsonValue
-lazy from .base import StrictBaseModel
+lazy from overture.db.models.asset import Asset, AssetDelivery
+lazy from overture.db.models.media_collection import CollectionLibrary
+lazy from overture.db.models.media_item_copy import MediaItemCopy
+lazy from overture.db.models.season import Season
+lazy from overture.domain import TermKind
+lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.utils.types import JsonValue
 
 
 class StoredRow(StrictBaseModel):
@@ -58,7 +58,14 @@ class DatabaseRecord(StrictBaseModel):
         assets: dict[JsonValue, str] = {}
         stored: list[StoredRow] = []
         for table, row in rows:
-            title = _title(table, row, season_nums, assets, libraries, servers)
+            title = _title(
+                table,
+                row,
+                season_nums=season_nums,
+                assets=assets,
+                libraries=libraries,
+                servers=servers,
+            )
             if table == Asset.__tablename__:
                 assets[row["id"]] = title
             stored.append(StoredRow(table=table, title=title, values=row))
@@ -79,6 +86,7 @@ class DatabaseRecord(StrictBaseModel):
 def _title(
     table: str,
     values: dict[str, JsonValue],
+    *,
     season_nums: Mapping[JsonValue, JsonValue],
     assets: Mapping[JsonValue, str],
     libraries: Mapping[str, str],

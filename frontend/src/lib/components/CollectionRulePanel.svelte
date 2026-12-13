@@ -63,10 +63,12 @@
         : null}
     />
     {#if suggested}
-      {@const smart = suggested.kind === "smart"}
+      {const smart = $derived(suggested.kind === "smart")}
       <Notice
         tone="info"
-        title={smart ? "A smart collection suits these criteria" : "A regular collection suits these criteria"}
+        title={smart
+          ? "A smart collection suits these criteria"
+          : "A regular collection suits these criteria"}
         message={suggested.reason}
         action={{
           label: smart ? "Switch to smart" : "Switch to regular",
@@ -79,10 +81,10 @@
     <p class="hint">Choose a library in Setup, then what the collection holds from it.</p>
   {/if}
   {#each entries as entry (entry.library_id)}
-    {@const mediaType = editor.typeOf(entry.library_id)}
-    {@const result = editor.preview.resultFor(entry.library_id)}
-    {@const name = libraryName(entry.library_id)}
-    {@const library = libraries.find((each) => each.id === entry.library_id)}
+    {const mediaType = $derived(editor.typeOf(entry.library_id))}
+    {const result = $derived(editor.preview.resultFor(entry.library_id))}
+    {const name = $derived(libraryName(entry.library_id))}
+    {const library = $derived(libraries.find((each) => each.id === entry.library_id))}
     <fieldset
       class="criteria"
       disabled={editor.generated}
@@ -109,7 +111,7 @@
             : ""}
         </p>
         {#if result.tmdb_unread}
-          {@const one = result.tmdb_unread === 1}
+          {const one = $derived(result.tmdb_unread === 1)}
           <p class="hint" role="note">
             {`${countOf(result.tmdb_unread, "title")} in ${name} ${one ? "has" : "have"} no TMDB facts yet. The next Full Sync reads them; until then, TMDB conditions cannot match ${one ? "it" : "them"}.`}
           </p>

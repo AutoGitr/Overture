@@ -4,6 +4,7 @@ lazy import os
 lazy from pathlib import Path
 
 lazy import pytest
+lazy from pydantic import ValidationError
 
 lazy from overture import config
 lazy from overture.config import (
@@ -47,7 +48,7 @@ def test_failed_write_preserves_original(
     path = tmp_path / "overture.env"
     path.write_text("original")
 
-    def fail_replace(self: Path, target: Path) -> Path:
+    def fail_replace(_self: Path, _target: Path) -> Path:
         raise OSError("replacement failed")
 
     monkeypatch.setattr(Path, "replace", fail_replace)
@@ -85,3 +86,28 @@ def test_compose_secrets_fill_settings_the_environment_leaves_empty(
     settings = load_configuration(Settings, tmp_path / "absent.env")
     assert settings.APP_PASSWORD_HASH.get_secret_value() == encoded
     assert settings.TMDB_READ_ACCESS_TOKEN.get_secret_value() == "from-environment"
+
+
+def test_a_media_server_secret_linked_from_outside_the_folder_is_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secrets = tmp_path / "secrets"
+    # Kubernetes links each secret to a file in a folder beside it.
+    (secrets / "..data").mkdir(parents=True)
+    (secrets / "..data" / "key").write_text("inside\n")
+    (tmp_path / "outside").write_text("outside")
+    (secrets / "media_server_plex_api_key").symlink_to("..data/key")
+    (secrets / "media_server_emby_api_key").symlink_to(tmp_path / "outside")
+    monkeypatch.setattr(config, "SECRETS_DIR", secrets)
+    monkeypatch.setenv("MEDIA_SERVERS", "Plex, Emby")
+    for name in ("plex", "emby"):
+        monkeypatch.setenv(f"MEDIA_SERVER_{name.upper()}_TYPE", name)
+        monkeypatch.setenv(f"MEDIA_SERVER_{name.upper()}_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("AUTH_MODE", "none")
+
+    with (
+        pytest.warns(UserWarning, match="media_server_emby_api_key.*links outside"),
+        pytest.raises(ValidationError, match="MEDIA_SERVER_EMBY_API_KEY") as refused,
+    ):
+        load_configuration(Settings, tmp_path / "absent.env")
+    assert "MEDIA_SERVER_PLEX_API_KEY" not in str(refused.value)

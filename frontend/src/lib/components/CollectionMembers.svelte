@@ -38,9 +38,7 @@
   let smart = $derived(editor?.collection.kind === "smart");
   let itemsById = $derived(new Map(libraryItems.map((item) => [item.id, item])));
   /** The collection's members, as the library lists them, in its order. */
-  let held = $derived(
-    editor?.memberIds.flatMap((id) => itemsById.get(id) ?? []) ?? [],
-  );
+  let held = $derived(editor?.memberIds.flatMap((id) => itemsById.get(id) ?? []) ?? []);
   /** The collection's libraries, as the library list names them, in its order. */
   let collectionLibraries = $derived(
     libraries.filter((library) => editor?.collection.library_ids.includes(library.id)),
@@ -54,9 +52,7 @@
   );
   /** The first of the collection's libraries holding a member, where it is listed. */
   function libraryOf(member: MediaItemSummary): string {
-    return (
-      collectionLibraries.find((library) => member.library_ids.includes(library.id))?.id ?? ""
-    );
+    return collectionLibraries.find((library) => member.library_ids.includes(library.id))?.id ?? "";
   }
   /**
    * Members by library, grouped by server in MEDIA_SERVERS order, then by title.
@@ -99,18 +95,19 @@
     }
     const id = "id" in member ? member.id : member.existing_item_id;
     if (id) void goToItem({ id, title: member.title, media_type: member.media_type });
-    else if (member.tmdb_id)
+    else if (member.tmdb_id) {
       void goToItem({
         tmdb_id: member.tmdb_id,
         title: member.title,
         media_type: member.media_type,
       });
+    }
   }
 </script>
 
 <section aria-label="Collection members">
   {#if editor}
-    {@const currentMembers = held}
+    {const currentMembers = $derived(held)}
     <DetailSection
       collapsible
       title="Members"
@@ -150,13 +147,13 @@
       {/if}
 
       {#if currentMembers.length > 0}
-        {#each memberGroups as group, index (group.id)}
-          {#if group.server && group.serverId != null && group.server !== memberGroups[index - 1]?.server}
+        {#each memberGroups as group, groupIndex (group.id)}
+          {#if group.server && group.serverId != null && group.server !== memberGroups[groupIndex - 1]?.server}
             <h4 class="server-heading"><ServerBadge serverId={group.serverId} /></h4>
           {/if}
           <section
             class="member-group"
-            aria-label={`${group.server ? `${group.server} · ` : ""}${group.title} members`}
+            aria-label="{group.server ? `${group.server} · ` : ''}{group.title} members"
           >
             {#if memberGroups.length > 1 || editor.collection.library_ids.length > 1}
               <h4 class="form-label">{group.title}</h4>
@@ -183,7 +180,7 @@
                       type="button"
                       class="btn btn-ghost btn-icon drag-handle"
                       draggable={!editor.busy}
-                      aria-label={`Drag ${member.title} to reorder`}
+                      aria-label="Drag {member.title} to reorder"
                       disabled={editor.busy}
                       ondragstart={(event) => {
                         editor.draggingMemberId = member.id;
@@ -204,7 +201,7 @@
                     onclick={() => open(member)}
                   >
                     {#snippet placeholder()}
-                      {@const Icon = MEDIA_ICONS[member.media_type]}
+                      {const Icon = $derived(MEDIA_ICONS[member.media_type])}
                       <Icon size={16} />
                     {/snippet}
                     <span class="member-poster"
@@ -224,7 +221,7 @@
                       <button
                         type="button"
                         class="btn btn-ghost btn-icon"
-                        aria-label={`Move ${member.title} up`}
+                        aria-label="Move {member.title} up"
                         disabled={editor.busy || index === 0}
                         onclick={() => moveWithin(group.members, index, index - 1)}
                         ><ArrowUp size={16} /></button
@@ -232,7 +229,7 @@
                       <button
                         type="button"
                         class="btn btn-ghost btn-icon"
-                        aria-label={`Move ${member.title} down`}
+                        aria-label="Move {member.title} down"
                         disabled={editor.busy || index === group.members.length - 1}
                         onclick={() => moveWithin(group.members, index, index + 1)}
                         ><ArrowDown size={16} /></button
@@ -242,9 +239,8 @@
                         type="button"
                         class="btn btn-ghost btn-icon"
                         disabled={editor.busy}
-                        aria-label={`Remove ${member.title} from collection`}
-                        onclick={() => void editor.removeMember(member.id)}
-                        ><X size={16} /></button
+                        aria-label="Remove {member.title} from collection"
+                        onclick={() => void editor.removeMember(member.id)}><X size={16} /></button
                       >{/if}
                   </div>
                 </li>
@@ -265,7 +261,7 @@
       {#if members.length === 0}<p class="text-muted">No members found.</p>{/if}
       {#each members as member ("id" in member ? member.id : member.tmdb_id)}
         <PosterCard
-          title={`${member.title}${member.year ? ` (${member.year})` : ""}`}
+          title="{member.title}{member.year ? ` (${member.year})` : ''}"
           icon={MEDIA_ICONS[member.media_type]}
           src={"id" in member ? itemArtDisplayUrl(member, "poster") : remotePosterUrl(member)}
           onselect={() => open(member)}

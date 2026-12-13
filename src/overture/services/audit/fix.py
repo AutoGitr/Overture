@@ -15,29 +15,33 @@ lazy from typing import Any
 
 lazy from sqlmodel import col, select
 
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.session import Database
-lazy from ...domain import JobOutcome, ServerAsset
-lazy from ...jobs.progress_log import LogServer
-lazy from ...jobs.runner import JobContext, ManagedJob, run_managed_job
-lazy from ...jobs.tally import JobTally
-lazy from ...media_servers.errors import MediaServerError
-lazy from ...media_servers.registry import log_server
-lazy from ...schemas.audit import (
-    AuditRefreshTarget,
-    AuditThemeDeleteTarget,
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import Database
+lazy from overture.domain import JobOutcome, ServerAsset
+lazy from overture.jobs.progress_log import LogServer
+lazy from overture.jobs.runner import JobContext, ManagedJob, run_managed_job
+lazy from overture.jobs.tally import JobTally
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.registry import log_server
+lazy from overture.schemas.audit import AuditRefreshTarget, AuditThemeDeleteTarget
+lazy from overture.services.art.targets import target_label
+lazy from overture.services.audit.compare import (
+    AUDIT_CONCURRENCY,
+    audit_target,
+    differences,
 )
-lazy from ...utils.concurrency import in_order
-lazy from ...utils.errors import PublicServiceError
-lazy from ..art.targets import target_label
-lazy from ..downloads.collection_theme import reupload_collection_theme
-lazy from ..server_identity import resolve_owners
-lazy from ..themes.youtube_resolver import DownloadError
-lazy from .compare import AUDIT_CONCURRENCY, AUDIT_ERRORS, audit_target, differences
-lazy from .context import AuditContext
-lazy from .work import AuditTarget, AuditWork, CollectionAuditTarget
+lazy from overture.services.audit.context import AuditContext
+lazy from overture.services.audit.work import (
+    AuditTarget,
+    AuditWork,
+    CollectionAuditTarget,
+)
+lazy from overture.services.downloads.collection_theme import reupload_collection_theme
+lazy from overture.services.server_identity import resolve_owners
+lazy from overture.utils.concurrency import in_order
+lazy from overture.utils.failures import Failure, attempt
 
 #: Seconds between audits of the fixed files the server does not show yet.
 CHECK_INTERVAL_SECONDS = 10.0
@@ -162,7 +166,7 @@ class _Fix:
 
     @property
     def target(self) -> AuditWork:
-        """Return the audit target that checks this fix."""
+        """The audit target that checks this fix."""
         if self.collection_id is not None:
             return CollectionAuditTarget(self.collection_id, self.asset)
         return AuditTarget(self.item_id or 0, self.asset.art_type, self.season_id)
@@ -283,27 +287,22 @@ async def _reupload(fixes: Sequence[_Fix], context: AuditContext) -> None:
         if key in seen:
             fix.error = seen[key]
             continue
-        try:
-            if fix.asset is ServerAsset.THEME:
-                await reupload_collection_theme(
-                    collection_id,
-                    theme_handler=context.theme_handler,
-                    provider_registry=context.provider_registry,
-                    asset_storage=context.asset_storage,
-                    publisher=context.publisher,
-                    database=context.database,
-                )
-            elif (art_type := fix.asset.art_type) is not None:
-                await context.collection_art.reupload(collection_id, art_type)
-            seen[key] = None
-        except (
-            *AUDIT_ERRORS,
-            DownloadError,
-            MediaServerError,
-            PublicServiceError,
-        ) as exc:
-            fix.error = str(exc)
-            seen[key] = fix.error
+        art_type = fix.asset.art_type
+        sent = await attempt(
+            f"Sending the {fix.asset} of collection {collection_id}",
+            reupload_collection_theme(
+                collection_id,
+                theme_handler=context.theme_handler,
+                provider_registry=context.provider_registry,
+                asset_storage=context.asset_storage,
+                publisher=context.publisher,
+                database=context.database,
+            )
+            if art_type is None
+            else context.collection_art.reupload(collection_id, art_type),
+        )
+        fix.error = sent.reason if isinstance(sent, Failure) else None
+        seen[key] = fix.error
 
 
 async def _refresh(fixes: Sequence[tuple[_Fix, int]], context: AuditContext) -> None:
@@ -353,10 +352,11 @@ async def _refresh(fixes: Sequence[tuple[_Fix, int]], context: AuditContext) -> 
 
 async def _difference(fix: _Fix, context: AuditContext) -> tuple[_Fix, str | None]:
     """Audit the fixed file again; return how its server differs, or ``None``."""
-    try:
-        _, results = await audit_target(fix.target, context=context)
-    except AUDIT_ERRORS as exc:
-        return fix, str(exc)
+    results = await attempt(
+        "Auditing the fix", audit_target(fix.target, context=context)
+    )
+    if isinstance(results, Failure):
+        return fix, results.reason
     results = [result for result in results if result.server_id == fix.server]
     if not results:
         return fix, "The media server no longer holds it"
@@ -448,7 +448,7 @@ async def run_audit_fix(
     fix stops showing; each then settles as verified, unchanged or failed.
     """
     tally = JobTally()
-    async with run_managed_job(job_context, tally, catch=AUDIT_ERRORS) as job:
+    async with run_managed_job(job_context, tally) as job:
         await job.started()
         audit_context = replace(
             audit_context,

@@ -90,11 +90,7 @@
           // The server takes whole, non-negative amounts; an empty field is 0.
           (config.skipRecentVal = Math.max(0, Math.trunc(event.currentTarget.valueAsNumber || 0)))}
       />
-      <Select
-        label="Skip window unit"
-        options={SKIP_UNITS}
-        bind:value={config.skipRecentUnit}
-      />
+      <Select label="Skip window unit" options={SKIP_UNITS} bind:value={config.skipRecentUnit} />
     </span>
   </div>
 </div>

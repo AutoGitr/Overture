@@ -1,0 +1,83 @@
+# Corrects Pyright's bundled stub of `frozendict`, whose `__init__` takes no
+# arguments. Typeshed has the fix; delete this file once Pyright bundles it.
+# Pyright adds what a `__builtins__.pyi` declares to the built-in names.
+
+from _collections_abc import dict_items, dict_keys, dict_values
+from collections.abc import Iterable, Iterator, Mapping
+from types import GenericAlias
+from typing import Any, TypeVar, overload
+
+from _typeshed import SupportsKeysAndGetItem
+
+_KT = TypeVar("_KT")
+_VT = TypeVar("_VT")
+_VT_co = TypeVar("_VT_co", covariant=True)
+_T = TypeVar("_T")
+_S = TypeVar("_S")
+_T1 = TypeVar("_T1")
+_T2 = TypeVar("_T2")
+
+class frozendict(Mapping[_KT, _VT_co]):  # ruff: ignore[builtin-variable-shadowing, non-camel-case-class-name] -- it declares the built-in
+    @overload
+    def __new__(cls, /) -> frozendict[Any, Any]: ...
+    @overload
+    def __new__(
+        cls: type[frozendict[str, _VT]], /, **kwargs: _VT
+    ) -> frozendict[str, _VT]: ...
+    @overload
+    def __new__(
+        cls, map: SupportsKeysAndGetItem[_KT, _VT], /
+    ) -> frozendict[_KT, _VT]: ...
+    @overload
+    def __new__(
+        cls: type[frozendict[str, _VT]],
+        map: SupportsKeysAndGetItem[str, _VT],
+        /,
+        **kwargs: _VT,
+    ) -> frozendict[str, _VT]: ...
+    @overload
+    def __new__(
+        cls, iterable: Iterable[tuple[_KT, _VT]], /
+    ) -> frozendict[_KT, _VT]: ...
+    @overload
+    def __new__(
+        cls: type[frozendict[str, _VT]],
+        iterable: Iterable[tuple[str, _VT]],
+        /,
+        **kwargs: _VT,
+    ) -> frozendict[str, _VT]: ...
+    def copy(self) -> frozendict[_KT, _VT_co]: ...
+    @overload
+    @classmethod
+    def fromkeys(
+        cls, iterable: Iterable[_T], value: None = None, /
+    ) -> frozendict[_T, Any | None]: ...
+    @overload
+    @classmethod
+    def fromkeys(cls, iterable: Iterable[_T], value: _S, /) -> frozendict[_T, _S]: ...
+    @overload  # type: ignore[override]
+    def get(self, key: _KT, default: None = None, /) -> _VT_co | None: ...
+    @overload
+    def get(self, key: _KT, default: _VT_co, /) -> _VT_co: ...  # type: ignore[misc] # pyright: ignore[reportGeneralTypeIssues] -- Mapping.get takes its covariant value type too
+    @overload
+    def get(self, key: _KT, default: _T, /) -> _VT_co | _T: ...
+    def keys(self) -> dict_keys[_KT, _VT_co]: ...
+    def values(self) -> dict_values[_KT, _VT_co]: ...
+    def items(self) -> dict_items[_KT, _VT_co]: ...
+    def __len__(self) -> int: ...
+    def __getitem__(self, key: _KT, /) -> _VT_co: ...
+    def __reversed__(self) -> Iterator[_KT]: ...
+    def __iter__(self) -> Iterator[_KT]: ...
+    def __eq__(self, value: object, /) -> bool: ...
+    def __ne__(self, value: object, /) -> bool: ...
+    def __hash__(self) -> int: ...
+    def __class_getitem__(cls, item: Any, /) -> GenericAlias: ...
+    def __or__(
+        self, value: dict[_T1, _T2] | frozendict[_T1, _T2], /
+    ) -> frozendict[_KT | _T1, _VT_co | _T2]: ...
+    @overload
+    def __ror__(self, value: dict[_T1, _T2], /) -> dict[_KT | _T1, _VT_co | _T2]: ...
+    @overload
+    def __ror__(
+        self, value: frozendict[_T1, _T2], /
+    ) -> frozendict[_KT | _T1, _VT_co | _T2]: ...

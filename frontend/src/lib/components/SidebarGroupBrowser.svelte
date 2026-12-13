@@ -50,11 +50,11 @@
       ><ArrowLeft size={14} />Back to results</button
     >
     {#if onopen}
-      {@const group = selected}
+      {const group = $derived(selected)}
       <button
         type="button"
         class="group-heading group-open"
-        aria-label={`Configure group ${groupTitle(group)}`}
+        aria-label="Configure group {groupTitle(group)}"
         title="Configure the group"
         onclick={() => onopen(group)}
         ><span class="truncate">{groupTitle(group)}</span><Settings size={14} /></button

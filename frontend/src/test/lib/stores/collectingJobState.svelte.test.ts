@@ -23,8 +23,8 @@ function event(overrides: Partial<FindingEvent> = {}): FindingEvent {
 
 function makeState(actionable?: (item: Finding) => boolean) {
   return new CollectingJobState<FindingEvent, Finding>({
-    items: (event) => event.findings,
-    found: (event) => event.findings_found,
+    items: ({ findings }) => findings,
+    found: (job) => job.findings_found,
     failureMessage: "Findings job failed",
     groupsOf: (finding) => [[`kind:${finding.kind}`, `Kind ${finding.kind}`]],
     groupOrder: ["kind:b"],

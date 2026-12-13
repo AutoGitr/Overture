@@ -16,9 +16,5 @@
   busy={editor.busy}
   disabled={editor.libraryIds.length === 0}
 >
-  <CollectionScheduleFields
-    bind:policy
-    level="collection"
-    defaults={editor.defaults.data}
-  />
+  <CollectionScheduleFields bind:policy level="collection" defaults={editor.defaults.data} />
 </DetailForm>

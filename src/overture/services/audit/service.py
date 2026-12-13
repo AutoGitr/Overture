@@ -3,35 +3,37 @@
 lazy from collections.abc import Mapping, Sequence
 lazy from datetime import datetime
 
-lazy from ... import protocols
-lazy from ...config import Settings
-lazy from ...db.session import Database
-lazy from ...jobs.registry import BackgroundJobRegistry
-lazy from ...media_servers.registry import ProviderRegistry
-lazy from ...schemas.audit import (
+lazy from overture import protocols
+lazy from overture.config import Settings
+lazy from overture.db.session import Database
+lazy from overture.jobs.registry import BackgroundJobRegistry
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.schemas.audit import (
     AuditRefreshTarget,
     AuditRequest,
     AuditThemeDeleteTarget,
     FixAuditRequest,
 )
-lazy from ...schemas.common import StatusResponse
-lazy from ...utils.time import local_now
-lazy from ..art.collection_art import CollectionArtService
-lazy from ..downloads.theme import DownloadThemeHandler
-lazy from ..image_workers import ImageWorkers
-lazy from ..job_snapshots import patch_snapshot, require_snapshot_keys
-lazy from ..local_assets.service import LocalAssets
-lazy from ..server_copies import ServerCopies
-lazy from ..storage.trusted_roots import validate_folders_under_trusted_roots
-lazy from .compare import run_audit
-lazy from .context import AuditContext
-lazy from .fix import (
+lazy from overture.schemas.common import StatusResponse
+lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.audit.compare import run_audit
+lazy from overture.services.audit.context import AuditContext
+lazy from overture.services.audit.fix import (
     AuditRowKey,
     RowFix,
     audit_row_key,
     patch_audit_snapshot,
     run_audit_fix,
 )
+lazy from overture.services.downloads.theme import DownloadThemeHandler
+lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.job_snapshots import patch_snapshot, require_snapshot_keys
+lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.services.server_copies import ServerCopies
+lazy from overture.services.storage.trusted_roots import (
+    validate_folders_under_trusted_roots,
+)
+lazy from overture.utils.time import local_now
 
 
 class AuditService:

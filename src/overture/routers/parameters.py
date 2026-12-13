@@ -5,8 +5,8 @@ lazy from typing import Annotated, Any
 lazy from fastapi import Header, Path, Query, Security
 lazy from fastapi.security import APIKeyCookie, APIKeyHeader
 
-lazy from ..domain import MAX_SAFE_INTEGER, ArtType, ImageSize, MediaType
-lazy from ..utils.http_security import API_KEY_HEADER, SESSION_COOKIE
+lazy from overture.domain import MAX_SAFE_INTEGER, ArtType, ImageSize, MediaType
+lazy from overture.utils.http_security import API_KEY_HEADER, SESSION_COOKIE
 
 
 def _id_path(description: str) -> Any:

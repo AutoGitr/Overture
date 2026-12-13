@@ -52,8 +52,23 @@ export default [
   ...pluginQuery.configs["flat/recommended-strict"],
   // Modern, explicit JavaScript: standard library methods over hand-rolled ones.
   unicorn.configs.recommended,
+  // Likely bugs, slow regular expressions and tests that check nothing.
+  sonarjs.configs.recommended,
   {
     rules: {
+      // Svelte renders a snippet, which returns nothing, where it is called.
+      "sonarjs/no-use-of-empty-return-value": "off",
+      // The markup chooses between texts and parts with ternaries.
+      "sonarjs/no-nested-conditional": "off",
+      // `??=` creates a value the first time it is read.
+      "sonarjs/no-nested-assignment": "off",
+      // `void` marks a promise left to run, and a value an effect depends on.
+      "sonarjs/void-use": "off",
+      // They misread a rune's type and a union; typescript-eslint's own rules read both.
+      "sonarjs/different-types-comparison": "off",
+      "sonarjs/function-return-type": "off",
+      "sonarjs/no-unused-vars": "off",
+      "sonarjs/no-alphabetical-sort": "off",
       // The API's types and Svelte's props use null for "none", as JSON does.
       "unicorn/no-null": "off",
       // Svelte components are PascalCase; modules are camelCase.
@@ -88,8 +103,7 @@ export default [
       "unicorn/prefer-await": "off",
       // A default covers undefined alone, where `?? fallback` covers null too.
       "unicorn/prefer-default-parameters": "off",
-      // The ES2023 library the code is typed against has neither.
-      "unicorn/prefer-promise-with-resolvers": "off",
+      // The ES2024 library the code is typed against has no iterator helpers.
       "unicorn/prefer-iterator-to-array": "off",
       // typescript-eslint's own rule checks this, letting strings sort as text.
       "unicorn/require-array-sort-compare": "off",
@@ -259,6 +273,53 @@ export default [
       "default-case-last": "error",
       "logical-assignment-operators": "error",
       "prefer-regex-literals": "error",
+      "@typescript-eslint/default-param-last": "error",
+      "@typescript-eslint/no-loop-func": "error",
+      "@typescript-eslint/no-shadow": "error",
+      "@typescript-eslint/no-unused-private-class-members": "error",
+      "@typescript-eslint/strict-void-return": "error",
+      "accessor-pairs": "error",
+      "arrow-body-style": "error",
+      // A body on a line of its own is in braces, so a second line joins it.
+      curly: ["error", "multi-line"],
+      "grouped-accessor-pairs": "error",
+      "guard-for-in": "error",
+      "no-alert": "error",
+      "no-bitwise": "error",
+      "no-caller": "error",
+      "no-duplicate-imports": ["error", { allowSeparateTypeImports: true }],
+      "no-eval": "error",
+      "no-extend-native": "error",
+      "no-extra-bind": "error",
+      "no-iterator": "error",
+      "no-labels": "error",
+      "no-lone-blocks": "error",
+      "no-multi-assign": "error",
+      "no-multi-str": "error",
+      "no-new": "error",
+      "no-new-func": "error",
+      "no-new-wrappers": "error",
+      "no-object-constructor": "error",
+      "no-proto": "error",
+      "no-return-assign": "error",
+      "no-sequences": "error",
+      "no-template-curly-in-string": "error",
+      "no-unneeded-ternary": "error",
+      "no-useless-call": "error",
+      "no-useless-computed-key": "error",
+      "operator-assignment": "error",
+      "prefer-exponentiation-operator": "error",
+      "prefer-numeric-literals": "error",
+      "prefer-object-has-own": "error",
+      "symbol-description": "error",
+      yoda: "error",
+      "unicorn/no-async-promise-finally": "error",
+      "unicorn/no-barrel-files": "error",
+      "unicorn/no-missing-local-resource": "error",
+      "unicorn/no-repeated-call-wrappers": "error",
+      "unicorn/no-unnecessary-default-arguments": "error",
+      "unicorn/no-unsafe-dom-html": "error",
+      "unicorn/require-post-message-target-origin": "error",
       "no-restricted-globals": ["error", "isNaN", "isFinite", "event", "name", "length"],
     },
   },
@@ -312,6 +373,7 @@ export default [
       "svelte/no-add-event-listener": "error",
       "svelte/no-dom-manipulating": "error",
       "svelte/no-inspect": "error",
+      "svelte/no-at-const-tags": "error",
       "svelte/no-at-debug-tags": "error",
       "svelte/no-svelte-internal": "error",
       "svelte/infinite-reactive-loop": "error",
@@ -322,6 +384,11 @@ export default [
       "svelte/derived-has-same-inputs-outputs": "error",
       "svelte/no-ignored-unsubscribe": "error",
       "svelte/require-store-reactive-access": "error",
+      "svelte/no-bind-value-on-checkable-inputs": "error",
+      "svelte/no-conflicting-module-names": "error",
+      "svelte/no-nested-style-tag": "error",
+      "svelte/prefer-attribute-interpolation": "error",
+      "svelte/valid-style-parse": "error",
     },
   },
 
@@ -332,11 +399,11 @@ export default [
   {
     files: ["src/**/*.ts", "src/**/*.svelte"],
     ignores: ["src/test/**"],
-    plugins: { sonarjs },
     rules: {
       complexity: ["error", 18],
       "max-depth": ["error", 4],
       "max-params": ["error", 5],
+      "sonarjs/cognitive-complexity": ["error", 19],
       "sonarjs/no-identical-functions": "error",
       "sonarjs/no-duplicated-branches": "error",
     },
@@ -347,19 +414,15 @@ export default [
     rules: {
       // Mocks hand back untyped calls and bodies, and a test asserts what it
       // looks up exists by failing where it does not.
-      "no-console": "off",
-      "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-non-null-assertion": "off",
-      "@typescript-eslint/no-unsafe-argument": "off",
       "@typescript-eslint/no-unsafe-assignment": "off",
-      "@typescript-eslint/no-unsafe-call": "off",
       "@typescript-eslint/no-unsafe-member-access": "off",
       "@typescript-eslint/no-unsafe-return": "off",
       "@typescript-eslint/no-base-to-string": "off",
       "@typescript-eslint/unbound-method": "off",
       "@typescript-eslint/no-empty-function": "off",
-      "@typescript-eslint/no-extraneous-class": "off",
-      "@typescript-eslint/no-unsafe-class-instance-assignment": "off",
+      // Each skip names its reason, which this rule does not read.
+      "sonarjs/no-skipped-tests": "off",
       // A mock answers with a promise whether or not it awaits anything.
       "@typescript-eslint/require-await": "off",
       // Test setup stands in for the browser: its globals, cookies and the
@@ -368,6 +431,18 @@ export default [
       "unicorn/no-document-cookie": "off",
       "unicorn/no-this-outside-of-class": "off",
     },
+  },
+
+  // The build scripts run the project's own Bun.
+  {
+    files: ["scripts/**"],
+    rules: { "sonarjs/no-os-command-from-path": "off" },
+  },
+
+  // A benchmark measures and asserts nothing.
+  {
+    files: ["src/test/bench/**"],
+    rules: { "sonarjs/assertions-in-tests": "off" },
   },
 
   {

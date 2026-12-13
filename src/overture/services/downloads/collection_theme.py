@@ -8,8 +8,8 @@ lazy from pathlib import Path
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ... import protocols
-lazy from ...db.ledger import (
+lazy from overture import protocols
+lazy from overture.db.ledger import (
     ContentFacts,
     Destination,
     FileFacts,
@@ -19,32 +19,41 @@ lazy from ...db.ledger import (
     record_file,
     select_theme,
 )
-lazy from ...db.models.download_job import DownloadJob
-lazy from ...db.models.media_collection import CollectionLibrary, MediaCollection
-lazy from ...db.session import Database
-lazy from ...domain import DeliveryChannel, ServerAsset, ThemeIdSource, ThemeRunSource
-lazy from ...media_servers.collections import (
+lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.session import Database
+lazy from overture.domain import (
+    DeliveryChannel,
+    ServerAsset,
+    ThemeIdSource,
+    ThemeRunSource,
+)
+lazy from overture.media_servers.collections import (
     FolderThemes,
     NoCollectionThemes,
     UploadThemes,
     theme_support,
 )
-lazy from ...media_servers.errors import MediaServerError
-lazy from ...media_servers.registry import CollectionProvider, ProviderRegistry
-lazy from ...repositories.catalog import CatalogRepository
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...utils.assets import THEME_FILENAME
-lazy from ...utils.hashing import compute_bytes_hash
-lazy from ...utils.threads import owned_thread
-lazy from ...utils.time import utc_now
-lazy from ..collections.destinations import collection_destinations
-lazy from ..collections.theme_files import collection_folder, inspect_theme_file
-lazy from ..storage import media_files
-lazy from ..storage.assets import AssetStorage
-lazy from ..themes.youtube_resolver import DownloadError
-lazy from .queue import complete_running_job
-lazy from .results import DownloadedTheme
-lazy from .theme import DownloadThemeHandler
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.registry import CollectionProvider, ProviderRegistry
+lazy from overture.repositories.catalog import CatalogRepository
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.services.collections.destinations import collection_destinations
+lazy from overture.services.collections.theme_files import (
+    collection_folder,
+    inspect_theme_file,
+)
+lazy from overture.services.downloads.queue import complete_running_job
+lazy from overture.services.downloads.results import DownloadedTheme
+lazy from overture.services.downloads.theme import DownloadThemeHandler
+lazy from overture.services.storage import media_files
+lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.services.themes.youtube_resolver import DownloadError
+lazy from overture.utils.assets import THEME_FILENAME
+lazy from overture.utils.errors import ConflictError, NotFoundError
+lazy from overture.utils.hashing import compute_bytes_hash
+lazy from overture.utils.threads import owned_thread
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +104,7 @@ async def theme_folders(
     """Resolve the trusted folder each Jellyfin server keeps the collection in.
 
     Raises:
-        DownloadError: When a server's folder cannot be used.
+        ConflictError: When a server's folder cannot be used.
     """
     folders: list[ThemeFolder] = []
     for destination in collection_destinations(
@@ -105,12 +114,9 @@ async def theme_folders(
             continue
         provider = provider_registry.get(destination.server_id or 0)
         part = copy_part(row, destination)
-        try:
-            folder = await owned_thread(
-                collection_folder, provider.server, part.server_path
-            )
-        except ValueError as exc:
-            raise DownloadError(str(exc)) from exc
+        folder = await owned_thread(
+            collection_folder, provider.server, part.server_path
+        )
         folders.append(ThemeFolder(destination, provider, part, folder))
     return folders
 
@@ -133,7 +139,7 @@ async def collection_theme_unavailable(
         return "None of the servers holding the collection can store its theme"
     try:
         await theme_folders(row, provider_registry)
-    except DownloadError as exc:
+    except ConflictError as exc:
         return str(exc)
     return None
 
@@ -257,7 +263,7 @@ async def reupload_collection_theme(
         async with database.read_session() as session:
             row = await CollectionRepository(session).get_listed(collection_id)
         if row is None:
-            raise ValueError("Collection not found")
+            raise NotFoundError("Collection not found")
         if reason := await collection_theme_unavailable(
             row, provider_registry=provider_registry
         ):
@@ -282,7 +288,7 @@ async def reupload_collection_theme(
                     break
         if audio_bytes is None or content is None:
             if not asset.youtube_id:
-                raise ValueError("Overture holds no theme to send to it")
+                raise ConflictError("Overture holds no theme to send to it")
             audio_bytes, downloaded = await theme_handler.download_youtube(
                 asset.youtube_id
             )
@@ -301,7 +307,7 @@ async def reupload_collection_theme(
         async with database.write_session() as session:
             current = await CollectionRepository(session).get_listed(collection_id)
             if current is None:
-                raise ValueError("Collection not found")
+                raise NotFoundError("Collection not found")
             now = utc_now()
             record_content(current, ServerAsset.THEME, content)
             _record_delivered(current, delivered, now=now)

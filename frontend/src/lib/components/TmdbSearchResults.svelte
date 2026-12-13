@@ -28,11 +28,7 @@
   import { downloadState } from "../stores/downloadState.svelte";
   import { arrangeTmdbResults } from "../utils/sidebarDomain";
   import type { TmdbFilterKey, TmdbFilters } from "../utils/sidebarFilters";
-  import {
-    statusTone,
-    type SidebarSortDir,
-    type SidebarTab,
-  } from "../utils/sidebarShared";
+  import { statusTone, type SidebarSortDir, type SidebarTab } from "../utils/sidebarShared";
   import type { SidebarSortField } from "../utils/sidebarSorts";
   import { sidebarState, type AdvanceEntry } from "../stores/sidebarState.svelte";
   import { debounced } from "../utils/delayedFlag.svelte";
@@ -40,11 +36,7 @@
   import SidebarRow from "./SidebarRow.svelte";
   import SidebarGroupBrowser from "./SidebarGroupBrowser.svelte";
   import { remotePosterUrl } from "../utils/artDisplay";
-  import {
-    catalogRowRecord,
-    collectionRecord,
-    type AdvanceRecord,
-  } from "../utils/recordAdvance";
+  import { catalogRowRecord, collectionRecord, type AdvanceRecord } from "../utils/recordAdvance";
 
   let {
     query,
@@ -133,11 +125,12 @@
   );
 
   function held(result: Result): Record<TmdbFilterKey, boolean> {
-    if (result.kind === "collection")
+    if (result.kind === "collection") {
       return {
         library: !!storedCollection(result),
         overturedb: !!catalogEntry(result),
       };
+    }
     return {
       library: result.existing_item_id !== null || !!storedItem(result),
       overturedb: result.catalog_entry_key !== null || !!catalogEntry(result),
@@ -219,7 +212,9 @@
   function isActive(result: Result): boolean {
     if (result.kind !== "item") return false;
     const open = routedItem();
-    return result.existing_item_id === null ? open?.kind === "tmdb" && open.tmdbId === result.tmdb_id && tab === result.media_type : open?.kind === "item" && open.id === result.existing_item_id;
+    return result.existing_item_id === null
+      ? open?.kind === "tmdb" && open.tmdbId === result.tmdb_id && tab === result.media_type
+      : open?.kind === "item" && open.id === result.existing_item_id;
   }
 
   function select(result: Result) {
@@ -239,9 +234,7 @@
   function openAssets(result: Result, mode: "art" | "themes") {
     const entry = catalogEntry(result);
     if (entry) {
-      onOpen(() =>
-        goToCatalogEntry(entry, { mode, artSubTab: "poster", drillSeasonNum: null }),
-      );
+      onOpen(() => goToCatalogEntry(entry, { mode, artSubTab: "poster", drillSeasonNum: null }));
       return;
     }
     if (result.kind === "item") {
@@ -307,16 +300,20 @@
   {@render resultRow(result, index, style)}
 {/snippet}
 {#snippet itemRow(result: TmdbItemResult, index: number, style: string)}
-  {@const entry = catalogRow && catalogEntry(result)}
-  {@const stored = storedItem(result)}
-  {#if entry}{@render catalogRow(entry, index, style)}{:else if stored}{@render libraryRow(
-      stored,
+  {const entry = $derived(catalogRow && catalogEntry(result))}
+  {const stored = $derived(storedItem(result))}
+  {#if catalogRow && entry}{@render catalogRow(
+      entry,
       index,
       style,
-    )}{:else}{@render resultRow(result, index, style)}{/if}
+    )}{:else if stored}{@render libraryRow(stored, index, style)}{:else}{@render resultRow(
+      result,
+      index,
+      style,
+    )}{/if}
 {/snippet}
 {#snippet resultRow(result: Result, index: number, style: string)}
-  {@const stored = result.kind === "collection" ? storedCollection(result) : undefined}
+  {const stored = $derived(result.kind === "collection" ? storedCollection(result) : undefined)}
   <SidebarRow
     {style}
     {index}

@@ -60,7 +60,7 @@
     }}
   >
     {#snippet row(index: number, style: string)}
-      {@const shown = rows[index]}
+      {const shown = $derived(rows[index])}
       {#if shown !== undefined}
         {@render entry(shown, index, style)}
       {/if}

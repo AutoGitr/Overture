@@ -51,8 +51,9 @@
   const MAX_DEPTH = 3;
   let copied = $derived(criteriaClipboard.copied);
   let pasteBlocker = $derived.by(() => {
-    if (!criteriaClipboard.fits({ fields, sources, mediaType }))
+    if (!criteriaClipboard.fits({ fields, sources, mediaType })) {
       return `These criteria cannot test the copied ${copied?.kind}`;
+    }
     if (copied?.kind === "group" && depth >= MAX_DEPTH) return "Groups nest only this deep";
     return null;
   });
@@ -65,7 +66,11 @@
       ? (saved.data ?? []).filter(
           (entry) =>
             entry.media_types.includes(mediaType) &&
-            groupFits(entry.criteria, { fields, sources, mediaType }, entry.media_type ?? mediaType),
+            groupFits(
+              entry.criteria,
+              { fields, sources, mediaType },
+              entry.media_type ?? mediaType,
+            ),
         )
       : [],
   );
@@ -80,9 +85,9 @@
   }
 
   function paste() {
-    if (copied?.kind === "condition")
+    if (copied?.kind === "condition") {
       group.conditions.push(structuredClone(copied.condition));
-    else if (copied?.kind === "group") group.groups.push(structuredClone(copied.group));
+    } else if (copied?.kind === "group") group.groups.push(structuredClone(copied.group));
   }
 
   function addCondition() {
@@ -96,12 +101,7 @@
   <div class="head">
     <span class="mode"
       >Match
-      <Select
-        compact
-        label={`${label} match`}
-        options={MODE_OPTIONS}
-        bind:value={group.mode}
-      />
+      <Select compact label="{label} match" options={MODE_OPTIONS} bind:value={group.mode} />
       of the following</span
     >
     {#if onremove && onduplicate}
@@ -109,21 +109,21 @@
         <button
           type="button"
           class="btn btn-ghost btn-sm btn-icon"
-          aria-label={`Copy ${label}`}
+          aria-label="Copy {label}"
           title="Copy group, to paste into any criteria"
           onclick={() => criteriaClipboard.copyGroup(mediaType, group)}><Copy size={14} /></button
         >
         <button
           type="button"
           class="btn btn-ghost btn-sm btn-icon"
-          aria-label={`Duplicate ${label}`}
+          aria-label="Duplicate {label}"
           title="Duplicate group"
           onclick={onduplicate}><CopyPlus size={14} /></button
         >
         <button
           type="button"
           class="btn btn-ghost btn-sm btn-icon"
-          aria-label={`Remove ${label}`}
+          aria-label="Remove {label}"
           title="Remove group"
           onclick={onremove}><X size={14} /></button
         >
@@ -138,10 +138,9 @@
       {mediaType}
       {libraryId}
       {scope}
-      label={`${label} condition ${index + 1}`}
+      label="{label} condition {index + 1}"
       onchange={(replacement) => (group.conditions[index] = replacement)}
-      onduplicate={() =>
-        group.conditions.splice(index + 1, 0, $state.snapshot(condition))}
+      onduplicate={() => group.conditions.splice(index + 1, 0, $state.snapshot(condition))}
       oncopy={() => criteriaClipboard.copyCondition(mediaType, condition)}
       onremove={() => group.conditions.splice(index, 1)}
     />
@@ -155,11 +154,10 @@
       {mediaType}
       {libraryId}
       {scope}
-      label={`${label} group ${index + 1}`}
+      label="{label} group {index + 1}"
       depth={depth + 1}
       onremove={() => group.groups.splice(index, 1)}
-      onduplicate={() =>
-        group.groups.splice(index + 1, 0, $state.snapshot(nested))}
+      onduplicate={() => group.groups.splice(index + 1, 0, $state.snapshot(nested))}
     />
     <!-- eslint-enable @typescript-eslint/no-non-null-assertion -->
   {/each}
@@ -179,14 +177,13 @@
         class="btn btn-ghost btn-sm"
         onclick={() => {
           group.groups.push(emptyGroup(group.mode === "all" ? "any" : "all"));
-        }}
-        ><Plus size={14} /> Group</button
+        }}><Plus size={14} /> Group</button
       >
     {/if}
     {#if insertable.length > 0}
       <Select
         compact
-        label={`Add a saved filter to ${label}`}
+        label="Add a saved filter to {label}"
         placeholder="Add saved filter..."
         options={insertOptions}
         bind:value={() => undefined, insertSaved}
@@ -196,7 +193,7 @@
       <button
         type="button"
         class="btn btn-ghost btn-sm"
-        aria-label={`Paste copied ${copied.kind} into ${label}`}
+        aria-label="Paste copied {copied.kind} into {label}"
         disabled={!!pasteBlocker}
         title={pasteBlocker ?? undefined}
         onclick={paste}><ClipboardPaste size={14} /> Paste {copied.kind}</button

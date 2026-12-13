@@ -4,8 +4,8 @@ lazy from typing import Annotated
 
 lazy from pydantic import Field
 
-lazy from .base import StrictBaseModel
-lazy from .validators import UNIQUE, YouTubeId
+lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.validators import UNIQUE, YouTubeId
 
 #: The most videos one YouTube search reads.
 MAX_SEARCH_RESULTS = 50

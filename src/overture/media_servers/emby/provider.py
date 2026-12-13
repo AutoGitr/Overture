@@ -2,13 +2,16 @@
 
 lazy from typing import ClassVar, override
 
-lazy from ...config import MediaServerConfig, Settings
-lazy from ...domain import ServerType
-lazy from ..adapters import ServerWebLinks
-lazy from ..collections import NoCollectionThemes
-lazy from ..health import MediaServerHealthTracker
-lazy from ..jellyfin.provider import MediaBrowserCollections, MediaBrowserProvider
-lazy from .client import EmbyClient
+lazy from overture.config import MediaServerConfig, Settings
+lazy from overture.domain import ServerType
+lazy from overture.media_servers.adapters import ServerWebLinks
+lazy from overture.media_servers.collections import NoCollectionThemes
+lazy from overture.media_servers.emby.client import EmbyClient
+lazy from overture.media_servers.health import MediaServerHealthTracker
+lazy from overture.media_servers.jellyfin.provider import (
+    MediaBrowserCollections,
+    MediaBrowserProvider,
+)
 
 
 class EmbyProvider(MediaBrowserProvider[EmbyClient]):

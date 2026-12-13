@@ -7,10 +7,7 @@
   import ServerBadge from "./ServerBadge.svelte";
   import type { AuditStatus } from "../../generated/ws";
   import { auditFixState } from "../stores/auditFixState.svelte";
-  import {
-    auditState,
-    type SelectableAuditResult,
-  } from "../stores/auditState.svelte";
+  import { auditState, type SelectableAuditResult } from "../stores/auditState.svelte";
   import { ASSET_BADGES } from "../utils/artTypes";
   import { auditRowKey } from "../utils/auditPopup";
 
@@ -33,9 +30,7 @@
   /** A row being fixed whose outcome the server has not settled yet. */
   function awaitingServer(result: SelectableAuditResult): boolean {
     return (
-      auditFixState.pending.has(auditRowKey(result)) &&
-      !result.refreshed &&
-      !result.refresh_error
+      auditFixState.pending.has(auditRowKey(result)) && !result.refreshed && !result.refresh_error
     );
   }
 </script>
@@ -70,9 +65,9 @@
     onToggleGroup={(key) => auditState.toggleGroup(key)}
   >
     {#snippet row(idx: number, style: string)}
-      {@const shown = auditState.shown[idx]}
+      {const shown = $derived(auditState.shown[idx])}
       {#if shown}
-        {@const { index, item: result } = shown}
+        {const { index, item: result } = $derived(shown)}
         <IssueRow
           {style}
           checked={result.selected && auditState.isActionable(result)}

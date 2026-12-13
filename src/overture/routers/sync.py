@@ -2,16 +2,17 @@
 
 lazy from fastapi import status
 
-lazy from ..dependencies import SyncDep
-lazy from ..schemas.common import StatusResponse
-lazy from ..schemas.sync import (
+lazy from overture.dependencies import SyncDep
+lazy from overture.routers.auth import media_server_router
+lazy from overture.routers.parameters import ScheduleIdPath
+lazy from overture.routers.responses import NAME_TAKEN
+lazy from overture.schemas.common import StatusResponse
+lazy from overture.schemas.sync import (
     SyncRunRequest,
     SyncScheduleResponse,
     SyncScheduleWrite,
     SyncStatusResponse,
 )
-lazy from .auth import media_server_router
-lazy from .parameters import ScheduleIdPath
 
 router = media_server_router(prefix="/sync", tags=["sync"])
 
@@ -40,7 +41,7 @@ async def list_sync_schedules(sync: SyncDep) -> list[SyncScheduleResponse]:
     return await sync.schedules.all()
 
 
-@router.post("/schedules", status_code=status.HTTP_201_CREATED)
+@router.post("/schedules", status_code=status.HTTP_201_CREATED, responses=NAME_TAKEN)
 async def create_sync_schedule(
     body: SyncScheduleWrite, sync: SyncDep
 ) -> SyncScheduleResponse:
@@ -48,7 +49,7 @@ async def create_sync_schedule(
     return await sync.schedules.create(body)
 
 
-@router.put("/schedules/{schedule_id}")
+@router.put("/schedules/{schedule_id}", responses=NAME_TAKEN)
 async def update_sync_schedule(
     schedule_id: ScheduleIdPath, body: SyncScheduleWrite, sync: SyncDep
 ) -> SyncScheduleResponse:

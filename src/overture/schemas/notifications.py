@@ -4,9 +4,9 @@ lazy from typing import Annotated, Self
 
 lazy from pydantic import Field, model_validator
 
-lazy from ..domain import JobKind, NotifyCompleted
-lazy from ..integrations.notify import NotifyService
-lazy from .base import StrictBaseModel
+lazy from overture.domain import JobKind, NotifyCompleted
+lazy from overture.integrations.notify import NotifyService
+lazy from overture.schemas.base import StrictBaseModel
 
 
 class NotificationRuleWrite(StrictBaseModel):

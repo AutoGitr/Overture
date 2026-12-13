@@ -5,8 +5,7 @@ lazy from typing import Any
 lazy import httpx2
 
 lazy from scripts.json_values import is_object
-
-lazy from .common import (
+lazy from scripts.verify.common import (
     ApiError,
     Case,
     HeldFields,
@@ -20,7 +19,7 @@ lazy from .common import (
     named,
     single,
 )
-lazy from .library import Library
+lazy from scripts.verify.library import Library
 
 #: The overture field each Jellyfin and Emby item filter tests, by the filter's
 #: query parameter and the name ``/Items/Filters`` lists its values under.

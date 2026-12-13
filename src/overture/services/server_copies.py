@@ -17,24 +17,26 @@ lazy import logging
 lazy from dataclasses import dataclass
 lazy from pathlib import Path
 
-lazy import httpx2
-
-lazy from ..db.ledger import Destination, Evidence, delivery, holds_content, read_asset
-lazy from ..db.models.media_collection import MediaCollection
-lazy from ..domain import ArtType, ServerAsset
-lazy from ..integrations.proxy import ProxyClientManager
-lazy from ..media_servers.registry import Provider
-lazy from ..utils.audio import audio_hash, downloaded_audio, ffprobe_duration
-lazy from ..utils.errors import PublicServiceError
-lazy from ..utils.image_fetch import fetch_image
-lazy from ..utils.phash import same_image
-lazy from .art.uploads import ArtUploads
-lazy from .image_workers import ImageWorkers
+lazy from overture.db.ledger import (
+    Destination,
+    Evidence,
+    delivery,
+    holds_content,
+    read_asset,
+)
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.domain import ArtType, ServerAsset
+lazy from overture.integrations.proxy import ProxyClientManager
+lazy from overture.media_servers.registry import Provider
+lazy from overture.services.art.uploads import ArtUploads
+lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.utils.audio import audio_hash, downloaded_audio, ffprobe_duration
+lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.failures import EXPECTED_ERRORS
+lazy from overture.utils.image_fetch import fetch_image
+lazy from overture.utils.phash import same_image
 
 logger = logging.getLogger(__name__)
-
-#: What reading a copy can fail with; a check reports it as unknown.
-READ_ERRORS = (PublicServiceError, httpx2.HTTPError, OSError, ValueError)
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,9 +85,7 @@ class ServerCopies:
         """Fingerprint the image a server shows for a title at *server_url*.
 
         Raises:
-            httpx2.HTTPError: When the image cannot be fetched.
-            OSError: When the image cannot be read.
-            ValueError: When the response is not a usable image.
+            OvertureError: When it cannot be fetched, or is not a usable image.
         """
         return await self._fingerprint(
             server_url, provider.get_download_headers(server_url)
@@ -101,9 +101,7 @@ class ServerCopies:
         """Fingerprint the image a server copy of a collection shows at *server_url*.
 
         Raises:
-            httpx2.HTTPError: When the image cannot be fetched.
-            OSError: When the image cannot be read.
-            ValueError: When the response is not a usable image.
+            OvertureError: When it cannot be fetched, or is not a usable image.
         """
         request = await provider.build_collection_image_request(
             server_item_id, art_type, None, current_url=server_url
@@ -119,9 +117,7 @@ class ServerCopies:
         *compared_with*, where it describes the difference.
 
         Raises:
-            httpx2.HTTPError: When the theme cannot be downloaded.
-            OSError: When it cannot be read.
-            ValueError: When the response is not audio.
+            UpstreamError: When the theme cannot be downloaded.
         """
         async with downloaded_audio(
             await self._image_clients.get_client(url),
@@ -154,18 +150,18 @@ class ServerCopies:
         """The fingerprint of the image Overture holds for a collection's *kind*.
 
         Raises:
-            PublicServiceError: 409 when Overture no longer keeps the image.
-            ValueError: When Overture holds no image for it.
+            ConflictError: When Overture keeps no image for it, or one that
+                cannot be decoded.
         """
         asset = read_asset(row, kind)
         if asset.content_hash is None:
-            raise ValueError("Overture holds no image for it")
+            raise ConflictError("Overture holds no image for it")
         fingerprint = (
             asset.fingerprint
             or (await self._uploads.facts(asset.content_hash)).fingerprint
         )
         if fingerprint is None:
-            raise ValueError("The image Overture holds could not be decoded")
+            raise ConflictError("The image Overture holds could not be decoded")
         return fingerprint
 
     async def image_evidence(
@@ -192,7 +188,7 @@ class ServerCopies:
             shown = await self.collection_image(
                 provider, destination.server_item_id or "", art_type, server_url
             )
-        except READ_ERRORS as exc:
+        except EXPECTED_ERRORS as exc:
             logger.debug("Could not check collection %s's %s: %s", row.id, kind, exc)
             return Evidence.UNKNOWN
         return Evidence.SAME if same_image(held, shown) else Evidence.DIFFERENT
@@ -225,7 +221,7 @@ class ServerCopies:
             if url is None:
                 return Evidence.UNKNOWN
             served = (await self.served_theme(provider, url)).audio_hash
-        except READ_ERRORS as exc:
+        except EXPECTED_ERRORS as exc:
             logger.debug("Could not check collection %s's theme: %s", row.id, exc)
             return Evidence.UNKNOWN
         if served is None:

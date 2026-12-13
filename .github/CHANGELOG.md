@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### 🚨 Breaking Changes
+
+- **API:** A request that breaks a rule is always answered with 422, where some answered 400; a schedule name already in use, and an action a media server has no support for, are answered with 409.
+
+### 🌟 Enhancements
+
+- **Operations:** The log line of a request that fails with a 5xx names the reason, such as which service did not answer.
+- **OvertureDB:** A failed catalog or preset download says why, such as the HTTP status or the connection error.
+- **TMDB:** A failed request says whether TMDB rejected the token, refused the request or could not be reached.
+
+### 🐛 Bug fixes
+
+- **Artwork:** Uploading an image of more than about 179 megapixels is refused with the reason, instead of failing with an internal server error.
+- **Collections:** **Request missing** goes on with the other titles when TMDB cannot answer for one, and names it, instead of ending the whole request.
+- **Docker:** A media-server secret in `/run/secrets` that links to a file outside that folder is skipped with a warning, as the other secrets are.
+- **Operations:** An image of more than about 179 megapixels in a media folder no longer ends the whole Renamer scan.
+- **Operations:** An unexpected error during a sync, a collection update or a schedule is logged with its traceback, instead of only its short message.
+- **Operations:** An unexpected error on one title, collection or audited file is counted as that one's failure, instead of ending the whole run.
+- **OvertureDB:** A title or collection whose downloads cannot be queued after a sync is named in the log with the reason, instead of only being counted.
+- **API:** The API description lists the 502 and 503 that routes asking TMDB, MDBList, Radarr, Sonarr or a notification service can answer.
+
 ## 0.7.0 - 2026-12-12
 
 ### 🚨 Breaking Changes

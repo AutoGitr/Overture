@@ -1,6 +1,6 @@
 """The Markdown report of every check."""
 
-lazy from .common import Case
+lazy from scripts.verify.common import Case
 
 
 def cell(value: object) -> str:

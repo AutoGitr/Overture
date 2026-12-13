@@ -80,8 +80,8 @@
       {#if service}
         Notifications go to {service} at the address <code>NOTIFY_URL</code> names.
       {:else}
-        Set <code>NOTIFY_URL</code> to a Discord, Slack, Telegram, Gotify, ntfy or Apprise address
-        to send notifications. These rules apply once it is set.
+        Set <code>NOTIFY_URL</code> to a Discord, Slack, Telegram, Gotify, ntfy or Apprise address to
+        send notifications. These rules apply once it is set.
       {/if}
     </p>
   {/if}
@@ -100,9 +100,9 @@
               <span>Stopped</span>
             </label>
             <div class="form-row">
-              <label for={`${id}-${rule.kind}-completed`}>Completed</label>
+              <label for="{id}-{rule.kind}-completed">Completed</label>
               <Select
-                id={`${id}-${rule.kind}-completed`}
+                id="{id}-{rule.kind}-completed"
                 compact
                 options={COMPLETED}
                 bind:value={rule.completed}
@@ -129,7 +129,9 @@
       disabled={busy || !service}
       onclick={sendTest}>Send test notification</PendingButton
     >
-    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}>Cancel</button>
+    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}
+      >Cancel</button
+    >
     <PendingButton
       class="btn btn-primary"
       pending={saveRequest.isPending}

@@ -26,7 +26,7 @@ lazy from overture.services.scheduler import SchedulerService
 lazy from overture.services.server_copies import ServerCopies
 lazy from overture.services.sync.engine import SyncEngine
 lazy from overture.services.sync.runner import CollectionGroupRunner
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import ConflictError, OvertureError
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import (
     NoopProviderRegistry,
@@ -70,10 +70,9 @@ async def test_one_operation_runs_at_a_time_and_shares_the_gate_with_its_jobs() 
         ("sync", sync),
     )
     for side, job in others:
-        with pytest.raises(PublicServiceError) as blocked:
+        with pytest.raises(ConflictError) as blocked:
             gate.start(side, job, _held(release))
-        assert blocked.value.status_code == 409
-        assert blocked.value.message == (
+        assert str(blocked.value) == (
             "Wait for Assets art run, Assets theme run to finish"
         )
         assert job.running is False
@@ -81,7 +80,7 @@ async def test_one_operation_runs_at_a_time_and_shares_the_gate_with_its_jobs() 
     release.set()
     await _finish(art, themes)
     assert gate.start("sync", sync, _held(asyncio.Event()))
-    with pytest.raises(PublicServiceError, match="Wait for full sync to finish"):
+    with pytest.raises(OvertureError, match="Wait for full sync to finish"):
         gate.start("renamer", scan, _held(release))
     await sync.shutdown()
 
@@ -143,7 +142,7 @@ async def test_a_waiting_run_holds_the_gate_while_its_slot_is_busy() -> None:
     await asyncio.sleep(0)
 
     assert reports == ["Assets art run"]
-    with pytest.raises(PublicServiceError, match="Assets art run"):
+    with pytest.raises(ConflictError, match="Assets art run"):
         gate.start("sync", sync, _held(asyncio.Event()))
 
     release_manual.set()
@@ -209,7 +208,7 @@ async def test_manual_full_sync_is_refused_while_an_item_job_runs(
     release = asyncio.Event()
     assert gate.start("renamer", scan, _held(release))
 
-    with pytest.raises(PublicServiceError, match="Wait for Renamer scan to finish"):
+    with pytest.raises(ConflictError, match="Wait for Renamer scan to finish"):
         engine.run_sync(SyncRunRequest())
 
     assert engine.job.running is False

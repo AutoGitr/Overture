@@ -16,6 +16,8 @@ lazy from overture.services import health
 lazy from overture.services import image_workers as workers_module
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.utils import phash as phash_utils
+lazy from overture.utils.errors import OvertureError
+lazy from overture.utils.image import UnsupportedImageFormatError
 lazy from overture.utils.phash import (
     PHASH_HEX_LENGTH,
     compute_phash_from_bytes,
@@ -125,7 +127,7 @@ def test_phash_rejects_excessive_decoded_dimensions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(phash_utils, "MAX_PHASH_PIXELS", 1)
-    with pytest.raises(ValueError, match="pHash safety limit"):
+    with pytest.raises(UnsupportedImageFormatError, match="Image dimensions exceed"):
         compute_phash_from_bytes(_png_bytes())
 
 
@@ -147,7 +149,7 @@ async def test_image_workers_recover_from_worker_control_flow(
 
     monkeypatch.setattr(workers_module, "compute_phash_from_bytes", crashing_func)
 
-    with pytest.raises(OSError, match="Image worker operation interrupted"):
+    with pytest.raises(OvertureError, match="Image worker operation interrupted"):
         await service.compute_from_bytes(b"dummy")
 
     monkeypatch.setattr(

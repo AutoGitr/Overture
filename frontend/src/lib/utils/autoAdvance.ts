@@ -176,11 +176,13 @@ function nextItemLanding(
     !candidate ||
     !settings.auto_advance_skip_completed ||
     candidate.assets.poster.status !== "complete"
-  )
+  ) {
     return "poster";
+  }
   if (candidate.assets.background.status !== "complete") return "background";
-  if (candidate.media_type === "show" && candidate.season_posters_status !== "complete")
+  if (candidate.media_type === "show" && candidate.season_posters_status !== "complete") {
     return "seasons";
+  }
   return settings.workflow === "art_and_themes" ? "themes" : "poster";
 }
 
@@ -233,8 +235,9 @@ function entryKey(entry: AdvanceEntry): string {
 /** The row the URL opens, keyed as its sidebar entry or record is. */
 function routedKey(): string | null {
   const item = routedItem();
-  if (item)
+  if (item) {
     return item.kind === "item" ? `item:${item.id}` : `tmdb:${routeScope().tab}:${item.tmdbId}`;
+  }
   const collectionId = routedCollectionId();
   if (collectionId !== null) return collectionKey(collectionId);
   const entry = routedCatalogEntry();

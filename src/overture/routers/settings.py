@@ -1,20 +1,20 @@
 """Settings router - get, update, connectivity test."""
 
-lazy from ..dependencies import (
+lazy from overture.dependencies import (
     DatabaseDep,
     NeedsDep,
     ProviderRegistryDep,
     SettingsDep,
     TmdbDep,
 )
-lazy from ..schemas.settings import (
+lazy from overture.routers.auth import authenticated_router
+lazy from overture.schemas.settings import (
     AppSettingsRead,
     AppSettingsUpdate,
     ConnectivityStatusResponse,
 )
-lazy from ..services import health
-lazy from ..services import settings as settings_service
-lazy from .auth import authenticated_router
+lazy from overture.services import health
+lazy from overture.services import settings as settings_service
 
 router = authenticated_router(prefix="/settings", tags=["settings"])
 

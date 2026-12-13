@@ -155,7 +155,7 @@ def test_renamer_payload_contract_accepts_snapshots() -> None:
 # Sample payloads keyed the way the event registry is: exact event names first,
 # then the lifecycle prefix shared by every status of one job.
 _EXACT_SAMPLE_PAYLOADS: frozendict[str, dict[str, Any]] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "ping": {},
         "realtime.snapshot": {
             "epoch": "epoch-1",

@@ -47,7 +47,13 @@
   }
 
   function handlePointerMove(event: PointerEvent) {
-    if (pointerDragId !== event.pointerId || !pointerDragSource || (Math.abs(event.clientY - pointerDragStartY) < 8)) return;
+    if (
+      pointerDragId !== event.pointerId ||
+      !pointerDragSource ||
+      Math.abs(event.clientY - pointerDragStartY) < 8
+    ) {
+      return;
+    }
     event.preventDefault();
 
     const target = sourceOrder.find((candidate) => {
@@ -97,7 +103,7 @@
 
 <div class="source-list" role="list">
   {#each sourceOrder as source (source)}
-    {@const disabled = sourceDisabled(source)}
+    {const disabled = $derived(sourceDisabled(source))}
     <div
       class={[
         "source-row",
@@ -107,7 +113,7 @@
           "source-row-marker": required.includes(source),
         },
       ]}
-      data-source-order={`${storageKey  }-${  source}`}
+      data-source-order="{storageKey}-{source}"
       role="listitem"
       draggable={!disabled}
       ondragstart={(event) => handleDragStart(source, event)}
@@ -118,7 +124,7 @@
       <button
         type="button"
         class="source-handle-button"
-        aria-label={`Move ${labels[source] ?? source}`}
+        aria-label="Move {labels[source] ?? source}"
         title="Drag, or press the arrow keys, to move"
         {disabled}
         onkeydown={(event) => handleKeydown(source, event)}

@@ -107,8 +107,9 @@ test("collection members, metadata and rule views work on desktop and mobile", a
   );
   await page.route("**/api/collections{,?*}", async (route) => route.fulfill({ json: [detail] }));
   await page.route("**/api/collections/12{,?*}", async (route) => {
-    if (route.request().method() === "PUT")
+    if (route.request().method() === "PUT") {
       detail = { ...detail, ...route.request().postDataJSON() };
+    }
     await route.fulfill({ json: detail });
   });
   await page.route("**/api/collection-groups{,?*}", async (route) =>
@@ -244,9 +245,9 @@ test("collection creation uses the selected library and TMDB list sources", asyn
         },
       });
       await route.fulfill({ json: detail });
-    } else if (path === "/api/collections" || path === "/api/collection-groups")
+    } else if (path === "/api/collections" || path === "/api/collection-groups") {
       await route.fulfill({ json: [] });
-    else if (path === "/api/collections/capabilities") await route.fallback();
+    } else if (path === "/api/collections/capabilities") await route.fallback();
     else await route.fulfill({ json: detail });
   });
   await logIn(page);
@@ -375,8 +376,9 @@ test("groups hide collections until opened, preserve browsing on asset navigatio
   // Without a TMDB collection there is still art to generate, so both tabs ask.
   await expect.poll(() => candidateRequests).toBe(2);
   await page.reload();
-  if (await page.getByRole("button", { name: "Toggle sidebar" }).isVisible())
+  if (await page.getByRole("button", { name: "Toggle sidebar" }).isVisible()) {
     await page.getByRole("button", { name: "Toggle sidebar" }).click();
+  }
   await expect(page.getByRole("button", { name: "Select collection Grouped saga" })).toBeVisible();
   await page.getByRole("button", { name: "Back to results" }).click();
   await expect(page.getByRole("button", { name: "Open group Weekend" })).toBeVisible();
@@ -404,8 +406,9 @@ test("creating again opens a fresh draft and multiple libraries require a choice
   await page.getByRole("button", { name: "Create collection", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: "Other", exact: true })).not.toBeChecked();
   await page.getByLabel("Title", { exact: true }).fill("Unsaved collection");
-  if (await page.getByRole("button", { name: "Toggle sidebar" }).isVisible())
+  if (await page.getByRole("button", { name: "Toggle sidebar" }).isVisible()) {
     await page.getByRole("button", { name: "Toggle sidebar" }).click();
+  }
   await page.getByRole("button", { name: "Create collection", exact: true }).click();
   await expect(page.getByLabel("Title", { exact: true })).toHaveValue("");
   await expect(page.getByRole("checkbox", { name: "Other", exact: true })).not.toBeChecked();
@@ -629,11 +632,11 @@ test("a group opens from the sidebar as a page, and saves its defaults apart fro
   // The bar ends the panel below the scrolling page, at its end too: nothing shows below it.
   const gaps = await saveRow.evaluate((row) => {
     const panel = row.closest("main")!;
-    const page = panel.firstElementChild!;
+    const scroller = panel.firstElementChild!;
     const gap = () =>
       panel.getBoundingClientRect().bottom - row.closest("footer")!.getBoundingClientRect().bottom;
     const top = gap();
-    page.scrollTop = page.scrollHeight;
+    scroller.scrollTop = scroller.scrollHeight;
     return [top, gap()];
   });
   expect(gaps).toEqual([0, 0]);

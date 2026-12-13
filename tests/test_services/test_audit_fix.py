@@ -104,7 +104,7 @@ class ServerView:
 
     async def audit_target(
         self, target: AuditTarget, **_kwargs: object
-    ) -> tuple[AuditTarget, list[AuditResult]]:
+    ) -> list[AuditResult]:
         key = (target.item_id, target.asset)
         self.checks.append(key)
         remaining = self._differences[key]
@@ -120,7 +120,7 @@ class ServerView:
             reason=difference,
             server_id=TEST_SERVER_ID,
         )
-        return target, [result]
+        return [result]
 
 
 @pytest.fixture(autouse=True)
@@ -531,9 +531,9 @@ async def test_a_collection_image_is_uploaded_again_then_verified(
 
     async def audited(
         target: CollectionAuditTarget, **_kwargs: object
-    ) -> tuple[CollectionAuditTarget, list[AuditResult]]:
+    ) -> list[AuditResult]:
         assert target == CollectionAuditTarget(4, ServerAsset.POSTER)
-        return target, [
+        return [
             AuditResult(
                 kind="art",
                 collection_id=4,
@@ -585,9 +585,9 @@ async def test_a_collection_image_fixed_across_servers_uploads_once(
 
     async def audited(
         target: CollectionAuditTarget, **_kwargs: object
-    ) -> tuple[CollectionAuditTarget, list[AuditResult]]:
+    ) -> list[AuditResult]:
         assert target == CollectionAuditTarget(4, ServerAsset.POSTER)
-        return target, [
+        return [
             AuditResult(
                 kind="art",
                 collection_id=4,
@@ -688,9 +688,9 @@ async def test_a_plex_collection_theme_is_uploaded_again_then_verified(
 
     async def audited(
         target: CollectionAuditTarget, **_kwargs: object
-    ) -> tuple[CollectionAuditTarget, list[AuditResult]]:
+    ) -> list[AuditResult]:
         assert target == CollectionAuditTarget(4, ServerAsset.THEME)
-        return target, [
+        return [
             AuditResult(
                 kind="theme",
                 collection_id=4,
@@ -777,10 +777,10 @@ async def test_a_jellyfin_collection_theme_is_written_to_folder_then_verified(
 
     async def audited(
         target: CollectionAuditTarget, **_kwargs: object
-    ) -> tuple[CollectionAuditTarget, list[AuditResult]]:
+    ) -> list[AuditResult]:
         assert target == CollectionAuditTarget(4, ServerAsset.THEME)
         assert (folder / "theme.mp3").read_bytes() == b"jf-mp3"
-        return target, [
+        return [
             AuditResult(
                 kind="theme",
                 collection_id=4,

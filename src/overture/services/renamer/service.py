@@ -7,18 +7,18 @@ lazy from functools import partial
 lazy from pathlib import Path
 lazy from typing import Any
 
-lazy from ... import protocols
-lazy from ...config import Settings
-lazy from ...db.session import Database
-lazy from ...domain import ServerAsset
-lazy from ...jobs.registry import BackgroundJobRegistry
-lazy from ...media_servers.errors import MediaServerError
-lazy from ...media_servers.registry import ProviderRegistry
-lazy from ...repositories.copies import CopyRepository
-lazy from ...repositories.media_items import MediaItemRepository
-lazy from ...schemas.common import StatusResponse
-lazy from ...schemas.library import LibraryChangeSource
-lazy from ...schemas.renamer import (
+lazy from overture import protocols
+lazy from overture.config import Settings
+lazy from overture.db.session import Database
+lazy from overture.domain import ServerAsset
+lazy from overture.jobs.registry import BackgroundJobRegistry
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.repositories.copies import CopyRepository
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.schemas.common import StatusResponse
+lazy from overture.schemas.library import LibraryChangeSource
+lazy from overture.schemas.renamer import (
     AssetDeleteResponse,
     AssetDeleteResult,
     AssetRenameResponse,
@@ -30,18 +30,18 @@ lazy from ...schemas.renamer import (
     RenameStatus,
     ScanRequest,
 )
-lazy from ...utils.assets import is_safe_asset_target
-lazy from ...utils.path import is_within_roots
-lazy from ...utils.threads import owned_thread
-lazy from ..job_snapshots import patch_snapshot, require_snapshot_keys
-lazy from ..local_assets.service import LocalAssets
-lazy from ..storage import media_files
-lazy from ..storage.media_files import PathTraversalError
-lazy from ..storage.trusted_roots import (
+lazy from overture.services.job_snapshots import patch_snapshot, require_snapshot_keys
+lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.services.renamer.scan import run_scan
+lazy from overture.services.storage import media_files
+lazy from overture.services.storage.media_files import PathTraversalError
+lazy from overture.services.storage.trusted_roots import (
     require_trusted_media_roots,
     validate_folders_under_trusted_roots,
 )
-lazy from .scan import run_scan
+lazy from overture.utils.assets import is_safe_asset_target
+lazy from overture.utils.path import is_within_roots
+lazy from overture.utils.threads import owned_thread
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +136,7 @@ def patch_rename_snapshot(
 
 #: The item asset each canonical file name in the item's own folder holds.
 _ITEM_FOLDER_ASSETS = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         asset.value: asset
         for asset in (ServerAsset.POSTER, ServerAsset.BACKGROUND, ServerAsset.THEME)
     }
@@ -265,7 +265,7 @@ class RenamerService:
                         "Could not refresh %s item %s after a rename: %s",
                         provider.server.title,
                         copy.server_item_id,
-                        str(exc),
+                        exc,
                     )
 
     async def delete_assets(self, body: DeleteRequest) -> AssetDeleteResponse:
@@ -276,8 +276,8 @@ class RenamerService:
         that showed a deleted file shows Overture's.
 
         Raises:
-            PublicServiceError: 409 when the scan named is not the last one,
-                or did not list a file.
+            ConflictError: When the scan named is not the last one, or did
+                not list a file.
         """
         await require_snapshot_keys(
             self._jobs.renamer,

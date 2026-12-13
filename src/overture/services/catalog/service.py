@@ -8,31 +8,37 @@ lazy from datetime import datetime
 lazy from functools import partial
 lazy from pathlib import Path
 
-lazy import httpx2
 lazy from fastapi.responses import FileResponse
-lazy from sqlalchemy.exc import SQLAlchemyError
 
-lazy from ... import protocols
-lazy from ...config import Settings
-lazy from ...db.session import Database
-lazy from ...domain import CatalogMediaType, JobKind, JobOutcome
-lazy from ...jobs.kinds import LifecycleStatus
-lazy from ...jobs.lifecycle import ManagedJobLifecycle
-lazy from ...jobs.progress_log import JobLogEntry, log_entry
-lazy from ...jobs.runner import JobContext
-lazy from ...jobs.slot import ManagedBackgroundJob
-lazy from ...schemas.catalog import (
+lazy from overture import protocols
+lazy from overture.config import Settings
+lazy from overture.db.session import Database
+lazy from overture.domain import CatalogMediaType, JobKind, JobOutcome
+lazy from overture.jobs.kinds import LifecycleStatus
+lazy from overture.jobs.lifecycle import ManagedJobLifecycle
+lazy from overture.jobs.progress_log import JobLogEntry, log_entry
+lazy from overture.jobs.runner import JobContext
+lazy from overture.jobs.slot import ManagedBackgroundJob
+lazy from overture.schemas.catalog import (
     CatalogRecord,
     CatalogSources,
     CatalogStatus,
     CatalogSyncStats,
     ContributionIssue,
 )
-lazy from ...schemas.common import Status, StatusResponse
-lazy from ...utils.temporary import operation_directory
-lazy from ...utils.time import utc_now
-lazy from ..needs import AssetNeeds
-lazy from ..schedule_store import (
+lazy from overture.schemas.common import Status, StatusResponse
+lazy from overture.services.catalog import remote, staging
+lazy from overture.services.catalog.browse import CatalogBrowser
+lazy from overture.services.catalog.export import export_archive
+lazy from overture.services.catalog.issue import collection_issue, item_issue
+lazy from overture.services.catalog.lookup import (
+    get_record_for_collection,
+    get_record_for_entry,
+    get_record_for_item,
+    get_sources_for_item,
+)
+lazy from overture.services.needs import AssetNeeds
+lazy from overture.services.schedule_store import (
     CATALOG_SCHEDULE,
     CatalogImport,
     CatalogPayload,
@@ -41,17 +47,10 @@ lazy from ..schedule_store import (
     patch_payload,
     save_schedule,
 )
-lazy from ..scheduler import SchedulerService
-lazy from . import remote, staging
-lazy from .browse import CatalogBrowser
-lazy from .export import export_archive
-lazy from .issue import collection_issue, item_issue
-lazy from .lookup import (
-    get_record_for_collection,
-    get_record_for_entry,
-    get_record_for_item,
-    get_sources_for_item,
-)
+lazy from overture.services.scheduler import SchedulerService
+lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.temporary import operation_directory
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -228,10 +227,10 @@ class CatalogService:
         """Download, validate, and persist the catalog."""
         synced_at = utc_now()
         stats = CatalogSyncStats()
-        previous_sha256 = await self._imported_sha256() if scheduled else None
-        unchanged = False
 
-        try:
+        async def replace_catalog() -> bool:
+            """Import the published catalog; ``False`` when it is the one in use."""
+            previous_sha256 = await self._imported_sha256() if scheduled else None
             await self._publish_sync_event(
                 LifecycleStatus.STARTED,
                 context=context,
@@ -247,40 +246,36 @@ class CatalogService:
                     source, stats, previous_sha256=previous_sha256
                 )
                 if digest is None:
-                    unchanged = True
-                else:
-                    stats.entries = await staging.prepare(
-                        source, snapshot, app_config=self._app_config
-                    )
-                    await self._publish_sync_event(
-                        LifecycleStatus.PROGRESS,
-                        context=context,
-                        stats=stats,
-                        log=log_entry(
-                            JobOutcome.CHECKED,
-                            "OvertureDB catalog",
-                            f"validated {stats.entries} entries; importing",
+                    return False
+                stats.entries = await staging.prepare(
+                    source, snapshot, app_config=self._app_config
+                )
+                await self._publish_sync_event(
+                    LifecycleStatus.PROGRESS,
+                    context=context,
+                    stats=stats,
+                    log=log_entry(
+                        JobOutcome.CHECKED,
+                        "OvertureDB catalog",
+                        f"validated {stats.entries} entries; importing",
+                    ),
+                )
+                async with self._database.write_session() as session:
+                    await staging.replace(session, snapshot, synced_at, stats)
+                    await patch_payload(
+                        session,
+                        CATALOG_SCHEDULE,
+                        last_status="success",
+                        last_synced_at=synced_at,
+                        last_stats=stats,
+                        last_import=CatalogImport(
+                            sha256=digest, version=self._app_version
                         ),
                     )
-                    async with self._database.write_session() as session:
-                        await staging.replace(session, snapshot, synced_at, stats)
-                        await patch_payload(
-                            session,
-                            CATALOG_SCHEDULE,
-                            last_status="success",
-                            last_synced_at=synced_at,
-                            last_stats=stats,
-                            last_import=CatalogImport(
-                                sha256=digest, version=self._app_version
-                            ),
-                        )
-        except (
-            httpx2.HTTPError,
-            ValueError,
-            TypeError,
-            OSError,
-            SQLAlchemyError,
-        ) as exc:
+            return True
+
+        replaced = await attempt("OvertureDB sync", replace_catalog())
+        if isinstance(replaced, Failure):
             # The replacement transaction rolled back; no imported rows survived.
             stats = stats.model_copy(
                 update={
@@ -303,28 +298,27 @@ class CatalogService:
                 LifecycleStatus.FAILED,
                 context=context,
                 stats=stats,
-                error=str(exc),
+                error=replaced.reason,
                 snapshot=True,
             )
+        elif not replaced:
+            await self._record_unchanged(context, synced_at)
         else:
-            if unchanged:
-                await self._record_unchanged(context, synced_at)
-            else:
-                # OvertureDB's No theme flags decide which themes are wanted.
-                await self._needs.apply_all()
-                await self._publish_sync_event(
-                    LifecycleStatus.COMPLETED,
-                    context=context,
-                    stats=stats,
-                    log=log_entry(
-                        JobOutcome.UPDATED,
-                        "OvertureDB catalog",
-                        f"imported {stats.items} items "
-                        f"({stats.movies} movies, {stats.shows} shows, "
-                        f"{stats.seasons} seasons) and {stats.collections} collections",
-                    ),
-                    snapshot=True,
-                )
+            # OvertureDB's No theme flags decide which themes are wanted.
+            await self._needs.apply_all()
+            await self._publish_sync_event(
+                LifecycleStatus.COMPLETED,
+                context=context,
+                stats=stats,
+                log=log_entry(
+                    JobOutcome.UPDATED,
+                    "OvertureDB catalog",
+                    f"imported {stats.items} items "
+                    f"({stats.movies} movies, {stats.shows} shows, "
+                    f"{stats.seasons} seasons) and {stats.collections} collections",
+                ),
+                snapshot=True,
+            )
         await self._publisher.broadcast("catalog.updated", await self.get_status())
 
     def start_background_sync(self, *, scheduled: bool = False) -> bool:

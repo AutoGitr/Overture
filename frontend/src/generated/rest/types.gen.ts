@@ -3924,7 +3924,7 @@ export type Coverage = {
     /**
      * Avg Size Bytes
      *
-     * Return the average size of a local file.
+     * The average size of a local file.
      */
     readonly avg_size_bytes: number;
     /**
@@ -3934,7 +3934,7 @@ export type Coverage = {
     /**
      * Local Percentage
      *
-     * Return the share of assets with a local file.
+     * The share of assets with a local file.
      */
     readonly local_percentage: number;
     /**
@@ -3944,7 +3944,7 @@ export type Coverage = {
     /**
      * Matched Percentage
      *
-     * Return the share of assets with a selection and a local file.
+     * The share of assets with a selection and a local file.
      */
     readonly matched_percentage: number;
     /**
@@ -7613,6 +7613,10 @@ export type CreateAssetsScheduleErrors = {
      */
     403: ErrorResponse;
     /**
+     * Another has that name already
+     */
+    409: ErrorResponse;
+    /**
      * The body is larger than the route accepts
      */
     413: ErrorResponse;
@@ -7708,6 +7712,10 @@ export type UpdateAssetsScheduleErrors = {
      * Nothing has the ID or key the path names
      */
     404: ErrorResponse;
+    /**
+     * Another has that name already
+     */
+    409: ErrorResponse;
     /**
      * The body is larger than the route accepts
      */
@@ -8057,7 +8065,7 @@ export type CreateApiKeyErrors = {
      */
     403: ErrorResponse;
     /**
-     * A key has that name already
+     * Another has that name already
      */
     409: ErrorResponse;
     /**
@@ -9524,7 +9532,7 @@ export type GetCollectionArrOptionsErrors = {
      */
     403: ErrorResponse;
     /**
-     * A setting it needs is not set
+     * A setting the service needs is not set
      */
     409: ErrorResponse;
     /**
@@ -9532,11 +9540,11 @@ export type GetCollectionArrOptionsErrors = {
      */
     422: ErrorResponse | ValidationErrorResponse;
     /**
-     * A media server failed the request
+     * The service failed the request
      */
     502: ErrorResponse;
     /**
-     * A media server is unavailable
+     * The service is unavailable
      */
     503: ErrorResponse;
 };
@@ -9850,7 +9858,7 @@ export type SearchMdblistListsErrors = {
      */
     403: ErrorResponse;
     /**
-     * A setting it needs is not set
+     * A setting the service needs is not set
      */
     409: ErrorResponse;
     /**
@@ -9858,11 +9866,11 @@ export type SearchMdblistListsErrors = {
      */
     422: ErrorResponse | ValidationErrorResponse;
     /**
-     * A media server failed the request
+     * The service failed the request
      */
     502: ErrorResponse;
     /**
-     * A media server is unavailable
+     * The service is unavailable
      */
     503: ErrorResponse;
 };
@@ -10422,15 +10430,15 @@ export type ListRadarrTagsErrors = {
      */
     403: ErrorResponse;
     /**
-     * A setting it needs is not set
+     * A setting the service needs is not set
      */
     409: ErrorResponse;
     /**
-     * A media server failed the request
+     * The service failed the request
      */
     502: ErrorResponse;
     /**
-     * A media server is unavailable
+     * The service is unavailable
      */
     503: ErrorResponse;
 };
@@ -10465,15 +10473,15 @@ export type ListSonarrTagsErrors = {
      */
     403: ErrorResponse;
     /**
-     * A setting it needs is not set
+     * A setting the service needs is not set
      */
     409: ErrorResponse;
     /**
-     * A media server failed the request
+     * The service failed the request
      */
     502: ErrorResponse;
     /**
-     * A media server is unavailable
+     * The service is unavailable
      */
     503: ErrorResponse;
 };
@@ -13591,9 +13599,17 @@ export type SendTestNotificationErrors = {
      */
     403: ErrorResponse;
     /**
-     * A setting it needs is not set
+     * A setting the service needs is not set
      */
     409: ErrorResponse;
+    /**
+     * The service failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * The service is unavailable
+     */
+    503: ErrorResponse;
 };
 
 export type SendTestNotificationError = SendTestNotificationErrors[keyof SendTestNotificationErrors];
@@ -14066,7 +14082,7 @@ export type CreateSyncScheduleErrors = {
      */
     403: ErrorResponse;
     /**
-     * No media server is configured
+     * Another has that name already
      */
     409: ErrorResponse;
     /**
@@ -14186,7 +14202,7 @@ export type UpdateSyncScheduleErrors = {
      */
     404: ErrorResponse;
     /**
-     * No media server is configured
+     * Another has that name already
      */
     409: ErrorResponse;
     /**
@@ -14439,13 +14455,21 @@ export type GetTmdbCollectionErrors = {
      */
     404: ErrorResponse;
     /**
-     * A setting it needs is not set
+     * A setting the service needs is not set
      */
     409: ErrorResponse;
     /**
      * The request breaks the schema or a rule
      */
     422: ErrorResponse | ValidationErrorResponse;
+    /**
+     * The service failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * The service is unavailable
+     */
+    503: ErrorResponse;
 };
 
 export type GetTmdbCollectionError = GetTmdbCollectionErrors[keyof GetTmdbCollectionErrors];
@@ -14481,13 +14505,21 @@ export type SearchTmdbPeopleErrors = {
      */
     403: ErrorResponse;
     /**
-     * A setting it needs is not set
+     * A setting the service needs is not set
      */
     409: ErrorResponse;
     /**
      * The request breaks the schema or a rule
      */
     422: ErrorResponse | ValidationErrorResponse;
+    /**
+     * The service failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * The service is unavailable
+     */
+    503: ErrorResponse;
 };
 
 export type SearchTmdbPeopleError = SearchTmdbPeopleErrors[keyof SearchTmdbPeopleErrors];
@@ -14531,13 +14563,21 @@ export type SearchTmdbErrors = {
      */
     403: ErrorResponse;
     /**
-     * A setting it needs is not set
+     * A setting the service needs is not set
      */
     409: ErrorResponse;
     /**
      * The request breaks the schema or a rule
      */
     422: ErrorResponse | ValidationErrorResponse;
+    /**
+     * The service failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * The service is unavailable
+     */
+    503: ErrorResponse;
 };
 
 export type SearchTmdbError = SearchTmdbErrors[keyof SearchTmdbErrors];
@@ -14583,13 +14623,21 @@ export type GetTmdbItemErrors = {
      */
     404: ErrorResponse;
     /**
-     * A setting it needs is not set
+     * A setting the service needs is not set
      */
     409: ErrorResponse;
     /**
      * The request breaks the schema or a rule
      */
     422: ErrorResponse | ValidationErrorResponse;
+    /**
+     * The service failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * The service is unavailable
+     */
+    503: ErrorResponse;
 };
 
 export type GetTmdbItemError = GetTmdbItemErrors[keyof GetTmdbItemErrors];
@@ -14661,6 +14709,14 @@ export type SaveTmdbArtErrors = {
      * The request breaks the schema or a rule
      */
     422: ErrorResponse | ValidationErrorResponse;
+    /**
+     * The service failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * The service is unavailable
+     */
+    503: ErrorResponse;
 };
 
 export type SaveTmdbArtError = SaveTmdbArtErrors[keyof SaveTmdbArtErrors];
@@ -14717,13 +14773,21 @@ export type GetTmdbArtSourcesErrors = {
      */
     404: ErrorResponse;
     /**
-     * A setting it needs is not set
+     * A setting the service needs is not set
      */
     409: ErrorResponse;
     /**
      * The request breaks the schema or a rule
      */
     422: ErrorResponse | ValidationErrorResponse;
+    /**
+     * The service failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * The service is unavailable
+     */
+    503: ErrorResponse;
 };
 
 export type GetTmdbArtSourcesError = GetTmdbArtSourcesErrors[keyof GetTmdbArtSourcesErrors];
@@ -14769,13 +14833,21 @@ export type GetTmdbCatalogSourcesErrors = {
      */
     404: ErrorResponse;
     /**
-     * A setting it needs is not set
+     * A setting the service needs is not set
      */
     409: ErrorResponse;
     /**
      * The request breaks the schema or a rule
      */
     422: ErrorResponse | ValidationErrorResponse;
+    /**
+     * The service failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * The service is unavailable
+     */
+    503: ErrorResponse;
 };
 
 export type GetTmdbCatalogSourcesError = GetTmdbCatalogSourcesErrors[keyof GetTmdbCatalogSourcesErrors];
@@ -14825,7 +14897,7 @@ export type SelectTmdbThemeErrors = {
      */
     404: ErrorResponse;
     /**
-     * A setting it needs is not set
+     * A setting the service needs is not set
      */
     409: ErrorResponse;
     /**
@@ -14836,6 +14908,14 @@ export type SelectTmdbThemeErrors = {
      * The request breaks the schema or a rule
      */
     422: ErrorResponse | ValidationErrorResponse;
+    /**
+     * The service failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * The service is unavailable
+     */
+    503: ErrorResponse;
 };
 
 export type SelectTmdbThemeError = SelectTmdbThemeErrors[keyof SelectTmdbThemeErrors];

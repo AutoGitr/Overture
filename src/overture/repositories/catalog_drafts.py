@@ -5,8 +5,8 @@ lazy from collections.abc import Iterable
 lazy from sqlmodel import col, or_, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ..db.models.catalog import CatalogDraft
-lazy from ..domain import CatalogMediaType
+lazy from overture.db.models.catalog import CatalogDraft
+lazy from overture.domain import CatalogMediaType
 
 
 class CatalogDraftRepository:

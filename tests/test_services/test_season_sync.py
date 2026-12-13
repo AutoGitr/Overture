@@ -54,7 +54,6 @@ def _patch_apply_provider_art_url(
 async def test_returns_immediately_when_item_has_no_id(
     db_session: AsyncSession,
     media_item_factory: MediaItemFactory,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     item = media_item_factory(id=None)
     # Deliberately do not persist, so item.id stays None.

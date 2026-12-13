@@ -1,6 +1,13 @@
 <script lang="ts">
   import type { ArtType } from "../../generated/rest/types.gen";
-  import { ART_SOURCE_LABELS, ASSET_LABELS, ITEM_ART_TYPES, MATCH_THRESHOLD_MAX, PERFECT_MATCH_ONLY, SEASON_ART_TYPES } from "../../generated/settings";
+  import {
+    ART_SOURCE_LABELS,
+    ASSET_LABELS,
+    ITEM_ART_TYPES,
+    MATCH_THRESHOLD_MAX,
+    PERFECT_MATCH_ONLY,
+    SEASON_ART_TYPES,
+  } from "../../generated/settings";
   import { SEASON_ONLY } from "../utils/artTypes";
   import type { AssetsForm } from "../utils/assetsForm.svelte";
   import { SOURCE_ORDER_NOTE } from "../utils/assetsPopup";
@@ -70,7 +77,7 @@
       {#if config.threshold === PERFECT_MATCH_ONLY}
         <span class="badge badge-success">Perfect match</span>
       {:else}
-        {@const band = distanceBand(config.threshold)}
+        {const band = $derived(distanceBand(config.threshold))}
         <span class={["badge", `badge-${band.tone}`]}>
           {config.threshold} - {band.label}
         </span>

@@ -6,6 +6,7 @@ lazy from pathlib import Path
 lazy import pytest
 lazy from PIL import Image, ImageDraw
 
+lazy from overture.utils.image import UnsupportedImageFormatError
 lazy from overture.utils.phash import (
     compute_phash,
     compute_phash_from_bytes,
@@ -84,7 +85,7 @@ def test_compute_phash_rejects_excessive_pixels(
 ) -> None:
     img = Image.new("RGB", (10, 10))
     monkeypatch.setattr("overture.utils.phash.MAX_PHASH_PIXELS", 50)
-    with pytest.raises(ValueError, match="Image dimensions exceed"):
+    with pytest.raises(UnsupportedImageFormatError, match="Image dimensions exceed"):
         compute_phash(img)
 
 
@@ -117,7 +118,7 @@ def test_compute_phash_tells_apart_posters_that_differ_only_in_detail() -> None:
 
 
 def test_compute_phash_rejects_invalid_encoding() -> None:
-    with pytest.raises(OSError, match="cannot identify image"):
+    with pytest.raises(UnsupportedImageFormatError, match="Unreadable image"):
         compute_phash_from_bytes(b"not an image")
 
 
@@ -127,5 +128,5 @@ def test_compute_phash_translates_pillow_decompression_limit(
     buffer = io.BytesIO()
     Image.new("L", (10, 10)).save(buffer, format="PNG")
     monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1)
-    with pytest.raises(ValueError, match="pHash safety limit"):
+    with pytest.raises(UnsupportedImageFormatError, match="Image dimensions exceed"):
         compute_phash_from_bytes(buffer.getvalue())

@@ -4,10 +4,10 @@ lazy from typing import Annotated, Literal
 
 lazy from pydantic import Field
 
-lazy from ..domain import ArtType, JobKind, JobType
-lazy from ..jobs.kinds import DownloadStatus
-lazy from .base import StrictBaseModel
-lazy from .common import PublicError
+lazy from overture.domain import ArtType, JobKind, JobType
+lazy from overture.jobs.kinds import DownloadStatus
+lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.common import PublicError
 
 
 class ItemDownloadTarget(StrictBaseModel):

@@ -1,6 +1,6 @@
 """A collection's theme: its status, queuing a new one and removing it."""
 
-lazy from ...db.ledger import (
+lazy from overture.db.ledger import (
     Evidence,
     clear_selection,
     observe,
@@ -8,31 +8,30 @@ lazy from ...db.ledger import (
     record_file,
     select_theme,
 )
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...domain import AssetScope, DeliveryChannel, ServerAsset, ThemeIdSource
-lazy from ...schemas.assets import AssetRead, asset_read
-lazy from ...schemas.collections import (
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.domain import AssetScope, DeliveryChannel, ServerAsset, ThemeIdSource
+lazy from overture.schemas.assets import AssetRead, asset_read
+lazy from overture.schemas.collections import (
     DeleteCollectionThemeResponse,
     SetCollectionThemeRequest,
     SetCollectionThemeResponse,
 )
-lazy from ...schemas.common import Status
-lazy from ...schemas.removal import AssetRemoval
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.time import utc_now
-lazy from ..downloads.collection_theme import (
+lazy from overture.schemas.common import Status
+lazy from overture.schemas.removal import AssetRemoval
+lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.destinations import collection_destinations
+lazy from overture.services.downloads.collection_theme import (
     ThemeFolder,
     collection_theme_unavailable,
     collection_themes_unavailable,
     theme_folders,
     theme_found_by,
 )
-lazy from ..downloads.queue import JobTarget
-lazy from ..downloads.service import DownloadService
-lazy from ..removal import AssetRemover
-lazy from ..themes.youtube_resolver import DownloadError
-lazy from .access import CollectionAccess
-lazy from .destinations import collection_destinations
+lazy from overture.services.downloads.queue import JobTarget
+lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.removal import AssetRemover
+lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.time import utc_now
 
 
 class CollectionThemes:
@@ -71,7 +70,7 @@ class CollectionThemes:
         """
         reason = self.unavailable()
         if reason is not None:
-            raise PublicServiceError(400, reason)
+            raise ConflictError(reason)
         async with self._access.database.read_session() as session:
             row = await self._access.require_managed(session, collection_id)
         theme = asset_read(read_asset(row, ServerAsset.THEME))
@@ -83,7 +82,7 @@ class CollectionThemes:
                 row, provider_registry=self._access.provider_registry
             )
             if reason:
-                raise PublicServiceError(400, reason)
+                raise ConflictError(reason)
             async with self._access.database.write_session() as session:
                 await self._access.require(session, collection_id)
                 job_id = (await self._downloads.queue_job(session, target)).job_id
@@ -126,7 +125,7 @@ class CollectionThemes:
         collection's folder.
 
         Raises:
-            PublicServiceError: 409 when the server keeps no theme that way.
+            ConflictError: When the server keeps no theme that way.
         """
         async with self._access.database.read_session() as session:
             row = await self._access.require_managed(session, collection_id)
@@ -180,12 +179,9 @@ class CollectionThemes:
         Returns the folders that had one.
 
         Raises:
-            PublicServiceError: 400 when a server's folder cannot be used.
+            ConflictError: When a server's folder cannot be used.
         """
-        try:
-            folders = await theme_folders(row, self._access.provider_registry)
-        except DownloadError as exc:
-            raise PublicServiceError(400, str(exc)) from exc
+        folders = await theme_folders(row, self._access.provider_registry)
         return [
             folder
             for folder in folders

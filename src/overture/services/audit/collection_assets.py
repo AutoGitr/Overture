@@ -3,7 +3,7 @@
 lazy import logging
 lazy from collections.abc import Callable
 
-lazy from ...db.ledger import (
+lazy from overture.db.ledger import (
     Destination,
     Evidence,
     delivery,
@@ -12,31 +12,31 @@ lazy from ...db.ledger import (
     read_asset,
     record_file,
 )
-lazy from ...db.models.asset import Asset
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...domain import ArtType, DeliveryChannel, ServerAsset
-lazy from ...media_servers.registry import Provider
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...schemas.audit import (
-    AuditResult,
-    AuditStatus,
+lazy from overture.db.models.asset import Asset
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.domain import ArtType, DeliveryChannel, ServerAsset
+lazy from overture.media_servers.registry import Provider
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.schemas.audit import AuditResult, AuditStatus
+lazy from overture.services.audit.context import (
+    AuditContext,
+    finding,
+    for_server,
+    image_finding,
 )
-lazy from ...utils.assets import THEME_FILENAME
-lazy from ...utils.audio import ffprobe_duration
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.threads import owned_thread
-lazy from ...utils.time import utc_now
-lazy from ..collections.destinations import collection_destinations
-lazy from ..collections.theme_files import collection_folder, inspect_theme_file
-lazy from ..downloads.collection_theme import copy_part
-lazy from ..server_copies import READ_ERRORS
-lazy from .context import AuditContext, finding, for_server, image_finding
-lazy from .themes import (
-    different_file_reason,
+lazy from overture.services.audit.themes import different_file_reason
+lazy from overture.services.audit.work import CollectionAuditTarget
+lazy from overture.services.collections.destinations import collection_destinations
+lazy from overture.services.collections.theme_files import (
+    collection_folder,
+    inspect_theme_file,
 )
-lazy from .work import (
-    CollectionAuditTarget,
-)
+lazy from overture.services.downloads.collection_theme import copy_part
+lazy from overture.utils.assets import THEME_FILENAME
+lazy from overture.utils.audio import ffprobe_duration
+lazy from overture.utils.failures import EXPECTED_ERRORS, failure_reason
+lazy from overture.utils.threads import owned_thread
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -63,10 +63,8 @@ async def audit_collection_art(
     result.title = row.title
     try:
         uploaded = await context.collection_art.uploaded(row, art_type)
-    except PublicServiceError as exc:
-        return [result.model_copy(update={"reason": exc.message})]
-    except (OSError, ValueError) as exc:
-        return [result.model_copy(update={"reason": str(exc)})]
+    except EXPECTED_ERRORS as exc:
+        return [result.model_copy(update={"reason": failure_reason(exc)})]
     if uploaded is None:
         return [
             finding(result, AuditStatus.LOCAL_MISSING, "Overture has uploaded no image")
@@ -145,8 +143,8 @@ async def _compare_collection_copy(
         server_phash = await context.server_copies.collection_image(
             provider, server_item_id, art_type, server_url
         )
-    except READ_ERRORS as exc:
-        return result.model_copy(update={"reason": str(exc)})
+    except EXPECTED_ERRORS as exc:
+        return result.model_copy(update={"reason": failure_reason(exc)})
     found = image_finding(result, phash, server_phash)
     evidence = (
         Evidence.SAME if found.status is AuditStatus.PHASH_MATCH else Evidence.DIFFERENT
@@ -346,7 +344,7 @@ async def _audit_uploaded_collection_theme(
         served = await context.server_copies.served_theme(
             provider, theme.url, compared_with=asset.fingerprint
         )
-    except READ_ERRORS as exc:
+    except EXPECTED_ERRORS as exc:
         logger.debug("Could not download the collection theme: %s", exc)
         return finding(
             result,
@@ -403,19 +401,19 @@ async def _audit_folder_collection_theme(
         folder = await owned_thread(
             collection_folder, provider.server, part.server_path
         )
-    except (OSError, ValueError) as exc:
-        return finding(result, AuditStatus.ERROR, str(exc))
+    except EXPECTED_ERRORS as exc:
+        return finding(result, AuditStatus.ERROR, failure_reason(exc))
     theme_path = folder / THEME_FILENAME
     result.local_path = str(theme_path)
     try:
         facts = await owned_thread(
             inspect_theme_file, folder, file_facts(delivery(asset, destination))
         )
-    except (OSError, ValueError) as exc:
+    except EXPECTED_ERRORS as exc:
         return finding(
             result,
             AuditStatus.THEME_UNKNOWN,
-            str(exc),
+            failure_reason(exc),
             local_duration=asset.duration,
         )
     await _record_collection(

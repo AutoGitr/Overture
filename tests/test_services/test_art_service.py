@@ -33,7 +33,11 @@ lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.services.themes.youtube_resolver import YouTubeResolver
 lazy from overture.utils import image_fetch
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import (
+    InvalidRequestError,
+    NotFoundError,
+    UnavailableError,
+)
 lazy from overture.utils.image_fetch import RateLimitedError
 lazy from tests.factories import (
     MediaItemFactory,
@@ -160,8 +164,6 @@ def _art_service(
 async def test_art_target_returns_item_for_poster_and_background(
     db_session: AsyncSession,
     media_item_factory: MediaItemFactory,
-    *,
-    app_config: Settings,
 ) -> None:
     item = media_item_factory(id=1)
     assert (
@@ -176,8 +178,6 @@ async def test_art_target_returns_item_for_poster_and_background(
 async def test_art_target_returns_none_for_season_poster_without_season_id(
     db_session: AsyncSession,
     media_item_factory: MediaItemFactory,
-    *,
-    app_config: Settings,
 ) -> None:
     item = media_item_factory(id=1)
     assert (
@@ -190,8 +190,6 @@ async def test_art_target_looks_up_season_for_season_poster(
     db_session: AsyncSession,
     media_item_factory: MediaItemFactory,
     season_factory: SeasonFactory,
-    *,
-    app_config: Settings,
 ) -> None:
     item = media_item_factory(
         id=None, media_type=MediaType.SHOW, server_item_id="s1", library_id="1:l1"
@@ -213,8 +211,6 @@ async def test_art_target_rejects_a_season_owned_by_another_item(
     db_session: AsyncSession,
     media_item_factory: MediaItemFactory,
     season_factory: SeasonFactory,
-    *,
-    app_config: Settings,
 ) -> None:
     requested_item = media_item_factory(id=None, media_type=MediaType.SHOW)
     other_item = media_item_factory(id=None, media_type=MediaType.SHOW)
@@ -238,21 +234,19 @@ async def test_art_target_rejects_a_season_owned_by_another_item(
 
 
 async def test_clear_art_raises_404_for_missing_item(
-    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+    db_session: AsyncSession, *, app_config: Settings
 ) -> None:
     database = database_for(one_session(db_session))
     service = _art_service(
         app_config=app_config, database=database, publisher=FakePublisher()
     )
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(NotFoundError):
         await service.remove(99999, ArtType.POSTER, AssetRemoval())
-    assert exc_info.value.status_code == 404
 
 
 async def test_clear_art_forgets_the_selection_keeps_file_facts_and_broadcasts(
     db_session: AsyncSession,
     media_item_factory: MediaItemFactory,
-    monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
 ) -> None:
@@ -288,13 +282,13 @@ async def test_clear_art_forgets_the_selection_keeps_file_facts_and_broadcasts(
 
 
 async def test_clear_all_art_raises_404_for_missing_item(
-    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+    db_session: AsyncSession, *, app_config: Settings
 ) -> None:
     database = database_for(one_session(db_session))
     service = _art_service(
         app_config=app_config, database=database, publisher=FakePublisher()
     )
-    with pytest.raises(PublicServiceError):
+    with pytest.raises(NotFoundError):
         await service.remove(99999, "art", AssetRemoval())
 
 
@@ -302,7 +296,6 @@ async def test_clear_all_art_forgets_item_and_season_selections(
     db_session: AsyncSession,
     media_item_factory: MediaItemFactory,
     season_factory: SeasonFactory,
-    monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
 ) -> None:
@@ -362,7 +355,7 @@ async def test_match_art_raises_404_for_missing_item(
         matcher=matcher,
         publisher=FakePublisher(),
     )
-    with pytest.raises(PublicServiceError):
+    with pytest.raises(NotFoundError):
         await service.match(
             item_id=99999,
             art_type=ArtType.POSTER,
@@ -385,10 +378,9 @@ async def test_match_art_refuses_at_once_while_an_image_host_is_paused(
         publisher=FakePublisher(),
     )
     image_fetch.IMAGE_HOST_PAUSES.limited("theposterdb.com")
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(UnavailableError) as exc_info:
         await service.match(item_id=1, art_type=ArtType.POSTER, threshold=5)
-    assert exc_info.value.status_code == 503
-    assert exc_info.value.message.startswith(
+    assert str(exc_info.value).startswith(
         "theposterdb.com is rate limiting requests; try again in "
     )
     assert calls == []
@@ -477,14 +469,13 @@ async def test_save_art_rejects_unsupported_image_format(
         database=database,
         downloads=_download_service(app_config=app_config, database=database),
     )
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(InvalidRequestError):
         await service.save(
             item_id=1,
             art_type=ArtType.POSTER,
             body=SaveArtRequest(url="https://example.test/image.gif"),
             season_id=None,
         )
-    assert exc_info.value.status_code == 400
 
 
 async def test_save_art_rejects_private_url(
@@ -495,15 +486,14 @@ async def test_save_art_rejects_private_url(
         database=database,
         downloads=_download_service(app_config=app_config, database=database),
     )
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(InvalidRequestError) as exc_info:
         await service.save(
             item_id=1,
             art_type=ArtType.POSTER,
             body=SaveArtRequest(url="http://127.0.0.1/image.jpg"),
             season_id=None,
         )
-    assert exc_info.value.status_code == 400
-    assert "Private" in exc_info.value.message
+    assert "Private" in str(exc_info.value)
 
 
 async def test_save_art_refuses_at_once_to_measure_on_a_paused_host(
@@ -519,14 +509,13 @@ async def test_save_art_refuses_at_once_to_measure_on_a_paused_host(
     monkeypatch.setattr(choice, "sniff_image_size", sniff)
     image_fetch.IMAGE_HOST_PAUSES.limited("image.tmdb.org")
     service = _art_service(app_config=app_config, database=database)
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(UnavailableError) as exc_info:
         await service.save(
             item_id=1,
             art_type=ArtType.POSTER,
             body=SaveArtRequest(url="https://image.tmdb.org/t/p/original/a.jpg"),
         )
-    assert exc_info.value.status_code == 503
-    assert "image.tmdb.org is rate limiting requests" in exc_info.value.message
+    assert "image.tmdb.org is rate limiting requests" in str(exc_info.value)
 
 
 async def test_save_art_reports_a_rate_limit_met_while_measuring(
@@ -551,28 +540,26 @@ async def test_save_art_reports_a_rate_limit_met_while_measuring(
         provider_registry=NoopProviderRegistry(provider),
         image_clients=StaticImageClients(),
     )
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(UnavailableError):
         await service.save(
             item_id=1,
             art_type=ArtType.POSTER,
             body=SaveArtRequest(url="https://image.tmdb.org/t/p/original/a.jpg"),
         )
-    assert exc_info.value.status_code == 503
 
 
 async def test_save_art_rejects_source_links_that_name_no_image(
     *, app_config: Settings, database: Database
 ) -> None:
     service = _art_service(app_config=app_config, database=database)
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(InvalidRequestError) as exc_info:
         await service.save(
             item_id=1,
             art_type=ArtType.POSTER,
             body=SaveArtRequest(url="https://theposterdb.com/set/12345"),
             season_id=None,
         )
-    assert exc_info.value.status_code == 400
-    assert "TPDb" in exc_info.value.message
+    assert "TPDb" in str(exc_info.value)
 
 
 async def test_save_art_downloads_the_canonical_full_size_link(
@@ -582,11 +569,11 @@ async def test_save_art_downloads_the_canonical_full_size_link(
 
     async def stop_after_validation(target_url: str, **_kwargs: object) -> None:
         validated.append(target_url)
-        raise PublicServiceError(418, "stop")
+        raise InvalidRequestError("stop")
 
     monkeypatch.setattr(choice, "_validate_art_url", stop_after_validation)
     service = _art_service(app_config=app_config, database=database)
-    with pytest.raises(PublicServiceError):
+    with pytest.raises(InvalidRequestError):
         await service.save(
             item_id=1,
             art_type=ArtType.POSTER,
@@ -649,12 +636,11 @@ async def test_get_art_sources_raises_404_for_missing_item(
         provider_registry=NoopProviderRegistry(),
         tmdb_client=unused(TMDBClient),
     )
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(NotFoundError):
         await service.get_sources(
             item_id=99999,
             art_type=ArtType.POSTER,
         )
-    assert exc_info.value.status_code == 404
 
 
 @pytest.mark.parametrize("failed_source", [None, "tmdb", "plex"])

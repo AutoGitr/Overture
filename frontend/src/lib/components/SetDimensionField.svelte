@@ -27,13 +27,13 @@
 
 <FieldRow
   label="Split by"
-  for={`${id}-dimension`}
+  for="{id}-dimension"
   hint={current?.smart_only ? "Only Plex knows these values." : undefined}
 >
   <Select
-    id={`${id}-dimension`}
+    id="{id}-dimension"
     {options}
-    placeholder={`${DIMENSION_LABELS[value]} (not offered for these libraries)`}
+    placeholder="{DIMENSION_LABELS[value]} (not offered for these libraries)"
     bind:value={
       () => value,
       (dimension) => {

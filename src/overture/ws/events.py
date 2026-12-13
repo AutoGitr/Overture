@@ -5,30 +5,30 @@ lazy from typing import Any, cast
 
 lazy from pydantic import BaseModel
 
-lazy from ..domain import JobKind
-lazy from ..jobs.kinds import LifecycleStatus
-lazy from ..schemas.asset_runs import AssetsArtJobEvent, AssetsThemesJobEvent
-lazy from ..schemas.audit import AuditFixEvent, AuditProgressEvent
-lazy from ..schemas.backup import BackupJobEvent
-lazy from ..schemas.catalog import CatalogStatus, CatalogSyncEvent
-lazy from ..schemas.collections import (
+lazy from overture.domain import JobKind
+lazy from overture.jobs.kinds import LifecycleStatus
+lazy from overture.schemas.asset_runs import AssetsArtJobEvent, AssetsThemesJobEvent
+lazy from overture.schemas.audit import AuditFixEvent, AuditProgressEvent
+lazy from overture.schemas.backup import BackupJobEvent
+lazy from overture.schemas.catalog import CatalogStatus, CatalogSyncEvent
+lazy from overture.schemas.collections import (
     CollectionMonitoredEvent,
     CollectionUpdatedEvent,
 )
-lazy from ..schemas.common import JsonValue
-lazy from ..schemas.downloads import DownloadJobEvent
-lazy from ..schemas.job_snapshots import JobSnapshotClearedEvent
-lazy from ..schemas.library import (
+lazy from overture.schemas.common import JsonValue
+lazy from overture.schemas.downloads import DownloadJobEvent
+lazy from overture.schemas.job_snapshots import JobSnapshotClearedEvent
+lazy from overture.schemas.library import (
     BulkItemOperationResult,
     ItemUpdatedEvent,
     LibraryItemRemovedEvent,
     LibraryItemUpsertedEvent,
 )
-lazy from ..schemas.media_server import MediaServerStatus
-lazy from ..schemas.realtime import RealtimeSnapshot
-lazy from ..schemas.renamer import RenamerProgressEvent
-lazy from ..schemas.schedules import SchedulesChangedEvent
-lazy from ..schemas.sync import SyncJobEvent
+lazy from overture.schemas.media_server import MediaServerStatus
+lazy from overture.schemas.realtime import RealtimeSnapshot
+lazy from overture.schemas.renamer import RenamerProgressEvent
+lazy from overture.schemas.schedules import SchedulesChangedEvent
+lazy from overture.schemas.sync import SyncJobEvent
 
 
 @dataclass(slots=True, frozen=True)
@@ -61,7 +61,7 @@ def _lifecycle_events(
 
 
 EVENT_REGISTRY: frozendict[str, WebSocketEventDefinition] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "ping": WebSocketEventDefinition("ping", None),
         "realtime.snapshot": WebSocketEventDefinition(
             "realtime.snapshot", RealtimeSnapshot

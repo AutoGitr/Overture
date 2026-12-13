@@ -7,12 +7,12 @@ lazy from typing import Self
 
 lazy from pydantic import TypeAdapter
 
-lazy from ...db.session import PAGE_SIZE
-lazy from ...domain import MediaType
-lazy from ...media_servers.adapters import MAX_SEASONS_PER_SHOW, ServerItem
-lazy from ...media_servers.errors import MediaServerError
-lazy from ...utils.scratch import configure_scratch
-lazy from ...utils.threads import owned_thread
+lazy from overture.db.session import PAGE_SIZE
+lazy from overture.domain import MediaType
+lazy from overture.media_servers.adapters import MAX_SEASONS_PER_SHOW, ServerItem
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.utils.scratch import configure_scratch
+lazy from overture.utils.threads import owned_thread
 
 _ITEM = TypeAdapter(ServerItem)
 _ITEM.rebuild(_types_namespace={"datetime": datetime, "MediaType": MediaType})
@@ -45,7 +45,7 @@ class StagedListing:
 
     @property
     def connection(self) -> sqlite3.Connection:
-        """Return the open connection.
+        """The open connection.
 
         Raises:
             RuntimeError: The listing is not open.

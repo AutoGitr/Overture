@@ -19,14 +19,10 @@
   let Icon = $derived(locked ? FolderLock : Folder);
 </script>
 
-<button
-  type="button"
-  class="group-row"
-  {style}
-  aria-label={`Open group ${title}`}
-  onclick={onselect}
->
-  <Icon size={26} /><span><strong>{title}</strong><small>{countOf(count, "collection")}</small></span>
+<button type="button" class="group-row" {style} aria-label="Open group {title}" onclick={onselect}>
+  <Icon size={26} /><span
+    ><strong>{title}</strong><small>{countOf(count, "collection")}</small></span
+  >
 </button>
 
 <style>

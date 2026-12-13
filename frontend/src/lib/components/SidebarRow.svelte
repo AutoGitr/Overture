@@ -72,7 +72,7 @@
     src: string | null;
     /** Where the poster opens full size, with what its link says. */
     link: { href: string; label: string; title: string } | null;
-  }
+  };
 
   /** Where the poster opens full size, for every kind of row alike. */
   function posterLink(title: string, href: string | null): Row["link"] {

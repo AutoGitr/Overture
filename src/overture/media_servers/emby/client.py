@@ -3,10 +3,10 @@
 lazy import operator
 lazy from typing import Any, ClassVar, override
 
-lazy from ...domain import MediaType
-lazy from ..errors import MediaServerError
-lazy from ..jellyfin.client import ITEM_TYPES, JellyfinClient
-lazy from ..wire import (
+lazy from overture.domain import MediaType
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.jellyfin.client import ITEM_TYPES, JellyfinClient
+lazy from overture.media_servers.wire import (
     MediaBrowserItem,
     MediaBrowserSection,
     media_browser_sections_page,
@@ -54,14 +54,14 @@ class EmbyClient(JellyfinClient):
     @property
     @override
     def web_base_url(self) -> str:
-        """Return the Emby server root, accepting URLs ending in ``/emby``."""
+        """The Emby server root, accepting URLs ending in ``/emby``."""
         base = self.server.url.rstrip("/")
         return base[:-5] if base.lower().endswith("/emby") else base
 
     @property
     @override
     def api_base_url(self) -> str:
-        """Return Emby's API base URL."""
+        """Emby's API base URL."""
         return f"{self.web_base_url}/emby"
 
     @property

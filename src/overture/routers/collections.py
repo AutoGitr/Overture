@@ -5,7 +5,7 @@ lazy from typing import Annotated
 lazy from fastapi import Path, Query
 lazy from fastapi.responses import Response
 
-lazy from ..dependencies import (
+lazy from overture.dependencies import (
     CollectionAdoptionDep,
     CollectionArrDep,
     CollectionArtDep,
@@ -19,21 +19,31 @@ lazy from ..dependencies import (
     CollectionThemesDep,
     PresetUsesDep,
 )
-lazy from ..domain import (
+lazy from overture.domain import (
     MATCH_THRESHOLD_DEFAULT,
     MATCH_THRESHOLD_MAX,
     ArtGeneration,
     ArtStyle,
     FilterField,
 )
-lazy from ..schemas.art import (
+lazy from overture.routers.auth import READS_ONLY, media_server_router
+lazy from overture.routers.parameters import (
+    ArtTypePath,
+    CollectionIdPath,
+    ImageCacheKeyQuery,
+    ImageSizeQuery,
+    ImageVersionQuery,
+    MediaTypeQuery,
+)
+lazy from overture.routers.responses import SERVICE_RESPONSES, UPLOAD_GONE, errors
+lazy from overture.schemas.art import (
     ArtMatchResponse,
     ArtSourcesResponse,
     SaveCollectionArtRequest,
 )
-lazy from ..schemas.assets import AssetRead
-lazy from ..schemas.catalog import ContributionIssue
-lazy from ..schemas.collection_presets import (
+lazy from overture.schemas.assets import AssetRead
+lazy from overture.schemas.catalog import ContributionIssue
+lazy from overture.schemas.collection_presets import (
     CollectionPresetFile,
     PresetExport,
     PresetExportRequest,
@@ -45,7 +55,7 @@ lazy from ..schemas.collection_presets import (
     PresetUseReview,
     PresetUses,
 )
-lazy from ..schemas.collections import (
+lazy from overture.schemas.collections import (
     COLLECTION_LIBRARIES_MAX,
     ArrTagRead,
     BulkCollectionMonitorUpdate,
@@ -82,25 +92,15 @@ lazy from ..schemas.collections import (
     SetCollectionThemeRequest,
     SetCollectionThemeResponse,
 )
-lazy from ..schemas.common import (
+lazy from overture.schemas.common import (
     BulkMonitorResponse,
     MonitoredResponse,
     MonitorUpdate,
     StatusResponse,
 )
-lazy from ..schemas.records import DatabaseRecord
-lazy from ..schemas.removal import AssetRemoval
-lazy from ..schemas.validators import GROUP_NAME_LENGTH, GROUP_NAME_PATTERN
-lazy from .auth import READS_ONLY, media_server_router
-lazy from .parameters import (
-    ArtTypePath,
-    CollectionIdPath,
-    ImageCacheKeyQuery,
-    ImageSizeQuery,
-    ImageVersionQuery,
-    MediaTypeQuery,
-)
-lazy from .responses import NOT_CONFIGURED, UPLOAD_GONE, errors
+lazy from overture.schemas.records import DatabaseRecord
+lazy from overture.schemas.removal import AssetRemoval
+lazy from overture.schemas.validators import GROUP_NAME_LENGTH, GROUP_NAME_PATTERN
 
 router = media_server_router(prefix="/collections", tags=["collections"])
 #: Groups are a resource of their own: under /collections a group's name and a
@@ -175,7 +175,7 @@ async def preview_collection(
     return await discovery.preview(body)
 
 
-@router.get("/arr-options", responses=NOT_CONFIGURED)
+@router.get("/arr-options", responses=SERVICE_RESPONSES)
 async def get_collection_arr_options(
     arr: CollectionArrDep, media_type: MediaTypeQuery
 ) -> CollectionArrOptions:
@@ -198,7 +198,7 @@ async def list_collection_field_values(
     return await discovery.field_values(media_type, library_id, field, query)
 
 
-@router.get("/mdblist-lists", responses=NOT_CONFIGURED)
+@router.get("/mdblist-lists", responses=SERVICE_RESPONSES)
 async def search_mdblist_lists(
     discovery: CollectionDiscoveryDep,
     query: Annotated[str, Query(min_length=1, max_length=200)],
@@ -253,13 +253,13 @@ async def save_collection_group_policy(
     return await groups.save_policy(name, body, new_set=new_set)
 
 
-@router.get("/tags/radarr", responses=NOT_CONFIGURED)
+@router.get("/tags/radarr", responses=SERVICE_RESPONSES)
 async def list_radarr_tags(arr: CollectionArrDep) -> list[ArrTagRead]:
     """Return available Radarr tags when Radarr is configured."""
     return await arr.radarr_tags()
 
 
-@router.get("/tags/sonarr", responses=NOT_CONFIGURED)
+@router.get("/tags/sonarr", responses=SERVICE_RESPONSES)
 async def list_sonarr_tags(arr: CollectionArrDep) -> list[ArrTagRead]:
     """Return available Sonarr tags when Sonarr is configured."""
     return await arr.sonarr_tags()

@@ -42,14 +42,14 @@
   busy={request.isPending}
 >
   <p class="hint">
-    Adopting it gives it criteria that keep what it holds today; movies that all belong to one
-    TMDB collection follow that collection{collection.kind === "smart"
+    Adopting it gives it criteria that keep what it holds today; movies that all belong to one TMDB
+    collection follow that collection{collection.kind === "smart"
       ? ", and the smart collection keeps its filter"
       : ""}. It can then be edited, synced and given art and a theme like any other.
   </p>
-  <FieldRow label="Group" for={`${id}-group`} hint="A new name makes a group of it.">
+  <FieldRow label="Group" for="{id}-group" hint="A new name makes a group of it.">
     <ValueCombobox
-      id={`${id}-group`}
+      id="{id}-group"
       maxlength={TEXT_LIMITS.groupName}
       placeholder="e.g. Franchises"
       options={groupOptions(groups)}

@@ -119,8 +119,9 @@
   /** A date value and a relative or plain one do not convert, so switching resets it. */
   function setOperator(chosen: CollectionFieldRead, operator: FilterOperator) {
     if (condition.kind !== "field") return;
-    if (isDateOperator(operator) !== isDateOperator(condition.operator))
+    if (isDateOperator(operator) !== isDateOperator(condition.operator)) {
       condition.value = defaultValue(chosen, operator);
+    }
     condition.operator = operator;
   }
 
@@ -152,30 +153,26 @@
 
 <div class="condition" role="group" aria-label={label}>
   <Select
-    label={`${label} field`}
+    label="{label} field"
     options={subjectOptions}
     placeholder={fieldName && !field ? `${fieldName} (unavailable)` : ""}
     bind:value={() => subject, choose}
   />
 
   {#if condition.kind === "source"}
-    <Select
-      label={`${label} operator`}
-      options={SOURCE_OPERATORS}
-      bind:value={condition.operator}
-    />
+    <Select label="{label} operator" options={SOURCE_OPERATORS} bind:value={condition.operator} />
     <SourceFields bind:source={condition.source} {mediaType} {label} />
   {:else if field}
-    {@const kind = field.kind}
+    {const kind = $derived(field.kind)}
     <Select
-      label={`${label} operator`}
+      label="{label} operator"
       options={operatorOptions}
       bind:value={() => condition.operator, (operator) => setOperator(field, operator)}
     />
     {#if kind === "boolean"}
       <!-- Only `true` is true: a value read back as text must not show as set. -->
       <Select
-        label={`${label} value`}
+        label="{label} value"
         options={BOOLEAN_OPTIONS}
         bind:value={() => condition.value === true, (next) => (condition.value = next)}
       />
@@ -183,13 +180,13 @@
       <input
         type="date"
         required
-        aria-label={`${label} value`}
+        aria-label="{label} value"
         value={String(condition.value)}
         oninput={(event) => (condition.value = event.currentTarget.value)}
       />
     {:else if fixed.length > 0}
       <Select
-        label={`${label} value`}
+        label="{label} value"
         options={fixed}
         placeholder={current ? `${current} (not one of its values)` : "Choose a value"}
         bind:value={() => chosenFixed?.value ?? current, (next) => (condition.value = next)}
@@ -199,7 +196,7 @@
         type="number"
         required
         step="any"
-        aria-label={`${label} value`}
+        aria-label="{label} value"
         value={condition.value}
         oninput={(event) => {
           // An empty or half-typed number, such as "-", keeps the last one: the
@@ -213,7 +210,7 @@
         bind:value={() => current, (typed) => (condition.value = typed)}
         options={values.data ?? []}
         strict={field.by_id}
-        label={`${label} value`}
+        label="{label} value"
         {unlisted}
         describe={(entry) =>
           entry.count ? countOf(entry.count, "title") : searchesTmdb ? "On TMDB, no title yet" : ""}
@@ -227,21 +224,21 @@
     <button
       type="button"
       class="btn btn-ghost btn-sm btn-icon"
-      aria-label={`Copy ${label}`}
+      aria-label="Copy {label}"
       title="Copy condition, to paste into any criteria"
       onclick={oncopy}><Copy size={14} /></button
     >
     <button
       type="button"
       class="btn btn-ghost btn-sm btn-icon"
-      aria-label={`Duplicate ${label}`}
+      aria-label="Duplicate {label}"
       title="Duplicate condition"
       onclick={onduplicate}><CopyPlus size={14} /></button
     >
     <button
       type="button"
       class="btn btn-ghost btn-sm btn-icon"
-      aria-label={`Remove ${label}`}
+      aria-label="Remove {label}"
       title="Remove condition"
       onclick={onremove}><X size={14} /></button
     >

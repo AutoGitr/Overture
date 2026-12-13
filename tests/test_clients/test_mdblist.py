@@ -7,7 +7,7 @@ lazy from pydantic import SecretStr
 lazy from overture.config import Settings
 lazy from overture.domain import MediaType
 lazy from overture.integrations.mdblist import MDBListClient, mdblist_identifier
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import ConflictError, UpstreamError
 lazy from tests.http_mock import mock_client_factory
 
 
@@ -74,7 +74,7 @@ async def test_invalid_or_repeated_pages_fail_before_membership_changes(
     )
     client = MDBListClient(app_config=app_config, client_factory=factory)
     try:
-        with pytest.raises(PublicServiceError):
+        with pytest.raises(UpstreamError):
             await client.tmdb_ids("42", MediaType.MOVIE)
     finally:
         await client.close()
@@ -84,7 +84,7 @@ async def test_missing_key_is_actionable_without_a_network_request(
     app_config: Settings,
 ) -> None:
     client = MDBListClient(app_config=app_config)
-    with pytest.raises(PublicServiceError, match="MDBLIST_API_KEY"):
+    with pytest.raises(ConflictError, match="MDBLIST_API_KEY"):
         await client.tmdb_ids("42", MediaType.SHOW)
     await client.close()
 
@@ -162,7 +162,7 @@ async def test_a_failed_list_search_says_so(app_config: Settings) -> None:
     )
     client = MDBListClient(app_config=app_config, client_factory=factory)
     try:
-        with pytest.raises(PublicServiceError, match="could not search"):
+        with pytest.raises(UpstreamError, match="could not search"):
             await client.search_lists("top")
     finally:
         await client.close()

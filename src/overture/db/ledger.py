@@ -28,7 +28,11 @@ lazy from typing import Protocol
 lazy from sqlalchemy.orm import Session as OrmSession
 lazy from sqlmodel import inspect
 
-lazy from ..domain import (
+lazy from overture.db.models.asset import Asset, AssetDelivery
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.domain import (
     ArtGeneration,
     ArtSource,
     ArtStyle,
@@ -40,11 +44,7 @@ lazy from ..domain import (
     ThemeIdSource,
     ThemeRunSource,
 )
-lazy from ..utils.art_urls import PublicArtUrl, selected_art_source
-lazy from .models.asset import Asset, AssetDelivery
-lazy from .models.media_collection import MediaCollection
-lazy from .models.media_item import MediaItem
-lazy from .models.season import Season
+lazy from overture.utils.art_urls import PublicArtUrl, selected_art_source
 
 type Owner = MediaItem | Season | MediaCollection
 

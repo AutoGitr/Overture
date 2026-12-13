@@ -8,9 +8,19 @@ lazy from typing import Annotated
 
 lazy from pydantic import AfterValidator, Field
 
-lazy from ..domain import ARR_ADDED_TAG
+lazy from overture.domain import ARR_ADDED_TAG
+lazy from overture.utils.errors import InvalidRequestError
 
 MAX_COLLECTION_SUMMARY_LENGTH = 10_000
+
+
+class InvalidFormatError(InvalidRequestError, ValueError):
+    """A template, or what it renders to, breaks a rule.
+
+    A ``ValueError`` too, as Pydantic takes one from a validator for a refusal.
+    """
+
+
 #: The longest sort title format, wherever one is set.
 SORT_TITLE_FORMAT_LENGTH = 400
 #: The longest summary format: room for a full summary and its placeholders.
@@ -31,7 +41,9 @@ def validate_sort_title_format(value: str) -> str:
     """Allow literal text and named fields without attribute access or formats."""
     for _, name, spec, conversion in Formatter().parse(value):
         if name is not None and (name not in {"title", "group"} or spec or conversion):
-            raise ValueError("Use only {title} and {group} in sort-title templates")
+            raise InvalidFormatError(
+                "Use only {title} and {group} in sort-title templates"
+            )
     return value
 
 
@@ -45,6 +57,10 @@ type SortTitleFormat = Annotated[
 
 #: A leading article, which Plex leaves out when it sorts by title itself.
 _ARTICLE = re.compile(r"^(?:the|an|a)\s+(?=\S)", re.IGNORECASE)
+
+
+#: The longest sort title Overture sends a server.
+_MAX_SORT_TITLE = 200
 
 
 def sortable(text: str) -> str:
@@ -61,8 +77,10 @@ def format_sort_title(template: str, *, title: str, group: str | None) -> str:
     result = validate_sort_title_format(template).format(
         title=sortable(title), group=sortable(group or "")
     )
-    if len(result) > 200:
-        raise ValueError("The formatted sort title must be at most 200 characters")
+    if len(result) > _MAX_SORT_TITLE:
+        raise InvalidFormatError(
+            f"The formatted sort title must be at most {_MAX_SORT_TITLE} characters"
+        )
     return result
 
 
@@ -100,7 +118,7 @@ def format_member_tag(template: str, *, title: str, group: str | None) -> str:
     """Render a validated member tag template."""
     result = template.format(title=title, group=group or "").strip()
     if not result:
-        raise ValueError("The member tag renders empty")
+        raise InvalidFormatError("The member tag renders empty")
     return result[:200]
 
 
@@ -115,9 +133,9 @@ def format_arr_tag(template: str, *, title: str, group: str | None) -> str:
     )
     result = re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")[:200]
     if not result:
-        raise ValueError("The Radarr or Sonarr tag has no letters or digits")
+        raise InvalidFormatError("The Radarr or Sonarr tag has no letters or digits")
     if result == ARR_ADDED_TAG:
-        raise ValueError(
+        raise InvalidFormatError(
             f"Overture tags the titles it adds with {ARR_ADDED_TAG!r}; "
             "choose another tag"
         )
@@ -132,7 +150,7 @@ def validate_set_title_format(value: str) -> str:
         if name is not None
     }
     if names != {("value", "", None)}:
-        raise ValueError("Use {value} once or more, and no other fields")
+        raise InvalidFormatError("Use {value} once or more, and no other fields")
     return value
 
 
@@ -150,7 +168,7 @@ def validate_summary_format(value: str) -> str:
     """Allow literal text and summary fields without attribute access or formats."""
     for _, name, spec, conversion in Formatter().parse(value):
         if name is not None and (name not in _SUMMARY_FIELDS or spec or conversion):
-            raise ValueError(
+            raise InvalidFormatError(
                 "Use only {title}, {group}, {start_date}, {end_date}, {summary} "
                 "and {source_summary} in summary templates"
             )
@@ -184,7 +202,7 @@ def format_summary(
         source_summary=source_summary or "",
     )
     if len(result) > MAX_COLLECTION_SUMMARY_LENGTH:
-        raise ValueError(
+        raise InvalidFormatError(
             "The formatted summary must be at most "
             f"{MAX_COLLECTION_SUMMARY_LENGTH} characters"
         )
@@ -195,10 +213,12 @@ def validate_seasonal_mmdd(value: str) -> str:
     """Validate an ``MM-DD`` calendar date."""
     value = value.strip()
     if not re.fullmatch(r"[0-9]{2}-[0-9]{2}", value):
-        raise ValueError("Use MM-DD format for seasonal dates (for example 12-01)")
+        raise InvalidFormatError(
+            "Use MM-DD format for seasonal dates (for example 12-01)"
+        )
     month, day = int(value[:2]), int(value[3:])
-    if month < 1 or month > 12 or day < 1 or day > _DAYS_IN_MONTH[month]:
-        raise ValueError(f"{value!r} is not a valid calendar date")
+    if not 1 <= month < len(_DAYS_IN_MONTH) or not 1 <= day <= _DAYS_IN_MONTH[month]:
+        raise InvalidFormatError(f"{value!r} is not a valid calendar date")
     return value
 
 

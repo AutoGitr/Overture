@@ -8,7 +8,7 @@ lazy from functools import lru_cache
 lazy from zoneinfo import ZoneInfo
 
 MONTH_NAMES: frozendict[str, int] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "jan": 1,
         "feb": 2,
         "mar": 3,
@@ -25,7 +25,7 @@ MONTH_NAMES: frozendict[str, int] = frozendict(
 )
 
 DOW_NAMES: frozendict[str, int] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "sun": 0,
         "mon": 1,
         "tue": 2,
@@ -35,6 +35,10 @@ DOW_NAMES: frozendict[str, int] = frozendict(
         "sat": 6,
     }
 )
+
+
+#: Minute, hour, day of the month, month and day of the week.
+_FIELD_COUNT = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,7 +131,7 @@ def parse_cron(expression: str) -> CronSchedule:
     if not parts:
         raise ValueError("cron_expression is required")
 
-    if len(parts) != 5:
+    if len(parts) != _FIELD_COUNT:
         raise ValueError("cron_expression must be a valid 5-field crontab expression")
 
     try:

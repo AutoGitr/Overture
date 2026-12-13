@@ -5,6 +5,7 @@ lazy import operator
 lazy from collections import Counter, defaultdict
 lazy from collections.abc import AsyncIterator
 lazy from dataclasses import dataclass, field
+lazy from http import HTTPStatus
 lazy from itertools import batched
 lazy from pathlib import PurePath, PurePosixPath, PureWindowsPath
 lazy from typing import Any, ClassVar, override
@@ -13,11 +14,9 @@ lazy from urllib.parse import urlencode
 lazy import httpx2
 lazy from pydantic import TypeAdapter
 
-lazy from ...catalog_contract.contract import canonical_art_url
-lazy from ...domain import ArtType, CollectionOrder, MediaType
-lazy from ...schemas.art import ArtCandidate
-lazy from ...utils.art_urls import art_preview_url, art_source_label
-lazy from ..adapters import (
+lazy from overture.catalog_contract.contract import canonical_art_url
+lazy from overture.domain import ArtType, CollectionOrder, MediaType
+lazy from overture.media_servers.adapters import (
     CollectionDetails,
     ItemIdentity,
     MemberWrite,
@@ -28,9 +27,9 @@ lazy from ..adapters import (
     stream_language_label,
     video_resolution,
 )
-lazy from ..errors import MediaServerError
-lazy from ..http_client import MediaServerHttpClient
-lazy from ..wire import (
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.http_client import MediaServerHttpClient
+lazy from overture.media_servers.wire import (
     MEDIA_BROWSER_SECTION_LIST,
     MediaBrowserImage,
     MediaBrowserItem,
@@ -44,19 +43,21 @@ lazy from ..wire import (
     remote_images_page,
     wire_object,
 )
+lazy from overture.schemas.art import ArtCandidate
+lazy from overture.utils.art_urls import art_preview_url, art_source_label
 
 #: The MediaBrowser image type that holds each art type.
 IMAGE_TYPES = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         ArtType.POSTER: "Primary",
         ArtType.SEASON_POSTER: "Primary",
         ArtType.BACKGROUND: "Backdrop",
     }
 )
 #: The library collection type that holds each media type.
-COLLECTION_TYPES = frozendict({MediaType.MOVIE: "movies", MediaType.SHOW: "tvshows"})  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+COLLECTION_TYPES = frozendict({MediaType.MOVIE: "movies", MediaType.SHOW: "tvshows"})
 #: The item type a library of each media type lists.
-ITEM_TYPES = frozendict({MediaType.MOVIE: "Movie", MediaType.SHOW: "Series"})  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+ITEM_TYPES = frozendict({MediaType.MOVIE: "Movie", MediaType.SHOW: "Series"})
 _ITEM = TypeAdapter(MediaBrowserItem)
 _IMAGES = TypeAdapter(list[MediaBrowserImage])
 
@@ -485,7 +486,9 @@ class JellyfinClient(MediaServerHttpClient):
         """Return the URL of the image the server shows for the item, if any."""
         path = f"/Items/{item_id}/Images/{IMAGE_TYPES[art_type]}"
         response = await self._request("HEAD", path, answered={404})
-        return None if response.status_code == 404 else self.api_url(path)
+        return (
+            None if response.status_code == HTTPStatus.NOT_FOUND else self.api_url(path)
+        )
 
     @override
     async def get_art_candidates(

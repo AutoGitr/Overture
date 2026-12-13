@@ -159,7 +159,7 @@ class Overture:
             ApiError: Overture refused the request.
         """
         response = await self.send("GET", path, params=params)
-        if response.status_code >= 400:
+        if response.is_error:
             raise ApiError(refused(response))
         return response.json()
 
@@ -167,7 +167,7 @@ class Overture:
         """Return the status a GET answers with, and its content type or error."""
         response = await self.send("GET", path)
         kind = response.headers.get("content-type", "")
-        if response.status_code >= 400:
+        if response.is_error:
             return response.status_code, detail(response)
         return response.status_code, kind
 
@@ -181,7 +181,7 @@ class Overture:
         if path not in OVERTURE_READS:
             raise WriteRefusedError(f"POST {path} is not a read")
         response = await self.send("POST", path, json=body)
-        if response.status_code >= 400:
+        if response.is_error:
             raise ApiError(refused(response))
         return response.json()
 

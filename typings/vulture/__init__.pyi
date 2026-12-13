@@ -1,4 +1,4 @@
-"""What the dead code test reads of vulture, which ships no types."""
+# What the dead code test reads of vulture, which ships no types.
 
 from collections.abc import Sequence
 

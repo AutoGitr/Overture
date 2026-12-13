@@ -7,17 +7,17 @@ lazy from typing import Any, Literal, Protocol
 
 lazy from pydantic import Field
 
-lazy from ..db.ledger import (
+lazy from overture.db.ledger import (
     HoldsAssets,
     art_source,
     dimensions,
     item_art_status,
     read_asset,
 )
-lazy from ..db.models.media_item import MediaItem
-lazy from ..db.models.media_item_copy import SeasonCopy
-lazy from ..db.models.season import Season
-lazy from ..domain import (
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.media_item_copy import SeasonCopy
+lazy from overture.db.models.season import Season
+lazy from overture.domain import (
     ArtSource,
     AssetStatus,
     BulkItemOperationKind,
@@ -26,18 +26,18 @@ lazy from ..domain import (
     MetadataIssue,
     ServerAsset,
 )
-lazy from .assets import (
+lazy from overture.schemas.assets import (
     AssetRead,
     TitleAssets,
     TitleAssetsSummary,
     asset_read,
     assets_read,
 )
-lazy from .base import PositiveId, PublicText, StrictBaseModel
-lazy from .catalog import CatalogSelections
-lazy from .common import SaveSelectionResponse
-lazy from .removal import AssetRemoval
-lazy from .validators import UniqueList
+lazy from overture.schemas.base import PositiveId, PublicText, StrictBaseModel
+lazy from overture.schemas.catalog import CatalogSelections
+lazy from overture.schemas.common import SaveSelectionResponse
+lazy from overture.schemas.removal import AssetRemoval
+lazy from overture.schemas.validators import UniqueList
 
 
 class ItemCopyRead(StrictBaseModel):

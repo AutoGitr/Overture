@@ -48,7 +48,7 @@ function detail(option: RemovalOption, description: string, several: boolean): s
   return several ? `${description} Applies to ${option.count}.` : description;
 }
 
-function several(target: RemovalTarget): boolean {
+function hasSeveral(target: RemovalTarget): boolean {
   return (target.item_ids?.length ?? 0) + (target.collection_ids?.length ?? 0) > 1;
 }
 
@@ -63,7 +63,7 @@ export async function askRemoval(
   what: string,
 ): Promise<AssetRemoval | null> {
   const options = await sdkData(getRemovalOptions({ body: target, throwOnError: true }));
-  const many = several(target);
+  const many = hasSeveral(target);
   const choices: ConfirmChoice<RemovalChoice>[] = CHOICES.map((value) => {
     const { label, description } = describe(value, what, target.asset, many);
     return {

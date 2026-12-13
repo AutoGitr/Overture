@@ -3,14 +3,14 @@
 lazy import re
 lazy from pathlib import Path
 
-lazy from ..domain import ArtType, ServerType
+lazy from overture.domain import ArtType, ServerType
 
 SAVED_EXTENSIONS = (".jpg", ".png")
 IMAGE_EXTENSIONS = {*SAVED_EXTENSIONS, ".jpeg"}
 AUDIO_EXTENSIONS = {".mp3"}
 THEME_FILENAME = "theme.mp3"
 ITEM_ASSET_CANDIDATES: frozendict[str, tuple[str, ...]] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         ArtType.POSTER: tuple(f"poster{ext}" for ext in SAVED_EXTENSIONS),
         ArtType.BACKGROUND: tuple(f"background{ext}" for ext in SAVED_EXTENSIONS),
         "theme": (THEME_FILENAME,),

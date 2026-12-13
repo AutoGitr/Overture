@@ -48,7 +48,7 @@ class TestBackgroundJobState:
         slot = ManagedBackgroundJob(SCAN_LIFECYCLE, NullEventPublisher())
         event = asyncio.Event()
 
-        async def job():
+        async def job() -> None:
             await event.wait()
 
         assert slot.start_with_context(lambda _: job()) is True
@@ -68,7 +68,7 @@ class TestBackgroundJobState:
     async def test_cancelled_task_is_cleared_without_raising(self) -> None:
         slot = ManagedBackgroundJob(SCAN_LIFECYCLE, NullEventPublisher())
 
-        async def job():
+        async def job() -> None:
             await asyncio.Event().wait()
 
         assert slot.start_with_context(lambda _: job()) is True

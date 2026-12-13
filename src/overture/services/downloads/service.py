@@ -18,65 +18,63 @@ lazy from functools import partial
 lazy from itertools import batched
 lazy from typing import Any
 
-lazy import httpx2
-lazy from sqlalchemy.exc import SQLAlchemyError
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ... import protocols
-lazy from ...config import Settings
-lazy from ...db.models.download_job import DownloadJob
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.session import CHUNK_SIZE, Database
-lazy from ...domain import (
+lazy from overture import protocols
+lazy from overture.config import Settings
+lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.session import CHUNK_SIZE, Database
+lazy from overture.domain import (
     ACTIVE_JOB_STATUSES,
     AssetScope,
     JobStatus,
     JobType,
     ServerAsset,
 )
-lazy from ...jobs.kinds import INTERRUPTED_MESSAGE, DownloadStatus
-lazy from ...media_servers.errors import MediaServerError
-lazy from ...media_servers.registry import ProviderRegistry
-lazy from ...repositories.downloads import DownloadJobRepository, TitledJob
-lazy from ...repositories.seasons import SeasonRepository
-lazy from ...schemas.art import SaveCollectionArtRequest
-lazy from ...schemas.downloads import DownloadJobEvent
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.hashing import compute_bytes_hash
-lazy from ...utils.image_fetch import RemoteImageError
-lazy from ...utils.locks import KeyedLock
-lazy from ...utils.progress import ProgressCallback, ProgressUpdate
-lazy from ...utils.threads import owned_thread
-lazy from ...utils.time import utc_now
-lazy from ...utils.waiting import someone_waits, waited_on
-lazy from ..art.collection_art import CollectionArtService
-lazy from ..library.completion import auto_unmonitor_completed
-lazy from ..library.items import emit_library_item_upserted
-lazy from ..server_identity import ServerCopy, resolve_owners
-lazy from ..storage import media_files
-lazy from ..storage.assets import AssetStorage, MissingLocalPathError
-lazy from ..storage.media_files import (
-    PathTraversalError,
-    StoredFile,
-    TargetDirectoryMissingError,
+lazy from overture.jobs.kinds import INTERRUPTED_MESSAGE, DownloadStatus
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.repositories.downloads import DownloadJobRepository, TitledJob
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.schemas.art import SaveCollectionArtRequest
+lazy from overture.schemas.downloads import DownloadJobEvent
+lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.downloads.art import DownloadArtHandler
+lazy from overture.services.downloads.collection_theme import store_collection_theme
+lazy from overture.services.downloads.events import DownloadEventPublisher
+lazy from overture.services.downloads.queue import (
+    JobTarget,
+    QueuedJob,
+    complete_running_job,
 )
-lazy from ..themes.youtube_resolver import (
-    DownloadError,
-    DurationError,
-    TranscodeError,
-)
-lazy from .art import DownloadArtHandler
-lazy from .collection_theme import store_collection_theme
-lazy from .events import DownloadEventPublisher
-lazy from .queue import JobTarget, QueuedJob, complete_running_job
-lazy from .results import (
+lazy from overture.services.downloads.results import (
     DownloadedTheme,
     DownloadResult,
     DownloadTarget,
     PreparedDownload,
 )
-lazy from .theme import DownloadThemeHandler
-lazy from .watch import DownloadWatch
+lazy from overture.services.downloads.theme import DownloadThemeHandler
+lazy from overture.services.downloads.watch import DownloadWatch
+lazy from overture.services.library.completion import auto_unmonitor_completed
+lazy from overture.services.library.items import emit_library_item_upserted
+lazy from overture.services.server_identity import ServerCopy, resolve_owners
+lazy from overture.services.storage import media_files
+lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.services.storage.media_files import (
+    StoredFile,
+)
+lazy from overture.services.themes.youtube_resolver import (
+    DownloadError,
+)
+lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.failures import EXPECTED_ERRORS
+lazy from overture.utils.hashing import compute_bytes_hash
+lazy from overture.utils.locks import KeyedLock
+lazy from overture.utils.progress import ProgressCallback, ProgressUpdate
+lazy from overture.utils.threads import owned_thread
+lazy from overture.utils.time import utc_now
+lazy from overture.utils.waiting import someone_waits, waited_on
 
 logger = logging.getLogger(__name__)
 
@@ -85,36 +83,14 @@ logger = logging.getLogger(__name__)
 #: minute. They are queued apart, and sized apart, so a library's worth of
 #: posters cannot end up stuck behind one theme in a single line.
 _LANES: frozendict[JobType, tuple[JobType, ...]] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         JobType.ART: (JobType.ART, JobType.COLLECTION_ART),
         JobType.THEME: (JobType.THEME, JobType.COLLECTION_THEME),
     }
 )
 #: The lane each job type is drained by.
 _LANE_OF = frozendict(
-    {job_type: lane for lane, types in _LANES.items() for job_type in types}  # pyright: ignore[reportCallIssue] -- stale frozendict stub
-)
-#: Errors that fail one job and leave its lane running.
-_JOB_ERRORS = (
-    MissingLocalPathError,
-    PathTraversalError,
-    TargetDirectoryMissingError,
-    RemoteImageError,
-    DurationError,
-    DownloadError,
-    TranscodeError,
-    MediaServerError,
-)
-
-
-#: Errors that fail a job while its content is put in place.
-_COMMIT_ERRORS = (
-    *_JOB_ERRORS,
-    PublicServiceError,
-    httpx2.HTTPError,
-    OSError,
-    SQLAlchemyError,
-    ValueError,
+    {job_type: lane for lane, types in _LANES.items() for job_type in types}
 )
 
 
@@ -228,7 +204,7 @@ class DownloadService:
             ValueError: When a season slot names a season of another item.
         """
         if self._stopping:
-            raise RuntimeError("Downloads are stopping")
+            raise ConflictError("Downloads are stopping")
         if (
             target.season_id is not None
             and target.media_item_id is not None
@@ -607,7 +583,7 @@ class DownloadService:
                         partial(self._write_files, job, downloaded, target),
                     ),
                 )
-        except _JOB_ERRORS as exc:
+        except EXPECTED_ERRORS as exc:
             await self.fail_job(job, exc, title=title)
             return
 
@@ -710,7 +686,7 @@ class DownloadService:
             if not await self._is_running(job.id):
                 return False
             placed = await place()
-        except _COMMIT_ERRORS as exc:
+        except EXPECTED_ERRORS as exc:
             await self.fail_job(job, exc, title=title)
             return False
         if job.status is not JobStatus.DONE:
@@ -846,7 +822,7 @@ class DownloadService:
         async with self._database.write_session() as session:
             stored = await DownloadJobRepository(session).get(job.id)
             if stored:
-                if stored.status in (JobStatus.CANCELLED, JobStatus.DONE):
+                if stored.status in {JobStatus.CANCELLED, JobStatus.DONE}:
                     return
                 stored.status = JobStatus.FAILED
                 stored.error_message = safe_msg

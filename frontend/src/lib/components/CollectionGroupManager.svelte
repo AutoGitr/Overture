@@ -51,7 +51,7 @@
 <DetailPanelBase
   emptyMessage="Select a group from the sidebar"
   isEmpty={false}
-  subjectKey={`collection-group:${group}`}
+  subjectKey="collection-group:{group}"
   title={group}
   posterUrl={null}
   showPoster={false}

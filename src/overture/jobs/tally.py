@@ -3,7 +3,7 @@
 lazy from dataclasses import dataclass, field, fields
 lazy from typing import Any, ClassVar
 
-lazy from ..schemas.base import StrictBaseModel
+lazy from overture.schemas.base import StrictBaseModel
 
 
 @dataclass(slots=True)
@@ -53,7 +53,7 @@ class JobTally:
 
     @property
     def collected(self) -> list[StrictBaseModel]:
-        """Return every result collected so far."""
+        """Every result collected so far."""
         return self._collected
 
     def collect(self, *items: StrictBaseModel) -> list[StrictBaseModel]:

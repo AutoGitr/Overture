@@ -42,6 +42,7 @@ lazy from overture.media_servers.plex.provider import (
     PlexCollections,
     PlexCollectionThemes,
 )
+lazy from overture.protocols import EventPublisher
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.collections import (
     BulkCollectionOperation,
@@ -56,7 +57,10 @@ lazy from overture.services.downloads.queue import JobTarget, QueuedJob
 lazy from overture.services.downloads.service import DownloadService
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.utils.art_urls import PublicArtUrl
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import (
+    ConflictError,
+    NotFoundError,
+)
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.time import utc_now
 lazy from tests.asset_run_helpers import disable_catalog, enable_catalog
@@ -147,13 +151,15 @@ class FakeDownloads(DownloadService):
         pass
 
 
-class FakePublisher:
+class FakePublisher(EventPublisher):
     def __init__(self) -> None:
         self.broadcasts: list[tuple[str, Any]] = []
 
+    @override
     async def broadcast(self, event: str, payload: Any = None, **_kwargs: Any) -> None:
         self.broadcasts.append((event, payload))
 
+    @override
     async def broadcast_built(self, builder: Any) -> bool:
         raise AssertionError("Collections broadcast their events directly")
 
@@ -238,9 +244,8 @@ async def test_every_action_rejects_a_server_without_collections(
         ),
         service.reader.image(1, ArtType.POSTER, None),
     ):
-        with pytest.raises(PublicServiceError) as exc_info:
+        with pytest.raises(ConflictError):
             await call
-        assert exc_info.value.status_code == 400
 
 
 async def test_list_collections_shows_listed_rows_with_their_catalog_themes(
@@ -326,9 +331,8 @@ async def test_get_collection_raises_404_for_an_unlisted_collection(
     *, app_config: Settings, database: Database
 ) -> None:
     service = _service(app_config=app_config, database=database)
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(NotFoundError):
         await service.reader.get(999)
-    assert exc_info.value.status_code == 404
 
 
 async def test_set_collection_theme_enqueues_job(
@@ -401,9 +405,7 @@ async def test_set_collection_theme_says_why_jellyfin_cannot_store_it(
         ),
     )
 
-    with pytest.raises(
-        PublicServiceError, match="MEDIA_SERVER_JELLYFIN_COLLECTIONS_PATH"
-    ):
+    with pytest.raises(ConflictError, match="MEDIA_SERVER_JELLYFIN_COLLECTIONS_PATH"):
         await service.themes.queue(
             1,
             SetCollectionThemeRequest(youtube_id="a" * 11),
@@ -470,18 +472,16 @@ async def test_monitored_flags_change_only_listed_collections(
 
     assert single.monitored is False
     assert bulk.updated == 2
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(NotFoundError):
         await service.editor.set_monitored(999, monitored=False)
-    assert exc_info.value.status_code == 404
 
 
 async def test_proxy_collection_image_has_no_season_posters(
     *, app_config: Settings, database: Database
 ) -> None:
     service = _service(app_config=app_config, database=database)
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(NotFoundError):
         await service.reader.image(1, ArtType.SEASON_POSTER, None)
-    assert exc_info.value.status_code == 404
 
 
 async def test_proxy_collection_image_delegates_to_proxy_provider_image(
@@ -497,7 +497,7 @@ async def test_proxy_collection_image_delegates_to_proxy_provider_image(
     provider = FakePlex(app_config=app_config)
 
     async def fake_proxy_provider_image(
-        request: ProviderImageRequest, *, proxy_clients: ProxyClientManager
+        _request: ProviderImageRequest, **_: object
     ) -> Response:
         return Response("sentinel-response")
 
@@ -516,9 +516,8 @@ async def test_proxy_collection_image_delegates_to_proxy_provider_image(
         )
     ]
     # Without a background sync saw, the server is not asked for one.
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(NotFoundError):
         await service.reader.image(1, ArtType.BACKGROUND, None)
-    assert exc_info.value.status_code == 404
     assert len(provider.image_requests) == 1
 
 

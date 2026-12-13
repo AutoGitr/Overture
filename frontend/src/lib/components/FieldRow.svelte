@@ -17,7 +17,11 @@
 
 <!-- One setting: its name and control on one line, wrapping on narrow screens,
      with any explanation underneath. -->
-<div class="field" role={controlId ? undefined : "group"} aria-label={controlId ? undefined : label}>
+<div
+  class="field"
+  role={controlId ? undefined : "group"}
+  aria-label={controlId ? undefined : label}
+>
   <div class="field-row">
     {#if controlId}
       <label class="row-label" for={controlId}>{label}</label>

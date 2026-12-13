@@ -28,10 +28,10 @@
     : "Its collections inherit its settings unless they set their own."}
   busy={editor.busy}
 >
-  <FieldRow label="Name" for={`${id}-name`}>
+  <FieldRow label="Name" for="{id}-name">
     <div class="rename">
       <input
-        id={`${id}-name`}
+        id="{id}-name"
         required
         maxlength={TEXT_LIMITS.groupName}
         bind:value={editor.actions.name}
@@ -45,7 +45,7 @@
     </div>
   </FieldRow>
   {#if form.generator}
-    {@const generator = form.generator}
+    {const generator = $derived(form.generator)}
     <SetSetupFields
       bind:generator={() => generator, (next) => (form.generator = next)}
       dimensions={form.dimensions}
@@ -55,7 +55,8 @@
       <LibraryOptions
         {libraries}
         selected={generator.library_ids}
-        ontoggle={(id) => form.setLibrary(id, !generator.library_ids.includes(id))}
+        ontoggle={(libraryId) =>
+          form.setLibrary(libraryId, !generator.library_ids.includes(libraryId))}
         ontoggleall={(checked) => {
           for (const library of libraries) form.setLibrary(library.id, checked);
         }}

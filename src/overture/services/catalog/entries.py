@@ -3,9 +3,9 @@
 lazy from collections.abc import Sequence
 lazy from typing import Any, NamedTuple
 
-lazy from ...catalog_contract.contract import entry_fields
-lazy from ...db.models.catalog import CatalogCollection, CatalogItem
-lazy from ...domain import CatalogMediaType, CollectionPosterStyle
+lazy from overture.catalog_contract.contract import entry_fields
+lazy from overture.db.models.catalog import CatalogCollection, CatalogItem
+lazy from overture.domain import CatalogMediaType, CollectionPosterStyle
 
 type Entry = dict[str, Any]
 

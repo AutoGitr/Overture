@@ -1,17 +1,20 @@
 """Theme-song download handling."""
 
-lazy from ...db.models.download_job import DownloadJob
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.settings import get_app_settings
-lazy from ...db.session import Database
-lazy from ...utils.progress import ProgressCallback
-lazy from ..storage.assets import AssetStorage, require_folder_path
-lazy from ..themes.youtube_resolver import DownloadError, YouTubeResolver
-lazy from .results import (
+lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.session import Database
+lazy from overture.services.downloads.results import (
     DownloadedTheme,
     DownloadTarget,
     PreparedDownload,
 )
+lazy from overture.services.storage.assets import AssetStorage, require_folder_path
+lazy from overture.services.themes.youtube_resolver import (
+    DownloadError,
+    YouTubeResolver,
+)
+lazy from overture.utils.progress import ProgressCallback
 
 
 class DownloadThemeHandler:

@@ -20,11 +20,7 @@
   import { settingsState } from "../stores/settingsState.svelte";
   import type { CatalogContext } from "../utils/catalogDraft";
   import { errorMessage } from "../utils/errors";
-  import {
-    beginAutoAdvance,
-    catalogKey,
-    handleThemeSelectionAdvance,
-  } from "../utils/autoAdvance";
+  import { beginAutoAdvance, catalogKey, handleThemeSelectionAdvance } from "../utils/autoAdvance";
   import { catalogPageRecord, handleRecordSelectionAdvance } from "../utils/recordAdvance";
   import {
     buildCollectionThemeSearchQuery,
@@ -122,13 +118,14 @@
   ): Promise<boolean> {
     const advanceContext = beginAutoAdvance();
     const saved = await context.draft.save(body);
-    if (saved)
+    if (saved) {
       handleRecordSelectionAdvance(
         catalogKey(context.target),
         "theme",
         advanceContext,
         catalogPageRecord(context),
       );
+    }
     return saved;
   }
 
@@ -224,7 +221,7 @@
   {#if flaggedNoTheme}
     <p class="text-muted" role="status">No theme (OvertureDB)</p>
   {:else if catalog}
-    {@const context = catalog}
+    {const context = $derived(catalog)}
     <!-- The flag belongs to OvertureDB; a library item takes it on the next catalog sync. -->
     <button
       type="button"
@@ -246,7 +243,9 @@
             )}
         videoIds={candidateVideoIds}
         present={presentResults}
-        currentYoutubeId={catalogEntry?.youtube_id_overturedb ?? item?.assets.theme.youtube_id ?? null}
+        currentYoutubeId={catalogEntry?.youtube_id_overturedb ??
+          item?.assets.theme.youtube_id ??
+          null}
         busyVideoId={downloadingId}
         busy={themeBusy || (catalog?.draft.busy ?? false)}
         onselect={selectTheme}

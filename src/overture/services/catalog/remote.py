@@ -2,13 +2,16 @@
 
 lazy import asyncio
 lazy import re
+lazy from collections.abc import AsyncGenerator, AsyncIterator
+lazy from contextlib import asynccontextmanager
 lazy from typing import Any
 
 lazy import httpx2
 
-lazy from ...catalog_contract.contract import SCHEMA_VERSION, entry_art_urls
-lazy from ...config import Settings
-lazy from ...utils.art_urls import public_art_url
+lazy from overture.catalog_contract.contract import SCHEMA_VERSION, entry_art_urls
+lazy from overture.config import Settings
+lazy from overture.utils.art_urls import public_art_url
+lazy from overture.utils.errors import UnavailableError, UpstreamError
 
 OVERTUREDB_REPO_URL = "https://github.com/AutoGitr/OvertureDB"
 #: The catalog OvertureDB publishes for this schema version, as one gzip stream.
@@ -27,22 +30,44 @@ _URL_CHECK_CONCURRENCY = 16
 _SHA256_LINE = re.compile(r"^([0-9a-f]{64})  (.+)$")
 
 
+@asynccontextmanager
+async def download(
+    client: httpx2.AsyncClient, url: str, *, name: str
+) -> AsyncGenerator[AsyncIterator[bytes]]:
+    """Yield the chunks of the body at *url*, which *name* describes in an error.
+
+    Raises:
+        UpstreamError: When the host refuses the request.
+        UnavailableError: When the host does not answer, or breaks off.
+    """
+    try:
+        async with client.stream("GET", url) as response:
+            response.raise_for_status()
+            yield response.aiter_bytes(chunk_size=64 * 1024)
+    except httpx2.HTTPStatusError as exc:
+        raise UpstreamError(
+            f"{name} could not be downloaded: HTTP {exc.response.status_code}"
+        ) from exc
+    except httpx2.HTTPError as exc:
+        raise UnavailableError(
+            f"{name} could not be downloaded: {type(exc).__name__}"
+        ) from exc
+
+
 async def read_bounded(
     client: httpx2.AsyncClient, url: str, limit: int, *, name: str
 ) -> bytes:
     """Return the body at *url*, which *name* describes in an error.
 
     Raises:
-        ValueError: When the body is over *limit* bytes.
-        httpx2.HTTPError: When it cannot be downloaded.
+        UpstreamError: When it cannot be downloaded, or is over *limit* bytes.
     """
     data = bytearray()
-    async with client.stream("GET", url) as response:
-        response.raise_for_status()
-        async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+    async with download(client, url, name=name) as chunks:
+        async for chunk in chunks:
             data += chunk
             if len(data) > limit:
-                raise ValueError(f"{name} exceeds its size limit")
+                raise UpstreamError(f"{name} exceeds its size limit")
     return bytes(data)
 
 
@@ -50,18 +75,18 @@ async def fetch_expected_sha256(client: httpx2.AsyncClient, artifact_url: str) -
     """Return the SHA-256 digest ``SHA256SUMS`` publishes beside *artifact_url*.
 
     Raises:
-        ValueError: When ``SHA256SUMS`` is too large or omits the artifact.
-        httpx2.HTTPError: When it cannot be downloaded.
+        UpstreamError: When ``SHA256SUMS`` cannot be downloaded, or omits the
+            artifact.
     """
     base, _, artifact = artifact_url.rpartition("/")
     sums = await read_bounded(
         client, f"{base}/SHA256SUMS", MAX_CHECKSUMS_BYTES, name="SHA256SUMS"
     )
-    for line in sums.decode("utf-8").splitlines():
+    for line in sums.decode("utf-8", errors="replace").splitlines():
         match = _SHA256_LINE.fullmatch(line)
         if match and match.group(2) == artifact:
             return match.group(1)
-    raise ValueError(f"SHA256SUMS does not list {artifact}")
+    raise UpstreamError(f"SHA256SUMS does not list {artifact}")
 
 
 async def check_catalog_urls(
@@ -73,7 +98,7 @@ async def check_catalog_urls(
     cannot hold SQLite's single writer lock.
 
     Raises:
-        ValueError: When a link is unsafe or carries credentials.
+        UpstreamError: When a link is unsafe or carries credentials.
     """
     pending = iter({url for entry in entries for _, url in entry_art_urls(entry)})
     dns_cache: dict[str, asyncio.Task[bool]] = {}
@@ -84,7 +109,7 @@ async def check_catalog_urls(
                 url, dns_cache=dns_cache, app_config=app_config
             )
             if public != url:
-                raise ValueError(
+                raise UpstreamError(
                     "Catalog artwork URL is unsafe or contains credentials"
                 )
 
@@ -92,5 +117,5 @@ async def check_catalog_urls(
         async with asyncio.TaskGroup() as group:
             for _ in range(_URL_CHECK_CONCURRENCY):
                 group.create_task(check_urls())
-    except* ValueError as exc:
+    except* UpstreamError as exc:
         raise exc.exceptions[0] from None

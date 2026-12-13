@@ -40,8 +40,9 @@ test("shows and clears OvertureDB sync feedback from realtime state", async ({
 test("a failed initial library load is retryable and is not an empty library", async ({ page }) => {
   let fail = true;
   await page.route("**/api/library/items*", async (route) => {
-    if (!fail || new URL(route.request().url()).searchParams.get("media_type") !== "movie")
+    if (!fail || new URL(route.request().url()).searchParams.get("media_type") !== "movie") {
       return route.fallback();
+    }
     await route.fulfill({
       status: 503,
       headers: { "X-Request-ID": "library-unavailable" },
@@ -67,8 +68,9 @@ test("a failed background refresh keeps the last loaded library with a stale not
   await expect(page.getByRole("button", { name: "Select Alien", exact: true })).toBeVisible();
   let fail = true;
   await page.route("**/api/library/items*", async (route) => {
-    if (!fail || new URL(route.request().url()).searchParams.get("media_type") !== "movie")
+    if (!fail || new URL(route.request().url()).searchParams.get("media_type") !== "movie") {
       return route.fallback();
+    }
     await route.fulfill({ status: 503, json: { detail: "Media server unavailable" } });
   });
   realtime.emit({

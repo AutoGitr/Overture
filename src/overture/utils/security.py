@@ -45,13 +45,21 @@ _JWT_RE = re.compile(
 )
 
 
+#: A shorter secret is left alone: it would redact ordinary words.
+_MIN_SECRET_LENGTH = 8
+
+
 class Redactor:
     """The log's redaction policy, which also knows the configured secrets."""
 
     def __init__(self, secrets: Iterable[str]) -> None:
         self._secrets = tuple(
             sorted(
-                {value for value in secrets if value and len(value) >= 8},
+                {
+                    value
+                    for value in secrets
+                    if value and len(value) >= _MIN_SECRET_LENGTH
+                },
                 key=len,
                 reverse=True,
             )

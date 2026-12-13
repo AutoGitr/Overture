@@ -63,7 +63,9 @@
             ),
           )}
         onmove={(entry, target) =>
-          onchange(moveOrderedSource(order, entry, target).filter((other) => ticked.includes(other)))}
+          onchange(
+            moveOrderedSource(order, entry, target).filter((other) => ticked.includes(other)),
+          )}
       />
     {/if}
   </div>

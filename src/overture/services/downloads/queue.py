@@ -7,17 +7,17 @@ lazy from typing import NamedTuple, Self
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...db.models.download_job import DownloadJob
-lazy from ...db.session import Database
-lazy from ...domain import (
+lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.session import Database
+lazy from overture.domain import (
     ArtType,
     AssetScope,
     CollectionPosterStyle,
     JobStatus,
     JobType,
 )
-lazy from ...repositories.downloads import DownloadJobRepository
-lazy from ...utils.time import utc_now
+lazy from overture.repositories.downloads import DownloadJobRepository
+lazy from overture.utils.time import utc_now
 
 
 @dataclass(slots=True, frozen=True)

@@ -7,14 +7,13 @@ re-fetch and re-hash the same image.
 
 lazy import logging
 
-lazy import httpx2
-
-lazy from ...config import Settings
-lazy from ...integrations.proxy import ProxyClientManager
-lazy from ...media_servers.registry import ProviderRegistry
-lazy from ...utils.cache import AsyncMemoizer
-lazy from ...utils.image_fetch import FetchedImage, fetch_image
-lazy from ..image_workers import ImageWorkers
+lazy from overture.config import Settings
+lazy from overture.integrations.proxy import ProxyClientManager
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.utils.cache import AsyncMemoizer
+lazy from overture.utils.failures import EXPECTED_ERRORS
+lazy from overture.utils.image_fetch import FetchedImage, fetch_image
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +83,6 @@ class ArtMatcherCache:
                 if fresh
                 else await self._hashes.get_or_compute(url, compute)
             )
-        except (httpx2.HTTPError, OSError, ValueError) as exc:
+        except EXPECTED_ERRORS as exc:
             logger.debug("Could not fingerprint a remote image: %s", exc)
             return None

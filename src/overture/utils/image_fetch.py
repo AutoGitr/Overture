@@ -23,14 +23,15 @@ lazy from urllib.request import getproxies
 lazy import httpx2
 lazy from PIL import Image, ImageFile
 
-lazy from .image import (
+lazy from overture.utils.errors import UnavailableError, UpstreamError
+lazy from overture.utils.image import (
     UnsupportedImageFormatError,
     encoded_image_format,
     saved_image_extension,
 )
-lazy from .progress import BytesProgress
-lazy from .rate_limit import RateLimitPause, retry_after_seconds
-lazy from .ssrf import is_blocked_ip, is_private_url
+lazy from overture.utils.progress import BytesProgress
+lazy from overture.utils.rate_limit import RateLimitPause, retry_after_seconds
+lazy from overture.utils.ssrf import is_blocked_ip, is_private_url
 
 SUPPORTED_IMAGE_CONTENT_TYPES = frozenset(
     {
@@ -46,7 +47,7 @@ _UNTYPED_CONTENT_TYPES = frozenset({"application/octet-stream", "binary/octet-st
 
 
 REMOTE_IMAGE_REQUEST_HEADERS = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "Accept": "image/jpeg,image/png,image/*;q=0.8,*/*;q=0.5",
         "User-Agent": "Overture/1.0",
     }
@@ -75,16 +76,20 @@ MAX_IMAGE_REDIRECTS = 5
 IMAGE_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 
 
-class RemoteImageError(ValueError):
-    """Raised when a remote image cannot be fetched or fails validation."""
+class RemoteImageError(UpstreamError):
+    """A remote image cannot be fetched, or is not one Overture takes."""
 
 
 class ImageNotFoundError(RemoteImageError):
-    """Raised when the host holds no image at the URL."""
+    """The host holds no image at the URL."""
 
 
-class RateLimitedError(RemoteImageError):
-    """Raised when an image host is rate-limiting Overture."""
+class RateLimitedError(RemoteImageError, UnavailableError):
+    """An image host is rate-limiting Overture."""
+
+
+class ImageHostUnreachableError(RemoteImageError, UnavailableError):
+    """An image host did not answer, or broke off its answer."""
 
 
 #: How often background work asks a rate-limiting host again, each time after
@@ -160,7 +165,10 @@ async def _safe_redirect_url(
     if not location:
         return None
 
-    next_url = urljoin(str(response.url) or current_url, location)
+    try:
+        next_url = urljoin(str(response.url) or current_url, location)
+    except ValueError:
+        return None
 
     if not await _is_allowed_image_url(
         next_url,
@@ -323,7 +331,7 @@ async def sniff_image_size(
                     return parser.image.size
     except RateLimitedError:
         raise
-    except httpx2.HTTPError, OSError, ValueError:
+    except RemoteImageError, httpx2.HTTPError, httpx2.InvalidURL, OSError, ValueError:
         return 0, 0
     return 0, 0
 
@@ -374,6 +382,8 @@ async def fetch_image(
 
     Raises:
         RateLimitedError: When the host still rate-limits after the retries.
+        ImageHostUnreachableError: When the host does not answer.
+        RemoteImageError: When it answers anything but an image Overture takes.
     """
     retries_left = rate_limit_retries
     while True:
@@ -393,6 +403,10 @@ async def fetch_image(
             if not retries_left:
                 raise
             retries_left -= 1
+        except (httpx2.HTTPError, httpx2.InvalidURL) as exc:
+            raise ImageHostUnreachableError(
+                f"Could not reach {_host(url)}: {str(exc) or type(exc).__name__}"
+            ) from exc
 
 
 async def _fetch_image_once(

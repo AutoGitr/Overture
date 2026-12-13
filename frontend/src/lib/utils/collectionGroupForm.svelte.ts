@@ -125,8 +125,9 @@ export class CollectionGroupForm {
    */
   dropUnoffered() {
     const generator = this.generator;
-    if (generator?.smart && !spansPlex(this.libraries(), generator.library_ids))
+    if (generator?.smart && !spansPlex(this.libraries(), generator.library_ids)) {
       generator.smart = false;
+    }
     const values = generator?.custom_values ?? [];
     for (const value of values) {
       if (!this.mediaTypes.includes("movie")) delete value.criteria.movie;

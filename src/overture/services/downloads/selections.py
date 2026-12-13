@@ -1,12 +1,12 @@
 """Download the selections an item recorded before it had a local folder."""
 
-lazy from ...db.ledger import read_asset, selection
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.session import Database
-lazy from ...domain import ITEM_ART_TYPES, ArtType, ServerAsset
-lazy from ...repositories.seasons import SeasonRepository
-lazy from .queue import JobTarget
-lazy from .service import DownloadService
+lazy from overture.db.ledger import read_asset, selection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.session import Database
+lazy from overture.domain import ITEM_ART_TYPES, ArtType, ServerAsset
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.services.downloads.queue import JobTarget
+lazy from overture.services.downloads.service import DownloadService
 
 
 async def queue_saved_selection_downloads(

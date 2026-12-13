@@ -3,7 +3,6 @@
   import type { ArtCandidate } from "../../generated/rest/types.gen";
   import { candidateImageUrl, candidateSourceLabel } from "../utils/artDisplay";
   import { distanceBand } from "../utils/matchStatus";
-  
 
   let {
     art,
@@ -25,12 +24,16 @@
   let source = $derived(candidateSourceLabel(art));
   let style = $derived(art.poster_style && COLLECTION_POSTER_LABELS[art.poster_style]);
   let resolution = $derived(formatResolution(art.width, art.height));
-  let infoBadge = $derived(
-    [showSource && source, style, resolution].filter(Boolean).join(" | "),
-  );
+  let infoBadge = $derived([showSource && source, style, resolution].filter(Boolean).join(" | "));
   // The image is decorative, so the button says what it chooses.
   let label = $derived(
-    ["Use", style && `${style.toLowerCase()} poster`, "artwork", resolution, source && `from ${source}`]
+    [
+      "Use",
+      style && `${style.toLowerCase()} poster`,
+      "artwork",
+      resolution,
+      source && `from ${source}`,
+    ]
       .filter(Boolean)
       .join(" "),
   );

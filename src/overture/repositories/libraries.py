@@ -7,10 +7,10 @@ lazy from typing import Protocol
 lazy from sqlmodel import col, func, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ..db.models.library import Library
-lazy from ..db.models.media_item import MediaItem
-lazy from ..db.models.media_item_copy import MediaItemCopy
-lazy from ..domain import MediaType
+lazy from overture.db.models.library import Library
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.media_item_copy import MediaItemCopy
+lazy from overture.domain import MediaType
 
 
 class ListedLibrary(Protocol):

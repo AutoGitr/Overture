@@ -11,6 +11,7 @@ lazy import pytest
 
 lazy from overture.services import image_workers
 lazy from overture.utils import process
+lazy from overture.utils.errors import OvertureError
 
 
 @pytest.fixture
@@ -84,7 +85,7 @@ async def test_output_limits_fail_the_operation_and_reap_the_child(
     child.stderr.feed_eof()
     on_line = AsyncMock()
 
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises(OvertureError, match=message):
         await process.run_process(
             ["tool"], deadline=1, capture=capture, on_line=on_line
         )
@@ -144,7 +145,7 @@ async def test_cancellation_during_spawn_waits_for_ownership_before_cleanup(
     entered = asyncio.Event()
     release = asyncio.Event()
 
-    async def spawn(*args: str, **kwargs: object) -> Mock:
+    async def spawn(*_args: str, **_kwargs: object) -> Mock:
         entered.set()
         await release.wait()
         return child

@@ -13,11 +13,11 @@ lazy from sqlalchemy import ColumnElement
 lazy from sqlmodel import col, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...db.models.collection_group import CollectionGroup
-lazy from ...db.models.preset_use import PresetUse
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...schemas.catalog import ContributionIssue
-lazy from ...schemas.collection_presets import (
+lazy from overture.db.models.collection_group import CollectionGroup
+lazy from overture.db.models.preset_use import PresetUse
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.schemas.catalog import ContributionIssue
+lazy from overture.schemas.collection_presets import (
     CollectionPresetFile,
     PortableCollection,
     PortableGroup,
@@ -29,7 +29,7 @@ lazy from ...schemas.collection_presets import (
     PresetUseReview,
     PresetUses,
 )
-lazy from ...schemas.collections import (
+lazy from overture.schemas.collections import (
     CollectionContent,
     CollectionContentPolicy,
     CollectionGenerator,
@@ -37,14 +37,14 @@ lazy from ...schemas.collections import (
     CollectionRuleWrite,
     CollectionUpdate,
 )
-lazy from ...utils.errors import PublicServiceError
-lazy from ..catalog.issue import preset_issue
-lazy from .access import CollectionAccess
-lazy from .display import saved_options
-lazy from .editor import CollectionEditor
-lazy from .groups import CollectionGroups
-lazy from .presets import CollectionPresets
-lazy from .rules import rule_read
+lazy from overture.services.catalog.issue import preset_issue
+lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.display import saved_options
+lazy from overture.services.collections.editor import CollectionEditor
+lazy from overture.services.collections.groups import CollectionGroups
+lazy from overture.services.collections.presets import CollectionPresets
+lazy from overture.services.collections.rules import rule_read
+lazy from overture.utils.errors import NotFoundError, UpstreamError
 
 #: What a preset item's parts are called when OvertureDB changes them.
 _PARTS: Mapping[str, str] = {
@@ -110,8 +110,8 @@ class PresetUseTracker:
         """Return the OvertureDB issue that contributes *subject* as a preset.
 
         Raises:
-            PublicServiceError: 404 for a collection or group that does not
-                exist, 409 for a collection Overture does not manage.
+            NotFoundError: For a collection or group that does not exist.
+            ConflictError: For a collection Overture does not manage.
         """
         async with self._access.database.read_session() as session:
             owner = await self._owner(session, subject)
@@ -148,13 +148,13 @@ class PresetUseTracker:
         """Keep the item a collection or set was just saved from, as OvertureDB has it.
 
         Raises:
-            PublicServiceError: 404 for a collection, group or preset item that
-                does not exist; 502 when OvertureDB's presets cannot be read.
+            NotFoundError: For a collection, group or preset item that does not exist.
+            UpstreamError: When OvertureDB's presets cannot be read.
         """
         listing = await self._listing(body.preset_id)
         current = _item(listing, body.item, group=body.group is not None)
         if current is None:
-            raise PublicServiceError(404, f"OvertureDB's preset has no {body.item}")
+            raise NotFoundError(f"OvertureDB's preset has no {body.item}")
         async with self._access.database.write_session() as session:
             owner = await self._owner(session, body)
             row = (await session.exec(select(PresetUse).where(owner))).first()
@@ -180,8 +180,8 @@ class PresetUseTracker:
         ``None`` says so.
 
         Raises:
-            PublicServiceError: 404 for a collection or group saved from no
-                preset; 502 when OvertureDB's presets cannot be read.
+            NotFoundError: For a collection or group saved from no preset.
+            UpstreamError: When OvertureDB's presets cannot be read.
         """
         async with self._access.database.read_session() as session:
             row = (
@@ -190,7 +190,7 @@ class PresetUseTracker:
                 )
             ).first()
         if row is None:
-            raise PublicServiceError(404, "It was not saved from a preset")
+            raise NotFoundError("It was not saved from a preset")
         listing = await self._listing(row.preset_id)
         current = _item(listing, row.item, group=row.group_id is not None)
         if current is None:
@@ -288,7 +288,7 @@ class PresetUseTracker:
     async def _listing(self, preset_id: str) -> PresetListing | None:
         gallery = await self._presets.gallery()
         if gallery.error:
-            raise PublicServiceError(502, gallery.error)
+            raise UpstreamError(gallery.error)
         return next(
             (listing for listing in gallery.presets if listing.id == preset_id), None
         )
@@ -328,7 +328,7 @@ class PresetUseTracker:
         """The condition naming the use of *subject*'s collection or group.
 
         Raises:
-            PublicServiceError: 404 for a collection or group that does not exist.
+            NotFoundError: For a collection or group that does not exist.
         """
         if subject.collection_id is not None:
             await self._access.require_managed(session, subject.collection_id)
@@ -341,7 +341,7 @@ class PresetUseTracker:
     async def _group_id(session: AsyncSession, name: str) -> int:
         group = await CollectionRepository(session).group(name.strip())
         if group is None or group.id is None:
-            raise PublicServiceError(404, "Collection group not found")
+            raise NotFoundError("Collection group not found")
         return group.id
 
     @staticmethod

@@ -5,7 +5,7 @@ lazy from typing import Any, ClassVar
 
 lazy from sqlmodel import Field, SQLModel
 
-lazy from ...utils.time import utc_now
+lazy from overture.utils.time import utc_now
 
 
 class ApiKey(SQLModel, table=True):

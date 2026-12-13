@@ -17,6 +17,7 @@ lazy from overture.utils import rate_limit
 lazy from overture.utils.image_fetch import (
     MAX_IMAGE_BYTES,
     FetchedImage,
+    ImageHostUnreachableError,
     ImageNotFoundError,
     RateLimitedError,
     RemoteImageError,
@@ -89,6 +90,25 @@ def test_content_type_and_tmdb_preview_helpers() -> None:
     assert (
         is_supported_remote_image_type("image/webp", allow_generic_image=True) is True
     )
+
+
+@pytest.mark.parametrize(
+    ("failure", "kind"),
+    [
+        (httpx2.ConnectError("refused"), ImageHostUnreachableError),
+        (httpx2.RemoteProtocolError("cut off"), ImageHostUnreachableError),
+    ],
+)
+async def test_a_host_that_does_not_answer_is_named(
+    failure: Exception, kind: type[RemoteImageError]
+) -> None:
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        raise failure
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+        with pytest.raises(kind, match=r"images\.test") as raised:
+            await fetch_image("https://images.test/a.png", client)
+    assert raised.value.__cause__ is failure
 
 
 async def test_fetch_image_rejects_unsupported_content_type() -> None:
@@ -437,9 +457,8 @@ async def test_a_rate_limited_host_pauses_only_its_own_later_fetches(
     raise_if_rate_limited()
 
 
-async def test_a_failed_status_names_the_host_without_pausing_it(
-    pause_clock: PauseClock,
-) -> None:
+@pytest.mark.usefixtures("pause_clock")
+async def test_a_failed_status_names_the_host_without_pausing_it() -> None:
     transport = _host_handler({"tpdb.test": [httpx2.Response(404)]})
     async with httpx2.AsyncClient(transport=transport) as client:
         with pytest.raises(
@@ -452,9 +471,8 @@ async def test_a_failed_status_names_the_host_without_pausing_it(
     raise_if_rate_limited()
 
 
-async def test_sniffing_reports_a_rate_limit_instead_of_no_size(
-    pause_clock: PauseClock,
-) -> None:
+@pytest.mark.usefixtures("pause_clock")
+async def test_sniffing_reports_a_rate_limit_instead_of_no_size() -> None:
     transport = _host_handler(
         {"tpdb.test": [httpx2.Response(404), httpx2.Response(429)]}
     )

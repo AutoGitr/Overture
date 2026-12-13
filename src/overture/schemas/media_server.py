@@ -2,10 +2,10 @@
 
 lazy from typing import Self
 
-lazy from ..domain import MediaServerState, MediaType, ServerType
-lazy from ..media_servers.adapters import ServerSection
-lazy from ..media_servers.health import MediaServerHealth
-lazy from .base import PublicText, StrictBaseModel
+lazy from overture.domain import MediaServerState, MediaType, ServerType
+lazy from overture.media_servers.adapters import ServerSection
+lazy from overture.media_servers.health import MediaServerHealth
+lazy from overture.schemas.base import PublicText, StrictBaseModel
 
 
 class ServerLibraryRead(StrictBaseModel):

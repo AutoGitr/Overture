@@ -10,8 +10,8 @@ lazy from sqlmodel import (
     UniqueConstraint,
 )
 
-lazy from ...domain import TermKind
-lazy from ..columns import enum_type, typed_columns
+lazy from overture.db.columns import enum_type, typed_columns
+lazy from overture.domain import TermKind
 
 
 class Term(SQLModel, table=True):

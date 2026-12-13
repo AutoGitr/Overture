@@ -89,9 +89,14 @@
       "groupName": "Tooling, Linters & Testing Rules"
     },
     {
-      "description": "Python must be the same exact version in requires-python, .python-version and any image, in both repositories",
+      "description": "Python must be the same exact version in .python-version and any image, in both repositories",
       "matchPackageNames": ["python"],
       "groupName": "Python Version"
+    },
+    {
+      "description": "requires-python names a minor version, which is changed by hand with the code that needs it",
+      "matchDepTypes": ["requires-python"],
+      "enabled": false
     },
     {
       "description": "uv must be the same version everywhere: required-version, which CI reads, and any image that runs it",

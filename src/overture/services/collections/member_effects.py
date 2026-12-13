@@ -3,19 +3,19 @@
 lazy from collections import Counter
 lazy from collections.abc import Sequence
 
-lazy from ...db.models.settings import AppSettings
-lazy from ...domain import ARR_ADDED_TAG, MediaType
-lazy from ...integrations.arr import ArrClient, ArrRequest, ArrTitle
-lazy from ...integrations.tmdb import TMDBClient
-lazy from ...repositories.collection_items import CollectionItem
-lazy from ...schemas.collections import (
+lazy from overture.db.models.settings import AppSettings
+lazy from overture.domain import ARR_ADDED_TAG, MediaType
+lazy from overture.integrations.arr import ArrClient, ArrRequest, ArrTitle
+lazy from overture.integrations.tmdb import TMDBClient
+lazy from overture.repositories.collection_items import CollectionItem
+lazy from overture.schemas.collections import (
     CollectionMissing,
     CollectionMissingTitle,
     CollectionRequestResult,
     FilterGroup,
 )
-lazy from ...utils.errors import PublicServiceError
-lazy from .sources import SourceResolver
+lazy from overture.services.collections.sources import SourceResolver
+lazy from overture.utils.errors import InvalidRequestError, OvertureError
 
 #: Missing titles the panel lists, each looked up on TMDB once.
 MISSING_LIMIT = 100
@@ -107,8 +107,8 @@ class MemberEffects:
         for tmdb_id in tmdb_ids:
             try:
                 external = await self._external_id(media_type, tmdb_id)
-            except PublicServiceError as exc:
-                result.errors.append(f"TMDB {tmdb_id}: {exc.message}")
+            except OvertureError as exc:
+                result.errors.append(f"TMDB {tmdb_id}: {exc}")
                 continue
             if external is None:
                 result.errors.append(f"TMDB {tmdb_id} has no TVDB ID for Sonarr")
@@ -122,8 +122,8 @@ class MemberEffects:
             )
             try:
                 await arr.add(external, request)
-            except PublicServiceError as exc:
-                result.errors.append(f"TMDB {tmdb_id}: {exc.message}")
+            except OvertureError as exc:
+                result.errors.append(f"TMDB {tmdb_id}: {exc}")
                 continue
             held.add(external)
             result.requested += 1
@@ -182,14 +182,13 @@ async def _arr_request(
         else settings.sonarr_quality_profile_id
     )
     if profile is None:
-        raise PublicServiceError(422, f"Choose a {name} quality profile in Settings")
+        raise InvalidRequestError(f"Choose a {name} quality profile in Settings")
     folder = library_root_folder(
         await arr.root_folders(), titles, _library_ids(library, media_type), media_type
     )
     if folder is None:
         kind = "movies" if movie else "shows"
-        raise PublicServiceError(
-            422,
+        raise InvalidRequestError(
             f"{name} holds none of this library's {kind} yet, so Overture can't "
             f"tell which root folder to add them to; add one there first",
         )

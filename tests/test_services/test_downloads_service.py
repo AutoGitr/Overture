@@ -61,6 +61,7 @@ lazy from overture.utils.hashing import compute_bytes_hash
 lazy from overture.utils.image_fetch import (
     RATE_LIMIT_RETRIES,
     FetchedImage,
+    ImageHostUnreachableError,
     RateLimitedError,
 )
 lazy from overture.utils.phash import PHASH_HEX_LENGTH
@@ -736,7 +737,6 @@ async def test_process_art_job_allows_trusted_private_media_server_url(
 async def test_process_art_job_blocks_untrusted_private_url(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    isolated_session_factory: async_sessionmaker[AsyncSession],
     *,
     app_config: Settings,
     database: Database,
@@ -788,10 +788,9 @@ async def test_process_art_job_blocks_untrusted_private_url(
             "tpdb.test is rate limiting requests; pausing them for 60s",
         ),
         (
-            httpx2.ConnectError("Connection refused"),
+            ImageHostUnreachableError("Could not reach tpdb.test: Connection refused"),
             "Could not reach tpdb.test: Connection refused",
         ),
-        (httpx2.ReadTimeout(""), "Could not reach tpdb.test: ReadTimeout"),
     ],
 )
 async def test_art_download_failures_say_why(
@@ -834,7 +833,7 @@ async def test_art_download_failures_say_why(
         database=database,
     )
 
-    with pytest.raises(DownloadError) as exc:
+    with pytest.raises(type(failure)) as exc:
         await handler.download(job, item, _noop_progress)
     assert str(exc.value) == message
 
@@ -932,7 +931,6 @@ async def test_process_season_poster_job_updates_asset_and_parent_aggregates(
 
 async def test_process_theme_job_writes_theme_and_updates_item(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     isolated_session_factory: async_sessionmaker[AsyncSession],
     *,
     app_config: Settings,
@@ -1293,7 +1291,7 @@ async def test_cancel_jobs_cancels_running_task(
     download_stopped = asyncio.Event()
 
     class HangingResolver:
-        async def download_audio(self, **kwargs: Any) -> Any:
+        async def download_audio(self, **_kwargs: Any) -> Any:
             download_started.set()
             try:
                 await asyncio.Event().wait()
@@ -1394,7 +1392,7 @@ async def test_stop_during_file_write_finishes_file_and_metadata(
         return FetchedImage(data, "image/jpeg")
 
     class Resolver:
-        async def download_audio(self, **kwargs: Any) -> ThemeAudio:
+        async def download_audio(self, **_kwargs: Any) -> ThemeAudio:
             return ThemeAudio(audio_bytes=data, title="Theme", duration=60)
 
     monkeypatch.setattr(art_module, "is_private_url", public_url)
@@ -1632,7 +1630,7 @@ async def test_art_download_from_a_down_media_server_gives_its_reason(
     database: Database,
 ) -> None:
     async def fail(*_args: object, **_kwargs: object) -> FetchedImage:
-        raise httpx2.ConnectError("Connection refused")
+        raise ImageHostUnreachableError("Connection refused")
 
     monkeypatch.setattr(art_module, "fetch_image", fail)
     movie_dir = tmp_path / "Movie"

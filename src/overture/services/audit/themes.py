@@ -4,27 +4,18 @@ lazy import logging
 lazy from dataclasses import dataclass
 lazy from pathlib import Path
 
-lazy from ...db.ledger import (
-    FileFacts,
-    local_file,
-    read_asset,
-)
-lazy from ...db.models.media_item import MediaItem
-lazy from ...domain import ServerAsset
-lazy from ...media_servers.adapters import ServerTheme
-lazy from ...media_servers.registry import Provider
-lazy from ...schemas.audit import (
-    AuditResult,
-    AuditStatus,
-)
-lazy from ...utils.audio import audio_hash, ffprobe_duration
-lazy from ...utils.threads import owned_thread
-lazy from ..server_copies import READ_ERRORS
-lazy from ..server_identity import resolve_owners
-lazy from .context import AuditContext, finding, for_server
-lazy from .work import (
-    AuditTarget,
-)
+lazy from overture.db.ledger import FileFacts, local_file, read_asset
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.domain import ServerAsset
+lazy from overture.media_servers.adapters import ServerTheme
+lazy from overture.media_servers.registry import Provider
+lazy from overture.schemas.audit import AuditResult, AuditStatus
+lazy from overture.services.audit.context import AuditContext, finding, for_server
+lazy from overture.services.audit.work import AuditTarget
+lazy from overture.services.server_identity import resolve_owners
+lazy from overture.utils.audio import audio_hash, ffprobe_duration
+lazy from overture.utils.failures import EXPECTED_ERRORS
+lazy from overture.utils.threads import owned_thread
 
 logger = logging.getLogger(__name__)
 
@@ -211,7 +202,7 @@ async def _compare_served_theme(
         served = await context.server_copies.served_theme(
             provider, url, compared_with=local_hash
         )
-    except READ_ERRORS as exc:
+    except EXPECTED_ERRORS as exc:
         logger.debug("Could not download the server theme: %s", exc)
         return finding(
             result,

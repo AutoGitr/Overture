@@ -48,7 +48,7 @@ describe("REST transport", () => {
   });
 
   it("reports session expiry for authenticated failures", async () => {
-    const expired = vi.fn();
+    const expired = vi.fn<() => void>();
     setUnauthorizedHandler(expired);
     mockFetch({ detail: "token expired" }, { status: 401 });
 
@@ -60,7 +60,7 @@ describe("REST transport", () => {
   });
 
   it("keeps a failed sign-in local to the login form", async () => {
-    const expired = vi.fn();
+    const expired = vi.fn<() => void>();
     setUnauthorizedHandler(expired);
     mockFetch({ detail: "Invalid credentials" }, { status: 401 });
     await expect(overtureFetch("/api/auth/login", { method: "POST" })).rejects.toMatchObject({
@@ -84,12 +84,9 @@ describe("REST transport", () => {
   it.each(["/api/settings", "/api/auth/me", "/api/auth/config"])(
     "discards a late unauthorized response after the session has changed: %s",
     async (path) => {
-      const expired = vi.fn();
+      const expired = vi.fn<() => void>();
       setUnauthorizedHandler(expired);
-      let respond!: (response: Response) => void;
-      const response = new Promise<Response>((resolve) => {
-        respond = resolve;
-      });
+      const { promise: response, resolve: respond } = Promise.withResolvers<Response>();
       vi.stubGlobal(
         "fetch",
         vi.fn(async () => response),

@@ -30,6 +30,7 @@ lazy from overture.services.catalog.index import CatalogIndex
 lazy from overture.services.catalog.lookup import (
     build_candidate,
 )
+lazy from overture.utils.errors import UpstreamError
 lazy from overture.utils.hashing import sha256_digest
 lazy from overture.utils.time import utc_now
 lazy from tests.http_mock import RecordingMockTransport
@@ -233,7 +234,7 @@ async def test_download_catalog_rejects_mismatched_checksum(
         return original_async_client(*args, **kwargs)
 
     monkeypatch.setattr(staging, "create_client", mock_client)
-    with pytest.raises(ValueError, match="SHA256SUMS verification"):
+    with pytest.raises(UpstreamError, match="SHA256SUMS verification"):
         await staging.download(tmp_path / "catalog.jsonl", CatalogSyncStats())
 
 
@@ -288,7 +289,7 @@ async def test_fetch_presets_verifies_checksums(
     assert len(presets) == 1
 
     checksums = bad_sums
-    with pytest.raises(ValueError, match="do not match their SHA256SUMS"):
+    with pytest.raises(UpstreamError, match="do not match their SHA256SUMS"):
         await catalog_presets.fetch_presets()
 
 
@@ -310,7 +311,7 @@ async def test_catalog_decompression_rejects_payload_over_limit(
         return original_async_client(*args, **kwargs)
 
     monkeypatch.setattr(staging, "create_client", mock_client)
-    with pytest.raises(ValueError, match="download failed"):
+    with pytest.raises(UpstreamError, match="decompressed size limit"):
         await staging.download(tmp_path / "catalog.jsonl", CatalogSyncStats())
 
 
@@ -405,7 +406,7 @@ async def test_default_catalog_url_targets_schema_version_directory_and_checksum
     assert catalog_mod.CATALOG_URL.endswith(f"/v{SCHEMA_VERSION}/catalog.jsonl.gz")
     digest = "a" * 64
     transport = RecordingMockTransport(
-        lambda request: httpx2.Response(
+        lambda _request: httpx2.Response(
             200, content=f"{digest}  catalog.jsonl.gz\n".encode()
         )
     )

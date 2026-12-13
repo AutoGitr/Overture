@@ -13,9 +13,9 @@ lazy from sqlmodel import (
     UniqueConstraint,
 )
 
-lazy from ...domain import MediaType
-lazy from ..columns import enum_type, typed_columns
-lazy from .media_item import MediaItem
+lazy from overture.db.columns import enum_type, typed_columns
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.domain import MediaType
 
 
 class MediaItemCopy(SQLModel, table=True):

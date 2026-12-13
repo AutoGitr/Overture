@@ -26,7 +26,7 @@ lazy from overture.services.catalog.export import (
     export_selections,
 )
 lazy from overture.utils.art_urls import PublicArtUrl, art_refusals
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import InvalidRequestError
 lazy from overture.utils.time import utc_now
 lazy from tests.collection_helpers import stored_collection
 lazy from tests.factories import seed_theme
@@ -113,7 +113,7 @@ async def test_export_rejects_conflicting_identities_instead_of_overwriting(
     ]
     db_session.add_all(items)
     await db_session.commit()
-    with pytest.raises(PublicServiceError, match="conflicting library selections"):
+    with pytest.raises(InvalidRequestError, match="conflicting library selections"):
         await export_selections(database, tmp_path)
 
 
@@ -183,7 +183,7 @@ async def test_export_archive_cleans_up_on_failure(
     ]
     db_session.add_all(items)
     await db_session.commit()
-    with pytest.raises(PublicServiceError):
+    with pytest.raises(InvalidRequestError):
         await export_archive(database, config_dir)
     assert list(config_dir.iterdir()) == []
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_ACCENT,
   DEFAULT_APPEARANCE,
@@ -13,7 +13,10 @@ describe("appearance preferences", () => {
   it("follows the device and keeps the one default accent when nothing is saved", () => {
     expect(loadAppearancePreferences()).toEqual(DEFAULT_APPEARANCE);
     expect(DEFAULT_APPEARANCE).toMatchObject({ theme: "system", accentColor: DEFAULT_ACCENT });
-    // The test device prefers dark mode.
+    expect(resolvedTheme("system")).toBe("light");
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(prefers-color-scheme: dark)",
+    }));
     expect(resolvedTheme("system")).toBe("dark");
     applyAppearancePreferences(loadAppearancePreferences());
     expect(document.documentElement).toHaveAttribute("data-theme", "dark");

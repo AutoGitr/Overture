@@ -5,8 +5,8 @@ lazy from typing import Any, ClassVar
 
 lazy from sqlmodel import JSON, Field, Index, Relationship, SQLModel
 
-lazy from ...domain import JobKind, JobOutcome
-lazy from ..columns import enum_type, typed_columns
+lazy from overture.db.columns import enum_type, typed_columns
+lazy from overture.domain import JobKind, JobOutcome
 
 
 class JobRun(SQLModel, table=True):

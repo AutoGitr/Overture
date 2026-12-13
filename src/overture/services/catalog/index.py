@@ -6,16 +6,16 @@ lazy from typing import Self
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...db.models.catalog import CatalogCollection, CatalogItem
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.models.settings import get_app_settings
-lazy from ...domain import ArtType, CollectionPosterStyle, ThemeRunSource
-lazy from ...repositories.catalog import CatalogRepository
-lazy from ..collections.policy import resolve_policy
-lazy from ..schedule_store import catalog_enabled
-lazy from .entries import CatalogArt, catalog_collection_poster
+lazy from overture.db.models.catalog import CatalogCollection, CatalogItem
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.domain import ArtType, CollectionPosterStyle, ThemeRunSource
+lazy from overture.repositories.catalog import CatalogRepository
+lazy from overture.services.catalog.entries import CatalogArt, catalog_collection_poster
+lazy from overture.services.collections.policy import resolve_policy
+lazy from overture.services.schedule_store import catalog_enabled
 
 
 def catalog_art_url(
@@ -70,7 +70,7 @@ class CatalogPick:
 
     @property
     def reason(self) -> str:
-        """Return why no catalog offers anything, one clause per catalog."""
+        """Why no catalog offers anything, one clause per catalog."""
         return "; ".join(self.notes)
 
 

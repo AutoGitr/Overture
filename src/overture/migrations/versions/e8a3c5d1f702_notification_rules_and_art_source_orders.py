@@ -64,7 +64,7 @@ def _retype_auto_art(
             batch.drop_constraint(f"ck_{table}_{column}", type_="check")
         for old, new in converted.items():
             conn.exec_driver_sql(
-                f"UPDATE {table} SET {column} = ? WHERE {column} = ?",  # noqa: S608 -- fixed table and column names
+                f"UPDATE {table} SET {column} = ? WHERE {column} = ?",  # ruff: ignore[suspicious-sql-string-construction] -- fixed table and column names
                 (new, old),
             )
         with op.batch_alter_table(table) as batch:

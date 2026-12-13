@@ -8,30 +8,32 @@ lazy from typing import Annotated
 
 lazy from fastapi import Path, Query
 
-lazy from ..dependencies import TmdbItemsDep
-lazy from ..domain import ArtSource, CatalogMediaType, TmdbSearchBy
-lazy from ..schemas.art import ArtSourcesResponse, SaveArtRequest
-lazy from ..schemas.catalog import CatalogSources
-lazy from ..schemas.library import ItemSelectionResponse
-lazy from ..schemas.themes import SelectThemeRequest
-lazy from ..schemas.tmdb import (
-    CollectionArtworkSource,
-    TmdbCollectionResponse,
-    TmdbItemPreview,
-    TmdbPersonSearchResponse,
-    TmdbSearchResponse,
-)
-lazy from .auth import authenticated_router
-lazy from .parameters import (
+lazy from overture.dependencies import TmdbItemsDep
+lazy from overture.domain import ArtSource, CatalogMediaType, TmdbSearchBy
+lazy from overture.routers.auth import authenticated_router
+lazy from overture.routers.parameters import (
     ArtTypePath,
     MediaTypePath,
     MediaTypeQuery,
     TmdbCollectionIdPath,
     TmdbIdPath,
 )
-lazy from .responses import NOT_CONFIGURED, UPLOAD_GONE
+lazy from overture.routers.responses import SERVICE_RESPONSES, UPLOAD_GONE
+lazy from overture.schemas.art import ArtSourcesResponse, SaveArtRequest
+lazy from overture.schemas.catalog import CatalogSources
+lazy from overture.schemas.library import ItemSelectionResponse
+lazy from overture.schemas.themes import SelectThemeRequest
+lazy from overture.schemas.tmdb import (
+    CollectionArtworkSource,
+    TmdbCollectionResponse,
+    TmdbItemPreview,
+    TmdbPersonSearchResponse,
+    TmdbSearchResponse,
+)
 
-router = authenticated_router(prefix="/tmdb", tags=["tmdb"], responses=NOT_CONFIGURED)
+router = authenticated_router(
+    prefix="/tmdb", tags=["tmdb"], responses=SERVICE_RESPONSES
+)
 
 SeasonNumQuery = Annotated[
     int | None,
@@ -111,6 +113,7 @@ async def save_tmdb_art(
     tmdb_id: TmdbIdPath,
     art_type: ArtTypePath,
     body: SaveArtRequest,
+    *,
     tmdb_items: TmdbItemsDep,
     season_num: SeasonNumQuery = None,
 ) -> ItemSelectionResponse:

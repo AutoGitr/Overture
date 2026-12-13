@@ -11,10 +11,10 @@ lazy from sqlmodel import (
     UniqueConstraint,
 )
 
-lazy from ..columns import typed_columns
-lazy from .asset import Asset
-lazy from .download_job import DownloadJob
-lazy from .media_item import MediaItem
+lazy from overture.db.columns import typed_columns
+lazy from overture.db.models.asset import Asset
+lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.models.media_item import MediaItem
 
 
 class Season(SQLModel, table=True):

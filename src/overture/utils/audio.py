@@ -11,11 +11,12 @@ lazy from typing import Any, cast
 
 lazy import httpx2
 
-lazy from ..catalog_contract.contract import YOUTUBE_ID_PATTERN
-lazy from ..domain import ThemeIdSource
-lazy from .process import PROBE_SLOTS, run_process
-lazy from .temporary import operation_directory
-lazy from .threads import owned_thread
+lazy from overture.catalog_contract.contract import YOUTUBE_ID_PATTERN
+lazy from overture.domain import ThemeIdSource
+lazy from overture.utils.errors import OvertureError, UpstreamError
+lazy from overture.utils.process import PROBE_SLOTS, run_process
+lazy from overture.utils.temporary import operation_directory
+lazy from overture.utils.threads import owned_thread
 
 logger = logging.getLogger(__name__)
 
@@ -125,13 +126,7 @@ async def ffprobe_theme_metadata(path: Path) -> ThemeAudioMetadata | None:
             youtube_id_source=youtube_id_source,
             title=title,
         )
-    except (
-        TimeoutError,
-        json.JSONDecodeError,
-        UnicodeDecodeError,
-        OSError,
-        ValueError,
-    ) as exc:
+    except (OvertureError, OSError, ValueError) as exc:
         logger.debug("ffprobe could not read the metadata: %s", exc)
         return None
 
@@ -171,13 +166,32 @@ async def audio_hash(path: Path) -> str | None:
                 ],
                 deadline=FFPROBE_TIMEOUT_SECONDS,
             )
-    except (TimeoutError, OSError, ValueError) as exc:
+    except (OvertureError, OSError) as exc:
         logger.debug("ffmpeg could not hash the audio: %s", exc)
         return None
     algorithm, _, digest = result.stdout.decode(errors="replace").strip().partition("=")
     if result.returncode != 0 or algorithm != "SHA256" or not digest:
         return None
     return digest
+
+
+async def _save_audio(
+    client: httpx2.AsyncClient, url: str, headers: dict[str, Any], path: Path
+) -> None:
+    total = 0
+    with path.open("wb") as stream:
+        try:
+            async with client.stream("GET", url, headers=headers) as response:
+                response.raise_for_status()
+                async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+                    total += len(chunk)
+                    if total > MAX_REMOTE_AUDIO_BYTES:
+                        raise UpstreamError("Remote audio exceeds 50 MiB limit")
+                    await owned_thread(stream.write, chunk)
+        except (httpx2.HTTPError, httpx2.InvalidURL) as exc:
+            raise UpstreamError(
+                f"Could not download the audio: {type(exc).__name__}"
+            ) from exc
 
 
 @asynccontextmanager
@@ -191,22 +205,11 @@ async def downloaded_audio(
     """Download audio to a temporary file and yield it; it is removed on exit.
 
     Raises:
-        httpx2.HTTPError: The download failed.
-        ValueError: The audio is larger than ``MAX_REMOTE_AUDIO_BYTES``.
+        UpstreamError: The download failed, or the audio is larger than
+            ``MAX_REMOTE_AUDIO_BYTES``.
         OSError: The temporary file could not be written.
     """
     with operation_directory(config_dir) as tmp:
         path = tmp / "theme.mp3"
-        total = 0
-        with path.open("wb") as stream:
-            async with client.stream("GET", url, headers=headers) as response:
-                response.raise_for_status()
-                content_length = response.headers.get("content-length")
-                if content_length and int(content_length) > MAX_REMOTE_AUDIO_BYTES:
-                    raise ValueError("Remote audio exceeds 50 MiB limit")
-                async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
-                    total += len(chunk)
-                    if total > MAX_REMOTE_AUDIO_BYTES:
-                        raise ValueError("Remote audio exceeds 50 MiB limit")
-                    await owned_thread(stream.write, chunk)
+        await _save_audio(client, url, headers, path)
         yield path

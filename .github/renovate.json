@@ -9,7 +9,7 @@
       "enabled": false
     },
     {
-      "description": "svelte-check's default compiler integration requires TypeScript 6",
+      "description": "typescript-eslint supports TypeScript below 6.1, and svelte-check 7 only from 7.1",
       "matchPackageNames": ["typescript"],
       "allowedVersions": "<7"
     },
@@ -17,6 +17,16 @@
       "description": "Patch consumers of the js-yaml 4 API without forcing a major API change",
       "matchPackageNames": ["js-yaml"],
       "allowedVersions": "<5"
+    },
+    {
+      "description": "@hey-api/shared, which the cross-spawn override reaches, imports the `sync` that version 8 does not export",
+      "matchPackageNames": ["cross-spawn"],
+      "allowedVersions": "<8"
+    },
+    {
+      "description": "Deno's image tags start with the name of the variant, which no built-in versioning reads",
+      "matchPackageNames": ["denoland/deno"],
+      "versioning": "regex:^(?<compatibility>[a-z]+)-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
     },
     {
       "description": "Finished rather than abandoned: deepmerge comes only through Vite's plugins and argon2-cffi is the reference Argon2 binding",
@@ -27,6 +37,24 @@
       "description": "Bun must be the same version in package.json, which CI reads, and the image that builds the web interface",
       "matchPackageNames": ["bun", "oven/bun"],
       "groupName": "Bun"
+    },
+    {
+      "description": "Each source of a version ages on its own clock, so the branch waits until .python-version and the image both have one that is old enough",
+      "matchPackageNames": ["python"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumGroupSize": 2
+    },
+    {
+      "description": "The branch waits, as for Python, for required-version and the image",
+      "matchPackageNames": ["uv", "astral/uv"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumGroupSize": 2
+    },
+    {
+      "description": "The branch waits, as for Python, for packageManager and engines in both package.json files, and the image",
+      "matchPackageNames": ["bun", "oven/bun"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "minimumGroupSize": 5
     }
   ]
 }

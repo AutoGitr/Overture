@@ -10,7 +10,7 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import as_writer, configure_sqlite, run_migrations
 lazy from overture.domain import MediaType, Workflow
-lazy from overture.migrations import versions_at_head
+lazy from overture.migrations.head import versions_at_head
 lazy from overture.schemas.backup import BackupRetention
 lazy from overture.services.backup.files import BackupStore
 lazy from tests.media_servers import seed_test_server, served_item

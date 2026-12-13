@@ -1,6 +1,7 @@
 """Sync execution isolated from the scheduler and job lifecycle manager."""
 
 lazy import asyncio
+lazy import logging
 lazy from collections import Counter
 lazy from collections.abc import Sequence
 lazy from contextlib import AsyncExitStack
@@ -8,18 +9,21 @@ lazy from functools import partial
 lazy from pathlib import Path
 lazy from typing import Protocol
 
-lazy from ...domain import JobOutcome, MediaType, library_parts
-lazy from ...jobs.progress_log import Report
-lazy from ...jobs.runner import JobContext, ManagedJob, run_managed_job
-lazy from ...jobs.tally import JobTally
-lazy from ...media_servers.errors import MediaServerError
-lazy from ...media_servers.registry import Provider, ProviderRegistry, log_server
-lazy from ...utils.temporary import operation_directory
-lazy from .collection_sync import CollectionSync
-lazy from .reconciler import LibraryReconciler, ServerTurn
-lazy from .staging import StagedListing
-lazy from .tmdb_enrichment import TmdbEnrichment
-lazy from .tmdb_seasons import TmdbSeasonSync
+lazy from overture.domain import JobOutcome, MediaType, library_parts
+lazy from overture.jobs.progress_log import Report
+lazy from overture.jobs.runner import JobContext, ManagedJob, run_managed_job
+lazy from overture.jobs.tally import JobTally
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.registry import Provider, ProviderRegistry, log_server
+lazy from overture.services.sync.collection_sync import CollectionSync
+lazy from overture.services.sync.reconciler import LibraryReconciler, ServerTurn
+lazy from overture.services.sync.staging import StagedListing
+lazy from overture.services.sync.tmdb_enrichment import TmdbEnrichment
+lazy from overture.services.sync.tmdb_seasons import TmdbSeasonSync
+lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.temporary import operation_directory
+
+logger = logging.getLogger(__name__)
 
 
 class CollectionGroupRunner(Protocol):
@@ -141,11 +145,13 @@ async def _sync_groups(
             return
         if name not in existing:
             continue
-        try:
-            await groups.sync(name, job.report, library_ids=library_ids)
-        except Exception as exc:  # noqa: BLE001 -- one group's failure is reported; the rest go on
+        synced = await attempt(
+            f"Syncing the group {name}",
+            groups.sync(name, job.report, library_ids=library_ids),
+        )
+        if isinstance(synced, Failure):
             await job.report(
-                JobOutcome.ERROR, f"Group {name}", str(exc), finished=False
+                JobOutcome.ERROR, f"Group {name}", synced.reason, finished=False
             )
 
 
@@ -192,7 +198,7 @@ async def _report_down(
     await job.report(
         JobOutcome.ERROR,
         provider.server.title,
-        exc.message,
+        str(exc),
         finished=False,
         server=log_server(provider),
     )

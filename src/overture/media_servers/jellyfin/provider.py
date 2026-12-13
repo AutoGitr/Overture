@@ -5,8 +5,8 @@ lazy from dataclasses import replace
 lazy from datetime import datetime
 lazy from typing import ClassVar, override
 
-lazy from ...config import MediaServerConfig, Settings
-lazy from ...domain import (
+lazy from overture.config import MediaServerConfig, Settings
+lazy from overture.domain import (
     ArtType,
     CollectionOrder,
     ImageSize,
@@ -14,8 +14,7 @@ lazy from ...domain import (
     ServerAsset,
     ServerType,
 )
-lazy from ...utils.time import parse_calendar_date, parse_utc_datetime
-lazy from ..adapters import (
+lazy from overture.media_servers.adapters import (
     MAX_SEASONS_PER_SHOW,
     CollectionDetails,
     MemberWrite,
@@ -29,12 +28,15 @@ lazy from ..adapters import (
     server_path,
     video_resolution,
 )
-lazy from ..base import BaseMediaServerProvider
-lazy from ..collections import FolderThemes, NoCollectionThemes, ServerCollections
-lazy from ..errors import MediaServerError
-lazy from ..health import MediaServerHealthTracker
-lazy from ..wire import MediaBrowserItem, MediaBrowserPerson
-lazy from .client import (
+lazy from overture.media_servers.base import BaseMediaServerProvider
+lazy from overture.media_servers.collections import (
+    FolderThemes,
+    NoCollectionThemes,
+    ServerCollections,
+)
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.health import MediaServerHealthTracker
+lazy from overture.media_servers.jellyfin.client import (
     COLLECTION_TYPES,
     IMAGE_TYPES,
     ITEM_TYPES,
@@ -42,10 +44,12 @@ lazy from .client import (
     mediabrowser_stream_metadata,
     provider_ids,
 )
+lazy from overture.media_servers.wire import MediaBrowserItem, MediaBrowserPerson
+lazy from overture.utils.time import parse_calendar_date, parse_utc_datetime
 
 #: The media type each supported library collection type holds.
 _COLLECTION_MEDIA_TYPES = frozendict(
-    {collection: media_type for media_type, collection in COLLECTION_TYPES.items()}  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {collection: media_type for media_type, collection in COLLECTION_TYPES.items()}
 )
 
 
@@ -362,6 +366,18 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
             ),
             headers=self.client.auth_headers,
         )
+
+    @override
+    async def build_collection_image_request(
+        self,
+        server_item_id: str,
+        art_type: ArtType,
+        size: ImageSize | None,
+        *,
+        current_url: str,
+    ) -> ProviderImageRequest:
+        """Request a BoxSet's image as any item's: by its ID, not its address."""
+        return await self.build_provider_art_request(server_item_id, art_type, size)
 
     @override
     async def get_active_art_url(self, server_id: str, art_type: ArtType) -> str | None:

@@ -169,7 +169,7 @@ async def test_collection_scope_uses_catalog_order_and_never_searches_youtube(
 
 
 async def test_collections_run_beside_libraries_only_when_chosen(
-    *, app_config: Settings, database: Database
+    *, database: Database
 ) -> None:
     await _seed(database)
     for params, total in [
@@ -328,9 +328,7 @@ async def test_jellyfin_restores_a_missing_or_replaced_theme_and_keeps_an_unchan
     assert [target.target_url for target in queued] == expected
 
 
-async def test_runs_leave_unmanaged_collections_alone(
-    *, app_config: Settings, database: Database
-) -> None:
+async def test_runs_leave_unmanaged_collections_alone(*, database: Database) -> None:
     await _seed(database)
     async with database.write_session() as session:
         rule = await CollectionRepository(session).rule(1)

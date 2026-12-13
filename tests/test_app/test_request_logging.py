@@ -194,7 +194,7 @@ async def _run(
     return sent
 
 
-async def _waits_for_its_client(scope: Scope, receive: Receive, send: Send) -> None:
+async def _waits_for_its_client(_scope: Scope, receive: Receive, _send: Send) -> None:
     # As a file response does, it stops without answering once the client leaves.
     assert (await receive())["type"] == "http.disconnect"
 
@@ -224,7 +224,7 @@ async def test_a_client_that_left_before_any_answer_is_routine_not_an_error(
 async def test_an_app_that_answers_nothing_to_a_waiting_client_is_a_500(
     caplog: LogCaptureFixture,
 ) -> None:
-    async def silent(scope: Scope, receive: Receive, send: Send) -> None:
+    async def silent(_scope: Scope, _receive: Receive, _send: Send) -> None:
         return
 
     sent = await _run(RequestLogging(silent), left=False)
@@ -244,7 +244,7 @@ async def test_an_error_after_the_answer_started_is_logged_and_left_to_the_serve
 ) -> None:
     error = RuntimeError("stream broke")
 
-    async def breaks(scope: Scope, receive: Receive, send: Send) -> None:
+    async def breaks(_scope: Scope, _receive: Receive, send: Send) -> None:
         await send({"type": "http.response.start", "status": 200, "headers": []})
         raise error
 

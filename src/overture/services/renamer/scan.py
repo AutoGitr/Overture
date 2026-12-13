@@ -10,9 +10,9 @@ lazy from dataclasses import dataclass
 lazy from itertools import batched
 lazy from pathlib import Path
 
-lazy from ...config import Settings
-lazy from ...db.session import Database
-lazy from ...domain import (
+lazy from overture.config import Settings
+lazy from overture.db.session import Database
+lazy from overture.domain import (
     ITEM_ART_TYPES,
     ArtType,
     JobOutcome,
@@ -20,11 +20,12 @@ lazy from ...domain import (
     ServerAsset,
     text_sort_key,
 )
-lazy from ...jobs.runner import JobContext, ManagedJob, run_managed_job
-lazy from ...jobs.tally import RenamerTally
-lazy from ...repositories.media_items import MediaItemRepository
-lazy from ...schemas.renamer import AssetIssue, ScanRequest
-lazy from ...utils.assets import (
+lazy from overture.jobs.runner import JobContext, ManagedJob, run_managed_job
+lazy from overture.jobs.tally import RenamerTally
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.schemas.renamer import AssetIssue, ScanRequest
+lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.utils.assets import (
     IMAGE_EXTENSIONS,
     ITEM_ASSET_CANDIDATES,
     THEME_FILENAME,
@@ -35,13 +36,13 @@ lazy from ...utils.assets import (
     season_poster_candidates,
     season_poster_filename,
 )
-lazy from ...utils.concurrency import in_order
-lazy from ...utils.image import get_local_image_size
-lazy from ...utils.scratch import scratch_database
-lazy from ...utils.temporary import operation_directory
-lazy from ...utils.text import count_label
-lazy from ...utils.threads import owned_thread
-lazy from ..local_assets.service import LocalAssets
+lazy from overture.utils.concurrency import in_order
+lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.image import get_local_image_size
+lazy from overture.utils.scratch import scratch_database
+lazy from overture.utils.temporary import operation_directory
+lazy from overture.utils.text import count_label
+lazy from overture.utils.threads import owned_thread
 
 #: The names Overture reads for an item's poster and background.
 _ITEM_ART_NAMES = frozenset(
@@ -50,13 +51,11 @@ _ITEM_ART_NAMES = frozenset(
     for filename in ITEM_ASSET_CANDIDATES[art_type]
 )
 
-SCAN_ERRORS = (OSError, ValueError)
-
 #: Words in a file name that say which slot it fills, as Plex, Kodi and
 #: Jellyfin name local artwork. A file without one is only guessed from its
 #: shape, so it is flagged as a possible false positive.
 _SLOT_WORDS: frozendict[ServerAsset, frozenset[str]] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         ServerAsset.POSTER: frozenset({"poster", "folder", "cover"}),
         ServerAsset.BACKGROUND: frozenset({"background", "backdrop", "fanart", "art"}),
     }
@@ -321,19 +320,19 @@ _ISSUE_BATCH = 100
 
 async def _scan_folder(
     work: tuple[Path, MediaType], params: ScanRequest, *, app_config: Settings
-) -> tuple[Path, list[AssetIssue] | Exception]:
+) -> tuple[Path, list[AssetIssue] | Failure]:
     """Return a folder with its issues, or with the error that stopped its scan."""
     folder, media_type = work
-    try:
-        return folder, await owned_thread(
+    return folder, await attempt(
+        f"Scanning {folder}",
+        owned_thread(
             lambda: list(
                 scan_media_folder(
                     folder, media_type, params.art_types, app_config=app_config
                 )
             )
-        )
-    except SCAN_ERRORS as exc:
-        return folder, exc
+        ),
+    )
 
 
 async def run_scan(
@@ -356,7 +355,6 @@ async def run_scan(
         context,
         tally,
         database=database,
-        catch=SCAN_ERRORS,
         terminal_extras=lambda t: {"total_folders": t.total},
     ) as job:
         await job.started()
@@ -422,11 +420,11 @@ async def _report_folder(
     job: ManagedJob[RenamerTally],
     tally: RenamerTally,
     folder: Path,
-    found: list[AssetIssue] | Exception,
+    found: list[AssetIssue] | Failure,
 ) -> None:
     """Report one scanned folder: its error, or its issues a batch at a time."""
-    if isinstance(found, Exception):
-        await job.report(JobOutcome.ERROR, folder.name, str(found), issues=[])
+    if isinstance(found, Failure):
+        await job.report(JobOutcome.ERROR, folder.name, found.reason, issues=[])
         return
     first, *rest = list(batched(found, _ISSUE_BATCH, strict=False)) or [()]
     await job.report(

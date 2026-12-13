@@ -10,7 +10,10 @@ lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.domain import ServerType
 lazy from overture.media_servers.adapters import ServerSection
-lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.errors import (
+    MediaServerError,
+    MediaServerUnavailableError,
+)
 lazy from overture.media_servers.jellyfin.provider import JellyfinProvider
 lazy from tests.media_servers import TEST_SERVER_ID, server_of
 lazy from tests.runtime_helpers import (
@@ -19,9 +22,13 @@ lazy from tests.runtime_helpers import (
 )
 
 
-@pytest.mark.parametrize("status", [200, 502, 503])
+@pytest.mark.parametrize(
+    ("failure", "status"),
+    [(None, 200), (MediaServerError, 502), (MediaServerUnavailableError, 503)],
+)
 def test_library_http_error_contract(
     tmp_path: Path,
+    failure: type[MediaServerError] | None,
     status: int,
     authenticated_client: TestClient,
     test_app: FastAPI,
@@ -37,8 +44,8 @@ def test_library_http_error_contract(
     )
 
     async def sections() -> list[ServerSection]:
-        if status != 200:
-            raise MediaServerError("Media server is unavailable", status_code=status)
+        if failure is not None:
+            raise failure("Media server is unavailable")
         return []
 
     monkeypatch.setattr(provider, "get_sections", sections)
@@ -56,5 +63,5 @@ def test_library_http_error_contract(
     response = authenticated_client.get("/api/media-server/libraries")
     assert response.status_code == status
     assert response.json() == (
-        [] if status == 200 else {"detail": "Media server is unavailable"}
+        [] if failure is None else {"detail": "Media server is unavailable"}
     )

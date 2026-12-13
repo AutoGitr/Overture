@@ -2,7 +2,11 @@
   import type { AssetsArtJobEvent, AssetsThemesJobEvent } from "../../generated/ws";
   import DownloadQueue from "./DownloadQueue.svelte";
   import JobPanel from "./JobPanel.svelte";
-  import { type AssetsJobState, assetsArtState, assetsThemesState } from "../stores/assetsJobState.svelte";
+  import {
+    type AssetsJobState,
+    assetsArtState,
+    assetsThemesState,
+  } from "../stores/assetsJobState.svelte";
   import type { DownloadLane } from "../stores/downloadState.svelte";
   import { settingsState } from "../stores/settingsState.svelte";
   import { workflowStatusLabel } from "../utils/assetsPopup";

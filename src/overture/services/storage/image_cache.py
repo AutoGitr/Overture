@@ -24,16 +24,24 @@ lazy from contextlib import AbstractContextManager, suppress
 lazy from dataclasses import dataclass, field
 lazy from pathlib import Path
 
-lazy from ...domain import THUMB_BOUNDS
-lazy from ...utils.assets import SAVED_EXTENSIONS
-lazy from ...utils.file import StagedFile, staged_file, staged_leftovers
-lazy from ...utils.hashing import compute_bytes_hash, compute_file_hash, copy_with_hash
-lazy from ...utils.image import SAVED_MEDIA_TYPES, THUMB_EXTENSION, inspect_saved_image
-lazy from ...utils.locks import KeyedLock
-lazy from ...utils.path import is_within_roots, real_path
-lazy from ...utils.threads import owned_thread
-lazy from ..image_workers import ImageWorkers
-lazy from .media_files import PathTraversalError
+lazy from overture.domain import THUMB_BOUNDS
+lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.storage.media_files import PathTraversalError
+lazy from overture.utils.assets import SAVED_EXTENSIONS
+lazy from overture.utils.file import StagedFile, staged_file, staged_leftovers
+lazy from overture.utils.hashing import (
+    compute_bytes_hash,
+    compute_file_hash,
+    copy_with_hash,
+)
+lazy from overture.utils.image import (
+    SAVED_MEDIA_TYPES,
+    THUMB_EXTENSION,
+    inspect_saved_image,
+)
+lazy from overture.utils.locks import KeyedLock
+lazy from overture.utils.path import is_within_roots, real_path
+lazy from overture.utils.threads import owned_thread
 
 _ORIGINALS = "originals"
 _THUMBS = "thumbs"
@@ -74,12 +82,12 @@ class CachedOriginal:
 
     @property
     def extension(self) -> str:
-        """Return the file extension the image is saved under."""
+        """The file extension the image is saved under."""
         return self.path.suffix
 
     @property
     def media_type(self) -> str:
-        """Return the media type the image's bytes are encoded as."""
+        """The media type the image's bytes are encoded as."""
         return SAVED_MEDIA_TYPES[self.path.suffix]
 
 

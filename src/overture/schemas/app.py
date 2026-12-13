@@ -2,7 +2,7 @@
 
 lazy from typing import Literal
 
-lazy from .base import StrictBaseModel
+lazy from overture.schemas.base import StrictBaseModel
 
 
 class HealthResponse(StrictBaseModel):

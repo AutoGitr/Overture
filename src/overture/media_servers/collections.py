@@ -9,8 +9,12 @@ lazy from abc import ABC, abstractmethod
 lazy from collections.abc import Mapping, Sequence
 lazy from dataclasses import dataclass
 
-lazy from ..domain import ArtType, CollectionOrder, MediaType
-lazy from .adapters import CollectionDetails, MemberWrite, ServerCollection
+lazy from overture.domain import ArtType, CollectionOrder, MediaType
+lazy from overture.media_servers.adapters import (
+    CollectionDetails,
+    MemberWrite,
+    ServerCollection,
+)
 
 
 class UploadThemes(ABC):

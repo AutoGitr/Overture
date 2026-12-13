@@ -88,7 +88,7 @@ const HOMES: Record<string, Home> = {
   // is the interface's to map.
   "labels of a backend enum": {
     pattern:
-      /\w*LABELS\s*:\s*(?:Partial<)?Record<(?:FilterOperator|FilterField|CollectionOrder|ServerAsset|ArtType|AuditStatus|CollectionPosterStyle|ThemeIdSource|ServerType|MediaType|SetDimension|SourceType)\b/,
+      /LABELS\s*:\s*(?:Partial<)?Record<(?:FilterOperator|FilterField|CollectionOrder|ServerAsset|ArtType|AuditStatus|CollectionPosterStyle|ThemeIdSource|ServerType|MediaType|SetDimension|SourceType)\b/,
     homes: {},
   },
   // A field's length is the backend's, read from the generated TEXT_LIMITS.

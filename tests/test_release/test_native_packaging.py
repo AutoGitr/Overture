@@ -2,6 +2,7 @@
 
 lazy import importlib.util
 lazy from pathlib import Path
+lazy from types import ModuleType
 
 lazy import pytest
 
@@ -10,7 +11,7 @@ BUILD_SCRIPT = ROOT / "packaging/linux/build.py"
 INSTALL_SCRIPT = ROOT / "packaging/linux/install.sh"
 
 
-def _load_build_module():
+def _load_build_module() -> ModuleType:
     spec = importlib.util.spec_from_file_location("native_linux_build", BUILD_SCRIPT)
     assert spec is not None
     assert spec.loader is not None

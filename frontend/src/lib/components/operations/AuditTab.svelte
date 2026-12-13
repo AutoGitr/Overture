@@ -65,8 +65,9 @@
   const run = new OperationRun("audit", {
     blocker: () => {
       if (!scope.ready) return "Loading the folders...";
-      if (!scope.hasSelection && !checkCollections)
+      if (!scope.hasSelection && !checkCollections) {
         return "Choose a folder, the sidebar's titles or collections";
+      }
       const checks =
         (scope.hasSelection && (artTypes.length > 0 || checkThemes)) ||
         (checkCollections && (collectionArtTypes.length > 0 || checkThemes));
@@ -165,12 +166,12 @@
             result.art_type === "theme" || result.server_id == null
               ? []
               : {
-                    art_type: result.art_type,
-                    item_id: result.item_id,
-                    collection_id: result.collection_id,
-                    season_id: result.season_id,
-                    server_id: result.server_id,
-                  },
+                  art_type: result.art_type,
+                  item_id: result.item_id,
+                  collection_id: result.collection_id,
+                  season_id: result.season_id,
+                  server_id: result.server_id,
+                },
           ),
           themes: themes.flatMap((result) =>
             (result.item_id != null || result.collection_id != null) && result.server_id != null
@@ -202,7 +203,10 @@
 
 {#if !run.hasResults}
   <CardColumn>
-    <FolderScopeCard {scope} collections={settingsState.current.collections_supported ? collectionScope : undefined} />
+    <FolderScopeCard
+      {scope}
+      collections={settingsState.current.collections_supported ? collectionScope : undefined}
+    />
     <ArtTypeFiltersCard
       artTypes={scope.hasSelection ? artTypes : collectionArtTypes}
       hasSelectedFolders={scope.hasSelection || checkCollections}

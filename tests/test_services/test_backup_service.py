@@ -2,6 +2,7 @@
 
 lazy import asyncio
 lazy import sqlite3
+lazy from collections.abc import AsyncGenerator
 lazy from contextlib import asynccontextmanager, closing
 lazy from datetime import UTC, datetime
 lazy from pathlib import Path
@@ -28,13 +29,12 @@ lazy from overture.schemas.backup import (
 lazy from overture.services.backup import service as backup_module
 lazy from overture.services.backup.events import BackupEvents
 lazy from overture.services.backup.files import (
-    BackupInProgressError,
     BackupStore,
 )
 lazy from overture.services.backup.service import BackupService
 lazy from overture.services.scheduler import ScheduledJobInfo, SchedulerService
 lazy from overture.services.storage.image_cache import ImageCache
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import ConflictError, OvertureError
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import (
     RecordingPublisher,
@@ -77,8 +77,7 @@ async def test_scheduled_backup_is_independent_of_retention(
         operations.append("backup")
         return BackupCreatedResponse(filename="backup.db")
 
-    async def retention(*, database: Database, image_cache: ImageCache) -> None:
-        del image_cache
+    async def retention(**_: object) -> None:
         assert operations == ["backup"]
         assert publisher.names() == ["backup.started"]
         operations.append("retention")
@@ -121,12 +120,11 @@ async def test_manual_backup_rejects_busy_storage_with_409(
     ) -> BackupCreatedResponse:
         del retention
         assert reject_if_busy
-        raise BackupInProgressError("busy")
+        raise ConflictError("busy")
 
     monkeypatch.setattr(service.store, "create", create)
-    with pytest.raises(PublicServiceError) as raised:
+    with pytest.raises(ConflictError):
         await service.backup_now()
-    assert raised.value.status_code == 409
     assert publisher.names() == ["backup.started", "backup.failed"]
     assert service.events.job.final_snapshot is not None
     assert service.events.job.final_snapshot.event == "backup.failed"
@@ -211,9 +209,8 @@ async def test_inflight_backup_snapshot_and_durable_terminal_state(
         await asyncio.wait_for(entered.wait(), timeout=2)
         [snapshot] = builder.capture().jobs
         assert snapshot.event == "backup.progress"
-        with pytest.raises(PublicServiceError) as raised:
+        with pytest.raises(ConflictError):
             await backup_service.backup_now()
-        assert raised.value.status_code == 409
         stopping = asyncio.create_task(backup_service.stop())
         await asyncio.sleep(0)
         assert not stopping.done()
@@ -239,7 +236,8 @@ async def test_inflight_backup_snapshot_and_durable_terminal_state(
 
 @pytest.mark.parametrize("scheduled", [False, True])
 @pytest.mark.parametrize(
-    "failure", [OSError("disk unavailable"), SQLAlchemyError("database unavailable")]
+    "failure",
+    [OvertureError("disk unavailable"), SQLAlchemyError("database unavailable")],
 )
 async def test_backup_failure_is_announced_and_manual_calls_raise(
     backup_service: BackupService,
@@ -254,10 +252,9 @@ async def test_backup_failure_is_announced_and_manual_calls_raise(
     if scheduled:
         await backup_service.scheduler.trigger_job("auto_backup")
     else:
-        with pytest.raises(PublicServiceError) as raised:
+        with pytest.raises(type(failure)) as raised:
             await backup_service.backup_now()
-        assert raised.value.status_code == 500
-        assert raised.value.__cause__ is failure
+        assert raised.value is failure
     assert publisher.names() == ["backup.started", "backup.failed"]
     event = publisher.payloads("backup.failed")[0]
     assert event["scheduled"] is scheduled
@@ -323,7 +320,7 @@ async def test_backup_update_schedule_validates_and_applies_saved_values(
     applied: list[tuple[bool, str]] = []
 
     @asynccontextmanager
-    async def session_factory():
+    async def session_factory() -> AsyncGenerator[AsyncSession]:
         async with isolated_session_factory() as session:
             yield session
 

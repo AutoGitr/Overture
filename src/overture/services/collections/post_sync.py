@@ -8,11 +8,11 @@ lazy from collections.abc import Sequence
 lazy from dataclasses import dataclass
 lazy from typing import ClassVar, Protocol, override
 
-lazy from ...db.ledger import missing_deliveries, read_asset, selection
-lazy from ...db.models.collection_rule import CollectionRule
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.models.settings import AppSettings, get_app_settings
-lazy from ...domain import (
+lazy from overture.db.ledger import missing_deliveries, read_asset, selection
+lazy from overture.db.models.collection_rule import CollectionRule
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.settings import AppSettings, get_app_settings
+lazy from overture.domain import (
     ITEM_ART_TYPES,
     ArtSource,
     ArtType,
@@ -21,27 +21,34 @@ lazy from ...domain import (
     ServerAsset,
     TermKind,
 )
-lazy from ...repositories.collection_items import (
+lazy from overture.repositories.collection_items import (
     CollectionItem,
     CollectionItemRepository,
     TermSelection,
 )
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...schemas.art import ArtCandidate, SaveCollectionArtRequest
-lazy from ...schemas.collections import SetCollectionThemeRequest
-lazy from ...utils.collection_formats import format_arr_tag, format_member_tag
-lazy from ...utils.errors import PublicServiceError
-lazy from ..art.collection_art import CollectionArtService, chosen_poster_style
-lazy from ..needs import apply_needs
-lazy from .access import CollectionAccess, catalog_collections
-lazy from .arr_requests import CollectionArr
-lazy from .destinations import place_collection
-lazy from .member_effects import MemberEffects
-lazy from .membership import Membership
-lazy from .policy import CollectionPolicy, resolve_policy
-lazy from .rules import criteria_of
-lazy from .sources import SourceResolver
-lazy from .themes import CollectionThemes
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.schemas.art import ArtCandidate, SaveCollectionArtRequest
+lazy from overture.schemas.collections import SetCollectionThemeRequest
+lazy from overture.services.art.collection_art import (
+    CollectionArtService,
+    chosen_poster_style,
+)
+lazy from overture.services.collections.access import (
+    CollectionAccess,
+    catalog_collections,
+)
+lazy from overture.services.collections.arr_requests import CollectionArr
+lazy from overture.services.collections.destinations import place_collection
+lazy from overture.services.collections.member_effects import MemberEffects
+lazy from overture.services.collections.membership import Membership
+lazy from overture.services.collections.policy import CollectionPolicy, resolve_policy
+lazy from overture.services.collections.rules import criteria_of
+lazy from overture.services.collections.sources import SourceResolver
+lazy from overture.services.collections.themes import CollectionThemes
+lazy from overture.services.needs import apply_needs
+lazy from overture.utils.collection_formats import format_arr_tag, format_member_tag
+lazy from overture.utils.errors import UpstreamError
+lazy from overture.utils.failures import Failure, attempt
 
 
 @dataclass(slots=True, frozen=True)
@@ -446,10 +453,11 @@ class PostSync:
         for step in self._steps:
             if not step.applies(synced):
                 continue
-            try:
-                await step.run(synced)
-            except Exception as exc:  # noqa: BLE001 -- one step's failure is reported; the other steps run
-                failures.append(f"{step.name} failed: {exc!s}")
+            done = await attempt(
+                f"{step.name} of collection {collection_id}", step.run(synced)
+            )
+            if isinstance(done, Failure):
+                failures.append(f"{step.name} failed: {done.reason}")
         if not failures:
             return
         message = "Members synced; " + "; ".join(failures)
@@ -459,4 +467,4 @@ class PostSync:
                 saved.last_error = message
                 session.add(saved)
         await self._access.updated(collection_id, titles=False)
-        raise PublicServiceError(502, message)
+        raise UpstreamError(message)

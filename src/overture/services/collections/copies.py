@@ -4,7 +4,7 @@ lazy from collections.abc import Callable, Iterable, Sequence
 lazy from dataclasses import dataclass
 lazy from typing import NamedTuple
 
-lazy from ...db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
 
 
 @dataclass(slots=True, frozen=True)

@@ -84,10 +84,7 @@ describe("session", () => {
   });
 
   it("ignores a superseded authentication check after sign-in", async () => {
-    let respond!: (response: Response) => void;
-    const response = new Promise<Response>((resolve) => {
-      respond = resolve;
-    });
+    const { promise: response, resolve: respond } = Promise.withResolvers<Response>();
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => response),
@@ -122,28 +119,26 @@ describe("session", () => {
     await vi.waitFor(() => expect(session.phase).toBe("authenticated"));
     window.history.replaceState(null, "", "/shows/42-example/art");
     queryClient.setQueryData(["private"], "private data");
-    let respond!: (response: Response) => void;
-    const fetchMock = vi.fn(
-      async () =>
-        new Promise<Response>((resolve) => {
-          respond = resolve;
-        }),
-    );
+    const staleResponse = Promise.withResolvers<Response>();
+    const logoutResponse = Promise.withResolvers<Response>();
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockReturnValueOnce(staleResponse.promise)
+      .mockReturnValueOnce(logoutResponse.promise);
     vi.stubGlobal("fetch", fetchMock);
     const stale = overtureFetch("/api/settings");
     const staleRejected = expect(stale).rejects.toMatchObject({ name: "AbortError" });
-    const respondStale = respond;
     const loggingOut = session.logout();
     await session.logout();
     expect(session.phase).toBe("logging-out");
     expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect(window.location.pathname + window.location.search).toBe("/login?autologin=0");
-    respondStale(new Response(null, { status: 401 }));
+    staleResponse.resolve(new Response(null, { status: 401 }));
     await staleRejected;
     reportUnauthorized();
     expect(session.phase).toBe("logging-out");
-    respond(Response.json({ status: "ok", redirect_url: "/login?autologin=0" }));
+    logoutResponse.resolve(Response.json({ status: "ok", redirect_url: "/login?autologin=0" }));
     await loggingOut;
     expect(session.phase).toBe("anonymous");
   });

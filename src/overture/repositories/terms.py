@@ -6,9 +6,9 @@ lazy from itertools import batched
 lazy from sqlmodel import col, delete, exists, insert, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ..db.models.term import MediaItemTerm, Term
-lazy from ..db.session import CHUNK_SIZE
-lazy from ..domain import TermKind
+lazy from overture.db.models.term import MediaItemTerm, Term
+lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.domain import TermKind
 
 
 class TermRepository:

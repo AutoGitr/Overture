@@ -18,9 +18,9 @@ lazy from overture.media_servers.plex.query import (
 )
 lazy from overture.schemas.collections import FilterGroup
 lazy from overture.utils.collection_fields import FIELDS, PlexFieldType
+lazy from overture.utils.errors import InvalidRequestError
 lazy from scripts.json_values import is_array
-
-lazy from .common import (
+lazy from scripts.verify.common import (
     ApiError,
     Case,
     HeldFields,
@@ -33,7 +33,7 @@ lazy from .common import (
     item_copy_id,
     named,
 )
-lazy from .library import Library
+lazy from scripts.verify.library import Library
 
 #: Plex's page size when listing a section's items.
 PLEX_PAGE = 500
@@ -545,6 +545,6 @@ def _plex_sorts() -> set[str]:
     for order in CollectionOrder:
         try:
             keys.add(plex_sort(order).removesuffix(":desc"))
-        except ValueError:
+        except InvalidRequestError:
             continue
     return keys

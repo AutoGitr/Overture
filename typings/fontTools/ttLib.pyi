@@ -1,4 +1,4 @@
-"""The part of fontTools' TTFont that Overture uses; fontTools ships no types."""
+# The part of fontTools' TTFont that Overture uses; fontTools ships no types.
 
 from os import PathLike
 from types import TracebackType
@@ -15,4 +15,4 @@ class TTFont:
         exc: BaseException | None,
         traceback: TracebackType | None,
     ) -> None: ...
-    def getBestCmap(self) -> dict[int, str] | None: ...  # noqa: N802 -- fontTools' name
+    def getBestCmap(self) -> dict[int, str] | None: ...  # ruff: ignore[non-lowercase-function-name] -- fontTools' name

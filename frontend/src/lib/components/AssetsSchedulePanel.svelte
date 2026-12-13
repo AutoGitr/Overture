@@ -4,10 +4,7 @@
     PERFECT_MATCH_ONLY,
     THEME_SOURCE_LABELS,
   } from "../../generated/settings";
-  import type {
-    AssetsScheduleResponse,
-    LibrarySectionRead,
-  } from "../../generated/rest/types.gen";
+  import type { AssetsScheduleResponse, LibrarySectionRead } from "../../generated/rest/types.gen";
   import type { AssetsRequest } from "../utils/assetsPopup";
   import {
     artTypeSummary,

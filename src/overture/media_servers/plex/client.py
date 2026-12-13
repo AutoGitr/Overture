@@ -5,27 +5,22 @@ lazy import bisect
 lazy import logging
 lazy import urllib.parse
 lazy from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
+lazy from http import HTTPStatus
 lazy from ipaddress import IPv4Address
 lazy from typing import Any, ClassVar, Literal, override
 
 lazy import httpx2
 
-lazy from ...config import MediaServerConfig, Settings
-lazy from ...domain import (
+lazy from overture.config import MediaServerConfig, Settings
+lazy from overture.domain import (
     ArtType,
     CollectionFiltering,
     CollectionMode,
     CollectionOrder,
     MediaType,
 )
-lazy from ...integrations.http import ClientFactory, LazyClient, create_client
-lazy from ...schemas.art import ArtCandidate
-lazy from ...utils.art_urls import art_preview_url, art_source_label, public_art_url
-lazy from ...utils.collection_fields import PLEX_COLLECTION_KEY
-lazy from ...utils.image_fetch import sniff_image_size
-lazy from ...utils.ssrf import LOOPBACK_HOSTS
-lazy from ...version import APP_VERSION
-lazy from ..adapters import (
+lazy from overture.integrations.http import ClientFactory, LazyClient, create_client
+lazy from overture.media_servers.adapters import (
     CollectionDetails,
     ItemIdentity,
     MemberWrite,
@@ -35,10 +30,13 @@ lazy from ..adapters import (
     stream_codec_label,
     stream_language_label,
 )
-lazy from ..errors import MediaServerError
-lazy from ..health import MediaServerHealthTracker
-lazy from ..http_client import MediaServerHttpClient
-lazy from ..wire import (
+lazy from overture.media_servers.errors import (
+    MediaServerError,
+    MediaServerUnavailableError,
+)
+lazy from overture.media_servers.health import MediaServerHealthTracker
+lazy from overture.media_servers.http_client import MediaServerHttpClient
+lazy from overture.media_servers.wire import (
     PlexMetadata,
     PlexResource,
     PlexSection,
@@ -50,12 +48,22 @@ lazy from ..wire import (
     plex_sections_page,
     wire_object,
 )
+lazy from overture.schemas.art import ArtCandidate
+lazy from overture.utils.art_urls import (
+    art_preview_url,
+    art_source_label,
+    public_art_url,
+)
+lazy from overture.utils.collection_fields import PLEX_COLLECTION_KEY
+lazy from overture.utils.image_fetch import sniff_image_size
+lazy from overture.utils.ssrf import LOOPBACK_HOSTS
+lazy from overture.version import APP_VERSION
 
 logger = logging.getLogger(__name__)
 
 #: How Overture introduces itself to Plex and plex.tv.
 _CLIENT_HEADERS = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "X-Plex-Client-Identifier": "overture-server",
         "X-Plex-Product": "Overture",
         "X-Plex-Version": APP_VERSION,
@@ -66,7 +74,7 @@ _CLIENT_HEADERS = frozendict(
 _PLEX_PORT = 32400
 #: The artwork listing that offers each art type's alternatives.
 _ARTWORK_LISTING = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         ArtType.POSTER: "posters",
         ArtType.SEASON_POSTER: "posters",
         ArtType.BACKGROUND: "arts",
@@ -74,9 +82,7 @@ _ARTWORK_LISTING = frozendict(
 )
 
 #: Plex's metadata type number of each media type.
-_PLEX_TYPES = frozendict(
-    {MediaType.MOVIE: 1, MediaType.SHOW: 2}  # pyright: ignore[reportCallIssue] -- stale frozendict stub
-)
+_PLEX_TYPES = frozendict({MediaType.MOVIE: 1, MediaType.SHOW: 2})
 #: Plex's metadata type number for episodes, whose fields show sections test.
 _EPISODE_TYPE = 4
 #: Plex's metadata type number for collections.
@@ -85,7 +91,7 @@ _COLLECTION_TYPE = 18
 _OPTIMIZE_TIMEOUT = 600
 #: The member orders Plex keeps itself; others are stored as a custom order.
 PLEX_COLLECTION_SORTS: frozendict[CollectionOrder, int] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         CollectionOrder.RELEASE_ASC: 0,
         CollectionOrder.TITLE_ASC: 1,
     }
@@ -93,7 +99,7 @@ PLEX_COLLECTION_SORTS: frozendict[CollectionOrder, int] = frozendict(
 PLEX_CUSTOM_SORT = 2
 #: The collection preferences Plex stores as numbers, as plexapi names them.
 PLEX_COLLECTION_MODES: frozendict[CollectionMode, int] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         CollectionMode.DEFAULT: -1,
         CollectionMode.HIDE: 0,
         CollectionMode.HIDE_ITEMS: 1,
@@ -101,7 +107,7 @@ PLEX_COLLECTION_MODES: frozendict[CollectionMode, int] = frozendict(
     }
 )
 PLEX_COLLECTION_FILTERING: frozendict[CollectionFiltering, int] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         CollectionFiltering.ADMIN: 0,
         CollectionFiltering.USER: 1,
     }
@@ -120,7 +126,7 @@ def _layout_name(title: str, _key: str) -> str | None:
 #: with the stream metadata each fills and how Overture names a value of it.
 _STREAM_FIELDS: frozendict[str, tuple[str, Callable[[str, str], str | None]]] = (
     frozendict(
-        {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+        {
             "audioLanguage": ("audio_languages", stream_language_label),
             "subtitleLanguage": ("subtitle_languages", stream_language_label),
             "videoCodec": ("video_codecs", _codec_name),
@@ -325,7 +331,7 @@ class PlexClient(MediaServerHttpClient):
             self._machine_identifier = plex_machine_identifier(
                 await self._get("/identity")
             )
-        except (httpx2.HTTPError, ValueError) as e:
+        except MediaServerError as e:
             logger.warning("Could not read the Plex machine identifier: %s", e)
             return None
         return self._machine_identifier
@@ -383,7 +389,7 @@ class PlexClient(MediaServerHttpClient):
         if identity:
             self._machine_identifier = identity
             return None
-        raise MediaServerError("Media server is unavailable", status_code=503)
+        raise MediaServerUnavailableError("Media server is unavailable")
 
     async def _identify(self, origin: str, *, verify: bool) -> str | None:
         """Return the machine identifier the server at *origin* reports."""
@@ -394,7 +400,7 @@ class PlexClient(MediaServerHttpClient):
                 response = await client.get("/identity")
                 response.raise_for_status()
                 return plex_machine_identifier(response.json())
-        except (httpx2.HTTPError, ValueError) as exc:
+        except (httpx2.HTTPError, MediaServerError, ValueError) as exc:
             logger.debug("Plex did not identify itself: %s", exc)
             return None
 
@@ -409,7 +415,7 @@ class PlexClient(MediaServerHttpClient):
                 )
                 response.raise_for_status()
                 return _owned_servers(plex_resources(response.json()))
-        except (httpx2.HTTPError, ValueError) as exc:
+        except (httpx2.HTTPError, MediaServerError, ValueError) as exc:
             logger.warning("Could not list the Plex servers on plex.tv: %s", exc)
             return []
 
@@ -1045,7 +1051,7 @@ class PlexClient(MediaServerHttpClient):
         response = await self._request(
             "GET", f"/library/metadata/{rating_key}", answered={404}
         )
-        return response.status_code != 404
+        return response.status_code != HTTPStatus.NOT_FOUND
 
     async def set_collection_members(
         self,
@@ -1193,7 +1199,7 @@ class PlexClient(MediaServerHttpClient):
         """
         path = f"/library/sections/{section_id}/all"
         response = await self._request("PUT", path, params=fields, answered={409})
-        if response.status_code != 409:
+        if response.status_code != HTTPStatus.CONFLICT:
             return
         wanted = title.casefold()
         if any(

@@ -39,7 +39,10 @@
     feedback.clear();
     try {
       const key = await createRequest.mutateAsync({ body: { name } });
-      setKeys((current) => [...current, { id: key.id, name: key.name, created_at: key.created_at }]);
+      setKeys((current) => [
+        ...current,
+        { id: key.id, name: key.name, created_at: key.created_at },
+      ]);
       created = key;
       name = "";
     } catch (error) {
@@ -99,7 +102,7 @@
             <button
               type="button"
               class="btn btn-ghost btn-icon btn-sm"
-              aria-label={`Revoke ${key.name}`}
+              aria-label="Revoke {key.name}"
               disabled={deleteRequest.isPending}
               onclick={async () => revoke(key)}
             >
@@ -110,9 +113,11 @@
       </ul>
     {/if}
     {#if created}
-      {@const key = created.key}
+      {const key = $derived(created.key)}
       <div class="created" role="status">
-        <label for="created-api-key">Copy the key for {created.name} now; it is not shown again.</label>
+        <label for="created-api-key"
+          >Copy the key for {created.name} now; it is not shown again.</label
+        >
         <div class="form-row">
           <input
             id="created-api-key"
@@ -149,7 +154,9 @@
     </form>
   </div>
   {#snippet footer()}
-    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}>Close</button>
+    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}
+      >Close</button
+    >
   {/snippet}
 </PopupShell>
 

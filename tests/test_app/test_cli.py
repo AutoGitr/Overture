@@ -4,10 +4,12 @@ lazy import http.client
 lazy import io
 lazy import os
 lazy import subprocess
+lazy import time
 lazy from collections.abc import Iterator
 lazy from importlib.machinery import ModuleSpec
 lazy from ipaddress import ip_address
 lazy from pathlib import Path
+lazy from types import SimpleNamespace
 lazy from unittest.mock import Mock
 
 lazy import pytest
@@ -55,7 +57,7 @@ def test_password_hash_ignores_configuration_and_only_prints_assignment(
     monkeypatch.setenv("APP_PASSWORD_HASH", "obsolete hash")
     monkeypatch.chdir(tmp_path)
 
-    def fail_check(settings: Settings) -> None:
+    def fail_check(_settings: Settings) -> None:
         pytest.fail("Hash generation must not check application prerequisites")
 
     monkeypatch.setattr(cli, "check", fail_check)
@@ -154,7 +156,7 @@ def test_check_does_not_start_runtime(
 
     monkeypatch.setattr(cli, "check", record)
 
-    def fail_build(**kwargs: object) -> None:
+    def fail_build(**_kwargs: object) -> None:
         pytest.fail("check must not construct a runtime")
 
     monkeypatch.setattr(cli, "build_runtime", fail_build)
@@ -355,7 +357,9 @@ def test_probe_waits_for_liveness_then_reports_readiness(
         pass
 
     monkeypatch.setattr(cli, "_status", status)
-    monkeypatch.setattr(cli.time, "sleep", no_wait)
+    monkeypatch.setattr(
+        cli, "time", SimpleNamespace(monotonic=time.monotonic, sleep=no_wait)
+    )
     cli.probe(RuntimeSettings.model_validate({"OVERTURE_HOST": "::"}))
     assert requested == [
         *[("::1", "/api/health")] * 3,
@@ -379,7 +383,9 @@ def test_http_probe_closes_connection_on_success_and_failure(
     settings = RuntimeSettings.model_validate(
         {"OVERTURE_HOST": "localhost", "OVERTURE_PORT": 9876}
     )
-    monkeypatch.setattr(cli.time, "monotonic", Mock(side_effect=[0, 60]))
+    monkeypatch.setattr(
+        cli, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 60]))
+    )
     if failure is None:
         cli.probe(settings)
     else:
@@ -424,7 +430,9 @@ def test_probe_times_out_without_querying_readiness(
 ) -> None:
     status = Mock(return_value=None)
     monkeypatch.setattr(cli, "_status", status)
-    monkeypatch.setattr(cli.time, "monotonic", Mock(side_effect=[0, 60]))
+    monkeypatch.setattr(
+        cli, "time", SimpleNamespace(monotonic=Mock(side_effect=[0, 60]))
+    )
     with pytest.raises(ValueError, match="within 60 seconds"):
         cli.probe(RuntimeSettings())
     assert status.call_count == 1

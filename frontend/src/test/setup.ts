@@ -43,21 +43,6 @@ globalThis.ResizeObserver = MockResizeObserver;
 window.scrollTo = () => {};
 Element.prototype.scrollIntoView = () => {};
 
-// jsdom doesn't implement matchMedia, which the "system" theme and Svelte's
-// MediaQuery read. Tests run as a device that prefers dark mode and matches
-// no other query.
-// The mock leaves out the deprecated addListener and removeListener, so code
-// that calls them fails here.
-window.matchMedia = (query: string) =>
-  ({
-    matches: query === "(prefers-color-scheme: dark)",
-    media: query,
-    onchange: null,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    dispatchEvent: () => false,
-  }) satisfies Omit<MediaQueryList, "addListener" | "removeListener"> as unknown as MediaQueryList;
-
 // jsdom exposes dialog elements but not their modal lifecycle. Browser tests
 // cover native focus containment, background inertness, and Escape handling.
 HTMLDialogElement.prototype.showModal = function () {
@@ -79,20 +64,17 @@ beforeEach(async () => {
   render(NotificationHost);
 });
 
+function UnstubbedWebSocket(url: string | URL) {
+  throw new Error(`Unstubbed WebSocket: ${String(url)}`);
+}
+
 // Tests never reach the network: a request a test does not stub fails it.
 // unstubGlobals restores these after each test, so a test's own stub wins.
 beforeEach(() => {
   vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
     throw new Error(`Unstubbed fetch: ${String(input)}`);
   });
-  vi.stubGlobal(
-    "WebSocket",
-    class {
-      constructor(url: string | URL) {
-        throw new Error(`Unstubbed WebSocket: ${String(url)}`);
-      }
-    },
-  );
+  vi.stubGlobal("WebSocket", UnstubbedWebSocket);
 });
 
 // Svelte's runtime warns on the console of what is likely a bug, such as

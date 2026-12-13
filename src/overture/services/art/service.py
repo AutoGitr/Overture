@@ -5,8 +5,8 @@ lazy from dataclasses import replace
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ... import protocols
-lazy from ...db.ledger import (
+lazy from overture import protocols
+lazy from overture.db.ledger import (
     ContentFacts,
     clear_selection,
     read_asset,
@@ -15,41 +15,46 @@ lazy from ...db.ledger import (
     select_art,
     select_upload,
 )
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.models.settings import get_app_settings
-lazy from ...db.session import Database
-lazy from ...domain import (
-    ArtType,
-    AssetScope,
-    JobType,
-    ServerAsset,
-)
-lazy from ...repositories.copies import CopyRepository
-lazy from ...repositories.seasons import SeasonRepository
-lazy from ...schemas.art import (
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.session import Database
+lazy from overture.domain import ArtType, AssetScope, JobType, ServerAsset
+lazy from overture.repositories.copies import CopyRepository
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.schemas.art import (
     ArtMatchResponse,
     ArtSourcesResponse,
     SaveArtRequest,
 )
-lazy from ...schemas.common import SaveSelectionResponse, Status, StatusResponse
-lazy from ...schemas.library import ItemSelectionResponse
-lazy from ...schemas.removal import AssetRemoval, ItemArtAsset
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.image_fetch import RateLimitedError, raise_if_rate_limited
-lazy from ...utils.time import utc_now
-lazy from ..downloads.queue import JobTarget, QueuedJob
-lazy from ..downloads.service import DownloadService
-lazy from ..library.completion import auto_unmonitor_completed
-lazy from ..library.items import emit_library_item_upserted, require_item
-lazy from ..local_assets.service import LocalAssets
-lazy from ..removal import ITEM_ART, AssetRemover
-lazy from ..storage.assets import AssetStorage
-lazy from .candidates import ArtCandidates, CandidatePolicy, CandidateSources
-lazy from .choice import ArtSelection, ArtSelector
-lazy from .collection_art import CollectionArtService
-lazy from .matcher import ArtMatcher
-lazy from .uploads import ArtUploads
+lazy from overture.schemas.common import SaveSelectionResponse, Status, StatusResponse
+lazy from overture.schemas.library import ItemSelectionResponse
+lazy from overture.schemas.removal import AssetRemoval, ItemArtAsset
+lazy from overture.services.art.candidates import (
+    ArtCandidates,
+    CandidatePolicy,
+    CandidateSources,
+)
+lazy from overture.services.art.choice import ArtSelection, ArtSelector
+lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.art.matcher import ArtMatcher
+lazy from overture.services.art.uploads import ArtUploads
+lazy from overture.services.downloads.queue import JobTarget, QueuedJob
+lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.library.completion import auto_unmonitor_completed
+lazy from overture.services.library.items import (
+    emit_library_item_upserted,
+    require_item,
+)
+lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.services.removal import ITEM_ART, AssetRemover
+lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.utils.errors import (
+    InvalidRequestError,
+    NotFoundError,
+)
+lazy from overture.utils.image_fetch import raise_if_rate_limited
+lazy from overture.utils.time import utc_now
 
 
 async def _require_art_target(
@@ -61,12 +66,12 @@ async def _require_art_target(
     """Return the owner of the requested slot, refusing to guess at it.
 
     Raises:
-        PublicServiceError: When a season-owned slot names no reachable season.
+        InvalidRequestError: When a season-owned slot names no reachable season.
     """
     target = await SeasonRepository(db).art_owner(item, art_type, season_id)
     if target is None:
-        raise PublicServiceError(
-            400, f"{art_type.value} needs a season_id naming a season of this item"
+        raise InvalidRequestError(
+            f"{art_type.value} needs a season_id naming a season of this item"
         )
     return target
 
@@ -221,7 +226,7 @@ class ArtService:
         uploaded image, kept in the image cache, is its file.
 
         Raises:
-            PublicServiceError: When an item without a folder is given a
+            OvertureError: When an item without a folder is given a
                 media-server image, which only a download could record.
         """
         source = selection.source
@@ -233,8 +238,8 @@ class ArtService:
         elif selection.stored_url is not None:
             select_art(target, kind, selection.stored_url)
         elif not folder:
-            raise PublicServiceError(
-                400, "Media server artwork needs an item with a local folder."
+            raise InvalidRequestError(
+                "Media server artwork needs an item with a local folder."
             )
         db.add(target)
         if not folder:
@@ -277,7 +282,7 @@ class ArtService:
             item_id, "art.save", self._publisher, database=self._database
         )
         if read is None:
-            raise PublicServiceError(404, "Item not found")
+            raise NotFoundError("Item not found")
         return ItemSelectionResponse(
             selection=SaveSelectionResponse.of(queued), item=read
         )
@@ -295,7 +300,7 @@ class ArtService:
         poster without *season_id* every season's.
 
         Raises:
-            PublicServiceError: 409 when the server cannot delete artwork.
+            ConflictError: When the server cannot delete artwork.
         """
         if removal.delete_from_server:
             self._remover.require_art_deletion()
@@ -364,12 +369,9 @@ class ArtService:
         season_id: int | None = None,
     ) -> ArtMatchResponse:
         """Run pHash matching for one slot and update match timestamps."""
-        try:
-            # Candidates come from several image hosts; while one is paused,
-            # matching would wait it out or compare without its images.
-            raise_if_rate_limited()
-        except RateLimitedError as exc:
-            raise PublicServiceError(503, str(exc)) from exc
+        # Candidates come from several image hosts; while one is paused,
+        # matching would wait it out or compare without its images.
+        raise_if_rate_limited()
         async with self._database.read_session() as db:
             item = await require_item(db, item_id)
             await _require_art_target(db, item, art_type, season_id)

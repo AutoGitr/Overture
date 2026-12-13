@@ -6,7 +6,7 @@ lazy from typing import Any
 
 lazy import httpx2
 
-lazy from .common import (
+lazy from scripts.verify.common import (
     ApiError,
     Case,
     Listing,
@@ -18,9 +18,12 @@ lazy from .common import (
     item_details,
     named,
 )
-lazy from .library import Library
-lazy from .media_browser import MediaBrowserServer, check_media_browser_collections
-lazy from .plex import PlexServer
+lazy from scripts.verify.library import Library
+lazy from scripts.verify.media_browser import (
+    MediaBrowserServer,
+    check_media_browser_collections,
+)
+lazy from scripts.verify.plex import PlexServer
 
 
 async def verify_overture(
@@ -69,12 +72,12 @@ async def verify_overture(
                     await verify_server(
                         overture,
                         server,
-                        items,
-                        everything,
-                        extra_sources,
-                        paired,
-                        listing,
-                        servers[0],
+                        items=items,
+                        everything=everything,
+                        extra_sources=extra_sources,
+                        direct=paired,
+                        listing=listing,
+                        lead=servers[0],
                     )
                 )
             except (ApiError, httpx2.HTTPError) as exc:
@@ -139,6 +142,7 @@ async def compare_servers(
 async def verify_server(
     overture: Overture,
     server: dict[str, Any],
+    *,
     items: list[dict[str, Any]],
     everything: list[dict[str, Any]],
     extra_sources: list[dict[str, Any]],
@@ -189,25 +193,27 @@ async def verify_server(
             library["id"]: Library(
                 overture,
                 title,
-                capabilities,
-                media_type,
-                library,
-                {
+                capabilities=capabilities,
+                media_type=media_type,
+                library=library,
+                regular={
                     collection["title"]
                     for collection in collections
                     if library["id"] in collection["library_ids"]
                     and collection["kind"] == "regular"
                 },
-                [
+                items=[
                     item
                     for item in items
                     if item_copy_id(item, library["id"])
                     and item["media_type"] == media_type
                     and item["server_removed_at"] is None
                 ],
-                [row for row in collections if library["id"] in row["library_ids"]],
-                direct,
-                listing,
+                collections=[
+                    row for row in collections if library["id"] in row["library_ids"]
+                ],
+                direct=direct,
+                listing=listing,
                 plex=direct if isinstance(direct, PlexServer) else None,
                 lead=server is lead,
             )

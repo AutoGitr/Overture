@@ -14,13 +14,18 @@ lazy from dataclasses import dataclass
 lazy from pathlib import Path
 lazy from typing import Any, cast
 
-lazy from ...schemas.themes import ThemeSearchResult
-lazy from ...utils.audio import MAX_REMOTE_AUDIO_BYTES, audio_hash, ffprobe_duration
-lazy from ...utils.process import ProcessResult, run_process
-lazy from ...utils.progress import ProgressCallback, ProgressUpdate, StepProgress
-lazy from ...utils.rate_limit import RateLimitPause
-lazy from ...utils.temporary import operation_directory
-lazy from ...utils.threads import owned_thread
+lazy from overture.schemas.themes import ThemeSearchResult
+lazy from overture.utils.audio import (
+    MAX_REMOTE_AUDIO_BYTES,
+    audio_hash,
+    ffprobe_duration,
+)
+lazy from overture.utils.errors import OvertureError, UnavailableError, UpstreamError
+lazy from overture.utils.process import ProcessResult, run_process
+lazy from overture.utils.progress import ProgressCallback, ProgressUpdate, StepProgress
+lazy from overture.utils.rate_limit import RateLimitPause
+lazy from overture.utils.temporary import operation_directory
+lazy from overture.utils.threads import owned_thread
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +84,7 @@ _YTDLP_COMMAND = (
 
 #: Programs theme downloads run, each with the flag that prints its version.
 THEME_TOOLS = frozendict(
-    {"deno": "--version", "ffmpeg": "-version", "ffprobe": "-version"}  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {"deno": "--version", "ffmpeg": "-version", "ffprobe": "-version"}
 )
 #: Python packages theme downloads import or run.
 THEME_PACKAGES = ("yt_dlp", "yt_dlp_ejs")
@@ -113,15 +118,15 @@ def _failure_detail(result: ProcessResult) -> str:
     return detail
 
 
-class DurationError(Exception):
+class DurationError(OvertureError):
     """Audio duration outside allowed range."""
 
 
-class DownloadError(Exception):
+class DownloadError(UpstreamError):
     """Yt-dlp download failed."""
 
 
-class TranscodeError(Exception):
+class TranscodeError(OvertureError):
     """Ffmpeg transcode failed."""
 
 
@@ -190,10 +195,10 @@ class YouTubeResolver:
         """Hold a request while YouTube is rate-limiting this address.
 
         Raises:
-            ValueError: When paused and the caller cannot *wait*.
+            UnavailableError: When paused and the caller cannot *wait*.
         """
         if not wait and (delay := self._pauses.remaining(_YOUTUBE)) > 0:
-            raise ValueError(
+            raise UnavailableError(
                 f"YouTube is rate limiting requests; try again in {math.ceil(delay)}s"
             )
         await self._pauses.wait(_YOUTUBE)
@@ -207,7 +212,9 @@ class YouTubeResolver:
             logger.warning("YouTube rate limit; pausing requests for %ss", pause)
 
     @asynccontextmanager
-    async def _signed_in(self, failure: type[Exception]) -> AsyncGenerator[list[str]]:
+    async def _signed_in(
+        self, failure: type[OvertureError]
+    ) -> AsyncGenerator[list[str]]:
         """Yield the options that sign one yt-dlp run in to YouTube, if configured.
 
         yt-dlp writes the cookies it ends with back to the file it read, so
@@ -245,7 +252,7 @@ class YouTubeResolver:
         holding it, so someone waiting on the answer is told at once.
 
         Raises:
-            ValueError: When the search fails or is paused without *wait*.
+            UpstreamError: When the search fails or is paused without *wait*.
         """
         targets: list[str] = []
         cleaned_query = query.strip()
@@ -262,7 +269,7 @@ class YouTubeResolver:
 
         try:
             await self._await_pause(wait=wait)
-            async with self._signed_in(OSError) as signed_in:
+            async with self._signed_in(UpstreamError) as signed_in:
                 cmd = [
                     *_YTDLP_COMMAND,
                     *signed_in,
@@ -276,12 +283,12 @@ class YouTubeResolver:
                     result = await run_process(cmd, deadline=_INFO_TIMEOUT)
             self._note_result(result)
             if result.returncode != 0:
-                raise ValueError(f"YouTube search failed: {_failure_detail(result)}")
+                raise UpstreamError(f"YouTube search failed: {_failure_detail(result)}")
             stdout = result.stdout
 
             return _parse_search_output(stdout)
         except (OSError, UnicodeDecodeError) as e:
-            raise ValueError(f"YouTube search failed: {e!s}") from e
+            raise UpstreamError(f"YouTube search failed: {e!s}") from e
 
     async def download_audio(
         self,

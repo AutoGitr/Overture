@@ -7,7 +7,7 @@
     class?: string;
     href?: string;
     target?: string;
-  }
+  };
 
   let {
     product = "overture",
@@ -28,7 +28,7 @@
 
 {#snippet brandContent()}
   <img
-    src={`/brand/${product}-logo-inline.svg`}
+    src="/brand/{product}-logo-inline.svg"
     width={mark.width}
     height="128"
     alt=""

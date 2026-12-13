@@ -74,11 +74,11 @@
   <h4 class="caps-label">Sources</h4>
   <FieldRow
     label="TMDB region"
-    for={`${id}-region`}
+    for="{id}-region"
     hint="Two-letter country code for TMDB charts and streaming services."
   >
     <input
-      id={`${id}-region`}
+      id="{id}-region"
       maxlength={TEXT_LIMITS.tmdbRegion}
       size="4"
       required
@@ -100,27 +100,29 @@
   >
     {#snippet requests()}
       <p class="hint">
-        How Request missing adds titles. Each goes to the root folder holding most of its
-        library's titles there.
+        How Request missing adds titles. Each goes to the root folder holding most of its library's
+        titles there.
       </p>
       {#each ARR as [mediaType, name, key] (key)}
-        {@const options = mediaType === "movie" ? radarr : sonarr}
-        {@const profiles = (options.data?.quality_profiles ?? []).map((profile) => ({
-          value: profile.id,
-          label: profile.label,
-        }))}
+        {const options = $derived(mediaType === "movie" ? radarr : sonarr)}
+        {const profiles = $derived(
+          (options.data?.quality_profiles ?? []).map((profile) => ({
+            value: profile.id,
+            label: profile.label,
+          })),
+        )}
         {#if settingsState.current[`${key}_configured`]}
           <DataStatus
-            label={`${name} options`}
+            label="{name} options"
             error={options.error}
             loading={options.isFetching}
             hasData={options.data !== undefined}
             onretry={async () => options.refetch()}
           />
           <div class="options-col">
-            <FieldRow label={`${name} quality profile`} for={`${id}-${key}-profile`}>
+            <FieldRow label="{name} quality profile" for="{id}-{key}-profile">
               <Select
-                id={`${id}-${key}-profile`}
+                id="{id}-{key}-profile"
                 options={profiles}
                 placeholder="Choose a profile"
                 bind:value={draft[`${key}_quality_profile_id`]}

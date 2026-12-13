@@ -1,14 +1,14 @@
 """Sync router schedule delegation."""
 
 lazy from overture.config import Settings
-lazy from overture.db.session import Database
 lazy from overture.routers import sync
 lazy from overture.schemas.sync import SyncScheduleConfig, SyncScheduleWrite
 lazy from tests.runtime_helpers import NoopSync, RecordingSchedules
 
 
 async def test_sync_schedule_routes_delegate(
-    *, app_config: Settings, database: Database
+    *,
+    app_config: Settings,
 ) -> None:
     engine = NoopSync(app_config=app_config)
     schedules = RecordingSchedules(app_config=app_config)

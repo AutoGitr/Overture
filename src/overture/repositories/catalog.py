@@ -6,16 +6,16 @@ lazy from itertools import batched
 lazy from sqlmodel import and_, col, delete, or_, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ..catalog_contract.contract import IDENTITY_FIELDS, catalog_art_url
-lazy from ..db.models.asset import Asset, AssetDelivery
-lazy from ..db.models.catalog import (
+lazy from overture.catalog_contract.contract import IDENTITY_FIELDS, catalog_art_url
+lazy from overture.db.models.asset import Asset, AssetDelivery
+lazy from overture.db.models.catalog import (
     CatalogCollection,
     CatalogItem,
     CatalogItemSeason,
 )
-lazy from ..db.models.media_item import MediaItem
-lazy from ..db.session import CHUNK_SIZE
-lazy from ..domain import AssetStatus, IdAgreement, MediaType
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.domain import AssetStatus, IdAgreement, MediaType
 
 #: One external identifier: media type, ID field name, and its value.
 type _ExternalId = tuple[str, str, int | str]

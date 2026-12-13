@@ -2,8 +2,8 @@
 
 lazy import httpx2
 
-lazy from ..config import Settings
-lazy from .http import LazyClient, create_client
+lazy from overture.config import Settings
+lazy from overture.integrations.http import LazyClient, create_client
 
 
 class ProxyClientManager:

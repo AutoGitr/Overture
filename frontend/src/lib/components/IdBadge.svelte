@@ -16,10 +16,11 @@
     | { icon: string; alt: string; children?: never }
     /** An icon drawn in the badge, for a place without a logo. */
     | { icon?: never; alt?: never; children: Snippet }
-  ) & (
-    | { href: string; onclick?: (event: MouseEvent) => void; onselect?: never }
-    | { href?: never; onclick?: never; onselect: () => void }
-  ) = $props();
+  ) &
+    (
+      | { href: string; onclick?: (event: MouseEvent) => void; onselect?: never }
+      | { href?: never; onclick?: never; onselect: () => void }
+    ) = $props();
 </script>
 
 {#snippet content()}

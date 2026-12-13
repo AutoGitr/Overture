@@ -11,20 +11,20 @@ lazy import asyncio
 lazy from typing import NewType
 lazy from urllib.parse import urlsplit
 
-lazy from ..catalog_contract.contract import (
+lazy from overture.catalog_contract.contract import (
     CATALOG_ART_SOURCE_LABELS,
     art_source,
     canonical_art_url,
     preview_art_url,
 )
-lazy from ..config import Settings, in_plex_direct_domain
-lazy from ..domain import ArtSource, ArtType
-lazy from .security import remove_sensitive_url_params
-lazy from .ssrf import is_private_url
+lazy from overture.config import Settings, in_plex_direct_domain
+lazy from overture.domain import ArtSource, ArtType
+lazy from overture.utils.security import remove_sensitive_url_params
+lazy from overture.utils.ssrf import is_private_url
 
 #: Preview widths of TMDB's own size ladder, by the shape of the slot.
 _TMDB_PREVIEW_SIZES = frozendict(
-    {ArtType.POSTER: "w342", ArtType.SEASON_POSTER: "w342"}  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {ArtType.POSTER: "w342", ArtType.SEASON_POSTER: "w342"}
 )
 _TMDB_DEFAULT_PREVIEW_SIZE = "w780"
 
@@ -88,7 +88,7 @@ def art_source_label(url: str) -> str:
     except ValueError:
         hostname = ""
     labels = hostname.rstrip(".").split(".")
-    return labels[-2] if len(labels) >= 2 else hostname or "external"
+    return labels[-2] if len(labels) > 1 else hostname or "external"
 
 
 def refused_art_host(url: str | None) -> str | None:

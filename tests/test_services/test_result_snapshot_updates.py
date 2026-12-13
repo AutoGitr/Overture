@@ -29,7 +29,7 @@ lazy from overture.services.audit.fix import (
     patch_audit_snapshot,
 )
 lazy from overture.services.renamer.service import patch_rename_snapshot
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import ConflictError, NotFoundError
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import (
     EARLIER,
@@ -196,7 +196,7 @@ async def test_audit_rejects_destructive_targets_not_in_the_snapshot(
         ),
     )
 
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(ConflictError):
         await runtime.audit.fix(
             FixAuditRequest(
                 snapshot_finished_at=FINISHED,
@@ -210,8 +210,6 @@ async def test_audit_rejects_destructive_targets_not_in_the_snapshot(
                 ],
             ),
         )
-
-    assert exc_info.value.status_code == 409
 
 
 async def _persisted_run(database: Database, count: int) -> ManagedBackgroundJob:
@@ -261,7 +259,7 @@ async def test_snapshot_keys_are_found_among_every_stored_finding(
         (FINISHED, {"/media/0.jpg", "/media/forged.jpg"}),
         (EARLIER, {"/media/0.jpg"}),
     ):
-        with pytest.raises(PublicServiceError) as exc_info:
+        with pytest.raises(ConflictError, match=r"^stale$"):
             await job_snapshots.require_snapshot_keys(
                 slot,
                 finished_at,
@@ -271,7 +269,6 @@ async def test_snapshot_keys_are_found_among_every_stored_finding(
                 row_key=_path,
                 stale_message="stale",
             )
-        assert (exc_info.value.status_code, exc_info.value.message) == (409, "stale")
 
 
 async def test_snapshot_patch_rewrites_changed_rows_of_every_page(
@@ -342,9 +339,8 @@ async def test_clearing_a_stored_snapshot_retires_its_findings(
     )
 
     assert cleared.status == "cleared"
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(NotFoundError):
         await job_results.results(database, "run-1")
-    assert exc_info.value.status_code == 404
 
 
 def test_only_result_views_can_be_cleared(

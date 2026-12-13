@@ -6,9 +6,9 @@ lazy from collections.abc import Callable, Mapping
 lazy from fastapi.responses import FileResponse
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ... import protocols
-lazy from ...config import Settings
-lazy from ...db.ledger import (
+lazy from overture import protocols
+lazy from overture.config import Settings
+lazy from overture.db.ledger import (
     ContentFacts,
     Destination,
     Evidence,
@@ -24,11 +24,11 @@ lazy from ...db.ledger import (
     select_upload,
     selection,
 )
-lazy from ...db.ledger import generation as ledger_generation
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.models.settings import get_app_settings
-lazy from ...db.session import Database
-lazy from ...domain import (
+lazy from overture.db.ledger import generation as ledger_generation
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.session import Database
+lazy from overture.domain import (
     ITEM_ART_TYPES,
     UNMANAGED_REFUSAL,
     ArtGeneration,
@@ -39,39 +39,19 @@ lazy from ...domain import (
     CollectionPosterStyle,
     ImageSize,
 )
-lazy from ...integrations.proxy import ProxyClientManager
-lazy from ...media_servers.registry import ProviderRegistry
-lazy from ...repositories.collection_items import CollectionItemRepository
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...schemas.art import (
+lazy from overture.integrations.proxy import ProxyClientManager
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.repositories.collection_items import CollectionItemRepository
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.schemas.art import (
     ArtCandidate,
     ArtMatchResponse,
     ArtSourcesResponse,
     SaveCollectionArtRequest,
 )
-lazy from ...schemas.common import Status, StatusResponse
-lazy from ...schemas.removal import AssetRemoval
-lazy from ...utils.art_urls import PublicArtUrl
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.image import inspect_saved_image
-lazy from ...utils.image_fetch import (
-    RATE_LIMIT_RETRIES,
-    RateLimitedError,
-    fetch_image,
-    raise_if_rate_limited,
-)
-lazy from ...utils.locks import KeyedLock
-lazy from ...utils.threads import owned_thread
-lazy from ...utils.time import utc_now
-lazy from ..collections import COLLECTIONS_LOCK
-lazy from ..collections.copies import held_copies
-lazy from ..collections.destinations import collection_destinations, place_collection
-lazy from ..image_workers import ImageWorkers
-lazy from ..removal import NO_COLLECTION_ART_FILE, AssetRemover
-lazy from ..server_copies import ServerCopies
-lazy from ..storage.image_cache import CachedOriginal, ImageCache
-lazy from ..storage.responses import cached_image_response
-lazy from .candidates import (
+lazy from overture.schemas.common import Status, StatusResponse
+lazy from overture.schemas.removal import AssetRemoval
+lazy from overture.services.art.candidates import (
     MEMBER_BACKGROUNDS,
     MEMBER_BACKGROUNDS_TOTAL,
     ArtCandidates,
@@ -79,9 +59,35 @@ lazy from .candidates import (
     CandidateSources,
     in_source_order,
 )
-lazy from .choice import ArtSelector, require_valid_aspect_ratio
-lazy from .matcher import ArtMatcher
-lazy from .uploads import ArtUploads
+lazy from overture.services.art.choice import ArtSelector, require_valid_aspect_ratio
+lazy from overture.services.art.matcher import ArtMatcher
+lazy from overture.services.art.uploads import ArtUploads
+lazy from overture.services.collections.copies import held_copies
+lazy from overture.services.collections.destinations import (
+    collection_destinations,
+    place_collection,
+)
+lazy from overture.services.collections.locks import COLLECTIONS_LOCK
+lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.removal import NO_COLLECTION_ART_FILE, AssetRemover
+lazy from overture.services.server_copies import ServerCopies
+lazy from overture.services.storage.image_cache import CachedOriginal, ImageCache
+lazy from overture.services.storage.responses import cached_image_response
+lazy from overture.utils.art_urls import PublicArtUrl
+lazy from overture.utils.errors import (
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+)
+lazy from overture.utils.image import inspect_saved_image
+lazy from overture.utils.image_fetch import (
+    RATE_LIMIT_RETRIES,
+    fetch_image,
+    raise_if_rate_limited,
+)
+lazy from overture.utils.locks import KeyedLock
+lazy from overture.utils.threads import owned_thread
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -235,13 +241,10 @@ class CollectionArtService:
         """Apply a choice someone is waiting on; refuse it while its host is paused.
 
         Raises:
-            PublicServiceError: 503 while the link's host is paused.
+            UnavailableError: While the link's host is paused.
         """
         if body.url is not None:
-            try:
-                raise_if_rate_limited(body.url)
-            except RateLimitedError as exc:
-                raise PublicServiceError(503, str(exc)) from exc
+            raise_if_rate_limited(body.url)
         return await self._apply(collection_id, art_type, body, rate_limit_retries=0)
 
     async def apply(
@@ -270,14 +273,14 @@ class CollectionArtService:
         cache that lost it, generates it again.
 
         Raises:
-            PublicServiceError: 422 when a poster link has no poster style, or
+            InvalidRequestError: When a poster link has no poster style, or
                 a background has one.
         """
         if (body.poster_style is None) is (
             art_type is ArtType.POSTER and body.url is not None
         ):
-            raise PublicServiceError(
-                422, "A collection's poster link, and only that, has a poster style"
+            raise InvalidRequestError(
+                "A collection's poster link, and only that, has a poster style"
             )
         generation = body.generation
         if (
@@ -285,7 +288,7 @@ class CollectionArtService:
             and generation.title_only
             and art_type is not ArtType.POSTER
         ):
-            raise PublicServiceError(422, "Only posters are generated with a title")
+            raise InvalidRequestError("Only posters are generated with a title")
         async with self._database.read_session() as db:
             row = await _require(db, collection_id, art_type, managed=True)
         if generation is not None:
@@ -398,8 +401,8 @@ class CollectionArtService:
         Overture keeps for the selection, else its link fetched again.
 
         Raises:
-            PublicServiceError: 409 when the asset selects nothing, or Overture
-                no longer holds what it selects.
+            ConflictError: When the asset selects nothing, or Overture no
+                longer holds what it selects.
         """
         async with self._database.read_session() as db:
             row = await _require(db, collection_id, art_type)
@@ -409,7 +412,7 @@ class CollectionArtService:
         kept = asset.upload_hash or asset.content_hash
         if kept is None or await self._image_cache.original(kept) is None:
             if asset.url is None:
-                raise PublicServiceError(409, "Overture holds no image to send to it")
+                raise ConflictError("Overture holds no image to send to it")
             await self._choose(
                 collection_id,
                 art_type,
@@ -500,7 +503,7 @@ class CollectionArtService:
         """Download a chosen link, keep it in the image cache and describe it.
 
         Raises:
-            PublicServiceError: When its shape is outside the tolerance.
+            OvertureError: When its shape is outside the tolerance.
         """
         trusted = self._config.is_trusted_media_server_url(url)
         fetched = await fetch_image(
@@ -535,17 +538,17 @@ class CollectionArtService:
         not found until the next upload; generated art is drawn again.
 
         Raises:
-            PublicServiceError: 404 when the collection records no such image.
+            NotFoundError: When the collection records no such image.
         """
         async with self._database.read_session() as db:
             row = await _require(db, collection_id, art_type)
         file_hash = read_asset(row, art_type.server_asset).content_hash
         if file_hash is None:
-            raise PublicServiceError(404, "Collection image not found")
+            raise NotFoundError("Collection image not found")
 
         async def restore() -> CachedOriginal:
             if (generated := await self._regenerated(row, art_type)) is None:
-                raise PublicServiceError(404, "Collection image not found")
+                raise NotFoundError("Collection image not found")
             return generated
 
         return await cached_image_response(
@@ -579,7 +582,7 @@ class CollectionArtService:
             The content, or ``None`` when Overture holds none for the asset.
 
         Raises:
-            PublicServiceError: 409 when Overture no longer holds the image.
+            ConflictError: When Overture no longer holds the image.
         """
         kind = art_type.server_asset
         held = content(read_asset(row, kind))
@@ -628,9 +631,7 @@ class CollectionArtService:
             if held is None:
                 shown = self._shown_copy(row, art_type)
                 if shown is None:
-                    raise PublicServiceError(
-                        422, "The collection has no image to adopt"
-                    )
+                    raise InvalidRequestError("The collection has no image to adopt")
                 _, _, held = await self._fetch(
                     url, art_type, rate_limit_retries=RATE_LIMIT_RETRIES
                 )
@@ -656,11 +657,11 @@ class CollectionArtService:
         collection art, so there is none to delete.
 
         Raises:
-            PublicServiceError: 409 when a file is to be deleted, or the server
+            ConflictError: When a file is to be deleted, or the server
                 cannot delete artwork.
         """
         if removal.delete_file:
-            raise PublicServiceError(409, NO_COLLECTION_ART_FILE)
+            raise ConflictError(NO_COLLECTION_ART_FILE)
         art_types = (art_type,) if art_type is not None else ITEM_ART_TYPES
         async with (
             self._asset_locks.acquire(COLLECTIONS_LOCK),
@@ -734,11 +735,11 @@ class CollectionArtService:
         async with self._database.read_session() as db:
             row = await _require(db, collection_id, art_type)
         if row.tmdb_collection_id is None:
-            raise PublicServiceError(
-                422, "Set a TMDB collection ID before matching artwork"
+            raise InvalidRequestError(
+                "Set a TMDB collection ID before matching artwork"
             )
         if (in_place := await self.in_place(row, art_type)) is None:
-            raise PublicServiceError(422, "The collection has no image to match")
+            raise InvalidRequestError("The collection has no image to match")
         reference, held = in_place
         sources = await self.found(collection_id, art_type)
         candidates = CandidateSources(sources.sources).flat()
@@ -786,7 +787,7 @@ class CollectionArtService:
         copy shows; ``None`` when there is neither.
 
         Raises:
-            PublicServiceError: 409 when Overture no longer holds its content.
+            ConflictError: When Overture no longer holds its content.
         """
         facts = await self.uploaded(row, art_type)
         if facts is not None and facts.fingerprint is not None:
@@ -812,10 +813,10 @@ async def _require(
 ) -> MediaCollection:
     """Return a listed collection; with *managed*, one Overture may change."""
     if art_type.owned_by_season:
-        raise PublicServiceError(422, "Collections have posters and backgrounds only")
+        raise InvalidRequestError("Collections have posters and backgrounds only")
     row = await CollectionRepository(db).get_listed(collection_id)
     if row is None:
-        raise PublicServiceError(404, "Collection not found")
+        raise NotFoundError("Collection not found")
     if managed and await CollectionRepository(db).rule(collection_id) is None:
-        raise PublicServiceError(409, UNMANAGED_REFUSAL)
+        raise ConflictError(UNMANAGED_REFUSAL)
     return row

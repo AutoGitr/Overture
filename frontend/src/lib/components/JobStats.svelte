@@ -6,7 +6,7 @@
     /** What the figure counts, when the label alone does not say. */
     title?: string;
     tone?: "info" | "accent" | "danger" | "success" | "warning" | "violet";
-  }
+  };
 
   /** The progress and timing every run reports. */
   export type JobProgressView = {
@@ -19,7 +19,7 @@
     finished_at: string | null;
     /** The saved schedule that started the run; `null` when started by hand. */
     schedule: string | null;
-  }
+  };
 </script>
 
 <script lang="ts">

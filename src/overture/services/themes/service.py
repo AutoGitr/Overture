@@ -4,35 +4,35 @@ lazy import logging
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ... import protocols
-lazy from ...db.ledger import clear_selection, record_file, select_theme
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.settings import get_app_settings
-lazy from ...db.session import Database
-lazy from ...domain import AssetScope, JobType, ServerAsset, ThemeIdSource
-lazy from ...schemas.common import SaveSelectionResponse, Status, StatusResponse
-lazy from ...schemas.library import ItemSelectionResponse
-lazy from ...schemas.removal import AssetRemoval
-lazy from ...schemas.themes import (
+lazy from overture import protocols
+lazy from overture.db.ledger import clear_selection, record_file, select_theme
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.session import Database
+lazy from overture.domain import AssetScope, JobType, ServerAsset, ThemeIdSource
+lazy from overture.schemas.common import SaveSelectionResponse, Status, StatusResponse
+lazy from overture.schemas.library import ItemSelectionResponse
+lazy from overture.schemas.removal import AssetRemoval
+lazy from overture.schemas.themes import (
     MAX_SEARCH_RESULTS,
     SearchRequest,
     ThemeSearchResponse,
     ThemeSearchResult,
 )
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.time import utc_now
-lazy from ..downloads.queue import JobTarget, QueuedJob
-lazy from ..downloads.service import DownloadService
-lazy from ..library.completion import auto_unmonitor_completed
-lazy from ..library.items import (
+lazy from overture.services.downloads.queue import JobTarget, QueuedJob
+lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.library.completion import auto_unmonitor_completed
+lazy from overture.services.library.items import (
     emit_library_item_upserted,
     library_item_read,
     require_item,
 )
-lazy from ..local_assets.theme import refresh_theme
-lazy from ..removal import AssetRemover
-lazy from ..storage.assets import AssetStorage, FolderListing
-lazy from .youtube_resolver import YouTubeResolver
+lazy from overture.services.local_assets.theme import refresh_theme
+lazy from overture.services.removal import AssetRemover
+lazy from overture.services.storage.assets import AssetStorage, FolderListing
+lazy from overture.services.themes.youtube_resolver import YouTubeResolver
+lazy from overture.utils.errors import NotFoundError, UpstreamError
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -71,12 +71,9 @@ class ThemesService:
         min_duration = app_settings.min_duration_seconds
         max_duration = app_settings.max_duration_seconds
 
-        try:
-            results = await self._youtube.search(
-                body.query, MAX_SEARCH_RESULTS, body.video_ids, wait=False
-            )
-        except (OSError, ValueError) as exc:
-            raise PublicServiceError(502, str(exc)) from exc
+        results = await self._youtube.search(
+            body.query, MAX_SEARCH_RESULTS, body.video_ids, wait=False
+        )
         explicit_ids = set(body.video_ids)
         filtered = [
             result
@@ -99,7 +96,7 @@ class ThemesService:
         """
         try:
             results = await self._youtube.search("", 1, [youtube_id], wait=False)
-        except (OSError, ValueError) as exc:
+        except UpstreamError as exc:
             logger.warning("YouTube metadata lookup failed: %s", exc)
             return None
         return next((result for result in results if result.id == youtube_id), None)
@@ -156,7 +153,7 @@ class ThemesService:
             )
         )
         if read is None:
-            raise PublicServiceError(404, "Item not found")
+            raise NotFoundError("Item not found")
         return ItemSelectionResponse(
             selection=SaveSelectionResponse.of(queued), item=read
         )

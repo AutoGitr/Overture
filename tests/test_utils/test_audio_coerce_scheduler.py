@@ -2,6 +2,7 @@
 
 lazy import asyncio
 lazy import json
+lazy from collections.abc import AsyncIterator
 lazy from pathlib import Path
 lazy from typing import Self, cast
 
@@ -21,17 +22,17 @@ async def test_ffprobe_duration_reads_positive_json_duration(
     class _Process:
         returncode = 0
 
-        async def communicate(self):
+        async def communicate(self) -> tuple[bytes, bytes]:
             return b'{"format":{"duration":"12.5"}}', b""
 
-    async def fake_subprocess(*_args: object, **_kwargs: object):
+    async def fake_subprocess(*_args: object, **_kwargs: object) -> ProcessResult:
         proc = _Process()
         stdout, stderr = await proc.communicate()
         return ProcessResult(proc.returncode, stdout, stderr.decode())
 
     monkeypatch.setattr(audio, "run_process", fake_subprocess)
 
-    assert await audio.ffprobe_duration(tmp_path / "theme.mp3") == 12.5
+    assert await audio.ffprobe_duration(tmp_path / "theme.mp3") == pytest.approx(12.5)
 
 
 async def test_ffprobe_duration_returns_none_on_probe_failure(
@@ -41,10 +42,10 @@ async def test_ffprobe_duration_returns_none_on_probe_failure(
     class _Process:
         returncode = 1
 
-        async def communicate(self):
+        async def communicate(self) -> tuple[bytes, bytes]:
             return b"", b"bad file"
 
-    async def fake_subprocess(*_args: object, **_kwargs: object):
+    async def fake_subprocess(*_args: object, **_kwargs: object) -> ProcessResult:
         proc = _Process()
         stdout, stderr = await proc.communicate()
         return ProcessResult(proc.returncode, stdout, stderr.decode())
@@ -143,7 +144,7 @@ async def test_ffprobe_theme_metadata_parses_duration_and_tags(
     class _Process:
         returncode = 0
 
-        async def communicate(self):
+        async def communicate(self) -> tuple[bytes, bytes]:
             payload = {
                 "format": {
                     "duration": "45.5",
@@ -155,7 +156,7 @@ async def test_ffprobe_theme_metadata_parses_duration_and_tags(
             }
             return json.dumps(payload).encode(), b""
 
-    async def fake_subprocess(*_args: object, **_kwargs: object):
+    async def fake_subprocess(*_args: object, **_kwargs: object) -> ProcessResult:
         proc = _Process()
         stdout, stderr = await proc.communicate()
         return ProcessResult(proc.returncode, stdout, stderr.decode())
@@ -164,7 +165,7 @@ async def test_ffprobe_theme_metadata_parses_duration_and_tags(
 
     metadata = await audio.ffprobe_theme_metadata(tmp_path / "theme.mp3")
     assert metadata is not None
-    assert metadata.duration == 45.5
+    assert metadata.duration == pytest.approx(45.5)
     assert metadata.youtube_id == "bMt47exzvyg"
     assert metadata.youtube_id_source == "embedded_id"
     assert metadata.title == "Breaking Bad Theme"
@@ -188,13 +189,13 @@ async def test_downloaded_audio_yields_a_temporary_file(
         def raise_for_status(self) -> None:
             return
 
-        async def aiter_bytes(self, *, chunk_size: int):
+        async def aiter_bytes(self, *, chunk_size: int) -> AsyncIterator[bytes]:
             assert chunk_size == 64 * 1024
             yield b"au"
             yield b"dio"
 
     class _Client:
-        def stream(self, *_args: object, **_kwargs: object):
+        def stream(self, *_args: object, **_kwargs: object) -> _Response:
             return _Response()
 
     client = cast("httpx2.AsyncClient", _Client())

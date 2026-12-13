@@ -217,7 +217,6 @@ async def test_an_overrunning_shutdown_names_the_step_still_running(
 
 async def test_runtime_rejects_a_config_path_that_is_not_a_directory(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
     database: Database,
@@ -267,7 +266,7 @@ async def test_runtime_disposes_engine_when_database_initialization_fails(
 
 
 def test_build_runtime_shares_one_instance_of_each_dependency(
-    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+    *, app_config: Settings, database: Database
 ) -> None:
     """Every runtime-owned service must reuse the container's own singletons.
 

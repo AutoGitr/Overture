@@ -24,7 +24,7 @@ lazy from overture.services.scheduler import SchedulerService
 lazy from overture.services.server_copies import ServerCopies
 lazy from overture.services.sync.engine import SyncEngine
 lazy from overture.services.sync.runner import CollectionGroupRunner
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import ConflictError
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import NoopProviderRegistry, unused
 
@@ -138,7 +138,7 @@ async def test_sync_schedules_reject_invalid_cron_and_duplicate_names(
 
     with pytest.raises(ValidationError, match="cron_expression"):
         _schedule_request(name="Other", cron_expression="not-a-cron")
-    with pytest.raises(PublicServiceError, match="already exists"):
+    with pytest.raises(ConflictError, match="already exists"):
         await schedules.create(_schedule_request())
 
     await schedules.stop()

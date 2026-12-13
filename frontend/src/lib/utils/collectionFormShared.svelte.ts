@@ -361,48 +361,69 @@ export function formPolicy(form: CollectionFormLike) {
   return Object.defineProperties(rule, {
     order_type: {
       get: () => form.orderType,
-      set: (value: CollectionOrder | null | undefined) => (form.orderType = value ?? null),
+      set: (value: CollectionOrder | null | undefined) => {
+        form.orderType = value ?? null;
+      },
     },
     collection_mode: {
       get: () => form.collectionMode,
-      set: (value: CollectionMode | null | undefined) => (form.collectionMode = value ?? null),
+      set: (value: CollectionMode | null | undefined) => {
+        form.collectionMode = value ?? null;
+      },
     },
     collection_filtering: {
       get: () => form.collectionFiltering,
-      set: (value: CollectionFiltering | null | undefined) =>
-        (form.collectionFiltering = value ?? null),
+      set: (value: CollectionFiltering | null | undefined) => {
+        form.collectionFiltering = value ?? null;
+      },
     },
     visible_home: {
       get: () => form.visibleHome,
-      set: (value: boolean | null | undefined) => (form.visibleHome = value ?? null),
+      set: (value: boolean | null | undefined) => {
+        form.visibleHome = value ?? null;
+      },
     },
     visible_shared: {
       get: () => form.visibleShared,
-      set: (value: boolean | null | undefined) => (form.visibleShared = value ?? null),
+      set: (value: boolean | null | undefined) => {
+        form.visibleShared = value ?? null;
+      },
     },
     visible_library: {
       get: () => form.visibleLibrary,
-      set: (value: boolean | null | undefined) => (form.visibleLibrary = value ?? null),
+      set: (value: boolean | null | undefined) => {
+        form.visibleLibrary = value ?? null;
+      },
     },
     sort_title_format: {
       get: () => form.sortTitleFormat || null,
-      set: (value: string | null | undefined) => (form.sortTitleFormat = value ?? ""),
+      set: (value: string | null | undefined) => {
+        form.sortTitleFormat = value ?? "";
+      },
     },
     summary_format: {
       get: () => form.summaryFormat || null,
-      set: (value: string | null | undefined) => (form.summaryFormat = value ?? ""),
+      set: (value: string | null | undefined) => {
+        form.summaryFormat = value ?? "";
+      },
     },
     active_start_mmdd: {
       get: () => form.activeStartMmdd || null,
-      set: (value: string | null | undefined) => (form.activeStartMmdd = value ?? ""),
+      set: (value: string | null | undefined) => {
+        form.activeStartMmdd = value ?? "";
+      },
     },
     active_end_mmdd: {
       get: () => form.activeEndMmdd || null,
-      set: (value: string | null | undefined) => (form.activeEndMmdd = value ?? ""),
+      set: (value: string | null | undefined) => {
+        form.activeEndMmdd = value ?? "";
+      },
     },
     delete_when_inactive: {
       get: () => form.deleteWhenInactive,
-      set: (value: boolean | null | undefined) => (form.deleteWhenInactive = value ?? null),
+      set: (value: boolean | null | undefined) => {
+        form.deleteWhenInactive = value ?? null;
+      },
     },
     // Object.defineProperties types only its target, not the accessors it adds.
   }) as RulePolicy & PolicyData & ScheduleData;

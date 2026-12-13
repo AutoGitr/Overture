@@ -37,7 +37,7 @@ lazy from overture.services.retention import prune_image_cache
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.services.themes.youtube_resolver import YouTubeResolver
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import ConflictError, UnsupportedMediaError
 lazy from tests.factories import file_hash_of
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import (
@@ -133,11 +133,10 @@ async def test_an_upload_must_be_a_jpeg_or_png(
         database=database,
     )
 
-    with pytest.raises(PublicServiceError) as refused:
+    with pytest.raises(UnsupportedMediaError):
         await service.uploads.store(b"GIF89a not an image")
     kept = await service.uploads.store(_poster())
 
-    assert refused.value.status_code == 415
     assert (kept.width, kept.height) == (200, 300)
     cache = ImageCache(
         tmp_path / "images", tmp_path / "uploads", workers=ImageWorkers(1)
@@ -230,12 +229,10 @@ async def test_an_upload_the_cache_no_longer_keeps_is_refused(
     )
     item_id = await _item(database, None)
 
-    with pytest.raises(PublicServiceError) as refused:
+    with pytest.raises(ConflictError):
         await service.save(
             item_id, ArtType.POSTER, SaveArtRequest(upload_hash="d" * 64)
         )
-
-    assert refused.value.status_code == 409
 
 
 async def test_retention_never_deletes_an_upload(

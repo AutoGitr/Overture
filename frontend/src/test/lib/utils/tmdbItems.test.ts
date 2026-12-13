@@ -1,4 +1,3 @@
-import { appSettings } from "../../helpers/fixtures";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { queryClient } from "../../../lib/rest/queryClient";
 import { findCachedLibraryItem, upsertLibraryItem } from "../../../lib/rest/cache";
@@ -16,7 +15,7 @@ import {
   cancelPendingAutoAdvance,
 } from "../../../lib/utils/autoAdvance";
 import { openPersistedItem } from "../../../lib/utils/tmdbItems";
-import { mediaItem, mediaSummary, season } from "../../helpers/fixtures";
+import { appSettings, mediaItem, mediaSummary, season } from "../../helpers/fixtures";
 import { searchInSidebar, showInSidebar } from "../../helpers/sidebar";
 
 vi.mock("../../../lib/rest/cache", async (importOriginal) => ({

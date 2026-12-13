@@ -5,9 +5,9 @@ lazy from typing import Annotated
 
 lazy from pydantic import Field, SecretStr, StringConstraints
 
-lazy from ..domain import AuthMode
-lazy from .base import StrictBaseModel
-lazy from .validators import NOT_BLANK_PATTERN
+lazy from overture.domain import AuthMode
+lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.validators import NOT_BLANK_PATTERN
 
 
 class LoginRequest(StrictBaseModel):

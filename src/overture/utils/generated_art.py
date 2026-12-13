@@ -13,11 +13,11 @@ lazy from pathlib import Path
 lazy from fontTools.ttLib import TTFont
 lazy from PIL import Image, ImageDraw, ImageFont, ImageMath
 
-lazy from ..domain import ArtStyle, ArtType
+lazy from overture.domain import ArtStyle, ArtType
 
 #: The size each art type is generated at: that of the largest TMDB posters,
 #: and a 4K background.
-_SIZES = frozendict({ArtType.POSTER: (2000, 3000), ArtType.BACKGROUND: (3840, 2160)})  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+_SIZES = frozendict({ArtType.POSTER: (2000, 3000), ArtType.BACKGROUND: (3840, 2160)})
 #: An 8x8 Bayer matrix: the order in which a cell of pixels steps up to the
 #: next level as a gradient passes between two of its 256.
 _BAYER = (
@@ -32,6 +32,8 @@ _BAYER = (
 )
 #: The most lines a title wraps to before its size shrinks instead.
 _MAX_LINES = 4
+#: The smallest size a title shrinks to, whether or not it then fits.
+_MIN_SIZE = 12
 _FONT_DIR = Path(__file__).resolve().parent / "fonts"
 #: The bundled fonts in the order a character looks for one that draws it.
 FONT_FILES = (
@@ -61,7 +63,7 @@ class _Palette:
 
 
 _PALETTES = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         ArtStyle.DARK: _Palette(
             top=(28, 30, 38),
             bottom=(11, 12, 16),
@@ -222,7 +224,7 @@ def _fitted(text: str, width: float, size: int) -> tuple[int, list[_Text]]:
     while True:
         lines = _wrap(text, size, width)
         widest = max(line.width for line in lines)
-        if (len(lines) <= _MAX_LINES and widest <= width) or size <= 12:
+        if (len(lines) <= _MAX_LINES and widest <= width) or size <= _MIN_SIZE:
             return size, lines
         size = round(size * 0.9)
 

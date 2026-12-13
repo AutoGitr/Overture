@@ -175,9 +175,9 @@
       <Notice
         tone="error"
         title="Couldn't load {name}"
-        message={`${errorMessage(query.error, "Could not load data.")} ${
-          query.data === undefined ? "Data is unavailable." : "Showing last loaded data."
-        }`}
+        message="{errorMessage(query.error, 'Could not load data.')} {query.data === undefined
+          ? 'Data is unavailable.'
+          : 'Showing last loaded data.'}"
         action={{
           label: `Retry ${name}`,
           pendingLabel: "Retrying...",
@@ -192,7 +192,7 @@
         title={server.state === "rejected"
           ? `${server.title} refused Overture`
           : `${server.title} is unreachable`}
-        message={`${server.message}. Syncs, downloads and refreshes on ${server.title} fail until it answers.`}
+        message="{server.message}. Syncs, downloads and refreshes on {server.title} fail until it answers."
         action={{
           label: "Check again",
           pendingLabel: "Checking...",

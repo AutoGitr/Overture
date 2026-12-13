@@ -40,7 +40,7 @@ export function formatBytes(bytes: number): string {
 
 /** A length of time: "250ms", "4.5s", "2m 3s" or "1h 2m 3s", as the server's logs write it. */
 export function formatDuration(seconds: number | null | undefined): string {
-  if (seconds === null || seconds === undefined || !(seconds >= 0)) return "";
+  if (seconds === null || seconds === undefined || Number.isNaN(seconds) || seconds < 0) return "";
   // Rounded first, so a value just under a unit's end is shown in the next unit.
   const milliseconds = Math.round(seconds * 1000);
   if (seconds > 0 && milliseconds < 1000) return `${milliseconds}ms`;

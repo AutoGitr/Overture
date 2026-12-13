@@ -1,7 +1,7 @@
 """Source decisions and outcomes of Assets art runs."""
 
 lazy from pathlib import Path
-lazy from typing import Any
+lazy from typing import Any, Never
 lazy from unittest.mock import AsyncMock, Mock
 
 lazy import pytest
@@ -40,6 +40,7 @@ lazy from overture.services.asset_runs.sources import Sources
 lazy from overture.services.downloads.queue import JobTarget
 lazy from overture.services.storage import media_files
 lazy from overture.utils.art_urls import PublicArtUrl
+lazy from overture.utils.errors import UpstreamError
 lazy from overture.utils.time import utc_now
 lazy from tests.asset_run_helpers import (
     ArtRunWork,
@@ -77,8 +78,8 @@ async def test_source_failure_is_reported_even_when_a_later_source_matches(
         poster_url="https://public.test/poster.jpg" if fallback else None,
     )
 
-    async def fail(*_args: Any, **_kwargs: Any):
-        raise ValueError("source unavailable")
+    async def fail(*_args: Any, **_kwargs: Any) -> Never:
+        raise UpstreamError("source unavailable")
 
     async def queue(*_args: Any, **_kwargs: Any) -> bool:
         return True
@@ -131,7 +132,7 @@ async def test_assets_art_uses_source_order_and_skips_local_when_overturedb_matc
     item = movie_item()
     queued: list[str | None] = []
 
-    async def unexpected_local(*_args: object, **_kwargs: object):
+    async def unexpected_local(*_args: object, **_kwargs: object) -> Never:
         raise AssertionError("local source should not run after OvertureDB matched")
 
     async def fake_queue(target: JobTarget, **_kwargs: Any) -> bool:
@@ -181,7 +182,7 @@ async def test_assets_art_overturedb_only_no_matches_when_source_unavailable(
 ) -> None:
     item = movie_item()
 
-    async def unexpected_local(*_args: object, **_kwargs: object):
+    async def unexpected_local(*_args: object, **_kwargs: object) -> Never:
         raise AssertionError("local source should not run when it is not enabled")
 
     use_art_work(monkeypatch, ArtRunWork([(item, ArtType.POSTER, None)]))
@@ -219,7 +220,7 @@ async def test_assets_art_targets_without_catalog_art_are_counted_in_one_step(
 ) -> None:
     """Slots no catalog serves are decided while planning, in one line."""
 
-    async def unexpected(*_args: object, **_kwargs: object):
+    async def unexpected(*_args: object, **_kwargs: object) -> Never:
         raise AssertionError("planned targets are never read or matched")
 
     db_session.add_all(
@@ -270,7 +271,7 @@ async def test_assets_art_saved_incomplete_selection_queues_download_without_rem
     item = movie_item(art={"poster": {"url": "saved-url"}})
     queued: list[str | None] = []
 
-    async def unexpected_source(*_args: object, **_kwargs: object):
+    async def unexpected_source(*_args: object, **_kwargs: object) -> Never:
         raise AssertionError("sources should not run for saved incomplete selections")
 
     async def fake_queue(target: JobTarget, **_kwargs: Any) -> bool:
@@ -323,7 +324,7 @@ async def test_assets_art_complete_targets_are_skipped_without_download(
     item.folder_path = str(tmp_path)
     (tmp_path / "poster.jpg").write_bytes(b"existing asset")
 
-    async def unexpected_call(*_args: object, **_kwargs: object):
+    async def unexpected_call(*_args: object, **_kwargs: object) -> Never:
         raise AssertionError("complete targets should not be matched or downloaded")
 
     use_art_work(monkeypatch, ArtRunWork([(item, ArtType.POSTER, None)]))
@@ -446,7 +447,7 @@ async def test_assets_art_says_a_recently_checked_target_was_skipped(
 ) -> None:
     """Recently checked slots are decided while planning, in one line."""
 
-    async def unexpected(*_args: object, **_kwargs: object):
+    async def unexpected(*_args: object, **_kwargs: object) -> Never:
         raise AssertionError("recently checked targets are never read or matched")
 
     db_session.add(movie_item(last_matched_at=utc_now()))
@@ -656,7 +657,7 @@ async def test_failed_catalog_comparison_reports_error_without_stamping(
     monkeypatch.setattr(
         matcher,
         "compare",
-        AsyncMock(side_effect=ValueError("invalid image")),
+        AsyncMock(side_effect=UpstreamError("invalid image")),
     )
     use_art_work(
         monkeypatch,
@@ -849,7 +850,7 @@ async def test_a_failed_source_beside_a_declined_one_leaves_the_target_unchecked
         AsyncMock(return_value=ImageComparison(distance=0, identical=False)),
     )
     monkeypatch.setattr(
-        matcher, "match_item_art", AsyncMock(side_effect=ValueError("unavailable"))
+        matcher, "match_item_art", AsyncMock(side_effect=UpstreamError("unavailable"))
     )
     use_art_work(
         monkeypatch,

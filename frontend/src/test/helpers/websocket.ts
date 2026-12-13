@@ -1,6 +1,6 @@
 /** A WebSocket a test drives: it dispatches the events a server's socket would. */
 export class FakeWebSocket extends EventTarget {
-  static instances: FakeWebSocket[] = [];
+  static readonly instances: FakeWebSocket[] = [];
 
   readonly url: string;
   sent: string[] = [];
@@ -39,6 +39,6 @@ export class FakeWebSocket extends EventTarget {
   }
 
   static reset(): void {
-    FakeWebSocket.instances = [];
+    FakeWebSocket.instances.length = 0;
   }
 }

@@ -71,6 +71,7 @@ lazy from overture.services.sync.collection_sync import (
     by_row,
 )
 lazy from overture.services.sync.tmdb_enrichment import REFRESH_AFTER, TmdbEnrichment
+lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.phash import PHASH_HEX_LENGTH
 lazy from overture.utils.time import utc_now
 lazy from tests.asset_run_helpers import enable_catalog, make_run_downloads
@@ -120,7 +121,7 @@ def test_collection_folders_resolve_by_name_inside_the_root(tmp_path: Path) -> N
     assert inspect_theme_file(folder) is not None
     assert inspect_theme_file(tmp_path) is None
     for path in ("/x/..", "/x/missing", "/x/escape", ""):
-        with pytest.raises(ValueError, match=r"collection|folder"):
+        with pytest.raises(ConflictError, match=r"collection|folder"):
             collection_folder(_jellyfin(tmp_path), path)
 
 
@@ -709,14 +710,14 @@ def test_boxset_marker_or_xml_is_required_and_theme_symlinks_cannot_escape(
 ) -> None:
     plain = tmp_path / "Saga"
     plain.mkdir()
-    with pytest.raises(ValueError, match="BoxSet marker"):
+    with pytest.raises(ConflictError, match="BoxSet marker"):
         collection_folder(_jellyfin(tmp_path), "/data/Saga")
     (plain / "collection.xml").write_text("<Item />")
     assert collection_folder(_jellyfin(tmp_path), "/data/Saga") == plain
     outside = tmp_path / "outside.mp3"
     outside.write_bytes(b"audio")
     (plain / "theme.mp3").symlink_to(outside)
-    with pytest.raises(ValueError, match="outside"):
+    with pytest.raises(ConflictError, match="outside"):
         inspect_theme_file(plain)
 
 

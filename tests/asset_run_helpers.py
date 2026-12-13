@@ -139,8 +139,8 @@ class RecordingStamper:
         self,
         *,
         item_id: int | None = None,
-        season_id: int | None = None,
         collection_id: int | None = None,
+        **_season: int | None,
     ) -> None:
         checked = item_id if item_id is not None else collection_id
         if checked is not None:

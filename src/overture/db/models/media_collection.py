@@ -13,20 +13,20 @@ lazy from sqlmodel import (
     UniqueConstraint,
 )
 
-lazy from ...domain import (
+lazy from overture.db.columns import enum_type, typed_columns
+lazy from overture.db.models.asset import Asset
+lazy from overture.db.models.collection_group import CollectionGroup
+lazy from overture.db.models.collection_rule import CollectionRule
+lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.models.library import Library
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.domain import (
     CollectionFiltering,
     CollectionKind,
     CollectionMode,
     CollectionOrder,
     MediaType,
 )
-lazy from ..columns import enum_type, typed_columns
-lazy from .asset import Asset
-lazy from .collection_group import CollectionGroup
-lazy from .collection_rule import CollectionRule
-lazy from .download_job import DownloadJob
-lazy from .library import Library
-lazy from .media_item import MediaItem
 
 
 class MediaCollection(SQLModel, table=True):

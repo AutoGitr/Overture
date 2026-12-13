@@ -6,8 +6,8 @@ lazy from dataclasses import replace
 lazy from datetime import datetime
 lazy from typing import ClassVar
 
-lazy from ..config import MediaServerConfig, Settings
-lazy from ..domain import (
+lazy from overture.config import MediaServerConfig, Settings
+lazy from overture.domain import (
     ArtType,
     ImageSize,
     ServerAsset,
@@ -16,8 +16,7 @@ lazy from ..domain import (
     library_parts,
     media_sort_key,
 )
-lazy from ..schemas.art import ArtCandidate
-lazy from .adapters import (
+lazy from overture.media_servers.adapters import (
     ItemIdentity,
     ProviderImageRequest,
     ServerItem,
@@ -25,10 +24,11 @@ lazy from .adapters import (
     ServerTheme,
     ServerWebLinks,
 )
-lazy from .collections import ServerCollections
-lazy from .errors import MediaServerError
-lazy from .health import MediaServerHealthTracker
-lazy from .http_client import MediaServerHttpClient
+lazy from overture.media_servers.collections import ServerCollections
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.health import MediaServerHealthTracker
+lazy from overture.media_servers.http_client import MediaServerHttpClient
+lazy from overture.schemas.art import ArtCandidate
 
 
 class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
@@ -195,20 +195,20 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
     ) -> ProviderImageRequest:
         """Return an authenticated request for an item's art, scaled to *size*."""
 
+    @abstractmethod
     async def build_collection_image_request(
         self,
         server_item_id: str,
         art_type: ArtType,
         size: ImageSize | None,
         *,
-        current_url: str,  # noqa: ARG002 -- the interface's; servers addressing images by path read it
+        current_url: str,
     ) -> ProviderImageRequest:
         """Return request details for a collection image, scaled to *size* if given.
 
         *current_url* is the image sync saw, for servers that address a
         collection's images by path rather than by item.
         """
-        return await self.build_provider_art_request(server_item_id, art_type, size)
 
     def get_download_headers(self, url: str) -> dict[str, str]:
         """Return the server's credentials, for its own trusted URLs only."""

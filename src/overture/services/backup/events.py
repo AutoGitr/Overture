@@ -2,12 +2,12 @@
 
 lazy from datetime import datetime
 
-lazy from ... import protocols
-lazy from ...db.session import Database
-lazy from ...domain import JobKind
-lazy from ...jobs.lifecycle import ManagedJobLifecycle
-lazy from ...jobs.runner import JobContext, JobPersistence
-lazy from ...jobs.slot import ManagedBackgroundJob
+lazy from overture import protocols
+lazy from overture.db.session import Database
+lazy from overture.domain import JobKind
+lazy from overture.jobs.lifecycle import ManagedJobLifecycle
+lazy from overture.jobs.runner import JobContext, JobPersistence
+lazy from overture.jobs.slot import ManagedBackgroundJob
 
 
 class BackupEvents:

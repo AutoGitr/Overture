@@ -5,10 +5,10 @@ lazy from typing import Annotated, Literal
 
 lazy from pydantic import AwareDatetime, Field
 
-lazy from ..domain import Agreement, CatalogMediaType, MediaType
-lazy from .art import ArtCandidate
-lazy from .base import PublicText, StrictBaseModel
-lazy from .common import JobEnvelope
+lazy from overture.domain import Agreement, CatalogMediaType, MediaType
+lazy from overture.schemas.art import ArtCandidate
+lazy from overture.schemas.base import PublicText, StrictBaseModel
+lazy from overture.schemas.common import JobEnvelope
 
 
 class CatalogSelections(StrictBaseModel):

@@ -272,18 +272,18 @@ test("catalog deep links restore movie, show, season and collection views on rel
   await page.route("**/api/catalog/catalog?*", async (request) => request.fulfill({ json: [] }));
   await page.route("**/api/catalog/catalog/*/*", async (request) => {
     const path = new URL(request.request().url()).pathname;
-    const collection = path.includes("/collection/");
-    const show = path.includes("/show/");
+    const isCollection = path.includes("/collection/");
+    const isShow = path.includes("/show/");
     return request.fulfill({
       json: catalogDetail({
-        entry_key: collection ? "tmdb-10" : show ? "tvdb-81189" : "tmdb-348",
+        entry_key: isCollection ? "tmdb-10" : isShow ? "tvdb-81189" : "tmdb-348",
         entry: {
           ...catalogDetail().entry,
-          media_type: collection ? "collection" : show ? "show" : "movie",
-          title: collection ? "Star Wars" : show ? "Twin Peaks" : "Alien",
-          tmdb_id: collection ? 10 : show ? null : 348,
-          tvdb_id: show ? 81_189 : null,
-          seasons: show
+          media_type: isCollection ? "collection" : isShow ? "show" : "movie",
+          title: isCollection ? "Star Wars" : isShow ? "Twin Peaks" : "Alien",
+          tmdb_id: isCollection ? 10 : isShow ? null : 348,
+          tvdb_id: isShow ? 81_189 : null,
+          seasons: isShow
             ? [{ season_num: 0, poster_url: "https://image.tmdb.org/t/p/original/zero.jpg" }]
             : null,
         },

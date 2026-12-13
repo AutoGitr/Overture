@@ -3,8 +3,8 @@
 lazy from collections import Counter
 lazy from collections.abc import Iterable, Sequence
 
-lazy from ...config import Settings
-lazy from ...domain import (
+lazy from overture.config import Settings
+lazy from overture.domain import (
     CollectionOrder,
     FilterField,
     MediaType,
@@ -12,8 +12,8 @@ lazy from ...domain import (
     SetDimension,
     TmdbChart,
 )
-lazy from ...integrations.tmdb import chart_available
-lazy from ...schemas.collections import (
+lazy from overture.integrations.tmdb import chart_available
+lazy from overture.schemas.collections import (
     CollectionCapabilities,
     CollectionDimensionRead,
     CollectionFieldRead,
@@ -27,7 +27,17 @@ lazy from ...schemas.collections import (
     KindRecommendation,
     MdblistListRead,
 )
-lazy from ...utils.collection_fields import (
+lazy from overture.services.collections.access import CollectionAccess, LibraryScope
+lazy from overture.services.collections.criteria import TERM_FIELDS, field_value
+lazy from overture.services.collections.membership import Membership
+lazy from overture.services.collections.recommend import recommend_kind
+lazy from overture.services.collections.sources import (
+    SOURCE_LABELS,
+    SourceResolver,
+    selects_media,
+)
+lazy from overture.services.collections.validation import CollectionValidator
+lazy from overture.utils.collection_fields import (
     DIMENSIONS,
     FIELDS,
     available_orders,
@@ -39,13 +49,7 @@ lazy from ...utils.collection_fields import (
     plex_tests,
     smart_only_dimension,
 )
-lazy from ...utils.errors import PublicServiceError
-lazy from .access import CollectionAccess, LibraryScope
-lazy from .criteria import TERM_FIELDS, field_value
-lazy from .membership import Membership
-lazy from .recommend import recommend_kind
-lazy from .sources import SOURCE_LABELS, SourceResolver, selects_media
-lazy from .validation import CollectionValidator
+lazy from overture.utils.errors import InvalidRequestError
 
 #: How many members a preview names.
 _PREVIEW_MEMBERS = 20
@@ -341,13 +345,12 @@ class CollectionDiscovery:
         """The values Plex lists for a field only its smart collections test.
 
         Raises:
-            PublicServiceError: 422 when the library's server cannot test it.
+            InvalidRequestError: When the library's server cannot test it.
         """
         server = self._access.servers.server_type(library_id)
         plex = FIELDS[field].plex
         if not field_available(field, server, media_type, smart=True) or plex is None:
-            raise PublicServiceError(
-                422,
+            raise InvalidRequestError(
                 f"{self._access.servers.library_provider(library_id).server.title} "
                 f"cannot list the {field_label(field, server)} values of its "
                 f"{media_type.plural}",
@@ -455,8 +458,7 @@ class CollectionDiscovery:
                 members=[by_server_id[i] for i in ids if i in by_server_id],
             )
         if smart and not local:
-            raise PublicServiceError(
-                422,
+            raise InvalidRequestError(
                 "Save the collection to preview Plex filters with lists or "
                 "fields Plex lacks",
             )

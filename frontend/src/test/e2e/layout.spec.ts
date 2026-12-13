@@ -36,7 +36,7 @@ test("a sync log about several servers offers a filter for each, above its lines
     logEntry("Removed", "Alien", "deleted from Movies: a library left it", undefined, JELLYFIN),
     logEntry("Unchanged", "Alien", "holds the same 3 titles in Movies", undefined, EMBY),
   ];
-  for (const [index, log] of lines.entries())
+  for (const [index, log] of lines.entries()) {
     realtime.emit({
       epoch,
       sequence: index + 1,
@@ -53,6 +53,7 @@ test("a sync log about several servers offers a filter for each, above its lines
         ),
       },
     });
+  }
   await page.getByRole("button", { name: "Sync", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Operations", exact: true });
   await expect(dialog.getByRole("log")).toContainText("Unchanged");

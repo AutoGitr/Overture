@@ -11,14 +11,15 @@ lazy from datetime import UTC, date, datetime, tzinfo
 lazy from pathlib import Path
 lazy from typing import NamedTuple
 
-lazy from ...schemas.backup import (
+lazy from overture.schemas.backup import (
     BackupCreatedResponse,
     BackupFileInfo,
     BackupRetention,
 )
-lazy from ...utils.file import staged_file, staged_leftovers, sync_directory
-lazy from ...utils.threads import owned_thread
-lazy from ...utils.time import local_now
+lazy from overture.utils.errors import ConflictError, OvertureError
+lazy from overture.utils.file import staged_file, staged_leftovers, sync_directory
+lazy from overture.utils.threads import owned_thread
+lazy from overture.utils.time import local_now
 
 logger = logging.getLogger(__name__)
 
@@ -81,10 +82,6 @@ def retained_backups(
     return kept
 
 
-class BackupInProgressError(RuntimeError):
-    """Raised when a backup is requested while one is already running."""
-
-
 class BackupStore:
     """Create, retain, and list backups for one database and destination."""
 
@@ -116,11 +113,14 @@ class BackupStore:
         replaces any other of that revision.
         """
         if self._closed:
-            raise RuntimeError("Backups are stopping")
+            raise ConflictError("Backups are stopping")
         if reject_if_busy and self._async_lock.locked():
-            raise BackupInProgressError("A backup is already in progress")
+            raise ConflictError("A backup is already in progress")
         async with self._async_lock:
-            return await owned_thread(self._create, retention, revision)
+            try:
+                return await owned_thread(self._create, retention, revision)
+            except (sqlite3.Error, OSError) as exc:
+                raise OvertureError(f"Could not write the backup: {exc}") from exc
 
     async def close(self) -> None:
         """Keep ownership until the backup thread actually exits."""
@@ -148,7 +148,7 @@ class BackupStore:
     ) -> BackupCreatedResponse:
         """Copy the database into the backup directory."""
         if not self.database_path.exists():
-            raise RuntimeError(f"Database not found at {self.database_path}")
+            raise OvertureError(f"Database not found at {self.database_path}")
 
         with self._thread_lock:
             self.directory.mkdir(parents=True, exist_ok=True)
@@ -174,7 +174,7 @@ class BackupStore:
                     target.execute("DELETE FROM auth_sessions")
                     target.commit()
                     if target.execute("PRAGMA integrity_check").fetchone() != ("ok",):
-                        raise RuntimeError("Backup integrity check failed")
+                        raise OvertureError("Backup integrity check failed")
                 staged.place(destination)
             removed = self._replaced(destination, revision) if revision else []
             if removed:

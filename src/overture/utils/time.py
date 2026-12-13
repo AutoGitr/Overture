@@ -8,6 +8,8 @@ own clock.
 
 lazy from datetime import UTC, date, datetime, tzinfo
 
+_MINUTE = 60
+
 
 def utc_now() -> datetime:
     """Return the current aware UTC datetime."""
@@ -28,9 +30,9 @@ def format_duration(seconds: float) -> str:
     seconds = max(seconds, 0)
     if 0 < seconds < 1:
         return f"{round(seconds * 1000)}ms"
-    if seconds < 60:
+    if seconds < _MINUTE:
         return f"{seconds:.1f}".removesuffix(".0") + "s"
-    minutes, secs = divmod(int(seconds), 60)
+    minutes, secs = divmod(int(seconds), _MINUTE)
     hours, minutes = divmod(minutes, 60)
     rest = f"{minutes}m {secs}s"
     return f"{hours}h {rest}" if hours else rest

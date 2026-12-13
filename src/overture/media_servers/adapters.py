@@ -6,13 +6,13 @@ lazy from datetime import date, datetime
 lazy from pathlib import PurePath, PurePosixPath, PureWindowsPath
 lazy from typing import Protocol
 
-lazy from ..domain import (
+lazy from overture.domain import (
     CollectionFiltering,
     CollectionMode,
     CollectionOrder,
     MediaType,
 )
-lazy from ..utils.hashing import text_digest
+lazy from overture.utils.hashing import text_digest
 
 MAX_SEASONS_PER_SHOW = 1000
 
@@ -71,7 +71,7 @@ def video_resolution(width: int | None) -> str | None:
 
 
 _LANGUAGE_NAMES: frozendict[str, str] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "ar": "Arabic",
         "ara": "Arabic",
         "bg": "Bulgarian",
@@ -202,7 +202,7 @@ _LANGUAGE_NAMES: frozendict[str, str] = frozendict(
 )
 _UNKNOWN_LANGUAGES = frozenset({"und", "undetermined", "unknown", "zxx"})
 _CODEC_LABELS: frozendict[str, str] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "aac": "AAC",
         "ac-3": "AC3",
         "ac3": "AC3",
@@ -255,7 +255,7 @@ _CODEC_LABELS: frozendict[str, str] = frozendict(
     }
 )
 _LAYOUT_NAMES: frozendict[str, str] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "1.0": "Mono",
         "mono": "Mono",
         "2.0": "Stereo",
@@ -264,7 +264,7 @@ _LAYOUT_NAMES: frozendict[str, str] = frozendict(
     }
 )
 _CHANNEL_LAYOUTS: frozendict[int, str] = frozendict(
-    {1: "Mono", 2: "Stereo", 3: "2.1", 4: "Quad", 6: "5.1", 8: "7.1"}  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {1: "Mono", 2: "Stereo", 3: "2.1", 4: "Quad", 6: "5.1", 8: "7.1"}
 )
 
 

@@ -3,8 +3,8 @@
 lazy from sqlmodel import col, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ..db.models.saved_schedule import SavedSchedule
-lazy from ..domain import ScheduleKind
+lazy from overture.db.models.saved_schedule import SavedSchedule
+lazy from overture.domain import ScheduleKind
 
 
 class SavedScheduleRepository:

@@ -8,7 +8,7 @@ Plex smart collections are evaluated by Plex, which tests its own fields.
 lazy from dataclasses import dataclass
 lazy from typing import Literal, get_args
 
-lazy from ..domain import (
+lazy from overture.domain import (
     DEFAULT_COLLECTION_ORDER,
     Agreement,
     ArtSource,
@@ -270,7 +270,7 @@ class FieldSpec:
 
 
 FIELDS: frozendict[FilterField, FieldSpec] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         FilterField.TITLE: FieldSpec(
             "Title",
             FieldKind.TEXT,
@@ -675,7 +675,7 @@ FIELDS: frozendict[FilterField, FieldSpec] = frozendict(
 )
 
 OPERATORS: frozendict[FieldKind, tuple[FilterOperator, ...]] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         FieldKind.TEXT: (
             FilterOperator.IS,
             FilterOperator.IS_NOT,
@@ -717,7 +717,7 @@ def field_operators(
 
 #: Jellyfin and Emby call Plex's labels tags.
 _SERVER_LABELS: frozendict[tuple[ServerType, FilterField], str] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         (ServerType.JELLYFIN, FilterField.LABEL): "Tag",
         (ServerType.EMBY, FilterField.LABEL): "Tag",
     }
@@ -805,7 +805,7 @@ class DimensionSpec:
 
 
 DIMENSIONS: frozendict[SetDimension, DimensionSpec] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         SetDimension.DECADE: DimensionSpec(
             "Decades", FilterField.DECADE, "{value}s", numeric=True
         ),
@@ -898,7 +898,7 @@ def smart_only_dimension(
 
 #: Orders Overture computes from synced metadata for regular collections.
 _LOCAL_ORDER_FIELDS: frozendict[str, FilterField | None] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "release": FilterField.RELEASED,
         "title": FilterField.TITLE,
         "added": FilterField.ADDED,
@@ -916,7 +916,7 @@ _LOCAL_ORDER_FIELDS: frozendict[str, FilterField | None] = frozendict(
 
 #: The orders Jellyfin and Emby store on a collection, as their DisplayOrder.
 SERVER_NATIVE_ORDERS: frozendict[ServerType, frozenset[CollectionOrder]] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         ServerType.JELLYFIN: frozenset(
             {CollectionOrder.RELEASE_ASC, CollectionOrder.TITLE_ASC}
         ),

@@ -5,14 +5,13 @@ lazy from functools import partial
 lazy import httpx2
 lazy from fastapi import Response
 
-lazy from ..integrations.http import retrying
-lazy from ..integrations.proxy import ProxyClientManager
-lazy from ..media_servers.adapters import ProviderImageRequest
-lazy from ..utils.errors import PublicServiceError
-lazy from ..utils.image_fetch import (
+lazy from overture.integrations.http import retrying
+lazy from overture.integrations.proxy import ProxyClientManager
+lazy from overture.media_servers.adapters import ProviderImageRequest
+lazy from overture.utils.errors import NotFoundError, UnavailableError
+lazy from overture.utils.image_fetch import (
+    ImageHostUnreachableError,
     ImageNotFoundError,
-    RateLimitedError,
-    RemoteImageError,
     fetch_image,
     raise_if_rate_limited,
 )
@@ -41,17 +40,14 @@ async def proxy_provider_image(
                 params=request.params,
             ),
             label="provider image fetch",
+            transient=(ImageHostUnreachableError,),
             # Short: a sidebar full of thumbnails must not stall on one blip.
             retry_delays=_IMAGE_RETRY_DELAYS,
         )
-    except RateLimitedError as exc:
-        raise PublicServiceError(503, str(exc)) from exc
     except ImageNotFoundError as exc:
-        raise PublicServiceError(404, "The media server shows no such image") from exc
-    except RemoteImageError as exc:
-        raise PublicServiceError(502, str(exc)) from exc
-    except httpx2.HTTPError as exc:
-        raise PublicServiceError(503, "Image temporarily unreachable") from exc
+        raise NotFoundError("The media server shows no such image") from exc
+    except httpx2.ReadTimeout as exc:
+        raise UnavailableError("Image temporarily unreachable") from exc
     return Response(
         content=image.data,
         media_type=image.media_type,

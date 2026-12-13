@@ -47,7 +47,7 @@
 {#each shown as section (section.key)}
   <a
     class={["tab-item", { active: active === section.key }]}
-    href={`#${formId}-${section.key}`}
+    href="#{formId}-{section.key}"
     onclick={(event) => {
       event.preventDefault();
       const target = `${formId}-${section.key}`;

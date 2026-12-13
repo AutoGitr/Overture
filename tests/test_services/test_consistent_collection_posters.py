@@ -7,7 +7,6 @@ lazy from zipfile import ZipFile
 lazy import pytest
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.config import Settings
 lazy from overture.db.ledger import select_art
 lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.settings import SETTINGS_ROW_ID, AppSettings
@@ -43,7 +42,6 @@ async def _choose(session: AsyncSession, *posters: CollectionPosterStyle) -> Non
 )
 async def test_a_collection_takes_the_poster_the_setting_chooses(
     db_session: AsyncSession,
-    app_config: Settings,
     posters: CollectionPosterStyle,
     expected: str,
 ) -> None:
@@ -78,7 +76,6 @@ async def test_a_collection_takes_the_poster_the_setting_chooses(
 )
 async def test_a_collection_takes_the_first_style_in_order_that_overturedb_holds(
     db_session: AsyncSession,
-    app_config: Settings,
     posters: tuple[CollectionPosterStyle, ...],
     expected: str | None,
 ) -> None:
@@ -101,7 +98,7 @@ async def test_a_collection_takes_the_first_style_in_order_that_overturedb_holds
 
 
 async def test_a_group_chooses_its_collections_posters_over_the_global_choice(
-    db_session: AsyncSession, app_config: Settings
+    db_session: AsyncSession,
 ) -> None:
     await enable_catalog(db_session)
     await _choose(db_session, CollectionPosterStyle.INDIVIDUAL)

@@ -4,11 +4,11 @@ lazy from datetime import datetime
 
 lazy from pydantic import Field
 
-lazy from ..utils.types import JsonValue
-lazy from .base import StrictBaseModel
-lazy from .catalog import CatalogStatus
-lazy from .downloads import DownloadJobEvent
-lazy from .media_server import MediaServerStatus
+lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.catalog import CatalogStatus
+lazy from overture.schemas.downloads import DownloadJobEvent
+lazy from overture.schemas.media_server import MediaServerStatus
+lazy from overture.utils.types import JsonValue
 
 
 class RealtimeJobSnapshot(StrictBaseModel):

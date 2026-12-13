@@ -14,10 +14,10 @@ lazy from authlib.integrations.starlette_client import StarletteOAuth2App
 lazy from joserfc.errors import JoseError
 lazy from pydantic import BaseModel, ConfigDict, Field
 
-lazy from ..catalog_contract.contract import has_unsafe_url_characters
-lazy from ..config import API_PREFIX, Settings
-lazy from ..utils.cache import TimedRegistry
-lazy from ..utils.http_security import SIGNED_OUT_PATH
+lazy from overture.catalog_contract.contract import has_unsafe_url_characters
+lazy from overture.config import API_PREFIX, Settings
+lazy from overture.utils.cache import TimedRegistry
+lazy from overture.utils.http_security import SIGNED_OUT_PATH
 
 TRANSACTION_COOKIE = "overture_oidc"
 OIDC_PATH = f"{API_PREFIX}/auth/oidc"

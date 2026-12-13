@@ -5,24 +5,24 @@ the browser tests library status conditions against the live library list and
 combines the results, so status filters follow every change at once.
 """
 
-lazy from ...domain import MediaType
-lazy from ...schemas.collections import (
+lazy from overture.domain import MediaType
+lazy from overture.schemas.collections import (
     CollectionLibraryCriteria,
     FieldCondition,
     FilterGroup,
 )
-lazy from ...schemas.library_filters import (
+lazy from overture.schemas.library_filters import (
     LibraryFilterCapabilities,
     LibraryFilterMatch,
     LibraryFilterMatchRequest,
 )
-lazy from ...utils.collection_fields import FIELDS
-lazy from ...utils.errors import PublicServiceError
-lazy from .access import CollectionAccess
-lazy from .criteria import evaluate
-lazy from .discovery import CollectionDiscovery
-lazy from .membership import Membership
-lazy from .validation import CollectionValidator
+lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.criteria import evaluate
+lazy from overture.services.collections.discovery import CollectionDiscovery
+lazy from overture.services.collections.membership import Membership
+lazy from overture.services.collections.validation import CollectionValidator
+lazy from overture.utils.collection_fields import FIELDS
+lazy from overture.utils.errors import InvalidRequestError
 
 
 class LibraryFilters:
@@ -58,7 +58,7 @@ class LibraryFilters:
         """The titles of the media type each condition selects, in every library.
 
         Raises:
-            PublicServiceError: 422 for a library status condition, which the
+            InvalidRequestError: For a library status condition, which the
                 browser tests, or one the library cannot test.
         """
         media_type = body.media_type
@@ -67,8 +67,8 @@ class LibraryFilters:
             and FIELDS[condition.field].library_only
             for condition in body.conditions
         ):
-            raise PublicServiceError(
-                422, "Library status conditions are tested in the browser"
+            raise InvalidRequestError(
+                "Library status conditions are tested in the browser"
             )
         combined = FilterGroup(mode="any", conditions=body.conditions)
         self._validator.library_criteria(

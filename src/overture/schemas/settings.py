@@ -4,10 +4,12 @@ lazy from datetime import datetime
 lazy from typing import Self
 
 lazy from pydantic import Field, model_validator
-lazy from sqlmodel._compat import SQLModelConfig
+lazy from sqlmodel._compat import (  # ruff: ignore[import-private-name] -- SQLModel exports its config type nowhere else
+    SQLModelConfig,
+)
 
-lazy from ..db.models.settings import AppSettingsBase
-lazy from ..domain import (
+lazy from overture.db.models.settings import AppSettingsBase
+lazy from overture.domain import (
     ArtStyle,
     AspectRatioTolerance,
     AutoAdvance,
@@ -21,8 +23,8 @@ lazy from ..domain import (
     TmdbLanguageFilter,
     Workflow,
 )
-lazy from .base import StrictBaseModel
-lazy from .media_server import MediaServerRead
+lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.media_server import MediaServerRead
 
 
 class AppSettingsRead(AppSettingsBase):

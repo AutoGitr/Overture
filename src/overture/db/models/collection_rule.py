@@ -5,9 +5,9 @@ lazy from typing import Any, ClassVar
 
 lazy from sqlmodel import Field, Relationship
 
-lazy from ..columns import typed_columns
-lazy from .media_collection import MediaCollection
-lazy from .shared import PolicyOverrides
+lazy from overture.db.columns import typed_columns
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.shared import PolicyOverrides
 
 
 class CollectionRule(PolicyOverrides, table=True):

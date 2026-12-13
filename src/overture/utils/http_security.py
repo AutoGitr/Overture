@@ -1,13 +1,14 @@
 """HTTP and WebSocket hardening helpers."""
 
 lazy import secrets
+lazy from http import HTTPStatus
 
 lazy from fastapi import Request
 lazy from starlette.datastructures import MutableHeaders
 lazy from starlette.responses import JSONResponse, Response
 lazy from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-lazy from ..config import API_PREFIX, Settings, normalise_origin
+lazy from overture.config import API_PREFIX, Settings, normalise_origin
 
 SESSION_COOKIE = "overture_token"
 CSRF_COOKIE = "overture_csrf"
@@ -76,7 +77,7 @@ def frontend_cache_policy(path: str, status_code: int) -> str | None:
     """
     if is_backend_path(path):
         return None
-    if path.startswith(f"{BUILD_ASSETS_PATH}/") and status_code == 200:
+    if path.startswith(f"{BUILD_ASSETS_PATH}/") and status_code == HTTPStatus.OK:
         return "public, max-age=31536000, immutable"
     return "no-cache"
 

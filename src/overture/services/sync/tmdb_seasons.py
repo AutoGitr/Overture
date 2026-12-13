@@ -5,20 +5,22 @@ lazy import logging
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ... import protocols
-lazy from ...config import Settings
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.session import Database
-lazy from ...domain import JobOutcome, MediaType
-lazy from ...integrations.tmdb import TMDBClient
-lazy from ...jobs.runner import ManagedJob
-lazy from ...jobs.tally import JobTally
-lazy from ...repositories.copies import CopyRepository
-lazy from ...repositories.media_items import MediaItemRepository
-lazy from ...repositories.seasons import SeasonRepository
-lazy from ...utils.time import utc_now
-lazy from ..library.items import emit_library_item_upserted
+lazy from overture import protocols
+lazy from overture.config import Settings
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import Database
+lazy from overture.domain import JobOutcome, MediaType
+lazy from overture.integrations.tmdb import TMDBClient
+lazy from overture.jobs.runner import ManagedJob
+lazy from overture.jobs.tally import JobTally
+lazy from overture.repositories.copies import CopyRepository
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.services.library.items import emit_library_item_upserted
+lazy from overture.utils.errors import NotFoundError
+lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -60,11 +62,14 @@ class TmdbSeasonSync:
             for item in pending:
                 if job.stop_requested():
                     return
-                try:
-                    outcome, reason = await self._refresh(item)
-                except Exception as exc:
-                    logger.debug("TMDB seasons for %s failed", item.title, exc_info=exc)
-                    outcome, reason = JobOutcome.ERROR, str(exc)
+                refreshed = await attempt(
+                    f"Reading the TMDB seasons of {item.title}", self._refresh(item)
+                )
+                outcome, reason = (
+                    (JobOutcome.ERROR, refreshed.reason)
+                    if isinstance(refreshed, Failure)
+                    else refreshed
+                )
                 await job.report(outcome, item.title, reason)
 
         async with asyncio.TaskGroup() as group:
@@ -81,7 +86,7 @@ class TmdbSeasonSync:
                 return JobOutcome.SKIPPED, "show is no longer an unconnected TMDB item"
         details = await self._tmdb.get_details(MediaType.SHOW, expected.tmdb_id)
         if details is None:
-            raise ValueError("Show was not found on TMDB")
+            raise NotFoundError("Show was not found on TMDB")
         changed = False
         async with self._database.write_session() as session:
             current = await session.get(MediaItem, expected.id)

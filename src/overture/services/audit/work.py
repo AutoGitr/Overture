@@ -6,12 +6,12 @@ lazy from dataclasses import dataclass
 lazy from datetime import date
 lazy from pathlib import Path
 
-lazy from ...db.ledger import read_asset
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.models.settings import get_app_settings
-lazy from ...db.session import CHUNK_SIZE, Database
-lazy from ...domain import (
+lazy from overture.db.ledger import read_asset
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.session import CHUNK_SIZE, Database
+lazy from overture.domain import (
     ITEM_ART_TYPES,
     ArtType,
     MediaSortKey,
@@ -19,15 +19,15 @@ lazy from ...domain import (
     ServerAsset,
     media_sort_key,
 )
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...repositories.media_items import MediaItemRepository
-lazy from ...repositories.seasons import SeasonRepository
-lazy from ...schemas.audit import AuditRequest
-lazy from ...utils.path import is_within_roots, real_path
-lazy from ...utils.threads import owned_thread
-lazy from ..collections.policy import out_of_season, resolve_policy
-lazy from ..local_assets.service import LocalAssets
-lazy from ..storage.assets import AssetStorage, FolderListing
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.schemas.audit import AuditRequest
+lazy from overture.services.collections.policy import out_of_season, resolve_policy
+lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.services.storage.assets import AssetStorage, FolderListing
+lazy from overture.utils.path import is_within_roots, real_path
+lazy from overture.utils.threads import owned_thread
 
 
 @dataclass(slots=True, frozen=True)
@@ -41,7 +41,7 @@ class AuditTarget:
 
     @property
     def asset(self) -> ServerAsset:
-        """Return the media-server asset the target is compared with."""
+        """The media-server asset the target is compared with."""
         return (
             ServerAsset.THEME if self.art_type is None else self.art_type.server_asset
         )

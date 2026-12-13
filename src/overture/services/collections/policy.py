@@ -4,11 +4,11 @@ lazy from dataclasses import dataclass, fields
 lazy from datetime import date
 lazy from typing import Any
 
-lazy from ...db.models.collection_group import CollectionGroup
-lazy from ...db.models.collection_rule import CollectionRule
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.models.settings import AppSettings
-lazy from ...domain import (
+lazy from overture.db.models.collection_group import CollectionGroup
+lazy from overture.db.models.collection_rule import CollectionRule
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.settings import AppSettings
+lazy from overture.domain import (
     DEFAULT_COLLECTION_ORDER,
     POLICY_SETTINGS,
     ArtStyle,
@@ -19,8 +19,8 @@ lazy from ...domain import (
     CollectionPosterStyle,
     SyncMode,
 )
-lazy from ...schemas.collections import CollectionGroupPolicy, CollectionRuleWrite
-lazy from ...utils.collection_formats import is_within_active_window
+lazy from overture.schemas.collections import CollectionGroupPolicy, CollectionRuleWrite
+lazy from overture.utils.collection_formats import is_within_active_window
 
 type RuleOrPolicy = CollectionRule | CollectionRuleWrite | None
 

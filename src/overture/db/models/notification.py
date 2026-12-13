@@ -4,8 +4,8 @@ lazy from typing import Any, ClassVar
 
 lazy from sqlmodel import Field, SQLModel
 
-lazy from ...domain import JobKind, NotifyCompleted
-lazy from ..columns import enum_type, typed_columns
+lazy from overture.db.columns import enum_type, typed_columns
+lazy from overture.domain import JobKind, NotifyCompleted
 
 
 class NotificationRule(SQLModel, table=True):

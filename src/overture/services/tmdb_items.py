@@ -8,28 +8,33 @@ row behind. The item has no local folder, so it records selections only.
 
 lazy import asyncio
 lazy import logging
-lazy from collections.abc import AsyncGenerator, Awaitable
+lazy from collections.abc import AsyncGenerator
 lazy from contextlib import asynccontextmanager, nullcontext
 
-lazy import httpx2
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from .. import protocols
-lazy from ..config import Settings
-lazy from ..db.models.media_item import MediaItem
-lazy from ..db.models.season import Season
-lazy from ..db.models.settings import get_app_settings
-lazy from ..db.session import Database
-lazy from ..domain import ArtSource, ArtType, CatalogMediaType, MediaType, TmdbSearchBy
-lazy from ..integrations.tmdb import TMDBClient, TmdbDetails, TmdbTitle
-lazy from ..repositories.media_items import MediaItemRepository
-lazy from ..repositories.seasons import SeasonRepository
-lazy from ..schemas.art import ArtSourcesResponse, SaveArtRequest
-lazy from ..schemas.catalog import CatalogSources
-lazy from ..schemas.common import SaveSelectionResponse
-lazy from ..schemas.library import ItemSelectionResponse, LibraryChangeSource
-lazy from ..schemas.themes import SelectThemeRequest
-lazy from ..schemas.tmdb import (
+lazy from overture import protocols
+lazy from overture.config import Settings
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.session import Database
+lazy from overture.domain import (
+    ArtSource,
+    ArtType,
+    CatalogMediaType,
+    MediaType,
+    TmdbSearchBy,
+)
+lazy from overture.integrations.tmdb import TMDBClient, TmdbDetails, TmdbTitle
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.schemas.art import ArtSourcesResponse, SaveArtRequest
+lazy from overture.schemas.catalog import CatalogSources
+lazy from overture.schemas.common import SaveSelectionResponse
+lazy from overture.schemas.library import ItemSelectionResponse, LibraryChangeSource
+lazy from overture.schemas.themes import SelectThemeRequest
+lazy from overture.schemas.tmdb import (
     CollectionArtworkSource,
     TmdbCollectionResponse,
     TmdbItemPreview,
@@ -42,20 +47,22 @@ lazy from ..schemas.tmdb import (
     tmdb_item_result,
     tmdb_person_result,
 )
-lazy from ..utils.errors import PublicServiceError
-lazy from ..utils.time import utc_now
-lazy from ..utils.tmdb_links import tmdb_page_id
-lazy from .art.candidates import CandidatePolicy
-lazy from .art.service import ArtService
-lazy from .catalog.browse import CatalogBrowser
-lazy from .catalog.lookup import sources_for
-lazy from .downloads.queue import QueuedJob
-lazy from .downloads.service import DownloadService
-lazy from .library.items import (
-    emit_library_item_upserted,
+lazy from overture.services.art.candidates import CandidatePolicy
+lazy from overture.services.art.service import ArtService
+lazy from overture.services.catalog.browse import CatalogBrowser
+lazy from overture.services.catalog.lookup import sources_for
+lazy from overture.services.downloads.queue import QueuedJob
+lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.library.items import emit_library_item_upserted
+lazy from overture.services.needs import apply_needs
+lazy from overture.services.themes.service import ThemesService
+lazy from overture.utils.errors import (
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
 )
-lazy from .needs import apply_needs
-lazy from .themes.service import ThemesService
+lazy from overture.utils.time import utc_now
+lazy from overture.utils.tmdb_links import tmdb_page_id
 
 logger = logging.getLogger(__name__)
 
@@ -88,13 +95,13 @@ def _season_num(
     """Return the slot's season number, refusing one the show does not have.
 
     Raises:
-        PublicServiceError: When a season poster names no season of the show.
+        InvalidRequestError: When a season poster names no season of the show.
     """
     if not art_type.owned_by_season:
         return None
     if season_num not in {season.season_num for season in details.tracked_seasons}:
-        raise PublicServiceError(
-            400, f"{art_type.value} needs a season_num naming a season of this show"
+        raise InvalidRequestError(
+            f"{art_type.value} needs a season_num naming a season of this show"
         )
     return season_num
 
@@ -127,34 +134,21 @@ class TmdbItemsService:
         """Refuse every TMDB request while no API key is set.
 
         Raises:
-            PublicServiceError: When TMDB is not configured.
+            ConflictError: When TMDB is not configured.
         """
         if not self._config.tmdb_configured:
-            raise PublicServiceError(409, "Set TMDB_READ_ACCESS_TOKEN to use TMDB")
-
-    @staticmethod
-    async def _fetch[T](request: Awaitable[T]) -> T:
-        """Await a TMDB request, reporting a failure without its details.
-
-        Raises:
-            PublicServiceError: When TMDB cannot be reached or answers badly.
-        """
-        try:
-            return await request
-        except httpx2.HTTPError as exc:
-            logger.warning("TMDB request failed: %s", exc)
-            raise PublicServiceError(502, "TMDB request failed.") from exc
+            raise ConflictError("Set TMDB_READ_ACCESS_TOKEN to use TMDB")
 
     async def _details(self, media_type: MediaType, tmdb_id: int) -> TmdbDetails:
         """Return a movie or show from TMDB.
 
         Raises:
-            PublicServiceError: When TMDB is unset, fails, or has no such title.
+            NotFoundError: When TMDB is unset, fails, or has no such title.
         """
         self._require_configured()
-        details = await self._fetch(self._tmdb.get_details(media_type, tmdb_id))
+        details = await self._tmdb.get_details(media_type, tmdb_id)
         if details is None:
-            raise PublicServiceError(404, f"TMDB has no {media_type.value} {tmdb_id}.")
+            raise NotFoundError(f"TMDB has no {media_type.value} {tmdb_id}.")
         return details
 
     async def _titles_of(
@@ -241,14 +235,14 @@ class TmdbItemsService:
         if not query:
             return TmdbSearchResponse(results=[])
         if by is not TmdbSearchBy.TITLE:
-            matched, titles = await self._fetch(self._titles_of(media_type, query, by))
+            matched, titles = await self._titles_of(media_type, query, by)
             return TmdbSearchResponse(
                 results=await self._item_results(media_type, titles), matched=matched
             )
         searches = [self._title_search(media_type, query)]
         if query.isdecimal():
             searches.insert(0, self._id_lookup(media_type, int(query)))
-        found = await self._fetch(asyncio.gather(*searches))
+        found = await asyncio.gather(*searches)
         # A title both searches find is listed once, where it first appears.
         items = {
             title.tmdb_id: title for titles, _collections in found for title in titles
@@ -289,18 +283,16 @@ class TmdbItemsService:
         if not query:
             return TmdbPersonSearchResponse(results=[])
         if query.isdecimal():
-            person, found = await self._fetch(
-                asyncio.gather(
-                    self._tmdb.get_person(int(query)),
-                    self._tmdb.search_people(query),
-                )
+            person, found = await asyncio.gather(
+                self._tmdb.get_person(int(query)),
+                self._tmdb.search_people(query),
             )
             people = {
                 entry.tmdb_id: entry
                 for entry in (*((person,) if person else ()), *found)
             }
         else:
-            found = await self._fetch(self._tmdb.search_people(query))
+            found = await self._tmdb.search_people(query)
             people = {entry.tmdb_id: entry for entry in found}
         return TmdbPersonSearchResponse(
             results=[tmdb_person_result(entry) for entry in people.values()]
@@ -315,13 +307,13 @@ class TmdbItemsService:
         """Return a TMDB collection's movies.
 
         Raises:
-            PublicServiceError: When TMDB is unset, fails, or has no such
+            NotFoundError: When TMDB is unset, fails, or has no such
                 collection.
         """
         self._require_configured()
-        collection = await self._fetch(self._tmdb.get_collection(collection_id))
+        collection = await self._tmdb.get_collection(collection_id)
         if collection is None:
-            raise PublicServiceError(404, f"TMDB has no collection {collection_id}.")
+            raise NotFoundError(f"TMDB has no collection {collection_id}.")
         async with self._database.read_session() as db:
             existing = await MediaItemRepository(db).ids_by_tmdb_ids(
                 MediaType.MOVIE, {part.tmdb_id for part in collection.parts}
@@ -360,21 +352,19 @@ class TmdbItemsService:
         """Return artwork options for an unsaved item or catalog collection.
 
         Raises:
-            PublicServiceError: When a collection requests a season poster.
+            InvalidRequestError: When a collection requests a season poster.
         """
         if media_type == CatalogMediaType.COLLECTION:
             self._require_configured()
             if art_type.owned_by_season:
-                raise PublicServiceError(422, "Collections have no season posters.")
+                raise InvalidRequestError("Collections have no season posters.")
             async with self._database.read_session() as session:
                 policy = CandidatePolicy.of(await get_app_settings(session))
-            candidates = await self._fetch(
-                self._tmdb.art_candidates(
-                    CatalogMediaType.COLLECTION,
-                    tmdb_id,
-                    art_type,
-                    language_filter=policy.tmdb_language_filter,
-                )
+            candidates = await self._tmdb.art_candidates(
+                CatalogMediaType.COLLECTION,
+                tmdb_id,
+                art_type,
+                language_filter=policy.tmdb_language_filter,
             )
             return ArtSourcesResponse(
                 sources={
@@ -457,7 +447,7 @@ class TmdbItemsService:
             else None
         )
         if read is None:
-            raise PublicServiceError(404, "Item not found")
+            raise NotFoundError("Item not found")
         return ItemSelectionResponse(
             selection=SaveSelectionResponse.of(queued), item=read
         )
@@ -483,8 +473,8 @@ class TmdbItemsService:
                 )
             )
             if target is None:
-                raise PublicServiceError(
-                    400, f"The stored show has no season {slot_season}."
+                raise InvalidRequestError(
+                    f"The stored show has no season {slot_season}."
                 )
             queued = await self._art.record_selection(
                 db, item, target, art_type, selection

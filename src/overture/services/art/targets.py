@@ -1,7 +1,7 @@
 """Artwork target presentation helpers."""
 
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
 
 
 def target_label(item: MediaItem, *, season: Season | None = None) -> str:

@@ -37,11 +37,11 @@
   >
     <FieldRow
       label="Limit"
-      for={`${identityId}-limit`}
+      for="{identityId}-limit"
       hint="Keeps the first members of each library in the chosen sort."
     >
       <input
-        id={`${identityId}-limit`}
+        id="{identityId}-limit"
         type="number"
         min="1"
         max="10000"

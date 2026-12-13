@@ -2,13 +2,14 @@
 
 lazy from dataclasses import dataclass
 lazy from datetime import date
+lazy from http import HTTPStatus
 lazy from typing import Any, Literal
 
 lazy import httpx2
 
-lazy from ..catalog_contract.contract import canonical_art_url
-lazy from ..config import Settings
-lazy from ..domain import (
+lazy from overture.catalog_contract.contract import canonical_art_url
+lazy from overture.config import Settings
+lazy from overture.domain import (
     ArtSource,
     ArtType,
     CatalogMediaType,
@@ -18,17 +19,23 @@ lazy from ..domain import (
     TmdbPersonRole,
     TmdbSearchBy,
 )
-lazy from ..schemas.art import ArtCandidate
-lazy from ..utils.art_urls import art_preview_url
-lazy from ..utils.cache import AsyncMemoizer
-lazy from ..utils.time import parse_calendar_date
-lazy from .http import (
+lazy from overture.integrations.http import (
     ClientFactory,
     LazyClient,
     RequestLimiter,
     create_client,
     request_with_retry,
 )
+lazy from overture.schemas.art import ArtCandidate
+lazy from overture.utils.art_urls import art_preview_url
+lazy from overture.utils.cache import AsyncMemoizer
+lazy from overture.utils.errors import (
+    NotFoundError,
+    OvertureError,
+    UnavailableError,
+    UpstreamError,
+)
+lazy from overture.utils.time import parse_calendar_date
 
 _TMDB_BASE = "https://api.themoviedb.org/3"
 _TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/original"
@@ -37,10 +44,10 @@ _TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p/original"
 type TmdbNamedKind = Literal[TmdbSearchBy.COMPANY, TmdbSearchBy.KEYWORD]
 
 #: The TMDB path segment for each media type.
-_TMDB_KIND = frozendict({MediaType.MOVIE: "movie", MediaType.SHOW: "tv"})  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+_TMDB_KIND = frozendict({MediaType.MOVIE: "movie", MediaType.SHOW: "tv"})
 #: The images-response list that holds each art type.
 _TMDB_IMAGE_LIST = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         ArtType.POSTER: "posters",
         ArtType.SEASON_POSTER: "posters",
         ArtType.BACKGROUND: "backdrops",
@@ -95,7 +102,7 @@ class TmdbDetails:
 
     @property
     def summary(self) -> TmdbTitle:
-        """Return the movie or show as a search lists it."""
+        """The movie or show as a search lists it."""
         return TmdbTitle(
             tmdb_id=self.tmdb_id,
             title=self.title,
@@ -106,7 +113,7 @@ class TmdbDetails:
 
     @property
     def tracked_seasons(self) -> tuple[TmdbSeason, ...]:
-        """Return the seasons with episodes; announced ones hold nothing yet."""
+        """The seasons with episodes; announced ones hold nothing yet."""
         return tuple(season for season in self.seasons if season.episode_count > 0)
 
 
@@ -151,7 +158,7 @@ class TmdbCollection:
 
     @property
     def summary(self) -> TmdbTitle:
-        """Return the collection as a search lists it."""
+        """The collection as a search lists it."""
         return TmdbTitle(
             tmdb_id=self.tmdb_id,
             title=self.title,
@@ -296,7 +303,7 @@ def _names(records: list[dict[str, Any]] | None, key: str = "name") -> tuple[str
 
 #: The TMDB path of each chart, per media type; absent where TMDB has none.
 _CHART_PATHS: frozendict[tuple[MediaType, TmdbChart], str] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         (MediaType.MOVIE, TmdbChart.POPULAR): "/movie/popular",
         (MediaType.MOVIE, TmdbChart.TOP_RATED): "/movie/top_rated",
         (MediaType.MOVIE, TmdbChart.NOW_PLAYING): "/movie/now_playing",
@@ -353,6 +360,15 @@ def extract_art(
     return results
 
 
+def _refusal(status: int) -> OvertureError:
+    """What an unsuccessful answer from TMDB means."""
+    if status == HTTPStatus.NOT_FOUND:
+        return NotFoundError("TMDB has no such record")
+    if status == HTTPStatus.UNAUTHORIZED:
+        return UpstreamError("TMDB rejected its token; check TMDB_READ_ACCESS_TOKEN")
+    return UpstreamError(f"TMDB returned HTTP {status}")
+
+
 class TMDBClient:
     """Interface to the TMDB v3 API."""
 
@@ -384,21 +400,34 @@ class TMDBClient:
         await self._client.close()
 
     async def _get(self, path: str, **kwargs: Any) -> Any:
-        """Return the JSON TMDB serves at *path*."""
-        resp = await request_with_retry(
-            await self._client.get(), "GET", path, limiter=self._limiter, **kwargs
-        )
-        resp.raise_for_status()
-        return resp.json()
+        """Return the JSON TMDB serves at *path*.
+
+        Raises:
+            NotFoundError: When TMDB has no such record.
+            UpstreamError: When TMDB refuses the request, or answers no JSON.
+            UnavailableError: When TMDB does not answer.
+        """
+        try:
+            resp = await request_with_retry(
+                await self._client.get(), "GET", path, limiter=self._limiter, **kwargs
+            )
+            resp.raise_for_status()
+            return resp.json()
+        except httpx2.HTTPStatusError as exc:
+            raise _refusal(exc.response.status_code) from exc
+        except httpx2.HTTPError as exc:
+            raise UnavailableError(
+                f"Could not reach TMDB: {type(exc).__name__}"
+            ) from exc
+        except ValueError as exc:
+            raise UpstreamError("TMDB returned an unreadable answer") from exc
 
     async def _get_found(self, path: str, **kwargs: Any) -> Any:
         """Return the JSON at *path*, or ``None`` when TMDB has no such record."""
         try:
             return await self._get(path, **kwargs)
-        except httpx2.HTTPStatusError as exc:
-            if exc.response.status_code == 404:
-                return None
-            raise
+        except NotFoundError:
+            return None
 
     async def art_candidates(
         self,
@@ -524,7 +553,7 @@ class TMDBClient:
         self, media_type: MediaType, chart: TmdbChart, limit: int, region: str
     ) -> tuple[int, ...]:
         """The first *limit* titles of a chart, in chart order."""
-        path = _CHART_PATHS[(media_type, chart)]
+        path = _CHART_PATHS[media_type, chart]
         ids: dict[int, None] = {}
         page = 1
         while len(ids) < limit:
@@ -777,4 +806,4 @@ class TMDBClient:
         except httpx2.HTTPError:
             return False
         else:
-            return resp.status_code == 200
+            return resp.status_code == HTTPStatus.OK

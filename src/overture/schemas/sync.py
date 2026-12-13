@@ -5,11 +5,11 @@ lazy from typing import Literal, Self
 
 lazy from pydantic import Field, model_validator
 
-lazy from ..domain import IncrementalThemeOrder
-lazy from .base import StrictBaseModel
-lazy from .common import JobEnvelope
-lazy from .schedules import ScheduleResponseBase, ScheduleWrite
-lazy from .validators import CollectionIds, GroupNames, LibraryIds
+lazy from overture.domain import IncrementalThemeOrder
+lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.common import JobEnvelope
+lazy from overture.schemas.schedules import ScheduleResponseBase, ScheduleWrite
+lazy from overture.schemas.validators import CollectionIds, GroupNames, LibraryIds
 
 #: ``full`` reconciles whole libraries; ``incremental`` polls for new media.
 type SyncScheduleMode = Literal["full", "incremental"]

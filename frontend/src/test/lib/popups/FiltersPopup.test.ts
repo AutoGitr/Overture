@@ -482,15 +482,15 @@ describe("FiltersPopup edits one draft of the filter set", () => {
       view.getByLabelText("Operation"),
       operationLabels[operation as keyof typeof operationLabels],
     );
-    if (operation === "set_group")
+    if (operation === "set_group") {
       await chooseOption(view.getByLabelText("Target group"), "Weekend");
-    else if (operation === "set_order" && "order_type" in expected && expected.order_type)
+    } else if (operation === "set_order" && "order_type" in expected && expected.order_type) {
       await chooseOption(await view.findByLabelText(/^Sort/), "Title (A to Z)");
-    else if (operation === "apply_sort_title_format")
+    } else if (operation === "apply_sort_title_format") {
       await fireEvent.input(view.getByRole("textbox", { name: /^Sort title template/ }), {
         target: { value: "+{title}" },
       });
-    else if (operation === "set_visibility") {
+    } else if (operation === "set_visibility") {
       await chooseOption(view.getByLabelText("Visibility"), "Hide collection");
       await fireEvent.click(view.getByLabelText("Visible on home"));
     }
@@ -605,8 +605,9 @@ describe("FiltersPopup edits one draft of the filter set", () => {
       "Metadata issues",
       "Bulk operations",
       "Collection operations",
-    ])
+    ]) {
       expect(view.getByRole("button", { name, expanded: true })).toBeInTheDocument();
+    }
     const status = within(view.getByRole("region", { name: "Status" }));
     // The most used first, and filters with the same choices side by side.
     expect(

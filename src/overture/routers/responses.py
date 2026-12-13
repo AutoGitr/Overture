@@ -10,7 +10,7 @@ lazy from typing import Any, cast
 
 lazy from pydantic.json_schema import models_json_schema
 
-lazy from ..schemas.common import ErrorResponse, ValidationErrorResponse
+lazy from overture.schemas.common import ErrorResponse, ValidationErrorResponse
 
 type Responses = dict[int | str, dict[str, Any]]
 
@@ -36,8 +36,16 @@ AUTH_RESPONSES = errors(
 OIDC_OFF = errors({404: "OIDC login is disabled"})
 #: What a route that counts sign-in attempts answers past the limit.
 TOO_MANY_ATTEMPTS = errors({429: "Too many sign-in attempts"})
-#: What a route answers while a setting the integration it uses needs is unset.
-NOT_CONFIGURED = errors({409: "A setting it needs is not set"})
+#: What a route that asks another service, such as TMDB, answers besides.
+SERVICE_RESPONSES = errors(
+    {
+        409: "A setting the service needs is not set",
+        502: "The service failed the request",
+        503: "The service is unavailable",
+    }
+)
+#: What a route that names something answers when the name is in use.
+NAME_TAKEN = errors({409: "Another has that name already"})
 #: What a route answers when a media server's API cannot do what it asks.
 SERVER_CANNOT = errors({409: "A media server cannot do what it asks"})
 #: What a route that saves an uploaded image answers once it is gone.

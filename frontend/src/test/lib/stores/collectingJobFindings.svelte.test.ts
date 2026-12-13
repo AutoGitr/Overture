@@ -37,8 +37,8 @@ const ids = (state: CollectingJobState<FindingEvent, Finding>) =>
 
 function makeState() {
   return new CollectingJobState<FindingEvent, Finding>({
-    items: (event) => event.findings,
-    found: (event) => event.findings_found,
+    items: ({ findings }) => findings,
+    found: (job) => job.findings_found,
     failureMessage: "Findings job failed",
     groupsOf: () => [],
     groupOrder: [],
@@ -94,13 +94,8 @@ describe("a collecting job's findings", () => {
   });
 
   it("fetches again while findings were stored during a fetch", async () => {
-    let answer: (value: Answer) => void = () => {};
-    fetchResults.mockImplementationOnce(
-      async () =>
-        new Promise((resolve) => {
-          answer = resolve;
-        }),
-    );
+    const { promise, resolve: answer } = Promise.withResolvers<Answer>();
+    fetchResults.mockImplementationOnce(async () => promise);
     fetchResults.mockResolvedValueOnce(stored("run", range(3)));
     const state = makeState();
     state.handleStarted(event({ run_id: "run" }));
@@ -137,13 +132,8 @@ describe("a collecting job's findings", () => {
   });
 
   it("drops a late answer for a run that was replaced", async () => {
-    let answerOld: (value: Answer) => void = () => {};
-    fetchResults.mockImplementationOnce(
-      async () =>
-        new Promise((resolve) => {
-          answerOld = resolve;
-        }),
-    );
+    const { promise, resolve: answerOld } = Promise.withResolvers<Answer>();
+    fetchResults.mockImplementationOnce(async () => promise);
     const state = makeState();
     state.handleCompleted(event({ run_id: "old", results_total: 1 }));
 
@@ -172,8 +162,8 @@ describe("a collecting job's findings", () => {
 
   it("keeps cumulative counters and the whole log beside its findings", () => {
     const state = new CollectingJobState<FindingEvent, Finding>({
-      items: (event) => event.findings,
-      found: (event) => event.findings_found,
+      items: ({ findings }) => findings,
+      found: (job) => job.findings_found,
       failureMessage: "Failed",
       groupsOf: () => [],
       groupOrder: [],

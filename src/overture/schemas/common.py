@@ -6,12 +6,12 @@ lazy from typing import Literal, Self
 
 lazy from pydantic import Field, model_validator
 
-lazy from ..domain import JobKind, JobOutcome
-lazy from ..jobs.kinds import LifecycleStatus
-lazy from ..jobs.progress_log import JobLogEntry
-lazy from ..utils.types import JsonValue
-lazy from .base import PositiveId, PublicText, StrictBaseModel
-lazy from .validators import UniqueList
+lazy from overture.domain import JobKind, JobOutcome
+lazy from overture.jobs.kinds import LifecycleStatus
+lazy from overture.jobs.progress_log import JobLogEntry
+lazy from overture.schemas.base import PositiveId, PublicText, StrictBaseModel
+lazy from overture.schemas.validators import UniqueList
+lazy from overture.utils.types import JsonValue
 
 
 class MediaFolderScope(StrictBaseModel):

@@ -43,7 +43,7 @@
     content: Snippet;
     /** Actions pinned below the scrolling page, such as a form's Save. */
     footer?: Snippet;
-  }
+  };
 
   let {
     isEmpty,
@@ -70,24 +70,32 @@
   }: Props = $props();
 
   function navigateTabs(event: KeyboardEvent) {
-    if (!(event.currentTarget instanceof HTMLElement) || !(event.target instanceof HTMLElement) || !event.target.closest('[role="tab"]')) return;
-    const tabs = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="tab"]')];
-    const index = tabs.findIndex((tab) => tab === event.target);
+    if (
+      !(event.currentTarget instanceof HTMLElement) ||
+      !(event.target instanceof HTMLElement) ||
+      !event.target.closest('[role="tab"]')
+    ) {
+      return;
+    }
+    const buttons = [
+      ...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="tab"]'),
+    ];
+    const index = buttons.findIndex((button) => button === event.target);
     if (index === -1) return;
     const next =
       event.key === "ArrowRight"
-        ? (index + 1) % tabs.length
+        ? (index + 1) % buttons.length
         : event.key === "ArrowLeft"
-          ? (index + tabs.length - 1) % tabs.length
+          ? (index + buttons.length - 1) % buttons.length
           : event.key === "Home"
             ? 0
             : event.key === "End"
-              ? tabs.length - 1
+              ? buttons.length - 1
               : null;
     if (next === null) return;
     event.preventDefault();
-    tabs[next]?.focus();
-    tabs[next]?.click();
+    buttons[next]?.focus();
+    buttons[next]?.click();
   }
 </script>
 

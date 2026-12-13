@@ -25,7 +25,9 @@ class AppUpdate {
   register(): void {
     this.#activate = registerSW({
       immediate: true,
-      onNeedRefresh: () => (this.available = true),
+      onNeedRefresh: () => {
+        this.available = true;
+      },
       onRegisteredSW: (_url, registration) => {
         this.#registration = registration;
         if (!this.#pendingCheck) {

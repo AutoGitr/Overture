@@ -11,12 +11,9 @@ differs from the local file, it failed, or it had nothing.
 lazy from collections.abc import Sequence
 lazy from dataclasses import dataclass, field
 
-lazy import httpx2
-lazy from sqlalchemy.exc import SQLAlchemyError
-
-lazy from ...db.ledger import FileFacts, local_file
-lazy from ...db.models.season import Season
-lazy from ...domain import (
+lazy from overture.db.ledger import FileFacts, local_file
+lazy from overture.db.models.season import Season
+lazy from overture.domain import (
     MATCH_THRESHOLD_MAX,
     PERFECT_MATCH_ONLY,
     ArtRunSource,
@@ -24,15 +21,28 @@ lazy from ...domain import (
     RunSource,
     ThemeRunSource,
 )
-lazy from ...schemas.art import ArtCandidate, ArtMatchResponse
-lazy from ...schemas.asset_runs import ArtRunRequest
-lazy from ...utils.errors import PublicServiceError
-lazy from ..art.collection_art import CollectionArtService, chosen_poster_style
-lazy from ..art.matcher import ArtMatcher
-lazy from ..art.perfect_match import accepted_matches, accepts, comparison_threshold
-lazy from ..catalog.index import CatalogIndex
-lazy from ..themes.youtube_resolver import DownloadError, YouTubeResolver
-lazy from .plan import RunParams, Target, Unusable, catalog_pick, triage
+lazy from overture.schemas.art import ArtCandidate, ArtMatchResponse
+lazy from overture.schemas.asset_runs import ArtRunRequest
+lazy from overture.services.art.collection_art import (
+    CollectionArtService,
+    chosen_poster_style,
+)
+lazy from overture.services.art.matcher import ArtMatcher
+lazy from overture.services.art.perfect_match import (
+    accepted_matches,
+    accepts,
+    comparison_threshold,
+)
+lazy from overture.services.asset_runs.plan import (
+    RunParams,
+    Target,
+    Unusable,
+    catalog_pick,
+    triage,
+)
+lazy from overture.services.catalog.index import CatalogIndex
+lazy from overture.services.themes.youtube_resolver import YouTubeResolver
+lazy from overture.utils.failures import Failure, attempt
 
 #: Why artwork candidates were not compared.
 REJECTED_CANDIDATES = "rejected on size or aspect ratio"
@@ -59,19 +69,9 @@ def no_match_reason(match_result: ArtMatchResponse, threshold: int) -> str:
     return f"{within}, {rejected} {REJECTED_CANDIDATES}" if rejected else within
 
 
-#: Errors a source reports as its own failure, leaving the rest to be asked.
-SOURCE_ERRORS = (
-    SQLAlchemyError,
-    PublicServiceError,
-    httpx2.HTTPError,
-    OSError,
-    ValueError,
-    DownloadError,
-)
-
 #: What the comparison reference was, as said in a reason.
 _REFERENCE_NOTES: frozendict[str, str] = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         "media_server": "compared with the media server's image",
         "saved_url": "compared with the saved URL's image",
     }
@@ -164,12 +164,13 @@ class Sources:
             if isinstance(source, Unusable):
                 notes.empty.append(source.reason)
                 continue
-            try:
-                decision = await self._offer(source, target, facts, notes)
-            except SOURCE_ERRORS as exc:
-                notes.errors.append(f"{source.label}: {exc}")
-                continue
-            if decision is not None:
+            decision = await attempt(
+                f"Asking {source.label} about {target.label}",
+                self._offer(source, target, facts, notes),
+            )
+            if isinstance(decision, Failure):
+                notes.errors.append(f"{source.label}: {decision.reason}")
+            elif decision is not None:
                 return Answer(decision, notes)
         return Answer(None, notes)
 

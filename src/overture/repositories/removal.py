@@ -9,12 +9,12 @@ lazy from sqlmodel import col, exists, func, or_, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from sqlmodel.sql.expression import SelectOfScalar
 
-lazy from ..db.models.asset import Asset, AssetDelivery
-lazy from ..db.models.media_item import MediaItem
-lazy from ..db.models.media_item_copy import MediaItemCopy
-lazy from ..db.models.season import Season
-lazy from ..db.session import CHUNK_SIZE
-lazy from ..domain import DeliveryChannel, ServerAsset
+lazy from overture.db.models.asset import Asset, AssetDelivery
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.media_item_copy import MediaItemCopy
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.domain import DeliveryChannel, ServerAsset
 
 
 @dataclass(slots=True, frozen=True)
@@ -85,7 +85,7 @@ class RemovalRepository:
             owner = func.coalesce(col(Asset.media_item_id), col(Season.media_item_id))
             seasons = col(Season.media_item_id).in_(batch)
             if season_id is not None:
-                seasons = seasons & (col(Season.id) == season_id)
+                seasons &= col(Season.id) == season_id
             assets = (
                 select(owner)
                 .select_from(Asset)

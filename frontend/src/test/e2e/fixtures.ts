@@ -52,10 +52,8 @@ export const test = base.extend<{ backend: void; realtime: Realtime }>({
       /** Events emitted before then, sent right after the snapshot, as the
        * server would order them. */
       const pending: string[] = [];
-      let connected: (route: WebSocketRoute) => void;
-      const firstConnection = new Promise<WebSocketRoute>((resolve) => {
-        connected = resolve;
-      });
+      const { promise: firstConnection, resolve: connected } =
+        Promise.withResolvers<WebSocketRoute>();
 
       await page.routeWebSocket("**/ws", (route) => {
         socket = route;

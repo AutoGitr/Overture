@@ -43,7 +43,9 @@
   let subjectTitle = $derived(
     catalogEntry?.entry_key ?? (typeof storedTitle === "string" ? storedTitle : null),
   );
-  let recordTitle = $derived(subjectTitle ? `Database record - ${subjectTitle}` : "Database record");
+  let recordTitle = $derived(
+    subjectTitle ? `Database record - ${subjectTitle}` : "Database record",
+  );
   const feedback = createNotifier();
   let copiedField = $state<string | null>(null);
   // One OvertureDB record query per subject; only the open subject's runs.
@@ -76,9 +78,7 @@
         ? itemRecordQuery
         : collectionRecordQuery,
   );
-  let catalogRecord = $derived(
-    catalogRecordQuery.data?.found ? catalogRecordQuery.data : null,
-  );
+  let catalogRecord = $derived(catalogRecordQuery.data?.found ? catalogRecordQuery.data : null);
 
   /** Clears the "copied" mark; a later copy restarts it. */
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -115,7 +115,7 @@
 {#snippet fieldTable(fields: DisplayField[], scope = "")}
   <div class="db-table">
     {#each fields as field (field.key)}
-      {@const key = `${scope}${field.key}`}
+      {const key = $derived(`${scope}${field.key}`)}
       <button type="button" class="db-row" onclick={async () => copyValue({ ...field, key })}>
         <span class="db-key">{field.key}</span>
         <span class="db-value truncate">{field.value}</span>
@@ -141,13 +141,17 @@
       />
     {/if}
     {#if record}
-      {@const [own, ...related] = record.stored}
+      {const [own, ...related] = $derived(record.stored)}
       {#if own}
         <section class="option-card">
           <h3 class="form-label">Stored in {own.table}</h3>
           {@render fieldTable(dbRecordFields(own.values), "own:")}
           {#if Object.keys(record.values).length > 0}
-            {@render rows("values", "Values, such as genres and people", dbRecordFields(record.values))}
+            {@render rows(
+              "values",
+              "Values, such as genres and people",
+              dbRecordFields(record.values),
+            )}
           {/if}
           {#each related as row, index (row)}
             {@render rows(`related-${index}`, row.title, dbRecordFields(row.values))}
@@ -156,7 +160,9 @@
       {/if}
       <section class="option-card">
         <h3 class="form-label">Derived by the API</h3>
-        <p class="hint">What Overture shows that no column stores, worked out from the rows above.</p>
+        <p class="hint">
+          What Overture shows that no column stores, worked out from the rows above.
+        </p>
         {@render fieldTable(dbRecordFields(record.derived), "derived:")}
       </section>
     {/if}

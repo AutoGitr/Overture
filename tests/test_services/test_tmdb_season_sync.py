@@ -127,9 +127,7 @@ async def test_full_sync_without_server_refreshes_only_unconnected_shows(
         async def get_sections(self) -> list[ServerSection]:
             return []
 
-        async def iter_items(
-            self, library_ids: list[str] | None = None
-        ) -> AsyncIterator[list[ServerItem]]:
+        async def iter_items(self, **_: object) -> AsyncIterator[list[ServerItem]]:
             for page in ():
                 yield page
 

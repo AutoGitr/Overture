@@ -128,10 +128,6 @@
     background: var(--bg-elevated);
   }
 
-
-
-
-
   .sub-breakdown {
     display: flex;
     flex-wrap: wrap;

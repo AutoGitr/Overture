@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ASSET_LABELS, MAX_IMAGE_BYTES } from "../../generated/settings";
-  
+
   import { createMutation, createQuery } from "@tanstack/svelte-query";
   import {
     getCollectionArtSourcesOptions,
@@ -250,8 +250,9 @@
         path: { collection_id: target.collectionId, art_type: artType },
       });
       feedback.success(`Saved the ${ASSET_LABELS[artType].toLowerCase()}.`);
-      if (artType === "poster" || artType === "background")
+      if (artType === "poster" || artType === "background") {
         handleRecordSelectionAdvance(collectionKey(target.collectionId), artType, advanceContext);
+      }
       return true;
     } catch (error) {
       feedback.error(errorMessage(error, "Save failed"));
@@ -286,17 +287,21 @@
     const [update, current] = change;
     const advanceContext = beginAutoAdvance();
     const saved = await target.catalog.draft.save(update);
-    if (saved)
+    if (saved) {
       handleRecordSelectionAdvance(
         catalogKey(target.catalog.target),
         current,
         advanceContext,
         catalogPageRecord(target.catalog),
       );
+    }
     return saved;
   }
 
-  async function saveTmdbArt(target: Extract<ArtSlotTarget, { kind: "tmdb" }>, body: SaveArtRequest) {
+  async function saveTmdbArt(
+    target: Extract<ArtSlotTarget, { kind: "tmdb" }>,
+    body: SaveArtRequest,
+  ) {
     const advanceContext = beginAutoAdvance();
     // The first selection stores the title; the view then follows the item.
     try {
@@ -582,7 +587,7 @@
         {art}
         disabled={saving}
         {showSource}
-        onSelect={async (art) =>
+        onSelect={async () =>
           saveArt(
             // A generated candidate is generated again on saving, from the current title.
             art.generated

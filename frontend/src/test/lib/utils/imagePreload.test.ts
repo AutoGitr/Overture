@@ -3,7 +3,7 @@ import { isImageLoaded, markImageLoaded, preloadImages } from "../../../lib/util
 
 /** Stands in for `Image`: records each fetch and lets the test finish it. */
 class FakeImage extends EventTarget {
-  static started: FakeImage[] = [];
+  static readonly started: FakeImage[] = [];
   fetchPriority = "";
   decoding = "";
   referrerPolicy = "";
@@ -23,7 +23,7 @@ const startedSources = () => FakeImage.started.map((image) => image.src);
 
 describe("image preloading", () => {
   beforeEach(() => {
-    FakeImage.started = [];
+    FakeImage.started.length = 0;
     vi.stubGlobal("Image", FakeImage);
   });
 

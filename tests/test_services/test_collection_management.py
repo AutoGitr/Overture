@@ -150,7 +150,13 @@ lazy from overture.services.sync.reconciler import LibraryReconciler
 lazy from overture.utils import collection_fields
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.collection_fields import FIELDS
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.collection_formats import InvalidFormatError
+lazy from overture.utils.errors import (
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+    UpstreamError,
+)
 lazy from overture.utils.time import utc_now
 lazy from tests.asset_run_helpers import enable_catalog
 lazy from tests.collection_helpers import (
@@ -338,7 +344,7 @@ class FakeCollections(PlexCollections):
         details: CollectionDetails,
     ) -> None:
         if server_collection_id in self._server.rejected_updates:
-            raise ValueError("Server refused this update")
+            raise MediaServerError("Server refused this update")
         self._server.options[server_collection_id] = (
             details.title,
             details.mode,
@@ -398,8 +404,12 @@ class Lists(MDBListClient):
     @override
     async def tmdb_ids(self, identifier: str, media_type: MediaType) -> list[int]:
         if self.failure:
-            raise PublicServiceError(502, "Source unavailable")
+            raise UpstreamError("Source unavailable")
         return self.ids
+
+    @override
+    async def description(self, identifier: str) -> str | None:
+        return None
 
     @override
     async def search_lists(self, query: str) -> list[MdblistList]:
@@ -518,7 +528,7 @@ class Art(CollectionArtService):
     @override
     async def found(self, collection_id: int, art_type: ArtType) -> ArtSourcesResponse:
         if self.fail:
-            raise PublicServiceError(502, "Artwork source unavailable")
+            raise UpstreamError("Artwork source unavailable")
         return ArtSourcesResponse(sources=self.offered)
 
     @override
@@ -939,16 +949,16 @@ async def test_group_deletion_targets(
 
 
 async def test_a_group_holding_collections_is_deleted_only_with_a_choice_for_them(
-    manager: Manager, database: Database
+    manager: Manager,
 ) -> None:
     identity = await create(manager)
     await manager.service.editor.update(
         identity,
         CollectionUpdate(title="Saga", collection_group="Weekend"),
     )
-    with pytest.raises(PublicServiceError, match="Choose what happens"):
+    with pytest.raises(InvalidRequestError, match="Choose what happens"):
         await manager.service.groups.delete("Weekend", CollectionGroupDelete())
-    with pytest.raises(PublicServiceError, match="another group"):
+    with pytest.raises(InvalidRequestError, match="another group"):
         await manager.service.groups.delete(
             "Weekend",
             CollectionGroupDelete(collections="move", group="weekend"),
@@ -959,7 +969,7 @@ async def test_a_group_holding_collections_is_deleted_only_with_a_choice_for_the
     await manager.service.groups.delete("Films", CollectionGroupDelete())
     assert await manager.service.groups.names() == ["Weekend"]
     # No collection Overture manages is left without a group.
-    with pytest.raises(PublicServiceError, match="Choose a group"):
+    with pytest.raises(InvalidRequestError, match="Choose a group"):
         await manager.service.editor.update(identity, CollectionUpdate(title="Saga"))
     assert (await manager.service.reader.get(identity)).collection_group == "Weekend"
 
@@ -1002,9 +1012,9 @@ async def test_group_rename_preserves_defaults_and_rejects_collisions(
         await manager.service.groups.policy("Evenings")
     ).sort_title_format == "01_{title}"
     await manager.service.groups.save_policy("Other", CollectionGroupPolicy())
-    with pytest.raises(PublicServiceError, match="already exists"):
+    with pytest.raises(ConflictError, match="already exists"):
         await manager.service.groups.rename("Evenings", "Other")
-    with pytest.raises(PublicServiceError, match="not found"):
+    with pytest.raises(NotFoundError, match="not found"):
         await manager.service.groups.rename("Nothing", "Shows")
 
 
@@ -1085,7 +1095,7 @@ async def test_a_new_set_never_replaces_another_and_names_taken_titles(
         ("Decades", (SetDimension.DECADE, ["1:movies"])),
         ("Films", None),
     ]
-    with pytest.raises(PublicServiceError, match="already splits by Decades"):
+    with pytest.raises(ConflictError, match="already splits by Decades"):
         await manager.service.groups.save_policy(
             "Decades", CollectionGroupPolicy(generator=decades), new_set=True
         )
@@ -1109,7 +1119,7 @@ async def test_set_collections_leave_only_with_their_set(manager: Manager) -> No
         manager.service.editor.delete(first),
         manager.service.adoption.orphan(first),
     ):
-        with pytest.raises(PublicServiceError, match="set made it"):
+        with pytest.raises(ConflictError, match="set made it"):
             await remove
 
     result = await manager.service.groups.delete(
@@ -1230,14 +1240,14 @@ async def test_sets_create_update_and_withhold_their_collections(
     assert (await manager.service.reader.get(first)).withheld
     assert (await manager.service.rules.sync(first)).withheld
     assert (await manager.service.reader.get(first)).withheld
-    with pytest.raises(PublicServiceError, match="edit the set"):
+    with pytest.raises(InvalidRequestError, match="edit the set"):
         await save_rule(
             manager.service,
             manager.database,
             second,
             library_rule(criteria=where(FilterField.YEAR, FilterOperator.IS, 1)),
         )
-    with pytest.raises(PublicServiceError, match="edit the set"):
+    with pytest.raises(InvalidRequestError, match="edit the set"):
         await manager.service.editor.update(
             second, CollectionUpdate(collection_group="Films", title="Renamed")
         )
@@ -1426,7 +1436,7 @@ async def test_invalid_members_never_reach_the_server(
 ) -> None:
     identity = await create(manager)
     before = list(manager.provider.members["1"])
-    with pytest.raises(PublicServiceError, match="distinct active"):
+    with pytest.raises(InvalidRequestError, match="distinct active"):
         await manager.service.editor.set_members(
             identity,
             CollectionMembersUpdate(member_ids=ids, order_type=CollectionOrder.CUSTOM),
@@ -1435,7 +1445,7 @@ async def test_invalid_members_never_reach_the_server(
 
 
 async def test_create_validates_library_and_duplicate_titles(manager: Manager) -> None:
-    with pytest.raises(PublicServiceError, match="servers' libraries"):
+    with pytest.raises(InvalidRequestError, match="servers' libraries"):
         await created(
             manager.service,
             CollectionCreate(
@@ -1448,7 +1458,7 @@ async def test_create_validates_library_and_duplicate_titles(manager: Manager) -
             ),
         )
     await create(manager)
-    with pytest.raises(PublicServiceError, match="already has a collection titled"):
+    with pytest.raises(ConflictError, match="already has a collection titled"):
         await create(manager)
     assert manager.provider.created == ["Saga"]
 
@@ -1466,7 +1476,7 @@ async def test_renaming_a_collection_to_a_title_its_library_has_is_refused(
         )
     ).id
 
-    with pytest.raises(PublicServiceError, match="already has a collection titled"):
+    with pytest.raises(ConflictError, match="already has a collection titled"):
         await manager.service.editor.update(
             other, CollectionUpdate(title="saga", collection_group="Films")
         )
@@ -1569,7 +1579,7 @@ async def test_failed_source_preserves_members_and_records_safe_error(
         library_rule(criteria=sources(MdblistSource(identifiers=["42"]))),
     )
     manager.lists.failure = True
-    with pytest.raises(PublicServiceError, match="Source unavailable"):
+    with pytest.raises(UpstreamError, match="Source unavailable"):
         await manager.service.rules.sync(identity)
     detail = await manager.service.reader.get(identity)
     assert len(detail.member_ids) == 3
@@ -1590,7 +1600,7 @@ async def test_tmdb_and_intersected_filters_resolve_only_library_members(
     await manager.service.rules.sync(identity)
     assert manager.provider.members["1"] == ["m0", "m1"]
     manager.tmdb.found = False
-    with pytest.raises(PublicServiceError, match="membership was kept"):
+    with pytest.raises(NotFoundError, match="membership was kept"):
         await manager.service.rules.sync(identity)
     await save_rule(
         manager.service,
@@ -1671,9 +1681,7 @@ async def test_auto_asset_failure_keeps_synced_members_and_records_the_failure(
         library_rule(criteria=sources(TmdbCollectionSource(collection_id=10))),
     )
     manager.art.fail = True
-    with pytest.raises(
-        PublicServiceError, match="Members synced; Automatic assets failed"
-    ):
+    with pytest.raises(UpstreamError, match="Members synced; Automatic assets failed"):
         await manager.service.rules.sync(identity)
     detail = await manager.service.reader.get(identity)
     assert len(detail.member_ids) == 2
@@ -1768,7 +1776,7 @@ async def test_custom_group_round_trips_and_joins_group_choices(
     listed = await manager.service.reader.listed()
     assert listed[0].collection_group == "Weekend"
     # A blank group is no group, which a collection Overture manages must name.
-    with pytest.raises(PublicServiceError, match="Choose a group"):
+    with pytest.raises(InvalidRequestError, match="Choose a group"):
         await manager.service.editor.update(
             identity, CollectionUpdate(title="Saga", collection_group=" ")
         )
@@ -2081,7 +2089,7 @@ async def test_smart_collections_test_fields_plex_lacks_through_labels(
     assert manager.provider.synced_labels == [(label, ["m0"], [])]
     assert manager.provider.smart_filters["1"] == "sort=titleSort&label=7"
     # Its Plex filter reads Overture's label, so it cannot be left unmanaged.
-    with pytest.raises(PublicServiceError, match="labels only Overture keeps"):
+    with pytest.raises(ConflictError, match="labels only Overture keeps"):
         await manager.service.adoption.orphan(detail.id)
 
 
@@ -2104,7 +2112,7 @@ async def test_regular_and_smart_kinds_replace_the_server_collection(
     assert manager.provider.smart_filters["2"] == "sort=titleSort&genre=-1"
     smart = await manager.service.reader.get(identity)
     assert smart.kind is CollectionKind.SMART
-    with pytest.raises(PublicServiceError, match="controlled by their criteria"):
+    with pytest.raises(InvalidRequestError, match="controlled by their criteria"):
         await manager.service.editor.set_members(
             identity,
             CollectionMembersUpdate(
@@ -2268,13 +2276,13 @@ async def test_non_plex_option_validation(
         )
     ).id
 
-    with pytest.raises(PublicServiceError, match="can order collections"):
+    with pytest.raises(InvalidRequestError, match="can order collections"):
         await jellyfin_service.editor.set_members(
             identity,
             CollectionMembersUpdate(member_ids=[1], order_type=CollectionOrder.CUSTOM),
         )
 
-    with pytest.raises(PublicServiceError, match="can order collections"):
+    with pytest.raises(InvalidRequestError, match="can order collections"):
         await jellyfin_service.editor.update(
             identity,
             CollectionUpdate(
@@ -2284,13 +2292,13 @@ async def test_non_plex_option_validation(
             ),
         )
 
-    with pytest.raises(PublicServiceError, match="Visibility and home promotion"):
+    with pytest.raises(InvalidRequestError, match="Visibility and home promotion"):
         await jellyfin_service.editor.update(
             identity,
             CollectionUpdate(collection_group="Films", title="Home", visible_home=True),
         )
 
-    with pytest.raises(PublicServiceError, match="Visibility and home promotion"):
+    with pytest.raises(InvalidRequestError, match="Visibility and home promotion"):
         await jellyfin_service.editor.update(
             identity,
             CollectionUpdate(
@@ -2298,7 +2306,7 @@ async def test_non_plex_option_validation(
             ),
         )
 
-    with pytest.raises(PublicServiceError, match="Visibility and home promotion"):
+    with pytest.raises(InvalidRequestError, match="Visibility and home promotion"):
         await jellyfin_service.editor.update(
             identity,
             CollectionUpdate(
@@ -2306,7 +2314,7 @@ async def test_non_plex_option_validation(
             ),
         )
 
-    with pytest.raises(PublicServiceError, match="Visibility and home promotion"):
+    with pytest.raises(InvalidRequestError, match="Visibility and home promotion"):
         await jellyfin_service.editor.update(
             identity,
             CollectionUpdate(
@@ -2316,7 +2324,7 @@ async def test_non_plex_option_validation(
             ),
         )
 
-    with pytest.raises(PublicServiceError, match="Visibility and home promotion"):
+    with pytest.raises(InvalidRequestError, match="Visibility and home promotion"):
         await jellyfin_service.editor.update(
             identity,
             CollectionUpdate(
@@ -2349,14 +2357,14 @@ async def test_rules_accept_only_what_the_server_and_library_offer(
         (shows, "1:shows", TmdbCollectionSource(collection_id=10), "movies only"),
         (movies, "1:movies", SonarrTagSource(tags=["anime"]), "shows only"),
     ):
-        with pytest.raises(PublicServiceError, match=message):
+        with pytest.raises(InvalidRequestError, match=message):
             await save_rule(
                 manager.service,
                 manager.database,
                 collection,
                 library_rule(criteria=sources(source), library_id=library_id),
             )
-    with pytest.raises(PublicServiceError, match="only available in Plex smart"):
+    with pytest.raises(InvalidRequestError, match="only available in Plex smart"):
         await save_rule(
             manager.service,
             manager.database,
@@ -2365,7 +2373,7 @@ async def test_rules_accept_only_what_the_server_and_library_offer(
                 criteria=where(FilterField.AGE_RATING, FilterOperator.GTE, 16)
             ),
         )
-    with pytest.raises(PublicServiceError, match="is not available for shows on Plex"):
+    with pytest.raises(InvalidRequestError, match="is not available for shows on Plex"):
         await save_rule(
             manager.service,
             manager.database,
@@ -2388,7 +2396,7 @@ async def test_rules_accept_only_what_the_server_and_library_offer(
         )
     ).id
     genre = where(FilterField.GENRE, FilterOperator.IS, "Action")
-    with pytest.raises(PublicServiceError, match="need a library on a Plex server"):
+    with pytest.raises(InvalidRequestError, match="need a library on a Plex server"):
         await save_rule(
             jellyfin,
             manager.database,
@@ -2398,7 +2406,7 @@ async def test_rules_accept_only_what_the_server_and_library_offer(
             ),
         )
     with pytest.raises(
-        PublicServiceError, match="Unplayed is not available for movies on Jelly"
+        InvalidRequestError, match="Unplayed is not available for movies on Jelly"
     ):
         await save_rule(
             jellyfin,
@@ -2584,8 +2592,8 @@ async def test_formatted_options(manager: Manager) -> None:
     )
     assert updated.sort_title == "+1_Star Wars"
 
-    # Too long sort_title_format raises PublicServiceError(422)
-    with pytest.raises(PublicServiceError):
+    # Too long sort_title_format
+    with pytest.raises(InvalidFormatError):
         await manager.service.editor.update(
             identity,
             CollectionUpdate(
@@ -2606,8 +2614,8 @@ async def test_formatted_options(manager: Manager) -> None:
     )
     assert updated_summary.summary == "Star Wars complete saga"
 
-    # Too long summary_format raises PublicServiceError(422)
-    with pytest.raises(PublicServiceError):
+    # Too long summary_format
+    with pytest.raises(InvalidFormatError):
         await manager.service.editor.update(
             identity,
             CollectionUpdate(
@@ -2674,8 +2682,8 @@ async def test_a_sync_that_fails_midway_keeps_its_copy_for_the_next(
         )
     )
     manager.provider.rejected_updates.add("1")
-    with pytest.raises(ValueError, match="refused"):
-        await manager.service.rules.sync(saved.id)
+    await manager.service.rules.sync(saved.id)
+    assert (await manager.service.reader.get(saved.id)).unsynced
     manager.provider.rejected_updates.clear()
     detail = await synced(manager.service, saved.id)
     assert (manager.provider.created, manager.provider.deleted) == (["Half made"], [])
@@ -2738,7 +2746,7 @@ async def test_seasonal_smart_collection_sync_creates_server_copy(
     assert not refreshed.withheld
 
 
-async def test_inherited_format_overflow_raises_422(manager: Manager) -> None:
+async def test_inherited_format_overflow_is_refused(manager: Manager) -> None:
     await manager.service.groups.save_policy(
         "LongGroup",
         CollectionGroupPolicy(
@@ -2746,7 +2754,7 @@ async def test_inherited_format_overflow_raises_422(manager: Manager) -> None:
             summary_format="SummaryPrefix_" + ("B" * 50) + "_{summary}",
         ),
     )
-    with pytest.raises(PublicServiceError, match="at most 200 characters"):
+    with pytest.raises(InvalidFormatError, match="at most 200 characters"):
         await created(
             manager.service,
             CollectionCreate(
@@ -2755,7 +2763,7 @@ async def test_inherited_format_overflow_raises_422(manager: Manager) -> None:
                 rule=chosen(manager),
             ),
         )
-    with pytest.raises(PublicServiceError, match="at most 10000 characters"):
+    with pytest.raises(InvalidFormatError, match="at most 10000 characters"):
         await created(
             manager.service,
             CollectionCreate(
@@ -2770,9 +2778,9 @@ async def test_inherited_format_overflow_raises_422(manager: Manager) -> None:
 async def test_group_policy_validation_errors(
     manager: Manager, app_config: Settings, database: Database
 ) -> None:
-    with pytest.raises(PublicServiceError, match="A group needs a name"):
+    with pytest.raises(InvalidRequestError, match="A group needs a name"):
         await manager.service.groups.save_policy("   ", CollectionGroupPolicy())
-    with pytest.raises(PublicServiceError, match="TMDB franchises are not available"):
+    with pytest.raises(InvalidRequestError, match="TMDB franchises are not available"):
         await manager.service.groups.save_policy(
             "ShowFranchises",
             CollectionGroupPolicy(
@@ -2781,7 +2789,7 @@ async def test_group_policy_validation_errors(
                 )
             ),
         )
-    with pytest.raises(PublicServiceError, match="ordered by Plex"):
+    with pytest.raises(InvalidRequestError, match="ordered by Plex"):
         await manager.service.groups.save_policy(
             "SmartGenres",
             CollectionGroupPolicy(
@@ -2792,12 +2800,12 @@ async def test_group_policy_validation_errors(
             ),
         )
     jellyfin_service = make_jellyfin_service(manager, app_config, database)
-    with pytest.raises(PublicServiceError, match="Visibility and home promotion"):
+    with pytest.raises(InvalidRequestError, match="Visibility and home promotion"):
         await jellyfin_service.groups.save_policy(
             "NonPlexGroup",
             CollectionGroupPolicy(visible_home=True),
         )
-    with pytest.raises(PublicServiceError, match="need a library on a Plex server"):
+    with pytest.raises(InvalidRequestError, match="need a library on a Plex server"):
         await jellyfin_service.groups.save_policy(
             "SmartJellyfin",
             CollectionGroupPolicy(
@@ -2915,14 +2923,14 @@ async def test_a_separator_refuses_a_sort_title_chosen_that_it_cannot_head(
     groups = manager.service.groups
     # Chosen in the same save, for Plex's letter bar.
     for template in ("{title}", "{title} ({group})"):
-        with pytest.raises(PublicServiceError, match="turn Separator off"):
+        with pytest.raises(InvalidRequestError, match="turn Separator off"):
             await groups.save_policy(
                 "Sagas",
                 CollectionGroupPolicy(separator=True, sort_title_format=template),
             )
     # Edited beside a separator that is already on.
     await groups.save_policy("Parts", CollectionGroupPolicy(separator=True))
-    with pytest.raises(PublicServiceError, match="turn Separator off"):
+    with pytest.raises(InvalidRequestError, match="turn Separator off"):
         await groups.save_policy(
             "Parts", CollectionGroupPolicy(separator=True, sort_title_format="{title}")
         )
@@ -3233,7 +3241,7 @@ async def test_rule_sync_resolves_changed_group_defaults_without_freezing_them(
     assert refreshed.visible_home is False
 
 
-async def test_group_sync_commits_successful_collections_and_reports_failures(
+async def test_group_sync_syncs_the_rest_and_reports_what_a_server_refused(
     manager: Manager,
 ) -> None:
     collections = [
@@ -3252,11 +3260,13 @@ async def test_group_sync_commits_successful_collections_and_reports_failures(
         "Shared", CollectionGroupPolicy(sort_title_format="01_{title}")
     )
     result, _ = await group_sync(manager, "Shared")
-    assert errors(result) == ["Error First - Server refused this update"]
+    assert errors(result) == [
+        "[Plex] Error First - not synced in Movies: Server refused this update"
+    ]
     first = await manager.service.reader.get(collections[0].id)
     second = await manager.service.reader.get(collections[1].id)
-    assert first.sort_title is None
-    assert second.sort_title == "01_Second"
+    # The refused title is kept as chosen, so the next sync sends it again.
+    assert (first.sort_title, second.sort_title) == ("01_First", "01_Second")
 
 
 async def test_bulk_display_edits_keep_inheritance_and_store_reusable_templates(
@@ -3407,13 +3417,15 @@ async def test_missing_titles_list_and_request_what_the_library_lacks(
         (title.tmdb_id, title.title, title.requested) for title in missing.titles
     ] == [(99, "Missing 99", False)]
     assert missing.requestable
-    with pytest.raises(PublicServiceError, match="quality profile"):
+    with pytest.raises(InvalidRequestError, match="quality profile"):
         await manager.service.arr.request_missing(collection.id, CollectionRequest())
     await _set_requests(database)
     radarr = manager.radarr
     held = radarr.held
     radarr.held = []
-    with pytest.raises(PublicServiceError, match="holds none of this library's movies"):
+    with pytest.raises(
+        InvalidRequestError, match="holds none of this library's movies"
+    ):
         await manager.service.arr.request_missing(collection.id, CollectionRequest())
     radarr.held = held
     result = await manager.service.arr.request_missing(
@@ -3505,7 +3517,7 @@ async def test_a_failed_effect_is_recorded_after_members_sync(
             rule=library_rule(criteria=_chart(), request_missing=True),
         ),
     )
-    with pytest.raises(PublicServiceError, match="Request missing failed"):
+    with pytest.raises(UpstreamError, match="Request missing failed"):
         await manager.service.rules.sync(collection.id)
     detail = await manager.service.reader.get(collection.id)
     assert [member.title for member in await members(manager, detail)] == [
@@ -3639,7 +3651,7 @@ async def test_plex_counts_a_dimension_only_it_knows(
         ("English", 3, False),
         ("French", 1, True),
     ]
-    with pytest.raises(PublicServiceError, match="smart collections"):
+    with pytest.raises(InvalidRequestError, match="smart collections"):
         await manager.service.sets.preview(
             CollectionSetPreview(
                 generator=generator.model_copy(update={"smart": False}),
@@ -3784,7 +3796,7 @@ async def test_adoption_puts_an_unmanaged_collection_in_its_group(
     )
     assert detail.member_ids == manager.ids
     assert detail.tmdb_collection_id == 10
-    with pytest.raises(PublicServiceError, match="already manages"):
+    with pytest.raises(ConflictError, match="already manages"):
         await manager.service.adoption.adopt(
             identity,
             CollectionAdoptionRequest(
@@ -3877,7 +3889,7 @@ def test_adoption_criteria_name_a_collection_larger_than_one_source_holds() -> N
     )
 
     too_many = [holding_movie(n, imdb_id=f"tt{n}") for n in range(1, 2002)]
-    with pytest.raises(PublicServiceError, match="more titles without a TMDB ID"):
+    with pytest.raises(InvalidRequestError, match="more titles without a TMDB ID"):
         member_criteria(row, too_many, franchise=None)
 
 
@@ -3899,7 +3911,7 @@ async def test_orphan_reverses_adoption_keeping_the_server_copy(
     assert detail.member_ids == manager.ids
     # The group outlives its last collection, until it is deleted.
     assert await manager.service.groups.names() == ["Films", "Sagas"]
-    with pytest.raises(PublicServiceError, match="does not manage"):
+    with pytest.raises(ConflictError, match="does not manage"):
         await manager.service.adoption.orphan(identity)
     refused = await manager.service.bulk.run(
         BulkCollectionOperation(collection_ids=[identity], operation="orphan")
@@ -3922,7 +3934,7 @@ async def test_orphan_refuses_a_collection_without_a_server_copy(
     identity = await create(manager)
     await manager.service.editor.delete(identity, target="server")
 
-    with pytest.raises(PublicServiceError, match="not on the media server"):
+    with pytest.raises(ConflictError, match="not on the media server"):
         await manager.service.adoption.orphan(identity)
     assert (await manager.service.reader.get(identity)).managed
 
@@ -3952,9 +3964,9 @@ async def test_the_unmanaged_name_is_reserved(manager: Manager) -> None:
         identity,
         CollectionUpdate(title="Saga", collection_group="Weekend"),
     )
-    with pytest.raises(PublicServiceError, match="reserved"):
+    with pytest.raises(InvalidRequestError, match="reserved"):
         await manager.service.groups.save_policy("unmanaged", CollectionGroupPolicy())
-    with pytest.raises(PublicServiceError, match="reserved"):
+    with pytest.raises(InvalidRequestError, match="reserved"):
         await manager.service.groups.rename("Weekend", " UNMANAGED ")
     for invalid in (
         lambda: CollectionUpdate(title="Saga", collection_group="Unmanaged"),
@@ -4208,7 +4220,7 @@ async def test_unmanaged_collections_accept_only_adoption(
             library_rule(criteria=sources(TmdbItemSource(tmdb_ids=[11]))),
         ),
     ):
-        with pytest.raises(PublicServiceError, match="Adopt the collection"):
+        with pytest.raises(ConflictError, match="Adopt the collection"):
             await change
     refused = await manager.service.bulk.run(
         BulkCollectionOperation(
@@ -4275,7 +4287,7 @@ async def test_shows_list_the_resolutions_their_episodes_come_in(
 
 
 def spanning(
-    manager: Manager, *, movies: FilterGroup | None = None, **fields: object
+    _manager: Manager, *, movies: FilterGroup | None = None, **fields: object
 ) -> CollectionRuleWrite:
     """A rule holding the first fixture movie and the fixture show."""
     return CollectionRuleWrite.model_validate(
@@ -4512,7 +4524,7 @@ async def test_libraries_saved_apart_fold_into_one_boxset(
 
 
 async def test_adding_a_library_reaches_the_server_only_when_synced(
-    manager: Manager, database: Database
+    manager: Manager,
 ) -> None:
     identity = await create(manager, [manager.ids[0]])
     await save_rule(manager.service, manager.database, identity, spanning(manager))
@@ -4532,7 +4544,7 @@ async def test_adding_a_library_reaches_the_server_only_when_synced(
 
 
 async def test_removing_a_library_takes_its_copy_off_at_the_next_sync(
-    manager: Manager, database: Database
+    manager: Manager,
 ) -> None:
     detail = await created(
         manager.service,
@@ -4615,7 +4627,7 @@ async def test_a_library_with_nothing_to_hold_gets_no_copy_until_it_has(
 async def test_each_library_is_validated_against_what_it_holds(
     manager: Manager,
 ) -> None:
-    with pytest.raises(PublicServiceError, match="movies only"):
+    with pytest.raises(InvalidRequestError, match="movies only"):
         await created(
             manager.service,
             CollectionCreate(
@@ -4746,7 +4758,7 @@ async def test_a_group_takes_a_sort_every_collection_it_holds_can_use(
     )
 
     # A group that could come to hold either offers what both can use.
-    with pytest.raises(PublicServiceError, match="can order"):
+    with pytest.raises(InvalidRequestError, match="can order"):
         await manager.service.groups.save_policy(
             "Empty", CollectionGroupPolicy(order_type=only_movies)
         )
@@ -4863,7 +4875,7 @@ async def test_a_plex_group_separator_heads_its_collections_while_it_is_on(
     # Empty, it has no Plex hub to show or hide.
     assert manager.provider.empty[copy_id(separator) or ""] is True
     assert ArtType.POSTER in manager.art.selections
-    with pytest.raises(PublicServiceError, match="group keeps the separator"):
+    with pytest.raises(InvalidRequestError, match="group keeps the separator"):
         await manager.service.editor.update(
             separator.id, CollectionUpdate(collection_group="Films", title="Other")
         )
@@ -5013,7 +5025,7 @@ async def test_a_separator_sorts_by_its_groups_sort_title_with_an_empty_title(
     # A separator belongs to its group, which alone shows it.
     assert separator.group_name == "The Sagas"
     assert separator.id not in {row.id for row in await manager.service.reader.listed()}
-    with pytest.raises(PublicServiceError, match="Collection not found"):
+    with pytest.raises(NotFoundError, match="Collection not found"):
         await manager.service.reader.get(separator.id or 0)
 
 
@@ -5034,7 +5046,7 @@ async def test_deleting_group_with_separator_discards_separator(
     assert any(row.kind is CollectionKind.SEPARATOR for row in listed)
 
     # Refused for want of a choice, the delete leaves the group and its separator.
-    with pytest.raises(PublicServiceError, match="Choose what happens"):
+    with pytest.raises(InvalidRequestError, match="Choose what happens"):
         await manager.service.groups.delete("Sagas", CollectionGroupDelete())
     async with manager.database.read_session() as session:
         listed = await CollectionRepository(session).list_listed()
@@ -5068,7 +5080,7 @@ async def test_a_separator_stays_with_the_group_it_heads(manager: Manager) -> No
     )
 
     assert result.collection_ids == [identity]
-    with pytest.raises(PublicServiceError, match="Its group keeps the separator"):
+    with pytest.raises(ConflictError, match="Its group keeps the separator"):
         await manager.service.adoption.orphan(separator.id or 0)
     async with manager.database.read_session() as session:
         kept = await CollectionRepository(session).get(separator.id or 0)
@@ -5089,9 +5101,7 @@ async def test_separator_apply_raises_title_taken_on_collision(
             title="Part 2", collection_group="Sagas", rule=chosen(manager)
         ),
     )
-    with pytest.raises(
-        PublicServiceError, match="already has a collection titled Sagas"
-    ):
+    with pytest.raises(ConflictError, match="already has a collection titled Sagas"):
         await manager.service.groups.save_policy(
             "Sagas",
             CollectionGroupPolicy(separator=True, sort_title_format="{group} {title}"),
@@ -5119,9 +5129,7 @@ async def test_renaming_a_separated_group_to_a_taken_title_changes_nothing(
         "Parts",
         CollectionGroupPolicy(separator=True, sort_title_format="{group} {title}"),
     )
-    with pytest.raises(
-        PublicServiceError, match="already has a collection titled Sagas"
-    ):
+    with pytest.raises(ConflictError, match="already has a collection titled Sagas"):
         await manager.service.groups.rename("Parts", "Sagas")
     async with manager.database.read_session() as session:
         repo = CollectionRepository(session)
@@ -5170,7 +5178,7 @@ async def test_generator_validation_rejects_sources_when_plex_counts(
         criteria=sources(TmdbCollectionSource(collection_id=10)),
     )
     with pytest.raises(
-        PublicServiceError,
+        InvalidRequestError,
         match="every collection's conditions must be ones Plex tests itself",
     ):
         await manager.service.groups.save_policy(
@@ -5411,7 +5419,7 @@ async def test_a_library_filter_matches_each_condition_on_its_own(
     unarted = FieldCondition(
         field=FilterField.ART_STATUS, operator=FilterOperator.IS, value="missing"
     )
-    with pytest.raises(PublicServiceError, match="tested in the browser"):
+    with pytest.raises(InvalidRequestError, match="tested in the browser"):
         await filters.match(
             LibraryFilterMatchRequest(media_type=MediaType.MOVIE, conditions=[unarted])
         )
@@ -5432,7 +5440,7 @@ async def test_library_status_fields_are_library_filters_only(manager: Manager) 
     assert FilterField.SEASON_POSTERS_STATUS not in offered
     collection_fields = manager.service.discovery.capabilities(MediaType.MOVIE).fields
     assert FilterField.ART_STATUS not in {entry.field for entry in collection_fields}
-    with pytest.raises(PublicServiceError, match="not available"):
+    with pytest.raises(InvalidRequestError, match="not available"):
         await manager.service.editor.create(
             CollectionCreate(
                 collection_group="Films",
@@ -5459,7 +5467,7 @@ async def test_saved_filters_are_kept_by_name_for_every_media_type_they_suit(
         "Late night",
         [MediaType.MOVIE, MediaType.SHOW],
     )
-    with pytest.raises(PublicServiceError, match="already named"):
+    with pytest.raises(ConflictError, match="already named"):
         await saved.create(
             SavedFilterWrite(
                 name="LATE NIGHT", criteria=horror, media_type=MediaType.SHOW
@@ -5501,7 +5509,7 @@ async def test_saved_filters_are_kept_by_name_for_every_media_type_they_suit(
 
     await saved.delete(created.id)
     assert [entry.name for entry in await saved.list()] == ["Picks", "Seasons"]
-    with pytest.raises(PublicServiceError, match="not found"):
+    with pytest.raises(NotFoundError, match="not found"):
         await saved.delete(created.id)
 
 

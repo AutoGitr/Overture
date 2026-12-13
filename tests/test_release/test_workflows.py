@@ -30,7 +30,7 @@ def test_the_container_builds_with_the_pinned_uv_python_and_bun() -> None:
         project = tomllib.load(project_file)
     uv = project["tool"]["uv"]["required-version"]
     python = (ROOT / ".python-version").read_text().strip()
-    assert project["project"]["requires-python"] == f"=={python}"
+    assert project["project"]["requires-python"] == f"=={python.rpartition('.')[0]}.*"
     package = json.loads((ROOT / "frontend/package.json").read_text())
     bun = package["packageManager"].removeprefix("bun@")
     assert package["engines"]["bun"] == bun

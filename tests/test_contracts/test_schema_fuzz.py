@@ -30,12 +30,11 @@ lazy from hypothesis import HealthCheck, settings
 lazy from pydantic import TypeAdapter, ValidationError
 lazy from pydantic.fields import FieldInfo
 lazy from schemathesis.checks import not_a_server_error
-lazy from schemathesis.generation import GenerationMode
+lazy from schemathesis.core.transport import CallOutcome
 lazy from schemathesis.specs.openapi.checks import (
     allow_header_conformance,
     ignored_auth,
     negative_data_rejection,
-    positive_data_acceptance,
     unsupported_method,
 )
 
@@ -56,9 +55,6 @@ NOT_CHECKED = [
     # A declared 502 or 503 is a server's or integration's answer, passed on;
     # Overture's own failure is a 500, which the test checks itself.
     not_a_server_error,
-    # A rule no schema can state, such as one field or another, refuses a
-    # request the schema allows; the test checks that only such rules do.
-    positive_data_acceptance,
 ]
 #: The issue type of a refusal by a validator Overture writes, which states a
 #: rule the schema cannot. Any other issue is a constraint the schema omits.
@@ -79,6 +75,27 @@ SIGN_IN = "/api/auth/login"
 schema = schemathesis.openapi.from_path(
     Path(__file__).resolve().parents[2] / "openapi" / "overture.json"
 ).exclude(path=list(NOT_FUZZED))
+
+
+@schema.hook
+def classify_call_outcome(
+    _context: object, _case: object, response: Any
+) -> CallOutcome | None:
+    """Tell a refusal by a rule of Overture's own from one by the schema.
+
+    A rule no schema can state, such as one field or another, refuses a
+    request the schema allows. Any other refusal of one is a constraint the
+    schema omits, which ``positive_data_acceptance`` reports.
+    """
+    if response.status_code in {400, 415}:
+        return CallOutcome.CONFLICT
+    if response.status_code == 422:
+        detail = response.json()["detail"]
+        if not isinstance(detail, list) or {issue["type"] for issue in detail} <= {
+            RULE
+        }:
+            return CallOutcome.CONFLICT
+    return None
 
 
 class RunningClient:
@@ -226,12 +243,6 @@ def _answers_as_its_schema_says(
     # means an example signed the fuzzer out, and the rest prove nothing.
     if "x-api-key" not in {name.lower() for name in request["headers"]}:
         assert response.status_code != 401 or case.operation.path == SIGN_IN
-    if response.status_code == 422 and case.meta.generation.mode is (
-        GenerationMode.POSITIVE
-    ):
-        detail = response.json()["detail"]
-        issues = detail if isinstance(detail, list) else []
-        assert {issue["type"] for issue in issues} <= {RULE}, issues
 
 
 @schema.parametrize()

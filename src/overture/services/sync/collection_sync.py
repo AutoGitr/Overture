@@ -5,8 +5,8 @@ lazy from collections.abc import Collection, Mapping, Sequence
 lazy from dataclasses import dataclass
 lazy from datetime import datetime
 
-lazy from ... import protocols
-lazy from ...db.ledger import (
+lazy from overture import protocols
+lazy from overture.db.ledger import (
     Destination,
     Evidence,
     FileFacts,
@@ -16,10 +16,10 @@ lazy from ...db.ledger import (
     read_asset,
     record_file,
 )
-lazy from ...db.models.media_collection import CollectionLibrary, MediaCollection
-lazy from ...db.models.settings import get_app_settings
-lazy from ...db.session import Database
-lazy from ...domain import (
+lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.session import Database
+lazy from overture.domain import (
     AssetScope,
     CollectionKind,
     CollectionOrder,
@@ -30,32 +30,38 @@ lazy from ...domain import (
     ScheduleKind,
     ServerAsset,
 )
-lazy from ...jobs.runner import ManagedJob
-lazy from ...jobs.tally import JobTally
-lazy from ...media_servers.adapters import ServerCollection
-lazy from ...media_servers.collections import (
+lazy from overture.jobs.runner import ManagedJob
+lazy from overture.jobs.tally import JobTally
+lazy from overture.media_servers.adapters import ServerCollection
+lazy from overture.media_servers.collections import (
     FolderThemes,
     ServerCollections,
     UploadThemes,
     theme_support,
 )
-lazy from ...media_servers.errors import MediaServerError
-lazy from ...media_servers.registry import Provider, log_server
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...repositories.copies import CopyRepository, ServerItemFacts
-lazy from ...repositories.saved_schedules import SavedScheduleRepository
-lazy from ...schemas.sync import SyncScheduleConfig
-lazy from ...utils.collection_formats import literal_template
-lazy from ...utils.threads import owned_thread
-lazy from ...utils.time import utc_now
-lazy from ..catalog.downloads import queue_catalog_themes_for_collections
-lazy from ..collections import COLLECTIONS_LOCK
-lazy from ..collections.copies import CopyKey, held_copies, lead_part
-lazy from ..collections.destinations import place_collection
-lazy from ..collections.theme_files import collection_folder, inspect_theme_file
-lazy from ..downloads.service import DownloadService
-lazy from ..needs import apply_needs
-lazy from ..server_copies import ServerCopies
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.registry import Provider, log_server
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.repositories.copies import CopyRepository, ServerItemFacts
+lazy from overture.repositories.saved_schedules import SavedScheduleRepository
+lazy from overture.schemas.sync import SyncScheduleConfig
+lazy from overture.services.catalog.downloads import (
+    queue_catalog_themes_for_collections,
+)
+lazy from overture.services.collections.copies import CopyKey, held_copies, lead_part
+lazy from overture.services.collections.destinations import place_collection
+lazy from overture.services.collections.locks import COLLECTIONS_LOCK
+lazy from overture.services.collections.theme_files import (
+    collection_folder,
+    inspect_theme_file,
+)
+lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.needs import apply_needs
+lazy from overture.services.server_copies import ServerCopies
+lazy from overture.utils.collection_formats import literal_template
+lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.threads import owned_thread
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -537,7 +543,7 @@ class CollectionSync:
                         collection_folder, provider.server, copy.path
                     )
                     facts = await owned_thread(inspect_theme_file, found, known)
-                except OSError, ValueError:
+                except ConflictError, OSError:
                     logger.debug("Collection theme folder unavailable: %s", copy.title)
                 else:
                     observations.append(
@@ -701,7 +707,7 @@ async def _list_copies(
             await job.report(
                 JobOutcome.ERROR,
                 provider.server.title,
-                exc.message,
+                str(exc),
                 finished=False,
                 server=log_server(provider),
             )

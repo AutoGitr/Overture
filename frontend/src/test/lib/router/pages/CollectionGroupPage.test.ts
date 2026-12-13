@@ -77,14 +77,16 @@ describe("collection group page", () => {
   it("lays a group out as a collection is, and lists its collections", async () => {
     mockGroup();
     await openGroup();
-    for (const name of ["Group setup", "Group members", "Group settings", "Group schedule"])
+    for (const name of ["Group setup", "Group members", "Group settings", "Group schedule"]) {
       expect(await screen.findByRole("region", { name })).toBeInTheDocument();
+    }
     // A plain group has no set to edit.
     expect(screen.queryByRole("region", { name: "Group content" })).toBeNull();
     // A group opens as a collection does: its Setup open, every other section closed.
     expect(screen.getByRole("button", { name: "Setup", expanded: true })).toBeInTheDocument();
-    for (const name of ["Members", "Settings", "Active dates"])
+    for (const name of ["Members", "Settings", "Active dates"]) {
       expect(screen.getByRole("button", { name, expanded: false })).toBeInTheDocument();
+    }
     await fireEvent.click(screen.getByRole("button", { name: "Members" }));
     const members = within(screen.getByRole("list", { name: "Collections in the group" }));
     await fireEvent.click(members.getByRole("button", { name: /Saga/ }));
@@ -279,7 +281,7 @@ describe("collection group page", () => {
       "Contribute to OvertureDB as a preset on GitHub\nDescribe the preset and choose its category",
     );
     const asked = calls.find((call) => call.url.startsWith("/api/collections/presets/issue"));
-    expect(new URL(asked?.url ?? "", "http://test").searchParams.get("group")).toBe("Weekend");
+    expect(new URL(asked?.url ?? "", "https://test").searchParams.get("group")).toBe("Weekend");
   });
 
   it("says why nothing could be exported, and when exporting fails", async () => {

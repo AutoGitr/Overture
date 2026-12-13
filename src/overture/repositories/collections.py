@@ -8,17 +8,17 @@ lazy from sqlalchemy import ColumnElement
 lazy from sqlmodel import col, delete, or_, select, tuple_, update
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ..db.models.collection_group import CollectionGroup
-lazy from ..db.models.collection_rule import CollectionRule
-lazy from ..db.models.media_collection import (
+lazy from overture.db.models.collection_group import CollectionGroup
+lazy from overture.db.models.collection_rule import CollectionRule
+lazy from overture.db.models.media_collection import (
     CollectionLibrary,
     MediaCollection,
     MediaCollectionMember,
 )
-lazy from ..db.models.media_item import MediaItem
-lazy from ..db.session import CHUNK_SIZE
-lazy from ..domain import MediaType, library_parts
-lazy from .copies import in_libraries
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.domain import MediaType, library_parts
+lazy from overture.repositories.copies import in_libraries
 
 
 class CollectionRepository:

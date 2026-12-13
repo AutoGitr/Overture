@@ -64,7 +64,7 @@ lazy from overture.services.removal import AssetRemover
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.utils.art_urls import PublicArtUrl
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import InvalidRequestError, NotFoundError
 lazy from overture.utils.generated_art import FONT_FILES, font_coverage, render_art
 lazy from overture.utils.image import THUMB_EXTENSION
 lazy from overture.utils.time import utc_now
@@ -280,12 +280,12 @@ async def test_collection_art_upload_records_validated_bytes_and_shared_slot(
             "collection.updated",
             {"collection_id": 1, "titles": False},
         )
-        with pytest.raises(PublicServiceError, match="poster style"):
+        with pytest.raises(InvalidRequestError, match="poster style"):
             await service.collections.save(
                 1, ArtType.POSTER, SaveCollectionArtRequest(url=URL)
             )
         # Client dimensions cannot disguise actual landscape bytes as a poster.
-        with pytest.raises(PublicServiceError, match="aspect ratio"):
+        with pytest.raises(InvalidRequestError, match="aspect ratio"):
             await service.collections.save(
                 1,
                 ArtType.BACKGROUND,
@@ -308,9 +308,9 @@ async def test_collection_art_upload_records_validated_bytes_and_shared_slot(
             [copy] = read_asset(cleared, ServerAsset.POSTER).deliveries
             assert copy.observed_hash is not None
         assert len(provider.uploads) == 1
-        with pytest.raises(PublicServiceError, match="posters and backgrounds"):
+        with pytest.raises(InvalidRequestError, match="posters and backgrounds"):
             await service.collections.sources(1, ArtType.SEASON_POSTER)
-        with pytest.raises(PublicServiceError, match="Collection not found"):
+        with pytest.raises(NotFoundError, match="Collection not found"):
             await service.collections.save(
                 404,
                 ArtType.POSTER,
@@ -482,7 +482,7 @@ async def test_an_uploaded_collection_image_is_shown_from_the_cache_and_sent_aga
         1, ArtType.POSTER, ImageSize.DISPLAY, upload.upload_hash
     )
     assert thumb.media_type == "image/avif"
-    with pytest.raises(PublicServiceError, match="Collection image not found"):
+    with pytest.raises(NotFoundError, match="Collection image not found"):
         await service.collections.local_image(1, ArtType.BACKGROUND, None, None)
 
     await service.collections.reupload(1, ArtType.POSTER)
@@ -701,7 +701,7 @@ async def test_generated_art_is_offered_chosen_and_generated_again_for_a_new_tit
         (candidate.generated, candidate.title_only)
         for candidate in backgrounds[ArtSource.GENERATED]
     ] == [(style, False) for style in ArtStyle]
-    with pytest.raises(PublicServiceError, match="Only posters"):
+    with pytest.raises(InvalidRequestError, match="Only posters"):
         await service.collections.save(
             1,
             ArtType.BACKGROUND,

@@ -310,8 +310,9 @@ export class CollectionEditor extends CollectionRuleForm {
         message: `Overture forgets the criteria, group and schedule of ${this.collection.title} and lists it under Unmanaged. ${this.holders} keeps it as it is; adopt it again to manage it.`,
         confirmLabel: "Orphan",
       }))
-    )
+    ) {
       return;
+    }
     // Storing the orphaned collection remounts the view that owns this editor.
     const { title } = this.collection;
     await this.perform(async () => {

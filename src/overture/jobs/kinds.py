@@ -3,7 +3,7 @@
 lazy from enum import StrEnum
 lazy from typing import Literal
 
-lazy from ..domain import JobKind
+lazy from overture.domain import JobKind
 
 INTERRUPTED_MESSAGE = "Interrupted by application restart or shutdown"
 

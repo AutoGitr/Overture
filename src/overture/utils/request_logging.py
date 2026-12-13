@@ -4,6 +4,7 @@ lazy import logging
 lazy import re
 lazy import secrets
 lazy import time
+lazy from http import HTTPStatus
 lazy from urllib.parse import quote
 
 lazy from starlette.datastructures import Headers, MutableHeaders
@@ -11,12 +12,15 @@ lazy from starlette.requests import ClientDisconnect
 lazy from starlette.responses import JSONResponse
 lazy from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-lazy from ..config import API_PREFIX
-lazy from .http_security import MUTATING_METHODS
+lazy from overture.config import API_PREFIX
+lazy from overture.utils.errors import OvertureError
+lazy from overture.utils.http_security import MUTATING_METHODS
 
 logger = logging.getLogger("overture.http")
 
 REQUEST_ID_HEADER = "X-Request-ID"
+#: Where a request's scope keeps the expected failure it is answered with.
+_FAILURE = "overture.failure"
 _REQUEST_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 _QUIET_PATHS = {f"{API_PREFIX}/health", f"{API_PREFIX}/ready"}
@@ -35,7 +39,7 @@ def request_log_level(method: str, path: str, status_code: int) -> int:
     warnings, as they can signal misuse. Changes and other client errors are
     info. Reads, probes, images and the frontend's files are routine: debug.
     """
-    if status_code >= 500:
+    if status_code >= HTTPStatus.INTERNAL_SERVER_ERROR:
         return logging.ERROR
     if status_code in {403, 429}:
         return logging.WARNING
@@ -45,7 +49,7 @@ def request_log_level(method: str, path: str, status_code: int) -> int:
         or any(part in path for part in _QUIET_API_PARTS)
     ):
         return logging.DEBUG
-    if status_code >= 400 or method in MUTATING_METHODS:
+    if status_code >= HTTPStatus.BAD_REQUEST or method in MUTATING_METHODS:
         return logging.INFO
     return logging.DEBUG
 
@@ -60,6 +64,11 @@ def _request_id(headers: Headers) -> str:
     return supplied if _REQUEST_ID_RE.fullmatch(supplied) else secrets.token_hex(4)
 
 
+def note_failure(scope: Scope, failure: OvertureError) -> None:
+    """Keep the expected failure a request is answered with, for its log line."""
+    scope[_FAILURE] = failure
+
+
 class _Exchange:
     """How one request ended: the status it was answered with, or its client leaving."""
 
@@ -70,6 +79,7 @@ class _Exchange:
         self.request_id = _request_id(Headers(scope=scope))
         self.status: int | None = None
         self.left = False
+        self._scope = scope
         self._receive = receive
         self._send = send
         self._started = time.perf_counter()
@@ -95,14 +105,23 @@ class _Exchange:
         self.log(failure, note="" if failure else ": no answer was sent")
 
     def log(self, failure: Exception | None = None, *, note: str = "") -> None:
-        """Log the request once: by its answer's status, or as an error it raised."""
+        """Log the request once: by its answer's status, or as an error it raised.
+
+        A server failure says why, as nobody may have read the answer.
+        """
         status = self.status or 500
+        expected: OvertureError | None = self._scope.get(_FAILURE)
+        if expected is not None and status >= HTTPStatus.INTERNAL_SERVER_ERROR:
+            cause = expected.__cause__
+            note = f": {expected}" + (f" ({type(cause).__name__})" if cause else "")
         self._write(
             logging.ERROR
             if failure
             else request_log_level(self.method, self.path, status),
             f"{status}{note}",
-            f" (request {self.request_id})" if failure or status >= 400 else "",
+            f" (request {self.request_id})"
+            if failure or status >= HTTPStatus.BAD_REQUEST
+            else "",
             failure,
         )
 

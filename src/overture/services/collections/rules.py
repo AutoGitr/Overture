@@ -3,18 +3,18 @@
 lazy from collections.abc import Mapping, Sequence
 lazy from itertools import batched
 
-lazy from ...db.models.collection_group import CollectionGroup
-lazy from ...db.models.collection_rule import CollectionRule
-lazy from ...db.models.media_collection import CollectionLibrary, MediaCollection
-lazy from ...domain import (
+lazy from overture.db.models.collection_group import CollectionGroup
+lazy from overture.db.models.collection_rule import CollectionRule
+lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.domain import (
     FilterField,
     FilterOperator,
     MediaType,
     SourceType,
     library_server,
 )
-lazy from ...repositories.collection_items import CollectionItem
-lazy from ...schemas.collections import (
+lazy from overture.repositories.collection_items import CollectionItem
+lazy from overture.schemas.collections import (
     GROUP_CONDITIONS_MAX,
     GROUP_GROUPS_MAX,
     TMDB_ITEM_IDS_MAX,
@@ -29,8 +29,8 @@ lazy from ...schemas.collections import (
     TmdbCollectionSource,
     TmdbItemSource,
 )
-lazy from ...schemas.validators import check_group_name
-lazy from ...utils.errors import PublicServiceError
+lazy from overture.schemas.validators import check_group_name
+lazy from overture.utils.errors import InvalidRequestError
 
 
 def title_taken(title: str) -> str:
@@ -138,8 +138,7 @@ def member_criteria(
     groups of their own.
 
     Raises:
-        PublicServiceError: 422 when it has no members, or more than criteria
-            can name.
+        InvalidRequestError: When it has no members, or more than criteria can name.
     """
     if franchise is not None:
         return FilterGroup(
@@ -157,7 +156,7 @@ def member_criteria(
         *(_member_condition(item) for item in members if item.tmdb_id is None),
     ]
     if not conditions:
-        raise PublicServiceError(422, f"{row.title} has no members to keep")
+        raise InvalidRequestError(f"{row.title} has no members to keep")
     if len(conditions) <= GROUP_CONDITIONS_MAX:
         return FilterGroup(mode="any", conditions=conditions)
     groups = [
@@ -165,8 +164,7 @@ def member_criteria(
         for part in batched(conditions, GROUP_CONDITIONS_MAX, strict=False)
     ]
     if len(groups) > GROUP_GROUPS_MAX:
-        raise PublicServiceError(
-            422,
+        raise InvalidRequestError(
             f"{row.title} holds more titles without a TMDB ID than criteria "
             "can name one by one",
         )
@@ -192,15 +190,15 @@ def group_name(name: str) -> str:
     """Return a stored group's name, stripped, refusing empty or reserved ones.
 
     Raises:
-        PublicServiceError: 422 for an empty or reserved name.
+        InvalidRequestError: For an empty or reserved name.
     """
     name = name.strip()
     if not name:
-        raise PublicServiceError(422, "A group needs a name")
+        raise InvalidRequestError("A group needs a name")
     try:
         return check_group_name(name)
     except ValueError as exc:
-        raise PublicServiceError(422, str(exc)) from exc
+        raise InvalidRequestError(str(exc)) from exc
 
 
 def generator(group: CollectionGroup | None) -> CollectionGenerator | None:

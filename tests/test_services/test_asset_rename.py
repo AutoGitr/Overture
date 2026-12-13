@@ -17,7 +17,7 @@ lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.renamer import service
 lazy from overture.services.renamer.service import RenamerService
 lazy from overture.services.storage.assets import AssetStorage
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import ConflictError
 lazy from tests.factories import JPEG, MP3
 lazy from tests.media_servers import served_item
 lazy from tests.publishers import NullEventPublisher
@@ -101,7 +101,6 @@ class RefreshingProvider:
 
 async def test_rename_batch_preserves_conflicts_and_records_success(
     tmp_path: Path,
-    db_session: AsyncSession,
     database: Database,
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -180,7 +179,6 @@ async def test_rename_batch_preserves_conflicts_and_records_success(
 )
 async def test_invalid_renames_leave_files_untouched(
     tmp_path: Path,
-    db_session: AsyncSession,
     database: Database,
     monkeypatch: pytest.MonkeyPatch,
     current_name: str,
@@ -235,7 +233,6 @@ async def test_invalid_renames_leave_files_untouched(
 
 async def test_rename_reports_filesystem_failure_without_changing_source(
     tmp_path: Path,
-    db_session: AsyncSession,
     database: Database,
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -289,7 +286,6 @@ async def test_rename_reports_filesystem_failure_without_changing_source(
 @pytest.mark.parametrize("symlink_source", [True, False])
 async def test_rename_does_not_follow_source_or_destination_symlinks(
     tmp_path: Path,
-    db_session: AsyncSession,
     database: Database,
     monkeypatch: pytest.MonkeyPatch,
     symlink_source: bool,
@@ -351,7 +347,6 @@ async def test_rename_does_not_follow_source_or_destination_symlinks(
 
 async def test_rename_rejects_paths_not_returned_by_the_scan(
     tmp_path: Path,
-    db_session: AsyncSession,
     database: Database,
     *,
     app_config: Settings,
@@ -380,7 +375,7 @@ async def test_rename_rejects_paths_not_returned_by_the_scan(
         database=database,
         config_dir=tmp_path,
     )
-    with pytest.raises(PublicServiceError) as exc_info:
+    with pytest.raises(ConflictError):
         await asset_service.rename_assets(
             RenameRequest(
                 snapshot_finished_at=FINISHED,
@@ -390,7 +385,6 @@ async def test_rename_rejects_paths_not_returned_by_the_scan(
             ),
         )
 
-    assert exc_info.value.status_code == 409
     assert forged.read_bytes() == JPEG + b"unchanged"
 
 
@@ -563,7 +557,6 @@ async def _delete(
 
 async def test_delete_removes_listed_images_and_records_it_in_the_scan(
     tmp_path: Path,
-    db_session: AsyncSession,
     database: Database,
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -603,7 +596,6 @@ async def test_delete_removes_listed_images_and_records_it_in_the_scan(
 
 async def test_delete_refuses_files_the_last_scan_did_not_list(
     tmp_path: Path,
-    db_session: AsyncSession,
     database: Database,
     *,
     app_config: Settings,
@@ -622,7 +614,7 @@ async def test_delete_refuses_files_the_last_scan_did_not_list(
         jobs, publisher, app_config=app_config, database=database, config_dir=tmp_path
     )
 
-    with pytest.raises(PublicServiceError):
+    with pytest.raises(ConflictError):
         await asset_service.delete_assets(
             DeleteRequest(snapshot_finished_at=FINISHED, paths=[str(other)])
         )

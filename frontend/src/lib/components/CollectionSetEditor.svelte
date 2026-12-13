@@ -52,7 +52,7 @@
   let dimensions = $derived(capabilities?.dimensions ?? []);
   let dimension = $derived(dimensions.find((entry) => entry.dimension === generator.dimension));
   let custom = $derived(generator.dimension === "custom");
-  let libraryId = $derived(inLibraryOrder(libraries, libraryIds, (id) => id)[0] ?? "");
+  let libraryId = $derived(inLibraryOrder(libraries, libraryIds, (each) => each)[0] ?? "");
   let scope = $derived.by(() => {
     const library = libraries.find((each) => each.id === libraryId);
     return library ? libraryScope(library) : "these libraries";
@@ -72,11 +72,11 @@
   }
   let fields = $derived(offered(capabilities?.fields ?? []));
   /** Each media type's first library, whose values a custom value's criteria suggest. */
-  function firstLibrary(mediaType: MediaType) {
+  function firstLibrary(type: MediaType) {
     return inLibraryOrder(
-      libraries.filter((library) => library.media_type === mediaType),
+      libraries.filter((library) => library.media_type === type),
       libraryIds,
-      (id) => id,
+      (each) => each,
     )[0];
   }
   let sharedSources = $derived(dimension?.smart_only ? [] : (capabilities?.sources ?? []));
@@ -97,17 +97,16 @@
   function runPreview() {
     preview.mutate({ body: request });
   }
-
 </script>
 
 {#if !custom}
   <FieldRow
     label="Most common only"
-    for={`${id}-top`}
+    for="{id}-top"
     hint="Keep the values with the most titles, such as the top 25 directors."
   >
     <input
-      id={`${id}-top`}
+      id="{id}-top"
       type="number"
       min="1"
       max="500"
@@ -119,19 +118,19 @@
   </FieldRow>
   <FieldRow
     label="Only these values"
-    for={`${id}-include`}
+    for="{id}-include"
     hint="Values or titles, separated by commas."
   >
     <input
-      id={`${id}-include`}
+      id="{id}-include"
       placeholder="All values"
       value={generator.include.join(", ")}
       onchange={(event) => (generator.include = splitList(event.currentTarget.value))}
     />
   </FieldRow>
-  <FieldRow label="Skip these values" for={`${id}-exclude`}>
+  <FieldRow label="Skip these values" for="{id}-exclude">
     <input
-      id={`${id}-exclude`}
+      id="{id}-exclude"
       placeholder="None"
       value={generator.exclude.join(", ")}
       onchange={(event) => (generator.exclude = splitList(event.currentTarget.value))}
@@ -139,11 +138,11 @@
   </FieldRow>
   <FieldRow
     label="Remove from names"
-    for={`${id}-prefix`}
+    for="{id}-prefix"
     hint="For example, The Matrix Collection becomes Matrix."
   >
     <input
-      id={`${id}-prefix`}
+      id="{id}-prefix"
       maxlength={TEXT_LIMITS.setAffix}
       placeholder="Leading text, e.g. The"
       bind:value={generator.strip_prefix}
@@ -172,7 +171,7 @@
         <legend class="sr-only">Collection {index + 1}</legend>
         <div class="custom-head">
           <input
-            aria-label={`Collection ${index + 1} name`}
+            aria-label="Collection {index + 1} name"
             maxlength={TEXT_LIMITS.setValueName}
             placeholder="Name, such as A"
             bind:value={value.name}
@@ -187,9 +186,9 @@
           >
         </div>
         {#each mediaTypes as type (type)}
-          {@const titles = MEDIA_TYPE_PLURALS[type]}
-          {@const typeOptions = capabilitiesFor(type)}
-          {@const library = libraries.find((each) => each.id === firstLibrary(type))}
+          {const titles = $derived(MEDIA_TYPE_PLURALS[type])}
+          {const typeOptions = $derived(capabilitiesFor(type))}
+          {const library = $derived(libraries.find((each) => each.id === firstLibrary(type)))}
           <label class="checkbox-group">
             <input
               type="checkbox"
@@ -210,7 +209,7 @@
               mediaType={type}
               libraryId={library?.id ?? null}
               scope={library ? libraryScope(library) : "these libraries"}
-              label={`Collection ${index + 1} criteria for ${titles}`}
+              label="Collection {index + 1} criteria for {titles}"
             />
           {/if}
         {/each}
@@ -220,10 +219,8 @@
       type="button"
       class="btn btn-secondary btn-sm"
       onclick={() =>
-        (generator.custom_values = [
-          ...generator.custom_values,
-          customValue(mediaTypes),
-        ])}>Add collection</button
+        (generator.custom_values = [...generator.custom_values, customValue(mediaTypes)])}
+      >Add collection</button
     >
   </div>
 {:else}
@@ -232,13 +229,13 @@
     {#each generator.aliases as alias, index (alias)}
       <div class="pair">
         <input
-          aria-label={`Alias ${index + 1} values`}
+          aria-label="Alias {index + 1} values"
           placeholder="Values, such as Sci-Fi, Science Fiction"
           value={alias.values.join(", ")}
           onchange={(event) => (alias.values = splitList(event.currentTarget.value))}
         />
         <input
-          aria-label={`Alias ${index + 1} title`}
+          aria-label="Alias {index + 1} title"
           maxlength={TEXT_LIMITS.setAliasName}
           placeholder="Collection title"
           bind:value={alias.name}
@@ -300,7 +297,7 @@
     {/if}
     <ul class="entries">
       {#each entries as entry (`${entry.library_id}:${entry.value}`)}
-        {@const library = libraries.find((each) => each.id === entry.library_id)}
+        {const library = $derived(libraries.find((each) => each.id === entry.library_id))}
         <li class={{ skipped: entry.below_minimum || !!entry.title_taken_by }}>
           <span class="entry-title"
             >{entry.title}{#if libraryIds.length > 1}

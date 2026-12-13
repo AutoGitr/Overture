@@ -2,14 +2,14 @@
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...db.ledger import place_local
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...domain import ArtType, ServerAsset
-lazy from ...media_servers.adapters import ServerSeason, image_version
-lazy from ...repositories.copies import CopyRepository
-lazy from ...repositories.seasons import SeasonRepository
-lazy from .art_urls import ResolvedArtUrls, apply_provider_art_url
+lazy from overture.db.ledger import place_local
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.domain import ArtType, ServerAsset
+lazy from overture.media_servers.adapters import ServerSeason, image_version
+lazy from overture.repositories.copies import CopyRepository
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.services.sync.art_urls import ResolvedArtUrls, apply_provider_art_url
 
 
 async def upsert_seasons(

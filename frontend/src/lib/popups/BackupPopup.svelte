@@ -24,10 +24,8 @@
     feedback.clear();
     try {
       const { filename, removed } = await backupNowRequest.mutateAsync({});
-      const pruned =
-        removed.length > 0
-          ? ` Retention removed ${removed.length === 1 ? removed[0] : `${removed.length} older backups`}.`
-          : "";
+      const older = removed.length === 1 ? removed[0] : `${removed.length} older backups`;
+      const pruned = removed.length > 0 ? ` Retention removed ${older}.` : "";
       feedback.success(`Saved ${filename}.${pruned}`, { title: "Backup complete" });
     } catch (error) {
       feedback.error(errorMessage(error, "Backup failed"));
@@ -42,7 +40,8 @@
         Every backup applies the retention below, so older backups it no longer keeps are removed.
       </p>
       <div class="actions-row backup-now-row">
-        <button type="button"
+        <button
+          type="button"
           class="btn btn-primary"
           onclick={backupNow}
           disabled={backingUp}
@@ -62,7 +61,9 @@
     <BackupList />
   </CardColumn>
   {#snippet footer()}
-    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}>Close</button>
+    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}
+      >Close</button
+    >
   {/snippet}
 </PopupShell>
 

@@ -70,6 +70,7 @@ lazy from overture.services.sync.reconciler import (
     ServerTurn,
     SyncResult,
 )
+lazy from overture.services.sync.runner import CollectionGroupRunner
 lazy from overture.services.sync.staging import StagedListing
 lazy from overture.services.sync.tmdb_enrichment import TmdbEnrichment
 lazy from overture.services.sync.tmdb_seasons import TmdbSeasonSync
@@ -144,13 +145,13 @@ class FakeProvider:
 
     async def iter_items_since(
         self,
-        since: datetime,
-        library_ids: list[str] | None = None,
+        _since: datetime,
+        _library_ids: list[str] | None = None,
     ) -> AsyncIterator[list[ServerItem]]:
         yield self.items
 
     async def get_directors(
-        self, server_item_ids: list[str]
+        self, _server_item_ids: list[str]
     ) -> dict[str, tuple[str, ...]]:
         raise AssertionError("Plex items carry their directors")
 
@@ -161,7 +162,7 @@ async def test_staged_listing_rejects_duplicate_ids_across_pages(
     item = normalized_items()[0]
     async with StagedListing(tmp_path / "provider.sqlite") as listing:
         await listing.append([item])
-        with pytest.raises(ValueError, match="duplicate item IDs"):
+        with pytest.raises(MediaServerError, match="duplicate item IDs"):
             await listing.append([replace(item, id="server-43"), item])
         # The rejected page rolls back whole, not up to its duplicate.
         assert await listing.count() == 1
@@ -488,17 +489,20 @@ class NoCollections(CollectionSync):
         return None
 
 
-class NoGroups:
+class NoGroups(CollectionGroupRunner):
     """A server whose Overture holds no collection groups yet."""
 
+    @override
     async def names(self) -> list[str]:
         return []
 
+    @override
     async def sync(
         self, name: str, report: Report, *, library_ids: list[str] | None = None
     ) -> None:
         raise AssertionError("There are no groups to sync")
 
+    @override
     async def sync_collections(self, collection_ids: list[int], report: Report) -> None:
         raise AssertionError("There are no collections to sync")
 
@@ -819,7 +823,7 @@ async def test_start_background_sync_rejects_duplicate_running_task(
     )
     release = asyncio.Event()
 
-    async def slow_sync(_context: JobContext, **kwargs: Any) -> None:
+    async def slow_sync(_context: JobContext, **_kwargs: Any) -> None:
         await release.wait()
 
     # Patch the module-level _run_sync name that start_background_sync calls.
@@ -1472,10 +1476,12 @@ async def test_syncing_every_collection_reads_the_server_then_syncs_every_group(
     """Every collection Overture manages is sent its members and settings."""
     order: list[str] = []
 
-    class Groups:
+    class Groups(CollectionGroupRunner):
+        @override
         async def names(self) -> list[str]:
             return ["Sagas", "Ungrouped"]
 
+        @override
         async def sync(
             self,
             name: str,
@@ -1485,6 +1491,7 @@ async def test_syncing_every_collection_reads_the_server_then_syncs_every_group(
         ) -> None:
             order.append(f"{name}:{library_ids}")
 
+        @override
         async def sync_collections(
             self, collection_ids: list[int], report: Report
         ) -> None:

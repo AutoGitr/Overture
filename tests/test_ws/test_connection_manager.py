@@ -2,8 +2,7 @@
 
 lazy import asyncio
 lazy import json
-lazy from collections.abc import Coroutine, Mapping
-lazy from contextvars import Context
+lazy from collections.abc import Mapping
 lazy from datetime import datetime
 lazy from pathlib import Path
 lazy from typing import Any, override
@@ -42,45 +41,6 @@ async def test_connect_broadcast_and_disconnect(
 
     manager.disconnect(websocket)
     assert manager.active_connections == 0
-
-
-async def test_connection_writer_uses_supported_event_loop_arguments(
-    monkeypatch: pytest.MonkeyPatch,
-    fake_websocket_factory: type[FakeWebSocket],
-) -> None:
-    loop = asyncio.get_running_loop()
-    original_create_task = loop.create_task
-
-    # uvloop 0.22.1, used by Uvicorn in the Linux image, has this signature.
-    def create_task[T](
-        coro: Coroutine[Any, Any, T],
-        *,
-        name: str | None = None,
-        context: Context | None = None,
-    ) -> asyncio.Task[T]:
-        return original_create_task(coro, name=name, context=context)
-
-    sent = asyncio.Event()
-
-    class Socket(fake_websocket_factory):
-        @override
-        async def send_text(self, payload: str) -> None:
-            await super().send_text(payload)
-            sent.set()
-
-    manager = ConnectionManager()
-    websocket = Socket()
-    with monkeypatch.context() as patch:
-        patch.setattr(loop, "create_task", create_task)
-        try:
-            await manager.connect(websocket)
-            await manager.send_realtime_snapshot(websocket, FakeSnapshotBuilder())
-            async with asyncio.timeout(1):
-                await sent.wait()
-            assert manager.active_connections == 1
-            assert json.loads(websocket.sent_text[0])["event"] == "realtime.snapshot"
-        finally:
-            await manager.close()
 
 
 @pytest.mark.parametrize("loop_name", ["asyncio", "auto"])
@@ -126,7 +86,6 @@ def test_connection_lifecycle_with_uvicorn_event_loop(
 
 
 async def test_slow_snapshot_drops_dead_connection_without_blocking(
-    monkeypatch: pytest.MonkeyPatch,
     fake_websocket_factory: type[FakeWebSocket],
 ) -> None:
     closed = asyncio.Event()

@@ -53,7 +53,7 @@ def _update_policies(
         for old, new in replacements:
             op.execute(
                 sa.text(
-                    f"UPDATE {table} SET {column} = :new WHERE {column} = :old"  # noqa: S608 -- fixed table and column names
+                    f"UPDATE {table} SET {column} = :new WHERE {column} = :old"  # ruff: ignore[suspicious-sql-string-construction] -- fixed table and column names
                 ).bindparams(old=old, new=new)
             )
         with op.batch_alter_table(table) as batch:

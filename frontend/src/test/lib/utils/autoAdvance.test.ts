@@ -1,5 +1,4 @@
 import { toLibrarySummary } from "../../../lib/rest/mediaItemSummary";
-import { appSettings, assetFile } from "../../helpers/fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listItemsOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import { queryClient } from "../../../lib/rest/queryClient";
@@ -18,7 +17,7 @@ import {
   scheduleAutoAdvance,
   type AutoAdvanceSettings,
 } from "../../../lib/utils/autoAdvance";
-import { mediaItem, season, withAsset } from "../../helpers/fixtures";
+import { appSettings, assetFile, mediaItem, season, withAsset } from "../../helpers/fixtures";
 import { showInSidebar } from "../../helpers/sidebar";
 
 const { preloadImages } = vi.hoisted(() => ({ preloadImages: vi.fn() }));
@@ -27,15 +26,15 @@ const { prefetchItemPage } = vi.hoisted(() => ({ prefetchItemPage: vi.fn() }));
 vi.mock("../../../lib/utils/itemPrefetch", () => ({ prefetchItemPage }));
 
 vi.mock("../../../lib/router/routes", () => {
-  const route = { pathname: "/movies/100-current/art/poster" };
+  const shown = { pathname: "/movies/100-current/art/poster" };
   return {
     goToItemArt: vi.fn(),
     goToItemThemes: vi.fn(),
     goToSeason: vi.fn(),
-    route,
+    route: shown,
     routeScope: () => ({ source: "library", tab: "movie", mode: "items" }),
-    routedItem: () => ({ kind: "item", id: Number(/^\/\w+\/(\d+)-/.exec(route.pathname)?.[1]) }),
-    routedItemId: () => Number(/^\/\w+\/(\d+)-/.exec(route.pathname)?.[1]),
+    routedItem: () => ({ kind: "item", id: Number(/^\/\w+\/(\d+)-/.exec(shown.pathname)?.[1]) }),
+    routedItemId: () => Number(/^\/\w+\/(\d+)-/.exec(shown.pathname)?.[1]),
     routedCollectionId: () => null,
     routedCatalogEntry: () => null,
   };
@@ -364,7 +363,7 @@ describe("the walk through the sidebar", () => {
 describe("asynchronous navigation safety", () => {
   it("waits for the configured delay", () => {
     vi.useFakeTimers();
-    const action = vi.fn();
+    const action = vi.fn<() => void>();
     scheduleAutoAdvance(action, beginAutoAdvance(), 300);
     vi.advanceTimersByTime(299);
     expect(action).not.toHaveBeenCalled();
@@ -376,7 +375,7 @@ describe("asynchronous navigation safety", () => {
     vi.useFakeTimers();
     const context = beginAutoAdvance();
     route.pathname = "/movies/200-next/art/poster";
-    const action = vi.fn();
+    const action = vi.fn<() => void>();
     scheduleAutoAdvance(action, context, delay);
     vi.runAllTimers();
     expect(action).not.toHaveBeenCalled();
@@ -384,7 +383,7 @@ describe("asynchronous navigation safety", () => {
 
   it("does not override a manual tab change on the same item", () => {
     vi.useFakeTimers();
-    const action = vi.fn();
+    const action = vi.fn<() => void>();
     scheduleAutoAdvance(action, beginAutoAdvance(), 300);
     route.pathname = "/movies/100-current/themes";
     vi.runAllTimers();
@@ -394,7 +393,7 @@ describe("asynchronous navigation safety", () => {
   it("invalidates in-flight work even when the user returns to the original route", () => {
     const context = beginAutoAdvance();
     cancelPendingAutoAdvance();
-    const action = vi.fn();
+    const action = vi.fn<() => void>();
     scheduleAutoAdvance(action, context, 0);
     expect(action).not.toHaveBeenCalled();
   });
@@ -402,9 +401,9 @@ describe("asynchronous navigation safety", () => {
   it("keeps a newer timer when an older response arrives", () => {
     vi.useFakeTimers();
     const oldContext = beginAutoAdvance();
-    const currentAction = vi.fn();
+    const currentAction = vi.fn<() => void>();
     scheduleAutoAdvance(currentAction, beginAutoAdvance(), 300);
-    const oldAction = vi.fn();
+    const oldAction = vi.fn<() => void>();
     scheduleAutoAdvance(oldAction, oldContext, 0);
     vi.advanceTimersByTime(300);
     expect(currentAction).toHaveBeenCalledOnce();
@@ -415,13 +414,9 @@ describe("asynchronous navigation safety", () => {
     const show = mediaItem({ id: 100, media_type: "show" });
     vi.useFakeTimers();
     settingsState.load(appSettings(baseSettings));
-    let resolveSeasons!: (seasons: ReturnType<typeof season>[]) => void;
-    vi.spyOn(queryClient, "query").mockImplementationOnce(
-      async () =>
-        new Promise((resolve) => {
-          resolveSeasons = resolve;
-        }),
-    );
+    const { promise, resolve: resolveSeasons } =
+      Promise.withResolvers<ReturnType<typeof season>[]>();
+    vi.spyOn(queryClient, "query").mockImplementationOnce(async () => promise);
     const pending = handleArtworkSelectionAdvance({
       item: show,
       artType: "background",
@@ -457,13 +452,9 @@ describe("asynchronous navigation safety", () => {
     const show = mediaItem({ id: 100, media_type: "show" });
     vi.useFakeTimers();
     settingsState.load(appSettings(baseSettings));
-    let resolveSeasons!: (seasons: ReturnType<typeof season>[]) => void;
-    vi.spyOn(queryClient, "query").mockImplementationOnce(
-      async () =>
-        new Promise((resolve) => {
-          resolveSeasons = resolve;
-        }),
-    );
+    const { promise, resolve: resolveSeasons } =
+      Promise.withResolvers<ReturnType<typeof season>[]>();
+    vi.spyOn(queryClient, "query").mockImplementationOnce(async () => promise);
     const pending = handleArtworkSelectionAdvance({
       item: show,
       artType: "background",

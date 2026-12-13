@@ -2,28 +2,25 @@
 
 lazy from pathlib import Path
 
-lazy from ...db.ledger import (
-    FileFacts,
-    local_file,
-    read_asset,
+lazy from overture.db.ledger import FileFacts, local_file, read_asset
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.domain import ArtType
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.schemas.audit import AuditResult, AuditStatus
+lazy from overture.services.art.targets import target_label
+lazy from overture.services.audit.context import (
+    AuditContext,
+    finding,
+    for_server,
+    image_finding,
 )
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...domain import ArtType
-lazy from ...repositories.seasons import SeasonRepository
-lazy from ...schemas.audit import (
-    AuditResult,
-    AuditStatus,
-)
-lazy from ...utils.threads import owned_thread
-lazy from ..art.targets import target_label
-lazy from ..server_copies import READ_ERRORS
-lazy from ..server_identity import ServerCopy, resolve_art_owners
-lazy from ..storage.assets import require_folder_path
-lazy from .context import AuditContext, finding, for_server, image_finding
-lazy from .work import (
-    AuditTarget,
-)
+lazy from overture.services.audit.work import AuditTarget
+lazy from overture.services.server_identity import ServerCopy, resolve_art_owners
+lazy from overture.services.storage.assets import require_folder_path
+lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.failures import EXPECTED_ERRORS, failure_reason
+lazy from overture.utils.threads import owned_thread
 
 
 async def audit_item_art(
@@ -86,8 +83,8 @@ async def audit_item_art(
             known,
             context,
         )
-    except (OSError, ValueError) as exc:
-        return [result.model_copy(update={"reason": str(exc)})]
+    except EXPECTED_ERRORS as exc:
+        return [result.model_copy(update={"reason": failure_reason(exc)})]
     return [
         await _compare_server_art(
             for_server(result, server_copy.provider),
@@ -124,8 +121,8 @@ async def _compare_server_art(
         server_phash = await context.server_copies.item_image(
             server_copy.provider, server_url
         )
-    except READ_ERRORS as exc:
-        return result.model_copy(update={"reason": str(exc)})
+    except EXPECTED_ERRORS as exc:
+        return result.model_copy(update={"reason": failure_reason(exc)})
     return image_finding(result, local_phash, server_phash)
 
 
@@ -137,11 +134,12 @@ async def local_fingerprint(
     The recorded one is reused if it is current.
 
     Raises:
-        OSError: The file changed or could not be read while it was inspected.
+        ConflictError: When the file changed while it was read, or holds no
+            image that can be fingerprinted.
     """
     facts = await context.local_assets.inspector.inspect(path, root, known)
     if not isinstance(facts, FileFacts):
-        raise OSError("Local art file changed while it was read")
+        raise ConflictError("Local art file changed while it was read")
     if facts.fingerprint is None:
         return await context.image_workers.compute_from_file(str(path))
     return facts.fingerprint

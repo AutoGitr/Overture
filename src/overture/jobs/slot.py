@@ -9,15 +9,20 @@ lazy from typing import Any
 
 lazy from sqlmodel import col, select
 
-lazy from .. import protocols
-lazy from ..db.models.job_result import JobRun
-lazy from ..db.session import Database
-lazy from ..schemas.common import JobEnvelope
-lazy from ..utils.time import utc_now
-lazy from ..utils.waiting import background_context
-lazy from .kinds import JOB_INTERNAL_KEYS, LifecycleStatus, SnapshotClearStatus
-lazy from .lifecycle import ManagedJobLifecycle, label
-lazy from .runner import JobContext, JobPersistence
+lazy from overture import protocols
+lazy from overture.db.models.job_result import JobRun
+lazy from overture.db.session import Database
+lazy from overture.jobs.kinds import (
+    JOB_INTERNAL_KEYS,
+    LifecycleStatus,
+    SnapshotClearStatus,
+)
+lazy from overture.jobs.lifecycle import ManagedJobLifecycle, label
+lazy from overture.jobs.runner import JobContext, JobPersistence
+lazy from overture.schemas.common import JobEnvelope
+lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.time import utc_now
+lazy from overture.utils.waiting import background_context
 
 logger = logging.getLogger(__name__)
 
@@ -89,12 +94,12 @@ class ManagedBackgroundJob:
 
     @property
     def stop_requested(self) -> bool:
-        """Return whether the current run has been asked to stop."""
+        """Whether the current run has been asked to stop."""
         return self._stop_event.is_set()
 
     @property
     def running(self) -> bool:
-        """Return whether a background task is active."""
+        """Whether a background task is active."""
         return not self._idle.is_set()
 
     async def wait_idle(self) -> None:
@@ -162,7 +167,7 @@ class ManagedBackgroundJob:
     ) -> bool:
         """Start the job if no task is already running."""
         if self._closed:
-            raise RuntimeError(f"{self.name} is stopping")
+            raise ConflictError(f"{self.name} is stopping")
         if self.running:
             return False
 

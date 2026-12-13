@@ -48,7 +48,7 @@
       aria-label={request.title}
     >
       {#each request.choices as choice, index (choice.value)}
-        {@const detail = choice.unavailable ?? choice.description}
+        {const detail = $derived(choice.unavailable ?? choice.description)}
         <label class={["choice", { unavailable: !!choice.unavailable }]}>
           {#if request.multiple}
             <input
@@ -74,7 +74,7 @@
           {/if}
           <span class="choice-text">
             <span class="choice-label">{choice.label}</span>
-            {#if detail}<span class="hint" id={`${name}-${index}`}>{detail}</span>{/if}
+            {#if detail}<span class="hint" id="{name}-{index}">{detail}</span>{/if}
           </span>
         </label>
       {/each}

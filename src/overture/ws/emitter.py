@@ -9,11 +9,8 @@ payloads through untouched.
 lazy from collections.abc import Callable
 lazy from typing import Any
 
-lazy from .connection_manager import (
-    ConnectionManager,
-    ProjectionUpdater,
-)
-lazy from .events import validate_event_payload
+lazy from overture.ws.connection_manager import ConnectionManager, ProjectionUpdater
+lazy from overture.ws.events import validate_event_payload
 
 
 class WebSocketEventEmitter:
@@ -43,7 +40,7 @@ class WebSocketEventEmitter:
     ) -> bool:
         """Build a projection mutation and its validated event under one lock."""
 
-        def validated_builder():
+        def validated_builder() -> tuple[str, Any] | None:
             built = builder()
             if built is None:
                 return None

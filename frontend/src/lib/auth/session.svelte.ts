@@ -100,8 +100,9 @@ class Session {
       this.config.auth_mode === "none" ||
       this.phase === "anonymous" ||
       this.phase === "logging-out"
-    )
+    ) {
       return;
+    }
     this.revision++;
     this.phase = "anonymous";
     this.clear();

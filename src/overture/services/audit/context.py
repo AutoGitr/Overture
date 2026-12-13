@@ -2,20 +2,17 @@
 
 lazy from dataclasses import dataclass
 
-lazy from ... import protocols
-lazy from ...db.session import Database
-lazy from ...media_servers.registry import Provider, ProviderRegistry
-lazy from ...schemas.audit import (
-    AuditResult,
-    AuditStatus,
-)
-lazy from ...utils.phash import hamming_distance, same_image
-lazy from ..art.collection_art import CollectionArtService
-lazy from ..downloads.theme import DownloadThemeHandler
-lazy from ..image_workers import ImageWorkers
-lazy from ..local_assets.service import LocalAssets
-lazy from ..server_copies import ServerCopies
-lazy from ..storage.assets import AssetStorage
+lazy from overture import protocols
+lazy from overture.db.session import Database
+lazy from overture.media_servers.registry import Provider, ProviderRegistry
+lazy from overture.schemas.audit import AuditResult, AuditStatus
+lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.downloads.theme import DownloadThemeHandler
+lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.services.server_copies import ServerCopies
+lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.utils.phash import hamming_distance, same_image
 
 
 @dataclass(slots=True, frozen=True)

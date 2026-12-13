@@ -38,13 +38,13 @@
   }
 
   function drillInto(season: SeasonRead | TmdbSeasonPreview) {
-    if (catalog)
+    if (catalog) {
       goToCatalogEntry(catalog.target, {
         mode: "art",
         artSubTab: "seasons",
         drillSeasonNum: season.season_num,
       });
-    else if (subject) goToSeason(subject, season);
+    } else if (subject) goToSeason(subject, season);
   }
 </script>
 
@@ -66,7 +66,7 @@
   {:else if seasons.length > 0}
     <ImageGrid>
       {#each seasons as season (season.season_num)}
-        {@const { src, fallbackSrc } = posterUrls(season)}
+        {const { src, fallbackSrc } = $derived(posterUrls(season))}
 
         <PosterCard
           title={season.title || `Season ${season.season_num}`}

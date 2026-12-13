@@ -226,33 +226,33 @@ async def test_stats_with_seeded_data(
     # Posters: total = 2 movies + 1 show = 3; local = 1; matched = 1
     assert stats.art.poster.total == 3
     assert stats.art.poster.local_files == 1
-    assert stats.art.poster.local_percentage == 33.3
+    assert stats.art.poster.local_percentage == pytest.approx(33.3)
     assert stats.art.poster.matched_files == 1
-    assert stats.art.poster.matched_percentage == 33.3
+    assert stats.art.poster.matched_percentage == pytest.approx(33.3)
     assert stats.art.poster.total_size_bytes == 1000
     assert stats.art.poster_movies.local_files == 1
-    assert stats.art.poster_movies.local_percentage == 50.0
+    assert stats.art.poster_movies.local_percentage == pytest.approx(50.0)
     assert stats.art.poster_movies.matched_files == 1
-    assert stats.art.poster_movies.matched_percentage == 50.0
+    assert stats.art.poster_movies.matched_percentage == pytest.approx(50.0)
     assert stats.art.poster_shows.local_files == 0
-    assert stats.art.poster_shows.local_percentage == 0.0
+    assert stats.art.poster_shows.local_percentage == pytest.approx(0.0)
     assert stats.art.poster_shows.matched_files == 0
-    assert stats.art.poster_shows.matched_percentage == 0.0
+    assert stats.art.poster_shows.matched_percentage == pytest.approx(0.0)
 
     # Verify background slot stats: local = 1, matched = 0 (no url/hash)
     assert stats.art.background.total == 3
     assert stats.art.background.local_files == 1
-    assert stats.art.background.local_percentage == 33.3
+    assert stats.art.background.local_percentage == pytest.approx(33.3)
     assert stats.art.background.matched_files == 0
-    assert stats.art.background.matched_percentage == 0.0
+    assert stats.art.background.matched_percentage == pytest.approx(0.0)
     assert stats.art.background.total_size_bytes == 2000
 
     # Verify season poster slot stats: local = 1, matched = 0
     assert stats.art.season_poster.total == 2
     assert stats.art.season_poster.local_files == 1
-    assert stats.art.season_poster.local_percentage == 50.0
+    assert stats.art.season_poster.local_percentage == pytest.approx(50.0)
     assert stats.art.season_poster.matched_files == 0
-    assert stats.art.season_poster.matched_percentage == 0.0
+    assert stats.art.season_poster.matched_percentage == pytest.approx(0.0)
     assert stats.art.season_poster.total_size_bytes == 500
 
     # A collection has a poster and a background; its copy shows the poster.
@@ -265,38 +265,38 @@ async def test_stats_with_seeded_data(
     # Verify overall artwork totals
     assert stats.art.overall.total == 10
     assert stats.art.overall.local_files == 4
-    assert stats.art.overall.local_percentage == 40.0
+    assert stats.art.overall.local_percentage == pytest.approx(40.0)
     assert stats.art.overall.matched_files == 1
-    assert stats.art.overall.matched_percentage == 10.0
+    assert stats.art.overall.matched_percentage == pytest.approx(10.0)
     assert stats.art.overall.total_size_bytes == 3500
 
     # Theme checks
     assert stats.themes.movies.total == 2
     assert stats.themes.movies.local_files == 1
-    assert stats.themes.movies.local_percentage == 50.0
+    assert stats.themes.movies.local_percentage == pytest.approx(50.0)
     assert stats.themes.movies.matched_files == 1
-    assert stats.themes.movies.matched_percentage == 50.0
+    assert stats.themes.movies.matched_percentage == pytest.approx(50.0)
     assert stats.themes.movies.total_size_bytes == theme_size
 
     assert stats.themes.shows.total == 1
     assert stats.themes.shows.local_files == 0
-    assert stats.themes.shows.local_percentage == 0.0
+    assert stats.themes.shows.local_percentage == pytest.approx(0.0)
     assert stats.themes.shows.matched_files == 0
-    assert stats.themes.shows.matched_percentage == 0.0
+    assert stats.themes.shows.matched_percentage == pytest.approx(0.0)
 
     collections = stats.themes.collections
     assert collections is not None
     assert collections.total == 1
     assert collections.local_files == 1
-    assert collections.local_percentage == 100.0
+    assert collections.local_percentage == pytest.approx(100.0)
     assert collections.matched_files == 1
-    assert collections.matched_percentage == 100.0
+    assert collections.matched_percentage == pytest.approx(100.0)
 
     assert stats.themes.overall.total == 4
     assert stats.themes.overall.local_files == 2
-    assert stats.themes.overall.local_percentage == 50.0
+    assert stats.themes.overall.local_percentage == pytest.approx(50.0)
     assert stats.themes.overall.matched_files == 2
-    assert stats.themes.overall.matched_percentage == 50.0
+    assert stats.themes.overall.matched_percentage == pytest.approx(50.0)
     assert stats.themes.overall.total_size_bytes == theme_size
 
     # Storage summary

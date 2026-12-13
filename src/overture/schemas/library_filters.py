@@ -4,16 +4,16 @@ lazy from typing import Annotated
 
 lazy from pydantic import Field
 
-lazy from ..domain import MediaType
-lazy from .base import StrictBaseModel
-lazy from .collections import (
+lazy from overture.domain import MediaType
+lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.collections import (
     GROUP_CONDITIONS_MAX,
     CollectionFieldRead,
     CollectionSourceRead,
     Condition,
     FilterGroup,
 )
-lazy from .validators import DisplayName
+lazy from overture.schemas.validators import DisplayName
 
 
 class LibraryFilterCapabilities(StrictBaseModel):

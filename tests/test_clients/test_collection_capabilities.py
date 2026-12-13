@@ -11,7 +11,7 @@ lazy from overture.media_servers.collections import (
     UploadThemes,
 )
 lazy from overture.services.collections.access import CollectionServers
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import ConflictError
 lazy from tests.media_servers import TEST_SERVER_ID, attached_registry, configure
 
 
@@ -45,8 +45,7 @@ def test_a_server_without_filters_of_its_own_is_refused_smart_ones(
     configure(app_config, type=ServerType.JELLYFIN)
     servers = CollectionServers(attached_registry(app_config))
 
-    with pytest.raises(PublicServiceError) as refused:
+    with pytest.raises(ConflictError) as refused:
         servers.smart(library_id(TEST_SERVER_ID, "movies"))
 
-    assert refused.value.status_code == 400
-    assert refused.value.message == "Jellyfin has no smart filters."
+    assert str(refused.value) == "Jellyfin has no smart filters."

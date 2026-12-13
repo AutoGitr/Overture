@@ -70,7 +70,7 @@ async function loadTransport() {
 
 function openAndSync(socket: FakeWebSocket) {
   socket.open();
-  socket.receive(snapshot(0));
+  socket.receive(snapshot());
 }
 
 describe("realtimeTransport", () => {
@@ -176,7 +176,7 @@ describe("realtimeTransport", () => {
 
   it("reports authentication rejection once and stops reconnecting", async () => {
     vi.useFakeTimers();
-    const expired = vi.fn();
+    const expired = vi.fn<() => void>();
     setUnauthorizedHandler(expired);
     const transport = await loadTransport();
     transport.connect();

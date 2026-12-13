@@ -7,12 +7,12 @@ lazy from pathlib import Path
 
 lazy from fastapi.responses import Response
 
-lazy from ... import protocols
-lazy from ...db.ledger import local_file, read_asset
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.session import Database
-lazy from ...domain import (
+lazy from overture import protocols
+lazy from overture.db.ledger import local_file, read_asset
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import Database
+lazy from overture.domain import (
     ArtType,
     AssetScope,
     ImageSize,
@@ -21,17 +21,16 @@ lazy from ...domain import (
     ServerAsset,
     media_sort_key,
 )
-lazy from ...integrations.proxy import ProxyClientManager
-lazy from ...media_servers.errors import MediaServerError
-lazy from ...media_servers.registry import ProviderRegistry
-lazy from ...repositories.copies import CopyRepository
-lazy from ...repositories.libraries import LibraryRepository
-lazy from ...repositories.media_items import MediaItemRepository
-lazy from ...repositories.records import RecordRepository
-lazy from ...repositories.seasons import SeasonRepository
-lazy from ...repositories.terms import TermRepository
-lazy from ...schemas.common import MonitoredResponse
-lazy from ...schemas.library import (
+lazy from overture.integrations.proxy import ProxyClientManager
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.repositories.copies import CopyRepository
+lazy from overture.repositories.libraries import LibraryRepository
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.repositories.records import RecordRepository
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.repositories.terms import TermRepository
+lazy from overture.schemas.common import MonitoredResponse
+lazy from overture.schemas.library import (
     BulkItemOperation,
     BulkItemOperationResult,
     FolderRootsResponse,
@@ -42,33 +41,33 @@ lazy from ...schemas.library import (
     folder_roots_response,
     season_read_from_model,
 )
-lazy from ...schemas.records import DatabaseRecord
-lazy from ...utils.cache import AsyncMemoizer
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.image import UnsupportedImageFormatError
-lazy from ...utils.security import sanitise_error
-lazy from ...utils.threads import owned_thread
-lazy from ..art.service import ArtService
-lazy from ..downloads.service import DownloadService
-lazy from ..provider_images import proxy_provider_image
-lazy from ..removal import AssetRemover
-lazy from ..server_identity import resolve_lead_owner
-lazy from ..storage.assets import (
-    AssetStorage,
-    MissingLocalPathError,
-    require_folder_path,
-)
-lazy from ..storage.image_cache import CachedOriginal, ImageCache
-lazy from ..storage.media_files import PathTraversalError
-lazy from ..storage.responses import cached_image_response
-lazy from ..themes.service import ThemesService
-lazy from .items import (
+lazy from overture.schemas.records import DatabaseRecord
+lazy from overture.services.art.service import ArtService
+lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.library.items import (
     emit_library_item_removed,
     emit_library_item_upserted,
     list_library_summaries,
     media_item_reads_with_catalog_status,
     require_item,
 )
+lazy from overture.services.provider_images import proxy_provider_image
+lazy from overture.services.removal import AssetRemover
+lazy from overture.services.server_identity import resolve_lead_owner
+lazy from overture.services.storage.assets import (
+    AssetStorage,
+    require_folder_path,
+)
+lazy from overture.services.storage.image_cache import CachedOriginal, ImageCache
+lazy from overture.services.storage.media_files import PathTraversalError
+lazy from overture.services.storage.responses import cached_image_response
+lazy from overture.services.themes.service import ThemesService
+lazy from overture.utils.cache import AsyncMemoizer
+lazy from overture.utils.errors import InvalidRequestError, NotFoundError
+lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.image import UnsupportedImageFormatError
+lazy from overture.utils.security import sanitise_error
+lazy from overture.utils.threads import owned_thread
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +109,7 @@ class LibraryService:
     ) -> Response:
         """Proxy the lead server's current poster or background for an item."""
         if art_type.owned_by_season:
-            raise PublicServiceError(422, "An item has no season artwork")
+            raise InvalidRequestError("An item has no season artwork")
         # Shown for every title in view, so a title no sync found is not looked up.
         return await self._proxy_lead_art(item_id, art_type, None, size, discover=False)
 
@@ -121,7 +120,7 @@ class LibraryService:
         async with self._database.read_session() as db:
             season = await db.get(Season, season_id)
             if not season:
-                raise PublicServiceError(404, "Season or server ID not found")
+                raise NotFoundError("Season or server ID not found")
             item_id = season.media_item_id
         return await self._proxy_lead_art(
             item_id, ArtType.SEASON_POSTER, season_id, size
@@ -145,7 +144,7 @@ class LibraryService:
             discover=discover,
         )
         if owner is None:
-            raise PublicServiceError(404, "No media server holds it")
+            raise NotFoundError("No media server holds it")
         request = await owner.provider.build_provider_art_request(
             owner.server_item_id, art_type, size
         )
@@ -288,15 +287,14 @@ class LibraryService:
             self._remover.require_art_deletion()
         result = BulkItemOperationResult(item_ids=[], operation=body.operation)
         for item_id in body.item_ids:
-            try:
-                if body.operation == "artwork":
-                    await self._art.remove(item_id, "art", body.removal)
-                else:
-                    await self._themes.remove(item_id, body.removal)
-            except (MediaServerError, OSError, PathTraversalError) as exc:
-                result.errors[item_id] = sanitise_error(str(exc))
-            except PublicServiceError as exc:
-                result.errors[item_id] = exc.message
+            removed = await attempt(
+                f"Removing the {body.operation} of item {item_id}",
+                self._art.remove(item_id, "art", body.removal)
+                if body.operation == "artwork"
+                else self._themes.remove(item_id, body.removal),
+            )
+            if isinstance(removed, Failure):
+                result.errors[item_id] = sanitise_error(removed.reason)
             else:
                 result.item_ids.append(item_id)
         return result
@@ -341,12 +339,9 @@ class LibraryService:
         """Return the item's resolved local folder.
 
         Raises:
-            PublicServiceError: When the item has no local folder.
+            MissingLocalPathError: When the item has no local folder.
         """
-        try:
-            return await owned_thread(Path(require_folder_path(item)).resolve)
-        except MissingLocalPathError as exc:
-            raise PublicServiceError(400, str(exc)) from exc
+        return await owned_thread(Path(require_folder_path(item)).resolve)
 
     async def _restore_original(
         self,
@@ -357,14 +352,14 @@ class LibraryService:
         """Keep the asset's file again when the cache has lost its image.
 
         Raises:
-            PublicServiceError: When the file is gone, or is no longer the image
+            OvertureError: When the file is gone, or is no longer the image
                 the asset records, which the next refresh of the item records.
         """
         async with self._database.read_session() as db:
             if art_type.owned_by_season:
                 season = await db.get(Season, owner_id)
                 if not season:
-                    raise PublicServiceError(404, "Not found")
+                    raise NotFoundError("Not found")
                 item = await require_item(db, season.media_item_id)
             else:
                 season = None
@@ -379,10 +374,10 @@ class LibraryService:
             except FileNotFoundError, PathTraversalError:
                 original = None
             except UnsupportedImageFormatError as exc:
-                raise PublicServiceError(422, "Unreadable image file") from exc
+                raise InvalidRequestError("Unreadable image file") from exc
             if original is not None and original.file_hash == file_hash:
                 return original
-        raise PublicServiceError(404, "File not found")
+        raise NotFoundError("File not found")
 
     async def _serve_cached_image(
         self,
@@ -395,7 +390,7 @@ class LibraryService:
     ) -> Response:
         """Serve the local file an asset records from the cache, or its thumbnail."""
         if file_hash is None:
-            raise PublicServiceError(404, "File not found")
+            raise NotFoundError("File not found")
         return await cached_image_response(
             self._image_cache,
             file_hash,
@@ -432,7 +427,7 @@ class LibraryService:
     ) -> Response:
         """Serve an item's poster or background from the cache, or its thumbnail."""
         if art_type.owned_by_season:
-            raise PublicServiceError(422, "An item has no season artwork")
+            raise InvalidRequestError("An item has no season artwork")
         async with self._database.read_session() as db:
             item = await db.get(MediaItem, item_id)
         return await self._serve_cached_image(

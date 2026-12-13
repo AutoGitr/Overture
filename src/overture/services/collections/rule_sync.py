@@ -3,28 +3,34 @@
 lazy import logging
 lazy from collections.abc import Mapping
 
-lazy from ...db.models.collection_rule import CollectionRule
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...domain import UNMANAGED_REFUSAL, CollectionKind, SyncMode
-lazy from ...media_servers.errors import MediaServerError
-lazy from ...repositories.collection_items import (
+lazy from overture.db.models.collection_rule import CollectionRule
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.domain import UNMANAGED_REFUSAL, CollectionKind, SyncMode
+lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.repositories.collection_items import (
     CollectionItem,
     CollectionItemRepository,
 )
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.time import utc_now
-lazy from .access import CollectionAccess, LibraryScope
-lazy from .copies import CollectionCopy, CopyKey, copy_keys
-lazy from .destinations import place_collection
-lazy from .display import saved_options
-lazy from .editor import CollectionEditor, Held, save_placement, store_placement
-lazy from .membership import Membership
-lazy from .policy import CollectionPolicy, active_window
-lazy from .post_sync import PostSync
-lazy from .rules import criteria_of, library_criteria
-lazy from .sources import SourceResolver
-lazy from .sync_outcome import CopyChange, SyncOutcome
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.services.collections.access import CollectionAccess, LibraryScope
+lazy from overture.services.collections.copies import CollectionCopy, CopyKey, copy_keys
+lazy from overture.services.collections.destinations import place_collection
+lazy from overture.services.collections.display import saved_options
+lazy from overture.services.collections.editor import (
+    CollectionEditor,
+    Held,
+    save_placement,
+    store_placement,
+)
+lazy from overture.services.collections.membership import Membership
+lazy from overture.services.collections.policy import CollectionPolicy, active_window
+lazy from overture.services.collections.post_sync import PostSync
+lazy from overture.services.collections.rules import criteria_of, library_criteria
+lazy from overture.services.collections.sources import SourceResolver
+lazy from overture.services.collections.sync_outcome import CopyChange, SyncOutcome
+lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.failures import Failure, attempt, failure_reason
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +65,7 @@ class RuleSync:
                 rule = row.rule
                 policy = await self._access.policy(session, row.group, rule)
                 if rule is None:
-                    raise PublicServiceError(409, UNMANAGED_REFUSAL)
+                    raise ConflictError(UNMANAGED_REFUSAL)
                 current = await items.members(collection_id)
                 scopes = [
                     await self._access.libraries.scope(
@@ -88,7 +94,7 @@ class RuleSync:
                 result.library_names = library_names
                 error = result.errors
             except Exception as exc:
-                error = str(exc)
+                error = failure_reason(exc)
                 raise
             finally:
                 async with self._access.database.write_session() as session:
@@ -140,7 +146,9 @@ class RuleSync:
             return await self._sync_separator(row, rule, outcome)
         if rule.smart:
             return await self._sync_smart(row, rule, policy, scopes, outcome)
-        return await self._sync_regular(row, rule, policy, current, scopes, outcome)
+        return await self._sync_regular(
+            row, rule, policy, current=current, scopes=scopes, outcome=outcome
+        )
 
     async def _withhold(
         self, row: MediaCollection, outcome: SyncOutcome, reason: str
@@ -277,6 +285,7 @@ class RuleSync:
         row: MediaCollection,
         rule: CollectionRule,
         policy: CollectionPolicy,
+        *,
         current: list[CollectionItem],
         scopes: list[LibraryScope],
         outcome: SyncOutcome,
@@ -351,12 +360,11 @@ class RuleSync:
 
         A lookup that fails keeps the last summary rather than failing the sync.
         """
-        try:
-            summary = await self._sources.summary(library_criteria(row))
-        except Exception as exc:  # noqa: BLE001 -- a summary lookup must not fail the sync
-            logger.debug("Source summary failed: %s", exc)
-            return
-        if summary == rule.source_summary:
+        summary = await attempt(
+            f"Reading the source summary of {row.title}",
+            self._sources.summary(library_criteria(row)),
+        )
+        if isinstance(summary, Failure) or summary == rule.source_summary:
             return
         rule.source_summary = summary
         async with self._access.database.write_session() as session:

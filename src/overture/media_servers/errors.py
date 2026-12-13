@@ -1,23 +1,21 @@
 """Safe provider failures shared by jobs and HTTP endpoints."""
 
+lazy from overture.utils.errors import UnavailableError, UpstreamError
 
-class MediaServerError(ValueError):
-    """A media server's failure, safe to show the user.
+
+class MediaServerError(UpstreamError):
+    """A media server failed the request, without credentials or private details.
 
     Attributes:
-        message: What went wrong, without credentials or private details.
-        status_code: The HTTP status Overture answers with.
         upstream_status_code: The status the media server answered with, if any.
     """
 
     def __init__(
-        self,
-        message: str,
-        *,
-        status_code: int = 502,
-        upstream_status_code: int | None = None,
+        self, message: str, *, upstream_status_code: int | None = None
     ) -> None:
-        self.message = message
-        self.status_code = status_code
         self.upstream_status_code = upstream_status_code
         super().__init__(message)
+
+
+class MediaServerUnavailableError(MediaServerError, UnavailableError):
+    """A media server cannot be reached, or cannot answer now."""

@@ -25,10 +25,9 @@ lazy from overture.media_servers.plex.query import (
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.collections import FilterGroup
 lazy from overture.utils.generated_art import render_art
-
-lazy from .common import Case, HeldFields, failure, named
-lazy from .media_browser import MediaBrowserServer
-lazy from .plex import PLEX_TYPES, PlexServer
+lazy from scripts.verify.common import Case, HeldFields, failure, named
+lazy from scripts.verify.media_browser import MediaBrowserServer
+lazy from scripts.verify.plex import PLEX_TYPES, PlexServer
 
 #: The title every collection the write check makes starts with.
 WRITE_PREFIX = "zz Overture verify"
@@ -45,6 +44,10 @@ SETTLE_ROUNDS = 24
 #: Members of the large collection the write check makes: enough that their
 #: IDs overflow one request target, so writes must be batched.
 LARGE_COLLECTION = 500
+
+
+#: The titles the write checks add, move and remove.
+_TITLES_NEEDED = 3
 
 
 def write_provider(
@@ -251,7 +254,7 @@ class WriteCheck:
                 section.key, "movie", Limit=LARGE_COLLECTION
             )
             items = [str(row["Id"]) for row in found["Items"]]
-        if len(items) < 3:
+        if len(items) < _TITLES_NEEDED:
             self.case("find three movies").error = "the library holds fewer than three"
             return None
         return section.library_id, items
@@ -682,7 +685,7 @@ def compare_writes(checks: list[WriteCheck]) -> Case:
     """
     case = Case("every server", "", "writes", "the same edit on every server")
     held = {check.direct.server: check.edited for check in checks if check.edited}
-    if len(held) < 2:
+    if len(held) <= 1:
         case.note = "fewer than two servers were edited"
         return case
     locks = {server: sorted(fields.locked) for server, fields in held.items()}

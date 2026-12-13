@@ -128,7 +128,7 @@ class TypeScriptRenderer:
 
     def schema_to_ts(
         self,
-        schema: dict[str, Any] | bool | None,  # noqa: FBT001 -- true and false are JSON schemas, not flags
+        schema: dict[str, Any] | bool | None,  # ruff: ignore[boolean-annotated-positional-parameter] -- true and false are JSON schemas, not flags
     ) -> str:
         """Return the TypeScript type *schema* describes."""
         if schema is None or isinstance(schema, bool):

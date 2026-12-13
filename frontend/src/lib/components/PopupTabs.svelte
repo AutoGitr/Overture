@@ -24,9 +24,13 @@
     const last = tabs.length - 1;
     const next =
       event.key === "ArrowRight"
-        ? index === last ? 0 : index + 1
+        ? index === last
+          ? 0
+          : index + 1
         : event.key === "ArrowLeft"
-          ? index <= 0 ? last : index - 1
+          ? index <= 0
+            ? last
+            : index - 1
           : event.key === "Home"
             ? 0
             : event.key === "End"
@@ -36,9 +40,8 @@
     if (!tab) return;
     event.preventDefault();
     onselect(tab.id);
-    event.currentTarget
-      .querySelector<HTMLElement>(`#${CSS.escape(`${idPrefix}-tab-${tab.id}`)}`)
-      ?.focus();
+    const id = CSS.escape(`${idPrefix}-tab-${tab.id}`);
+    event.currentTarget.querySelector<HTMLElement>(`#${id}`)?.focus();
   }
 </script>
 

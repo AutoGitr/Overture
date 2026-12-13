@@ -25,13 +25,13 @@
 {#if level !== "global"}
   <FieldRow
     label="Active from (MM-DD)"
-    for={`${id}-from`}
+    for="{id}-from"
     hint={level === "collection"
       ? "Blank takes the group's dates, all year without them. A range can cross New Year."
       : "Blank for all year. A range can cross New Year."}
   >
     <input
-      id={`${id}-from`}
+      id="{id}-from"
       maxlength={TEXT_LIMITS.seasonalDate}
       size="8"
       placeholder={defaults?.active_start_mmdd ?? "All year"}
@@ -39,9 +39,9 @@
       oninput={(event) => (policy.active_start_mmdd = event.currentTarget.value.trim() || null)}
     />
   </FieldRow>
-  <FieldRow label="Active until (MM-DD)" for={`${id}-until`}>
+  <FieldRow label="Active until (MM-DD)" for="{id}-until">
     <input
-      id={`${id}-until`}
+      id="{id}-until"
       maxlength={TEXT_LIMITS.seasonalDate}
       size="8"
       placeholder={defaults?.active_end_mmdd ?? "All year"}

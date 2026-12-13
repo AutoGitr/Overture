@@ -5,9 +5,12 @@ lazy from typing import Annotated
 lazy from fastapi import Path, Query
 lazy from fastapi.responses import Response
 
-lazy from ..dependencies import CatalogDep
-lazy from ..domain import CatalogMediaType, CollectionPosterStyle
-lazy from ..schemas.catalog import (
+lazy from overture.dependencies import CatalogDep
+lazy from overture.domain import CatalogMediaType, CollectionPosterStyle
+lazy from overture.routers.auth import authenticated_router
+lazy from overture.routers.parameters import CollectionIdPath, ItemIdPath
+lazy from overture.routers.responses import errors
+lazy from overture.schemas.catalog import (
     CatalogCounts,
     CatalogDraftsDiscard,
     CatalogDraftsDiscarded,
@@ -20,10 +23,7 @@ lazy from ..schemas.catalog import (
     CatalogStatus,
     ContributionIssue,
 )
-lazy from ..schemas.common import StatusResponse
-lazy from .auth import authenticated_router
-lazy from .parameters import CollectionIdPath, ItemIdPath
-lazy from .responses import errors
+lazy from overture.schemas.common import StatusResponse
 
 CatalogMediaTypePath = Annotated[CatalogMediaType, Path(description="Entry kind")]
 EntryKeyPath = Annotated[

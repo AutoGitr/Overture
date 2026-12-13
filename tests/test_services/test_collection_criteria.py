@@ -333,7 +333,9 @@ def test_field_conditions_validate_operator_and_value(
 
 def test_field_conditions_normalise_values() -> None:
     assert _field(FilterField.YEAR, FilterOperator.IS, "1990").value == 1990
-    assert _field(FilterField.CRITIC_RATING, FilterOperator.GTE, "7.5").value == 7.5
+    assert _field(
+        FilterField.CRITIC_RATING, FilterOperator.GTE, "7.5"
+    ).value == pytest.approx(7.5)
     assert _field(FilterField.ADDED, FilterOperator.IN_LAST, "30").value == 30
     assert (
         _field(FilterField.RELEASED, FilterOperator.AFTER, " 2020-01-02 ").value

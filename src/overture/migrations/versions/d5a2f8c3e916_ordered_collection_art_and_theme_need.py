@@ -90,10 +90,10 @@ def _retype(
         batch.drop_constraint(drop, type_="check")
     conn = op.get_bind()
     for row_id, value in conn.exec_driver_sql(
-        f"SELECT id, {column} FROM {table} WHERE {column} IS NOT NULL"  # noqa: S608 -- fixed table and column names
+        f"SELECT id, {column} FROM {table} WHERE {column} IS NOT NULL"  # ruff: ignore[suspicious-sql-string-construction] -- fixed table and column names
     ).all():
         conn.exec_driver_sql(
-            f"UPDATE {table} SET {column} = ? WHERE id = ?",  # noqa: S608 -- fixed table and column names
+            f"UPDATE {table} SET {column} = ? WHERE id = ?",  # ruff: ignore[suspicious-sql-string-construction] -- fixed table and column names
             (convert(value), row_id),
         )
     with op.batch_alter_table(table) as batch:

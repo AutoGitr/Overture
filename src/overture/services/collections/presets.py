@@ -7,14 +7,12 @@ in one fills the create form, so what it creates is ordinary.
 lazy from collections.abc import Iterable
 lazy from typing import Any, cast
 
-lazy from pydantic import ValidationError
-
-lazy from ...catalog_contract.contract import (
+lazy from overture.catalog_contract.contract import (
     preset_requires,
     preset_text,
     validate_preset,
 )
-lazy from ...domain import (
+lazy from overture.domain import (
     ArtType,
     CollectionPosterStyle,
     FilterField,
@@ -22,7 +20,7 @@ lazy from ...domain import (
     MediaType,
     PresetCategory,
 )
-lazy from ...schemas.collection_presets import (
+lazy from overture.schemas.collection_presets import (
     CollectionPresetFile,
     PortableCollection,
     PortableGroup,
@@ -36,20 +34,20 @@ lazy from ...schemas.collection_presets import (
     PresetPoster,
     PresetRefusal,
 )
-lazy from ...schemas.collections import (
+lazy from overture.schemas.collections import (
     CollectionContent,
     CollectionContentPolicy,
     CollectionDetail,
     FilterGroup,
 )
-lazy from ...utils.art_urls import art_preview_url
-lazy from ...utils.collection_fields import FIELDS
-lazy from ...utils.errors import PublicServiceError
-lazy from ..catalog.presets import fetch_presets
-lazy from .access import CollectionAccess
-lazy from .groups import CollectionGroups
-lazy from .reader import CollectionReader
-lazy from .sources import SourceResolver
+lazy from overture.services.catalog.presets import fetch_presets
+lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.groups import CollectionGroups
+lazy from overture.services.collections.reader import CollectionReader
+lazy from overture.services.collections.sources import SourceResolver
+lazy from overture.utils.art_urls import art_preview_url
+lazy from overture.utils.collection_fields import FIELDS
+lazy from overture.utils.errors import InvalidRequestError, OvertureError, UpstreamError
 
 #: What a collection's detail holds as it chose it; its summary and sort title
 #: are shown as its templates render them, and its order as it inherits it, so
@@ -61,7 +59,7 @@ _OWN_CONTENT = frozenset(CollectionContent.model_fields) - {
 }
 
 
-class _RefusedError(Exception):
+class _RefusedError(OvertureError):
     """Why a collection or group cannot be exported."""
 
 
@@ -130,7 +128,7 @@ class CollectionPresets:
         """
         try:
             header, presets = await fetch_presets()
-        except ValueError as exc:
+        except UpstreamError as exc:
             return PresetGallery(error=str(exc))
         categories = list(PresetCategory)
         return PresetGallery(
@@ -168,7 +166,7 @@ class CollectionPresets:
             file = CollectionPresetFile.model_validate(
                 validate_preset(record, published=True)
             )
-        except ValueError, ValidationError:
+        except ValueError:
             return PresetListing(
                 id=identifier, problem="Needs a newer version of Overture"
             )
@@ -249,7 +247,7 @@ class CollectionPresets:
                 preset=body.preset, groups=groups, collections=collections
             )
         except ValueError as exc:
-            raise PublicServiceError(422, str(exc)) from exc
+            raise InvalidRequestError(str(exc)) from exc
         return PresetExport(
             text=preset_text(file.model_dump(mode="json")),
             count=len(groups) + len(collections),

@@ -44,7 +44,7 @@ def _values(column: str) -> str:
     """
     movies_only = " AND m.media_type = 'movie'" if column == "directors" else ""
     return (
-        f"SELECT m.id AS item_id, j.value AS name, MIN(CAST(j.key AS INTEGER)) "  # noqa: S608 -- constant SQL
+        f"SELECT m.id AS item_id, j.value AS name, MIN(CAST(j.key AS INTEGER)) "  # ruff: ignore[suspicious-sql-string-construction] -- constant SQL
         f"AS place FROM media_items AS m, json_each(m.{column}) AS j "
         f"WHERE j.value != ''{movies_only} GROUP BY m.id, j.value"
     )
@@ -80,11 +80,11 @@ def upgrade() -> None:
     for column, kind in _COLUMNS.items():
         values = _values(column)
         op.execute(
-            "INSERT OR IGNORE INTO terms (kind, name) "  # noqa: S608 -- constant SQL
+            "INSERT OR IGNORE INTO terms (kind, name) "  # ruff: ignore[suspicious-sql-string-construction] -- constant SQL
             f"SELECT DISTINCT '{kind}', name FROM ({values})"
         )
         op.execute(
-            "INSERT INTO media_item_terms (media_item_id, term_id, position) "  # noqa: S608 -- constant SQL
+            "INSERT INTO media_item_terms (media_item_id, term_id, position) "  # ruff: ignore[suspicious-sql-string-construction] -- constant SQL
             "SELECT v.item_id, t.id, "
             "ROW_NUMBER() OVER (PARTITION BY v.item_id ORDER BY v.place) - 1 "
             f"FROM ({values}) AS v JOIN terms AS t "
@@ -104,7 +104,7 @@ def downgrade() -> None:
             )
     for column, kind in _COLUMNS.items():
         op.execute(
-            f"UPDATE media_items SET {column} = COALESCE((SELECT "  # noqa: S608 -- constant SQL
+            f"UPDATE media_items SET {column} = COALESCE((SELECT "  # ruff: ignore[suspicious-sql-string-construction] -- constant SQL
             "json_group_array(name) FROM (SELECT t.name AS name FROM "
             "media_item_terms AS l JOIN terms AS t ON t.id = l.term_id "
             f"WHERE l.media_item_id = media_items.id AND t.kind = '{kind}' "

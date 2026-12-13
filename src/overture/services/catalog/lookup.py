@@ -4,21 +4,21 @@ lazy from collections.abc import Sequence
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...catalog_contract.contract import (
+lazy from overture.catalog_contract.contract import (
     IDENTITY_FIELDS,
     entry_file_stem,
     parse_entry_file_stem,
 )
-lazy from ...db.models.catalog import CatalogItem
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.session import Database
-lazy from ...domain import ArtType, CatalogMediaType, MediaType
-lazy from ...repositories.catalog import CatalogRepository
-lazy from ...repositories.seasons import SeasonRepository
-lazy from ...schemas.art import ArtCandidate
-lazy from ...schemas.catalog import (
+lazy from overture.db.models.catalog import CatalogItem
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import Database
+lazy from overture.domain import ArtType, CatalogMediaType, MediaType
+lazy from overture.repositories.catalog import CatalogRepository
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.schemas.art import ArtCandidate
+lazy from overture.schemas.catalog import (
     CatalogRecord,
     CatalogRecordCollection,
     CatalogRecordItem,
@@ -27,9 +27,9 @@ lazy from ...schemas.catalog import (
     CatalogSources,
     CatalogSourcesItem,
 )
-lazy from ...utils.art_urls import art_preview_url, art_source_label
-lazy from ..schedule_store import catalog_enabled
-lazy from .index import CatalogIndex, catalog_art_url
+lazy from overture.services.catalog.index import CatalogIndex, catalog_art_url
+lazy from overture.services.schedule_store import catalog_enabled
+lazy from overture.utils.art_urls import art_preview_url, art_source_label
 
 
 def build_candidate(url: str | None, art_type: ArtType) -> ArtCandidate | None:

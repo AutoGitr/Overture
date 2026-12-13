@@ -117,7 +117,6 @@
       onretry={async () => catalogQuery.refetch()}
     />
     {#if catalogStatus}
-
       <div class="option-card">
         <span class="form-label">Status</span>
         <div class="options-col">
@@ -156,7 +155,8 @@
               {savedEnabled ? formatDateTime(catalogStatus.next_run) : "Disabled"}
             </span>
           </div>
-          <button type="button"
+          <button
+            type="button"
             class="btn btn-secondary btn-sm self-start"
             onclick={syncCatalogNow}
             disabled={!savedEnabled || catalogBusy || !!catalogQuery.error}
@@ -211,9 +211,7 @@
               ? "collection"
               : "collections"}</span
           >{/if}
-        {#if draftCount !== null}<span class="hint"
-            >{countOf(draftCount, "local draft")}</span
-          >{/if}
+        {#if draftCount !== null}<span class="hint">{countOf(draftCount, "local draft")}</span>{/if}
         {#if countsQuery.isError}<DataStatus
             label="draft count"
             error={countsQuery.error}
@@ -233,7 +231,7 @@
           {#if catalogStatus?.repo_url}
             <a
               class="btn btn-secondary btn-sm"
-              href={`${catalogStatus.repo_url.replace(/\/$/, "")}/issues/new?template=bulk.yml`}
+              href="{catalogStatus.repo_url.replace(/\/$/, '')}/issues/new?template=bulk.yml"
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -245,7 +243,9 @@
     </div>
   </CardColumn>
   {#snippet footer()}
-    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}>Close</button>
+    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}
+      >Close</button
+    >
   {/snippet}
 </PopupShell>
 

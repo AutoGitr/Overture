@@ -8,11 +8,11 @@ test.describe("service worker and PWA", () => {
     await page.evaluate(async () => navigator.serviceWorker.ready);
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 
-    await page.route(/\/(?:api|ws)(?:[/?]|$)/i, async (route) => {
-      return route.request().isNavigationRequest()
+    await page.route(/\/(?:api|ws)(?:[/?]|$)/i, async (route) =>
+      route.request().isNavigationRequest()
         ? route.fulfill({ status: 404, json: { detail: "Not Found" } })
-        : route.fallback();
-    });
+        : route.fallback(),
+    );
 
     for (const path of [
       "/api",
@@ -37,8 +37,9 @@ test.describe("service worker and PWA", () => {
   }) => {
     const styleOrigins = new Set<string>();
     page.on("request", (request) => {
-      if (["stylesheet", "font"].includes(request.resourceType()))
+      if (["stylesheet", "font"].includes(request.resourceType())) {
         styleOrigins.add(new URL(request.url()).origin);
+      }
     });
     await page.goto("/");
     await expect(page.getByLabel("Password")).toBeVisible();
@@ -89,7 +90,9 @@ test.describe("service worker and PWA", () => {
   test("installed-app shortcuts open the selected library", async ({ page }) => {
     await logIn(page);
     const manifestUrl = await page.locator('link[rel="manifest"]').getAttribute("href");
-    const manifest = await (await page.request.get(manifestUrl!)).json();
+    const manifest = (await (await page.request.get(manifestUrl!)).json()) as {
+      shortcuts: { name: string; url: string }[];
+    };
     for (const shortcut of manifest.shortcuts) {
       await page.goto(shortcut.url);
       await expect(

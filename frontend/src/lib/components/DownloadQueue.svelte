@@ -58,8 +58,8 @@
     </header>
     {#each rows as job, slot (job?.job_id ?? `slot-${slot}`)}
       {#if job}
-        {@const what = kind(job)}
-        {@const stage = downloadStageLabel(job)}
+        {const what = $derived(kind(job))}
+        {const stage = $derived(downloadStageLabel(job))}
         <div class="download-row" style:--download-progress="{job.percent}%">
           <LoaderCircle size={12} class="animate-spin download-spinner" />
           <span class="download-title truncate" title={job.title ?? undefined}

@@ -70,7 +70,6 @@ async def test_read_session_does_not_persist_accidental_changes(
 
 async def test_rows_read_stay_usable_after_the_reader_closes(
     database: Database,
-    isolated_session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """A loader can hand its rows back, which is why the reader never rolls back.
 

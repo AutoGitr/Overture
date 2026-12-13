@@ -51,7 +51,8 @@ class RealtimeTransport {
     try {
       socket = new WebSocket(url);
       this.socket = socket;
-      this.openedAt = this.lastMessage = Date.now();
+      this.openedAt = Date.now();
+      this.lastMessage = this.openedAt;
       this.startTimeout();
     } catch {
       realtimeConnectionState.setPhase("disconnected");
@@ -197,11 +198,12 @@ class RealtimeTransport {
         if (this.socket === socket) realtimeConnectionState.synced();
       })
       .catch((error: unknown) => {
-        if (this.socket === socket)
+        if (this.socket === socket) {
           realtimeConnectionState.error = errorMessage(
             error,
             "Could not refresh live data. Please retry.",
           );
+        }
       });
   }
 

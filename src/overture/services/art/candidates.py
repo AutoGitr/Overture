@@ -10,17 +10,14 @@ lazy from collections.abc import Coroutine, Sequence
 lazy from dataclasses import dataclass, field
 lazy from typing import Any, Self
 
-lazy import httpx2
-lazy from sqlalchemy.exc import SQLAlchemyError
-
-lazy from ...catalog_contract.contract import art_source
-lazy from ...config import Settings
-lazy from ...db.models.catalog import CatalogCollection
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.settings import AppSettings, get_app_settings
-lazy from ...db.session import Database
-lazy from ...domain import (
+lazy from overture.catalog_contract.contract import art_source
+lazy from overture.config import Settings
+lazy from overture.db.models.catalog import CatalogCollection
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.settings import AppSettings, get_app_settings
+lazy from overture.db.session import Database
+lazy from overture.domain import (
     ArtSource,
     ArtType,
     AspectRatioTolerance,
@@ -29,21 +26,22 @@ lazy from ...domain import (
     MediaType,
     TmdbLanguageFilter,
 )
-lazy from ...integrations.tmdb import TMDBClient
-lazy from ...media_servers.registry import Provider, ProviderRegistry
-lazy from ...repositories.catalog import CatalogRepository
-lazy from ...schemas.art import ArtCandidate
-lazy from ...schemas.collections import FilterGroup, TmdbPersonSource
-lazy from ...utils.image import is_valid_aspect_ratio
-lazy from ...utils.image_fetch import is_valid_image_format
-lazy from ..catalog.entries import (
+lazy from overture.integrations.tmdb import TMDBClient
+lazy from overture.media_servers.registry import Provider, ProviderRegistry
+lazy from overture.repositories.catalog import CatalogRepository
+lazy from overture.schemas.art import ArtCandidate
+lazy from overture.schemas.collections import FilterGroup, TmdbPersonSource
+lazy from overture.services.catalog.entries import (
     catalog_collection_entry,
     collection_poster_field,
 )
-lazy from ..catalog.lookup import build_candidate, get_art_candidates
-lazy from ..collections.policy import resolve_policy
-lazy from ..schedule_store import catalog_enabled
-lazy from ..server_identity import resolve_art_owners
+lazy from overture.services.catalog.lookup import build_candidate, get_art_candidates
+lazy from overture.services.collections.policy import resolve_policy
+lazy from overture.services.schedule_store import catalog_enabled
+lazy from overture.services.server_identity import resolve_art_owners
+lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.image import is_valid_aspect_ratio
+lazy from overture.utils.image_fetch import is_valid_image_format
 
 logger = logging.getLogger(__name__)
 
@@ -308,24 +306,24 @@ class ArtCandidates:
             return []
         results = await asyncio.gather(
             *(
-                self._tmdb.art_candidates(
-                    media_type,
-                    tmdb_id,
-                    ArtType.BACKGROUND,
-                    language_filter=policy.tmdb_language_filter,
+                attempt(
+                    f"Reading the backgrounds of TMDB {media_type} {tmdb_id}",
+                    self._tmdb.art_candidates(
+                        media_type,
+                        tmdb_id,
+                        ArtType.BACKGROUND,
+                        language_filter=policy.tmdb_language_filter,
+                    ),
                 )
                 for media_type, tmdb_id in members
-            ),
-            return_exceptions=True,
+            )
         )
         offered: dict[str, ArtCandidate] = {}
         failed = 0
         for result in results:
-            if isinstance(result, httpx2.HTTPError | ValueError):
+            if isinstance(result, Failure):
                 failed += 1
                 continue
-            if isinstance(result, BaseException):
-                raise result
             accepted = [c for c in result if policy.accepts(c, ArtType.BACKGROUND)]
             for candidate in sorted(accepted, key=_pixels, reverse=True)[
                 :MEMBER_BACKGROUNDS_EACH
@@ -396,15 +394,18 @@ async def _resolve(
     title: str, lookups: dict[str, Coroutine[Any, Any, list[ArtCandidate]]]
 ) -> CandidateSources:
     sources = CandidateSources()
-    results = await asyncio.gather(*lookups.values(), return_exceptions=True)
+    results = await asyncio.gather(
+        *(
+            attempt(f"{name} artwork lookup for {title}", lookup)
+            for name, lookup in lookups.items()
+        )
+    )
     for name, result in zip(lookups, results, strict=True):
-        if isinstance(result, httpx2.HTTPError | SQLAlchemyError | ValueError):
+        if isinstance(result, Failure):
             # The source was asked, so it is listed, with nothing to offer.
             sources.by_source[name] = []
-            sources.errors.append(f"{name} artwork lookup failed: {result!s}")
-            logger.warning("%s artwork for %s failed: %s", name, title, result)
-        elif isinstance(result, BaseException):
-            raise result
+            sources.errors.append(f"{name} artwork lookup failed: {result.reason}")
+            logger.warning("%s artwork for %s failed: %s", name, title, result.reason)
         else:
             sources.by_source[name] = result
     return CandidateSources(in_source_order(sources.by_source), sources.errors)

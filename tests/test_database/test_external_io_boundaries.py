@@ -196,7 +196,7 @@ async def test_art_sources_release_connection_during_discovery_and_candidates(
 
 @pytest.mark.parametrize("change", ["delete", "new_identity", "unrelated"])
 async def test_a_season_id_found_by_asking_is_reread_before_it_is_kept(
-    app_config: Settings, database: Database, change: str
+    database: Database, change: str
 ) -> None:
     async with database.write_session() as session:
         session.add(

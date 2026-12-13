@@ -29,7 +29,9 @@ async function saved(): Promise<void> {
 async function writeSaved(value: unknown): Promise<void> {
   const database = await new Promise<IDBDatabase>((resolve, reject) => {
     const open = indexedDB.open("overture", 1);
-    open.addEventListener("upgradeneeded", () => open.result.createObjectStore("query-cache"));
+    open.addEventListener("upgradeneeded", () => {
+      open.result.createObjectStore("query-cache");
+    });
     open.addEventListener("success", () => resolve(open.result));
     open.addEventListener("error", () => reject(new Error("IndexedDB failed")));
   });

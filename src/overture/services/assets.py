@@ -5,15 +5,15 @@ lazy from collections.abc import Callable, Coroutine
 lazy from dataclasses import dataclass
 lazy from typing import Any
 
-lazy from .. import protocols
-lazy from ..config import Settings
-lazy from ..db.session import Database
-lazy from ..domain import JobOutcome, ScheduleKind
-lazy from ..jobs.gate import WaitReporter
-lazy from ..jobs.registry import BackgroundJobRegistry
-lazy from ..jobs.runner import JobContext
-lazy from ..jobs.slot import JobSnapshot, ManagedBackgroundJob
-lazy from ..schemas.asset_runs import (
+lazy from overture import protocols
+lazy from overture.config import Settings
+lazy from overture.db.session import Database
+lazy from overture.domain import JobOutcome, ScheduleKind
+lazy from overture.jobs.gate import WaitReporter
+lazy from overture.jobs.registry import BackgroundJobRegistry
+lazy from overture.jobs.runner import JobContext
+lazy from overture.jobs.slot import JobSnapshot, ManagedBackgroundJob
+lazy from overture.schemas.asset_runs import (
     ArtRunRequest,
     AssetsRequest,
     AssetsRunResponse,
@@ -21,25 +21,25 @@ lazy from ..schemas.asset_runs import (
     AssetsStopRequest,
     ThemeRunRequest,
 )
-lazy from ..schemas.common import Status, StatusResponse
-lazy from .art.collection_art import CollectionArtService
-lazy from .art.matcher import ArtMatcher
-lazy from .asset_runs.run import run_art, run_themes
-lazy from .downloads.service import DownloadService
-lazy from .local_assets.service import LocalAssets
-lazy from .named_schedules import (
+lazy from overture.schemas.common import Status, StatusResponse
+lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.art.matcher import ArtMatcher
+lazy from overture.services.asset_runs.run import run_art, run_themes
+lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.services.named_schedules import (
     Attribution,
     NamedSchedule,
     NamedSchedules,
     ScheduleRunResult,
     job_run_summary,
 )
-lazy from .scheduler import SchedulerService
-lazy from .themes.youtube_resolver import YouTubeResolver
+lazy from overture.services.scheduler import SchedulerService
+lazy from overture.services.themes.youtube_resolver import YouTubeResolver
 
 #: The counters of an Assets run's jobs, as its schedule shows them.
 _ASSETS_COUNTERS = frozendict(
-    {  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+    {
         JobOutcome.QUEUED: "queued",
         JobOutcome.ADOPTED: "adopted",
         JobOutcome.SKIPPED: "skipped",
@@ -95,7 +95,7 @@ class AssetsService:
 
     @property
     def healthy(self) -> bool:
-        """Return whether saved schedules are still being processed."""
+        """Whether saved schedules are still being processed."""
         return self.schedules.healthy
 
     async def start(self) -> None:

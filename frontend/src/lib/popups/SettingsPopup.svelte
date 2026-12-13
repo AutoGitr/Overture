@@ -87,10 +87,9 @@
   const catalogQuery = createQuery(() => getCatalogStatusOptions());
   const saveCatalogEnabledRequest = createMutation(() => setCatalogEnabledMutation());
   /** The OvertureDB switch, which its schedule holds rather than the app settings. */
-  const catalogDraft = draftOf(
-    () => catalogQuery.data && { enabled: catalogQuery.data.enabled },
-    { enabled: false },
-  );
+  const catalogDraft = draftOf(() => catalogQuery.data && { enabled: catalogQuery.data.enabled }, {
+    enabled: false,
+  });
   let catalogEnabledDirty = $derived(
     catalogDraft.current.enabled !== (catalogQuery.data?.enabled ?? false),
   );
@@ -146,8 +145,9 @@
   /** Put every setting back to its default in the form; only Save keeps it. */
   function resetToDefaults() {
     for (const key of Object.keys(draft.current) as (keyof typeof draft.current)[]) {
-      if (Object.hasOwn(DEFAULT_APP_SETTINGS, key))
+      if (Object.hasOwn(DEFAULT_APP_SETTINGS, key)) {
         Object.assign(draft.current, { [key]: DEFAULT_APP_SETTINGS[key] });
+      }
     }
     appearance = { ...DEFAULT_APPEARANCE };
   }
@@ -175,9 +175,9 @@
       <PopupSection label="Workflow">
         <div class="options-col">
           <div class="form-row justify-between">
-            <label for={`${id}-workflow`}>Workflow</label>
+            <label for="{id}-workflow">Workflow</label>
             <Select
-              id={`${id}-workflow`}
+              id="{id}-workflow"
               compact
               options={WORKFLOWS}
               bind:value={draft.current.workflow}
@@ -214,9 +214,9 @@
             />
           </label>
           <div class="form-row justify-between">
-            <label for={`${id}-unmonitor`}>Auto-unmonitor</label>
+            <label for="{id}-unmonitor">Auto-unmonitor</label>
             <Select
-              id={`${id}-unmonitor`}
+              id="{id}-unmonitor"
               compact
               options={AUTO_UNMONITOR}
               bind:value={draft.current.auto_unmonitor}
@@ -228,9 +228,9 @@
       <PopupSection label="Artwork">
         <div class="options-col">
           <div class="form-row justify-between">
-            <label for={`${id}-aspect`}>Aspect ratio control</label>
+            <label for="{id}-aspect">Aspect ratio control</label>
             <Select
-              id={`${id}-aspect`}
+              id="{id}-aspect"
               compact
               options={ASPECT_TOLERANCE_OPTIONS}
               bind:value={draft.current.aspect_ratio_tolerance}
@@ -250,9 +250,9 @@
           </label>
           {#if settingsState.current.tmdb_configured}
             <div class="form-row justify-between">
-              <label for={`${id}-tmdb-lang`}>TMDB image languages</label>
+              <label for="{id}-tmdb-lang">TMDB image languages</label>
               <Select
-                id={`${id}-tmdb-lang`}
+                id="{id}-tmdb-lang"
                 compact
                 options={TMDB_LANGUAGES}
                 bind:value={draft.current.tmdb_language_filter}
@@ -364,7 +364,6 @@
           </label>
         </div>
       </PopupSection>
-
     </CardColumn>
   </fieldset>
   {#snippet footer()}
@@ -374,8 +373,15 @@
       onclick={resetToDefaults}
       disabled={showSaving.current || !canEdit}>Reset to defaults</button
     >
-    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}>Cancel</button>
-    <button type="button" class="btn btn-primary" onclick={save} disabled={showSaving.current || !canEdit}>
+    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}
+      >Cancel</button
+    >
+    <button
+      type="button"
+      class="btn btn-primary"
+      onclick={save}
+      disabled={showSaving.current || !canEdit}
+    >
       {showSaving.current ? "Saving..." : "Save"}
     </button>
   {/snippet}

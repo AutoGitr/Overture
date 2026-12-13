@@ -2,12 +2,12 @@
 
 lazy import asyncio
 
-lazy from .. import protocols
-lazy from ..db.session import Database
-lazy from ..domain import JobKind
-lazy from .gate import LibraryGate
-lazy from .lifecycle import ManagedJobLifecycle
-lazy from .slot import ManagedBackgroundJob
+lazy from overture import protocols
+lazy from overture.db.session import Database
+lazy from overture.domain import JobKind
+lazy from overture.jobs.gate import LibraryGate
+lazy from overture.jobs.lifecycle import ManagedJobLifecycle
+lazy from overture.jobs.slot import ManagedBackgroundJob
 
 
 class BackgroundJobRegistry:

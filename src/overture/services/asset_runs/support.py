@@ -9,10 +9,9 @@ lazy import logging
 lazy from collections.abc import AsyncGenerator, Awaitable, Callable
 lazy from contextlib import asynccontextmanager
 
-lazy from sqlalchemy.exc import SQLAlchemyError
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...db.ledger import (
+lazy from overture.db.ledger import (
     Selection,
     delivery,
     file_facts,
@@ -20,30 +19,28 @@ lazy from ...db.ledger import (
     record_file,
     selection,
 )
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.session import CHUNK_SIZE, Database
-lazy from ...domain import (
-    JobOutcome,
-    ServerAsset,
-)
-lazy from ...jobs.runner import ManagedJob
-lazy from ...jobs.tally import AssetsTally
-lazy from ...media_servers.collections import FolderThemes, theme_support
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...repositories.media_items import MediaItemRepository
-lazy from ...repositories.seasons import SeasonRepository
-lazy from ...schemas.asset_runs import ArtRunRequest, ThemeRunRequest
-lazy from ...utils.threads import owned_thread
-lazy from ...utils.time import utc_now
-lazy from ..collections.theme_files import inspect_theme_file
-lazy from ..downloads.collection_theme import theme_folders
-lazy from ..downloads.queue import JobTarget
-lazy from ..downloads.service import DownloadService
-lazy from ..downloads.watch import DownloadWatch
-lazy from ..local_assets.service import LocalAssets
-lazy from ..themes.youtube_resolver import DownloadError
-lazy from .plan import holds
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.session import CHUNK_SIZE, Database
+lazy from overture.domain import JobOutcome, ServerAsset
+lazy from overture.jobs.runner import ManagedJob
+lazy from overture.jobs.tally import AssetsTally
+lazy from overture.media_servers.collections import FolderThemes, theme_support
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.repositories.media_items import MediaItemRepository
+lazy from overture.repositories.seasons import SeasonRepository
+lazy from overture.schemas.asset_runs import ArtRunRequest, ThemeRunRequest
+lazy from overture.services.asset_runs.plan import holds
+lazy from overture.services.collections.theme_files import inspect_theme_file
+lazy from overture.services.downloads.collection_theme import theme_folders
+lazy from overture.services.downloads.queue import JobTarget
+lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.downloads.watch import DownloadWatch
+lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.utils.errors import ConflictError, NotFoundError
+lazy from overture.utils.failures import EXPECTED_ERRORS, attempt, failure_reason
+lazy from overture.utils.threads import owned_thread
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +68,7 @@ async def refresh_folder_themes(
         async with database.read_session() as session:
             current = await CollectionRepository(session).get(row.id or 0)
         if current is None:
-            raise ValueError("Collection no longer exists")
+            raise NotFoundError("Collection no longer exists")
         folders = await theme_folders(current, downloads.provider_registry)
         if not folders:
             return current
@@ -95,7 +92,7 @@ async def refresh_folder_themes(
         async with database.write_session() as session:
             current = await CollectionRepository(session).get(row.id or 0)
             if current is None:
-                raise ValueError("Collection no longer exists")
+                raise NotFoundError("Collection no longer exists")
             now = utc_now()
             latest_theme = read_asset(current, ServerAsset.THEME)
             for destination, facts in found:
@@ -144,16 +141,11 @@ async def _refresh_collection_theme_folders(
             return
         for row in rows:
             if holds(read_asset(row, ServerAsset.THEME)):
-                try:
-                    await refresh_folder_themes(
-                        row, downloads=downloads, database=database
-                    )
-                except (DownloadError, OSError, ValueError) as exc:
-                    logger.debug(
-                        "Skipping pre-plan folder refresh for collection %s: %s",
-                        row.id,
-                        exc,
-                    )
+                # A failure is met again, and reported, when the target is visited.
+                await attempt(
+                    f"Refreshing the theme files of collection {row.id}",
+                    refresh_folder_themes(row, downloads=downloads, database=database),
+                )
         after = rows[-1].id or after
 
 
@@ -224,11 +216,11 @@ async def queue_and_report(
             f"{reason}; not queued: the selection changed during the run",
         )
         return False
-    except (SQLAlchemyError, OSError, ValueError) as exc:
+    except EXPECTED_ERRORS as exc:
         await job.report(
             JobOutcome.ERROR,
             target,
-            f"could not queue the download ({reason}): {exc!s}",
+            f"could not queue the download ({reason}): {failure_reason(exc)}",
         )
         return False
     if created:
@@ -242,7 +234,7 @@ async def queue_and_report(
     return True
 
 
-class SelectionChangedError(Exception):
+class SelectionChangedError(ConflictError):
     """The slot no longer holds the selection a run planned its download with."""
 
 

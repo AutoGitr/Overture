@@ -10,6 +10,7 @@ lazy import subprocess
 lazy import sys
 lazy import time
 lazy import warnings
+lazy from http import HTTPStatus
 lazy from ipaddress import ip_address
 lazy from pathlib import Path
 
@@ -18,7 +19,7 @@ lazy from alembic.script import ScriptDirectory
 lazy from alembic.util.exc import CommandError
 lazy from pydantic import ValidationError
 
-lazy from .config import (
+lazy from overture.config import (
     HOST,
     PORT,
     RuntimeSettings,
@@ -28,18 +29,18 @@ lazy from .config import (
     read_configuration,
     write_configuration,
 )
-lazy from .db.session import alembic_config
-lazy from .domain import ServerType
-lazy from .main import create_app
-lazy from .passwords import hash_password
-lazy from .runtime import build_runtime
-lazy from .runtime_paths import FRONTEND_DIR
-lazy from .services.themes.youtube_resolver import THEME_PACKAGES, THEME_TOOLS
-lazy from .utils.file import process_owner, staged_file
-lazy from .utils.logging import configure_logging
-lazy from .utils.process import child_environment
-lazy from .utils.security import sanitise_error
-lazy from .version import APP_VERSION
+lazy from overture.db.session import alembic_config
+lazy from overture.domain import ServerType
+lazy from overture.main import create_app
+lazy from overture.passwords import hash_password
+lazy from overture.runtime import build_runtime
+lazy from overture.runtime_paths import FRONTEND_DIR
+lazy from overture.services.themes.youtube_resolver import THEME_PACKAGES, THEME_TOOLS
+lazy from overture.utils.file import process_owner, staged_file
+lazy from overture.utils.logging import configure_logging
+lazy from overture.utils.process import child_environment
+lazy from overture.utils.security import sanitise_error
+lazy from overture.version import APP_VERSION
 
 
 class Arguments(argparse.Namespace):
@@ -266,11 +267,11 @@ def probe(settings: RuntimeSettings) -> None:
     if host != "localhost" and ip_address(host).is_unspecified:
         host = "::1" if host == "::" else "127.0.0.1"
     deadline = time.monotonic() + 60
-    while _status(host, settings.OVERTURE_PORT, "/api/health") != 200:
+    while _status(host, settings.OVERTURE_PORT, "/api/health") != HTTPStatus.OK:
         if time.monotonic() >= deadline:
             raise ValueError("The service did not become live within 60 seconds.")
         time.sleep(1)
-    if _status(host, settings.OVERTURE_PORT, "/api/ready") == 200:
+    if _status(host, settings.OVERTURE_PORT, "/api/ready") == HTTPStatus.OK:
         print("Overture is ready. Check media-server connectivity in Settings.")
     else:
         print("Overture is live but not ready. Check journalctl -u overture.")

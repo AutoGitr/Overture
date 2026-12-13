@@ -16,11 +16,11 @@
 </script>
 
 {#if target && upload}
-  {@const save = upload}
+  {const save = $derived(upload)}
   <button
     type="button"
     class="tab-item"
-    aria-label={`Upload image as ${target.label}`}
+    aria-label="Upload image as {target.label}"
     title={hint}
     onclick={() => input?.click()}
     disabled={target.busy}

@@ -45,7 +45,7 @@ def upgrade() -> None:
     days = {
         column: connection.execute(
             sa.text(
-                f"SELECT id, {column} FROM media_items "  # noqa: S608 -- a column of _COLUMNS
+                f"SELECT id, {column} FROM media_items "  # ruff: ignore[suspicious-sql-string-construction] -- a column of _COLUMNS
                 f"WHERE {column} IS NOT NULL"
             )
         ).all()
@@ -57,7 +57,7 @@ def upgrade() -> None:
     for column, rows in days.items():
         for item_id, text in rows:
             connection.execute(
-                sa.text(f"UPDATE media_items SET {column} = :day WHERE id = :id"),  # noqa: S608 -- a column of _COLUMNS
+                sa.text(f"UPDATE media_items SET {column} = :day WHERE id = :id"),  # ruff: ignore[suspicious-sql-string-construction] -- a column of _COLUMNS
                 {"day": _day(text), "id": item_id},
             )
 

@@ -20,8 +20,8 @@ Install the exact versions the project pins: Python in `.python-version`,
 [uv](https://docs.astral.sh/uv/) as `required-version` in `pyproject.toml`,
 and [Bun](https://bun.sh) as `packageManager` in `frontend/package.json`;
 CI and the container build use the same. Docker is needed only for container
-and native builds. Update Python's pins (`requires-python`, `.python-version`,
-the Docker image and `uv.lock`) together.
+and native builds. Update Python in `.python-version` and the Docker image
+together; a new minor version also changes `requires-python` and `uv.lock`.
 
 ```sh
 uv sync --locked --group dev

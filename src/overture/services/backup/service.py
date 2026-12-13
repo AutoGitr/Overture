@@ -2,41 +2,37 @@
 
 lazy import asyncio
 lazy import logging
-lazy import sqlite3
 lazy from datetime import datetime
 
-lazy from sqlalchemy.exc import SQLAlchemyError
-
-lazy from ...config import Settings
-lazy from ...db.session import Database
-lazy from ...jobs.kinds import LifecycleStatus
-lazy from ...schemas.backup import (
+lazy from overture.config import Settings
+lazy from overture.db.session import Database
+lazy from overture.jobs.kinds import LifecycleStatus
+lazy from overture.schemas.backup import (
     BackupCreatedResponse,
     BackupListResponse,
     BackupScheduleResponse,
     BackupScheduleUpdate,
 )
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.time import utc_now
-lazy from ..retention import run_retention_pass
-lazy from ..schedule_store import (
+lazy from overture.services.backup.events import BackupEvents
+lazy from overture.services.backup.files import BackupStore
+lazy from overture.services.retention import run_retention_pass
+lazy from overture.services.schedule_store import (
     BACKUP_SCHEDULE,
     BackupPayload,
     Schedule,
     load_schedule,
     save_schedule,
 )
-lazy from ..scheduler import ScheduledJobInfo, SchedulerService
-lazy from ..storage.image_cache import ImageCache
-lazy from .events import BackupEvents
-lazy from .files import BackupInProgressError, BackupStore
+lazy from overture.services.scheduler import ScheduledJobInfo, SchedulerService
+lazy from overture.services.storage.image_cache import ImageCache
+lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.failures import attempt, failure_reason
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
 #: The scheduler job that takes the automatic backups.
 _SCHEDULED_BACKUP_JOB = "auto_backup"
-#: Errors a backup reports instead of crashing its caller.
-_BACKUP_ERRORS = (SQLAlchemyError, OSError, RuntimeError, sqlite3.Error, ValueError)
 
 
 def backup_schedule_response(
@@ -80,10 +76,10 @@ class BackupService:
         """Write one backup, announcing it as it goes.
 
         Raises:
-            BackupInProgressError: When a manual backup finds one running.
+            ConflictError: When a manual backup finds one running.
         """
         if not scheduled and self._lock.locked():
-            raise BackupInProgressError("A backup is already in progress")
+            raise ConflictError("A backup is already in progress")
         async with self._lock:
             return await self._create_backup(scheduled=scheduled)
 
@@ -109,12 +105,12 @@ class BackupService:
                 snapshot=True,
             )
             raise
-        except _BACKUP_ERRORS as exc:
+        except Exception as exc:
             await context.publish_lifecycle(
                 LifecycleStatus.FAILED,
                 scheduled=scheduled,
                 finished_at=utc_now(),
-                error=str(exc),
+                error=failure_reason(exc),
                 snapshot=True,
             )
             raise
@@ -129,11 +125,7 @@ class BackupService:
 
     async def backup_now(self) -> BackupCreatedResponse:
         """Back the database up now, refusing to queue behind a running backup."""
-        try:
-            return await self._backup(scheduled=False)
-        except _BACKUP_ERRORS as exc:
-            status_code = 409 if isinstance(exc, BackupInProgressError) else 500
-            raise PublicServiceError(status_code, str(exc)) from exc
+        return await self._backup(scheduled=False)
 
     async def backup_before_upgrade(self, revision: str) -> None:
         """Keep the schema at *revision* restorable; the next scheduled backup prunes.
@@ -224,10 +216,7 @@ class BackupService:
 
     async def _run_scheduled_backup(self) -> None:
         """Take a scheduled backup; its failure is announced, not raised."""
-        try:
-            await self._backup(scheduled=True)
-        except _BACKUP_ERRORS:
-            logger.debug("The scheduled backup failed", exc_info=True)
+        await attempt("The scheduled backup", self._backup(scheduled=True))
 
     def get_schedule_info(self) -> ScheduledJobInfo:
         """Return schedule info."""

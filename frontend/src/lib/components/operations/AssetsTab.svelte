@@ -31,10 +31,7 @@
   import { errorMessage } from "../../utils/errors";
   import { OperationRun } from "../../utils/operationRun.svelte";
   import { AssetsForm } from "../../utils/assetsForm.svelte";
-  import {
-    choosableCollections,
-    collectionGroupNames,
-  } from "../../utils/collectionGroups.svelte";
+  import { choosableCollections, collectionGroupNames } from "../../utils/collectionGroups.svelte";
   import { ScheduleController } from "../../utils/schedules.svelte";
 
   let {

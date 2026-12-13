@@ -4,14 +4,14 @@ lazy from collections.abc import Awaitable, Callable
 
 lazy from fastapi.responses import FileResponse
 
-lazy from ...domain import ImageSize
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.image import THUMB_MEDIA_TYPE, UnsupportedImageFormatError
-lazy from .image_cache import CachedOriginal, ImageCache
+lazy from overture.domain import ImageSize
+lazy from overture.services.storage.image_cache import CachedOriginal, ImageCache
+lazy from overture.utils.errors import InvalidRequestError
+lazy from overture.utils.image import THUMB_MEDIA_TYPE, UnsupportedImageFormatError
 
-_NO_CACHE = frozendict({"Cache-Control": "no-cache"})  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+_NO_CACHE = frozendict({"Cache-Control": "no-cache"})
 #: For a URL that names the hash of the image it serves: those bytes never change.
-_IMMUTABLE = frozendict({"Cache-Control": "private, max-age=31536000, immutable"})  # pyright: ignore[reportCallIssue] -- stale frozendict stub
+_IMMUTABLE = frozendict({"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 async def cached_image_response(
@@ -31,7 +31,7 @@ async def cached_image_response(
     shown stale.
 
     Raises:
-        PublicServiceError: When the thumbnail cannot be rendered from the image.
+        InvalidRequestError: When the thumbnail cannot be rendered from the image.
     """
     headers = _IMMUTABLE if current else _NO_CACHE
     if size is not None and (existing := await cache.existing_thumb(file_hash)):
@@ -52,5 +52,5 @@ async def cached_image_response(
     try:
         thumb = await cache.thumb(original)
     except UnsupportedImageFormatError as exc:
-        raise PublicServiceError(422, "Unreadable image file") from exc
+        raise InvalidRequestError("Unreadable image file") from exc
     return FileResponse(thumb, media_type=THUMB_MEDIA_TYPE, headers=headers)

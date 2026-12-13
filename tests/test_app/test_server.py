@@ -29,7 +29,7 @@ def test_logging_is_configured_from_the_runtime_before_uvicorn_starts(
     def run(app: Any, **options: Any) -> None:
         calls.append(("serve", (app, options)))
 
-    def build(**kwargs: Any) -> Any:
+    def build(**_kwargs: Any) -> Any:
         return runtime
 
     monkeypatch.setattr(server, "build_runtime", build)

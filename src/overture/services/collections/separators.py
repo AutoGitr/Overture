@@ -4,21 +4,24 @@ lazy from collections.abc import Sequence
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...db.models.collection_group import CollectionGroup
-lazy from ...db.models.collection_rule import CollectionRule
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...domain import CollectionKind, MediaType
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...schemas.collections import CollectionLibraryCriteria, FilterGroup
-lazy from ...utils.collection_formats import literal_template, separator_sort_title
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.time import utc_now
-lazy from . import COLLECTIONS_LOCK
-lazy from .access import CollectionAccess
-lazy from .editor import CollectionEditor
-lazy from .rule_sync import RuleSync
-lazy from .rules import apply_libraries, title_taken
-lazy from .sync_outcome import SyncOutcome
+lazy from overture.db.models.collection_group import CollectionGroup
+lazy from overture.db.models.collection_rule import CollectionRule
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.domain import CollectionKind, MediaType
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.schemas.collections import CollectionLibraryCriteria, FilterGroup
+lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.editor import CollectionEditor
+lazy from overture.services.collections.locks import COLLECTIONS_LOCK
+lazy from overture.services.collections.rule_sync import RuleSync
+lazy from overture.services.collections.rules import apply_libraries, title_taken
+lazy from overture.services.collections.sync_outcome import SyncOutcome
+lazy from overture.utils.collection_formats import (
+    literal_template,
+    separator_sort_title,
+)
+lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.time import utc_now
 
 #: What a separator selects in each library: nothing, as it holds no members.
 _NOTHING = FilterGroup()
@@ -48,8 +51,8 @@ class CollectionSeparators:
         Returns what that did on the servers; ``None`` when it has none to keep.
 
         Raises:
-            PublicServiceError: 409 when another collection in one of its
-                libraries already has the group's name.
+            ConflictError: When another collection in one of its libraries
+                already has the group's name.
         """
         async with self._access.asset_locks.acquire(COLLECTIONS_LOCK):
             async with self._access.database.read_session() as session:
@@ -112,7 +115,7 @@ class CollectionSeparators:
         """Refuse a separator whose title a collection in its libraries already has.
 
         Raises:
-            PublicServiceError: 409 when the group's name is taken.
+            ConflictError: When the group's name is taken.
         """
         if not group.separator:
             return
@@ -124,7 +127,7 @@ class CollectionSeparators:
             and not libraries.keys().isdisjoint(row.library_ids)
             for row in await repo.list_listed()
         ):
-            raise PublicServiceError(409, title_taken(group.name))
+            raise ConflictError(title_taken(group.name))
 
     async def discard(self, rows: Sequence[MediaCollection]) -> None:
         """Delete the separator among a group's *rows*.

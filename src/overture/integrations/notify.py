@@ -67,7 +67,7 @@ class NotifyService(StrEnum):
 
     @property
     def label(self) -> str:
-        """Return how the service is named to users."""
+        """How the service is named to users."""
         return _LABELS[self]
 
     def request(self, message: NotifyMessage) -> dict[str, Any]:

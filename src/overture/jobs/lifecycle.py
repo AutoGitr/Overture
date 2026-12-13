@@ -8,13 +8,13 @@ lazy from typing import Any, cast
 lazy from pydantic import BaseModel
 lazy from pydantic_core import to_jsonable_python
 
-lazy from .. import protocols
-lazy from ..domain import JobKind, JobOutcome
-lazy from ..schemas.common import JobEnvelope
-lazy from ..utils.time import format_duration
-lazy from ..utils.types import JsonValue
-lazy from ..ws.events import event_model
-lazy from .kinds import DownloadStatus, LifecycleStatus
+lazy from overture import protocols
+lazy from overture.domain import JobKind, JobOutcome
+lazy from overture.jobs.kinds import DownloadStatus, LifecycleStatus
+lazy from overture.schemas.common import JobEnvelope
+lazy from overture.utils.time import format_duration
+lazy from overture.utils.types import JsonValue
+lazy from overture.ws.events import event_model
 
 logger = logging.getLogger(__name__)
 

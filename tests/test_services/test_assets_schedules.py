@@ -47,7 +47,7 @@ lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.scheduler import SchedulerService
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.themes.youtube_resolver import YouTubeResolver
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import ConflictError
 lazy from tests.media_servers import served_item
 lazy from tests.publishers import NullEventPublisher
 lazy from tests.runtime_helpers import (
@@ -314,7 +314,7 @@ async def test_assets_schedule_crud_validates_names_and_cron(
     assert created.config.themes is not None
 
     for duplicate in ("Nightly assets", "NIGHTLY Assets"):
-        with pytest.raises(PublicServiceError, match="already exists"):
+        with pytest.raises(ConflictError, match="already exists"):
             await service.schedules.create(_assets_body(duplicate))
     renamed = await service.schedules.update(created.id, _assets_body("nightly ASSETS"))
     assert renamed.name == "nightly ASSETS"
@@ -426,7 +426,7 @@ async def test_assets_run_now_is_refused_during_a_full_sync(
 
     assert background_jobs.library_gate.start("sync", sync, hold)
 
-    with pytest.raises(PublicServiceError, match="Wait for full sync to finish"):
+    with pytest.raises(ConflictError, match="Wait for full sync to finish"):
         service.start_run(AssetsRequest(library_ids=["1:1"], art=AssetsArtConfig()))
 
     assert background_jobs.art_match.running is False

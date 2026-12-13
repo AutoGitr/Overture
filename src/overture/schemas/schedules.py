@@ -5,9 +5,9 @@ lazy from typing import Literal
 
 lazy from pydantic import BaseModel, Field
 
-lazy from ..domain import NamedScheduleKind
-lazy from .base import StrictBaseModel
-lazy from .validators import CronExpression, DisplayName
+lazy from overture.domain import NamedScheduleKind
+lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.validators import CronExpression, DisplayName
 
 #: ``queued`` waits behind another schedule of its kind; ``waiting`` has
 #: started but waits for a job slot or for the library gate.

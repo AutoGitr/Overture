@@ -7,9 +7,9 @@ lazy from dataclasses import dataclass
 lazy from datetime import UTC, datetime, timedelta
 lazy from typing import Any
 
-lazy from ..config import Settings
-lazy from ..utils.cron import next_run_after, validate_cron_expression
-lazy from ..utils.time import utc_now
+lazy from overture.config import Settings
+lazy from overture.utils.cron import next_run_after, validate_cron_expression
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ class SchedulerService:
 
     @property
     def running(self) -> bool:
-        """Return whether the scheduler is accepting and running jobs."""
+        """Whether the scheduler is accepting and running jobs."""
         return (
             not self._closed
             and self._runner_task is not None

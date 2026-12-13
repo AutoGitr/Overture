@@ -1,11 +1,8 @@
 """Media Server router - the configured servers' libraries and web links."""
 
-lazy from ..dependencies import ProviderRegistryDep
-lazy from ..schemas.media_server import (
-    ServerLibraryRead,
-    ServerWebLinksRead,
-)
-lazy from .auth import media_server_router
+lazy from overture.dependencies import ProviderRegistryDep
+lazy from overture.routers.auth import media_server_router
+lazy from overture.schemas.media_server import ServerLibraryRead, ServerWebLinksRead
 
 router = media_server_router(prefix="/media-server", tags=["media-server"])
 

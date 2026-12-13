@@ -168,12 +168,12 @@ export class AssetsForm {
       : selectedIncludesShowLibrary(this.selectedLibraries, this.showLibraries),
   );
 
-  readonly hasSelectedLibraries = $derived.by(() => {
-    return this.config.useSidebarItems
+  readonly hasSelectedLibraries = $derived.by(() =>
+    this.config.useSidebarItems
       ? !!sidebarState.current?.itemIds.length || !!sidebarState.collections?.collectionIds.length
       : this.collectionsChosen ||
-          (this.source.librariesLoaded() && this.selectedLibraries.length > 0);
-  });
+        (this.source.librariesLoaded() && this.selectedLibraries.length > 0),
+  );
 
   readonly activeArtSources = $derived.by(() =>
     enabledSources(

@@ -3,7 +3,6 @@
 lazy from typing import override
 
 lazy from overture.config import Settings
-lazy from overture.db.session import Database
 lazy from overture.domain import (
     CURRENT_SELECTION,
     ArtRunSource,
@@ -25,7 +24,8 @@ lazy from tests.runtime_helpers import NoopAssets, RecordingSchedules
 
 
 async def test_assets_start_reports_per_asset_status(
-    *, app_config: Settings, database: Database
+    *,
+    app_config: Settings,
 ) -> None:
     class FakeAssetsSchedules(NoopAssets):
         @override
@@ -51,7 +51,8 @@ async def test_assets_start_reports_per_asset_status(
 
 
 async def test_assets_stop_requests_all_asset_jobs(
-    *, app_config: Settings, database: Database
+    *,
+    app_config: Settings,
 ) -> None:
     bodies: list[AssetsStopRequest] = []
 
@@ -69,7 +70,8 @@ async def test_assets_stop_requests_all_asset_jobs(
 
 
 async def test_assets_stop_forwards_selected_asset_jobs(
-    *, app_config: Settings, database: Database
+    *,
+    app_config: Settings,
 ) -> None:
     bodies: list[AssetsStopRequest] = []
 
@@ -111,7 +113,8 @@ def _assets_body() -> AssetsScheduleWrite:
 
 
 async def test_assets_schedule_routes_delegate(
-    *, app_config: Settings, database: Database
+    *,
+    app_config: Settings,
 ) -> None:
     service = NoopAssets(app_config=app_config)
     schedules = RecordingSchedules(app_config=app_config)

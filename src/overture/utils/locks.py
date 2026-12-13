@@ -24,7 +24,7 @@ class KeyedLock[KeyT: Hashable]:
 
     @property
     def tracked_keys(self) -> int:
-        """Return how many keys currently have a lock, for tests and metrics."""
+        """How many keys currently have a lock, for tests and metrics."""
         return len(self._locks)
 
     @asynccontextmanager

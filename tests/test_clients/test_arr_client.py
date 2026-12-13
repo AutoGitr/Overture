@@ -8,7 +8,7 @@ lazy import pytest
 lazy from pydantic import SecretStr
 
 lazy from overture.integrations.arr import ArrClient, ArrRequest
-lazy from overture.utils.errors import PublicServiceError
+lazy from overture.utils.errors import NotFoundError, UpstreamError
 lazy from tests.http_mock import mock_client_factory
 
 _REQUEST = ArrRequest(root_folder="/media", quality_profile_id=4, search=False)
@@ -55,7 +55,7 @@ async def test_add_skips_search_results_for_other_titles(
 async def test_add_refuses_when_no_result_has_the_id() -> None:
     client, added = _client("radarr", [{"tmdbId": 999, "title": "Another"}])
     try:
-        with pytest.raises(PublicServiceError, match="does not know this title"):
+        with pytest.raises(NotFoundError, match="does not know this title"):
             await client.add(603, _REQUEST)
     finally:
         await client.close()
@@ -89,11 +89,10 @@ async def test_an_answer_that_is_not_a_lookup_is_reported_as_the_servers(
         client_factory=factory,
     )
     try:
-        with pytest.raises(PublicServiceError) as refused:
+        with pytest.raises(UpstreamError):
             await client.add(603, _REQUEST)
     finally:
         await client.close()
-    assert refused.value.status_code == 502
 
 
 async def test_titles_and_root_folders_are_read_as_the_server_names_them() -> None:

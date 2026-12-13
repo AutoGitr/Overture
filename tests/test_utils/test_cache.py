@@ -28,7 +28,7 @@ class TestAsyncMemoizer:
         memoizer: AsyncMemoizer[tuple[str]] = AsyncMemoizer(maxsize=10)
         calls = 0
 
-        async def compute():
+        async def compute() -> None:
             nonlocal calls
             calls += 1
             await asyncio.sleep(0)
@@ -87,7 +87,7 @@ class TestAsyncMemoizer:
         memoizer: AsyncMemoizer[tuple[str]] = AsyncMemoizer(maxsize=10)
         calls = 0
 
-        async def compute():
+        async def compute() -> str:
             nonlocal calls
             calls += 1
             if calls == 1:

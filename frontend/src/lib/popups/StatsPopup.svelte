@@ -119,11 +119,7 @@
           />
         {/if}
       {:else if activeTab === "themes"}
-        <CoverageCard
-          title="Overall theme coverage"
-          icon={Music}
-          coverage={data.themes.overall}
-        />
+        <CoverageCard title="Overall theme coverage" icon={Music} coverage={data.themes.overall} />
         <CoverageCard title="Movie themes" icon={MEDIA_ICONS.movie} coverage={data.themes.movies} />
         <CoverageCard title="TV Show themes" icon={MEDIA_ICONS.show} coverage={data.themes.shows} />
         {#if data.themes.collections}

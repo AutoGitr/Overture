@@ -78,11 +78,12 @@ export function createServerLinks(
       if (seen.has(copy.server_id)) continue;
       seen.add(copy.server_id);
       const template = templates.data?.find((each) => each.server_id === copy.server_id)?.[kind];
-      if (template && copy.server_item_id)
+      if (template && copy.server_item_id) {
         found.push({
           serverId: copy.server_id,
           href: template.replaceAll("{id}", () => encodeURIComponent(copy.server_item_id)),
         });
+      }
     }
     return found;
   };

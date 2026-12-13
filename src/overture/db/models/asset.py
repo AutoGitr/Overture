@@ -22,7 +22,11 @@ lazy from sqlmodel import (
     text,
 )
 
-lazy from ...domain import (
+lazy from overture.db.columns import enum_type, typed_columns
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.domain import (
     ArtStyle,
     AssetStatus,
     CollectionPosterStyle,
@@ -31,11 +35,7 @@ lazy from ...domain import (
     ThemeIdSource,
     ThemeRunSource,
 )
-lazy from ...utils.art_urls import PublicArtUrl
-lazy from ..columns import enum_type, typed_columns
-lazy from .media_collection import MediaCollection
-lazy from .media_item import MediaItem
-lazy from .season import Season
+lazy from overture.utils.art_urls import PublicArtUrl
 
 
 class Asset(SQLModel, table=True):

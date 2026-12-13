@@ -5,26 +5,27 @@ lazy import os
 lazy from collections.abc import Collection, Sequence
 lazy from pathlib import Path
 
-lazy from ...config import Settings
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...domain import ITEM_ART_TYPES, ArtType, ServerType
-lazy from ...utils.assets import (
+lazy from overture.config import Settings
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.domain import ITEM_ART_TYPES, ArtType, ServerType
+lazy from overture.services.storage.media_files import TargetDirectoryMissingError
+lazy from overture.utils.assets import (
     ITEM_ASSET_CANDIDATES,
     THEME_FILENAME,
     season_poster_candidates,
     season_poster_filename,
 )
-lazy from ...utils.hashing import compute_file_hash
-lazy from ...utils.locks import KeyedLock
-lazy from ...utils.threads import owned_thread
-lazy from .media_files import TargetDirectoryMissingError
+lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.hashing import compute_file_hash
+lazy from overture.utils.locks import KeyedLock
+lazy from overture.utils.threads import owned_thread
 
 logger = logging.getLogger(__name__)
 
 
-class MissingLocalPathError(Exception):
-    """Raised when a server-only item is used for a local file operation."""
+class MissingLocalPathError(ConflictError):
+    """A local file operation names an item only a media server holds."""
 
 
 def require_folder_path(item: MediaItem) -> str:
@@ -126,6 +127,7 @@ class AssetStorage:
         folder_path: str,
         art_type: ArtType,
         ext: str = ".jpg",
+        *,
         season_folder_path: str | None = None,
         season_num: int | None = None,
         naming: Collection[ServerType] = (),

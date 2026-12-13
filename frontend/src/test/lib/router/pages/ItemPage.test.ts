@@ -1,4 +1,3 @@
-import { appSettings } from "../../../helpers/fixtures";
 import { screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -12,7 +11,7 @@ import { queryClient } from "../../../../lib/rest/queryClient";
 import ItemPage from "../../../../lib/router/pages/ItemPage.svelte";
 import { navigate, route } from "../../../../lib/router/routes";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
-import { mediaItem } from "../../../helpers/fixtures";
+import { appSettings, mediaItem } from "../../../helpers/fixtures";
 import { renderWithQueryClient } from "../../../helpers/render";
 
 describe("TMDB item routes", () => {
@@ -84,10 +83,8 @@ describe("stored TMDB titles", () => {
     await queryClient.invalidateQueries({ queryKey: key, refetchType: "none" });
     const stored = mediaItem({ id: 7, title: "The Matrix Reloaded", tmdb_id: 604 });
     queryClient.setQueryData(getItemOptions({ path: { item_id: 7 } }).queryKey, stored);
-    let answer!: () => void;
-    const answered = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
+    const { promise: answered, resolve: answer }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
     const recheck = vi.fn(async () => {
       await answered;
       return Response.json({ ...title, existing_item_id: 7 });

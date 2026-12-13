@@ -1,13 +1,13 @@
 """Notifications router - when runs are announced, and a test notification."""
 
-lazy from ..dependencies import NotificationsDep
-lazy from ..schemas.common import StatusResponse
-lazy from ..schemas.notifications import (
+lazy from overture.dependencies import NotificationsDep
+lazy from overture.routers.auth import authenticated_router
+lazy from overture.routers.responses import SERVICE_RESPONSES
+lazy from overture.schemas.common import StatusResponse
+lazy from overture.schemas.notifications import (
     NotificationSettingsRead,
     NotificationSettingsUpdate,
 )
-lazy from .auth import authenticated_router
-lazy from .responses import NOT_CONFIGURED
 
 router = authenticated_router(prefix="/notifications", tags=["notifications"])
 
@@ -28,7 +28,7 @@ async def update_notifications(
     return await notifications.update(body)
 
 
-@router.post("/test", responses=NOT_CONFIGURED)
+@router.post("/test", responses=SERVICE_RESPONSES)
 async def send_test_notification(notifications: NotificationsDep) -> StatusResponse:
     """Send a test notification to ``NOTIFY_URL``."""
     return await notifications.test()

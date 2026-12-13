@@ -11,13 +11,13 @@ lazy from sqlmodel import (
     SQLModel,
 )
 
-lazy from ...domain import MediaType
-lazy from ..columns import enum_type, typed_columns
-lazy from .asset import Asset
-lazy from .download_job import DownloadJob
-lazy from .media_collection import MediaCollectionMember
-lazy from .media_item_copy import MediaItemCopy
-lazy from .season import Season
+lazy from overture.db.columns import enum_type, typed_columns
+lazy from overture.db.models.asset import Asset
+lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.models.media_collection import MediaCollectionMember
+lazy from overture.db.models.media_item_copy import MediaItemCopy
+lazy from overture.db.models.season import Season
+lazy from overture.domain import MediaType
 
 
 class MediaItem(SQLModel, table=True):

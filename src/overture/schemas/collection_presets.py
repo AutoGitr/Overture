@@ -12,28 +12,24 @@ lazy from typing import Annotated, Self
 
 lazy from pydantic import Field, model_validator
 
-lazy from ..catalog_contract.contract import PRESET_ID_PATTERN, PRESET_VERSION
-lazy from ..domain import (
-    CollectionPosterStyle,
-    MediaType,
-    PresetCategory,
-)
-lazy from ..utils.collection_fields import FIELDS
-lazy from .base import PositiveId, PublicText, StrictBaseModel
-lazy from .collections import (
+lazy from overture.catalog_contract.contract import PRESET_ID_PATTERN, PRESET_VERSION
+lazy from overture.domain import CollectionPosterStyle, MediaType, PresetCategory
+lazy from overture.schemas.base import PositiveId, PublicText, StrictBaseModel
+lazy from overture.schemas.collections import (
     CollectionContent,
     CollectionContentPolicy,
     CollectionGeneratorBase,
     FilterGroup,
     MinimumItems,
 )
-lazy from .validators import (
+lazy from overture.schemas.validators import (
     CollectionIds,
     GroupName,
     GroupNames,
     RequiredGroupName,
     UniqueList,
 )
+lazy from overture.utils.collection_fields import FIELDS
 
 #: Collections one file adds.
 PRESET_COLLECTIONS_MAX = 50

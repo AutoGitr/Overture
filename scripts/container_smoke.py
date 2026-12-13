@@ -8,6 +8,7 @@ lazy import shutil
 lazy import sqlite3
 lazy import subprocess
 lazy import tempfile
+lazy from http import HTTPStatus
 lazy from http.cookies import SimpleCookie
 lazy from importlib.metadata import distribution
 lazy from pathlib import Path
@@ -17,7 +18,7 @@ lazy from websockets.sync.client import connect
 lazy from websockets.typing import Origin
 
 lazy from overture.config import PORT, RuntimeSettings, load_configuration
-lazy from overture.migrations import versions_at_head
+lazy from overture.migrations.head import versions_at_head
 lazy from overture.runtime_paths import database_path
 
 HOST = "127.0.0.1"
@@ -31,13 +32,13 @@ def verify_frontend() -> None:
         connection.request("GET", "/", headers={"Accept": "text/html"})
         response = connection.getresponse()
         html = response.read().decode()
-        assert response.status == 200
+        assert response.status == HTTPStatus.OK
         assert "text/html" in response.headers.get("Content-Type", "")
         module = re.search(r'src="(/assets/[^"\s]+\.js)"', html)
         assert module is not None, "Packaged frontend module is missing"
         connection.request("GET", module.group(1))
         asset = connection.getresponse()
-        assert asset.status == 200
+        assert asset.status == HTTPStatus.OK
         assert asset.read(), "Packaged frontend module is empty"
     finally:
         connection.close()
@@ -113,7 +114,7 @@ def verify_theme_tools() -> None:
         )
         metadata = json.loads(probe.stdout)
         assert metadata["streams"][0]["codec_name"] == "mp3", metadata
-        assert 1 <= float(metadata["format"]["duration"]) < 2, metadata
+        assert int(float(metadata["format"]["duration"])) == 1, metadata
 
 
 class Session:

@@ -5,43 +5,48 @@ lazy from typing import Literal
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...db.models.collection_group import CollectionGroup
-lazy from ...db.models.media_collection import MediaCollection
-lazy from ...domain import (
+lazy from overture.db.models.collection_group import CollectionGroup
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.domain import (
     SMART_CUSTOM_ORDER,
     CollectionKind,
     CollectionOrder,
     JobOutcome,
     MediaType,
 )
-lazy from ...jobs.progress_log import LogServer, Report
-lazy from ...repositories.collections import CollectionRepository
-lazy from ...repositories.saved_schedules import SavedScheduleRepository
-lazy from ...schemas.collections import (
+lazy from overture.jobs.progress_log import Report
+lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.repositories.saved_schedules import SavedScheduleRepository
+lazy from overture.schemas.collections import (
     BulkCollectionOperationResult,
     CollectionGroupDelete,
     CollectionGroupPolicy,
     CollectionGroupRead,
     CollectionGroupSet,
 )
-lazy from ...schemas.common import Status, StatusResponse
-lazy from ...utils.collection_fields import DIMENSIONS
-lazy from ...utils.collection_formats import (
+lazy from overture.schemas.common import Status, StatusResponse
+lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.adoption import CollectionAdoption
+lazy from overture.services.collections.editor import CollectionEditor
+lazy from overture.services.collections.locks import COLLECTIONS_LOCK
+lazy from overture.services.collections.rule_sync import RuleSync
+lazy from overture.services.collections.rules import generator, group_name
+lazy from overture.services.collections.separators import CollectionSeparators
+lazy from overture.services.collections.set_runner import CollectionSets
+lazy from overture.services.collections.validation import CollectionValidator
+lazy from overture.services.needs import apply_needs
+lazy from overture.utils.collection_fields import DIMENSIONS
+lazy from overture.utils.collection_formats import (
     GROUPED_SORT_TITLE,
     separator_sort_title,
 )
-lazy from ...utils.errors import PublicServiceError
-lazy from ...utils.time import utc_now
-lazy from ..needs import apply_needs
-lazy from . import COLLECTIONS_LOCK
-lazy from .access import CollectionAccess
-lazy from .adoption import CollectionAdoption
-lazy from .editor import CollectionEditor
-lazy from .rule_sync import RuleSync
-lazy from .rules import generator, group_name
-lazy from .separators import CollectionSeparators
-lazy from .set_runner import CollectionSets
-lazy from .validation import CollectionValidator
+lazy from overture.utils.errors import (
+    ConflictError,
+    InvalidRequestError,
+    NotFoundError,
+)
+lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -51,12 +56,12 @@ async def _logged(
     target: str,
     reason: str,
     /,
-    *,
-    count: int = 1,  # noqa: ARG001 -- each value is one collection
-    finished: bool = True,  # noqa: ARG001 -- a save tracks no progress
-    server: LogServer | None = None,  # noqa: ARG001 -- a set's run touches no server
+    **_: object,
 ) -> None:
-    """Log what a set's run outside a sync could not save; the sync reports it again."""
+    """Log what a set's run outside a sync could not save; the sync reports it again.
+
+    The rest of a :class:`Report` is about a run, which this is outside of.
+    """
     logger.warning("%s: %s %s", target, outcome.value, reason)
 
 
@@ -96,11 +101,9 @@ class CollectionGroups:
             repo = CollectionRepository(session)
             group = await repo.group(name)
             if group is None:
-                raise PublicServiceError(404, "Collection group not found")
+                raise NotFoundError("Collection group not found")
             if replacement != name and await repo.group(replacement):
-                raise PublicServiceError(
-                    409, "A collection group with this name already exists"
-                )
+                raise ConflictError("A collection group with this name already exists")
             # Schedules name the groups they run, and keep running this one.
             await SavedScheduleRepository(session).rename_group(group.name, replacement)
             group.name = replacement
@@ -118,12 +121,12 @@ class CollectionGroups:
         """Remove a group only after each selected collection operation succeeds.
 
         Raises:
-            PublicServiceError: 422 for a move into itself, or for a group
+            InvalidRequestError: For a move into itself, or for a group
                 holding collections when nothing says what happens to them.
         """
         name = name.strip()
         if body.group is not None and body.group.casefold() == name.casefold():
-            raise PublicServiceError(422, "Move the collections to another group")
+            raise InvalidRequestError("Move the collections to another group")
         result = BulkCollectionOperationResult()
         async with self._access.asset_locks.acquire(COLLECTIONS_LOCK):
             async with self._access.database.read_session() as session:
@@ -131,12 +134,12 @@ class CollectionGroups:
                 group = await repo.group(name)
                 rows = await repo.group_members(group) if group else []
             if group is None:
-                raise PublicServiceError(404, "Collection group not found")
+                raise NotFoundError("Collection group not found")
             # The separator goes with the group, so only once the group does.
             held = [row for row in rows if row.kind is not CollectionKind.SEPARATOR]
             if held and body.collections is None:
-                raise PublicServiceError(
-                    422, "Choose what happens to the group's collections"
+                raise InvalidRequestError(
+                    "Choose what happens to the group's collections"
                 )
             if body.collections in ("orphan", "both"):
                 await self._release(held, body.collections, result)
@@ -157,15 +160,17 @@ class CollectionGroups:
         """Orphan or delete each collection, recording which succeeded."""
         for row in rows:
             identity = row.id or 0
-            try:
-                async with self._access.asset_locks.acquire(f"collection:{identity}"):
-                    if how == "orphan":
-                        await self._adoption.orphan_locked(identity, set_removed=True)
-                    else:
-                        await self._editor.delete_locked(row)
+            async with self._access.asset_locks.acquire(f"collection:{identity}"):
+                released = await attempt(
+                    f"{how} of collection {identity}",
+                    self._adoption.orphan_locked(identity, set_removed=True)
+                    if how == "orphan"
+                    else self._editor.delete_locked(row),
+                )
+            if isinstance(released, Failure):
+                result.errors[identity] = released.reason
+            else:
                 result.collection_ids.append(identity)
-            except Exception as exc:  # noqa: BLE001 -- one collection's failure is reported; the rest go on
-                result.errors[identity] = str(exc)
 
     @staticmethod
     async def _free_set_collections(
@@ -244,8 +249,7 @@ class CollectionGroups:
         as a collection is; a sync puts them on the servers.
 
         Raises:
-            PublicServiceError: 409 when *new_set* names a group that already
-                is a set.
+            ConflictError: When *new_set* names a group that already is a set.
         """
         name = group_name(name)
         async with self._access.database.read_session() as session:
@@ -266,8 +270,7 @@ class CollectionGroups:
             if (group is not None and group.separator) or (
                 body.sort_title_format != saved_format
             ):
-                raise PublicServiceError(
-                    422,
+                raise InvalidRequestError(
                     "A separator needs sort titles that start with the group's "
                     "name, such as {group} {title}; turn Separator off to sort "
                     "each collection by its own name",
@@ -299,15 +302,14 @@ class CollectionGroups:
             for library_id, media_type in types.items():
                 self._validator.generator(library_id, media_type, body.generator)
             if body.generator.smart and body.order_type is CollectionOrder.CUSTOM:
-                raise PublicServiceError(422, SMART_CUSTOM_ORDER)
+                raise InvalidRequestError(SMART_CUSTOM_ORDER)
         async with (
             self._access.asset_locks.acquire(COLLECTIONS_LOCK),
             self._access.database.write_session() as session,
         ):
             row = await CollectionRepository(session).group(name)
             if new_set and (current := generator(row)) is not None:
-                raise PublicServiceError(
-                    409,
+                raise ConflictError(
                     f'"{name}" already splits by '
                     f"{DIMENSIONS[current.dimension].label}; "
                     "edit that set in the group's settings, or name another group",
@@ -371,14 +373,14 @@ class CollectionGroups:
             finished=False,
         )
         await self._sync_rows(rows, report)
-        try:
-            outcome = await self._separators.apply(name)
-        except Exception as exc:  # noqa: BLE001 -- a separator's failure is reported; the group's sync stands
+        outcome = await attempt(
+            f"Syncing the separator of {name}", self._separators.apply(name)
+        )
+        if isinstance(outcome, Failure):
             await report(
-                JobOutcome.ERROR, f"{name} separator", str(exc), finished=False
+                JobOutcome.ERROR, f"{name} separator", outcome.reason, finished=False
             )
-            return
-        if outcome is not None:
+        elif outcome is not None:
             await outcome.report(
                 report, f"{name} separator", servers=self._access.servers.log_server
             )
@@ -402,10 +404,13 @@ class CollectionGroups:
         for row in rows:
             if row.rule is None or row.kind is CollectionKind.SEPARATOR:
                 continue
-            try:
-                outcome = await self._rules.sync(row.id or 0)
-            except Exception as exc:  # noqa: BLE001 -- one collection's failure is reported; the rest go on
-                await report(JobOutcome.ERROR, row.title, str(exc), finished=False)
+            outcome = await attempt(
+                f"Syncing collection {row.title}", self._rules.sync(row.id or 0)
+            )
+            if isinstance(outcome, Failure):
+                await report(
+                    JobOutcome.ERROR, row.title, outcome.reason, finished=False
+                )
                 continue
             await outcome.report(
                 report, row.title, servers=self._access.servers.log_server

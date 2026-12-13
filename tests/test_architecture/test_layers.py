@@ -110,21 +110,18 @@ def _layer(module: str) -> str:
     return parts[1] if len(parts) > 1 else parts[0]
 
 
-def _imports(module: str, tree: ast.Module) -> Iterator[str]:
-    """Every project module *module* imports, lazily, locally or at the top."""
-    is_package = SOURCES[module][0].name == "__init__.py"
-    package = module.split(".") if is_package else module.split(".")[:-1]
+def _imports(tree: ast.Module) -> Iterator[str]:
+    """Every project module a file imports, lazily, locally or at the top.
+
+    Ruff refuses relative imports, so each names its module in full.
+    """
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             yield from (
                 alias.name for alias in node.names if alias.name.startswith(PACKAGE)
             )
         elif isinstance(node, ast.ImportFrom):
-            if node.level:
-                base = package[: len(package) - (node.level - 1)]
-                target = ".".join([*base, *([node.module] if node.module else [])])
-            else:
-                target = node.module or ""
+            target = node.module or ""
             if target.startswith(PACKAGE):
                 yield target
                 yield from (f"{target}.{alias.name}" for alias in node.names)
@@ -132,9 +129,7 @@ def _imports(module: str, tree: ast.Module) -> Iterator[str]:
 
 IMPORTS = {
     module: {
-        target
-        for target in _imports(module, tree)
-        if target in SOURCES and target != module
+        target for target in _imports(tree) if target in SOURCES and target != module
     }
     for module, (_, tree) in SOURCES.items()
 }

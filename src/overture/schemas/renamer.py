@@ -5,10 +5,10 @@ lazy from enum import StrEnum
 
 lazy from pydantic import Field
 
-lazy from ..domain import ServerAsset
-lazy from .base import PublicText, StrictBaseModel
-lazy from .common import JobEnvelope, MediaFolderScope
-lazy from .validators import UniqueList
+lazy from overture.domain import ServerAsset
+lazy from overture.schemas.base import PublicText, StrictBaseModel
+lazy from overture.schemas.common import JobEnvelope, MediaFolderScope
+lazy from overture.schemas.validators import UniqueList
 
 
 class ScanRequest(MediaFolderScope):

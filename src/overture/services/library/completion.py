@@ -2,11 +2,11 @@
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ...db.ledger import item_art_status, read_asset
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.settings import get_app_settings
-lazy from ...domain import AssetStatus, AutoUnmonitor, MediaType, ServerAsset
-lazy from ...repositories.seasons import SeasonRepository
+lazy from overture.db.ledger import item_art_status, read_asset
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.domain import AssetStatus, AutoUnmonitor, MediaType, ServerAsset
+lazy from overture.repositories.seasons import SeasonRepository
 
 
 async def auto_unmonitor_completed(

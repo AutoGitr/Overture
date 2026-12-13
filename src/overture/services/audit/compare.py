@@ -5,30 +5,26 @@ lazy from contextlib import aclosing
 lazy from dataclasses import replace
 lazy from datetime import date
 
-lazy import httpx2
-lazy from sqlalchemy.exc import SQLAlchemyError
-
-lazy from ...domain import JobOutcome
-lazy from ...jobs.runner import JobContext, run_managed_job
-lazy from ...jobs.tally import AuditTally
-lazy from ...schemas.audit import (
-    AuditRequest,
-    AuditResult,
+lazy from overture.domain import JobOutcome
+lazy from overture.jobs.runner import JobContext, run_managed_job
+lazy from overture.jobs.tally import AuditTally
+lazy from overture.schemas.audit import AuditRequest, AuditResult
+lazy from overture.services.audit.collection_assets import (
+    audit_collection_art,
+    audit_collection_theme,
 )
-lazy from ...utils.concurrency import in_order
-lazy from ...utils.security import sanitise_error
-lazy from .collection_assets import audit_collection_art, audit_collection_theme
-lazy from .context import AuditContext
-lazy from .item_art import audit_item_art
-lazy from .themes import audit_item_theme
-lazy from .work import (
+lazy from overture.services.audit.context import AuditContext
+lazy from overture.services.audit.item_art import audit_item_art
+lazy from overture.services.audit.themes import audit_item_theme
+lazy from overture.services.audit.work import (
     AuditWork,
     CollectionAuditTarget,
     plan_audit,
     plan_collection_audit,
 )
-
-AUDIT_ERRORS = (httpx2.HTTPError, SQLAlchemyError, OSError, ValueError)
+lazy from overture.utils.concurrency import in_order
+lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.security import sanitise_error
 
 logger = logging.getLogger(__name__)
 
@@ -59,7 +55,6 @@ async def run_audit(
         job_context,
         tally,
         database=audit_context.database,
-        catch=AUDIT_ERRORS,
     ) as job:
         await job.started()
         # Servers down now are left out rather than reported for every target.
@@ -95,11 +90,11 @@ async def run_audit(
             async for target, results in audited:
                 if job.stop_requested():
                     break
-                if isinstance(results, Exception):
+                if isinstance(results, Failure):
                     await job.report(
                         JobOutcome.ERROR,
                         f"{_owner(target)} ({target.asset})",
-                        sanitise_error(str(results)),
+                        sanitise_error(results.reason),
                     )
                     continue
                 # One line per server compared; the last one finishes the target.
@@ -116,13 +111,11 @@ async def run_audit(
 
 async def _audit_or_fail(
     target: AuditWork, *, context: AuditContext
-) -> tuple[AuditWork, list[AuditResult] | Exception]:
+) -> tuple[AuditWork, list[AuditResult] | Failure]:
     """Audit one target, returning what failed it instead of ending the run."""
-    try:
-        return await audit_target(target, context=context)
-    except AUDIT_ERRORS as exc:
-        logger.debug("Audit of %s failed", _owner(target), exc_info=exc)
-        return target, exc
+    return target, await attempt(
+        f"Audit of {_owner(target)}", audit_target(target, context=context)
+    )
 
 
 def _owner(target: AuditWork) -> str:
@@ -132,20 +125,20 @@ def _owner(target: AuditWork) -> str:
     return f"item {target.item_id}"
 
 
-async def audit_target[T: AuditWork](
-    target: T, *, context: AuditContext
-) -> tuple[T, list[AuditResult]]:
-    """Audit one target; return it with one result per server asset compared.
+async def audit_target(
+    target: AuditWork, *, context: AuditContext
+) -> list[AuditResult]:
+    """Audit one target; return one result per server asset compared.
 
     A target whose results all match is one the server shows exactly.
     """
     if isinstance(target, CollectionAuditTarget):
         if (art_type := target.asset.art_type) is None:
-            return target, await audit_collection_theme(target, context=context)
-        return target, await audit_collection_art(target, art_type, context=context)
+            return await audit_collection_theme(target, context=context)
+        return await audit_collection_art(target, art_type, context=context)
     if target.art_type is None:
-        return target, await audit_item_theme(target, context=context)
-    return target, await audit_item_art(target, target.art_type, context=context)
+        return await audit_item_theme(target, context=context)
+    return await audit_item_art(target, target.art_type, context=context)
 
 
 def differences(results: list[AuditResult]) -> list[AuditResult]:

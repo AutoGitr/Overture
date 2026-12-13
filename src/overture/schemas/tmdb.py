@@ -5,10 +5,15 @@ lazy from typing import Annotated, Literal
 
 lazy from pydantic import Field
 
-lazy from ..domain import ArtSource, ArtType, MediaType
-lazy from ..integrations.tmdb import TmdbCollection, TmdbDetails, TmdbPerson, TmdbTitle
-lazy from ..utils.art_urls import art_preview_url
-lazy from .base import StrictBaseModel
+lazy from overture.domain import ArtSource, ArtType, MediaType
+lazy from overture.integrations.tmdb import (
+    TmdbCollection,
+    TmdbDetails,
+    TmdbPerson,
+    TmdbTitle,
+)
+lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.utils.art_urls import art_preview_url
 
 
 class TmdbItemResult(StrictBaseModel):

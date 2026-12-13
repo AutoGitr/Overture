@@ -173,15 +173,15 @@ def _write(destination: Path, *, filled: bool) -> None:
     release's constraints admit one.
     """
     # The release's own packages, importable only in its environment.
-    from sqlalchemy.exc import IntegrityError  # noqa: PLC0415
-    from sqlmodel import Session, SQLModel, create_engine, inspect  # noqa: PLC0415
+    from sqlalchemy.exc import IntegrityError  # ruff: ignore[import-outside-top-level]
+    from sqlmodel import Session, SQLModel, create_engine, inspect  # ruff: ignore[import-outside-top-level]
 
-    from overture.db import metadata  # noqa: PLC0415
-    from overture.db.session import run_migrations  # noqa: PLC0415
+    from overture.db import metadata  # ruff: ignore[import-outside-top-level]
+    from overture.db.session import run_migrations  # ruff: ignore[import-outside-top-level]
 
     refusals: tuple[type[Exception], ...] = (IntegrityError,)
     try:
-        from overture.db.ledger import LedgerRefusalError  # noqa: PLC0415 -- the release's own, as above
+        from overture.db.ledger import LedgerRefusalError  # ruff: ignore[import-outside-top-level] -- the release's own, as above
     except ImportError:
         pass  # A release before the asset ledger refuses through constraints alone.
     else:

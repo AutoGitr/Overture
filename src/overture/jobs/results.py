@@ -9,15 +9,15 @@ lazy from sqlalchemy import ColumnElement
 lazy from sqlmodel import col, delete, func, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from ..db.models.job_result import JobLogLine, JobResult, JobRun
-lazy from ..db.session import Database
-lazy from ..domain import JobKind, JobOutcome
-lazy from ..schemas.base import StrictBaseModel
-lazy from ..schemas.job_snapshots import JobLogPage, JobResults
-lazy from ..utils.errors import PublicServiceError
-lazy from ..utils.time import utc_now
-lazy from .kinds import INTERRUPTED_MESSAGE
-lazy from .progress_log import JobLogEntry, log_entry
+lazy from overture.db.models.job_result import JobLogLine, JobResult, JobRun
+lazy from overture.db.session import Database
+lazy from overture.domain import JobKind, JobOutcome
+lazy from overture.jobs.kinds import INTERRUPTED_MESSAGE
+lazy from overture.jobs.progress_log import JobLogEntry, log_entry
+lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.job_snapshots import JobLogPage, JobResults
+lazy from overture.utils.errors import NotFoundError
+lazy from overture.utils.time import utc_now
 
 
 class UnwrittenLog:
@@ -106,7 +106,7 @@ async def persist(
 async def _visible_run(session: AsyncSession, run_id: str) -> JobRun:
     run = await session.get(JobRun, run_id)
     if run is None or run.cleared:
-        raise PublicServiceError(404, "Job results are no longer available")
+        raise NotFoundError("Job results are no longer available")
     return run
 
 
@@ -133,6 +133,7 @@ async def log_page(
     run_id: str,
     offset: int,
     limit: int,
+    *,
     outcomes: frozenset[JobOutcome] = frozenset(),
     hidden_servers: frozenset[int] = frozenset(),
 ) -> JobLogPage:

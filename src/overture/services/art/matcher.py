@@ -4,26 +4,29 @@ lazy import asyncio
 lazy import logging
 lazy from dataclasses import dataclass, field, replace
 
-lazy import httpx2
-
-lazy from ...config import Settings
-lazy from ...db.ledger import FileFacts, local_file, read_asset
-lazy from ...db.models.media_item import MediaItem
-lazy from ...db.models.season import Season
-lazy from ...db.models.settings import get_app_settings
-lazy from ...db.session import Database
-lazy from ...domain import MATCH_THRESHOLD_DEFAULT, ArtSource, ArtType
-lazy from ...integrations.proxy import ProxyClientManager
-lazy from ...media_servers.registry import ProviderRegistry
-lazy from ...schemas.art import ArtCandidate, ArtMatchResponse, MatchReference
-lazy from ...utils.phash import hamming_distance
-lazy from ..image_workers import ImageWorkers
-lazy from ..local_assets.service import LocalAssets
-lazy from ..server_identity import resolve_lead_owner
-lazy from .candidates import ArtCandidates, CandidatePolicy
-lazy from .matcher_cache import ArtMatcherCache
-lazy from .perfect_match import annotate_perfect_matches, remote_matches_file
-lazy from .selection import resolve_art_target
+lazy from overture.config import Settings
+lazy from overture.db.ledger import FileFacts, local_file, read_asset
+lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
+lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.session import Database
+lazy from overture.domain import MATCH_THRESHOLD_DEFAULT, ArtSource, ArtType
+lazy from overture.integrations.proxy import ProxyClientManager
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.schemas.art import ArtCandidate, ArtMatchResponse, MatchReference
+lazy from overture.services.art.candidates import ArtCandidates, CandidatePolicy
+lazy from overture.services.art.matcher_cache import ArtMatcherCache
+lazy from overture.services.art.perfect_match import (
+    annotate_perfect_matches,
+    remote_matches_file,
+)
+lazy from overture.services.art.selection import resolve_art_target
+lazy from overture.services.image_workers import ImageWorkers
+lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.services.server_identity import resolve_lead_owner
+lazy from overture.utils.errors import OvertureError, UpstreamError
+lazy from overture.utils.image_fetch import RemoteImageError
+lazy from overture.utils.phash import hamming_distance
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +168,7 @@ class ArtMatcher:
         """Return the art URL currently selected on the lead server, if any.
 
         Raises:
-            ValueError: When the server cannot be asked.
+            UpstreamError: When the server cannot be asked.
         """
         if item.id is None:
             return None
@@ -182,14 +185,16 @@ class ArtMatcher:
             return await self.provider_registry.fetch_server_active_art_url(
                 owner.provider.server_id, owner.server_item_id, art_type
             )
-        except (httpx2.HTTPError, ValueError) as exc:
+        except OvertureError as exc:
             logger.debug(
                 "Could not read the media server's %s of item %s: %s",
                 art_type,
                 item.id,
                 exc,
             )
-            raise ValueError("Could not read media-server artwork selection") from exc
+            raise UpstreamError(
+                "Could not read media-server artwork selection"
+            ) from exc
 
     async def _phash_from_remote_reference(
         self,
@@ -202,7 +207,7 @@ class ArtMatcher:
         """Return a reference pHash from the server image, else the saved URL.
 
         Raises:
-            ValueError: When the server cannot be asked or the image read.
+            UpstreamError: When the server cannot be asked or the image read.
         """
         server_active_url = await self._server_active_art_url(item, art_type, season_id)
         # A server with no selected image can use the saved URL as reference.
@@ -219,7 +224,7 @@ class ArtMatcher:
         )
         fingerprint = await self._cache.cached_url_phash(reference_url, fresh=True)
         if fingerprint is None:
-            raise ValueError("Could not read remote artwork reference")
+            raise UpstreamError("Could not read remote artwork reference")
         return fingerprint, "media_server" if server_active_url else "saved_url"
 
     async def _match_against_candidates(
@@ -262,19 +267,21 @@ class ArtMatcher:
         *content_hash* names those of the art in place.
 
         Raises:
-            ValueError: When either image cannot be fetched or read.
+            UpstreamError: When either image cannot be fetched or read.
         """
         if fingerprint is None:
-            raise ValueError("the art in place could not be decoded")
+            raise UpstreamError("the art in place could not be decoded")
         try:
             identical = content_hash is not None and await remote_matches_file(
                 url, content_hash, cache=self._cache
             )
             remote = await self._cache.cached_url_phash(url)
-        except (httpx2.HTTPError, OSError, ValueError) as exc:
-            raise ValueError(f"could not compare with the art in place: {exc}") from exc
+        except RemoteImageError as exc:
+            raise UpstreamError(
+                f"could not compare with the art in place: {exc}"
+            ) from exc
         if remote is None:
-            raise ValueError("could not compare with the art in place: unreadable")
+            raise UpstreamError("could not compare with the art in place: unreadable")
         return ImageComparison(
             distance=hamming_distance(fingerprint, remote),
             identical=identical,
@@ -334,7 +341,7 @@ class ArtMatcher:
                 remote = await self._phash_from_remote_reference(
                     item, art_type, season_id=season_id, saved_url=slot.url
                 )
-            except ValueError as exc:
+            except OvertureError as exc:
                 return ArtMatchOutcome(ArtMatchResponse(errors=[str(exc)]))
             if remote is None:
                 return ArtMatchOutcome(

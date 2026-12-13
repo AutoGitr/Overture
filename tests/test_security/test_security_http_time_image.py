@@ -133,8 +133,12 @@ class TestSSRFAndImageHelper:
 
     def test_aspect_ratio_tolerances_and_checks(self) -> None:
         # Strict is the catalog contract's tolerance, at its boundary.
-        assert AspectRatioTolerance.STRICT.fraction == ASPECT_TOLERANCE == 0.01
-        assert AspectRatioTolerance.LENIENT.fraction == 0.05
+        assert (
+            AspectRatioTolerance.STRICT.fraction
+            == ASPECT_TOLERANCE
+            == pytest.approx(0.01)
+        )
+        assert AspectRatioTolerance.LENIENT.fraction == pytest.approx(0.05)
         assert AspectRatioTolerance.OFF.fraction is None
 
         strict = AspectRatioTolerance.STRICT

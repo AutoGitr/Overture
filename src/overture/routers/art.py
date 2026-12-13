@@ -9,30 +9,26 @@ lazy from typing import Annotated, Any
 
 lazy from fastapi import Query, Request
 
-lazy from ..dependencies import ArtDep, ArtUploadsDep, RemoverDep
-lazy from ..domain import MATCH_THRESHOLD_DEFAULT, MATCH_THRESHOLD_MAX
-lazy from ..schemas.art import (
+lazy from overture.dependencies import ArtDep, ArtUploadsDep, RemoverDep
+lazy from overture.domain import MATCH_THRESHOLD_DEFAULT, MATCH_THRESHOLD_MAX
+lazy from overture.routers.auth import authenticated_router
+lazy from overture.routers.parameters import ArtTypePath, ItemIdPath, SeasonIdQuery
+lazy from overture.routers.responses import SERVER_CANNOT, UPLOAD_GONE, errors
+lazy from overture.schemas.art import (
     ArtMatchResponse,
     ArtSourcesResponse,
     ArtUploadResponse,
     SaveArtRequest,
 )
-lazy from ..schemas.common import StatusResponse
-lazy from ..schemas.library import ItemSelectionResponse
-lazy from ..schemas.removal import (
+lazy from overture.schemas.common import StatusResponse
+lazy from overture.schemas.library import ItemSelectionResponse
+lazy from overture.schemas.removal import (
     ArtRemoval,
     AssetRemoval,
     RemovalOptions,
     RemovalTarget,
 )
-lazy from ..utils.image_fetch import MAX_IMAGE_BYTES
-lazy from .auth import authenticated_router
-lazy from .parameters import (
-    ArtTypePath,
-    ItemIdPath,
-    SeasonIdQuery,
-)
-lazy from .responses import SERVER_CANNOT, UPLOAD_GONE, errors
+lazy from overture.utils.image_fetch import MAX_IMAGE_BYTES
 
 router = authenticated_router(tags=["art"])
 
