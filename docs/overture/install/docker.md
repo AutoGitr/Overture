@@ -1,7 +1,7 @@
 ---
 sidebar_position: 2
 title: Docker
-description: Run Overture with Docker Compose.
+description: Run Overture with Docker Compose or from Unraid's Community Apps.
 ---
 
 # Docker
@@ -49,6 +49,19 @@ update.
 
    The port is bound to localhost. To reach it from elsewhere, publish
    `"5885:5885"` or use a [reverse proxy](reverse-proxy.md).
+
+## Unraid
+
+Install **Overture** from **Apps** in Unraid. The
+[template](https://github.com/AutoGitr/unraid-templates) runs the same image as
+`99:100`, Unraid's `nobody:users`, with the same restrictions as the Compose
+file.
+
+1. Set **Config** to a folder on a local disk or pool, and **Media** to your
+   media share at the container path your media server uses, such as
+   `/data/media`. Both must be writable by `99:100`.
+2. Fill in the settings. Jellyfin, Emby and path maps are under
+   **Show more settings**; [Media servers](media-servers.mdx) explains them.
 
 ## The Compose file
 

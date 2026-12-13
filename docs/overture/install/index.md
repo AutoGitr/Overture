@@ -6,7 +6,8 @@ description: Requirements and the two supported ways to run Overture.
 
 # Installation
 
-Run Overture with [Docker](docker.md) or as a [Linux service](linux-service.md).
+Run Overture with [Docker](docker.md), from [Unraid's Community Apps](docker.md#unraid),
+or as a [Linux service](linux-service.md).
 
 ## Requirements
 
@@ -36,7 +37,8 @@ to curate OvertureDB alone.
 
 ## Steps
 
-1. Install with [Docker](docker.md) or the [Linux service](linux-service.md).
+1. Install with [Docker](docker.md), [Unraid](docker.md#unraid) or the
+   [Linux service](linux-service.md).
 2. [Connect your media server](media-servers.mdx) and apply its
    [settings](server-settings.mdx).
 3. Set up [authentication](authentication.md), and a

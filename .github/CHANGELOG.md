@@ -11,6 +11,7 @@
 ### 🌟 Enhancements
 
 - **Authentication:** A password hash pasted with its quotes or `APP_PASSWORD_HASH=`, as a container form keeps them, is refused with a message saying to remove them.
+- **Install:** Overture can be installed from Unraid's Community Apps.
 - **Media servers:** The log warns when a server's URL or key is set but `MEDIA_SERVERS` does not list it, and when a path map or collections folder is not mounted.
 - **Operations:** The log line of a request that fails with a 5xx names the reason, such as which service did not answer.
 - **OvertureDB:** A failed catalog or preset download says why, such as the HTTP status or the connection error.
