@@ -45,11 +45,14 @@ keeps its titles and collections as they were; the others sync as usual.
 
 ## Assets
 
+![The Assets form with two servers' libraries, the art types and the sources in order](../images/operations-assets-light.webp#gh-light-mode-only)
+![The Assets form with two servers' libraries, the art types and the sources in order](../images/operations-assets-dark.webp#gh-dark-mode-only)
+
 | Source             | Art | Themes | What it does                                                                   |
 | ------------------ | --- | ------ | ------------------------------------------------------------------------------ |
-| OvertureDB         | ✓   | ✓      | The curated choice.                                                            |
+| OvertureDB         | ✓   | ✓      | The community's choice, from the catalog.                                      |
 | Local art matching | ✓   |        | Finds where the art on disk came from and saves that link.                     |
-| ThemerrDB          |     | ✓      | The community theme list.                                                      |
+| ThemerrDB          |     | ✓      | The theme OvertureDB includes from ThemerrDB.                                  |
 | YouTube search     |     | ✓      | Titles only. Takes the first of the top 10 results within the duration limits. |
 
 Collection art comes from OvertureDB, or from local art matching against the
@@ -122,6 +125,9 @@ is left out. If a server still shows other art, check its
 [Files](files.md#where-each-asset-goes-and-how-each-server-takes-it).
 
 ## Logs and results
+
+![The log of a finished sync of two servers, with a filter per outcome](../images/operations-sync-light.webp#gh-light-mode-only)
+![The log of a finished sync of two servers, with a filter per outcome](../images/operations-sync-dark.webp#gh-dark-mode-only)
 
 A run's log has a filter per outcome, counting the targets each line names, and
 one per server when several are involved, coloured by kind (Plex amber,

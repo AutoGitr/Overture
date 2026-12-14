@@ -37,9 +37,12 @@ control if this summary differs from their metadata.
 ## Fonts
 
 The web interface serves Inter v20 (Latin and Latin Extended, weights 400-700)
-from the [Fontsource](https://fontsource.org/fonts/inter) v5.3.0 distribution of
-[Inter](https://github.com/rsms/inter), under the SIL Open Font License 1.1 in
-`frontend/public/fonts/OFL.txt`.
+from the [Fontsource](https://fontsource.org/fonts/inter) v5.3.2 distribution of
+[Inter](https://github.com/rsms/inter), and JetBrains Mono (Latin and Latin
+Extended, weights 100-800) from the
+[Fontsource](https://fontsource.org/fonts/jetbrains-mono) v5.3.1 distribution of
+[JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), both under
+the SIL Open Font License 1.1 in `frontend/public/fonts/OFL.txt`.
 
 Art Overture generates from collection titles uses the
 [Noto](https://notofonts.github.io/) fonts Noto Sans, Noto Sans Arabic, Hebrew,

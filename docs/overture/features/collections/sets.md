@@ -19,6 +19,9 @@ to Z or Based on a book. Each collection has criteria per media type; untick
 
 ## Choosing values
 
+![A set that makes one collection per genre on two servers](../../images/collection-set-light.webp#gh-light-mode-only)
+![A set that makes one collection per genre on two servers](../../images/collection-set-dark.webp#gh-dark-mode-only)
+
 Keep the most common values, include or skip values, strip text from names,
 and rename or merge values. The title template names each collection;
 `{value}s` turns 1990 into 1990s.

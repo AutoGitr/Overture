@@ -70,6 +70,9 @@ Open Overture in Chrome, Edge or Safari and choose **Install** in the address
 bar (iOS: **Share → Add to Home Screen**). Browsers offer this only over HTTPS
 or on `localhost`; see [Reverse proxy](../install/reverse-proxy.md).
 
+![A movie open in Overture on a phone](../images/app-phone-light.webp#gh-light-mode-only)
+![A movie open in Overture on a phone](../images/app-phone-dark.webp#gh-dark-mode-only)
+
 ## Statistics
 
 Statistics count what Overture keeps: a title on several servers is one title,

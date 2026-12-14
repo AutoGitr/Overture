@@ -14,13 +14,16 @@ community picks in [OvertureDB](/overturedb).
 Choices are saved as ordinary files beside your media, named the way your
 servers read them, so they survive server reinstalls and switches.
 
+![The poster candidates of Metropolis, from Plex and Jellyfin](images/movie-poster-light.webp#gh-light-mode-only)
+![The poster candidates of Metropolis, from Plex and Jellyfin](images/movie-poster-dark.webp#gh-dark-mode-only)
+
 ## Features
 
 - **Artwork in one place.** Candidates from your server, TMDB and OvertureDB,
   sorted by resolution and ranked by similarity. Paste, drop or upload your
   own.
-- **Themes with a preview.** OvertureDB and
-  [ThemerrDB](https://github.com/LizardByte/ThemerrDB) picks, YouTube search
+- **Themes with a preview.** OvertureDB's community picks, which include
+  [ThemerrDB](https://github.com/LizardByte/ThemerrDB)'s themes, YouTube search
   or a pasted link, saved as MP3 with optional loudness normalization.
 - **Collections that maintain themselves.** Built from criteria, TMDB
   franchises and lists, MDBList lists and people, or one per decade, genre or

@@ -12,6 +12,15 @@ similarity to your current art. Filter by aspect ratio and language. Saving a
 choice downloads it beside the media under the name your server reads (see
 [Files](files.md)).
 
+![The poster candidates of Metropolis, from Plex and Jellyfin](../images/movie-poster-light.webp#gh-light-mode-only)
+![The poster candidates of Metropolis, from Plex and Jellyfin](../images/movie-poster-dark.webp#gh-dark-mode-only)
+
+![The background candidates of a movie, from Plex and Jellyfin](../images/movie-background-light.webp#gh-light-mode-only)
+![The background candidates of a movie, from Plex and Jellyfin](../images/movie-background-dark.webp#gh-dark-mode-only)
+
+![The season posters of a show](../images/show-seasons-light.webp#gh-light-mode-only)
+![The season posters of a show](../images/show-seasons-dark.webp#gh-dark-mode-only)
+
 Set `TMDB_READ_ACCESS_TOKEN` for TMDB candidates and TMDB search.
 
 With **Disable fetching art from media server** on, a title's art tab offers

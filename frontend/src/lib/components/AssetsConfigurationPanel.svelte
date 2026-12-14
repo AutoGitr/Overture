@@ -33,7 +33,7 @@
 </script>
 
 <div class="option-card">
-  <div class={{ muted: config.useSidebarItems }}>
+  <div class={["targets", { muted: config.useSidebarItems }]}>
     <LibraryChecklist
       libraries={form.libraries}
       selectedIds={config.useSidebarItems ? [] : config.selectedLibraries}
@@ -122,6 +122,12 @@
 <style>
   .amount {
     display: flex;
+    gap: var(--space-2);
+  }
+
+  .targets {
+    display: flex;
+    flex-direction: column;
     gap: var(--space-2);
   }
 

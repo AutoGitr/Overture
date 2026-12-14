@@ -28,6 +28,9 @@ manage.
 
 ## The Configure page
 
+![A collection's Configure page, open at its criteria](../../images/collection-configure-light.webp#gh-light-mode-only)
+![A collection's Configure page, open at its criteria](../../images/collection-configure-dark.webp#gh-dark-mode-only)
+
 **Create** opens the Configure page for **One collection** or **One per
 value** (a [collection set](sets.md)). Its sections:
 

@@ -14,12 +14,36 @@ Conditions sit in groups matching **all** or **any**, and groups nest. Each
 condition or group can be duplicated, or copied into other criteria that offer
 the same field; TMDB title IDs and charts paste only within one media type.
 
+![Criteria with a nested group, for a Plex and a Jellyfin library](../../images/collection-criteria-light.webp#gh-light-mode-only)
+![Criteria with a nested group, for a Plex and a Jellyfin library](../../images/collection-criteria-dark.webp#gh-dark-mode-only)
+
+## What you can test
+
+![The list of criteria, open on a condition](../../images/collection-criteria-fields-light.webp#gh-light-mode-only)
+![The list of criteria, open on a condition](../../images/collection-criteria-fields-dark.webp#gh-dark-mode-only)
+
+| About             | Criteria                                                                                                                                                                                                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Title             | Title, Year, Decade, Release date, Genre, Country, Studio, Content rating, Folder, TMDB ID, TVDB ID, IMDb ID; movies: Duration; Plex movies: Edition, Versions; Plex: Label, Minimum age (smart); Jellyfin and Emby: Tag |
+| People            | Actor; movies: Director, Writer, Producer                                                                                                                                                                                |
+| Ratings           | Critic rating, Audience rating, TMDB rating, TMDB votes; Plex: User rating                                                                                                                                               |
+| Video and audio   | Resolution, HDR, HDR10+, Dolby Vision, Dolby Atmos, Video codec, Audio codec, Audio channels, Audio language, Subtitle codec, Subtitle language; movies, and shows in Plex smart collections: File size, Bitrate         |
+| TMDB facts        | Original language, Origin country, TMDB keyword, Production company, Streaming on; shows: Network, Show status, Last aired                                                                                               |
+| Library and plays | Date added, Collection, In a collection; Plex: Unplayed, In progress, Last played; Plex movies: Plays; Plex shows (smart): Episode added, Episode last played                                                            |
+| Lists & tags      | MDBList, TMDB chart, TMDB list, TMDB person, TMDB title list; movies: TMDB franchise, Radarr tags; shows: Sonarr tags                                                                                                    |
+
 ## Values
 
 Fixed values, such as Show status, are picked from a list. Other values are
 typed, with the library's values suggested as you type, most common first. A
 TMDB keyword also suggests keywords TMDB knows. A TMDB person or franchise is
 searched by name or entered by ID.
+
+![Directors in the library suggested while typing, with how many titles each has](../../images/collection-criteria-suggestions-light.webp#gh-light-mode-only)
+![Directors in the library suggested while typing, with how many titles each has](../../images/collection-criteria-suggestions-dark.webp#gh-dark-mode-only)
+
+![Searching TMDB for a person by name, and choosing which credits count](../../images/collection-criteria-person-light.webp#gh-light-mode-only)
+![Searching TMDB for a person by name, and choosing which credits count](../../images/collection-criteria-person-dark.webp#gh-dark-mode-only)
 
 - **Resolution** matches any version of a movie or episode of a show, as Plex
   does.

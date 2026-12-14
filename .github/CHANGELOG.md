@@ -19,6 +19,7 @@
 
 ### 🐛 Bug fixes
 
+- **Artwork:** Black-and-white art that carries a colour profile shows in Chrome and Edge instead of as a broken image. Art already shown broken stays so until you delete `cache/thumbs/` in the config folder and clear the browser's cached images.
 - **Artwork:** A link that cannot be saved is refused with the reason, such as what its host answered, instead of one message for every cause.
 - **Artwork:** A link to a JPEG that starts with a lot of metadata, as Photoshop writes, is saved instead of refused.
 - **Artwork:** A link to an image on a slow host is no longer refused after 5 seconds; the host gets 30, as it does for the download.
@@ -26,6 +27,7 @@
 - **Artwork:** Uploading an image of more than about 179 megapixels is refused with the reason, instead of failing with an internal server error.
 - **Collections:** **Request missing** goes on with the other titles when TMDB cannot answer for one, and names it, instead of ending the whole request.
 - **Docker:** A media-server secret in `/run/secrets` that links to a file outside that folder is skipped with a warning, as the other secrets are.
+- **Interface:** Logs, counts and paths use JetBrains Mono on every device, instead of whichever monospace font it has, and labels in logs are centred.
 - **Operations:** An image of more than about 179 megapixels in a media folder no longer ends the whole Renamer scan.
 - **Operations:** An unexpected error during a sync, a collection update or a schedule is logged with its traceback, instead of only its short message.
 - **Operations:** An unexpected error on one title, collection or audited file is counted as that one's failure, instead of ending the whole run.

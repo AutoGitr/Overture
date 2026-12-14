@@ -67,6 +67,11 @@ def render_thumb(path: Path, bounds: tuple[int, int]) -> bytes:
                 rendition = ImageOps.exif_transpose(image)
                 rendition.thumbnail(bounds)
                 if rendition.mode not in {"RGB", "RGBA"}:
+                    if rendition.mode != "P":
+                        # The profile describes the grey or CMYK values converted
+                        # here, and browsers refuse an RGB image that carries it.
+                        # A palette's colours are RGB, so theirs still applies.
+                        rendition.info.pop("icc_profile", None)
                     alpha = rendition.has_transparency_data
                     rendition = rendition.convert("RGBA" if alpha else "RGB")
                 buffer = BytesIO()

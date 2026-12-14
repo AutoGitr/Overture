@@ -37,6 +37,33 @@ it used to do. Link between the two sets with site paths
 (`/overturedb/contributing`), and within a set with relative file paths, so
 links are checked.
 
+## Screenshots
+
+Screenshots are in `docs/overture/images/`. The README and the
+[Unraid template](https://github.com/AutoGitr/unraid-templates) link to the
+same files on `main`, so update both when you rename one. Take them from an
+instance with Plex and Jellyfin and a demo library of openly licensed films,
+never a private library or studio artwork, and credit any work whose license
+asks for it here.
+
+- Name them `<area>-<view>-<light|dark>.webp`, such as `movie-poster-dark.webp`,
+  and take each in both color modes. Show both one after the other, ending the
+  paths in `#gh-light-mode-only` and `#gh-dark-mode-only`, so the site shows the
+  one that fits.
+- Show the whole app in a window of 1440×900 at twice the pixel density. Crop
+  only collection criteria, wide enough to show the rest of the criteria.
+- Show what the area is about: candidates and themes for movies and shows,
+  criteria for collections.
+
+The film art shown is in the public domain, from
+[Wikimedia Commons](https://commons.wikimedia.org/), except the
+[Elephants Dream poster](https://commons.wikimedia.org/wiki/File:ElephantsDreamPoster.jpg)
+by Bassam Kurdali, Andy Goralczyk and the Blender Foundation, licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and the stills from
+[Sintel](https://durian.blender.org/), © Blender Foundation, licensed under
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), both shown scaled
+down.
+
 ## Preview
 
 ```sh

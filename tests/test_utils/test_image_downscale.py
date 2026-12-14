@@ -61,6 +61,21 @@ def test_keeps_transparency(tmp_path: Path) -> None:
     assert image.getpixel((0, 0)) == (0, 0, 0, 0)
 
 
+@pytest.mark.parametrize(
+    ("mode", "kept"), [("L", False), ("CMYK", False), ("RGB", True), ("P", True)]
+)
+def test_keeps_only_a_colour_profile_of_the_colours_it_encodes(
+    tmp_path: Path, mode: str, kept: bool
+) -> None:
+    path = tmp_path / ("poster.jpg" if mode == "CMYK" else "poster.png")
+    Image.new(mode, (400, 600)).save(path, icc_profile=b"profile")
+
+    image = _decode(render_thumb(path, (92, 138)))
+
+    assert image.mode == "RGB"
+    assert ("icc_profile" in image.info) is kept
+
+
 def test_rejects_a_file_that_is_not_an_image(tmp_path: Path) -> None:
     path = tmp_path / "poster.jpg"
     path.write_bytes(b"not an image")
