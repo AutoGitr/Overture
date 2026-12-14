@@ -24,36 +24,39 @@ of your Plex, Jellyfin and Emby libraries. Choose everything yourself, or let
 scheduled runs do the work with the community picks in
 [OvertureDB](https://github.com/AutoGitr/OvertureDB).
 
-- **Artwork:** posters, backgrounds and season posters from your media servers,
-  TMDB and OvertureDB, or your own uploads.
-- **Theme songs:** community picks from OvertureDB and LizardByte's
-  [ThemerrDB](https://github.com/LizardByte/ThemerrDB), or anything on YouTube,
-  with a preview before you save.
-- **Collections:** built from 50+ criteria, lists, franchises and people, or one
-  per decade, genre or studio, and kept in sync. Missing titles can be requested
-  from Radarr and Sonarr.
-- **Automation:** scheduled syncs, artwork and theme runs, with your own sources
-  in your own order.
-- **Local files:** art and themes are saved beside your media, shared by all your
-  servers and safe through reinstalls.
-- **Planning ahead:** pick art and themes for titles you don't have yet, and
-  they are downloaded when the media arrives.
-- **A tidy library:** Renamer standardizes asset filenames, and Audit checks that
-  your server shows and plays the files on disk.
-- **On every device:** install it as an app from the browser, on desktop or phone.
+## Features
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-background-split.webp" alt="Backgrounds for The Cabinet of Dr. Caligari from Plex and Jellyfin, in light mode above a diagonal and dark mode below it" />
-</p>
+- **Artwork:** Choose posters, backgrounds and season posters from your media
+  servers, TMDB and OvertureDB, or upload your own.
+- **Theme songs:** Preview and save songs from OvertureDB, LizardByte's
+  [ThemerrDB](https://github.com/LizardByte/ThemerrDB) and YouTube.
+- **Collections:** Build them from 50+ criteria, lists, franchises and people, or
+  create one per decade, genre or studio. Overture keeps them in sync and can
+  request missing titles from Radarr and Sonarr.
+- **Automation:** Schedule library syncs and artwork and theme downloads, with
+  the sources and order you choose.
+- **Local files:** Art and themes are saved beside your media, so all your
+  servers can use them and they survive reinstalls.
+- **Future titles:** Choose art and themes before you have the media. Overture
+  downloads them when it arrives.
+- **Maintenance:** Rename artwork and theme files with nonstandard names, and
+  find and fix the ones your servers don't show or play.
+- **Web app:** Install Overture from your browser on desktop or phone.
 
 ## Screenshots
 
+### Light and dark mode
+
+Overture follows your system's mode, or you can set light or dark yourself. You
+can also choose an accent color and increase the contrast.
+
+<img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-background-split.webp" alt="Backgrounds for The Cabinet of Dr. Caligari from Plex and Jellyfin, in light mode above a diagonal and dark mode below it" />
+
 ### Compare artwork
 
-Browse posters, backgrounds and season posters from your media servers, TMDB and
-OvertureDB on one page, highest resolution first. One click saves your pick
-beside your media, another finds the closest match to the art you already have,
-and you can paste, drop or upload your own.
+See posters, backgrounds and season posters from your media servers, TMDB and
+OvertureDB on one page, highest resolution first. Click one to save it, find the
+closest matches to your current art, or paste, drop or upload your own.
 
 <a href="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-poster-dark.webp">
   <picture>
@@ -64,9 +67,9 @@ and you can paste, drop or upload your own.
 
 ### Preview themes
 
-Listen before you choose. Community picks are ready to play, and YouTube is
-searched for you as you open a title. Saving one downloads it as an MP3 beside
-your media, with its loudness evened out if you like.
+Play community picks and YouTube results before you choose. Overture searches
+YouTube when you open a title and saves your choice as an MP3, with optional
+loudness normalization.
 
 <a href="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-themes-dark.webp">
   <picture>
@@ -77,10 +80,10 @@ your media, with its loudness evened out if you like.
 
 ### Build collections from 50+ criteria
 
-Mix genres, ratings, people, video and audio formats, streaming services and
-TMDB or MDBList lists in nested groups. Values from your own library complete as
-you type, with how many titles each has, and you can search TMDB for people and
-franchises by name. Preview the members, then let every sync keep them current.
+Combine genres, ratings, people, video and audio formats, streaming services and
+TMDB or MDBList lists in nested groups. Overture suggests values from your
+library as you type and shows how many titles have each. Search TMDB for people
+and franchises by name, and preview the members before you save.
 
 <a href="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/collection-configure-dark.webp">
   <picture>
@@ -91,9 +94,9 @@ franchises by name. Preview the members, then let every sync keep them current.
 
 ### Automate with your own source order
 
-Fill a whole library with art and themes in one run, or on a schedule. Put the
-sources in the order you trust them, and decide which may replace what you have
-and which only fill the gaps. Files that go missing are downloaded again.
+Fill your whole library with art and themes in one run, now or on a schedule.
+Set the order of the sources, and which may replace what you have or only fill
+gaps. Overture downloads missing files again.
 
 <a href="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/operations-assets-dark.webp">
   <picture>
@@ -104,14 +107,14 @@ and which only fill the gaps. Files that go missing are downloaded again.
 
 ## Contributing
 
-Share artwork and theme selections with OvertureDB from inside Overture, or
-help improve Overture itself with the [contributor guide](https://autogitr.github.io/Overture/overture/developer/contributing).
+Share your artwork and theme choices with OvertureDB from inside Overture. To
+work on Overture itself, read the [contributor guide](https://autogitr.github.io/Overture/overture/developer/contributing).
 Report security issues [privately](SECURITY.md).
 
 ## License
 
 Overture is licensed under [AGPL-3.0](../LICENSE).
 
-Overture and OvertureDB are not affiliated with or endorsed by Plex, Jellyfin,
-Emby, TMDB, LizardByte (ThemerrDB) or any other project or service they work
-with.
+Overture and OvertureDB are independent projects, not affiliated with or
+endorsed by Plex, Jellyfin, Emby, TMDB, LizardByte (ThemerrDB) or any other
+service they use.
