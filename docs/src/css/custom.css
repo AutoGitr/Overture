@@ -119,8 +119,9 @@
   overflow-x: auto;
 }
 
-/* A screenshot comes in both color modes, told apart as GitHub does. */
-[data-theme="light"] img[src$="#gh-dark-mode-only"],
-[data-theme="dark"] img[src$="#gh-light-mode-only"] {
+/* A screenshot comes in both color modes, told apart as GitHub does. The
+   button that enlarges it is hidden too, so the keyboard skips it. */
+[data-theme="light"] button:has(> img[src$="#gh-dark-mode-only"]),
+[data-theme="dark"] button:has(> img[src$="#gh-light-mode-only"]) {
   display: none;
 }

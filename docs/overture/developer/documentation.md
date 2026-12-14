@@ -49,7 +49,7 @@ asks for it here.
 - Name them `<area>-<view>-<light|dark>.webp`, such as `movie-poster-dark.webp`,
   and take each in both color modes. Show both one after the other, ending the
   paths in `#gh-light-mode-only` and `#gh-dark-mode-only`, so the site shows the
-  one that fits.
+  one that fits and enlarges it on click.
 - The README opens with one view split along the diagonal, light above and dark
   below, named `<area>-<view>-split.webp`. Everywhere else, show a whole image
   in the reader's own mode.
