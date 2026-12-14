@@ -32,45 +32,6 @@ reinstalls or switches.
   <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-background-split.webp" alt="Backgrounds for The Cabinet of Dr. Caligari from Plex and Jellyfin, in light mode above a diagonal and dark mode below it" />
 </p>
 
-<table>
-  <tr>
-    <td width="50%" align="center">
-      <b>Compare artwork</b><br />
-      <i>Every server, TMDB and OvertureDB on one page</i><br /><br />
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-poster-dark.webp" />
-        <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-poster-light.webp" alt="Poster candidates for Metropolis from Plex and Jellyfin" />
-      </picture>
-    </td>
-    <td width="50%" align="center">
-      <b>Preview themes</b><br />
-      <i>Play community picks and YouTube results</i><br /><br />
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-themes-dark.webp" />
-        <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-themes-light.webp" alt="Four theme songs for Sintel, ready to play and select" />
-      </picture>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <b>Build collections from 50+ criteria</b><br />
-      <i>Kept in sync on every media server</i><br /><br />
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/collection-configure-dark.webp" />
-        <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/collection-configure-light.webp" alt="Nested criteria for a collection, such as decade, duration, genre and director" />
-      </picture>
-    </td>
-    <td width="50%" align="center">
-      <b>Automate with your own source order</b><br />
-      <i>Scheduled runs that keep your own choices</i><br /><br />
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/operations-assets-dark.webp" />
-        <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/operations-assets-light.webp" alt="A run over Plex and Jellyfin libraries, with its sources in order" />
-      </picture>
-    </td>
-  </tr>
-</table>
-
 ## Features
 
 - **Artwork in one place.** Compare candidates from your media server, TMDB and
@@ -91,6 +52,62 @@ reinstalls or switches.
 - **Keep the library tidy.** Renamer standardizes asset filenames, and Audit
   checks that your server shows and plays the files on disk.
 - **Installable app.** Install Overture from the browser on desktop or phone.
+
+## Screenshots
+
+### Compare artwork
+
+Browse posters, backgrounds and season posters from your media servers, TMDB and
+OvertureDB on one page, highest resolution first. One click saves your pick
+beside your media, another finds the closest match to the art you already have,
+and you can paste, drop or upload your own.
+
+<a href="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-poster-dark.webp">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-poster-dark.webp" />
+    <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-poster-light.webp" alt="Poster candidates for Metropolis from Plex and Jellyfin" />
+  </picture>
+</a>
+
+### Preview themes
+
+Listen before you choose. Community picks are ready to play, and YouTube is
+searched for you as you open a title. Saving one downloads it as an MP3 beside
+your media, with its loudness evened out if you like.
+
+<a href="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-themes-dark.webp">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-themes-dark.webp" />
+    <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-themes-light.webp" alt="Four theme songs for Sintel, ready to play and select" />
+  </picture>
+</a>
+
+### Build collections from 50+ criteria
+
+Mix genres, ratings, people, video and audio formats, streaming services and
+TMDB or MDBList lists in nested groups. Values from your own library complete as
+you type, with how many titles each has, and you can search TMDB for people and
+franchises by name. Preview the members, then let every sync keep them current.
+
+<a href="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/collection-configure-dark.webp">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/collection-configure-dark.webp" />
+    <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/collection-configure-light.webp" alt="Nested criteria for a collection, such as decade, duration, genre and director" />
+  </picture>
+</a>
+
+### Automate with your own source order
+
+Fill a whole library with art and themes in one run, or on a schedule. Put the
+sources in the order you trust them, and decide which may replace what you have
+and which only fill the gaps. Files that go missing are downloaded again.
+
+<a href="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/operations-assets-dark.webp">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/operations-assets-dark.webp" />
+    <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/operations-assets-light.webp" alt="A run over Plex and Jellyfin libraries, with its sources in order" />
+  </picture>
+</a>
 
 ## Contributing
 
