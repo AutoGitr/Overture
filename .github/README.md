@@ -28,37 +28,45 @@ Your choices are saved as ordinary files beside your media, named the way your
 media server expects, so they are backed up with it and survive server
 reinstalls or switches.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-background-split.webp" alt="Backgrounds for The Cabinet of Dr. Caligari from Plex and Jellyfin, in light mode above a diagonal and dark mode below it" />
+</p>
+
 <table>
   <tr>
     <td width="50%" align="center">
+      <b>Compare artwork</b><br />
+      <i>Every server, TMDB and OvertureDB on one page</i><br /><br />
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-poster-dark.webp" />
         <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-poster-light.webp" alt="Poster candidates for Metropolis from Plex and Jellyfin" />
       </picture>
-      <br /><b>Compare artwork</b>
     </td>
     <td width="50%" align="center">
+      <b>Preview themes</b><br />
+      <i>Play community picks and YouTube results</i><br /><br />
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-themes-dark.webp" />
         <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-themes-light.webp" alt="Four theme songs for Sintel, ready to play and select" />
       </picture>
-      <br /><b>Preview themes</b>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
+      <b>Build collections from 50+ criteria</b><br />
+      <i>Kept in sync on every media server</i><br /><br />
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/collection-configure-dark.webp" />
         <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/collection-configure-light.webp" alt="Nested criteria for a collection, such as decade, duration, genre and director" />
       </picture>
-      <br /><b>Build collections from 50+ criteria</b>
     </td>
     <td width="50%" align="center">
+      <b>Automate with your own source order</b><br />
+      <i>Scheduled runs that keep your own choices</i><br /><br />
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/operations-assets-dark.webp" />
         <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/operations-assets-light.webp" alt="A run over Plex and Jellyfin libraries, with its sources in order" />
       </picture>
-      <br /><b>Automate with your own source order</b>
     </td>
   </tr>
 </table>

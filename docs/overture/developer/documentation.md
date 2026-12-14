@@ -50,6 +50,9 @@ asks for it here.
   and take each in both color modes. Show both one after the other, ending the
   paths in `#gh-light-mode-only` and `#gh-dark-mode-only`, so the site shows the
   one that fits.
+- The README opens with one view split along the diagonal, light above and dark
+  below, named `<area>-<view>-split.webp`. Everywhere else, show a whole image
+  in the reader's own mode.
 - Show the whole app in a window of 1440×900 at twice the pixel density. Crop
   only collection criteria, wide enough to show the rest of the criteria.
 - Show what the area is about: candidates and themes for movies and shows,
