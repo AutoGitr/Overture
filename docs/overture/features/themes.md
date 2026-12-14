@@ -8,8 +8,9 @@ description: Theme songs from OvertureDB, ThemerrDB and YouTube, saved as MP3.
 
 Choose a pick from [OvertureDB](overturedb.md), the community catalog, search
 YouTube, or paste a YouTube link; every candidate has a preview. OvertureDB
-also includes [ThemerrDB](https://github.com/LizardByte/ThemerrDB)'s themes,
-marked **ThemerrDB** and a source of their own in runs.
+also includes the themes of [ThemerrDB](https://github.com/LizardByte/ThemerrDB),
+a separate project by LizardByte, marked **ThemerrDB** and a source of their own
+in runs.
 Saving downloads it as `theme.mp3` beside the media, optionally
 loudness-normalized. Servers play it once theme music is on; see
 [Media server settings](../install/server-settings.mdx).

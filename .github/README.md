@@ -19,39 +19,32 @@ _Artwork, collections & themes for Plex, Jellyfin and Emby_
 
 </div>
 
-Overture gives you complete control of your media library's look and sound.
-Choose posters, backgrounds, season posters and theme songs yourself, or let
-scheduled runs handle it automatically with the community picks in
+Overture gives you complete control of the artwork, theme songs and collections
+of your Plex, Jellyfin and Emby libraries. Choose everything yourself, or let
+scheduled runs do the work with the community picks in
 [OvertureDB](https://github.com/AutoGitr/OvertureDB).
 
-Your choices are saved as ordinary files beside your media, named the way your
-media server expects, so they are backed up with it and survive server
-reinstalls or switches.
+- **Artwork:** posters, backgrounds and season posters from your media servers,
+  TMDB and OvertureDB, or your own uploads.
+- **Theme songs:** community picks from OvertureDB and LizardByte's
+  [ThemerrDB](https://github.com/LizardByte/ThemerrDB), or anything on YouTube,
+  with a preview before you save.
+- **Collections:** built from 50+ criteria, lists, franchises and people, or one
+  per decade, genre or studio, and kept in sync. Missing titles can be requested
+  from Radarr and Sonarr.
+- **Automation:** scheduled syncs, artwork and theme runs, with your own sources
+  in your own order.
+- **Local files:** art and themes are saved beside your media, shared by all your
+  servers and safe through reinstalls.
+- **Planning ahead:** pick art and themes for titles you don't have yet, and
+  they are downloaded when the media arrives.
+- **A tidy library:** Renamer standardizes asset filenames, and Audit checks that
+  your server shows and plays the files on disk.
+- **On every device:** install it as an app from the browser, on desktop or phone.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-background-split.webp" alt="Backgrounds for The Cabinet of Dr. Caligari from Plex and Jellyfin, in light mode above a diagonal and dark mode below it" />
 </p>
-
-## Features
-
-- **Artwork in one place.** Compare candidates from your media server, TMDB and
-  OvertureDB, sorted by resolution and ranked by visual similarity to your
-  existing selection, or paste a link or upload your own.
-- **Themes with a preview.** Choose from OvertureDB, the community catalog that
-  also includes [ThemerrDB](https://github.com/LizardByte/ThemerrDB)'s themes,
-  search YouTube or paste a link, and save as MP3 with optional loudness
-  normalization.
-- **Collections that maintain themselves.** Build collections from criteria,
-  TMDB franchises and lists, MDBList lists and people, or one per decade, genre
-  or studio; Overture keeps them in sync and can request missing titles from
-  Radarr or Sonarr.
-- **Automation you control.** Schedule library syncs and artwork or theme runs,
-  with your own sources and order; saved choices are kept by default.
-- **Choose ahead of time.** Pick art and themes for titles you don't have yet;
-  Overture downloads them when the media arrives.
-- **Keep the library tidy.** Renamer standardizes asset filenames, and Audit
-  checks that your server shows and plays the files on disk.
-- **Installable app.** Install Overture from the browser on desktop or phone.
 
 ## Screenshots
 
@@ -118,3 +111,7 @@ Report security issues [privately](SECURITY.md).
 ## License
 
 Overture is licensed under [AGPL-3.0](../LICENSE).
+
+Overture and OvertureDB are not affiliated with or endorsed by Plex, Jellyfin,
+Emby, TMDB, LizardByte (ThemerrDB) or any other project or service they work
+with.

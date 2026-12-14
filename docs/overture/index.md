@@ -7,11 +7,11 @@ description: What Overture does and how it fits with OvertureDB.
 
 # Overture
 
-Overture chooses the posters, backgrounds, season posters and theme songs of
-your Plex, Jellyfin and Emby libraries: by hand, or on a schedule with the
-community picks in [OvertureDB](/overturedb).
+Overture gives you complete control of the artwork, theme songs and collections
+of your Plex, Jellyfin and Emby libraries. Choose everything yourself, or let
+scheduled runs do the work with the community picks in [OvertureDB](/overturedb).
 
-Choices are saved as ordinary files beside your media, named the way your
+Art and themes are saved as ordinary files beside your media, named the way your
 servers read them, so they survive server reinstalls and switches.
 
 ![The poster candidates of Metropolis, from Plex and Jellyfin](images/movie-poster-light.webp#gh-light-mode-only)
@@ -23,8 +23,9 @@ servers read them, so they survive server reinstalls and switches.
   sorted by resolution and ranked by similarity. Paste, drop or upload your
   own.
 - **Themes with a preview.** OvertureDB's community picks, which include
-  [ThemerrDB](https://github.com/LizardByte/ThemerrDB)'s themes, YouTube search
-  or a pasted link, saved as MP3 with optional loudness normalization.
+  those of LizardByte's [ThemerrDB](https://github.com/LizardByte/ThemerrDB),
+  YouTube search or a pasted link, saved as MP3 with optional loudness
+  normalization.
 - **Collections that maintain themselves.** Built from criteria, TMDB
   franchises and lists, MDBList lists and people, or one per decade, genre or
   studio, kept in sync on a schedule, with missing titles requested from
