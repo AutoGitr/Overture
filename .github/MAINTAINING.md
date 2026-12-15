@@ -101,6 +101,11 @@ Run `bun run generate:brand --sync-db` from `frontend/` to regenerate both
 products and copy every OvertureDB export to the sibling checkout's
 `.github/brand/`. Without `--sync-db`, only Overture's checkout is updated.
 
+The full export set is in `.github/brand/`, where the README and the docs site
+read it. The app's icons are in `frontend/public/`, with the few exports it
+shows copied into `frontend/public/brand/`, so the image ships nothing it does
+not use.
+
 `frontend/scripts/generate-brand.ts` owns the palettes, exact mark geometry,
 optical sizes and layout. The wordmarks and approved tagline are outlined SVGs
 in `frontend/design/`; exported mark SVGs in that directory are generated. The
@@ -118,9 +123,9 @@ the browser or build machine.
   hexagon proportions, so square canvases have equal space on the left and
   right.
 - `favicon.svg`: Overture's square tab SVG; PNG fallbacks cover 16 and 32px.
-- PWA icons use the complete square canvas. Maskable icons keep the mark
-  inside the 80%-diameter safe circle; Apple icons use an opaque background
-  and 10% inset. These backgrounds fill the canvas, and the mark insets
+- PWA and Apple icons use an opaque background and a 10% inset, so they stay
+  legible on light launchers and app stores. Maskable icons keep the mark
+  inside the 80%-diameter safe circle. These backgrounds fill the canvas, and the mark insets
   protect it from device cropping. Social cards keep intentional space around
   the logo.
 
@@ -129,7 +134,5 @@ centre the icon and text block vertically or horizontally as appropriate.
 Spacing between parts is intentional; there is no additional transparent
 border around the composite. Do not stretch Prism to fill a square.
 
-The app caches only the brand assets it uses. Full export sets remain
-available for repository headers and other uses without bloating the offline
-cache. This site serves them from `frontend/public/brand/` too, so a
-regeneration updates the docs as well.
+The docs site serves the full set from `.github/brand/`, so a regeneration
+updates it as well.

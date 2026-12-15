@@ -2,8 +2,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutoGitr/Overture/main/frontend/public/brand/overture-logo-stacked-dark.svg" />
-  <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/frontend/public/brand/overture-logo-stacked-light.svg" alt="Overture" width="260" />
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutoGitr/Overture/main/.github/brand/overture-logo-stacked-dark.svg" />
+  <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/.github/brand/overture-logo-stacked-light.svg" alt="Overture" width="260" />
 </picture>
 
 _Artwork, collections & themes for Plex, Jellyfin and Emby_

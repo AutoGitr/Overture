@@ -43,7 +43,7 @@ fi
 if echo "$CHANGED_FILES" | grep -Eq '^(src/|tests/|scripts/.+\.py$|packaging/.+\.py$|typings/|\.python-version$|pyproject\.toml$|uv\.lock$)'; then BACKEND_CHANGED=true; fi
 if echo "$CHANGED_FILES" | grep -Eq '^(frontend/|openapi/\.?redocly\.)'; then FRONTEND_CHANGED=true; fi
 if echo "$CHANGED_FILES" | grep -Eq '^(src/|frontend/src/|scripts/|docs/overture/|\.jscpd\.json$)'; then DUPLICATION_CHANGED=true; fi
-if echo "$CHANGED_FILES" | grep -Eq '^(docs/|\.github/CHANGELOG\.md$|frontend/public/brand/)'; then DOCS_CHANGED=true; fi
+if echo "$CHANGED_FILES" | grep -Eq '^(docs/|\.github/CHANGELOG\.md$|\.github/brand/)'; then DOCS_CHANGED=true; fi
 if echo "$CHANGED_FILES" | grep -Eq "^(src/|frontend/|scripts/api-compat\.sh$|scripts/(contracts|generate_ws_types|generate_settings_defaults|catalog_contract|preset_contract|sync_skills)\.py|openapi/(overture\.json|\.?redocly\..*)$|pyproject\.toml$)"; then CONTRACTS_CHANGED=true; fi
 
 if [ "$BACKEND_CHANGED" = false ] && [ "$FRONTEND_CHANGED" = false ] && [ "$CONTRACTS_CHANGED" = false ] && [ "$DOCS_CHANGED" = false ]; then

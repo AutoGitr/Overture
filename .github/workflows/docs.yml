@@ -10,13 +10,13 @@ on:
     paths:
       - docs/**
       - .github/CHANGELOG.md
-      - frontend/public/brand/**
+      - .github/brand/**
       - .github/workflows/docs.yml
   pull_request:
     paths:
       - docs/**
       - .github/CHANGELOG.md
-      - frontend/public/brand/**
+      - .github/brand/**
       - .github/workflows/docs.yml
   repository_dispatch:
     types: [overturedb-docs]

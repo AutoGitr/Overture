@@ -28,6 +28,7 @@
 - **Collections:** **Request missing** goes on with the other titles when TMDB cannot answer for one, and names it, instead of ending the whole request.
 - **Docker:** A media-server secret in `/run/secrets` that links to a file outside that folder is skipped with a warning, as the other secrets are.
 - **Interface:** Logs, counts and paths use JetBrains Mono on every device, instead of whichever monospace font it has, and labels in logs are centred.
+- **Interface:** The installed app's icon has a background of its own, so it stays clear on a light home screen, launcher or taskbar instead of looking washed out. An app installed before may keep the old icon until the browser updates it.
 - **Operations:** An image of more than about 179 megapixels in a media folder no longer ends the whole Renamer scan.
 - **Operations:** An unexpected error during a sync, a collection update or a schedule is logged with its traceback, instead of only its short message.
 - **Operations:** An unexpected error on one title, collection or audited file is counted as that one's failure, instead of ending the whole run.

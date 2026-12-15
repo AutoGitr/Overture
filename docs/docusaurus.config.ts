@@ -64,9 +64,9 @@ const config: Config = {
   },
   future: { v4: true, faster: true },
 
-  // Brand assets come from the web app, so the site and the app never carry
-  // two copies; the stylesheet bundles its fonts from there too.
-  staticDirectories: ["static", "../frontend/public/brand"],
+  // Brand assets come from the full export set, so the site and the repository
+  // never carry two copies; the stylesheet bundles the app's fonts.
+  staticDirectories: ["static", "../.github/brand"],
 
   i18n: { defaultLocale: "en", locales: ["en"] },
 

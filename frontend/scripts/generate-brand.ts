@@ -4,6 +4,10 @@ import { access, copyFile, mkdir, readFile, readdir, writeFile } from "node:fs/p
 import { fileURLToPath } from "node:url";
 
 const publicDir = new URL("../public/", import.meta.url);
+/** The full export set: repository headers, the docs site and OvertureDB read it from here. */
+const brandDir = new URL("../../.github/brand/", import.meta.url);
+/** The exports the app itself shows, copied into `public/brand/`. */
+const APP_EXPORTS = ["logo.svg", "logo-inline.svg", "tab.svg"] as const;
 const designDir = new URL("../design/", import.meta.url);
 /** The mark's three rings, outermost first. */
 const RINGS = [0, 1, 2] as const;
@@ -131,12 +135,19 @@ async function saveSvg(name: string, source: string): Promise<void> {
     encoding: "utf8",
     cwd: fileURLToPath(new URL("../", import.meta.url)),
   });
-  await writeFile(new URL(name, publicDir), formatted);
+  await writeFile(target(name), formatted);
 }
 
 async function savePng(name: string, source: string, width: number): Promise<void> {
   const renderer = new Resvg(source, { ...renderOptions, fitTo: { mode: "width", value: width } });
-  await writeFile(new URL(name, publicDir), renderer.render().asPng());
+  await writeFile(target(name), renderer.render().asPng());
+}
+
+/** Where an export goes: `brand/` names into the full set, the rest into `public/`. */
+function target(name: string): URL {
+  return name.startsWith("brand/")
+    ? new URL(name.slice("brand/".length), brandDir)
+    : new URL(name, publicDir);
 }
 
 function lockups(icon: Graphic, wordmark: Graphic, tagline: Graphic) {
@@ -179,6 +190,7 @@ function lockups(icon: Graphic, wordmark: Graphic, tagline: Graphic) {
 }
 
 const tagline = await outlined("overture-tagline");
+await mkdir(brandDir, { recursive: true });
 await mkdir(new URL("brand/", publicDir), { recursive: true });
 for (const product of ["overture", "overturedb"] as const) {
   const icon = mark(product);
@@ -222,6 +234,12 @@ for (const product of ["overture", "overturedb"] as const) {
     )}`,
   );
   await savePng(`brand/${product}-social.png`, themed(social.source, "dark"), 1200);
+  for (const name of APP_EXPORTS) {
+    await copyFile(
+      new URL(`${product}-${name}`, brandDir),
+      new URL(`brand/${product}-${name}`, publicDir),
+    );
+  }
   if (product !== "overture") continue;
 
   await savePng("og.png", themed(social.source, "dark"), 1200);
@@ -234,13 +252,6 @@ for (const product of ["overture", "overturedb"] as const) {
         size,
       );
     }
-  }
-  for (const size of [192, 512]) {
-    await savePng(
-      `pwa-${size}x${size}.png`,
-      themed(svg(size, size, place(icon, 0, 0, size, size)).source, "dark"),
-      size,
-    );
   }
   const safeSize = (512 * 0.4 * icon.width) / icon.radius;
   const launcher = svg(
@@ -260,6 +271,11 @@ for (const product of ["overture", "overturedb"] as const) {
     `<rect width="512" height="512" fill="${background}"/>${place(icon, 51.2, 51.2, 409.6, 409.6)}`,
   );
   await savePng("apple-touch-icon.png", themed(apple.source, "dark"), 180);
+  // The tile's own background keeps the mark legible on a light launcher,
+  // taskbar or app store, where a transparent icon looks washed out.
+  for (const size of [192, 512]) {
+    await savePng(`pwa-${size}x${size}.png`, themed(apple.source, "dark"), size);
+  }
   await savePng("pwa-maskable-512x512.png", themed(launcher.source, "dark"), 512);
 }
 if (process.argv.includes("--sync-db")) {
@@ -267,11 +283,13 @@ if (process.argv.includes("--sync-db")) {
   await access(new URL("pyproject.toml", repo));
   const destination = new URL(".github/brand/", repo);
   await mkdir(destination, { recursive: true });
-  const exported = await readdir(new URL("brand/", publicDir));
+  const exported = await readdir(brandDir);
   for (const name of exported) {
     if (name.startsWith("overturedb-")) {
-      await copyFile(new URL(`brand/${name}`, publicDir), new URL(name, destination));
+      await copyFile(new URL(name, brandDir), new URL(name, destination));
     }
   }
 }
-process.stdout.write(`Brand assets exported to ${fileURLToPath(publicDir)}\n`);
+process.stdout.write(
+  `Brand assets exported to ${fileURLToPath(brandDir)}, and the app's to ${fileURLToPath(publicDir)}\n`,
+);
