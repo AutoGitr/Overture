@@ -29,6 +29,7 @@ lazy from overture.domain import (
     MediaType,
     ServerAsset,
     ServerType,
+    TermKind,
 )
 lazy from overture.integrations.tmdb import TMDBClient, TmdbFacts
 lazy from overture.jobs import results as job_results
@@ -150,10 +151,10 @@ class FakeProvider:
     ) -> AsyncIterator[list[ServerItem]]:
         yield self.items
 
-    async def get_directors(
+    async def get_credits(
         self, _server_item_ids: list[str]
-    ) -> dict[str, tuple[str, ...]]:
-        raise AssertionError("Plex items carry their directors")
+    ) -> dict[str, dict[TermKind, tuple[str, ...]]]:
+        raise AssertionError("Plex items carry their credits")
 
 
 async def test_staged_listing_rejects_duplicate_ids_across_pages(

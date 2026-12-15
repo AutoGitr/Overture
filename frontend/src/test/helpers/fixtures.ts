@@ -232,7 +232,7 @@ export function season(
 ): SeasonRead {
   const { poster, ...rest } = overrides;
   return {
-    file_count: 1,
+    episode_count: 1,
     id: 1,
     last_matched_at: null,
     folder_path: null,
@@ -357,7 +357,6 @@ export function dimension(
 ): CollectionDimensionRead {
   return {
     title_format: "{value}",
-    smart_only: false,
     strip_prefix: "",
     strip_suffix: "",
     order_type: null,
@@ -883,6 +882,8 @@ export function auditResult(overrides: Partial<AuditResult> = {}): AuditResult {
     item_id: 1,
     collection_id: null,
     season_id: null,
+    media_type: "movie",
+    season_num: null,
     art_type: "poster",
     status: "phash_mismatch",
     title: "Alien",

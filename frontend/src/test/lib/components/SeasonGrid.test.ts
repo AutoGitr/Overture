@@ -12,7 +12,7 @@ const show = mediaItem({ id: 7, title: "Twin Peaks", media_type: "show" });
 const movie = mediaItem({ id: 8, title: "Alien", media_type: "movie" });
 
 function seasons(title: string) {
-  return [fixtureSeason({ id: 70, media_item_id: 7, season_num: 1, title, file_count: 3 })];
+  return [fixtureSeason({ id: 70, media_item_id: 7, season_num: 1, title, episode_count: 3 })];
 }
 
 describe("SeasonGrid query lifecycle", () => {
@@ -27,6 +27,7 @@ describe("SeasonGrid query lifecycle", () => {
     const view = renderWithQueryClient(SeasonGrid, { item: show, preview: null });
 
     expect(await view.findByText("Season 1")).toBeInTheDocument();
+    expect(view.getByText("3 episodes")).toBeInTheDocument();
   });
 
   it("refreshes rendered seasons after invalidation", async () => {

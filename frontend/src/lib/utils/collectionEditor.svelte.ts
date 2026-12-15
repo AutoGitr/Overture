@@ -25,10 +25,9 @@ import { chooseAction, confirmAction, createNotifier } from "../stores/notificat
 import { settingsState } from "../stores/settingsState.svelte";
 import { emptyGroup } from "./collectionCriteria";
 import {
+  collectionBody,
   CollectionRuleForm,
   defaultRule,
-  optionsBody,
-  ruleBody,
   setLibrary,
 } from "./collectionFormShared.svelte";
 import { CriteriaPreview } from "./criteriaPreview.svelte";
@@ -59,45 +58,11 @@ export class CollectionEditor extends CollectionRuleForm {
   // Drafts reset when saved fields change, not when unrelated collection data changes.
   private readonly savedTitle = $derived.by(() => this.current().title);
   title = $derived(this.savedTitle);
-  private readonly savedSortExpression = $derived.by(
-    () => this.current().sort_title_format ?? this.saved()?.rule?.sort_title_format ?? "",
-  );
-  sortTitleFormat = $derived(this.savedSortExpression);
   private readonly savedGroup = $derived.by(() => this.current().collection_group);
   // Only a collection Overture manages has an editor, and every one names a group.
   collectionGroup = $derived(this.savedGroup ?? "");
-  private readonly savedCollectionMode = $derived.by(
-    () => this.saved()?.rule?.collection_mode ?? null,
-  );
-  collectionMode = $derived(this.savedCollectionMode);
-  private readonly savedVisibleHome = $derived.by(() => this.saved()?.rule?.visible_home ?? null);
-  visibleHome = $derived<boolean | null>(this.savedVisibleHome);
-  private readonly savedSummaryExpression = $derived.by(
-    () => this.current().summary_format ?? this.saved()?.rule?.summary_format ?? "",
-  );
-  summaryFormat = $derived(this.savedSummaryExpression);
-  private readonly savedActiveStart = $derived.by(() => this.current().active_start_mmdd);
-  activeStartMmdd = $derived(this.savedActiveStart ?? "");
-  private readonly savedActiveEnd = $derived.by(() => this.current().active_end_mmdd);
-  activeEndMmdd = $derived(this.savedActiveEnd ?? "");
-  private readonly savedDeleteWhenInactive = $derived.by(() => this.current().delete_when_inactive);
-  deleteWhenInactive = $derived(this.savedDeleteWhenInactive);
-  private readonly savedCollectionFiltering = $derived.by(
-    () => this.saved()?.rule?.collection_filtering ?? null,
-  );
-  collectionFiltering = $derived(this.savedCollectionFiltering);
-  private readonly savedVisibleShared = $derived.by(
-    () => this.saved()?.rule?.visible_shared ?? null,
-  );
-  visibleShared = $derived<boolean | null>(this.savedVisibleShared);
-  private readonly savedVisibleLibrary = $derived.by(
-    () => this.saved()?.rule?.visible_library ?? null,
-  );
-  visibleLibrary = $derived<boolean | null>(this.savedVisibleLibrary);
   private readonly savedTmdbId = $derived.by(() => this.current().tmdb_collection_id);
   tmdbCollectionId = $derived(this.savedTmdbId ?? undefined);
-  private readonly savedOrder = $derived.by(() => this.saved()?.rule?.order_type ?? null);
-  orderType = $derived<CollectionOrder | null>(this.savedOrder);
   /** The saved rule's editable part, taken once its details load. */
   readonly #rule = draftOf(() => editableRule(this.saved()), defaultRule());
   get rule() {
@@ -232,10 +197,7 @@ export class CollectionEditor extends CollectionRuleForm {
 
   /** Save in Overture; with `sync`, then open Sync with only this collection chosen. */
   async save(sync = false) {
-    // Its set decides a generated collection's criteria, so those are left out.
-    const body = this.generated
-      ? optionsBody(this)
-      : { ...optionsBody(this), rule: ruleBody(this) };
+    const body = collectionBody(this);
     return this.perform(async () => {
       const saved = await this.updateRequest.mutateAsync({ ...this.target, body });
       storeCollectionDetail(saved);

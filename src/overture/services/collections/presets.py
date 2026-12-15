@@ -38,8 +38,8 @@ lazy from overture.schemas.collections import (
     CollectionContent,
     CollectionContentPolicy,
     CollectionDetail,
-    FilterGroup,
 )
+lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.services.catalog.presets import fetch_presets
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.groups import CollectionGroups

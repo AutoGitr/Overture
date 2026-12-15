@@ -657,8 +657,7 @@ class CollectionArtService:
         collection art, so there is none to delete.
 
         Raises:
-            ConflictError: When a file is to be deleted, or the server
-                cannot delete artwork.
+            ConflictError: When a file is to be deleted.
         """
         if removal.delete_file:
             raise ConflictError(NO_COLLECTION_ART_FILE)
@@ -746,20 +745,8 @@ class CollectionArtService:
         comparison = await self._matcher.match_candidates(
             reference, candidates, threshold
         )
-        errors = list(comparison.errors)
-        if held is not None:
-            errors.extend(
-                await self._matcher.annotate_perfect(held, comparison.matches)
-            )
-        return ArtMatchResponse(
-            matches=sorted(
-                comparison.matches, key=lambda match: not match.perfect_match
-            ),
-            total_compared=comparison.compared,
-            prefiltered=comparison.prefiltered,
-            failed=comparison.failed,
-            errors=errors,
-            reference="local_file" if held else "media_server",
+        return await self._matcher.answer(
+            comparison, held, reference="local_file" if held else "media_server"
         )
 
     def _shown_copy(

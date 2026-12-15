@@ -1,16 +1,17 @@
 """Normalized media-server adapter contracts."""
 
-lazy from collections.abc import Callable
+lazy from collections.abc import Callable, Sequence
 lazy from dataclasses import dataclass, field
 lazy from datetime import date, datetime
 lazy from pathlib import PurePath, PurePosixPath, PureWindowsPath
-lazy from typing import Protocol
+lazy from typing import Protocol, Self
 
 lazy from overture.domain import (
     CollectionFiltering,
     CollectionMode,
     CollectionOrder,
     MediaType,
+    TermKind,
 )
 lazy from overture.utils.hashing import text_digest
 
@@ -407,7 +408,7 @@ class ServerSeason:
 
     num: int
     title: str | None = None
-    file_count: int = 0
+    episode_count: int = 0
     poster_url: str | None = None
     server_item_id: str | None = None
 
@@ -427,16 +428,16 @@ class ServerItem:
     library_id: str = ""
     #: Where Overture sees the item's folder.
     folder_path: str | None = None
-    directors: tuple[str, ...] = ()
-    #: Metadata version of a movie listed without its directors; the sync
+    #: The people credited in it, by :data:`~overture.domain.CREDIT_KINDS`.
+    credits: dict[TermKind, tuple[str, ...]] = field(
+        default_factory=dict[TermKind, tuple[str, ...]]
+    )
+    #: Metadata version of a title listed without its credits; the sync
     #: fetches them only when this differs from the stored version.
-    director_etag: str | None = None
+    credits_etag: str | None = None
     sort_title: str | None = None
     studio: str | None = None
     genres: tuple[str, ...] = ()
-    actors: tuple[str, ...] = ()
-    writers: tuple[str, ...] = ()
-    producers: tuple[str, ...] = ()
     countries: tuple[str, ...] = ()
     labels: tuple[str, ...] = ()
     content_rating: str | None = None
@@ -511,10 +512,9 @@ class CollectionDetails:
 
     title: str
     #: A value is written and locked; an empty one hands the field back to the
-    #: server, unlocked; ``None`` leaves it as it is, as for a collection
-    #: Overture does not manage.
-    summary: str | None
-    sort_title: str | None
+    #: server, unlocked.
+    summary: str
+    sort_title: str
     mode: CollectionMode
     order: CollectionOrder
     smart: bool
@@ -525,6 +525,36 @@ class CollectionDetails:
     #: It holds no members, as a separator: Plex keeps no hub for it, and its
     #: section's edits, which reach only collections with items, answer 404.
     empty: bool = False
+
+
+@dataclass(slots=True, frozen=True)
+class MemberChange:
+    """What turns a server collection's members into the wanted ones."""
+
+    #: The members it ends up with, in order.
+    wanted: list[str]
+    #: The wanted ones it lacks, in order.
+    additions: list[str]
+    removals: list[str]
+
+    @classmethod
+    def between(
+        cls, current: Sequence[str], members: Sequence[str], *, append: bool
+    ) -> Self:
+        """Compare *members* with the *current* ones, which *append* keeps last."""
+        held = set(current)
+        wanted = list(dict.fromkeys([*members, *current] if append else members))
+        kept = set(wanted)
+        return cls(
+            wanted=wanted,
+            additions=[member for member in wanted if member not in held],
+            removals=[member for member in current if member not in kept],
+        )
+
+    @property
+    def write(self) -> MemberWrite:
+        """What the collection holds once the change is made."""
+        return MemberWrite(self.wanted, len(self.additions), len(self.removals))
 
 
 @dataclass(slots=True, frozen=True)

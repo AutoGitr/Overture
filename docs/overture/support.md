@@ -1,5 +1,5 @@
 ---
-sidebar_position: 6
+sidebar_position: 7
 title: Support
 description: Where to get help, which releases get fixes, and how to report security problems.
 ---

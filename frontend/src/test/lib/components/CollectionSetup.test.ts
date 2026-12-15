@@ -99,6 +99,8 @@ const SEASONAL = {
         collection_group: "Holidays",
         active_start_mmdd: "12-01",
         active_end_mmdd: "12-26",
+        sort_title: "{Christmas}",
+        summary: "",
         criteria: { movie: ACTION },
         minimum_items: null,
         smart: false,
@@ -291,16 +293,19 @@ describe("collection setup flow", () => {
     expect(created).toMatchObject({
       title: "Christmas",
       collection_group: "Holidays",
-      active_start_mmdd: "12-01",
       rule: {
+        active_start_mmdd: "12-01",
+        // A sort title is kept as written, and an empty summary is the group's.
+        sort_title_format: "{{Christmas}}",
+        summary_format: null,
+        // How it is shown is this install's own, so the collection inherits it.
+        visible_home: null,
         libraries: [
           { library_id: "movies", criteria: ACTION },
           { library_id: "other", criteria: ACTION },
         ],
       },
     });
-    // How it is shown is this install's own, so the collection inherits it.
-    expect(created).not.toHaveProperty("visible_home");
     expect(postedBody(calls, "/api/collections/12/art/poster")).toEqual({
       url: "https://example.org/christmas.jpg",
       poster_style: "individual",
@@ -524,7 +529,7 @@ describe("collection setup flow", () => {
       calls.some((call) => call.init.method === "PUT" && call.url.includes("new_set=true")),
     ).toBe(true);
     await waitFor(() => expect(uiState.openPopup).toBe("operations"));
-    expect(syncSelection.groups).toEqual(["Decades"]);
+    expect(syncSelection.collections.groups).toEqual(["Decades"]);
     uiState.closePopup();
   });
 

@@ -56,4 +56,6 @@ themes.
 - [Install Overture](install/index.md) with Docker or as a Linux service.
 - [First steps](features/getting-started.md) after the first start.
 - [OvertureDB](/overturedb), the catalog behind the automatic choices.
+- [Reference](reference/media-servers.md): what each media server, collection
+  and external service supports, side by side.
 - [Support](support.md) for what is tested and where to ask for help.

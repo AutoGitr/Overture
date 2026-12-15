@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   allValuesSelected,
+  availableChoice,
+  chooseEveryCollection,
   filterAvailableValues,
   selectedValuesForAll,
   toggleCollectionGroup,
   toggleSelectedValue,
 } from "../../../lib/utils/popupSelection";
+
+const collections = [
+  { id: 1, title: "Alien", group: "Sagas" },
+  { id: 2, title: "Pixar", group: "Studios" },
+];
 
 describe("popup selection helpers", () => {
   it("restores only available values and toggles without mutation", () => {
@@ -26,16 +33,39 @@ describe("popup selection helpers", () => {
 
   it("counts every collection as every group chosen", () => {
     const available = ["Decades", "Sagas", "Studios"];
-    const groups = { all: false, groups: ["Sagas"] };
+    const sagas = { all: false, groups: ["Sagas"], ids: [] };
 
-    expect(toggleCollectionGroup({ all: true, groups: [] }, "Decades", available)).toEqual({
-      all: false,
-      groups: ["Sagas", "Studios"],
-    });
-    expect(toggleCollectionGroup(groups, "Sagas", available)).toEqual({ all: false, groups: [] });
     expect(
-      toggleCollectionGroup({ all: false, groups: ["Sagas", "Studios"] }, "Decades", available),
-    ).toEqual({ all: false, groups: ["Sagas", "Studios", "Decades"] });
-    expect(groups).toEqual({ all: false, groups: ["Sagas"] });
+      toggleCollectionGroup(chooseEveryCollection(true), "Decades", available, collections),
+    ).toEqual({ all: false, groups: ["Sagas", "Studios"], ids: [] });
+    expect(toggleCollectionGroup(sagas, "Sagas", available, collections)).toEqual(
+      chooseEveryCollection(false),
+    );
+    expect(sagas).toEqual({ all: false, groups: ["Sagas"], ids: [] });
+  });
+
+  it("takes a group's collections into the group, so unticking it leaves none behind", () => {
+    const single = { all: false, groups: [], ids: [1, 2] };
+
+    const grouped = toggleCollectionGroup(single, "Sagas", ["Sagas"], collections);
+    expect(grouped).toEqual({ all: false, groups: ["Sagas"], ids: [2] });
+    expect(toggleCollectionGroup(grouped, "Sagas", ["Sagas"], collections)).toEqual({
+      all: false,
+      groups: [],
+      ids: [2],
+    });
+  });
+
+  it("restores a collection choice without what no longer exists", () => {
+    expect(
+      availableChoice(
+        { all: false, groups: ["Sagas", "gone"], ids: [1, 2, 9] },
+        ["Sagas"],
+        collections,
+      ),
+    ).toEqual({ all: false, groups: ["Sagas"], ids: [2] });
+    expect(availableChoice({ all: true, groups: [], ids: [2] }, [], collections)).toEqual(
+      chooseEveryCollection(true),
+    );
   });
 });

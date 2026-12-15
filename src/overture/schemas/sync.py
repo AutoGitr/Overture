@@ -5,7 +5,7 @@ lazy from typing import Literal, Self
 
 lazy from pydantic import Field, model_validator
 
-lazy from overture.domain import IncrementalThemeOrder
+lazy from overture.domain import IncrementalThemeOrder, ScheduleKind
 lazy from overture.schemas.base import StrictBaseModel
 lazy from overture.schemas.common import JobEnvelope
 lazy from overture.schemas.schedules import ScheduleResponseBase, ScheduleWrite
@@ -100,7 +100,7 @@ class IncrementalSyncState(StrictBaseModel):
 class SyncScheduleResponse(ScheduleResponseBase):
     """Saved sync schedule response."""
 
-    kind: Literal["sync"] = "sync"
+    kind: Literal[ScheduleKind.SYNC] = ScheduleKind.SYNC
     config: SyncScheduleConfig
     state: IncrementalSyncState
 

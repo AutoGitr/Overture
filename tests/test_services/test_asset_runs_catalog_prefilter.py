@@ -194,7 +194,9 @@ async def test_partial_catalog_entry_drops_only_the_slots_it_lacks(
     db_session.add(public_show)
     await db_session.commit()
     seasons = [
-        season_factory(id=None, media_item_id=row_id(show), season_num=n, file_count=1)
+        season_factory(
+            id=None, media_item_id=row_id(show), season_num=n, episode_count=1
+        )
         for n in (1, 2)
     ]
     db_session.add_all(seasons)
@@ -317,7 +319,9 @@ async def test_season_posters_are_matched_by_season_num(
     await db_session.commit()
 
     seasons = [
-        season_factory(id=None, media_item_id=row_id(show), season_num=n, file_count=3)
+        season_factory(
+            id=None, media_item_id=row_id(show), season_num=n, episode_count=3
+        )
         for n in (1, 2)
     ]
     db_session.add_all(seasons)

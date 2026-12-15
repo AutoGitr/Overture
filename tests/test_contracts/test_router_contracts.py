@@ -19,6 +19,7 @@ lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import SeasonCopy
 lazy from overture.db.models.season import Season
+lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     ASSETS_MATCH_THRESHOLD_DEFAULT,
@@ -67,9 +68,6 @@ lazy from overture.schemas.audit import (
     AuditThemeDeleteTarget,
     FixAuditRequest,
 )
-lazy from overture.schemas.collections import (
-    collection_read,
-)
 lazy from overture.schemas.common import SaveSelectionResponse
 lazy from overture.schemas.library import (
     ItemFacts,
@@ -94,6 +92,8 @@ lazy from overture.services.audit.work import (
     item_audit_work,
     item_in_selected_roots,
 )
+lazy from overture.services.collections.policy import resolve_policy
+lazy from overture.services.collections.reader import collection_read
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.assets import season_poster_candidates
 lazy from overture.utils.http_security import API_KEY_HEADER
@@ -374,7 +374,7 @@ class TestLibraryResponseMappers:
                 id=2,
                 media_item_id=1,
                 season_num=1,
-                file_count=3,
+                episode_count=3,
                 art={"season_poster": {"url": "https://images.test/s.jpg"}},
             ),
             SeasonCopy(
@@ -402,7 +402,7 @@ class TestLibraryResponseMappers:
         )
         assert library.count == 5
         assert folder_roots_response({"movies": ["/movies"]}).shows == []
-        assert season.file_count == 3
+        assert season.episode_count == 3
         assert season.poster.url == "https://images.test/s.jpg"
         # The lead server's poster is named by its version; a title without a
         # copy shows none.
@@ -441,8 +441,10 @@ class TestCollectionResponseMappers:
             tmdb_id=10, title="Star Wars Collection", youtube_id_themerrdb="a" * 11
         )
         row = self._row()
+        settings = AppSettings()
+        policy = resolve_policy(settings)
         read = collection_read(
-            row, catalog, None, copies=row.copies, trust_no_theme=True
+            row, catalog, policy, copies=row.copies, settings=settings
         )
 
         assert read.server_poster_version is not None
@@ -452,7 +454,7 @@ class TestCollectionResponseMappers:
         # A replaced server image gets a new version; the same one keeps its version.
         replaced = self._row(thumb="provider-thumb-2")
         renamed = collection_read(
-            replaced, None, None, copies=replaced.copies, trust_no_theme=True
+            replaced, None, policy, copies=replaced.copies, settings=settings
         )
         assert renamed.server_poster_version is not None
         assert renamed.server_poster_version != read.server_poster_version

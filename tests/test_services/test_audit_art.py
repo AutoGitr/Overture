@@ -19,6 +19,7 @@ lazy from overture.db.ledger import (
     read_asset,
     record_content,
 )
+lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_collection import CollectionLibrary
 lazy from overture.db.models.media_item import MediaItem
@@ -491,9 +492,12 @@ async def test_a_collection_out_of_season_that_no_server_holds_is_not_audited(
                 id=collection_id,
                 server_item_id=copy,
                 title=title,
-                active_start_mmdd=window[0],
-                active_end_mmdd=window[1],
                 last_synced_at=utc_now(),
+                rule=CollectionRule(
+                    collection_id=collection_id,
+                    active_start_mmdd=window[0],
+                    active_end_mmdd=window[1],
+                ),
             )
             seed_asset(row, ServerAsset.POSTER, upload_hash="h", file_hash="h")
             session.add(row)

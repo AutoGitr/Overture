@@ -292,7 +292,7 @@ async def test_plex_consumed_operations(
             return httpx2.Response(200)
         template = (
             "/library/metadata/{ids}/{element}"
-            if path.endswith("/theme")
+            if path.endswith(("/theme", "/art"))
             else "/library/metadata/{ids}/refresh"
             if path.endswith("/refresh")
             else "/library/metadata/{ids}"
@@ -335,6 +335,7 @@ async def test_plex_consumed_operations(
             == "/library/metadata/1/theme/1"
         )
         await client.delete_collection_theme("1")
+        await client.delete_art("1", "art")
         assert {request.method for request in transport.requests} == {
             "GET",
             "PUT",

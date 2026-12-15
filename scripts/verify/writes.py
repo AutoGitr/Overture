@@ -23,7 +23,7 @@ lazy from overture.media_servers.plex.query import (
     compile_plex_query,
 )
 lazy from overture.media_servers.registry import ProviderRegistry
-lazy from overture.schemas.collections import FilterGroup
+lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.utils.generated_art import render_art
 lazy from scripts.verify.common import Case, HeldFields, failure, named
 lazy from scripts.verify.media_browser import MediaBrowserServer
@@ -193,6 +193,10 @@ class WriteCheck:
                     await self.step(
                         "keep the images' names through an edit",
                         lambda case: self.steady(case, library, made),
+                    )
+                    await self.step(
+                        "delete the poster and background",
+                        lambda case: self.bare(case, made),
                     )
                 await self.step(
                     f"create a collection of up to {LARGE_COLLECTION} members",
@@ -419,7 +423,7 @@ class WriteCheck:
             library,
             CollectionDetails(
                 title=title,
-                summary=None,
+                summary="",
                 sort_title=title,
                 mode=CollectionMode.DEFAULT,
                 order=CollectionOrder.CUSTOM,
@@ -429,12 +433,7 @@ class WriteCheck:
             ),
         )
         held = await self.direct.fields(created.id)
-        check.error = "; ".join(
-            problem
-            for problem in held.against(title, title, "")
-            # Summary None leaves the server's own, as a separator's is.
-            if not problem.startswith("summary")
-        )
+        check.error = "; ".join(held.against(title, title, ""))
 
     async def member_tag(self, collection_id: str) -> str | None:
         """The title of the tag Plex files the collection's members under.
@@ -500,6 +499,22 @@ class WriteCheck:
         ]
         if unchanged:
             check.error = f"the server names the same {' and '.join(unchanged)}"
+
+    async def bare(self, check: Case, collection_id: str) -> None:
+        """Check that the server lets go of the images Overture deletes."""
+        before = await self.art(collection_id)
+        for art_type in (ArtType.POSTER, ArtType.BACKGROUND):
+            await self.provider.delete_art(collection_id, art_type)
+        after = await self.art(collection_id)
+        kept = [
+            name
+            for name, old, new in zip(
+                ("poster", "background"), before, after, strict=True
+            )
+            if new and new == old
+        ]
+        if kept:
+            check.error = f"the server still shows the deleted {' and '.join(kept)}"
 
     async def steady(self, check: Case, library: str, collection_id: str) -> None:
         """Edit the collection as a sync does; the images must keep their names.

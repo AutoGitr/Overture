@@ -19,9 +19,9 @@ lazy from overture.schemas.collections import (
     CollectionContent,
     CollectionContentPolicy,
     CollectionGeneratorBase,
-    FilterGroup,
     MinimumItems,
 )
+lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.schemas.validators import (
     CollectionIds,
     GroupName,

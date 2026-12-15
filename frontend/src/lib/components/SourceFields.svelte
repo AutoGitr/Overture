@@ -9,9 +9,9 @@
   import type {
     CollectionSourceOutput,
     MediaType,
-    TmdbChart,
     TmdbPersonRole,
   } from "../../generated/rest/types.gen";
+  import { CHART_LABELS } from "../../generated/settings";
   import { splitList } from "../utils/collectionCriteria";
   import { settingsState } from "../stores/settingsState.svelte";
   import CheckboxList from "./CheckboxList.svelte";
@@ -31,16 +31,6 @@
     label: string;
   } = $props();
 
-  const CHART_LABELS: Record<TmdbChart, string> = {
-    popular: "Popular",
-    top_rated: "Top rated",
-    trending_day: "Trending today",
-    trending_week: "Trending this week",
-    now_playing: "In cinemas",
-    upcoming: "Coming soon",
-    airing_today: "Airing today",
-    on_the_air: "Airing this week",
-  };
   const capabilities = createQuery(() => ({
     ...getCollectionCapabilitiesOptions({ query: { media_type: mediaType } }),
     enabled: source.type === "tmdb_chart",

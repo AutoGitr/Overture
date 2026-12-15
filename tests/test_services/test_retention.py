@@ -114,7 +114,7 @@ async def test_long_removed_items_are_deleted_with_everything_they_own(
     db_session.add_all([removed, recently_removed, present])
     await db_session.commit()
 
-    season = Season(id=10, media_item_id=1, season_num=1, file_count=1)
+    season = Season(id=10, media_item_id=1, season_num=1, episode_count=1)
     db_session.add(season)
     db_session.add(
         DownloadJob(

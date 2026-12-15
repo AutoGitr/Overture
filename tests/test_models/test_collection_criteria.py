@@ -1,7 +1,7 @@
 """What a collection's criteria say about the titles its lists hold."""
 
 lazy from overture.domain import FilterOperator, TmdbChart
-lazy from overture.schemas.collections import (
+lazy from overture.schemas.criteria import (
     FilterGroup,
     RadarrTagSource,
     SourceCondition,

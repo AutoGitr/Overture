@@ -367,6 +367,37 @@
       "additionalProperties": false,
       "description": "A collection, with criteria for each media type instead of each library.\n\n``collection_group`` names a group of the file or one the install has.",
       "properties": {
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "collection_group": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GroupName"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "tmdb_collection_id": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tmdb Collection Id"
+        },
         "active_start_mmdd": {
           "anyOf": [
             {
@@ -400,12 +431,6 @@
           ],
           "default": null,
           "title": "Delete When Inactive"
-        },
-        "title": {
-          "maxLength": 200,
-          "minLength": 1,
-          "title": "Title",
-          "type": "string"
         },
         "summary": {
           "anyOf": [
@@ -454,31 +479,6 @@
             }
           ],
           "default": null
-        },
-        "collection_group": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/GroupName"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "tmdb_collection_id": {
-          "anyOf": [
-            {
-              "exclusiveMinimum": 0,
-              "maximum": 9007199254740991,
-              "type": "integer"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Tmdb Collection Id"
         },
         "order_type": {
           "anyOf": [

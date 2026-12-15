@@ -7,6 +7,7 @@ lazy import httpx2
 lazy import pytest
 lazy from pydantic import SecretStr
 
+lazy from overture.domain import Integration
 lazy from overture.integrations.arr import ArrClient, ArrRequest
 lazy from overture.utils.errors import NotFoundError, UpstreamError
 lazy from tests.http_mock import mock_client_factory
@@ -15,7 +16,8 @@ _REQUEST = ArrRequest(root_folder="/media", quality_profile_id=4, search=False)
 
 
 def _client(
-    kind: Literal["radarr", "sonarr"], results: list[dict[str, object]]
+    kind: Literal[Integration.RADARR, Integration.SONARR],
+    results: list[dict[str, object]],
 ) -> tuple[ArrClient, list[dict[str, object]]]:
     added: list[dict[str, object]] = []
 
@@ -36,10 +38,10 @@ def _client(
 
 
 @pytest.mark.parametrize(
-    ("kind", "field"), [("radarr", "tmdbId"), ("sonarr", "tvdbId")]
+    ("kind", "field"), [(Integration.RADARR, "tmdbId"), (Integration.SONARR, "tvdbId")]
 )
 async def test_add_skips_search_results_for_other_titles(
-    kind: Literal["radarr", "sonarr"], field: str
+    kind: Literal[Integration.RADARR, Integration.SONARR], field: str
 ) -> None:
     client, added = _client(
         kind, [{field: 999, "title": "Another"}, {field: 603, "title": "Wanted"}]
@@ -53,7 +55,7 @@ async def test_add_skips_search_results_for_other_titles(
 
 
 async def test_add_refuses_when_no_result_has_the_id() -> None:
-    client, added = _client("radarr", [{"tmdbId": 999, "title": "Another"}])
+    client, added = _client(Integration.RADARR, [{"tmdbId": 999, "title": "Another"}])
     try:
         with pytest.raises(NotFoundError, match="does not know this title"):
             await client.add(603, _REQUEST)
@@ -63,7 +65,9 @@ async def test_add_refuses_when_no_result_has_the_id() -> None:
 
 
 async def test_add_keeps_the_lookup_tags_and_adds_the_requested_ones() -> None:
-    client, added = _client("radarr", [{"tmdbId": 603, "title": "Wanted", "tags": [2]}])
+    client, added = _client(
+        Integration.RADARR, [{"tmdbId": 603, "title": "Wanted", "tags": [2]}]
+    )
     try:
         await client.add(603, ArrRequest("/media", 4, search=False, tag_ids=(7,)))
     finally:
@@ -83,7 +87,7 @@ async def test_an_answer_that_is_not_a_lookup_is_reported_as_the_servers(
 ) -> None:
     factory, _transport = mock_client_factory(lambda _: answer)
     client = ArrClient(
-        kind="radarr",
+        kind=Integration.RADARR,
         base_url="http://arr.test",
         api_key=SecretStr("key"),
         client_factory=factory,
@@ -106,7 +110,7 @@ async def test_titles_and_root_folders_are_read_as_the_server_names_them() -> No
 
     factory, _transport = mock_client_factory(handle)
     client = ArrClient(
-        kind="radarr",
+        kind=Integration.RADARR,
         base_url="http://arr.test",
         api_key=SecretStr("key"),
         client_factory=factory,

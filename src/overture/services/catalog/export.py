@@ -151,17 +151,22 @@ def _stage_batch(
     *,
     drafts: bool = False,
     covered_identities: list[tuple[str, str, str]] | None = None,
-) -> None:
+) -> list[str]:
     """Stage valid entries; a draft takes precedence over library selections.
+
+    Returns:
+        A summary line for each entry the contract refuses.
 
     Raises:
         InvalidRequestError: When two staged entries claim one identity.
     """
+    refused: list[str] = []
     with scratch_database(directory / "export.sqlite") as connection:
         for entry in entries:
             try:
                 validate_entry(entry)
-            except ValueError:
+            except ValueError as exc:
+                refused.append(f"{entry['title']}: {exc}")
                 continue
             keys = [
                 (media, field, str(value))
@@ -199,6 +204,7 @@ def _stage_batch(
                 covered_identities,
             )
         connection.commit()
+    return refused
 
 
 #: The export summary in the archive; the bulk import reads only its JSON files.
@@ -337,7 +343,7 @@ async def export_selections(database: Database, directory: Path) -> Path:
             break
         entries = [entry for item in items if (entry := item_entry(item))]
         left_out.extend(line for item in items for line in refusals(item.title, item))
-        await owned_thread(_stage_batch, directory, entries)
+        left_out.extend(await owned_thread(_stage_batch, directory, entries))
         after = items[-1].id or after
     async with database.read_session() as session:
         collections = await CollectionRepository(session).list_listed()
@@ -355,7 +361,7 @@ async def export_selections(database: Database, directory: Path) -> Path:
         if row.tmdb_collection_id is not None
         for line in collection_refusals(row)
     )
-    await owned_thread(_stage_batch, directory, entries)
+    left_out.extend(await owned_thread(_stage_batch, directory, entries))
     return await owned_thread(_archive, directory, left_out)
 
 

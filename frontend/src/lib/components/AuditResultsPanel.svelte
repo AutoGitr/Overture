@@ -8,8 +8,9 @@
   import type { AuditStatus } from "../../generated/ws";
   import { auditFixState } from "../stores/auditFixState.svelte";
   import { auditState, type SelectableAuditResult } from "../stores/auditState.svelte";
+  import { uiState } from "../stores/uiState.svelte";
   import { ASSET_BADGES } from "../utils/artTypes";
-  import { auditRowKey } from "../utils/auditPopup";
+  import { auditResultHref, auditRowKey } from "../utils/auditPopup";
 
   let {
     selectedArtCount,
@@ -26,6 +27,11 @@
     phash_mismatch: "badge-warning",
     error: "badge-danger",
   };
+
+  /** Close the popup over the page a link opens, unless it opens in another tab or window. */
+  function closeWhenOpening(event: MouseEvent) {
+    if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) uiState.closePopup();
+  }
 
   /** A row being fixed whose outcome the server has not settled yet. */
   function awaitingServer(result: SelectableAuditResult): boolean {
@@ -77,7 +83,17 @@
           ontoggle={(range) => auditState.toggle(index, range)}
         >
           {#snippet title()}
-            <span class="issue-name truncate" title={result.title}>{result.title}</span>
+            {const href = $derived(auditResultHref(result))}
+            {#if href}
+              <a
+                class="issue-name truncate"
+                {href}
+                title="Open {result.title}"
+                onclick={closeWhenOpening}>{result.title}</a
+              >
+            {:else}
+              <span class="issue-name truncate" title={result.title}>{result.title}</span>
+            {/if}
             <span class="badge {ASSET_BADGES[result.art_type]}"
               >{ASSET_LABELS[result.art_type]}</span
             >

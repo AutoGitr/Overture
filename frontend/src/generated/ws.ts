@@ -123,6 +123,8 @@ export interface AuditResult {
   item_id: number | null;
   collection_id: number | null;
   season_id: number | null;
+  media_type: MediaType | null;
+  season_num: number | null;
   art_type: ServerAsset;
   status: AuditStatus;
   title: string;

@@ -63,9 +63,9 @@ class MediaItemCopy(SQLModel, table=True):
     user_rating: float | None = None
     #: Plex labels, or Jellyfin and Emby tags, on this server.
     labels: list[str] = Field(default_factory=list, sa_type=JSON)
-    #: This server's metadata version the stored directors were read at, for
-    #: servers whose listings omit directors (Jellyfin and Emby).
-    director_etag: str | None = None
+    #: This server's metadata version the stored credits were read at, for
+    #: servers whose listings omit credits (Jellyfin and Emby).
+    credits_etag: str | None = None
     #: The version of the poster and background this server shows for the
     #: title, from ``image_version``; null when it shows none.
     poster_version: str | None = None

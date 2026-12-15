@@ -3,8 +3,8 @@
 lazy from overture.db.models.saved_filter import SavedFilter
 lazy from overture.domain import MediaType
 lazy from overture.repositories.saved_filters import SavedFilterRepository
-lazy from overture.schemas.collections import FilterGroup
 lazy from overture.schemas.common import Status, StatusResponse
+lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.schemas.library_filters import SavedFilterRead, SavedFilterWrite
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.validation import CollectionValidator

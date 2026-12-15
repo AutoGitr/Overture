@@ -223,7 +223,7 @@ async def _stage(
     async for batch in provider.iter_items(library_ids=library_ids):
         if job.stop_requested():
             return False
-        await reconciler.fill_deferred_directors(provider, batch)
+        await reconciler.fill_deferred_credits(provider, batch)
         await listing.append(batch)
         await job.read(len(batch))
     return True

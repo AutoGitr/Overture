@@ -1,4 +1,3 @@
-import { SvelteSet } from "svelte/reactivity";
 import type {
   ArtType,
   AssetsScheduleResponse,
@@ -29,7 +28,8 @@ import { DEFAULT_CRON_EXPRESSION } from "./cronPresets";
 import { persistedState } from "./persistedState.svelte";
 import { renameInStoredList } from "./storage";
 import {
-  chosenApart,
+  availableChoice,
+  choosesCollections,
   toggleSelectedValue,
   type ChoosableCollection,
   type CollectionChoice,
@@ -133,27 +133,26 @@ export class AssetsForm {
     return this.source.collectionGroups();
   }
 
-  /** The saved group choice, less groups that no longer exist. */
-  readonly selectedCollectionGroups = $derived.by(() => {
-    const groups = new SvelteSet(this.collectionGroupOptions);
-    return this.config.collectionGroups.filter((group) => groups.has(group));
-  });
-
   get collectionOptions(): ChoosableCollection[] {
     return this.source.collections();
   }
 
-  /** The saved collection choice, less collections that no longer exist or a group covers. */
-  readonly selectedCollectionIds = $derived(
-    chosenApart(this.config.collectionIds, this.collectionOptions, this.selectedCollectionGroups),
+  /** The saved collection choice, less what no longer exists. */
+  readonly collectionChoice = $derived(
+    availableChoice(
+      {
+        all: this.config.allCollections,
+        groups: this.config.collectionGroups,
+        ids: this.config.collectionIds,
+      },
+      this.collectionGroupOptions,
+      this.collectionOptions,
+    ),
   );
 
   /** Collections chosen in the form, beside any libraries. */
   readonly collectionsChosen = $derived(
-    !this.config.useSidebarItems &&
-      (this.config.allCollections ||
-        this.selectedCollectionGroups.length > 0 ||
-        this.selectedCollectionIds.length > 0),
+    !this.config.useSidebarItems && choosesCollections(this.collectionChoice),
   );
 
   /** The run covers collections, from the form or the sidebar. */
@@ -224,9 +223,7 @@ export class AssetsForm {
         config.useSidebarItems && this.collectionScope
           ? sidebarState.collections?.collectionIds
           : undefined,
-      collectionIds: this.selectedCollectionIds,
-      collectionGroups: this.selectedCollectionGroups,
-      allCollections: config.allCollections,
+      collections: this.collectionChoice,
       includeUnmonitored: config.includeUnmonitored,
       skipRecentVal: config.skipRecentVal,
       skipRecentUnit: config.skipRecentUnit,
@@ -255,17 +252,12 @@ export class AssetsForm {
     this.config.useSidebarItems = false;
   }
 
-  /** Run every collection or the chosen groups, in place of the sidebar's selection. */
+  /** Run the chosen collections beside any libraries, in place of the sidebar's selection. */
   chooseCollections(choice: CollectionChoice): void {
     this.config.useSidebarItems = false;
     this.config.allCollections = choice.all;
     this.config.collectionGroups = choice.groups;
-  }
-
-  /** Run these collections beside the chosen groups, in place of the sidebar's selection. */
-  chooseCollectionIds(ids: number[]): void {
-    this.config.useSidebarItems = false;
-    this.config.collectionIds = ids;
+    this.config.collectionIds = choice.ids;
   }
 
   toggleArtType(type: ArtType): void {

@@ -6,7 +6,6 @@ lazy from typing import Any
 
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.collection_rule import CollectionRule
-lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.settings import AppSettings
 lazy from overture.domain import (
     DEFAULT_COLLECTION_ORDER,
@@ -83,19 +82,11 @@ class CollectionPolicy:
         return next(iter(self.overturedb_posters), CollectionPosterStyle.INDIVIDUAL)
 
 
-def active_window(
-    row: MediaCollection, policy: CollectionPolicy
-) -> tuple[str | None, str | None]:
-    """The MM-DD dates a collection runs from and to: its own, else its policy's."""
-    return (
-        row.active_start_mmdd or policy.active_start_mmdd,
-        row.active_end_mmdd or policy.active_end_mmdd,
-    )
-
-
-def out_of_season(row: MediaCollection, policy: CollectionPolicy, today: date) -> bool:
+def out_of_season(policy: CollectionPolicy, today: date) -> bool:
     """Whether *today* falls outside the dates the collection runs."""
-    return not is_within_active_window(*active_window(row, policy), today)
+    return not is_within_active_window(
+        policy.active_start_mmdd, policy.active_end_mmdd, today
+    )
 
 
 def resolve_policy(

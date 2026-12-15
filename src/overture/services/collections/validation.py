@@ -15,12 +15,10 @@ lazy from overture.integrations.tmdb import chart_available
 lazy from overture.schemas.collections import (
     CollectionGeneratorBase,
     CollectionMembersUpdate,
-    CollectionOptions,
     CollectionPolicyBase,
     CollectionRuleWrite,
-    FilterGroup,
-    TmdbChartSource,
 )
+lazy from overture.schemas.criteria import FilterGroup, TmdbChartSource
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.policy import CollectionPolicy
 lazy from overture.services.collections.sources import SourceResolver
@@ -31,9 +29,7 @@ lazy from overture.utils.collection_fields import (
     field_available,
     field_label,
     field_operators,
-    labelled_field,
     library_field_available,
-    smart_only_dimension,
 )
 lazy from overture.utils.errors import InvalidRequestError
 lazy from overture.utils.text import spoken_list
@@ -41,7 +37,7 @@ lazy from overture.utils.text import spoken_list
 _PLEX_ONLY_SMART = "Smart collections need a library on a Plex server"
 
 
-def _sets_plex_display(options: CollectionOptions | CollectionPolicyBase) -> bool:
+def _sets_plex_display(options: CollectionPolicyBase) -> bool:
     """Whether *options* choose a display only Plex keeps: a mode, a shelf, a filter."""
     return (
         options.collection_mode not in {None, CollectionMode.DEFAULT}
@@ -67,7 +63,7 @@ class CollectionValidator:
 
     @staticmethod
     def display(
-        options: CollectionOptions | CollectionPolicyBase | CollectionMembersUpdate,
+        options: CollectionPolicyBase | CollectionMembersUpdate,
         media_types: Collection[MediaType],
         *,
         smart: bool,
@@ -218,24 +214,14 @@ class CollectionValidator:
         """
         server = self._access.servers.server_type(library_id)
         smart = generator.smart and server is ServerType.PLEX
-        dimension = DIMENSIONS[generator.dimension]
-        if not dimension_available(
-            generator.dimension, server, media_type, smart=smart
-        ):
+        if not dimension_available(generator.dimension, server, media_type):
             raise InvalidRequestError(
-                f"{dimension.label} need a set of Plex smart collections"
-                if dimension_available(
-                    generator.dimension, server, media_type, smart=True
-                )
-                else f"{dimension.label} are not available for "
+                f"{DIMENSIONS[generator.dimension].label} are not available for "
                 f"{self._library_scope(library_id, media_type)}",
             )
         if generator.dimension is SetDimension.FRANCHISE:
             self._sources.require(SourceType.TMDB_COLLECTION, media_type)
         # Overture counts values itself, then Plex may evaluate each collection.
-        # Plex counts the values only it knows, so it must test the shared
-        # criteria itself rather than through Overture's labels.
-        plex_counts = smart_only_dimension(generator.dimension, server, media_type)
         for criteria in (
             generator.criteria,
             *(
@@ -244,18 +230,6 @@ class CollectionValidator:
                 if media_type in value.criteria
             ),
         ):
-            if not plex_counts:
-                self.criteria(library_id, media_type, criteria, smart=False)
+            self.criteria(library_id, media_type, criteria, smart=False)
             if smart:
                 self.criteria(library_id, media_type, criteria, smart=True)
-        if plex_counts and (
-            generator.criteria.source_conditions()
-            or any(
-                labelled_field(condition.field, server, media_type)
-                for condition in generator.criteria.field_conditions()
-            )
-        ):
-            raise InvalidRequestError(
-                f"Plex counts {dimension.label.casefold()}, so every collection's "
-                "conditions must be ones Plex tests itself",
-            )

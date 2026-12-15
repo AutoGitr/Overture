@@ -260,7 +260,7 @@ async def test_no_candidates_means_no_job_queued(
     assert downloads.calls == []
 
 
-async def test_show_seasons_are_queued_and_zero_file_count_skipped(
+async def test_show_seasons_are_queued_and_zero_episode_count_skipped(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
     media_item_factory: MediaItemFactory,
@@ -279,17 +279,17 @@ async def test_show_seasons_are_queued_and_zero_file_count_skipped(
     await db_session.commit()
 
     empty_season = season_factory(
-        id=None, media_item_id=item.id, season_num=0, file_count=0
+        id=None, media_item_id=item.id, season_num=0, episode_count=0
     )
     complete_season = season_factory(
         id=None,
         media_item_id=item.id,
         season_num=1,
-        file_count=5,
+        episode_count=5,
         art={"season_poster": {"file_hash": "hash"}},
     )
     incomplete_season = season_factory(
-        id=None, media_item_id=item.id, season_num=2, file_count=8
+        id=None, media_item_id=item.id, season_num=2, episode_count=8
     )
     db_session.add_all([empty_season, complete_season, incomplete_season])
     await db_session.commit()

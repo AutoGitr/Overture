@@ -7,14 +7,19 @@
 - **Media servers:** Overture stops at start when a listed server has a misspelt variable, such as `MEDIA_SERVER_PLEX_PATHMAP`, when `MEDIA_SERVERS` lists one server twice under two names, or when a Plex or Emby server has `MEDIA_SERVER_<NAME>_COLLECTIONS_PATH`, which only Jellyfin uses: fix or remove what the log names.
 - **TMDB:** TMDB's API key in `TMDB_READ_ACCESS_TOKEN` stops Overture at start: use the API Read Access Token from the same page.
 - **API:** A request that breaks a rule is always answered with 422, where some answered 400; a schedule name already in use, and an action a media server has no support for, are answered with 409.
+- **API:** A season's `file_count` becomes `episode_count`, the number of its episodes, and a set dimension in `/api/collections/capabilities` has no `smart_only`.
+- **API:** `POST /api/collections` and `PUT /api/collections/{id}` take a collection's order, visibility, templates, active dates and `delete_when_inactive` only in `rule`, beside `title`, `collection_group` and `tmdb_collection_id`. `sort_title` and `summary` become `sort_title_format` and `summary_format` there, with `{` and `}` doubled to keep them as written. `rule` now also takes the settings of a collection its group's set makes, as long as its criteria stay the set's. In `set_visibility` of `POST /api/collections/bulk-operation`, null inherits the group's or global default.
 
 ### 🌟 Enhancements
 
+- **Artwork:** **Delete from the media server** deletes Plex's posters and backgrounds too, with Plex Media Server 1.43.0 or later.
+- **Audit:** A result opens the title, season or collection it is about, with a click on its name.
 - **Authentication:** A password hash pasted with its quotes or `APP_PASSWORD_HASH=`, as a container form keeps them, is refused with a message saying to remove them.
 - **Install:** Overture can be installed from Unraid's Community Apps.
 - **Media servers:** The log warns when a server's URL or key is set but `MEDIA_SERVERS` does not list it, and when a path map or collections folder is not mounted.
 - **Operations:** The log line of a request that fails with a 5xx names the reason, such as which service did not answer.
 - **OvertureDB:** A failed catalog or preset download says why, such as the HTTP status or the connection error.
+- **Plex:** Sync asks Plex for less of each collection and label, and moves only the rows of Home that are out of place.
 - **TMDB:** A failed request says whether TMDB rejected the token, refused the request or could not be reached.
 
 ### 🐛 Bug fixes
@@ -25,13 +30,20 @@
 - **Artwork:** A link to an image on a slow host is no longer refused after 5 seconds; the host gets 30, as it does for the download.
 - **Artwork:** An image host that rate-limits Overture no longer empties the list of alternatives Plex offers; the images it holds are listed without their size.
 - **Artwork:** Uploading an image of more than about 179 megapixels is refused with the reason, instead of failing with an internal server error.
+- **Collections:** **Actor**, **Writer** and **Producer** criteria and sets find titles on Jellyfin and Emby. The next full sync reads every title's people once, so it takes longer than usual.
 - **Collections:** **Request missing** goes on with the other titles when TMDB cannot answer for one, and names it, instead of ending the whole request.
+- **Collections:** A collection keeps its place when sorted by Home order, and its incorrect aspect ratio mark, after it is saved, instead of losing both until the page is reloaded.
+- **Collections:** **When inactive** set on a collection's own page decides whether it leaves the media server outside its active dates. Until now only the group's and the global setting did.
+- **Collections:** Every setting on the page of a collection its group's set makes is saved, such as its sync mode and minimum, instead of only how it is shown. A save refused because a sort title or summary gets too long changes nothing.
 - **Docker:** A media-server secret in `/run/secrets` that links to a file outside that folder is skipped with a warning, as the other secrets are.
+- **Interface:** **Deselect all** clears every choice in Sync, Assets and Audit, collections ticked one by one and results a filter hides included.
+- **Interface:** A show's seasons count episodes instead of files, and titles in result lists keep their place on a phone.
 - **Interface:** Logs, counts and paths use JetBrains Mono on every device, instead of whichever monospace font it has, and labels in logs are centred.
 - **Interface:** The installed app's icon has a background of its own, so it stays clear on a light home screen, launcher or taskbar instead of looking washed out. An app installed before may keep the old icon until the browser updates it.
 - **Operations:** An image of more than about 179 megapixels in a media folder no longer ends the whole Renamer scan.
 - **Operations:** An unexpected error during a sync, a collection update or a schedule is logged with its traceback, instead of only its short message.
 - **Operations:** An unexpected error on one title, collection or audited file is counted as that one's failure, instead of ending the whole run.
+- **OvertureDB:** An export's report names the titles it leaves out because OvertureDB would refuse them, such as one without an ID, instead of dropping them unmentioned.
 - **OvertureDB:** A title or collection whose downloads cannot be queued after a sync is named in the log with the reason, instead of only being counted.
 - **API:** The API description lists the 502 and 503 that routes asking TMDB, MDBList, Radarr, Sonarr or a notification service can answer.
 

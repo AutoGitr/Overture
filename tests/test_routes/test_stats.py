@@ -161,13 +161,13 @@ async def test_stats_with_seeded_data(
         media_item_id=show1.id,
         season_num=1,
         title="Season 1",
-        file_count=10,
+        episode_count=10,
     )
     season2 = Season(
         media_item_id=show1.id,
         season_num=2,
         title="Season 2",
-        file_count=0,
+        episode_count=0,
     )
     db_session.add_all([season1, season2])
     await db_session.commit()
@@ -319,8 +319,8 @@ async def test_stats_count_what_the_library_lists(
     )
     db_session.add_all([removed, show])
     await db_session.flush()
-    on_disk = Season(media_item_id=show.id, season_num=1, file_count=3)
-    elsewhere = Season(media_item_id=show.id, season_num=2, file_count=0)
+    on_disk = Season(media_item_id=show.id, season_num=1, episode_count=3)
+    elsewhere = Season(media_item_id=show.id, season_num=2, episode_count=0)
     seed_asset(on_disk, ArtType.SEASON_POSTER, file_hash="s1-hash", file_size=50)
     seed_asset(elsewhere, ArtType.SEASON_POSTER, file_hash="s2-hash", file_size=50)
     db_session.add_all([on_disk, elsewhere])

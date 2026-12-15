@@ -558,7 +558,7 @@ class Library:
                     "title_format": dimension["title_format"],
                     "strip_prefix": dimension["strip_prefix"],
                     "strip_suffix": dimension["strip_suffix"],
-                    "smart": dimension["smart_only"],
+                    "smart": False,
                 },
             )
 

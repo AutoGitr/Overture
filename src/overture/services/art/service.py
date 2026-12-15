@@ -298,12 +298,7 @@ class ArtService:
 
         ``art`` names every slot of the item and its seasons, and a season
         poster without *season_id* every season's.
-
-        Raises:
-            ConflictError: When the server cannot delete artwork.
         """
-        if removal.delete_from_server:
-            self._remover.require_art_deletion()
         art_types = ITEM_ART[asset]
         deleted: set[tuple[ArtType, type[MediaItem | Season], int | None]] = set()
         async with self._asset_storage.asset_locks.acquire(item_id):

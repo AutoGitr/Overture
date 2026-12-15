@@ -58,7 +58,6 @@ lazy from overture.services.collections.theme_files import (
 lazy from overture.services.downloads.service import DownloadService
 lazy from overture.services.needs import apply_needs
 lazy from overture.services.server_copies import ServerCopies
-lazy from overture.utils.collection_formats import literal_template
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.threads import owned_thread
 lazy from overture.utils.time import utc_now
@@ -636,7 +635,6 @@ class CollectionSync:
         """
         collection = listed[0].collection
         row = await repository.find_server(*listed[0].key) or MediaCollection(
-            created_at=now,
             tmdb_collection_id=collection.tmdb_id
             if any(placed.media_type is MediaType.MOVIE for placed in placement)
             else None,
@@ -728,27 +726,11 @@ def _store_choices(row: MediaCollection, collection: ServerCollection) -> None:
     """Take the title, summary, sorting and visibility the server holds."""
     if row.id is None or collection.summary != row.summary:
         row.summary_source = collection.summary
-    if row.id is None or (
-        row.summary is not None and row.summary_format == literal_template(row.summary)
-    ):
-        row.summary_format = (
-            literal_template(collection.summary)
-            if collection.summary is not None
-            else None
-        )
-    sort_title = collection.sort_title or row.sort_title
-    if row.id is None or (
-        row.sort_title is not None
-        and row.sort_title_format == literal_template(row.sort_title)
-    ):
-        row.sort_title_format = (
-            literal_template(sort_title) if sort_title is not None else None
-        )
     row.sqlmodel_update(
         {
             "title": collection.title,
             "summary": collection.summary,
-            "sort_title": sort_title,
+            "sort_title": collection.sort_title or row.sort_title,
         }
     )
     if collection.collection_mode is not None:

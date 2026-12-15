@@ -639,6 +639,36 @@ describe("collection criteria", () => {
     expect(content.queryByRole("button", { name: /^Switch to/ })).toBeNull();
   });
 
+  it("saves a set's collection's own settings with the set's criteria as they are", async () => {
+    const generated = { ...detail, generated_value: "Action", collection_group: "Genres", rule };
+    let putBody: unknown = null;
+    mockFetchRoutes({
+      "/api/collections/defaults": {},
+      "/api/collection-groups": [],
+      "/api/collections/capabilities": capabilities,
+      "/api/collections/12": ({ init }: { init: RequestInit }) => {
+        if (init.method === "PUT") putBody = JSON.parse(String(init.body));
+        return Response.json(generated);
+      },
+    });
+    goToCollectionView(generated, "configure");
+    renderWithQueryClient(CollectionPage);
+
+    const display = within(await screen.findByRole("region", { name: "Collection settings" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    await fireEvent.input(display.getByLabelText(/^Sort title$/i), {
+      target: { value: "~{title}" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(putBody).toMatchObject({
+        title: generated.title,
+        rule: { libraries: rule.libraries, smart: rule.smart, sort_title_format: "~{title}" },
+      }),
+    );
+  });
+
   it("saves display, seasonal and Plex visibility choices", async () => {
     let putBody: unknown = null;
     // Per-user filtering is a smart collection's.
@@ -682,12 +712,25 @@ describe("collection criteria", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(putBody).not.toBeNull());
-    expect(putBody).toMatchObject({
-      summary_format: "{title} - {group}",
-      active_start_mmdd: "12-15",
-      active_end_mmdd: "01-05",
-      visible_shared: true,
-      collection_filtering: "admin",
+    const {
+      last_error: _error,
+      last_synced_at: _synced,
+      source_summary: _summary,
+      ...saved
+    } = smartRule;
+    // Each choice is sent once, in the rule.
+    expect(putBody).toEqual({
+      title: detail.title,
+      collection_group: detail.collection_group,
+      tmdb_collection_id: detail.tmdb_collection_id,
+      rule: {
+        ...saved,
+        summary_format: "{title} - {group}",
+        active_start_mmdd: "12-15",
+        active_end_mmdd: "01-05",
+        visible_shared: true,
+        collection_filtering: "admin",
+      },
     });
   });
 
@@ -697,12 +740,10 @@ describe("collection criteria", () => {
     const audio = dimension({
       dimension: "audio_language",
       label: "Audio languages",
-      smart_only: true,
     });
     /** Split the set as Setup's Split by does. */
     const split = async (chosen: typeof custom) => {
-      const previous = [custom, audio].find((entry) => entry.dimension === generator.dimension);
-      Object.assign(generator, withDimension(generator, chosen, previous, ["movie"]));
+      Object.assign(generator, withDimension(generator, chosen, ["movie"]));
       await tick();
     };
     renderWithQueryClient(CollectionSetEditor, {
@@ -750,7 +791,6 @@ describe("collection criteria", () => {
     expect(generator.custom_values.map((value) => value.name)).toEqual(["B"]);
 
     await split(audio);
-    expect(generator.smart).toBe(true);
     expect(generator.custom_values).toEqual([]);
   });
 

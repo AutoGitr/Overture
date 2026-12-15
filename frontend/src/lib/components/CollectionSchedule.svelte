@@ -1,12 +1,11 @@
 <script lang="ts">
   import type { CollectionDraft } from "../utils/collectionDraft.svelte";
   import type { CollectionEditor } from "../utils/collectionEditor.svelte";
-  import { formPolicy } from "../utils/collectionFormShared.svelte";
   import CollectionScheduleFields from "./CollectionScheduleFields.svelte";
   import DetailForm from "./DetailForm.svelte";
 
   let { editor }: { editor: CollectionDraft | CollectionEditor } = $props();
-  let policy = $derived(formPolicy(editor));
+  let policy = $derived(editor.rule);
 </script>
 
 <DetailForm

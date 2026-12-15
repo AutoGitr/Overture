@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { LibrarySectionRead } from "../../../generated/rest/types.gen";
 import { AssetsForm } from "../../../lib/utils/assetsForm.svelte";
+import { chooseEveryCollection } from "../../../lib/utils/popupSelection";
 import { assetsSchedule } from "../../helpers/fixtures";
 import { showInSidebar } from "../../helpers/sidebar";
 
@@ -163,7 +164,7 @@ describe("collection theme scope", () => {
   it("runs libraries and every collection, or the chosen groups, together", () => {
     const assets = form();
     assets.toggleLibrary("1");
-    assets.chooseCollections({ all: true, groups: [] });
+    assets.chooseCollections(chooseEveryCollection(true));
     assets.config.artTypes = ["poster", "season_poster"];
 
     expect(assets.canRun).toBe(true);
@@ -174,7 +175,7 @@ describe("collection theme scope", () => {
       art: { art_types: ["poster"] },
     });
 
-    assets.chooseCollections({ all: false, groups: ["Sagas"] });
+    assets.chooseCollections({ all: false, groups: ["Sagas"], ids: [] });
     expect(assets.request()).toMatchObject({ collection_groups: ["Sagas"] });
     expect(assets.request()).not.toHaveProperty("all_collections");
     expect(assets.request().themes).not.toHaveProperty("include_collections");
@@ -182,7 +183,7 @@ describe("collection theme scope", () => {
 
   it("leaves season art out of a run over collections alone", () => {
     const assets = form();
-    assets.chooseCollections({ all: true, groups: [] });
+    assets.chooseCollections(chooseEveryCollection(true));
     assets.config.artTypes = ["poster", "season_poster"];
     expect(assets.request()).toMatchObject({
       library_ids: [],
@@ -203,16 +204,14 @@ describe("collection theme scope", () => {
       }),
     );
 
-    expect(assets.config.allCollections).toBe(false);
-    expect(assets.selectedCollectionGroups).toEqual(["Studios"]);
+    expect(assets.collectionChoice).toEqual({ all: false, groups: ["Studios"], ids: [] });
   });
   it("runs collections chosen one by one beside the chosen groups and libraries", () => {
     const assets = form();
     assets.toggleLibrary("1");
     assets.config.artTypes = ["poster"];
-    assets.chooseCollections({ all: false, groups: ["Sagas"] });
     // A collection a chosen group covers is not sent apart from it.
-    assets.chooseCollectionIds([7, 8]);
+    assets.chooseCollections({ all: false, groups: ["Sagas"], ids: [7, 8] });
 
     expect(assets.request()).toMatchObject({
       library_ids: ["1"],
@@ -220,7 +219,10 @@ describe("collection theme scope", () => {
       collection_ids: [8],
     });
 
-    assets.chooseCollections({ all: true, groups: [] });
+    assets.chooseCollections(chooseEveryCollection(true));
     expect(assets.request()).not.toHaveProperty("collection_ids");
+
+    assets.chooseCollections(chooseEveryCollection(false));
+    expect(assets.collectionsChosen).toBe(false);
   });
 });

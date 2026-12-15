@@ -15,7 +15,7 @@ lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.services.collections.access import CollectionAccess, LibraryScope
 lazy from overture.services.collections.copies import CollectionCopy, CopyKey, copy_keys
 lazy from overture.services.collections.destinations import place_collection
-lazy from overture.services.collections.display import saved_options
+lazy from overture.services.collections.display import saved_identity
 lazy from overture.services.collections.editor import (
     CollectionEditor,
     Held,
@@ -23,7 +23,7 @@ lazy from overture.services.collections.editor import (
     store_placement,
 )
 lazy from overture.services.collections.membership import Membership
-lazy from overture.services.collections.policy import CollectionPolicy, active_window
+lazy from overture.services.collections.policy import CollectionPolicy
 lazy from overture.services.collections.post_sync import PostSync
 lazy from overture.services.collections.rules import criteria_of, library_criteria
 lazy from overture.services.collections.sources import SourceResolver
@@ -122,7 +122,7 @@ class RuleSync:
         scopes: list[LibraryScope],
     ) -> SyncOutcome:
         """Withhold a collection its set or season leaves out, else sync it."""
-        start, end = active_window(row, policy)
+        start, end = policy.active_start_mmdd, policy.active_end_mmdd
         inactive = not self._access.active(start, end)
         if inactive and not policy.delete_when_inactive and not row.deselected:
             return SyncOutcome(
@@ -143,7 +143,7 @@ class RuleSync:
             )
             return await self._withhold(row, outcome, reason)
         if row.kind is CollectionKind.SEPARATOR:
-            return await self._sync_separator(row, rule, outcome)
+            return await self._sync_separator(row, outcome)
         if rule.smart:
             return await self._sync_smart(row, rule, policy, scopes, outcome)
         return await self._sync_regular(
@@ -162,7 +162,7 @@ class RuleSync:
         return outcome
 
     async def _sync_separator(
-        self, row: MediaCollection, rule: CollectionRule, outcome: SyncOutcome
+        self, row: MediaCollection, outcome: SyncOutcome
     ) -> SyncOutcome:
         """Keep an empty copy in each library, whatever the minimum."""
         for copy in self._access.servers.copies(row):
@@ -184,7 +184,7 @@ class RuleSync:
             )
         await self._save_placement(row)
         outcome.record(
-            await self._editor.update_locked(row, saved_options(row, rule), push=True)
+            await self._editor.update_locked(row, saved_identity(row), push=True)
         )
         return outcome
 
@@ -233,7 +233,7 @@ class RuleSync:
         kind = CollectionKind.SMART if smart else CollectionKind.REGULAR
         await self._editor.store_members(row, members, policy.order_type, kind=kind)
         outcome.record(
-            await self._editor.update_locked(row, saved_options(row, rule), push=True)
+            await self._editor.update_locked(row, saved_identity(row), push=True)
         )
         # Labels go unused only when criteria change, which clears the last sync.
         if rule.last_synced_at is None:
@@ -320,7 +320,7 @@ class RuleSync:
             row, wanted, policy.order_type, append=append
         )
         outcome.record(
-            await self._editor.update_locked(row, saved_options(row, rule), push=True)
+            await self._editor.update_locked(row, saved_identity(row), push=True)
         )
         if was_smart:
             for scope in scopes:

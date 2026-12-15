@@ -158,7 +158,7 @@ describe("collection management", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Save and Sync" }));
     await waitFor(() => expect(uiState.openPopup).toBe("operations"));
     expect(uiState.operationsTab).toBe("sync");
-    expect(syncSelection.collectionIds).toEqual([12]);
+    expect(syncSelection.collections.ids).toEqual([12]);
     expect(syncSelection.libraries).toEqual([]);
     expect(calls.some((call) => call.url.includes("sync"))).toBe(false);
     uiState.closePopup();

@@ -16,7 +16,7 @@ lazy from overture.db.models.media_item_copy import MediaItemCopy, SeasonCopy
 lazy from overture.db.models.media_server import MediaServer
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import CHUNK_SIZE
-lazy from overture.domain import MediaType, TermKind
+lazy from overture.domain import CREDIT_KINDS, MediaType, TermKind
 lazy from overture.repositories.terms import TermRepository
 
 
@@ -230,32 +230,34 @@ class CopyRepository:
             )
         }
 
-    async def directors_by_version(
+    async def credits_by_version(
         self, server_id: int, server_item_ids: Collection[str]
-    ) -> dict[tuple[str, str], tuple[str, ...]]:
-        """Return stored movie directors keyed by a server's ID and director Etag."""
+    ) -> dict[tuple[str, str], dict[TermKind, tuple[str, ...]]]:
+        """Return stored credits keyed by a server's ID and credits Etag."""
         versions: dict[int, tuple[str, str]] = {}
         for batch in batched(server_item_ids, CHUNK_SIZE, strict=False):
             rows = await self.session.exec(
                 select(
                     MediaItemCopy.media_item_id,
                     MediaItemCopy.server_item_id,
-                    MediaItemCopy.director_etag,
+                    MediaItemCopy.credits_etag,
                 ).where(
                     col(MediaItemCopy.server_id) == server_id,
-                    col(MediaItemCopy.media_type) == MediaType.MOVIE,
                     col(MediaItemCopy.server_item_id).in_(batch),
-                    col(MediaItemCopy.director_etag).is_not(None),
+                    col(MediaItemCopy.credits_etag).is_not(None),
                 )
             )
             for item_id, server_item_id, etag in rows.all():
                 if etag:
                     versions[item_id] = (server_item_id, etag)
-        directors = await TermRepository(self.session).values_by_item(
-            versions, TermKind.DIRECTOR
-        )
+        terms = TermRepository(self.session)
+        stored = {
+            kind: await terms.values_by_item(versions, kind) for kind in CREDIT_KINDS
+        }
         return {
-            version: tuple(directors.get(item_id, ()))
+            version: {
+                kind: tuple(values.get(item_id, ())) for kind, values in stored.items()
+            }
             for item_id, version in versions.items()
         }
 

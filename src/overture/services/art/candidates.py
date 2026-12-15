@@ -30,7 +30,7 @@ lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.media_servers.registry import Provider, ProviderRegistry
 lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.schemas.art import ArtCandidate
-lazy from overture.schemas.collections import FilterGroup, TmdbPersonSource
+lazy from overture.schemas.criteria import FilterGroup, TmdbPersonSource
 lazy from overture.services.catalog.entries import (
     catalog_collection_entry,
     collection_poster_field,

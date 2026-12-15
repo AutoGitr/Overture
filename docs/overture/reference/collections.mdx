@@ -1,0 +1,31 @@
+---
+sidebar_position: 2
+title: Collection capabilities
+description: Every criterion, operator, list, order and set, and which media servers support it.
+---
+
+import CollectionTables from "./_collection-tables.md";
+
+# Collection capabilities
+
+Everything a collection can test, be ordered by or be split by. The tables are
+generated from the rules Overture applies. [Criteria](../features/collections/criteria.md)
+explains how to use them.
+
+How to read them:
+
+- A cell names the media types a collection can use the row for; `-` means not
+  available.
+- **Plex, smart** is a collection Plex evaluates itself, kept current between
+  syncs. Every other collection is evaluated by Overture on each sync.
+- **By label** means Plex has no filter for it: Overture labels the matching
+  titles, and the labels refresh on each sync.
+- Criteria and lists that name TMDB need `TMDB_READ_ACCESS_TOKEN`; see
+  [External services](external-services.md).
+- A server that cannot keep a collection's order keeps it by release date,
+  oldest first.
+- **Library status** is for
+  [custom filters](../features/getting-started.md#custom-filters) of the
+  library, which test every criterion of a regular collection as well.
+
+<CollectionTables />

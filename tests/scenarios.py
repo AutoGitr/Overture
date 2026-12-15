@@ -41,7 +41,7 @@ lazy from overture.repositories.collection_items import (
 )
 lazy from overture.repositories.terms import TermRepository
 lazy from overture.schemas.catalog import CatalogSyncStats
-lazy from overture.schemas.collections import FieldCondition, FilterGroup
+lazy from overture.schemas.criteria import FieldCondition, FilterGroup
 lazy from overture.schemas.library import MediaItemSummary
 lazy from overture.services.catalog import remote, staging
 lazy from overture.services.collections.criteria import (
@@ -377,7 +377,7 @@ async def _listing_library(
                 item, ArtType.POSTER, file_hash="a" * 32, width=1000, height=1500
             )
         session.add_all(
-            Season(media_item_id=i, season_num=1, file_count=4)
+            Season(media_item_id=i, season_num=1, episode_count=4)
             for i in range(1, count + 1)
             if i % 4 == 0
         )

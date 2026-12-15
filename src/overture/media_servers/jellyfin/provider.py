@@ -13,6 +13,7 @@ lazy from overture.domain import (
     MediaType,
     ServerAsset,
     ServerType,
+    TermKind,
 )
 lazy from overture.media_servers.adapters import (
     MAX_SEASONS_PER_SHOW,
@@ -53,8 +54,19 @@ _COLLECTION_MEDIA_TYPES = frozendict(
 )
 
 
+#: What MediaBrowser calls each credit's person type.
+_PERSON_TYPES: frozendict[TermKind, str] = frozendict(
+    {
+        TermKind.DIRECTOR: "Director",
+        TermKind.ACTOR: "Actor",
+        TermKind.WRITER: "Writer",
+        TermKind.PRODUCER: "Producer",
+    }
+)
+
+
 def _people(people: list[MediaBrowserPerson], role: str) -> tuple[str, ...]:
-    """The names of the people credited in *role*."""
+    """The names of the people credited in *role*, in credit order."""
     return tuple(
         name
         for person in people
@@ -72,17 +84,6 @@ def _media_browser_image_url(
     if not tag:
         return None
     return client.api_url(f"/Items/{item_id}/Images/{kind}", tag=tag)
-
-
-def _media_browser_people(
-    people: list[MediaBrowserPerson], person_type: str
-) -> tuple[str, ...]:
-    """Return everyone credited with a MediaBrowser person type, in credit order."""
-    return tuple(
-        name
-        for person in people
-        if person.get("Type") == person_type and (name := person.get("Name"))
-    )
 
 
 def _media_browser_item_folder(
@@ -111,8 +112,8 @@ def _one_per_number(seasons: Iterable[ServerSeason]) -> list[ServerSeason]:
         by_number.setdefault(season.num, []).append(season)
     return [
         replace(
-            max(listed, key=lambda season: season.file_count),
-            file_count=sum(season.file_count for season in listed),
+            max(listed, key=lambda season: season.episode_count),
+            episode_count=sum(season.episode_count for season in listed),
         )
         for listed in by_number.values()
     ]
@@ -125,14 +126,14 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
     collections_span_libraries: ClassVar[bool] = True
 
     def _server_season(
-        self, season: MediaBrowserItem, season_num: int, file_count: int
+        self, season: MediaBrowserItem, season_num: int, episode_count: int
     ) -> ServerSeason:
         """Normalize one numbered season row with its counted episodes."""
         season_id = season["Id"]
         return ServerSeason(
             num=season_num,
             title=season.get("Name") or None,
-            file_count=file_count,
+            episode_count=episode_count,
             server_item_id=season_id,
             poster_url=_media_browser_image_url(
                 self.client,
@@ -192,11 +193,10 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
         """Normalize one item, without its seasons, into a ServerItem."""
         item_id = metadata["Id"]
         studios = metadata.get("Studios") or []
-        people = metadata.get("People") or []
         etag = metadata.get("Etag")
         movie = media_type is MediaType.MOVIE
-        if movie and not etag:
-            raise MediaServerError("Media server returned a movie without an Etag")
+        if not etag:
+            raise MediaServerError("Media server returned a title without an Etag")
         community_rating = metadata.get("CommunityRating")
         critic_rating = metadata.get("CriticRating")
         runtime_ticks = metadata.get("RunTimeTicks")
@@ -221,12 +221,9 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
             ),
             library_id=library_id,
             folder_path=_media_browser_item_folder(metadata, media_type),
-            director_etag=etag if movie else None,
+            credits_etag=etag,
             studio=studios[0].get("Name") if studios else None,
             genres=tuple(metadata.get("Genres") or []),
-            actors=_people(people, "Actor"),
-            writers=_people(people, "Writer"),
-            producers=_people(people, "Producer"),
             countries=tuple(metadata.get("ProductionLocations") or []),
             labels=tuple(metadata.get("Tags") or ())
             or tuple(
@@ -323,12 +320,15 @@ class MediaBrowserProvider[C: JellyfinClient](BaseMediaServerProvider[C]):
                     yield batch
 
     @override
-    async def get_directors(
+    async def get_credits(
         self, server_item_ids: list[str]
-    ) -> dict[str, tuple[str, ...]]:
-        """Return every credited director of each listed movie."""
+    ) -> dict[str, dict[TermKind, tuple[str, ...]]]:
+        """Return the people credited in each listed title."""
         return {
-            item["Id"]: _media_browser_people(item.get("People") or [], "Director")
+            item["Id"]: {
+                kind: _people(item.get("People") or [], role)
+                for kind, role in _PERSON_TYPES.items()
+            }
             for item in await self.client.get_people(server_item_ids)
         }
 

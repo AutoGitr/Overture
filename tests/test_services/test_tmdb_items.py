@@ -483,7 +483,7 @@ async def test_a_season_poster_stores_the_show_with_its_seasons(
     seasons = (
         await db_session.exec(select(Season).order_by(col(Season.season_num)))
     ).all()
-    assert [(season.season_num, season.file_count) for season in seasons] == [
+    assert [(season.season_num, season.episode_count) for season in seasons] == [
         (0, 0),
         (1, 0),
     ]

@@ -10,6 +10,7 @@ lazy from overture.db.ledger import local_file, place_local, read_asset, selecti
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.domain import (
+    CREDIT_KINDS,
     ITEM_ASSETS,
     AutoUnmonitor,
     MediaType,
@@ -202,7 +203,6 @@ async def create_item(
         imdb_id=guid_text(server_item.guids, "imdb"),
         folder_path=server_item.folder_path,
         monitored=True,
-        created_at=utc_now(),
     )
     session.add(item)
     await session.flush()
@@ -380,9 +380,7 @@ async def record_copy(
     copy.labels = list(server_item.labels)
     copy.poster_version = image_version(server_item.poster_url)
     copy.background_version = image_version(server_item.background_url)
-    copy.director_etag = (
-        server_item.director_etag if server_item.media_type == MediaType.MOVIE else None
-    )
+    copy.credits_etag = server_item.credits_etag
     session.add(copy)
     await session.flush()
     return RecordedCopy(copy, replaced, left)
@@ -395,13 +393,11 @@ async def apply_server_metadata(
 
     Only movies have directors. Returns the kinds of values that changed.
     """
+    movie = server_item.media_type == MediaType.MOVIE
     changed = await TermRepository(session).assign(
         item.id or 0,
         {
             TermKind.GENRE: server_item.genres,
-            TermKind.ACTOR: server_item.actors,
-            TermKind.WRITER: server_item.writers,
-            TermKind.PRODUCER: server_item.producers,
             TermKind.COUNTRY: server_item.countries,
             TermKind.LABEL: server_item.labels,
             TermKind.RESOLUTION: server_item.resolutions,
@@ -411,9 +407,12 @@ async def apply_server_metadata(
             TermKind.AUDIO_CODEC: server_item.audio_codecs,
             TermKind.SUBTITLE_CODEC: server_item.subtitle_codecs,
             TermKind.AUDIO_LAYOUT: server_item.audio_layouts,
-            TermKind.DIRECTOR: server_item.directors
-            if server_item.media_type == MediaType.MOVIE
-            else (),
+            **{
+                kind: server_item.credits.get(kind, ())
+                if movie or kind is not TermKind.DIRECTOR
+                else ()
+                for kind in CREDIT_KINDS
+            },
         },
     )
     item.server_added_at = server_item.server_added_at
@@ -435,7 +434,6 @@ async def apply_server_metadata(
     item.dolby_vision = server_item.dolby_vision
     item.hdr10_plus = server_item.hdr10_plus
     item.atmos = server_item.atmos
-    movie = server_item.media_type == MediaType.MOVIE
     item.file_size_bytes = server_item.file_size_bytes if movie else None
     item.bitrate_kbps = server_item.bitrate_kbps if movie else None
     return changed

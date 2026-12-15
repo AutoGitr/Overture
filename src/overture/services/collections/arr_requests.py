@@ -10,8 +10,8 @@ lazy from overture.schemas.collections import (
     CollectionMissingTitle,
     CollectionRequest,
     CollectionRequestResult,
-    FilterGroup,
 )
+lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.member_effects import MemberEffects
 lazy from overture.services.collections.rules import criteria_of

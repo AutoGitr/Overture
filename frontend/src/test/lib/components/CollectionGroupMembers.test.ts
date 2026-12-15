@@ -33,6 +33,25 @@ describe("CollectionGroupMembers", () => {
     expect(await screen.findByRole("button", { name: "Add collections" })).toBeDisabled();
   });
 
+  it("clears every ticked collection, also those the filter hides", async () => {
+    renderWithQueryClient(CollectionGroupMembers, {
+      members: [],
+      set: false,
+      candidates,
+      busy: false,
+      onadd: vi.fn(),
+    });
+
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Dune" }));
+    await fireEvent.input(screen.getByRole("searchbox", { name: "Filter collections to add" }), {
+      target: { value: "alien" },
+    });
+    await fireEvent.click(screen.getByRole("checkbox", { name: /Select all/i }));
+    expect(screen.getByRole("button", { name: "Add 3 collections" })).toBeEnabled();
+    await fireEvent.click(screen.getByRole("checkbox", { name: /Deselect all/i }));
+    expect(screen.getByRole("button", { name: "Add collections" })).toBeDisabled();
+  });
+
   it("keeps the collections that failed to move ticked, to try again", async () => {
     const onadd = vi.fn(async () => [3]);
     renderWithQueryClient(CollectionGroupMembers, {

@@ -29,6 +29,7 @@
     label,
     groups,
     allSelected,
+    someSelected,
     selectAllDisabled = false,
     ontoggle,
     ontoggleall,
@@ -39,6 +40,8 @@
     groups: ChecklistGroup<T>[];
     /** Whether "everything" is chosen; by default, whether every option is checked. */
     allSelected?: boolean;
+    /** Whether anything is chosen; by default, whether any option is checked. */
+    someSelected?: boolean;
     selectAllDisabled?: boolean;
     ontoggle: (groupKey: string, optionId: T) => void;
     ontoggleall: (checked: boolean) => void;
@@ -52,6 +55,7 @@
   let everyChecked = $derived(
     allSelected ?? (options.length > 0 && options.every((option) => option.checked)),
   );
+  let anyChecked = $derived(someSelected ?? options.some((option) => option.checked));
 </script>
 
 <!-- The list's name and its select-all control share one row, whatever the
@@ -61,7 +65,7 @@
     <span id="{id}-label" class="form-label">{label}</span>
     <SelectAll
       checked={everyChecked}
-      indeterminate={!everyChecked && options.some((option) => option.checked)}
+      indeterminate={!everyChecked && anyChecked}
       noun={label.toLowerCase()}
       disabled={selectAllDisabled}
       ontoggle={ontoggleall}

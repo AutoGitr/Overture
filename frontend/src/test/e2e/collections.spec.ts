@@ -509,10 +509,10 @@ test("smart collections combine list sources and live criteria", async ({ page }
     if (route.request().method() !== "POST") return route.fulfill({ json: [] });
     expect(route.request().postDataJSON()).toMatchObject({
       title: "Unwatched favorites",
-      collection_filtering: "user",
-      active_start_mmdd: "12-01",
-      active_end_mmdd: "01-05",
       rule: {
+        collection_filtering: "user",
+        active_start_mmdd: "12-01",
+        active_end_mmdd: "01-05",
         smart: true,
         libraries: [
           {

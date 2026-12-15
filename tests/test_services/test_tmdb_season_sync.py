@@ -175,7 +175,7 @@ async def test_full_sync_without_server_refreshes_only_unconnected_shows(
         assert read_asset(seasons[1], ServerAsset.SEASON_POSTER).url == (
             "https://image.tmdb.org/t/p/original/chosen.jpg"
         )
-        assert all(season.file_count == 0 for season in seasons.values())
+        assert all(season.episode_count == 0 for season in seasons.values())
 
 
 async def test_unconfigured_tmdb_and_show_linked_after_planning_are_skipped(

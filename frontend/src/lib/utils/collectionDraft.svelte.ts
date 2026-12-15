@@ -13,10 +13,7 @@ import {
 } from "../../generated/rest/@tanstack/svelte-query.gen";
 import type {
   CollectionDimensionRead,
-  CollectionFiltering,
   CollectionLibraryCriteriaOutput,
-  CollectionMode,
-  CollectionOrder,
   CollectionPresetFileInput,
   FilterGroupOutput,
   LibrarySectionRead,
@@ -35,13 +32,12 @@ import { createNotifier } from "../stores/notificationState.svelte";
 import { settingsState } from "../stores/settingsState.svelte";
 import { emptyGroup, franchiseCriteria } from "./collectionCriteria";
 import {
+  collectionBody,
   CollectionRuleForm,
   defaultGenerator,
   defaultRule,
   type DraftKind,
   dropUnoffered,
-  optionsBody,
-  ruleBody,
   setLibrary,
 } from "./collectionFormShared.svelte";
 import { CollectionGroupForm } from "./collectionGroupForm.svelte";
@@ -69,9 +65,9 @@ function groupPolicy({ name: _name, generator: _generator, ...policy }: Portable
   return policy;
 }
 
-/** Literal text as a template keeps it, as the server quotes it. */
-function literal(text: string | null) {
-  return text?.replaceAll("{", "{{").replaceAll("}", "}}") ?? null;
+/** A preset's template, or the one that keeps its *text* as it is; null inherits. */
+function templateOf(template: string | null, text: string | null) {
+  return template || text?.replaceAll("{", "{{").replaceAll("}", "}}") || null;
 }
 
 /** One collection or set of a preset or file, which fills the form. */
@@ -92,19 +88,8 @@ export class CollectionDraft extends CollectionRuleForm {
   readonly generated = false;
   kind = $state<DraftKind>("collection");
   title = $derived.by(() => this.seed()?.title ?? "");
-  sortTitleFormat = $state("");
   collectionGroup = $state("");
   tmdbCollectionId = $derived.by(() => this.seed()?.tmdb_id);
-  collectionMode = $state<CollectionMode | null>(null);
-  visibleHome = $state<boolean | null>(null);
-  summaryFormat = $state("");
-  activeStartMmdd = $state("");
-  activeEndMmdd = $state("");
-  deleteWhenInactive = $state<boolean | null>(null);
-  collectionFiltering = $state<CollectionFiltering | null>(null);
-  visibleShared = $state<boolean | null>(null);
-  visibleLibrary = $state<boolean | null>(null);
-  orderType = $state<CollectionOrder | null>(null);
   /** The rule starts over as the seed and the libraries arrive; edits follow them. */
   rule = $derived.by(() => {
     const seed = this.seed();
@@ -385,6 +370,12 @@ export class CollectionDraft extends CollectionRuleForm {
       minimum_items: collection.minimum_items,
       smart: collection.smart,
       limit: collection.limit,
+      order_type: collection.order_type,
+      sort_title_format: templateOf(collection.sort_title_format, collection.sort_title),
+      summary_format: templateOf(collection.summary_format, collection.summary),
+      active_start_mmdd: collection.active_start_mmdd,
+      active_end_mmdd: collection.active_end_mmdd,
+      delete_when_inactive: collection.delete_when_inactive,
       libraries: this.libraries().flatMap((library) => {
         const criteria = collection.criteria[library.media_type];
         return criteria ? [{ library_id: library.id, criteria: structuredClone(criteria) }] : [];
@@ -395,12 +386,6 @@ export class CollectionDraft extends CollectionRuleForm {
     this.title = collection.title;
     this.collectionGroup = collection.collection_group ?? "";
     this.tmdbCollectionId = collection.tmdb_collection_id ?? undefined;
-    this.sortTitleFormat = collection.sort_title_format ?? literal(collection.sort_title) ?? "";
-    this.summaryFormat = collection.summary_format ?? literal(collection.summary) ?? "";
-    this.activeStartMmdd = collection.active_start_mmdd ?? "";
-    this.activeEndMmdd = collection.active_end_mmdd ?? "";
-    this.deleteWhenInactive = collection.delete_when_inactive;
-    this.orderType = collection.order_type;
     // A preset is smart where Plex can keep it so; elsewhere it is regular.
     dropUnoffered(this);
   }
@@ -459,7 +444,7 @@ export class CollectionDraft extends CollectionRuleForm {
   private async persistCollection() {
     await this.fillGroup();
     const collection = await this.request.mutateAsync({
-      body: { ...optionsBody(this), rule: ruleBody(this) },
+      body: collectionBody(this),
     });
     await this.applyArt(collection.id);
     await this.trackPreset({ collection_id: collection.id });

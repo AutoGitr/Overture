@@ -1,13 +1,12 @@
 """Collection sets: one generated collection per value of a dimension."""
 
-lazy from collections import Counter
 lazy from collections.abc import Collection, Mapping
 lazy from dataclasses import dataclass
 
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.media_collection import MediaCollection
-lazy from overture.domain import FilterOperator, JobOutcome, MediaType, SetDimension
+lazy from overture.domain import JobOutcome, MediaType, SetDimension
 lazy from overture.jobs.progress_log import Report
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.collections import (
@@ -18,12 +17,10 @@ lazy from overture.schemas.collections import (
     CollectionRuleWrite,
     CollectionSetEntry,
     CollectionSetPreview,
-    FieldCondition,
-    FilterGroup,
 )
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.criteria import TERM_FIELDS, criteria_terms
-lazy from overture.services.collections.display import saved_options
+lazy from overture.services.collections.display import saved_identity
 lazy from overture.services.collections.editor import CollectionEditor
 lazy from overture.services.collections.membership import Membership
 lazy from overture.services.collections.rules import rule_read, title_taken
@@ -32,10 +29,7 @@ lazy from overture.services.collections.sources import SourceResolver
 lazy from overture.services.collections.validation import CollectionValidator
 lazy from overture.utils.collection_fields import (
     DIMENSIONS,
-    FIELDS,
-    smart_only_dimension,
 )
-lazy from overture.utils.errors import InvalidRequestError
 lazy from overture.utils.failures import EXPECTED_ERRORS, failure_reason
 lazy from overture.utils.time import utc_now
 
@@ -236,40 +230,36 @@ class CollectionSets:
         Franchises that collections outside the group are, and new ones below
         the minimum, are left out rather than looked up on TMDB; a franchise
         with a collection in *existing* stays, for the minimum policy to
-        decide. Values only Plex knows are counted by Plex.
+        decide.
         """
         self._validator.generator(library_id, media_type, generator)
-        server = self._access.servers.server_type(library_id)
-        if smart_only_dimension(generator.dimension, server, media_type):
-            counts = await self._plex_counts(media_type, generator, library_id)
-        else:
-            field = DIMENSIONS[generator.dimension].field
-            criteria = [
-                generator.criteria,
-                *(
-                    value.criteria[media_type]
-                    for value in generator.custom_values
-                    if media_type in value.criteria
-                ),
-            ]
-            items = await self._access.libraries.library_items(
-                library_id,
-                media_type,
-                criteria_terms(
-                    criteria,
-                    [TERM_FIELDS[field]]
-                    if field is not None and field in TERM_FIELDS
-                    else [],
-                ),
-            )
-            context, _ = await self._membership.context(
-                media_type,
-                library_id,
+        field = DIMENSIONS[generator.dimension].field
+        criteria = [
+            generator.criteria,
+            *(
+                value.criteria[media_type]
+                for value in generator.custom_values
+                if media_type in value.criteria
+            ),
+        ]
+        items = await self._access.libraries.library_items(
+            library_id,
+            media_type,
+            criteria_terms(
                 criteria,
-                items,
-                collection_id=None,
-            )
-            counts = count_values(generator, media_type, items, context)
+                [TERM_FIELDS[field]]
+                if field is not None and field in TERM_FIELDS
+                else [],
+            ),
+        )
+        context, _ = await self._membership.context(
+            media_type,
+            library_id,
+            criteria,
+            items,
+            collection_id=None,
+        )
+        counts = count_values(generator, media_type, items, context)
         names: dict[str, str] = {}
         if generator.dimension is SetDimension.FRANCHISE:
             elsewhere = await self._franchises_elsewhere(group)
@@ -288,46 +278,6 @@ class CollectionSets:
             (value, value.count < minimum)
             for value in set_values(generator, media_type, counts, names)
         ]
-
-    async def _plex_counts(
-        self, media_type: MediaType, generator: CollectionGeneratorBase, library_id: str
-    ) -> Counter[str]:
-        """Count each value of a field only Plex knows, as Plex evaluates it."""
-        field = DIMENSIONS[generator.dimension].field
-        plex = FIELDS[field].plex if field is not None else None
-        if field is None or plex is None:
-            raise InvalidRequestError("Plex cannot count this dimension")
-        smart = self._access.servers.smart(library_id)
-        titles = sorted(
-            {
-                plex.value_of(key, title)
-                for key, title in await self._access.libraries.filter_choices(
-                    library_id, media_type, plex.key_for(media_type)
-                )
-            },
-            key=str.casefold,
-        )
-        items = await self._access.libraries.library_items(
-            library_id, media_type, criteria_terms([generator.criteria], [])
-        )
-        counts: Counter[str] = Counter()
-        for title in titles:
-            criteria = FilterGroup(
-                conditions=[
-                    FieldCondition(field=field, operator=FilterOperator.IS, value=title)
-                ],
-                groups=[] if generator.criteria.is_empty() else [generator.criteria],
-            )
-            total, _ = await smart.find_matching(
-                library_id,
-                media_type,
-                await self._membership.plex_filter(
-                    library_id, media_type, criteria, items
-                ),
-                0,
-            )
-            counts[title] = total
-        return counts
 
     async def _franchises_elsewhere(self, group: str | None) -> set[int]:
         """TMDB franchises that collections outside the group are.
@@ -396,9 +346,7 @@ class CollectionSets:
             if row.title != collection.title:
                 await self._editor.update_locked(
                     row,
-                    saved_options(row, saved).model_copy(
-                        update={"title": collection.title}
-                    ),
+                    saved_identity(row).model_copy(update={"title": collection.title}),
                     push=False,
                 )
             current = rule_read(saved, row)

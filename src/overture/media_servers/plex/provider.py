@@ -14,6 +14,7 @@ lazy from overture.domain import (
     MediaType,
     ServerAsset,
     ServerType,
+    TermKind,
 )
 lazy from overture.media_servers.adapters import (
     MAX_SEASONS_PER_SHOW,
@@ -236,13 +237,13 @@ def _plex_stream_metadata(media: Sequence[PlexMedia]) -> StreamMetadata:
 
 def _plex_season(season: PlexMetadata, season_num: int, plex_base: str) -> ServerSeason:
     """Normalize one numbered season row; ``leafCount`` is its episode count."""
-    file_count = season.get("leafCount")
-    if file_count is None:
+    episode_count = season.get("leafCount")
+    if episode_count is None:
         raise MediaServerError("Plex returned a season without its episode count")
     return ServerSeason(
         num=season_num,
         title=season.get("title"),
-        file_count=file_count,
+        episode_count=episode_count,
         server_item_id=str(season["ratingKey"]),
         poster_url=_plex_absolute_url(season.get("thumb"), plex_base),
     )
@@ -253,9 +254,6 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
 
     server_type: ClassVar[ServerType] = ServerType.PLEX
     keeps_collections: ClassVar[bool] = True
-    # Plex's API selects, uploads and locks artwork but has no delete; an
-    # item shows its agent's art again once its local file is deleted.
-    art_deletion_unavailable: ClassVar[str | None] = "Plex's API cannot delete artwork"
 
     def __init__(
         self,
@@ -366,7 +364,7 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
                         meta = stream_metadata.get(key)
                         if meta is None and (
                             row.get("leafCount")
-                            or any(s.file_count for s in full.seasons)
+                            or any(s.episode_count for s in full.seasons)
                         ):
                             meta = StreamMetadata(seen_media=True)
                         if meta is not None:
@@ -455,16 +453,19 @@ class PlexProvider(BaseMediaServerProvider[PlexClient]):
         return await self.get_active_art_url(server_collection_id, art_type)
 
     @override
+    async def delete_art(self, server_id: str, art_type: ArtType) -> None:
+        await self.client.delete_art(server_id, _art_field(art_type))
+
+    @override
     async def delete_theme(self, server_item_id: str, theme_id: str | None) -> None:
         """Delete the Plex theme attached to an item."""
         await self.client.delete_theme(server_item_id)
 
     @override
-    async def get_directors(
-        self,
-        server_item_ids: list[str],
-    ) -> dict[str, tuple[str, ...]]:
-        """Return nothing: Plex lists a movie's director with the movie."""
+    async def get_credits(
+        self, server_item_ids: list[str]
+    ) -> dict[str, dict[TermKind, tuple[str, ...]]]:
+        """Return nothing: Plex lists a title's credits with the title."""
         return {}
 
 
@@ -765,12 +766,14 @@ def _to_server_item(
             if movie
             else None
         ),
-        directors=_plex_tags(metadata.get("Director")) if movie else (),
+        credits={
+            TermKind.DIRECTOR: _plex_tags(metadata.get("Director")),
+            TermKind.ACTOR: _plex_tags(metadata.get("Role")),
+            TermKind.WRITER: _plex_tags(metadata.get("Writer")),
+            TermKind.PRODUCER: _plex_tags(metadata.get("Producer")),
+        },
         studio=metadata.get("studio") or None,
         genres=_plex_tags(metadata.get("Genre")),
-        actors=_plex_tags(metadata.get("Role")),
-        writers=_plex_tags(metadata.get("Writer")),
-        producers=_plex_tags(metadata.get("Producer")),
         countries=_plex_tags(metadata.get("Country")),
         labels=_plex_tags(metadata.get("Label")),
         content_rating=metadata.get("contentRating") or None,

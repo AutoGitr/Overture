@@ -762,7 +762,7 @@ async def test_disabling_unmanaged_import_skips_new_collections_and_refreshes_ex
     assert rows["existing"].child_count == 2
 
 
-async def test_imported_literal_expressions_follow_server_metadata(
+async def test_imported_text_follows_server_metadata(
     *, app_config: Settings, database: Database
 ) -> None:
     await _seed_movies(database)
@@ -777,14 +777,13 @@ async def test_imported_literal_expressions_follow_server_metadata(
     )
     await _run(server, database, app_config)
     imported = (await _rows(database))["literal"]
-    assert imported.summary_format == "An {{overview}}"
-    assert imported.sort_title_format == "01_{{literal}}"
+    assert imported.summary == "An {overview}"
+    assert imported.sort_title == "01_{literal}"
     server.listed = [replace(server.listed[0], summary="Changed {overview}")]
     await _run(server, database, app_config)
     refreshed = (await _rows(database))["literal"]
     assert refreshed.summary == "Changed {overview}"
     assert refreshed.summary_source == "Changed {overview}"
-    assert refreshed.summary_format == "Changed {{overview}}"
 
 
 async def test_unsynced_choices_and_members_survive_a_library_sync(
@@ -907,7 +906,6 @@ async def test_managed_collections_keep_overtures_choices_and_outlive_their_serv
     async with database.write_session() as session:
         row = (await _rows(database))["saga"]
         row.title = "Saga"
-        row.sort_title_format = "01_{title}"
         session.add(row)
         session.add(managing_rule(row.id or 0))
     server.listed = [
@@ -916,11 +914,7 @@ async def test_managed_collections_keep_overtures_choices_and_outlive_their_serv
     ]
     await _run(server, database, app_config)
     saga = (await _rows(database))["saga"]
-    assert (saga.title, saga.sort_title_format, saga.child_count) == (
-        "Saga",
-        "01_{title}",
-        1,
-    )
+    assert (saga.title, saga.child_count) == ("Saga", 1)
 
     server.listed = []
     await _run(server, database, app_config)

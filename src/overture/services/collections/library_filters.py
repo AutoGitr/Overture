@@ -6,11 +6,8 @@ combines the results, so status filters follow every change at once.
 """
 
 lazy from overture.domain import MediaType
-lazy from overture.schemas.collections import (
-    CollectionLibraryCriteria,
-    FieldCondition,
-    FilterGroup,
-)
+lazy from overture.schemas.collections import CollectionLibraryCriteria
+lazy from overture.schemas.criteria import FieldCondition, FilterGroup
 lazy from overture.schemas.library_filters import (
     LibraryFilterCapabilities,
     LibraryFilterMatch,

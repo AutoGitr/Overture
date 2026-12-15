@@ -46,6 +46,8 @@ async def audit_item_art(
         )
     season = owner if isinstance(owner, Season) else None
     result.title = target_label(item, season=season)
+    result.media_type = item.media_type
+    result.season_num = season.season_num if season else None
     local_path = await owned_thread(
         context.asset_storage.find_local_art_path,
         art_type,

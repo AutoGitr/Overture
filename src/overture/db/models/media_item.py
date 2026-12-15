@@ -18,6 +18,7 @@ lazy from overture.db.models.media_collection import MediaCollectionMember
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.models.season import Season
 lazy from overture.domain import MediaType
+lazy from overture.utils.time import utc_now
 
 
 class MediaItem(SQLModel, table=True):
@@ -97,7 +98,7 @@ class MediaItem(SQLModel, table=True):
 
     last_synced_at: datetime | None = None
     last_matched_at: datetime | None = None
-    created_at: datetime | None = None
+    created_at: datetime = Field(default_factory=utc_now)
     server_added_at: datetime | None = None
     #: When the last of its copies left its server; a title chosen from TMDB
     #: alone has no copies and is never removed.

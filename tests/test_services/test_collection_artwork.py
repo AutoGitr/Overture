@@ -923,9 +923,7 @@ async def test_member_backgrounds_are_the_largest_of_each_member_and_of_all(
 
 
 class DeletingProvider(ArtProvider):
-    """A server whose API deletes artwork, and can refuse every request."""
-
-    art_deletion_unavailable = None
+    """A server that deletes artwork, and can refuse every request."""
 
     def __init__(self, app_config: Settings, server_id: int, *, fails: bool) -> None:
         super().__init__(app_config)
@@ -1055,24 +1053,23 @@ def _missing_from(poster: Asset) -> list[int | None]:
     return [copy.server_id for copy in missing_deliveries(poster)]
 
 
-async def test_deleting_collection_art_leaves_the_plex_copy_it_cannot_delete(
+async def test_deleting_collection_art_deletes_every_copys(
     tmp_path: Path, database: Database, app_config: Settings
 ) -> None:
-    """Plex's API has no delete, so its copy still shows the uploaded image."""
-    deleter = DeletingProvider(app_config, 2, fails=False)
+    servers = [DeletingProvider(app_config, number, fails=False) for number in (1, 2)]
     service = await _on_two_servers(
         tmp_path,
         database,
         app_config,
-        TwoServers(ArtProvider(app_config), deleter),
+        TwoServers(*servers),
     )
 
     await service.collections.remove(
         1, ArtType.POSTER, AssetRemoval(forget=False, delete_from_server=True)
     )
 
-    assert deleter.deleted_art == [("box", ArtType.POSTER)]
-    assert _missing_from(await _poster(database)) == [2]
+    assert [server.deleted_art for server in servers] == [[("box", ArtType.POSTER)]] * 2
+    assert _missing_from(await _poster(database)) == [1, 2]
 
 
 async def test_a_copy_that_deleted_its_art_before_another_failed_is_recorded(

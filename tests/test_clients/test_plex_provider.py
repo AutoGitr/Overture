@@ -6,7 +6,7 @@ lazy from typing import Any, cast
 lazy import pytest
 
 lazy from overture.config import MediaServerConfig, Settings
-lazy from overture.domain import ArtType, ImageSize, MediaType, ServerType
+lazy from overture.domain import ArtType, ImageSize, MediaType, ServerType, TermKind
 lazy from overture.media_servers.adapters import (
     ServerItem,
     ServerSeason,
@@ -158,7 +158,8 @@ async def test_a_movie_row_is_normalised(app_config: Settings) -> None:
     assert alien.poster_url == f"{BASE}/library/metadata/10/thumb/1"
     assert alien.background_url == f"{BASE}/art.jpg"
     assert alien.folder_path == "/movies/Alien (1979)"
-    assert (alien.directors, alien.studio) == (("Ridley Scott", "Second Unit"), None)
+    assert alien.credits[TermKind.DIRECTOR] == ("Ridley Scott", "Second Unit")
+    assert alien.studio is None
     assert (odd.poster_url, odd.background_url, odd.folder_path) == (None, None, None)
 
 
@@ -184,8 +185,10 @@ async def test_a_show_gets_its_folder_and_ordered_seasons(app_config: Settings) 
 
     assert show.folder_path == "/shows/Firefly"
     assert show.seasons == [
-        ServerSeason(num=0, file_count=3, poster_url=f"{BASE}/s0", server_item_id="21"),
-        ServerSeason(num=1, file_count=14, server_item_id="22"),
+        ServerSeason(
+            num=0, episode_count=3, poster_url=f"{BASE}/s0", server_item_id="21"
+        ),
+        ServerSeason(num=1, episode_count=14, server_item_id="22"),
     ]
 
 
@@ -209,7 +212,8 @@ async def test_tags_come_from_the_full_metadata_not_the_listing(
 
     assert alien.title == "Alien"
     assert alien.genres == ("Drama", "Horror", "Sci-Fi")
-    assert (alien.producers, alien.labels) == (("Walter Hill",), ("Requests",))
+    assert alien.credits[TermKind.PRODUCER] == ("Walter Hill",)
+    assert alien.labels == ("Requests",)
 
 
 async def test_a_show_is_in_progress_with_an_episode_partly_played(

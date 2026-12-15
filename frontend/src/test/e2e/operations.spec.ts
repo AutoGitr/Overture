@@ -402,6 +402,41 @@ test("long findings and a long log share the popup without making it scroll", as
   expect(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
 });
 
+test("an audit finding opens what it is about, and does not tick its row", async ({
+  page,
+  realtime,
+}) => {
+  const dialog = await openFinishedRun(
+    page,
+    realtime,
+    "Audit",
+    {
+      event: "audit.completed",
+      data: auditEvent({
+        job: jobMetadata("audit", "completed"),
+        run_id: "run",
+        done: 1,
+        total: 1,
+        results_total: 1,
+        results_found: 1,
+        started_at: "2026-01-01T00:00:00Z",
+        finished_at: "2026-01-01T00:01:00Z",
+      }),
+    },
+    [auditResult({ item_id: 1, art_type: "background", hamming: 16 })],
+  );
+  const finding = dialog.getByRole("checkbox", { name: /^Alien/ });
+  await expect(finding).toBeChecked();
+  const link = dialog.getByRole("link", { name: "Alien" });
+  const opened = page.context().waitForEvent("page");
+  await link.click({ modifiers: ["ControlOrMeta"] });
+  await (await opened).close();
+  await expect(finding).toBeChecked();
+  await link.click();
+  await expect(page).toHaveURL(/\/movies\/1-alien\/art\/background$/);
+  await expect(dialog).toBeHidden();
+});
+
 test("a finding's outcome stays inside its row", async ({ page, realtime }) => {
   const dialog = await openFinishedRun(
     page,

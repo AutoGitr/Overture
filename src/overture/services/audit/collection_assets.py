@@ -41,6 +41,27 @@ lazy from overture.utils.time import utc_now
 logger = logging.getLogger(__name__)
 
 
+def _compared_destinations(
+    row: MediaCollection, asset: ServerAsset, context: AuditContext
+) -> list[tuple[Destination, Provider]]:
+    """Where each server the audit compares shows *asset*, with that server."""
+    return [
+        (destination, provider)
+        for destination in collection_destinations(
+            row, asset, context.provider_registry
+        )
+        if context.compared(
+            provider := context.provider_registry.get(destination.server_id or 0)
+        )
+    ]
+
+
+def _no_copy(result: AuditResult) -> AuditResult:
+    return finding(
+        result, AuditStatus.UNRESOLVED_SERVER_ID, "The collection has no server copy"
+    )
+
+
 async def audit_collection_art(
     target: CollectionAuditTarget,
     art_type: ArtType,
@@ -75,34 +96,19 @@ async def audit_collection_art(
                 update={"reason": "The uploaded image could not be decoded"}
             )
         ]
-    destinations = [
-        (
-            context.provider_registry.get(destination.server_id or 0),
-            destination.server_item_id or "",
-        )
-        for destination in collection_destinations(
-            row, target.asset, context.provider_registry
-        )
-        if context.compared(context.provider_registry.get(destination.server_id or 0))
-    ]
+    destinations = _compared_destinations(row, target.asset, context)
     if not destinations:
-        return [
-            finding(
-                result,
-                AuditStatus.UNRESOLVED_SERVER_ID,
-                "The collection has no server copy",
-            )
-        ]
+        return [_no_copy(result)]
     return [
         await _compare_collection_copy(
             for_server(result, provider),
             provider,
-            server_item_id,
+            destination.server_item_id or "",
             uploaded.fingerprint,
             expected_hash=uploaded.content_hash,
             context=context,
         )
-        for provider, server_item_id in destinations
+        for destination, provider in destinations
     ]
 
 
@@ -252,24 +258,11 @@ async def audit_collection_theme(
         return [
             finding(result, AuditStatus.LOCAL_MISSING, "Overture holds no theme for it")
         ]
-    destinations = [
-        destination
-        for destination in collection_destinations(
-            row, ServerAsset.THEME, context.provider_registry
-        )
-        if context.compared(context.provider_registry.get(destination.server_id or 0))
-    ]
+    destinations = _compared_destinations(row, ServerAsset.THEME, context)
     if not destinations:
-        return [
-            finding(
-                result,
-                AuditStatus.UNRESOLVED_SERVER_ID,
-                "The collection has no server copy",
-            )
-        ]
+        return [_no_copy(result)]
     results: list[AuditResult] = []
-    for destination in destinations:
-        provider = context.provider_registry.get(destination.server_id or 0)
+    for destination, provider in destinations:
         on_server = for_server(result, provider)
         on_server.server_item_id = destination.server_item_id
         if destination.channel is DeliveryChannel.UPLOAD:

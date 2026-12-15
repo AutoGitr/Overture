@@ -26,6 +26,7 @@
   } = $props();
 </script>
 
+<!-- A link in a snippet opens what it names; it never ticks the row. -->
 <!-- The label fills the list's slot; the gap below the row is its padding. -->
 <label class="slot" {style}>
   <span class={["issue", { dimmed, flagged, actionable: !disabled }]}>
@@ -118,6 +119,18 @@
     .issue-name {
       flex: 0 1 auto;
       color: var(--text-secondary);
+    }
+
+    /* Badges alone can fill a narrow line, so a name there keeps up to half. */
+    @media (max-width: 480px) {
+      .issue-name {
+        flex: none;
+        max-width: 50%;
+      }
+    }
+
+    a.issue-name {
+      color: var(--accent);
     }
 
     .issue-folder {

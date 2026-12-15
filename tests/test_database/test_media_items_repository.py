@@ -12,7 +12,13 @@ lazy from overture.db.ledger import find_asset, place_local, select_art
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
-lazy from overture.domain import ArtType, MediaType, ServerAsset
+lazy from overture.domain import (
+    CREDIT_KINDS,
+    ArtType,
+    MediaType,
+    ServerAsset,
+    TermKind,
+)
 lazy from overture.repositories.copies import CopyRepository
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.utils.art_urls import PublicArtUrl
@@ -81,7 +87,7 @@ async def populated_repository(
                 tmdb_id=10,
                 tvdb_id=20,
                 imdb_id="tt30",
-                director_etag="v1",
+                credits_etag="v1",
             ),
             served_item(
                 id=2,
@@ -117,7 +123,7 @@ async def populated_repository(
                 media_type=MediaType.MOVIE,
                 library_id="1:movies",
                 server_item_id="five",
-                director_etag="v2",
+                credits_etag="v2",
             ),
             MediaItem(id=6, title="Unconnected", media_type=MediaType.SHOW, tmdb_id=11),
         ]
@@ -294,18 +300,19 @@ async def test_stamps_only_update_the_requested_rows(
     assert {key for key, item in rows.items() if item.last_synced_at == when} == {1, 3}
 
 
-async def test_directors_by_version_keeps_each_movies_order(
+async def test_credits_by_version_keeps_each_titles_order(
     populated_repository: MediaItemRepository,
 ) -> None:
     copies = CopyRepository(populated_repository.session)
-    assert await copies.directors_by_version(TEST_SERVER_ID, []) == {}
-    assert await copies.directors_by_version(2, ["one"]) == {}
-    directors = await copies.directors_by_version(
+    assert await copies.credits_by_version(TEST_SERVER_ID, []) == {}
+    assert await copies.credits_by_version(2, ["one"]) == {}
+    stored = await copies.credits_by_version(
         TEST_SERVER_ID, ["one", "two", "three", "five", "unknown"]
     )
-    assert directors == {
-        ("one", "v1"): ("Director", "Co-Director"),
-        ("five", "v2"): (),
+    none = dict.fromkeys(CREDIT_KINDS, ())
+    assert stored == {
+        ("one", "v1"): {**none, TermKind.DIRECTOR: ("Director", "Co-Director")},
+        ("five", "v2"): none,
     }
 
 

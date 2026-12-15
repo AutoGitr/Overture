@@ -1,4 +1,5 @@
 import type { AuditResult } from "../../generated/ws";
+import { collectionViewHref, itemViewHref } from "../router/routes";
 import type { SelectableAuditResult } from "../stores/auditState.svelte";
 
 /**
@@ -13,6 +14,22 @@ export function fixableAuditResult(result: AuditResult): boolean {
     !!result.server_item_id &&
     result.status !== "theme_unknown" &&
     (result.item_id != null || result.collection_id != null)
+  );
+}
+
+/** A link to the art or theme an audit row is about; null when what it names is gone. */
+export function auditResultHref(result: AuditResult): string | null {
+  const { item_id, collection_id, media_type, season_num, title, art_type } = result;
+  const mode = art_type === "theme" ? "themes" : "art";
+  const background = art_type === "background";
+  if (collection_id != null) {
+    const collection = { id: collection_id, title };
+    return collectionViewHref(collection, mode, background ? "background" : "poster");
+  }
+  if (item_id == null || media_type == null) return null;
+  return itemViewHref(
+    { id: item_id, title, media_type },
+    { mode, artSubTab: background ? "background" : "poster", drillSeasonNum: season_num },
   );
 }
 

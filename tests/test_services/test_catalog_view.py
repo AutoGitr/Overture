@@ -18,7 +18,7 @@ lazy from overture.db.models.catalog import (
 )
 lazy from overture.db.models.media_collection import CollectionLibrary
 lazy from overture.db.models.media_item import MediaItem
-lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.models.settings import AppSettings, get_app_settings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     ArtType,
@@ -38,12 +38,13 @@ lazy from overture.schemas.catalog import (
     CatalogSeason,
     CatalogSyncStats,
 )
-lazy from overture.schemas.collections import collection_read
 lazy from overture.services.asset_runs.plan import plan_run
 lazy from overture.services.catalog import staging
 lazy from overture.services.catalog.browse import CatalogBrowser
 lazy from overture.services.catalog.export import REPORT_NAME, export_selections
 lazy from overture.services.catalog.index import NO_THEME
+lazy from overture.services.collections.policy import resolve_policy
+lazy from overture.services.collections.reader import collection_read
 lazy from overture.services.needs import apply_needs
 lazy from overture.services.schedule_store import (
     CATALOG_SCHEDULE,
@@ -583,12 +584,17 @@ async def test_a_collection_needs_no_theme_its_catalog_or_settings_rule_out(
     theme = read_asset(row, ServerAsset.THEME)
     assert theme.needed is needed
     assert theme.status is (AssetStatus.MISSING if needed else AssetStatus.COMPLETE)
-    read = collection_read(row, entry, None, copies=row.copies, trust_no_theme=True)
+    policy = resolve_policy(settings)
+    read = collection_read(row, entry, policy, copies=row.copies, settings=settings)
     assert read.assets.theme.needed is needed
     # Only the catalog's own flag completes its theme, never the collection's policy.
     assert read.catalog_complete is no_theme
     distrusted = collection_read(
-        row, entry, None, copies=row.copies, trust_no_theme=False
+        row,
+        entry,
+        policy,
+        copies=row.copies,
+        settings=AppSettings(overturedb_no_theme=False),
     )
     assert distrusted.catalog_complete is False
 
@@ -641,8 +647,10 @@ def test_a_collection_names_the_image_its_lead_copy_shows() -> None:
     for ref, copy in copies.items():
         observe(row, ServerAsset.POSTER, copy, Evidence.DIFFERENT, ref=ref)
 
-    led = collection_read(row, None, None, copies=[lead], trust_no_theme=True)
-    unheld = collection_read(row, None, None, copies=[], trust_no_theme=True)
+    settings = AppSettings()
+    policy = resolve_policy(settings)
+    led = collection_read(row, None, policy, copies=[lead], settings=settings)
+    unheld = collection_read(row, None, policy, copies=[], settings=settings)
 
     assert led.server_poster_version == text_digest("/lead.jpg", 16)
     assert unheld.server_poster_version is None

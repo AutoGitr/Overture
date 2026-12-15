@@ -41,13 +41,12 @@ lazy from overture.schemas.collections import (
     CollectionGenerator,
     CollectionGroupPolicy,
     CollectionLibraryCriteria,
-    CollectionOptions,
     CollectionRuleWrite,
-    CollectionUpdate,
-    FilterGroup,
 )
+lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.services.catalog import issue as catalog_issue
 lazy from overture.services.collections.sources import source_integration
+lazy from overture.utils.collection_formats import literal_template
 lazy from overture.utils.errors import NotFoundError, UpstreamError
 lazy from tests.collection_helpers import library_rule
 lazy from tests.sync_helpers import RecordedReport
@@ -344,6 +343,11 @@ async def test_a_file_read_from_disk_is_listed_as_a_preset_is(
     assert listing.setup == []
 
 
+def _template(template: str | None, text: str | None) -> str | None:
+    """A preset's template, or the one that keeps its *text* as it is."""
+    return template or (literal_template(text) if text else None)
+
+
 def _form_bodies(
     file: CollectionPresetFile,
 ) -> tuple[list[tuple[str, CollectionGroupPolicy, bool]], list[CollectionCreate]]:
@@ -373,16 +377,19 @@ def _form_bodies(
     ]
     collections = [
         CollectionCreate(
-            **collection.model_dump(
-                include=set(CollectionOptions.model_fields) - {"collection_group"},
-                exclude_unset=True,
-            ),
+            title=collection.title,
+            tmdb_collection_id=collection.tmdb_collection_id,
             # A preset may leave the group to the person adding it, who picks one.
             collection_group=collection.collection_group or "Picked",
             rule=CollectionRuleWrite(
-                minimum_items=collection.minimum_items,
-                smart=collection.smart,
-                limit=collection.limit,
+                **collection.model_dump(
+                    include=set(CollectionRuleWrite.model_fields)
+                    - {"sort_title_format", "summary_format"}
+                ),
+                sort_title_format=_template(
+                    collection.sort_title_format, collection.sort_title
+                ),
+                summary_format=_template(collection.summary_format, collection.summary),
                 libraries=[
                     CollectionLibraryCriteria(
                         library_id=LIBRARIES[kind], criteria=criteria
@@ -451,15 +458,12 @@ async def test_a_collection_from_a_preset_takes_only_what_overturedb_changed(
         (collection.id, [])
     ]
     # The person picks a sort title of their own, which OvertureDB never sets.
-    await service.editor.update(
+    await management.save_choices(
+        service,
         collection.id,
-        CollectionUpdate(
-            title="Action Night",
-            collection_group="Holidays",
-            sort_title_format="~{title}",
-            active_start_mmdd="12-01",
-            active_end_mmdd="12-26",
-        ),
+        title="Action Night",
+        collection_group="Holidays",
+        sort_title_format="~{title}",
     )
 
     [changed] = holidays(groups=[]).collections
@@ -471,13 +475,14 @@ async def test_a_collection_from_a_preset_takes_only_what_overturedb_changed(
                     "criteria": {MediaType.MOVIE: COMEDY},
                     "active_end_mmdd": "12-31",
                     "minimum_items": 3,
+                    "summary": "Films for {December}",
                 }
             )
         ],
     )
     with _gallery(newer):
         [use] = (await service.preset_uses.list()).uses
-        assert use.changes == ["criteria", "minimum", "active dates"]
+        assert use.changes == ["criteria", "minimum", "summary", "active dates"]
         taken = await service.preset_uses.review(
             PresetUseReview(collection_id=collection.id, take=True)
         )
@@ -491,6 +496,8 @@ async def test_a_collection_from_a_preset_takes_only_what_overturedb_changed(
     assert detail.rule.minimum_items == 3
     assert (detail.active_start_mmdd, detail.active_end_mmdd) == ("12-01", "12-31")
     assert detail.sort_title_format == "~{title}"
+    # A preset's summary is kept as it is written, braces included.
+    assert detail.summary == "Films for {December}"
 
 
 async def test_keeping_a_preset_item_leaves_it_and_compares_from_overturedbs_change(

@@ -56,9 +56,7 @@ def _dimension_media(dimension: SetDimension) -> list[str]:
     """Where some server can run a set of the dimension."""
     return _media_types(
         lambda media_type: any(
-            dimension_available(dimension, server, media_type, smart=smart)
-            for server in ServerType
-            for smart in _SMART
+            dimension_available(dimension, server, media_type) for server in ServerType
         )
     )
 

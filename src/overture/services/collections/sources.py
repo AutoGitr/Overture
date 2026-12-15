@@ -8,9 +8,8 @@ lazy from overture.integrations.arr import ArrClient
 lazy from overture.integrations.mdblist import MDBListClient, MdblistList
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.repositories.collection_items import CollectionItem
-lazy from overture.schemas.collections import (
-    ArrTagRead,
-    CollectionLibraryCriteria,
+lazy from overture.schemas.collections import ArrTagRead, CollectionLibraryCriteria
+lazy from overture.schemas.criteria import (
     CollectionSource,
     FieldCondition,
     ListingSource,
@@ -140,13 +139,13 @@ class SourceResolver:
         self._tmdb = tmdb
         self._mdblist = mdblist
         self._radarr = radarr or ArrClient(
-            kind="radarr",
+            kind=Integration.RADARR,
             base_url=app_config.RADARR_URL,
             api_key=app_config.RADARR_API_KEY,
             verify_tls=app_config.RADARR_VERIFY_TLS,
         )
         self._sonarr = sonarr or ArrClient(
-            kind="sonarr",
+            kind=Integration.SONARR,
             base_url=app_config.SONARR_URL,
             api_key=app_config.SONARR_API_KEY,
             verify_tls=app_config.SONARR_VERIFY_TLS,

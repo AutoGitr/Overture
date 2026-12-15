@@ -46,9 +46,8 @@ Filter sections collapse and remember their state. Beyond the obvious ones:
 **Custom filter**, under Libraries, keeps filters of your own: like smart
 collections that only filter the list. Choose **New**, name it, and add
 conditions on anything Overture knows: the metadata collection
-[criteria](collections/criteria.md#values) test, plus each title's library
-status (monitoring, art and theme status and source, resolution, aspect ratio,
-theme length, metadata issues and OvertureDB coverage). Conditions match
+[criteria](../reference/collections.mdx) test, plus each title's
+[library status](../reference/collections.mdx#library-status). Conditions match
 **all** or **any**, groups nest, and **is not** and **does not contain**
 exclude.
 

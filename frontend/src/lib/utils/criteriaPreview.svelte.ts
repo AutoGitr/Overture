@@ -3,7 +3,7 @@ import {
   previewCollectionMutation,
   recommendCollectionKindOptions,
 } from "../../generated/rest/@tanstack/svelte-query.gen";
-import { ruleBody, type CollectionFormLike } from "./collectionFormShared.svelte";
+import type { CollectionFormLike } from "./collectionFormShared.svelte";
 
 /**
  * Shows what a form's criteria select before anything is saved, and
@@ -20,9 +20,10 @@ export class CriteriaPreview {
     this.form = form;
     this.collectionId = collectionId;
     this.kind = createQuery(() => {
-      const { libraries } = form().rule;
+      const rule = $state.snapshot(form().rule);
+      const { libraries } = rule;
       return {
-        ...recommendCollectionKindOptions({ body: { rule: ruleBody(form()) } }),
+        ...recommendCollectionKindOptions({ body: { rule } }),
         enabled:
           !!form().capabilities.data?.smart &&
           libraries.length > 0 &&
@@ -55,7 +56,7 @@ export class CriteriaPreview {
     const form = this.form();
     this.request.mutate({
       body: {
-        rule: { ...ruleBody(form), limit: form.rule.limit ?? null },
+        rule: $state.snapshot(form.rule),
         // A saved collection never counts as another one holding a title.
         collection_id: this.collectionId(),
       },

@@ -90,13 +90,13 @@ async def test_both_workflows_use_only_explicit_items_and_their_seasons(
     await db_session.commit()
     selected_id, excluded_id = row_id(selected), row_id(excluded)
     season = season_factory(
-        id=None, media_item_id=selected_id, season_num=1, file_count=1
+        id=None, media_item_id=selected_id, season_num=1, episode_count=1
     )
     db_session.add_all(
         [
             season,
             season_factory(
-                id=None, media_item_id=excluded_id, season_num=1, file_count=1
+                id=None, media_item_id=excluded_id, season_num=1, episode_count=1
             ),
         ]
     )

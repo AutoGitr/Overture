@@ -218,7 +218,7 @@ async def plan_collection_audit(
     for row in sorted(rows, key=lambda row: (row.title.casefold(), row.id or 0)):
         if row.id is None or (
             not row.copies
-            and out_of_season(row, resolve_policy(settings, row.group, row.rule), today)
+            and out_of_season(resolve_policy(settings, row.group, row.rule), today)
         ):
             continue
         planned.extend(

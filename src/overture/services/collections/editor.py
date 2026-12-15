@@ -1,6 +1,7 @@
 """Changing one collection: creating, editing, membership, rules and removal."""
 
 lazy from collections.abc import Collection, Iterable, Mapping, Sequence
+lazy from dataclasses import asdict
 lazy from http import HTTPStatus
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
@@ -24,8 +25,9 @@ lazy from overture.schemas.collections import (
     CollectionCreate,
     CollectionDeleteTarget,
     CollectionDetail,
+    CollectionIdentity,
     CollectionMembersUpdate,
-    CollectionOptions,
+    CollectionPolicyBase,
     CollectionRuleRead,
     CollectionRuleWrite,
     CollectionUpdate,
@@ -46,9 +48,8 @@ lazy from overture.services.collections.copies import (
 lazy from overture.services.collections.criteria import order_items
 lazy from overture.services.collections.destinations import place_collection
 lazy from overture.services.collections.display import (
-    DISPLAY_OVERRIDES,
     CollectionDisplay,
-    resolved_order,
+    shown_collection,
 )
 lazy from overture.services.collections.locks import COLLECTIONS_LOCK
 lazy from overture.services.collections.membership import Membership, resolve_members
@@ -67,7 +68,6 @@ lazy from overture.services.collections.validation import CollectionValidator
 lazy from overture.services.downloads.service import DownloadService
 lazy from overture.services.needs import apply_needs
 lazy from overture.utils.collection_fields import available_orders, kept_order
-lazy from overture.utils.collection_formats import literal_template
 lazy from overture.utils.errors import ConflictError, InvalidRequestError
 lazy from overture.utils.time import utc_now
 
@@ -76,7 +76,7 @@ lazy from overture.utils.time import utc_now
 type Held = int | tuple[int, str]
 
 
-def _required_group(body: CollectionOptions) -> str:
+def _required_group(body: CollectionIdentity) -> str:
     """The group a managed collection names; every one belongs to a group.
 
     Raises:
@@ -87,6 +87,31 @@ def _required_group(body: CollectionOptions) -> str:
     return body.collection_group
 
 
+def _kept_group(row: MediaCollection, body: CollectionIdentity) -> str:
+    """The group saving *body* leaves *row* in.
+
+    Raises:
+        InvalidRequestError: When it names none, or moves a collection its
+            group's set or separator made: the set finds it by group, so in
+            another it is no one's.
+    """
+    group = _required_group(body)
+    if group != row.group_name and (
+        row.kind is CollectionKind.SEPARATOR or row.generated_value is not None
+    ):
+        raise InvalidRequestError("Its group keeps it; it cannot move")
+    return group
+
+
+def _keeps_criteria(row: MediaCollection, body: CollectionRuleWrite) -> bool:
+    """Whether *body* selects what *row*'s saved rule does."""
+    criteria = {"libraries", "smart", "limit"}
+    saved = rule_read(row.rule, row)
+    return saved is not None and saved.model_dump(include=criteria) == body.model_dump(
+        include=criteria
+    )
+
+
 def _require_movies(
     tmdb_collection_id: int | None, media_types: Iterable[MediaType]
 ) -> None:
@@ -94,7 +119,7 @@ def _require_movies(
         raise InvalidRequestError("TMDB collections hold movies only")
 
 
-def relinks(row: MediaCollection, body: CollectionOptions) -> bool:
+def relinks(row: MediaCollection, body: CollectionIdentity) -> bool:
     """Whether saving *body* changes the TMDB collection *row* links titles by."""
     return (
         "tmdb_collection_id" in body.model_fields_set
@@ -192,18 +217,10 @@ class CollectionEditor:
 
         *generated_value* marks a collection its group's set creates.
         """
-        overrides = body.model_dump(include=body.model_fields_set & DISPLAY_OVERRIDES)
-        body = body.model_copy(update={"rule": body.rule.model_copy(update=overrides)})
         rule = body.rule
         smart = rule.smart
         scopes = await self._access.libraries.scopes(rule.libraries, smart=smart)
         types = {scope.library_id: scope.media_type for scope in scopes}
-        self._validator.display(
-            body,
-            set(types.values()),
-            smart=smart,
-            servers=self._access.servers.server_types(types),
-        )
         group = _required_group(body)
         _require_movies(body.tmdb_collection_id, types.values())
         async with self._access.database.read_session() as session:
@@ -211,26 +228,22 @@ class CollectionEditor:
                 session, await self._access.group(session, body.collection_group), rule
             )
         self._validator.rule(types, rule, policy)
-        body = body.model_copy(update={"order_type": resolved_order(body, policy)})
+        kind = CollectionKind.SMART if smart else CollectionKind.REGULAR
+        shown = shown_collection(body, policy, kind=kind)
         async with self._access.asset_locks.acquire(COLLECTIONS_LOCK):
             await self._refuse_taken(body.title, types.keys())
             now = utc_now()
             row = MediaCollection(
-                kind=CollectionKind.SMART if smart else CollectionKind.REGULAR,
+                kind=kind,
                 generated_value=generated_value,
                 unsynced=True,
                 unsynced_members=True,
                 last_synced_at=now,
-                created_at=now,
                 updated_at=now,
-                summary_source=body.summary,
-                **body.model_dump(exclude={"rule", "collection_group"}),
+                tmdb_collection_id=body.tmdb_collection_id,
+                **asdict(shown),
             )
             apply_libraries(row, rule.libraries, types)
-            effective = await self._display.effective(row, body, rule)
-            row.sqlmodel_update(
-                effective.model_dump(exclude={"rule", "collection_group"})
-            )
             async with self._access.database.write_session() as session:
                 if row.tmdb_collection_id is None:
                     row.tmdb_collection_id = sole_franchise(rule.libraries)
@@ -244,12 +257,12 @@ class CollectionEditor:
         await self._access.changed()
         return await self._reader.get(row.id or 0)
 
-    # Display options
+    # Saving
 
     async def update(
         self, collection_id: int, body: CollectionUpdate
     ) -> CollectionDetail:
-        """Save options and criteria in Overture; the next sync sends them."""
+        """Save a collection and its rule in Overture; the next sync sends them."""
         async with self._access.locked(collection_id):
             async with self._access.database.read_session() as session:
                 row = await self._access.require_managed(session, collection_id)
@@ -262,7 +275,7 @@ class CollectionEditor:
                     raise InvalidRequestError(
                         "Its collection set titles this collection; edit the set"
                     )
-                if body.rule is not None:
+                if body.rule is not None and not _keeps_criteria(row, body.rule):
                     raise InvalidRequestError(
                         "Its group's collection set decides its criteria; edit the set",
                     )
@@ -275,30 +288,22 @@ class CollectionEditor:
                 libraries
             ).issubset(row.library_ids):
                 await self._refuse_taken(body.title, libraries, own=collection_id)
-            options = CollectionOptions.model_validate(
-                body.model_dump(exclude={"rule"}, exclude_unset=True)
-            )
-            titles = relinks(row, options)
+            titles = relinks(row, body)
             if body.rule is None:
-                _require_movies(options.tmdb_collection_id, row.media_types)
+                _require_movies(body.tmdb_collection_id, row.media_types)
             else:
-                # The options are checked against the libraries the new criteria
-                # name before either is stored, so a refused save changes nothing.
+                # What can refuse the save is checked before any of it is stored.
                 types = await self._access.libraries.library_types(
                     library.library_id for library in body.rule.libraries
                 )
-                _require_movies(options.tmdb_collection_id, types.values())
-                self._validator.display(
-                    options,
-                    set(types.values()),
-                    smart=body.rule.smart,
-                    servers=self._access.servers.server_types(types),
-                )
+                _require_movies(body.tmdb_collection_id, types.values())
+                _kept_group(row, body)
+                await self._display.shown(row, body, body.rule)
                 _, relinked = await self._store_rule(row, body.rule)
                 titles = titles or relinked
                 async with self._access.database.read_session() as session:
                     row = await self._access.require_managed(session, collection_id)
-            await self.update_locked(row, options, push=False)
+            await self.update_locked(row, body, push=False)
         await self._access.updated(collection_id, titles=titles)
         return await self._reader.get(collection_id)
 
@@ -325,59 +330,44 @@ class CollectionEditor:
             raise ConflictError(title_taken(title))
 
     async def update_locked(
-        self, row: MediaCollection, body: CollectionOptions, *, push: bool
+        self,
+        row: MediaCollection,
+        body: CollectionIdentity,
+        *,
+        push: bool,
+        choices: CollectionPolicyBase | None = None,
     ) -> list[CopyChange]:
-        """Save display choices, and with *push* send them to the server copies.
+        """Save what names a managed collection, and with *push* send what it shows.
 
+        The fields set in *choices* change in its rule, which keeps the rest.
         Without *push* the collection is marked as holding changes the server
-        lacks, which the next sync sends. Returns the copies whose server
-        refused them.
+        lacks, which the next sync sends. Returns the server
+        copies whose server refused them.
         """
-        overrides: dict[str, object] = {}
-        if body.sort_title is not None and body.sort_title_format is None:
-            overrides["sort_title_format"] = literal_template(body.sort_title)
-        if body.summary is not None and body.summary_format is None:
-            overrides["summary_format"] = literal_template(body.summary)
-        body = body.model_copy(update=overrides)
-        self._validator.display(
-            body,
-            row.media_types,
-            smart=row.kind is CollectionKind.SMART,
-            servers=self._access.servers.server_types(row.library_ids),
-        )
-        if body.summary is not None:
-            row.summary_source = body.summary
-        display = body.model_dump(include=body.model_fields_set & DISPLAY_OVERRIDES)
-        rule = row.rule
-        # Only a managed collection belongs to a group, and every one names one.
-        group = _required_group(body) if rule is not None else None
-        if group not in {None, row.group_name} and (
-            row.kind is CollectionKind.SEPARATOR or row.generated_value is not None
-        ):
-            # Its group's set finds it by group, so in another it is no one's.
-            raise InvalidRequestError("Its group keeps it; it cannot move")
-        if rule is not None:
-            rule.sqlmodel_update(display)
-        refused: list[CopyChange] = []
-        if push:
-            effective, refused = await self._display.push(row, body, rule)
-        else:
-            effective = await self._display.effective(row, body, rule)
-        summary_source = row.summary_source
+        if choices is not None:
+            self._validator.display(
+                choices,
+                row.media_types,
+                smart=row.kind is CollectionKind.SMART,
+                servers=self._access.servers.server_types(row.library_ids),
+            )
+        changes = choices.model_dump(exclude_unset=True) if choices else {}
+        group = _kept_group(row, body)
+        if row.rule is not None:
+            row.rule.sqlmodel_update(changes)
+        shown = await self._display.shown(row, body, row.rule)
+        refused = await self._display.push(row, shown) if push else []
         async with self._access.database.write_session() as session:
-            saved = await self._access.require(session, row.id or 0)
-            fields = effective.model_dump(exclude={"collection_group"})
-            fields["summary_source"] = summary_source
-            if group is not None:
-                saved.group = await CollectionRepository(session).ensure_group(group)
-            if "tmdb_collection_id" not in body.model_fields_set:
-                fields.pop("tmdb_collection_id")
-            saved.sqlmodel_update(fields)
+            saved = await self._access.require_managed(session, row.id or 0)
+            saved.sqlmodel_update(asdict(shown))
+            saved.group = await CollectionRepository(session).ensure_group(group)
+            if "tmdb_collection_id" in body.model_fields_set:
+                saved.tmdb_collection_id = body.tmdb_collection_id
             saved.updated_at = utc_now()
             if not push:
                 saved.unsynced = outdates_server(saved)
-            if saved.rule is not None and display:
-                saved.rule.sqlmodel_update(display)
+            if saved.rule is not None and changes:
+                saved.rule.sqlmodel_update(changes)
                 session.add(saved.rule)
             # Its group and TMDB collection decide what it needs; a pushed
             # change is part of a sync, whose post-sync step records that.

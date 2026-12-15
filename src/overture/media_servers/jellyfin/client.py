@@ -19,6 +19,7 @@ lazy from overture.domain import ArtType, CollectionOrder, MediaType
 lazy from overture.media_servers.adapters import (
     CollectionDetails,
     ItemIdentity,
+    MemberChange,
     MemberWrite,
     ServerTheme,
     StreamMetadata,
@@ -212,11 +213,11 @@ class JellyfinClient(MediaServerHttpClient):
     # with 414.
     _MEMBER_BATCH: ClassVar[int] = 200
     #: Item fields a library listing asks for. People is resolved per credit on
-    #: the server, so listings carry only the movie Etag (its DateLastSaved) and
-    #: get_people fetches on change.
+    #: the server, so listings carry only the title's Etag (its DateLastSaved)
+    #: and get_people fetches on change.
     _ITEM_FIELDS: ClassVar[str] = (
         "Genres,ProviderIds,Path,Studios,DateCreated,DateLastMediaAdded,"
-        "Tags,ProductionLocations,Width,SortName,MediaSources"
+        "Tags,ProductionLocations,Width,SortName,MediaSources,Etag"
     )
     #: Lists a library's titles each on its own. With grouping into
     #: collections on, Jellyfin lists a collection in place of its titles,
@@ -273,9 +274,7 @@ class JellyfinClient(MediaServerHttpClient):
     def _section_item_params(self, section_id: str, item_type: str) -> dict[str, str]:
         return self.query_params(
             parentId=section_id,
-            fields=f"{self._ITEM_FIELDS},Etag"
-            if item_type == "Movie"
-            else self._ITEM_FIELDS,
+            fields=self._ITEM_FIELDS,
             includeItemTypes=item_type,
             recursive="true",
             enableImages="true",
@@ -687,19 +686,12 @@ class JellyfinClient(MediaServerHttpClient):
         self, collection_id: str, member_ids: list[str], *, append: bool = False
     ) -> MemberWrite:
         """Apply only additions and removals to a BoxSet."""
-        current_ids = await self.get_boxset_member_ids(collection_id)
-        current = set(current_ids)
-        if append:
-            requested = set(member_ids)
-            member_ids = [
-                *member_ids,
-                *(identity for identity in current_ids if identity not in requested),
-            ]
-        wanted = set(member_ids)
-        additions, removals = sorted(wanted - current), sorted(current - wanted)
-        await self._change_members("POST", collection_id, additions)
-        await self._change_members("DELETE", collection_id, removals)
-        return MemberWrite(member_ids, len(additions), len(removals))
+        change = MemberChange.between(
+            await self.get_boxset_member_ids(collection_id), member_ids, append=append
+        )
+        await self._change_members("POST", collection_id, change.additions)
+        await self._change_members("DELETE", collection_id, change.removals)
+        return change.write
 
     async def _change_members(
         self, method: str, collection_id: str, member_ids: list[str]
@@ -731,24 +723,19 @@ class JellyfinClient(MediaServerHttpClient):
         """
         item = await self.collection_metadata(collection_id)
         held: list[str] = item.get("LockedFields") or []
-        overview = (
-            "Overview" in held if details.summary is None else bool(details.summary)
-        )
-        if details.summary is not None:
-            item["Overview"] = details.summary
         item.update(
             Name=details.title,
+            Overview=details.summary,
             DisplayOrder="PremiereDate"
             if details.order is CollectionOrder.RELEASE_ASC
             else "SortName",
             LockedFields=[
                 *(field for field in held if field not in {"Name", "Overview"}),
                 "Name",
-                *(["Overview"] if overview else []),
+                *(["Overview"] if details.summary else []),
             ],
         )
-        if details.sort_title is not None:
-            self._set_sort_title(item, details.sort_title)
+        self._set_sort_title(item, details.sort_title)
         # The whole item is sent, so sending it again changes nothing more.
         await self._request(
             "POST", f"/Items/{collection_id}", json=item, idempotent=True

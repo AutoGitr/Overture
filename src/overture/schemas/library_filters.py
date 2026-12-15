@@ -6,13 +6,8 @@ lazy from pydantic import Field
 
 lazy from overture.domain import MediaType
 lazy from overture.schemas.base import StrictBaseModel
-lazy from overture.schemas.collections import (
-    GROUP_CONDITIONS_MAX,
-    CollectionFieldRead,
-    CollectionSourceRead,
-    Condition,
-    FilterGroup,
-)
+lazy from overture.schemas.collections import CollectionFieldRead, CollectionSourceRead
+lazy from overture.schemas.criteria import GROUP_CONDITIONS_MAX, Condition, FilterGroup
 lazy from overture.schemas.validators import DisplayName
 
 

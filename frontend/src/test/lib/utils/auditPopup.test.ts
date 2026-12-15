@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { auditResult } from "../../helpers/fixtures";
 import type { SelectableAuditResult } from "../../../lib/stores/auditState.svelte";
 import {
+  auditResultHref,
   auditRowKey,
   selectedArtAuditResults,
   selectedThemeAuditResults,
@@ -39,6 +40,29 @@ function themeResult(overrides: Partial<SelectableAuditResult> = {}): Selectable
     ...overrides,
   };
 }
+
+describe("auditResultHref", () => {
+  it.each([
+    [{ item_id: 7, art_type: "poster" }, "/movies/7-movie/art/poster"],
+    [{ item_id: 7, art_type: "background" }, "/movies/7-movie/art/background"],
+    [
+      { item_id: 7, media_type: "show", season_id: 2, season_num: 0, art_type: "season_poster" },
+      "/shows/7-movie/art/seasons/0",
+    ],
+    [{ item_id: 7, art_type: "theme", kind: "theme" }, "/movies/7-movie/themes"],
+    [
+      { item_id: null, media_type: null, collection_id: 3, art_type: "background" },
+      "/collections/3-movie/art/background",
+    ],
+    [
+      { item_id: null, media_type: null, collection_id: 3, art_type: "theme", kind: "theme" },
+      "/collections/3-movie/themes",
+    ],
+    [{ item_id: 7, media_type: null }, null],
+  ] as const)("links %o to %s", (result, href) => {
+    expect(auditResultHref(artResult(result))).toBe(href);
+  });
+});
 
 describe("selectedArtAuditResults", () => {
   it("keeps only selected, not-yet-refreshed art results", () => {

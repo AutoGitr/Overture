@@ -41,8 +41,7 @@ def mdblist_identifier(value: str) -> str:
         path = parsed.path.strip("/")
         if path.startswith("lists/official"):
             raise ValueError(
-                "MDBList's API does not serve its official lists; "
-                "use a user list or franchise"
+                "MDBList's API does not serve its official lists; use a user list"
             )
         if path.startswith("franchises/"):
             raise ValueError(

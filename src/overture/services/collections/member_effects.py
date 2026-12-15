@@ -12,8 +12,8 @@ lazy from overture.schemas.collections import (
     CollectionMissing,
     CollectionMissingTitle,
     CollectionRequestResult,
-    FilterGroup,
 )
+lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.services.collections.sources import SourceResolver
 lazy from overture.utils.errors import InvalidRequestError, OvertureError
 

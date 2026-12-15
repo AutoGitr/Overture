@@ -27,6 +27,7 @@ lazy from overture.domain import (
     CollectionOrder,
     MediaType,
 )
+lazy from overture.utils.time import utc_now
 
 
 class MediaCollection(SQLModel, table=True):
@@ -43,8 +44,6 @@ class MediaCollection(SQLModel, table=True):
     summary: str | None = None
     summary_source: str | None = None
     sort_title: str | None = None
-    sort_title_format: str | None = None
-    summary_format: str | None = None
     #: The group of a managed collection; an unmanaged one has none.
     group_id: int | None = Field(
         default=None,
@@ -64,9 +63,6 @@ class MediaCollection(SQLModel, table=True):
     visible_home: bool = False
     visible_shared: bool = False
     visible_library: bool = False
-    active_start_mmdd: str | None = None
-    active_end_mmdd: str | None = None
-    delete_when_inactive: bool | None = None
     child_count: int = Field(default=0, nullable=False)
     server_added_at: datetime | None = None
 
@@ -92,7 +88,7 @@ class MediaCollection(SQLModel, table=True):
 
     # Unset until a sync lists the collection; such rows are not shown.
     last_synced_at: datetime | None = None
-    created_at: datetime | None = None
+    created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime | None = None
     group: Optional["CollectionGroup"] = Relationship(
         back_populates="collections",

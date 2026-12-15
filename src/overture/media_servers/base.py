@@ -12,6 +12,7 @@ lazy from overture.domain import (
     ImageSize,
     ServerAsset,
     ServerType,
+    TermKind,
     library_id,
     library_parts,
     media_sort_key,
@@ -48,13 +49,6 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
     #: The server keeps collections outside its libraries, so one can hold
     #: movies and shows from several; otherwise a library holds its own.
     collections_span_libraries: ClassVar[bool] = False
-    #: Why the server's API cannot delete an item's or collection's image,
-    #: or ``None`` when it can.
-    art_deletion_unavailable: ClassVar[str | None] = None
-
-    async def delete_art(self, server_id: str, art_type: ArtType) -> None:
-        """Delete the image of an item, season or collection, where the API can."""
-        raise NotImplementedError(self.art_deletion_unavailable)
 
     def __init__(self, *, client: C, server_id: int, app_config: Settings) -> None:
         self.client = client
@@ -158,10 +152,10 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
         return bool(times) and max(times) > since
 
     @abstractmethod
-    async def get_directors(
+    async def get_credits(
         self, server_item_ids: list[str]
-    ) -> dict[str, tuple[str, ...]]:
-        """Return directors of movies listed with a ``director_etag``."""
+    ) -> dict[str, dict[TermKind, tuple[str, ...]]]:
+        """Return the credits of titles listed with a ``credits_etag``."""
 
     async def find_item_id(self, item: ItemIdentity) -> str | None:
         """Find a media-server item ID for a local DB item."""
@@ -240,6 +234,10 @@ class BaseMediaServerProvider[C: MediaServerHttpClient](ABC):
             else theme
             for theme in await self.client.get_theme_songs(server_item_id)
         ]
+
+    @abstractmethod
+    async def delete_art(self, server_id: str, art_type: ArtType) -> None:
+        """Delete the server's image of an item, season or collection."""
 
     @abstractmethod
     async def delete_theme(self, server_item_id: str, theme_id: str | None) -> None:

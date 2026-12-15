@@ -172,14 +172,18 @@ describe("CollectingJobState selection", () => {
     expect(state.actionableItems.map((item) => item.id)).toEqual([1, 3]);
   });
 
-  it("selects only the findings a predicate accepts", () => {
+  it("selects the shown findings, and clears them all, also those hidden", () => {
     const state = selectionState([
       { id: 1, kind: "a" },
       { id: 2, kind: "b" },
       { id: 3, kind: "a" },
     ]);
+    state.toggleGroup("kind:b");
 
-    state.setSelected(false, (finding) => finding.kind === "b");
+    state.setSelected(false);
+    expect(state.hiddenSelectedCount).toBe(0);
+    state.setSelected(true);
+    state.toggleGroup("kind:b");
 
     expect(selectedIds(state)).toEqual([1, 3]);
   });
@@ -213,13 +217,13 @@ describe("CollectingJobState selection", () => {
     expect(state.hiddenSelectedCount).toBe(2);
     expect(state.groups.find((group) => group.key === "kind:b")?.shown).toBe(false);
     expect(selectedIds(state)).toEqual([1, 3]);
-    state.setSelected(false);
     state.toggle(0);
     state.toggle(2, true);
-    expect(selectedIds(state)).toEqual([1, 3]);
+    expect(selectedIds(state)).toEqual([]);
+    expect(state.hiddenSelectedCount).toBe(2);
 
     state.toggleGroup("kind:b");
-    expect(selectedIds(state)).toEqual([1, 2, 3, 4]);
+    expect(selectedIds(state)).toEqual([2, 4]);
   });
 
   it("forgets where a range starts when a new page of findings arrives", () => {

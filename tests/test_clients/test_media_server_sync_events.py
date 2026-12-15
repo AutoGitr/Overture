@@ -67,21 +67,24 @@ class Provider(JellyfinProvider):
         raise AssertionError("pull-only sync must not refresh media-server items")
 
 
-class DirectorProvider(Provider):
+class CreditsProvider(Provider):
     def __init__(
-        self, directors: dict[str, tuple[str, ...]], *, app_config: Settings
+        self,
+        credited: dict[str, dict[TermKind, tuple[str, ...]]],
+        *,
+        app_config: Settings,
     ) -> None:
         super().__init__([], app_config=app_config)
-        self.directors = directors
-        self.director_calls: list[list[str]] = []
+        self.credited = credited
+        self.credit_calls: list[list[str]] = []
 
     @override
-    async def get_directors(
+    async def get_credits(
         self, server_item_ids: list[str]
-    ) -> dict[str, tuple[str, ...]]:
-        self.director_calls.append(server_item_ids)
+    ) -> dict[str, dict[TermKind, tuple[str, ...]]]:
+        self.credit_calls.append(server_item_ids)
         return {
-            key: self.directors[key] for key in server_item_ids if key in self.directors
+            key: self.credited[key] for key in server_item_ids if key in self.credited
         }
 
 
@@ -92,7 +95,7 @@ def _server_item(
     directors: tuple[str, ...] = (),
     folder_path: str | None = None,
     media_type: MediaType = MediaType.MOVIE,
-    director_etag: str | None = None,
+    credits_etag: str | None = None,
 ) -> ServerItem:
     return ServerItem(
         id=item_id,
@@ -103,13 +106,13 @@ def _server_item(
         poster_url=None,
         background_url=None,
         library_id=library_id,
-        directors=directors,
-        director_etag=director_etag,
+        credits={TermKind.DIRECTOR: directors} if directors else {},
+        credits_etag=credits_etag,
         folder_path=folder_path,
     )
 
 
-async def test_deferred_directors_are_fetched_only_when_the_etag_changes(
+async def test_deferred_credits_are_fetched_only_when_the_etag_changes(
     isolated_session_factory: async_sessionmaker[AsyncSession],
     *,
     app_config: Settings,
@@ -124,16 +127,23 @@ async def test_deferred_directors_are_fetched_only_when_the_etag_changes(
                 media_type=MediaType.MOVIE,
                 title=title,
                 server_item_id=server_id,
-                director_etag="v1",
+                credits_etag="v1",
             )
             session.add(movie)
             await assign(session, movie, director=[director])
         await session.commit()
-    provider = DirectorProvider(
+    provider = CreditsProvider(
         {
-            "changed": ("Ridley Scott",),
-            "new": ("John Carpenter", "Tommy Lee Wallace"),
-            "same": ("Wrong",),
+            "changed": {
+                TermKind.DIRECTOR: ("Ridley Scott",),
+                TermKind.ACTOR: ("Sigourney Weaver",),
+            },
+            "new": {TermKind.DIRECTOR: ("John Carpenter", "Tommy Lee Wallace")},
+            "same": {TermKind.DIRECTOR: ("Wrong",)},
+            "show": {
+                TermKind.DIRECTOR: ("Episode Director",),
+                TermKind.ACTOR: ("Show Actor",),
+            },
         },
         app_config=app_config,
     )
@@ -145,26 +155,32 @@ async def test_deferred_directors_are_fetched_only_when_the_etag_changes(
         database=database,
     )
     items = [
-        _server_item("same", "Brazil", director_etag="v1"),
-        _server_item("changed", "Alien", director_etag="v2"),
-        _server_item("new", "The Thing", director_etag="v1"),
-        _server_item("gone", "Gone", director_etag="v1"),
+        _server_item("same", "Brazil", credits_etag="v1"),
+        _server_item("changed", "Alien", credits_etag="v2"),
+        _server_item("new", "The Thing", credits_etag="v1"),
+        _server_item("gone", "Gone", credits_etag="v1"),
         _server_item("inline", "Inline", directors=("Plex Director",)),
         _server_item(
-            "show", "Show", library_id="1:lib-shows", media_type=MediaType.SHOW
+            "show",
+            "Show",
+            library_id="1:lib-shows",
+            media_type=MediaType.SHOW,
+            credits_etag="v1",
         ),
     ]
 
-    await reconciler.fill_deferred_directors(provider, items)
+    await reconciler.fill_deferred_credits(provider, items)
 
-    assert provider.director_calls == [["changed", "new", "gone"]]
-    assert [(item.directors, item.director_etag) for item in items] == [
+    assert provider.credit_calls == [["changed", "new", "gone", "show"]]
+    assert [
+        (item.credits.get(TermKind.DIRECTOR, ()), item.credits_etag) for item in items
+    ] == [
         (("Terry Gilliam",), "v1"),
         (("Ridley Scott",), "v2"),
         (("John Carpenter", "Tommy Lee Wallace"), "v1"),
         ((), None),
         (("Plex Director",), None),
-        ((), None),
+        (("Episode Director",), "v1"),
     ]
 
     await sync_full(reconciler, items)
@@ -173,22 +189,31 @@ async def test_deferred_directors_are_fetched_only_when_the_etag_changes(
         directors = await TermRepository(session).values_by_item(
             [item.id or 0 for item in items], TermKind.DIRECTOR
         )
+        actors = await TermRepository(session).values_by_item(
+            [item.id or 0 for item in items], TermKind.ACTOR
+        )
         copies = (await session.exec(select(MediaItemCopy))).all()
+        cast = {
+            copy.server_item_id: actors.get(copy.media_item_id, []) for copy in copies
+        }
         stored = {
             copy.server_item_id: (
                 directors.get(copy.media_item_id, []),
-                copy.director_etag,
+                copy.credits_etag,
             )
             for copy in copies
         }
     assert stored["changed"] == (["Ridley Scott"], "v2")
     assert stored["new"] == (["John Carpenter", "Tommy Lee Wallace"], "v1")
     assert stored["gone"] == ([], None)
+    # A show keeps its cast; only movies have directors.
+    assert stored["show"] == ([], "v1")
+    assert (cast["changed"], cast["show"]) == (["Sigourney Weaver"], ["Show Actor"])
 
-    unchanged = [_server_item("changed", "Alien", director_etag="v2")]
-    await reconciler.fill_deferred_directors(provider, unchanged)
-    assert len(provider.director_calls) == 1
-    assert unchanged[0].directors == ("Ridley Scott",)
+    unchanged = [_server_item("changed", "Alien", credits_etag="v2")]
+    await reconciler.fill_deferred_credits(provider, unchanged)
+    assert len(provider.credit_calls) == 1
+    assert unchanged[0].credits[TermKind.ACTOR] == ("Sigourney Weaver",)
 
 
 async def test_failed_stamp_never_replaces_the_sync_error(

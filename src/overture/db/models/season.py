@@ -23,12 +23,12 @@ class Season(SQLModel, table=True):
     __tablename__: ClassVar[Any] = "seasons"
     __table_args__ = (
         UniqueConstraint("media_item_id", "season_num", name="uq_season"),
-        Index("ix_seasons_item_files", "media_item_id", "file_count"),
+        Index("ix_seasons_item_episodes", "media_item_id", "episode_count"),
         Index(
-            "ix_seasons_item_number_files",
+            "ix_seasons_item_number_episodes",
             "media_item_id",
             "season_num",
-            "file_count",
+            "episode_count",
         ),
     )
 
@@ -39,7 +39,7 @@ class Season(SQLModel, table=True):
     season_num: int = Field(nullable=False)  # 0 = specials
     title: str | None = None
 
-    file_count: int = Field(default=0, nullable=False)
+    episode_count: int = Field(default=0, nullable=False)
 
     folder_path: str | None = None
 

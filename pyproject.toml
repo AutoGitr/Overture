@@ -100,6 +100,8 @@ addopts = ["-q", "-ra", "--tb=short"]
 # progress past 100%. A failing one is reported whatever the level.
 verbosity_subtests = 0
 strict = true
+# A passing test's folder goes with it: a run writes gigabytes of databases.
+tmp_path_retention_policy = "failed"
 markers = [
     "real_process_pool: exercise PhashService with a real spawned ProcessPoolExecutor",
     "serial: timing- or resource-sensitive tests that run outside parallel xdist workers",

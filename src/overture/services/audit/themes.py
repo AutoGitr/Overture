@@ -41,6 +41,7 @@ async def audit_item_theme(
     if not item:
         return [result.model_copy(update={"reason": "Item not found"})]
     result.title = item.title
+    result.media_type = item.media_type
     local_path = await owned_thread(context.asset_storage.local_theme_path, item)
     if local_path is None:
         return [

@@ -291,3 +291,46 @@ async def test_show_stream_metadata_reads_episode_filters_and_flags(
     assert meta.hdr is True
     assert meta.dolby_vision is True
     assert meta.atmos is False
+
+
+@pytest.mark.parametrize(
+    ("shown", "moves"),
+    [
+        (["a", "b", "recent"], []),
+        (["recent", "a", "b"], [("a", None), ("b", "a")]),
+        (["a", "c", "b"], [("b", "a")]),
+        # A row Plex does not list yet is moved all the same, and fails there.
+        (["b"], [("a", None)]),
+    ],
+)
+async def test_only_home_rows_out_of_their_place_move(
+    plex: tuple[PlexClient, RecordingMockTransport],
+    routes: dict[str, Route],
+    shown: list[str],
+    moves: list[tuple[str, str | None]],
+) -> None:
+    client, transport = plex
+    path = "/hubs/sections/1/manage"
+    routes[path] = lambda _r: httpx2.Response(
+        200,
+        json={
+            "MediaContainer": {
+                "Hub": [{"identifier": f"custom.collection.1.{key}"} for key in shown]
+            }
+        },
+    )
+    for key in ("a", "b"):
+        routes[f"{path}/custom.collection.1.{key}/move"] = lambda _r: httpx2.Response(
+            200
+        )
+
+    await client.order_collection_hubs("1", ["a", "b"])
+
+    assert [
+        (request.url.path.split(".")[-1].split("/")[0], request.url.params.get("after"))
+        for request in transport.requests
+        if request.method == "PUT"
+    ] == [(key, after and f"custom.collection.1.{after}") for key, after in moves]
+    writes = len(transport.requests)
+    await client.order_collection_hubs("1", [])
+    assert len(transport.requests) == writes

@@ -287,6 +287,32 @@ class ArtMatcher:
             identical=identical,
         )
 
+    async def answer(
+        self,
+        comparison: CandidateComparison,
+        held: str | None,
+        *,
+        reference: MatchReference,
+    ) -> ArtMatchResponse:
+        """Report *comparison*, the matches identical to the image *held* first.
+
+        *held* is the hash of the image compared, when Overture holds its file.
+        """
+        errors = list(comparison.errors)
+        if held is not None:
+            errors.extend(await self.annotate_perfect(held, comparison.matches))
+        return ArtMatchResponse(
+            # Python's sort is stable, so matches keep their distance order.
+            matches=sorted(
+                comparison.matches, key=lambda match: not match.perfect_match
+            ),
+            total_compared=comparison.compared,
+            prefiltered=comparison.prefiltered,
+            failed=comparison.failed,
+            errors=errors,
+            reference=reference,
+        )
+
     async def annotate_perfect(
         self, content_hash: str, matches: list[ArtCandidate]
     ) -> list[str]:
@@ -363,23 +389,9 @@ class ArtMatcher:
             threshold=threshold,
         )
 
-        errors = list(comparison.errors)
-        if facts is not None:
-            errors.extend(
-                await self.annotate_perfect(facts.file_hash, comparison.matches)
-            )
-
         return ArtMatchOutcome(
-            ArtMatchResponse(
-                # Python's sort is stable, so matches keep their distance order.
-                matches=sorted(
-                    comparison.matches, key=lambda match: not match.perfect_match
-                ),
-                total_compared=comparison.compared,
-                prefiltered=comparison.prefiltered,
-                failed=comparison.failed,
-                errors=errors,
-                reference=reference,
+            await self.answer(
+                comparison, facts.file_hash if facts else None, reference=reference
             ),
             local_file=facts,
         )

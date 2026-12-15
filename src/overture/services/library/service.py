@@ -283,8 +283,6 @@ class LibraryService:
 
     async def _remove_each(self, body: BulkItemOperation) -> BulkItemOperationResult:
         """Remove each item's artwork or theme, counting the ones that fail."""
-        if body.operation == "artwork" and body.removal.delete_from_server:
-            self._remover.require_art_deletion()
         result = BulkItemOperationResult(item_ids=[], operation=body.operation)
         for item_id in body.item_ids:
             removed = await attempt(

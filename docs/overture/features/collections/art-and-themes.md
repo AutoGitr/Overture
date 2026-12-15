@@ -77,9 +77,8 @@ guideline.
 
 **Theme** (in Settings, per group or per collection) says whether collections
 need one; **Not needed** counts it complete and keeps Assets away. **Automatic
-theme** takes OvertureDB and ThemerrDB picks in your Assets order. On
-Jellyfin, themes are written to the server's `COLLECTIONS_PATH`; Emby has no
-collection themes.
+theme** takes OvertureDB and ThemerrDB picks in your Assets order. Jellyfin
+needs `COLLECTIONS_PATH` for them, and Emby keeps none.
 
 ## What happens when
 

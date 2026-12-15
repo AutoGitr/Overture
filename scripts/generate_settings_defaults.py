@@ -35,6 +35,7 @@ lazy from overture.domain import (
     ServerType,
     ThemeIdSource,
     ThemeRunSource,
+    TmdbChart,
 )
 lazy from overture.schemas.audit import AuditStatus
 lazy from overture.schemas.auth import ApiKeyCreate
@@ -184,6 +185,7 @@ def render_settings_defaults() -> str:
             },
         ),
         ("ORDER_LABELS", {order.value: order.label for order in CollectionOrder}),
+        ("CHART_LABELS", {chart.value: chart.label for chart in TmdbChart}),
         ("ASSET_LABELS", {asset.value: asset.label for asset in ServerAsset}),
         (
             "MEDIA_TYPE_PLURALS",

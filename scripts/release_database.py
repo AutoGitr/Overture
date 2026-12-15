@@ -22,6 +22,7 @@ lazy import subprocess
 lazy import sys
 lazy import tempfile
 lazy import tomllib
+lazy from contextlib import closing
 lazy from datetime import UTC, date, datetime
 lazy from pathlib import Path
 lazy from types import UnionType
@@ -163,11 +164,17 @@ VARIANTS = ("empty", "full")
 def write(stem: Path) -> None:
     """Write each of a release's databases, as ``<stem>.<variant>.sql``."""
     for variant in VARIANTS:
-        _write(stem.with_name(f"{stem.name}.{variant}.sql"), filled=variant == "full")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "release.db"
+            _fill(path, filled=variant == "full")
+            with closing(sqlite3.connect(path)) as database:
+                stem.with_name(f"{stem.name}.{variant}.sql").write_text(
+                    "\n".join(database.iterdump()) + "\n", encoding="utf-8"
+                )
 
 
-def _write(destination: Path, *, filled: bool) -> None:
-    """Write one row to every table through the installed release's models.
+def _fill(path: Path, *, filled: bool) -> None:
+    """Write one row to every table at *path* through the installed release's models.
 
     With *filled*, each field a row may leave empty holds a value where the
     release's constraints admit one.
@@ -188,7 +195,6 @@ def _write(destination: Path, *, filled: bool) -> None:
         refusals = (IntegrityError, LedgerRefusalError)
 
     models = _table_models(SQLModel)
-    path = Path(tempfile.mkdtemp()) / "release.db"
     engine = create_engine(f"sqlite:///{path}")
     with engine.begin() as connection:
         run_migrations(connection)
@@ -251,8 +257,6 @@ def _write(destination: Path, *, filled: bool) -> None:
             inserted[table.name] = rows.stored(row)
         session.commit()
     engine.dispose()
-    with sqlite3.connect(path) as database:
-        destination.write_text("\n".join(database.iterdump()) + "\n", encoding="utf-8")
 
 
 def fixture(version: str) -> Path:

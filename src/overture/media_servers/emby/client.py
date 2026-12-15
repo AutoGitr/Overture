@@ -24,7 +24,7 @@ class EmbyClient(JellyfinClient):
     _PAGE_PARAMETERS: ClassVar[tuple[str, str]] = ("StartIndex", "Limit")
     _ITEM_FIELDS: ClassVar[str] = (
         "ProviderIds,Path,Studios,Genres,DateCreated,ProductionYear,Tags,"
-        "ProductionLocations,Width,SortName,MediaSources"
+        "ProductionLocations,Width,SortName,MediaSources,Etag"
     )
     _UNGROUPED: ClassVar[dict[str, str]] = {"groupItemsIntoCollections": "false"}
 

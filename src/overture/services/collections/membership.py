@@ -29,7 +29,7 @@ lazy from overture.repositories.collection_items import (
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.repositories.copies import CopyRepository
 lazy from overture.repositories.terms import TermRepository
-lazy from overture.schemas.collections import FilterGroup
+lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.services.collections.access import CollectionAccess, LibraryScope
 lazy from overture.services.collections.criteria import (
     CriteriaContext,

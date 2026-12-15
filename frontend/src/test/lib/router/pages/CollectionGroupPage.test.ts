@@ -129,7 +129,7 @@ describe("collection group page", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Save and Sync" }));
     await waitFor(() => expect(saved(calls)).toMatchObject({ separator: true }));
     await waitFor(() => expect(uiState.openPopup).toBe("operations"));
-    expect(syncSelection.groups).toEqual(["Weekend"]);
+    expect(syncSelection.collections.groups).toEqual(["Weekend"]);
     uiState.closePopup();
   });
 

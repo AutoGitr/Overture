@@ -31,7 +31,6 @@ lazy from overture.schemas.stats import (
 lazy from overture.services.backup.service import BackupService
 lazy from overture.services.collections.reader import CollectionReader
 lazy from overture.services.storage.image_cache import ImageCache
-lazy from overture.utils.errors import OvertureError
 lazy from overture.utils.threads import owned_thread
 lazy from overture.utils.time import utc_now
 
@@ -138,22 +137,14 @@ def _coverage(total: int, *counts: _AssetCounts) -> Coverage:
     )
 
 
-def _get_db_file_sizes(db_path_str: str | None) -> tuple[int, int]:
-    """Read database file and WAL file sizes on disk safely in a worker thread."""
-    if not db_path_str or db_path_str.startswith(":memory:"):
-        return 0, 0
-    db_bytes = 0
-    wal_bytes = 0
+def _database_file_sizes(database: Path) -> tuple[int, int]:
+    """Return the bytes of the database file and of its write-ahead log."""
     try:
-        db_path = Path(db_path_str)
-        if db_path.is_file():
-            db_bytes = db_path.stat().st_size
-        wal_path = Path(f"{db_path_str}-wal")
-        if wal_path.is_file():
-            wal_bytes = wal_path.stat().st_size
-    except OSError:
-        pass
-    return db_bytes, wal_bytes
+        log_bytes = Path(f"{database}-wal").stat().st_size
+    except FileNotFoundError:
+        # SQLite keeps one only while a connection is open.
+        log_bytes = 0
+    return database.stat().st_size, log_bytes
 
 
 class StatsService:
@@ -173,11 +164,10 @@ class StatsService:
         self._collections_reader = collections
 
     async def _collections(self) -> list[CollectionRead] | None:
-        """The synced collections, or ``None`` when the media server has none."""
-        try:
-            return await self._collections_reader.listed()
-        except OvertureError:
+        """The synced collections, or ``None`` where no server supports them."""
+        if not self._collections_reader.supported:
             return None
+        return await self._collections_reader.listed()
 
     @staticmethod
     async def _library(
@@ -198,7 +188,7 @@ class StatsService:
             await session.exec(
                 select(
                     func.count(),
-                    func.sum(case((col(Season.file_count) > 0, 1), else_=0)),
+                    func.sum(case((col(Season.episode_count) > 0, 1), else_=0)),
                 )
                 .join(MediaItem, col(MediaItem.id) == col(Season.media_item_id))
                 .where(_LISTED_TITLE, TRACKED_SEASON)
@@ -317,13 +307,12 @@ class StatsService:
         """
         conn = await session.connection()
 
-        async def pragma(name: str, default: int) -> int:
-            value = (await conn.execute(text(f"PRAGMA {name}"))).scalar()
-            return value if isinstance(value, int) else default
+        async def pragma(name: str) -> int:
+            return int((await conn.execute(text(f"PRAGMA {name}"))).scalar_one())
 
-        page_size = await pragma("page_size", 4096)
-        page_count = await pragma("page_count", 0)
-        freelist_count = await pragma("freelist_count", 0)
+        page_size = await pragma("page_size")
+        page_count = await pragma("page_count")
+        freelist_count = await pragma("freelist_count")
 
         models = table_models()
         # One statement for every table, so a new table costs no extra query.
@@ -335,8 +324,6 @@ class StatsService:
             (await session.exec(cast("Select[Any]", select(*columns)))).one()
         )
         db_bytes, wal_bytes = files
-        if db_bytes == 0 and page_count > 0:
-            db_bytes = page_count * page_size
         return DatabaseStats(
             file_size_bytes=db_bytes,
             wal_size_bytes=wal_bytes,
@@ -359,7 +346,7 @@ class StatsService:
         """Gather and compute comprehensive statistics across all domain entities."""
         collections = await self._collections()
         files = await owned_thread(
-            _get_db_file_sizes, self._database.engine.url.database
+            _database_file_sizes, Path(self._database.engine.url.database or "")
         )
         async with self._database.read_session() as session:
             library = await self._library(session, collections)

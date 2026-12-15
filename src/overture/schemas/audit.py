@@ -6,7 +6,7 @@ lazy from typing import Literal, Self
 
 lazy from pydantic import Field, model_validator
 
-lazy from overture.domain import ArtType, JobOutcome, ServerAsset
+lazy from overture.domain import ArtType, JobOutcome, MediaType, ServerAsset
 lazy from overture.jobs.progress_log import LogServer
 lazy from overture.schemas.base import PositiveId, PublicText, StrictBaseModel
 lazy from overture.schemas.common import JobEnvelope, MediaFolderScope
@@ -161,6 +161,10 @@ class AuditResult(StrictBaseModel):
     item_id: int | None = None
     collection_id: int | None = None
     season_id: int | None = None
+    #: With the season's number, where Overture shows the item; none for a
+    #: collection or an item that is gone.
+    media_type: MediaType | None = None
+    season_num: int | None = None
     art_type: ServerAsset
     status: AuditStatus
     title: str

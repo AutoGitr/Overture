@@ -61,8 +61,8 @@ operations**, work like [removing artwork](artwork.md#remove-artwork).
 
 Search YouTube or paste a link on a collection's **Themes** tab, or let
 **Automatic theme** and Assets runs take OvertureDB and ThemerrDB picks in your
-order. On Jellyfin, collection themes are written to the server's
-`COLLECTIONS_PATH`.
+order. Jellyfin needs [`COLLECTIONS_PATH`](../install/media-servers.mdx) for
+them, and Emby keeps none.
 
 ## Contributing themes
 

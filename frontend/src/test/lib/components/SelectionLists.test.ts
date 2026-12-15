@@ -6,6 +6,7 @@ import CheckboxList from "../../../lib/components/CheckboxList.svelte";
 import CollectionChecklist from "../../../lib/components/CollectionChecklist.svelte";
 import LibraryChecklist from "../../../lib/components/LibraryChecklist.svelte";
 import LibraryOptions from "../../../lib/components/LibraryOptions.svelte";
+import { chooseEveryCollection } from "../../../lib/utils/popupSelection";
 
 describe("selection lists", () => {
   it("updates checkbox membership when selection props change", async () => {
@@ -68,33 +69,51 @@ describe("selection lists", () => {
     const onchange = vi.fn();
     const { rerender } = render(CollectionChecklist, {
       groups: ["Sagas", "Studios"],
-      choice: { all: true, groups: [] },
+      collections: [],
+      choice: chooseEveryCollection(true),
       onchange,
     });
     expect(screen.getByRole("checkbox", { name: "Sagas" })).toBeChecked();
     await fireEvent.click(screen.getByRole("checkbox", { name: "Sagas" }));
-    expect(onchange).toHaveBeenLastCalledWith({ all: false, groups: ["Studios"] });
-    await rerender({ choice: { all: false, groups: [] } });
+    expect(onchange).toHaveBeenLastCalledWith({ all: false, groups: ["Studios"], ids: [] });
+    await rerender({ choice: chooseEveryCollection(false) });
     await fireEvent.click(screen.getByRole("checkbox", { name: "Select all collections" }));
-    expect(onchange).toHaveBeenLastCalledWith({ all: true, groups: [] });
+    expect(onchange).toHaveBeenLastCalledWith(chooseEveryCollection(true));
   });
 
   it("offers single collections, chosen with their group or by themselves", async () => {
-    const oncollectionschange = vi.fn();
+    const onchange = vi.fn();
     render(CollectionChecklist, {
       groups: ["Sagas", "Ungrouped"],
-      choice: { all: false, groups: ["Sagas"] },
-      onchange: vi.fn(),
+      choice: { all: false, groups: ["Sagas"], ids: [] },
+      onchange,
       collections: [
         { id: 1, title: "Alien", group: "Sagas" },
         { id: 2, title: "Pixar", group: "Ungrouped" },
       ],
-      collectionIds: [],
-      oncollectionschange,
     });
     expect(screen.getByRole("checkbox", { name: "Alien" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Alien" })).toBeDisabled();
     await fireEvent.click(screen.getByRole("checkbox", { name: "Pixar" }));
-    expect(oncollectionschange).toHaveBeenCalledWith([2]);
+    expect(onchange).toHaveBeenCalledWith({ all: false, groups: ["Sagas"], ids: [2] });
+  });
+
+  it("clears single collections when everything is deselected", async () => {
+    const onchange = vi.fn();
+    const { rerender } = render(CollectionChecklist, {
+      groups: ["Sagas"],
+      choice: { all: false, groups: [], ids: [1] },
+      onchange,
+      collections: [{ id: 1, title: "Alien", group: "Sagas" }],
+    });
+    const all = screen.getByRole<HTMLInputElement>("checkbox", { name: "Select all collections" });
+    expect(all).toBePartiallyChecked();
+    await fireEvent.click(all);
+    expect(onchange).toHaveBeenLastCalledWith(chooseEveryCollection(true));
+    await rerender({ choice: chooseEveryCollection(true) });
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Deselect all collections" }));
+    expect(onchange).toHaveBeenLastCalledWith(chooseEveryCollection(false));
+    await rerender({ choice: chooseEveryCollection(false) });
+    expect(screen.getByRole("checkbox", { name: "Alien" })).not.toBeChecked();
   });
 });

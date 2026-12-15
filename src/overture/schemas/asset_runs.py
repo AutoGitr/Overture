@@ -21,6 +21,7 @@ lazy from overture.domain import (
     ArtType,
     RecentUnit,
     RunSource,
+    ScheduleKind,
     ThemeRunSource,
     ThemeSourceStep,
 )
@@ -245,7 +246,7 @@ class AssetsScheduleWrite(ScheduleWrite[AssetsRequest]):
 class AssetsScheduleResponse(ScheduleResponseBase):
     """Saved unified assets schedule response."""
 
-    kind: Literal["assets"] = "assets"
+    kind: Literal[ScheduleKind.ASSETS] = ScheduleKind.ASSETS
     config: AssetsRequest
 
 

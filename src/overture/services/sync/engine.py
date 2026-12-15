@@ -298,7 +298,7 @@ class SyncEngine:
             async for recent_items in provider.iter_items_since(
                 since=since, library_ids=config.library_ids or None
             ):
-                await self.reconciler.fill_deferred_directors(provider, recent_items)
+                await self.reconciler.fill_deferred_credits(provider, recent_items)
                 stats = await self.reconciler.sync_recent(
                     recent_items, turn, report=tally.counts.report
                 )

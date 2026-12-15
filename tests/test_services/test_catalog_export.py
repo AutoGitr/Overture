@@ -80,7 +80,7 @@ async def test_export_reads_saved_season_art_and_omits_private_fields(
         assert entries[0]["youtube_id_themerrdb"] is None
 
 
-async def test_export_omits_invalid_entries_and_ignores_empty_selections(
+async def test_export_names_invalid_entries_and_ignores_empty_selections(
     db_session: AsyncSession,
     tmp_path: Path,
     database: Database,
@@ -97,7 +97,9 @@ async def test_export_omits_invalid_entries_and_ignores_empty_selections(
     db_session.add_all([invalid, empty])
     await db_session.commit()
     with ZipFile(await export_selections(database, tmp_path)) as archive:
-        assert archive.namelist() == []
+        assert archive.namelist() == [REPORT_NAME]
+        (line,) = archive.read(REPORT_NAME).decode().splitlines()[1:]
+        assert line.startswith("- Missing ID: ")
 
 
 async def test_export_rejects_conflicting_identities_instead_of_overwriting(

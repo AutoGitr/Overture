@@ -128,9 +128,9 @@ async def test_show_requires_every_season_with_files_including_specials(
     await db_session.flush()
     # No known local seasons is not proof of complete show artwork.
     assert await auto_unmonitor_completed(db_session, item) is False
-    specials = Season(id=902, media_item_id=901, season_num=0, file_count=1)
-    season = Season(id=903, media_item_id=901, season_num=1, file_count=5)
-    empty = Season(id=904, media_item_id=901, season_num=2, file_count=0)
+    specials = Season(id=902, media_item_id=901, season_num=0, episode_count=1)
+    season = Season(id=903, media_item_id=901, season_num=1, episode_count=5)
+    empty = Season(id=904, media_item_id=901, season_num=2, episode_count=0)
     for each in (specials, season, empty):
         place_local(each, (ServerAsset.SEASON_POSTER,), folder=True)
     select_art(

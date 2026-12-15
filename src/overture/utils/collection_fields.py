@@ -870,30 +870,15 @@ DIMENSIONS: frozendict[SetDimension, DimensionSpec] = frozendict(
 
 
 def dimension_available(
-    dimension: SetDimension, server: ServerType, media_type: MediaType, *, smart: bool
+    dimension: SetDimension, server: ServerType, media_type: MediaType
 ) -> bool:
-    """Whether a set can enumerate the dimension's values.
-
-    Sets count values in synced metadata; a field only Plex knows works for
-    sets of smart collections, whose values and counts Plex reports.
-    """
+    """Whether a set can enumerate the dimension's values in synced metadata."""
     if dimension is SetDimension.CUSTOM:
         return True
     field = DIMENSIONS[dimension].field
     if field is None:
         return media_type is MediaType.MOVIE
-    return field_available(field, server, media_type, smart=False) or (
-        smart and field_available(field, server, media_type, smart=True)
-    )
-
-
-def smart_only_dimension(
-    dimension: SetDimension, server: ServerType, media_type: MediaType
-) -> bool:
-    """Whether only a set of Plex smart collections can use the dimension."""
-    return dimension_available(
-        dimension, server, media_type, smart=True
-    ) and not dimension_available(dimension, server, media_type, smart=False)
+    return field_available(field, server, media_type, smart=False)
 
 
 #: Orders Overture computes from synced metadata for regular collections.

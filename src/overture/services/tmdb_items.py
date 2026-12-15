@@ -61,7 +61,6 @@ lazy from overture.utils.errors import (
     InvalidRequestError,
     NotFoundError,
 )
-lazy from overture.utils.time import utc_now
 lazy from overture.utils.tmdb_links import tmdb_page_id
 
 logger = logging.getLogger(__name__)
@@ -397,7 +396,6 @@ class TmdbItemsService:
         if existing is not None:
             return existing
         item = unsaved_item(details)
-        item.created_at = utc_now()
         db.add(item)
         await db.flush()
         if item.id is None:

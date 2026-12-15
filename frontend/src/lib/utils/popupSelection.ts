@@ -6,15 +6,15 @@ export type ChoosableCollection = {
   group: string;
 };
 
-export function toggleSelectedValue<T extends string>(values: T[], value: T): T[] {
+export function toggleSelectedValue<T extends string | number>(values: T[], value: T): T[] {
   return values.includes(value)
     ? values.filter((current) => current !== value)
     : [...values, value];
 }
 
 export function filterAvailableValues(
-  selectedValues: string[],
-  availableValues: string[],
+  selectedValues: readonly string[],
+  availableValues: readonly string[],
 ): string[] {
   const available = new Set(availableValues);
   return selectedValues.filter((value) => available.has(value));
@@ -31,11 +31,26 @@ export function allValuesSelected(selectedValues: string[], availableValues: str
   return selectedValues.length === availableValues.length && availableValues.length > 0;
 }
 
-/** The collections a run covers: every one, or only the chosen groups. */
+/**
+ * The collections a run covers: every one, or the chosen groups and single
+ * collections. Choosing a group or every collection takes in the collections
+ * it covers, so `ids` names only what nothing else covers.
+ */
 export type CollectionChoice = {
   all: boolean;
   groups: string[];
+  ids: number[];
 };
+
+/** Choose every collection, or none. */
+export function chooseEveryCollection(checked: boolean): CollectionChoice {
+  return { all: checked, groups: [], ids: [] };
+}
+
+/** Whether a run over *choice* covers any collection. */
+export function choosesCollections(choice: CollectionChoice): boolean {
+  return choice.all || choice.groups.length > 0 || choice.ids.length > 0;
+}
 
 /**
  * Toggle one of the *available* groups. Every collection includes every group,
@@ -45,15 +60,30 @@ export function toggleCollectionGroup(
   choice: CollectionChoice,
   group: string,
   available: readonly string[],
+  collections: readonly ChoosableCollection[],
 ): CollectionChoice {
-  return {
-    all: false,
-    groups: toggleSelectedValue(choice.all ? [...available] : choice.groups, group),
-  };
+  const groups = toggleSelectedValue(choice.all ? [...available] : choice.groups, group);
+  return { all: false, groups, ids: chosenApart(choice.ids, collections, groups) };
+}
+
+/** Toggle a collection that no chosen group covers. */
+export function toggleCollection(choice: CollectionChoice, id: number): CollectionChoice {
+  return { ...choice, ids: toggleSelectedValue(choice.ids, id) };
+}
+
+/** A saved choice, less groups and collections that no longer exist. */
+export function availableChoice(
+  choice: CollectionChoice,
+  available: readonly string[],
+  collections: readonly ChoosableCollection[],
+): CollectionChoice {
+  if (choice.all) return chooseEveryCollection(true);
+  const groups = filterAvailableValues(choice.groups, available);
+  return { all: false, groups, ids: chosenApart(choice.ids, collections, groups) };
 }
 
 /** The chosen collections that still exist and that no chosen group covers. */
-export function chosenApart(
+function chosenApart(
   ids: readonly number[],
   collections: readonly ChoosableCollection[],
   groups: readonly string[],

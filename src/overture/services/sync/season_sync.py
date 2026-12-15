@@ -49,18 +49,18 @@ async def upsert_seasons(
                 media_item_id=item.id,
                 season_num=season_num,
                 title=season_title,
-                file_count=s.file_count,
+                episode_count=s.episode_count,
             )
         elif lead:
             season.title = season_title
-            season.file_count = s.file_count
+            season.episode_count = s.episode_count
         listed[season_num] = season
         session.add(season)
 
     if lead:
         for season_num, season in existing_seasons.items():
             if season_num not in listed:
-                season.file_count = 0
+                season.episode_count = 0
                 session.add(season)
 
     await session.flush()

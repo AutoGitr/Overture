@@ -50,9 +50,10 @@ operations** ask what to remove, in any combination:
 - **Delete the local file**
 - **Delete from the media server**
 
-Each option says how many it applies to, or why it cannot. Plex cannot delete
-art through its API: delete the local file instead, and Plex shows its agent's
-art after the refresh. Overture only deletes JPEG, PNG and MP3 files, checked
+Each option says how many it applies to, or why it cannot. Deleting from Plex
+needs Plex Media Server 1.43.0 or later; the
+[media server comparison](../reference/media-servers.md#where-titles-art-and-themes-are-kept)
+says what each server shows afterwards. Overture only deletes JPEG, PNG and MP3 files, checked
 by name and contents, inside the title's folder.
 
 ## Local art matching

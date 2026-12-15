@@ -14,6 +14,7 @@ lazy from pydantic import (
     ValidationError,
 )
 
+lazy from overture.domain import Integration
 lazy from overture.integrations.http import (
     ClientFactory,
     LazyClient,
@@ -118,15 +119,16 @@ class ArrClient:
     def __init__(
         self,
         *,
-        kind: Literal["radarr", "sonarr"],
+        kind: Literal[Integration.RADARR, Integration.SONARR],
         base_url: str,
         api_key: SecretStr,
         verify_tls: bool = True,
         client_factory: ClientFactory = create_client,
     ) -> None:
         self._kind = kind
-        self._label = "Radarr" if kind == "radarr" else "Sonarr"
-        self._endpoint = "/api/v3/movie" if kind == "radarr" else "/api/v3/series"
+        self._label = kind.value.capitalize()
+        titles = "movie" if kind is Integration.RADARR else "series"
+        self._endpoint = f"/api/v3/{titles}"
         self._configured = bool(base_url and api_key.get_secret_value())
         self._limiter = RequestLimiter()
 
@@ -150,7 +152,7 @@ class ArrClient:
 
     def _require_configured(self) -> None:
         if not self._configured:
-            setting = "RADARR" if self._kind == "radarr" else "SONARR"
+            setting = self._kind.value.upper()
             raise ConflictError(
                 f"Set {setting}_URL and {setting}_API_KEY to use {self._label} tags",
             )
@@ -288,13 +290,13 @@ class ArrClient:
         Only a lookup result with exactly that ID is added: a search can rank
         another title first, and adding it would request the wrong one.
         """
-        if self._kind == "radarr":
+        if self._kind is Integration.RADARR:
             id_field = "tmdbId"
             options: dict[str, Any] = {"searchForMovie": request.search}
         else:
             id_field = "tvdbId"
             options = {"monitor": "all", "searchForMissingEpisodes": request.search}
-        prefix = "tmdb" if self._kind == "radarr" else "tvdb"
+        prefix = "tmdb" if self._kind is Integration.RADARR else "tvdb"
         try:
             results = _LOOKUP.validate_python(
                 await self._request(
@@ -320,7 +322,7 @@ class ArrClient:
             "tags": sorted({*found.get("tags", ()), *request.tag_ids}),
             "addOptions": options,
         }
-        if self._kind == "sonarr":
+        if self._kind is Integration.SONARR:
             body["seasonFolder"] = True
         await self._request("POST", self._endpoint, json=body)
 
@@ -343,7 +345,7 @@ class ArrClient:
         """Add the tag to, or remove it from, the titles with these Arr IDs."""
         if not title_ids:
             return
-        key = "movieIds" if self._kind == "radarr" else "seriesIds"
+        key = "movieIds" if self._kind is Integration.RADARR else "seriesIds"
         await self._request(
             "PUT",
             f"{self._endpoint}/editor",

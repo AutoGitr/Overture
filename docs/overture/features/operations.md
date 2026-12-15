@@ -107,7 +107,7 @@ continues) and are retried up to three times. Other hosts carry on.
 
 ## Renamer
 
-Renamer lists asset files whose names differ from those in [Files](files.md);
+Renamer lists asset files whose names differ from [those the servers read](../reference/media-servers.md#where-titles-art-and-themes-are-kept);
 rename the ones you tick. A file whose slot is already taken, such as
 `folder.jpg` beside `poster.jpg`, is a **conflict**: it cannot be renamed, but
 **Delete** removes it, after asking. Delete removes only images and MP3s whose
@@ -118,11 +118,11 @@ affected titles. Neither replaces an existing file.
 
 Audit compares the files on disk, and optionally the art and themes
 Overture holds for collections, with what each server shows and plays, one
-result per server. **Fix** the selected differences, and the audit checks that
+result per server. Each result opens its title or collection. **Fix** the selected differences, and the audit checks that
 they took effect. A collection outside its active dates that no server holds
 is left out. If a server still shows other art, check its
 [settings](../install/media-servers.mdx) and the competing file names in
-[Files](files.md#where-each-asset-goes-and-how-each-server-takes-it).
+the [media server comparison](../reference/media-servers.md#where-titles-art-and-themes-are-kept).
 
 ## Logs and results
 

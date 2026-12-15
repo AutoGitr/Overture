@@ -41,8 +41,9 @@
   import { OperationRun } from "../../utils/operationRun.svelte";
   import { formatInstant } from "../../utils/popupFormat";
   import {
-    chosenApart,
+    availableChoice,
     chosenTitles,
+    choosesCollections,
     filterAvailableValues,
     selectedValuesForAll,
     toggleSelectedValue,
@@ -123,16 +124,11 @@
   );
 
   let collectionsSupported = $derived(settingsState.current.collections_supported);
-  let includeCollections = $derived(syncSelection.allCollections);
   const collectionGroups = collectionGroupNames(() => isActive && collectionsSupported);
-  /** The saved group choice, less groups that no longer exist. */
-  let selectedCollectionGroups = $derived(
-    filterAvailableValues(syncSelection.groups, collectionGroups()),
-  );
   const collections = choosableCollections(() => isActive && collectionsSupported);
-  /** The saved collection choice, less collections that no longer exist or a group covers. */
-  let selectedCollectionIds = $derived(
-    chosenApart(syncSelection.collectionIds, collections(), selectedCollectionGroups),
+  /** The saved collection choice, less what no longer exists. */
+  let collectionChoice = $derived(
+    availableChoice(syncSelection.collections, collectionGroups(), collections()),
   );
 
   let scheduleMode = $state<SyncScheduleMode>("full");
@@ -163,12 +159,7 @@
     !loading && !configurationError && selectedLibraryIds.length > 0,
   );
   /** Collections chosen for a full sync, which alone can make a run. */
-  let collectionsChosen = $derived(
-    collectionsSupported &&
-      (includeCollections ||
-        selectedCollectionGroups.length > 0 ||
-        selectedCollectionIds.length > 0),
-  );
+  let collectionsChosen = $derived(collectionsSupported && choosesCollections(collectionChoice));
   // What a schedule may download depends on OvertureDB, so it waits for its status.
   let scheduleBlocker = $derived(
     hasSelectedLibraries || (scheduleMode === "full" && collectionsChosen)
@@ -199,13 +190,14 @@
     "include_collections" | "collection_groups" | "collection_ids" | "items"
   > {
     const items = hasSelectedLibraries || !collectionsChosen;
-    if (!collectionsSupported || includeCollections || !collectionsChosen) {
-      return { include_collections: includeCollections, items };
+    const { all, groups, ids } = collectionChoice;
+    if (!collectionsSupported || all || !collectionsChosen) {
+      return { include_collections: all, items };
     }
     return {
       include_collections: false,
-      ...(selectedCollectionGroups.length > 0 && { collection_groups: selectedCollectionGroups }),
-      ...(selectedCollectionIds.length > 0 && { collection_ids: selectedCollectionIds }),
+      ...(groups.length > 0 && { collection_groups: groups }),
+      ...(ids.length > 0 && { collection_ids: ids }),
       items,
     };
   }
@@ -225,7 +217,7 @@
       // Polling only adds items, so it leaves collections alone.
       ...(scheduleMode === "full"
         ? collectionScope()
-        : { include_collections: includeCollections }),
+        : { include_collections: collectionChoice.all }),
       // Every library is saved as none named, so libraries added later sync too.
       library_ids: selectedLibraryIds.length === libraryKeys.length ? [] : selectedLibraryIds,
       download_overturedb_art: incremental && downloadOvertureDbArt,
@@ -243,9 +235,11 @@
     scheduleController.beginEdit(schedule);
     const saved = schedule.config;
     scheduleMode = saved.mode;
-    syncSelection.allCollections = saved.include_collections;
-    syncSelection.groups = saved.collection_groups ?? [];
-    syncSelection.collectionIds = saved.collection_ids ?? [];
+    syncSelection.collections = {
+      all: saved.include_collections,
+      groups: saved.collection_groups ?? [],
+      ids: saved.collection_ids ?? [],
+    };
     scheduleCronExpression = schedule.cron_expression;
     downloadOvertureDbArt = saved.download_overturedb_art;
     downloadThemes = saved.download_themes;
@@ -294,14 +288,9 @@
       {#if collectionsSupported && scheduleMode === "full"}
         <CollectionChecklist
           groups={collectionGroups()}
-          choice={{ all: includeCollections, groups: selectedCollectionGroups }}
-          onchange={(choice) => {
-            syncSelection.allCollections = choice.all;
-            syncSelection.groups = choice.groups;
-          }}
           collections={collections()}
-          collectionIds={selectedCollectionIds}
-          oncollectionschange={(ids) => (syncSelection.collectionIds = ids)}
+          choice={collectionChoice}
+          onchange={(choice) => (syncSelection.collections = choice)}
         />
       {/if}
     </div>

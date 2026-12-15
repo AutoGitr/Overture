@@ -75,7 +75,7 @@ async def _stock(database: Database, first: int, count: int) -> None:
                 item, ArtType.POSTER, file_hash="a" * 32, width=1000, height=1500
             )
         session.add_all(
-            Season(media_item_id=item_id, season_num=1, file_count=3)
+            Season(media_item_id=item_id, season_num=1, episode_count=3)
             for item_id in span
             if item_id % 4 == 0
         )

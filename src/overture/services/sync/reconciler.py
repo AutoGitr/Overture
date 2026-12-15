@@ -176,37 +176,37 @@ class LibraryReconciler:
                 followed.append((library_id, successor))
         return followed
 
-    async def fill_deferred_directors(
+    async def fill_deferred_credits(
         self, provider: BaseMediaServerProvider[Any], server_items: list[ServerItem]
     ) -> None:
-        """Fill directors a listing omitted, asking the server only on change.
+        """Fill credits a listing omitted, asking the server only on change.
 
-        A movie whose ``director_etag`` matches a stored row keeps that row's
-        directors; the rest are fetched in one batch. A movie the server no
+        A title whose ``credits_etag`` matches a stored row keeps that row's
+        credits; the rest are fetched in one batch. A title the server no
         longer returns loses its Etag, so the next sync asks again.
         """
-        deferred = [item for item in server_items if item.director_etag is not None]
+        deferred = [item for item in server_items if item.credits_etag is not None]
         if not deferred:
             return
         async with self._database.read_session() as session:
-            stored = await CopyRepository(session).directors_by_version(
+            stored = await CopyRepository(session).credits_by_version(
                 provider.server_id, {item.id for item in deferred}
             )
         changed: list[ServerItem] = []
         for item in deferred:
-            key = (item.id, item.director_etag or "")
+            key = (item.id, item.credits_etag or "")
             if key in stored:
-                item.directors = stored[key]
+                item.credits = stored[key]
             else:
                 changed.append(item)
         if not changed:
             return
-        directors = await provider.get_directors([item.id for item in changed])
+        fetched = await provider.get_credits([item.id for item in changed])
         for item in changed:
-            if item.id in directors:
-                item.directors = directors[item.id]
+            if item.id in fetched:
+                item.credits = fetched[item.id]
             else:
-                item.director_etag = None
+                item.credits_etag = None
 
     async def sync_staged(
         self,

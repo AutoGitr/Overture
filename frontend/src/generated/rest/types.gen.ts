@@ -598,7 +598,7 @@ export type ArtType = 'poster' | 'background' | 'season_poster';
  * Artwork breakdown across posters, backgrounds, season posters and collections.
  *
  * ``collections`` counts each collection's poster and background, and is
- * ``None`` when the media server could not list them.
+ * ``None`` where no media server supports them.
  */
 export type ArtTypeStats = {
     background: Coverage;
@@ -2288,30 +2288,11 @@ export type CollectionCopyRead = {
 /**
  * CollectionCreate
  *
- * Create a collection; its rule names the libraries and what each selects.
+ * Create a collection; its rule names the libraries and holds its settings.
  */
 export type CollectionCreate = {
-    active_end_mmdd?: SeasonalDate | null;
-    active_start_mmdd?: SeasonalDate | null;
-    collection_filtering?: CollectionFiltering | null;
     collection_group?: GroupName | null;
-    collection_mode?: CollectionMode | null;
-    /**
-     * Delete When Inactive
-     */
-    delete_when_inactive?: boolean | null;
-    order_type?: CollectionOrder | null;
     rule: CollectionRuleWriteInput;
-    /**
-     * Sort Title
-     */
-    sort_title?: string | null;
-    sort_title_format?: SortTitleFormat | null;
-    /**
-     * Summary
-     */
-    summary?: string | null;
-    summary_format?: SummaryFormat | null;
     /**
      * Title
      */
@@ -2320,18 +2301,6 @@ export type CollectionCreate = {
      * Tmdb Collection Id
      */
     tmdb_collection_id?: number | null;
-    /**
-     * Visible Home
-     */
-    visible_home?: boolean;
-    /**
-     * Visible Library
-     */
-    visible_library?: boolean;
-    /**
-     * Visible Shared
-     */
-    visible_shared?: boolean;
 };
 
 /**
@@ -2606,10 +2575,6 @@ export type CollectionDimensionRead = {
      */
     label: string;
     order_type: CollectionOrder | null;
-    /**
-     * Smart Only
-     */
-    smart_only: boolean;
     /**
      * Strip Prefix
      */
@@ -3824,30 +3789,11 @@ export type CollectionSourceRead = {
 /**
  * CollectionUpdate
  *
- * Save a collection's options and what it selects, together.
+ * Save what names a collection and its rule, together.
  */
 export type CollectionUpdate = {
-    active_end_mmdd?: SeasonalDate | null;
-    active_start_mmdd?: SeasonalDate | null;
-    collection_filtering?: CollectionFiltering | null;
     collection_group?: GroupName | null;
-    collection_mode?: CollectionMode | null;
-    /**
-     * Delete When Inactive
-     */
-    delete_when_inactive?: boolean | null;
-    order_type?: CollectionOrder | null;
     rule?: CollectionRuleWriteInput | null;
-    /**
-     * Sort Title
-     */
-    sort_title?: string | null;
-    sort_title_format?: SortTitleFormat | null;
-    /**
-     * Summary
-     */
-    summary?: string | null;
-    summary_format?: SummaryFormat | null;
     /**
      * Title
      */
@@ -3856,18 +3802,6 @@ export type CollectionUpdate = {
      * Tmdb Collection Id
      */
     tmdb_collection_id?: number | null;
-    /**
-     * Visible Home
-     */
-    visible_home?: boolean;
-    /**
-     * Visible Library
-     */
-    visible_library?: boolean;
-    /**
-     * Visible Shared
-     */
-    visible_shared?: boolean;
 };
 
 export type ConditionInput = ({
@@ -4715,7 +4649,7 @@ export type LibrarySectionRead = {
  *
  * Media library totals and monitored counts.
  *
- * Collection counts are ``None`` when the media server could not list them.
+ * Collection counts are ``None`` where no media server supports them.
  */
 export type LibraryStats = {
     /**
@@ -6221,9 +6155,9 @@ export type ScheduleRunSummary = {
  */
 export type SeasonRead = {
     /**
-     * File Count
+     * Episode Count
      */
-    file_count: number;
+    episode_count: number;
     /**
      * Folder Path
      */
@@ -6840,7 +6774,7 @@ export type ThemeSourceStep = ThemeRunSource | CurrentSelection;
  *
  * Theme music breakdown across movies, shows, and collections.
  *
- * ``collections`` is ``None`` when the media server could not list them, and
+ * ``collections`` is ``None`` where no media server supports them, and
  * the overall figures then cover movies and shows only.
  */
 export type ThemeStats = {
@@ -7350,7 +7284,7 @@ export type ArtSourceStepWritable = ArtRunSource | CurrentSelection;
  * Artwork breakdown across posters, backgrounds, season posters and collections.
  *
  * ``collections`` counts each collection's poster and background, and is
- * ``None`` when the media server could not list them.
+ * ``None`` where no media server supports them.
  */
 export type ArtTypeStatsWritable = {
     background: CoverageWritable;
@@ -7428,7 +7362,7 @@ export type ThemeSourceStepWritable = ThemeRunSource | CurrentSelection;
  *
  * Theme music breakdown across movies, shows, and collections.
  *
- * ``collections`` is ``None`` when the media server could not list them, and
+ * ``collections`` is ``None`` where no media server supports them, and
  * the overall figures then cover movies and shows only.
  */
 export type ThemeStatsWritable = {

@@ -59,7 +59,6 @@ def _capabilities(server: str) -> dict[str, Any]:
                 "dimension": "genre",
                 "label": "Genres",
                 "title_format": "{value}",
-                "smart_only": False,
                 "strip_prefix": "",
                 "strip_suffix": "",
             },
@@ -871,6 +870,10 @@ class _Collections:
         if art_type is ArtType.POSTER:
             self.items[collection_id]["ImageTags"] = {"Primary": "new"}
 
+    async def delete_art(self, collection_id: str, art_type: Any) -> None:
+        if art_type is ArtType.POSTER:
+            self.items[collection_id]["ImageTags"] = {}
+
     async def delete(self, collection_id: str) -> None:
         if self.saving.get(collection_id):
             # The refresh still saving it puts it back, as Jellyfin's does.
@@ -981,7 +984,9 @@ async def test_a_collection_is_deleted_once_its_server_stops_saving_it(
     finally:
         await direct.client.aclose()
 
-    deleted = next(case for case in cases if case.label.startswith("delete the"))
+    deleted = next(
+        case for case in cases if case.label == "delete the collections it made"
+    )
     # Deleted while a refresh saves it, the server makes it again; it is
     # reported, and deleted too.
     assert deleted.problem == (

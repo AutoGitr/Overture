@@ -14,7 +14,7 @@ def _percentage(part: int, whole: int) -> float:
 class LibraryStats(StrictBaseModel):
     """Media library totals and monitored counts.
 
-    Collection counts are ``None`` when the media server could not list them.
+    Collection counts are ``None`` where no media server supports them.
     """
 
     total_movies: int = 0
@@ -70,7 +70,7 @@ class ArtTypeStats(StrictBaseModel):
     """Artwork breakdown across posters, backgrounds, season posters and collections.
 
     ``collections`` counts each collection's poster and background, and is
-    ``None`` when the media server could not list them.
+    ``None`` where no media server supports them.
     """
 
     poster: Coverage = Field(default_factory=Coverage)
@@ -87,7 +87,7 @@ class ArtTypeStats(StrictBaseModel):
 class ThemeStats(StrictBaseModel):
     """Theme music breakdown across movies, shows, and collections.
 
-    ``collections`` is ``None`` when the media server could not list them, and
+    ``collections`` is ``None`` where no media server supports them, and
     the overall figures then cover movies and shows only.
     """
 

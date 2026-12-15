@@ -9,7 +9,8 @@ lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.domain import CollectionKind, MediaType
 lazy from overture.repositories.collections import CollectionRepository
-lazy from overture.schemas.collections import CollectionLibraryCriteria, FilterGroup
+lazy from overture.schemas.collections import CollectionLibraryCriteria
+lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.editor import CollectionEditor
 lazy from overture.services.collections.locks import COLLECTIONS_LOCK
@@ -156,16 +157,13 @@ class CollectionSeparators:
             )
             created = row is None
             if row is None:
-                now = utc_now()
                 row = MediaCollection(
                     kind=CollectionKind.SEPARATOR,
-                    last_synced_at=now,
-                    created_at=now,
+                    last_synced_at=utc_now(),
                     libraries=[],
                 )
                 row.group_id = group.id
             row.title = group.name
-            row.sort_title_format = sort_title_format
             row.updated_at = utc_now()
             apply_libraries(
                 row,
@@ -178,5 +176,7 @@ class CollectionSeparators:
             session.add(row)
             await session.flush()
             if created:
-                session.add(CollectionRule(collection_id=row.id or 0))
+                row.rule = CollectionRule(collection_id=row.id or 0)
+            if row.rule is not None:
+                row.rule.sort_title_format = sort_title_format
             return row.id or 0

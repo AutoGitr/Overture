@@ -16,11 +16,7 @@ lazy from overture.domain import (
     TermKind,
 )
 lazy from overture.repositories.collection_items import CollectionItem, TermSelection
-lazy from overture.schemas.collections import (
-    FieldCondition,
-    FilterGroup,
-    SourceCondition,
-)
+lazy from overture.schemas.criteria import FieldCondition, FilterGroup, SourceCondition
 lazy from overture.utils.collection_fields import FIELDS, order_field
 
 type FieldValue = str | float | date | bool | Sequence[str] | None

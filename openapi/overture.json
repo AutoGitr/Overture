@@ -1345,7 +1345,7 @@
       },
       "ArtTypeStats": {
         "additionalProperties": false,
-        "description": "Artwork breakdown across posters, backgrounds, season posters and collections.\n\n``collections`` counts each collection's poster and background, and is\n``None`` when the media server could not list them.",
+        "description": "Artwork breakdown across posters, backgrounds, season posters and collections.\n\n``collections`` counts each collection's poster and background, and is\n``None`` where no media server supports them.",
         "properties": {
           "background": {
             "$ref": "#/components/schemas/Coverage"
@@ -4761,38 +4761,8 @@
       },
       "CollectionCreate": {
         "additionalProperties": false,
-        "description": "Create a collection; its rule names the libraries and what each selects.",
+        "description": "Create a collection; its rule names the libraries and holds its settings.",
         "properties": {
-          "active_end_mmdd": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SeasonalDate"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "active_start_mmdd": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SeasonalDate"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "collection_filtering": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CollectionFiltering"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "collection_group": {
             "anyOf": [
               {
@@ -4803,83 +4773,8 @@
               }
             ]
           },
-          "collection_mode": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CollectionMode"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "delete_when_inactive": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Delete When Inactive"
-          },
-          "order_type": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CollectionOrder"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "rule": {
             "$ref": "#/components/schemas/CollectionRuleWrite-Input"
-          },
-          "sort_title": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sort Title"
-          },
-          "sort_title_format": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SortTitleFormat"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "summary": {
-            "anyOf": [
-              {
-                "maxLength": 10000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Summary"
-          },
-          "summary_format": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SummaryFormat"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "title": {
             "maxLength": 200,
@@ -4899,21 +4794,6 @@
               }
             ],
             "title": "Tmdb Collection Id"
-          },
-          "visible_home": {
-            "default": false,
-            "title": "Visible Home",
-            "type": "boolean"
-          },
-          "visible_library": {
-            "default": false,
-            "title": "Visible Library",
-            "type": "boolean"
-          },
-          "visible_shared": {
-            "default": false,
-            "title": "Visible Shared",
-            "type": "boolean"
           }
         },
         "required": [
@@ -5722,11 +5602,6 @@
               }
             ]
           },
-          "smart_only": {
-            "default": false,
-            "title": "Smart Only",
-            "type": "boolean"
-          },
           "strip_prefix": {
             "default": "",
             "title": "Strip Prefix",
@@ -5746,7 +5621,6 @@
           "dimension",
           "label",
           "title_format",
-          "smart_only",
           "strip_prefix",
           "strip_suffix",
           "order_type"
@@ -8927,38 +8801,8 @@
       },
       "CollectionUpdate": {
         "additionalProperties": false,
-        "description": "Save a collection's options and what it selects, together.",
+        "description": "Save what names a collection and its rule, together.",
         "properties": {
-          "active_end_mmdd": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SeasonalDate"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "active_start_mmdd": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SeasonalDate"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "collection_filtering": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CollectionFiltering"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "collection_group": {
             "anyOf": [
               {
@@ -8969,85 +8813,10 @@
               }
             ]
           },
-          "collection_mode": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CollectionMode"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "delete_when_inactive": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Delete When Inactive"
-          },
-          "order_type": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CollectionOrder"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "rule": {
             "anyOf": [
               {
                 "$ref": "#/components/schemas/CollectionRuleWrite-Input"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "sort_title": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sort Title"
-          },
-          "sort_title_format": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SortTitleFormat"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "summary": {
-            "anyOf": [
-              {
-                "maxLength": 10000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Summary"
-          },
-          "summary_format": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SummaryFormat"
               },
               {
                 "type": "null"
@@ -9072,21 +8841,6 @@
               }
             ],
             "title": "Tmdb Collection Id"
-          },
-          "visible_home": {
-            "default": false,
-            "title": "Visible Home",
-            "type": "boolean"
-          },
-          "visible_library": {
-            "default": false,
-            "title": "Visible Library",
-            "type": "boolean"
-          },
-          "visible_shared": {
-            "default": false,
-            "title": "Visible Shared",
-            "type": "boolean"
           }
         },
         "required": [
@@ -10629,7 +10383,7 @@
       },
       "LibraryStats": {
         "additionalProperties": false,
-        "description": "Media library totals and monitored counts.\n\nCollection counts are ``None`` when the media server could not list them.",
+        "description": "Media library totals and monitored counts.\n\nCollection counts are ``None`` where no media server supports them.",
         "properties": {
           "monitored_collections": {
             "anyOf": [
@@ -12170,16 +11924,16 @@
           }
         },
         "required": [
+          "title",
+          "collection_group",
+          "tmdb_collection_id",
           "active_start_mmdd",
           "active_end_mmdd",
           "delete_when_inactive",
-          "title",
           "summary",
           "summary_format",
           "sort_title",
           "sort_title_format",
-          "collection_group",
-          "tmdb_collection_id",
           "order_type",
           "minimum_items",
           "smart",
@@ -13933,9 +13687,9 @@
         "additionalProperties": false,
         "description": "Public season response.",
         "properties": {
-          "file_count": {
+          "episode_count": {
             "default": 0,
-            "title": "File Count",
+            "title": "Episode Count",
             "type": "integer"
           },
           "folder_path": {
@@ -14004,7 +13758,7 @@
           "media_item_id",
           "season_num",
           "title",
-          "file_count",
+          "episode_count",
           "folder_path",
           "poster",
           "server_poster_version",
@@ -15067,7 +14821,7 @@
       },
       "ThemeStats": {
         "additionalProperties": false,
-        "description": "Theme music breakdown across movies, shows, and collections.\n\n``collections`` is ``None`` when the media server could not list them, and\nthe overall figures then cover movies and shows only.",
+        "description": "Theme music breakdown across movies, shows, and collections.\n\n``collections`` is ``None`` where no media server supports them, and\nthe overall figures then cover movies and shows only.",
         "properties": {
           "collections": {
             "anyOf": [

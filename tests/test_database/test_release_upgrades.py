@@ -52,6 +52,35 @@ def _restore(release: Path, path: Path) -> None:
         connection.executescript(release.read_text(encoding="utf-8"))
 
 
+#: What an upgrade may forget: past runs and the queue, which the next run
+#: fills again, and the notification rules of releases that named runs otherwise.
+FORGOTTEN = {
+    "download_jobs",
+    "job_log_lines",
+    "job_results",
+    "job_runs",
+    "notification_rules",
+}
+
+
+def _row_counts(path: Path) -> dict[str, int]:
+    """Count the rows of each table the models declare that the database has."""
+    with closing(sqlite3.connect(path)) as connection:
+        stored = {
+            name
+            for (name,) in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        return {
+            table.name: connection.execute(
+                f"SELECT count(*) FROM {table.name}"  # ruff: ignore[suspicious-sql-string-construction] -- the metadata's own table
+            ).fetchone()[0]
+            for table in metadata.sorted_tables
+            if table.name in stored
+        }
+
+
 def _broken_checks(path: Path) -> list[str]:
     """Name each CHECK constraint a stored row breaks, as the models declare them."""
     with closing(sqlite3.connect(path)) as connection:
@@ -76,6 +105,7 @@ async def test_a_release_database_upgrades_and_every_row_stays_valid(
 ) -> None:
     path = tmp_path / "overture.db"
     await owned_thread(_restore, release, path)
+    before = await owned_thread(_row_counts, path)
     database = Database(f"sqlite+aiosqlite:///{path}")
     try:
         # Starting migrates the database to the current schema, as it does
@@ -94,4 +124,10 @@ async def test_a_release_database_upgrades_and_every_row_stays_valid(
             assert drifted == []
     finally:
         await database.close()
+    after = await owned_thread(_row_counts, path)
+    assert [
+        name
+        for name, count in before.items()
+        if name not in FORGOTTEN and after[name] < count
+    ] == []
     assert await owned_thread(_broken_checks, path) == []

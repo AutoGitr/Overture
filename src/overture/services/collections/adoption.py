@@ -31,6 +31,7 @@ lazy from overture.services.collections.rules import (
     shared_franchise,
 )
 lazy from overture.services.needs import apply_needs
+lazy from overture.utils.collection_formats import literal_template
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.time import utc_now
 
@@ -74,8 +75,8 @@ class CollectionAdoption:
         franchise = shared_franchise(members)
         # Only TMDB can list a franchise's parts on each sync.
         kept = franchise if self._access.app_config.tmdb_configured else None
-        return CollectionAdoptionPlan(
-            rule=await self._smart_adoption_rule(row)
+        rule = (
+            await self._smart_adoption_rule(row)
             if row.kind is CollectionKind.SMART
             else CollectionRuleWrite(
                 libraries=[
@@ -89,6 +90,19 @@ class CollectionAdoption:
                     )
                     for part in row.libraries
                 ]
+            )
+        )
+        return CollectionAdoptionPlan(
+            # The sort title and summary it has on the server stay its own.
+            rule=rule.model_copy(
+                update={
+                    "sort_title_format": literal_template(row.sort_title)
+                    if row.sort_title is not None
+                    else None,
+                    "summary_format": literal_template(row.summary)
+                    if row.summary is not None
+                    else None,
+                }
             ),
             tmdb_collection_id=row.tmdb_collection_id or franchise,
         )
@@ -176,9 +190,6 @@ class CollectionAdoption:
             row.group = None
             row.leave_set()
             row.unsynced = row.unsynced_members = False
-            row.active_start_mmdd = None
-            row.active_end_mmdd = None
-            row.delete_when_inactive = None
             row.tmdb_collection_id = row.provider_tmdb_id
             row.updated_at = utc_now()
             place_collection(row, self._access.provider_registry)

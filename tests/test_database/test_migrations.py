@@ -195,7 +195,7 @@ async def test_failed_startup_migration_rolls_back_and_restores_foreign_keys(
             )
             if invalid_reference:
                 connection.exec_driver_sql(
-                    "INSERT INTO seasons (media_item_id, season_num, file_count) "
+                    "INSERT INTO seasons (media_item_id, season_num, episode_count) "
                     "VALUES (999, 1, 1)"
                 )
                 return "head", "head"
@@ -2905,3 +2905,247 @@ def test_request_root_folder_settings_are_dropped_and_restored_empty() -> None:
         assert conn.exec_driver_sql(
             "SELECT radarr_root_folder, sonarr_root_folder FROM app_settings"
         ).all() == [("", "")]
+
+
+def _seed_show(conn: Connection) -> None:
+    """Store show 5 with its season 3, which holds 8 episodes."""
+    conn.exec_driver_sql(
+        "INSERT INTO media_items (id, media_type, title, monitored) "
+        "VALUES (5, 'show', 'Dark', 1)"
+    )
+    conn.exec_driver_sql(
+        "INSERT INTO seasons (id, media_item_id, season_num, file_count) "
+        "VALUES (7, 5, 3, 8)"
+    )
+
+
+def test_a_seasons_episode_count_keeps_its_value_and_indexes() -> None:
+    def indexes(conn: Connection) -> dict[str | None, list[str | None]]:
+        return {
+            index["name"]: index["column_names"]
+            for index in inspect(conn).get_indexes("seasons")
+            if len(index["column_names"]) > 1 and not index["unique"]
+        }
+
+    with _at_revision("c3f7a1e9d264") as (conn, config):
+        _seed_show(conn)
+        before = indexes(conn)
+
+        command.upgrade(config, "d6a2e8c4f017")
+        assert conn.exec_driver_sql("SELECT episode_count FROM seasons").scalar() == 8
+        assert indexes(conn) == {
+            "ix_seasons_item_episodes": ["media_item_id", "episode_count"],
+            "ix_seasons_item_number_episodes": [
+                "media_item_id",
+                "season_num",
+                "episode_count",
+            ],
+        }
+
+        command.downgrade(config, "c3f7a1e9d264")
+        assert conn.exec_driver_sql("SELECT file_count FROM seasons").scalar() == 8
+        assert indexes(conn) == before
+
+
+def test_stored_audit_results_name_the_page_of_what_they_compared() -> None:
+    season = {"kind": "art", "item_id": 5, "season_id": 7, "art_type": "season_poster"}
+    gone = {"kind": "theme", "item_id": 6, "season_id": None, "art_type": "theme"}
+    collection = {"kind": "art", "collection_id": 2, "art_type": "poster"}
+    issue = {"current_path": "/media/a.jpg"}
+    with _at_revision("c3f7a1e9d264") as (conn, config):
+        _seed_show(conn)
+        command.upgrade(config, "d6a2e8c4f017")
+        stored = [
+            ("audit", season),
+            ("audit", gone),
+            ("audit", collection),
+            ("renamer", issue),
+        ]
+        for number, (kind, payload) in enumerate(stored):
+            conn.exec_driver_sql(
+                "INSERT INTO job_runs (id, kind, started_at, event, summary, total, "
+                "log_total, cleared) VALUES (?, ?, '2026-12-01', 'finished', '{}', "
+                "1, 0, 0)",
+                (str(number), kind),
+            )
+            conn.exec_driver_sql(
+                "INSERT INTO job_results (run_id, ordinal, payload) VALUES (?, 0, ?)",
+                (str(number), json.dumps(payload)),
+            )
+
+        def payloads() -> list[object]:
+            return [
+                json.loads(payload)
+                for payload in conn.exec_driver_sql(
+                    "SELECT payload FROM job_results ORDER BY run_id"
+                ).scalars()
+            ]
+
+        command.upgrade(config, "f1b7d3e9a5c2")
+        nowhere = {"media_type": None, "season_num": None}
+        assert payloads() == [
+            season | {"media_type": "show", "season_num": 3},
+            gone | nowhere,
+            collection | nowhere,
+            issue,
+        ]
+
+        command.downgrade(config, "d6a2e8c4f017")
+        assert payloads() == [season, gone, collection, issue]
+
+
+def test_every_titles_credits_are_read_again() -> None:
+    with _at_revision("f1b7d3e9a5c2") as (conn, config):
+        conn.exec_driver_sql(
+            "INSERT INTO media_servers (id, title, server_type, identity) "
+            "VALUES (1, 'Jellyfin', 'jellyfin', 'jellyfin')"
+        )
+        for number, media_type in enumerate(("movie", "show"), start=1):
+            conn.exec_driver_sql(
+                "INSERT INTO libraries (id, media_type, server_id, title) "
+                "VALUES (?, ?, 1, 'Library')",
+                (f"1:{number}", media_type),
+            )
+            conn.exec_driver_sql(
+                "INSERT INTO media_items (id, media_type, title, monitored) "
+                "VALUES (?, ?, 'Title', 1)",
+                (number, media_type),
+            )
+            conn.exec_driver_sql(
+                "INSERT INTO media_item_copies (media_item_id, server_id, media_type, "
+                "server_item_id, library_id, labels, director_etag) "
+                "VALUES (?, 1, ?, 'item', ?, '[]', ?)",
+                (
+                    number,
+                    media_type,
+                    f"1:{number}",
+                    "v1" if media_type == "movie" else None,
+                ),
+            )
+
+        def versions(statement: str) -> list[object]:
+            return list(conn.exec_driver_sql(statement).scalars())
+
+        command.upgrade(config, "a8c5e2f7b196")
+        assert versions("SELECT credits_etag FROM media_item_copies") == [None, None]
+
+        conn.exec_driver_sql("UPDATE media_item_copies SET credits_etag = 'v2'")
+        command.downgrade(config, "f1b7d3e9a5c2")
+        assert versions(
+            "SELECT director_etag FROM media_item_copies ORDER BY media_item_id"
+        ) == ["v2", None]
+
+
+def test_a_collections_templates_and_dates_live_in_its_rule() -> None:
+    with _at_revision("a8c5e2f7b196") as (conn, config):
+        for number, title, sort_format, when_inactive in (
+            (1, "Own", "01_{title}", True),
+            (2, "Inherits", None, None),
+            (3, "Unmanaged", "{{Old}}", None),
+        ):
+            conn.exec_driver_sql(
+                "INSERT INTO media_collections (id, kind, title, sort_title, "
+                "sort_title_format, order_type, visible_home, visible_shared, "
+                "visible_library, active_start_mmdd, active_end_mmdd, "
+                "delete_when_inactive, child_count, monitored, deselected, unsynced, "
+                "unsynced_members) VALUES (?, 'regular', ?, '{Old}', ?, "
+                "'release.asc', 0, 0, 0, ?, ?, ?, 0, 1, 0, 0, 0)",
+                (
+                    number,
+                    title,
+                    sort_format,
+                    "12-01" if number == 1 else None,
+                    "12-31" if number == 1 else None,
+                    when_inactive,
+                ),
+            )
+        conn.exec_driver_sql(
+            "INSERT INTO collection_rules (id, collection_id, smart, "
+            "sort_title_format, delete_when_inactive) "
+            "VALUES (1, 1, 0, 'other', 0), (2, 2, 0, '02_{title}', 1)"
+        )
+
+        command.upgrade(config, "b3d9f6a2c471")
+        assert [
+            tuple(row)
+            for row in conn.exec_driver_sql(
+                "SELECT sort_title_format, active_start_mmdd, active_end_mmdd, "
+                "delete_when_inactive FROM collection_rules ORDER BY id"
+            )
+        ] == [("01_{title}", "12-01", "12-31", 1), ("02_{title}", None, None, 1)]
+
+        command.downgrade(config, "a8c5e2f7b196")
+        assert [
+            tuple(row)
+            for row in conn.exec_driver_sql(
+                "SELECT sort_title_format, active_start_mmdd, delete_when_inactive "
+                "FROM media_collections ORDER BY id"
+            )
+        ] == [
+            ("01_{title}", "12-01", 1),
+            ("02_{title}", None, 1),
+            ("{{Old}}", None, None),
+        ]
+
+
+def test_owners_and_creation_dates_are_required() -> None:
+    with _at_revision("b3d9f6a2c471") as (conn, config):
+        synced = "2026-01-02 03:04:05.000000"
+        conn.exec_driver_sql(
+            "INSERT INTO media_servers (id, title, server_type, identity) "
+            "VALUES (1, 'Plex', 'plex', 'plex')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO media_items (id, media_type, title, monitored, "
+            "last_synced_at) VALUES (1, 'movie', 'Alien', 1, ?)",
+            (synced,),
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO media_collections (id, kind, title, order_type, "
+            "visible_home, visible_shared, visible_library, child_count, monitored, "
+            "deselected, unsynced, unsynced_members, updated_at) "
+            "VALUES (1, 'regular', 'Saga', 'release.asc', 0, 0, 0, 0, 1, 0, 0, 0, ?)",
+            (synced,),
+        )
+        for identity, item, collection in (
+            ("title", 1, None),
+            ("collection", None, 1),
+            ("neither", None, None),
+            ("both", 1, 1),
+        ):
+            conn.exec_driver_sql(
+                "INSERT INTO download_jobs (id, media_item_id, collection_id, "
+                "job_type, status, progress_percent, created_at) "
+                "VALUES (?, ?, ?, 'art', 'pending', 0, ?)",
+                (identity, item, collection, synced),
+            )
+        conn.exec_driver_sql(
+            "INSERT INTO job_runs (id, kind, started_at, event, summary, total, "
+            "log_total, cleared) VALUES ('run', 'audit', ?, 'audit', '{}', 0, 2, 0)",
+            (synced,),
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO job_log_lines (run_id, ordinal, outcome, server_id, entry) "
+            "VALUES ('run', 0, 'Started', 1, '{}'), ('run', 1, 'Started', 9, '{}')"
+        )
+
+        command.upgrade(config, "c7e1a4d8b562")
+        for dates in (
+            "SELECT created_at FROM media_items",
+            "SELECT created_at FROM media_collections",
+        ):
+            assert conn.exec_driver_sql(dates).scalar() == synced
+        assert set(conn.exec_driver_sql("SELECT id FROM download_jobs").scalars()) == {
+            "title",
+            "collection",
+        }
+        assert list(
+            conn.exec_driver_sql(
+                "SELECT server_id FROM job_log_lines ORDER BY ordinal"
+            ).scalars()
+        ) == [1, None]
+        with pytest.raises(IntegrityError, match="ck_download_jobs_owner"):
+            conn.exec_driver_sql("UPDATE download_jobs SET media_item_id = NULL")
+
+        command.downgrade(config, "b3d9f6a2c471")
+        conn.exec_driver_sql("UPDATE download_jobs SET media_item_id = NULL")

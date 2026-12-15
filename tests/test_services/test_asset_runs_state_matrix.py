@@ -265,7 +265,7 @@ def seed_case(
             id=number,
             media_item_id=number,
             season_num=1,
-            file_count=1,
+            episode_count=1,
             folder_path=str(folder / "Season 01"),
             last_matched_at=item.last_matched_at,
         )

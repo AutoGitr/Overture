@@ -48,7 +48,7 @@
     running: boolean;
     /** Fetching the run's stored findings, and how it went. */
     findings: { loading: boolean; loadError: string; retry: () => void };
-    /** Select or clear every shown finding. */
+    /** Choose each shown finding, or clear them all. */
     onSelectAll: (checked: boolean) => void;
     onToggleGroup: (key: string) => void;
     row: Snippet<[number, string]>;
@@ -65,7 +65,7 @@
       checked={allSelected}
       indeterminate={selectedCount > 0 && !allSelected}
       disabled={running || actionableCount === 0}
-      noun="shown {noun}"
+      noun={allSelected ? noun : `shown ${noun}`}
       ontoggle={onSelectAll}
     >
       <span class="font-semibold">

@@ -488,19 +488,19 @@ async def test_list_items_marks_tv_overturedb_complete_only_with_local_seasons(
                 id=100,
                 media_item_id=10,
                 season_num=1,
-                file_count=5,
+                episode_count=5,
             ),
             Season(
                 id=101,
                 media_item_id=10,
                 season_num=2,
-                file_count=0,
+                episode_count=0,
             ),
             Season(
                 id=102,
                 media_item_id=11,
                 season_num=1,
-                file_count=5,
+                episode_count=5,
             ),
             CatalogItem(
                 id=1000,
@@ -582,14 +582,14 @@ async def test_get_seasons_hides_empty_rows(
     db_session.add(
         MediaItem(id=1, media_type=MediaType.SHOW, title="Show", folder_path="/tv/Show")
     )
-    db_session.add(Season(id=10, media_item_id=1, season_num=1, file_count=2))
-    db_session.add(Season(id=11, media_item_id=1, season_num=2, file_count=0))
+    db_session.add(Season(id=10, media_item_id=1, season_num=1, episode_count=2))
+    db_session.add(Season(id=11, media_item_id=1, season_num=2, episode_count=0))
     await db_session.commit()
 
     seasons = await library_service.get_seasons(1)
 
     assert [season.season_num for season in seasons] == [1]
-    assert seasons[0].file_count == 2
+    assert seasons[0].episode_count == 2
 
 
 async def test_show_rows_report_season_poster_completeness(
@@ -619,8 +619,8 @@ async def test_show_rows_report_season_poster_completeness(
             seed_asset(item, art_type, file_hash="h")
         db_session.add(item)
 
-    arted_season = Season(id=10, media_item_id=1, season_num=1, file_count=3)
-    unarted_season = Season(id=11, media_item_id=2, season_num=1, file_count=3)
+    arted_season = Season(id=10, media_item_id=1, season_num=1, episode_count=3)
+    unarted_season = Season(id=11, media_item_id=2, season_num=1, episode_count=3)
     db_session.add_all([arted_season, unarted_season])
     await db_session.commit()
 
@@ -651,9 +651,9 @@ async def test_show_rows_name_their_season_posters_sources_and_narrowest_width(
         app_config=app_config,
     )
     db_session.add(MediaItem(id=1, media_type=MediaType.SHOW, title="Show"))
-    first = Season(id=10, media_item_id=1, season_num=1, file_count=3)
-    second = Season(id=11, media_item_id=1, season_num=2, file_count=3)
-    unknown = Season(id=12, media_item_id=1, season_num=3, file_count=3)
+    first = Season(id=10, media_item_id=1, season_num=1, episode_count=3)
+    second = Season(id=11, media_item_id=1, season_num=2, episode_count=3)
+    unknown = Season(id=12, media_item_id=1, season_num=3, episode_count=3)
     db_session.add_all([first, second, unknown])
     await db_session.commit()
     seed_asset(
@@ -709,7 +709,7 @@ async def test_items_report_incorrect_aspect_ratio_for_the_tolerance_setting(
     unmeasured = MediaItem(id=3, media_type=MediaType.MOVIE, title="Unmeasured")
     show = MediaItem(id=4, media_type=MediaType.SHOW, title="Square Season")
     db_session.add_all([good, square, unmeasured, show])
-    season = Season(id=10, media_item_id=4, season_num=1, file_count=1)
+    season = Season(id=10, media_item_id=4, season_num=1, episode_count=1)
     db_session.add(season)
     await db_session.commit()
 
@@ -737,7 +737,7 @@ async def test_deleting_a_media_item_takes_its_seasons_and_artwork_with_it(
     await db_session.commit()
 
     select_art(item, ServerAsset.POSTER, PublicArtUrl("https://img.test/p.jpg"))
-    season = Season(id=10, media_item_id=1, season_num=1, file_count=1)
+    season = Season(id=10, media_item_id=1, season_num=1, episode_count=1)
     db_session.add_all([item, season])
     await db_session.commit()
     select_art(
@@ -1016,7 +1016,7 @@ async def test_local_season_poster_is_downscaled_and_cached_while_current(
         id=10,
         media_item_id=1,
         season_num=1,
-        file_count=1,
+        episode_count=1,
         folder_path=str(season_folder),
     )
     db_session.add(season)

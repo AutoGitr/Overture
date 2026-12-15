@@ -34,6 +34,8 @@ lazy from overture.schemas.collections import (
     CollectionFieldRead,
     CollectionGeneratorBase,
     CustomSetValue,
+)
+lazy from overture.schemas.criteria import (
     FieldCondition,
     FilterGroup,
     MdblistSource,
@@ -709,7 +711,7 @@ def test_fields_adapt_to_the_server_and_evaluation() -> None:
         ServerType.PLEX, MediaType.MOVIE, smart=True
     )
     assert not dimension_available(
-        SetDimension.FRANCHISE, ServerType.PLEX, MediaType.SHOW, smart=False
+        SetDimension.FRANCHISE, ServerType.PLEX, MediaType.SHOW
     )
 
 

@@ -1,5 +1,7 @@
 <script lang="ts">
   import {
+    chooseEveryCollection,
+    toggleCollection,
     toggleCollectionGroup,
     type ChoosableCollection,
     type CollectionChoice,
@@ -9,30 +11,25 @@
 
   let {
     groups,
-    choice,
-    onchange,
     collections,
-    collectionIds = [],
-    oncollectionschange,
+    choice = chooseEveryCollection(false),
+    onchange,
   }: {
     /** The groups a run can choose. */
     groups: string[];
+    /** The collections a run can also choose one by one. */
+    collections: ChoosableCollection[];
     /** What is chosen; left out while another choice, such as the sidebar's, applies. */
     choice?: CollectionChoice;
     onchange: (choice: CollectionChoice) => void;
-    /** The collections a run can also choose one by one; left out where it cannot. */
-    collections?: ChoosableCollection[];
-    collectionIds?: number[];
-    oncollectionschange?: (ids: number[]) => void;
   } = $props();
 
-  let all = $derived(!!choice?.all);
-  let chosenGroups = $derived<ReadonlySet<string>>(new Set(all ? groups : (choice?.groups ?? [])));
-  let chosenIds = $derived<ReadonlySet<number>>(new Set(collectionIds));
+  let chosenGroups = $derived<ReadonlySet<string>>(new Set(choice.all ? groups : choice.groups));
+  let chosenIds = $derived<ReadonlySet<number>>(new Set(choice.ids));
   let filter = $state("");
   /** Collections a chosen group already covers show as chosen, and stay so. */
   let options = $derived(
-    (collections ?? [])
+    collections
       .filter((row) => row.title.toLowerCase().includes(filter.trim().toLowerCase()))
       .map((row) => {
         const covered = chosenGroups.has(row.group);
@@ -45,14 +42,9 @@
       }),
   );
   let selected = $derived(
-    (collections ?? [])
+    collections
       .filter((row) => chosenGroups.has(row.group) || chosenIds.has(row.id))
       .map((row) => String(row.id)),
-  );
-  /** How many collections are chosen apart from their groups. */
-  let chosenApart = $derived(
-    (collections ?? []).filter((row) => chosenIds.has(row.id) && !chosenGroups.has(row.group))
-      .length,
   );
 </script>
 
@@ -70,15 +62,15 @@
         })),
       },
     ]}
-    allSelected={all}
-    ontoggle={(_key, group) =>
-      onchange(toggleCollectionGroup(choice ?? { all: false, groups: [] }, group, groups))}
-    ontoggleall={(checked) => onchange({ all: checked, groups: [] })}
+    allSelected={choice.all}
+    someSelected={selected.length > 0 || chosenGroups.size > 0}
+    ontoggle={(_key, group) => onchange(toggleCollectionGroup(choice, group, groups, collections))}
+    ontoggleall={(checked) => onchange(chooseEveryCollection(checked))}
   />
-  {#if collections?.length && oncollectionschange}
+  {#if collections.length > 0}
     <details>
       <summary class="caps-label">
-        Specific collections{chosenApart ? ` (${chosenApart})` : ""}
+        Specific collections{choice.ids.length > 0 ? ` (${choice.ids.length})` : ""}
       </summary>
       <div class="specific">
         <input
@@ -91,14 +83,7 @@
         <CheckboxList
           {options}
           {selected}
-          ontoggle={(value) => {
-            const id = Number(value);
-            oncollectionschange(
-              chosenIds.has(id)
-                ? collectionIds.filter((chosen) => chosen !== id)
-                : [...collectionIds, id],
-            );
-          }}
+          ontoggle={(value) => onchange(toggleCollection(choice, Number(value)))}
         />
       </div>
     </details>

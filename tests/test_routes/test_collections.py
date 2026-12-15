@@ -40,11 +40,8 @@ lazy from overture.schemas.collections import (
     CollectionSetPreview,
     CollectionUpdate,
     DeleteCollectionThemeResponse,
-    FilterGroup,
     SetCollectionThemeRequest,
     SetCollectionThemeResponse,
-    SourceCondition,
-    TmdbCollectionSource,
 )
 lazy from overture.schemas.common import (
     BulkMonitorResponse,
@@ -52,6 +49,11 @@ lazy from overture.schemas.common import (
     MonitorUpdate,
     Status,
     StatusResponse,
+)
+lazy from overture.schemas.criteria import (
+    FilterGroup,
+    SourceCondition,
+    TmdbCollectionSource,
 )
 lazy from overture.schemas.removal import AssetRemoval
 lazy from tests.collection_helpers import library_rule

@@ -104,6 +104,8 @@ class ProviderSpec:
         if self.provider == "plex":
             for name, kind in {
                 "includeFields": "string",
+                "excludeFields": "string",
+                "excludeElements": "string",
                 "includeChildren": "integer",
                 "X-Plex-Container-Start": "integer",
                 "X-Plex-Container-Size": "integer",

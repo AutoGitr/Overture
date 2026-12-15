@@ -11,10 +11,10 @@ lazy from overture.db.models.season import Season
 lazy from overture.db.session import CHUNK_SIZE
 lazy from overture.domain import ArtType
 
-#: Seasons whose artwork counts: those with video files, and every season of
-#: an item without a local folder, whose seasons come from TMDB.
+#: Seasons whose artwork counts: those with episodes on the server, and every
+#: season of an item without a local folder, whose seasons come from TMDB.
 TRACKED_SEASON = or_(
-    col(Season.file_count) > 0,
+    col(Season.episode_count) > 0,
     col(Season.media_item_id).in_(
         select(MediaItem.id).where(col(MediaItem.folder_path).is_(None))
     ),

@@ -47,7 +47,6 @@ lazy from overture.utils.collection_fields import (
     labelled_field,
     library_field_available,
     plex_tests,
-    smart_only_dimension,
 )
 lazy from overture.utils.errors import InvalidRequestError
 
@@ -142,22 +141,13 @@ class CollectionDiscovery:
                         dimension=dimension,
                         label=spec.label,
                         title_format=spec.title_format,
-                        smart_only=all(
-                            smart_only_dimension(dimension, server, media_type)
-                            for server in servers
-                        ),
                         strip_prefix=spec.strip_prefix,
                         strip_suffix=spec.strip_suffix,
                         order_type=spec.order_type,
                     )
                     for dimension, spec in DIMENSIONS.items()
                     if any(
-                        dimension_available(
-                            dimension,
-                            server,
-                            media_type,
-                            smart=server is ServerType.PLEX,
-                        )
+                        dimension_available(dimension, server, media_type)
                         for server in servers
                     )
                     and (

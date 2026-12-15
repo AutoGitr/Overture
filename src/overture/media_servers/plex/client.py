@@ -23,6 +23,7 @@ lazy from overture.integrations.http import ClientFactory, LazyClient, create_cl
 lazy from overture.media_servers.adapters import (
     CollectionDetails,
     ItemIdentity,
+    MemberChange,
     MemberWrite,
     ServerTheme,
     StreamMetadata,
@@ -90,6 +91,17 @@ _PLEX_TYPES = frozendict({MediaType.MOVIE: 1, MediaType.SHOW: 2})
 _EPISODE_TYPE = 4
 #: Plex's metadata type number for collections.
 _COLLECTION_TYPE = 18
+#: What a listing read for its keys leaves out: by default Plex reads each row's
+#: media, tags and summary too.
+_KEYS_ONLY = frozendict(
+    {
+        "excludeElements": (
+            "Media,Genre,Country,Guid,Rating,Collection,Director,Writer,Role,"
+            "Producer,Similar,Style,Mood,Format"
+        ),
+        "excludeFields": "summary,tagline",
+    }
+)
 #: Seconds to wait for Plex to optimize its database, which rewrites all of it.
 _OPTIMIZE_TIMEOUT = 600
 #: The member orders Plex keeps itself; others are stored as a custom order.
@@ -257,6 +269,11 @@ def _address_origin(url: str, domain: str) -> str:
     return (
         f"https://{str(address).replace('.', '-')}.{domain}:{parsed.port or _PLEX_PORT}"
     )
+
+
+def _collection_hub(section_key: str, collection_id: str) -> str:
+    """The name Plex gives a promoted collection's row."""
+    return f"custom.collection.{section_key}.{collection_id}"
 
 
 def longest_ordered_run(current: list[str], wanted: list[str]) -> set[str]:
@@ -514,15 +531,23 @@ class PlexClient(MediaServerHttpClient):
             )
         )
 
-    async def get_in_progress_shows(self, section_key: str) -> set[str]:
-        """Return the shows of a section with an episode partly played."""
+    async def _matching_keys(
+        self, section_key: str, item_type: int, **filters: str | int
+    ) -> list[PlexMetadata]:
+        """The section's items of a type that pass *filters*, read for their keys."""
         data = await self._get(
             f"/library/sections/{section_key}/all",
-            params={"type": _EPISODE_TYPE, "inProgress": 1},
+            params={"type": item_type, **filters, **_KEYS_ONLY},
         )
+        return plex_items(data)
+
+    async def get_in_progress_shows(self, section_key: str) -> set[str]:
+        """Return the shows of a section with an episode partly played."""
         return {
             str(key)
-            for row in plex_items(data)
+            for row in await self._matching_keys(
+                section_key, _EPISODE_TYPE, inProgress=1
+            )
             if (key := row.get("grandparentRatingKey")) is not None
         }
 
@@ -536,14 +561,11 @@ class PlexClient(MediaServerHttpClient):
         for resolution, _ in await self.get_filter_choices(
             section_key, MediaType.SHOW, "episode.resolution"
         ):
-            data = await self._get(
-                f"/library/sections/{section_key}/all",
-                params={
-                    "type": _PLEX_TYPES[MediaType.SHOW],
-                    "episode.resolution": resolution,
-                },
-            )
-            for row in plex_items(data):
+            for row in await self._matching_keys(
+                section_key,
+                _PLEX_TYPES[MediaType.SHOW],
+                **{"episode.resolution": resolution},
+            ):
                 held.setdefault(str(row["ratingKey"]), set()).add(resolution)
         return held
 
@@ -557,24 +579,17 @@ class PlexClient(MediaServerHttpClient):
             for key, name in await self.get_filter_choices(
                 section_key, MediaType.SHOW, filter_key
             ):
-                data = await self._get(
-                    f"/library/sections/{section_key}/all",
-                    params={
-                        "type": _PLEX_TYPES[MediaType.SHOW],
-                        filter_key: key,
-                    },
-                )
-                for row in plex_items(data):
+                for row in await self._matching_keys(
+                    section_key, _PLEX_TYPES[MediaType.SHOW], **{filter_key: key}
+                ):
                     meta = held.setdefault(
                         str(row["ratingKey"]), StreamMetadata(seen_media=True)
                     )
                     getattr(meta, attr).add(name)
         for filter_key, attr in _SHOW_FLAG_FILTERS:
-            data = await self._get(
-                f"/library/sections/{section_key}/all",
-                params={"type": _PLEX_TYPES[MediaType.SHOW], filter_key: "1"},
-            )
-            for row in plex_items(data):
+            for row in await self._matching_keys(
+                section_key, _PLEX_TYPES[MediaType.SHOW], **{filter_key: "1"}
+            ):
                 meta = held.setdefault(
                     str(row["ratingKey"]), StreamMetadata(seen_media=True)
                 )
@@ -594,12 +609,11 @@ class PlexClient(MediaServerHttpClient):
         )
         return items[0] if items else None
 
-    async def get_children(
-        self, rating_key: str, *, include_fields: str | None = None
-    ) -> list[PlexMetadata]:
-        """Return the item's children, with *include_fields* added."""
-        params = {"includeFields": include_fields} if include_fields else None
-        return await self._metadata(f"/library/metadata/{rating_key}/children", params)
+    async def get_children(self, rating_key: str) -> list[PlexMetadata]:
+        """Return the item's children, read for their keys and numbers."""
+        return await self._metadata(
+            f"/library/metadata/{rating_key}/children", {**_KEYS_ONLY}
+        )
 
     async def get_art_url(
         self, rating_key: str, field: Literal["thumb", "art"]
@@ -653,7 +667,7 @@ class PlexClient(MediaServerHttpClient):
                 continue
             items = await self._metadata(
                 f"/library/sections/{section['key']}/all",
-                {"title": item.title, "includeGuids": 1, "includeFields": "ratingKey"},
+                {"title": item.title, "includeGuids": 1},
             )
             for metadata in items:
                 if wanted.intersection(
@@ -664,9 +678,7 @@ class PlexClient(MediaServerHttpClient):
 
     @override
     async def find_season_id(self, show_id: str, season_num: int) -> str | None:
-        for season in await self.get_children(
-            show_id, include_fields="index,ratingKey"
-        ):
+        for season in await self.get_children(show_id):
             if season.get("index") == season_num:
                 return str(season["ratingKey"])
         return None
@@ -779,6 +791,15 @@ class PlexClient(MediaServerHttpClient):
         """Delete the item's theme; Plex locks the field until it is unlocked."""
         await self._request("DELETE", f"/library/metadata/{rating_key}/theme")
 
+    async def delete_art(self, rating_key: str, field: Literal["thumb", "art"]) -> None:
+        """Delete the item's or collection's poster (thumb) or background (art).
+
+        Plex locks the field it deletes; unlocked, its next refresh fills it
+        with Plex's own art, as Jellyfin's and Emby's refreshes do theirs.
+        """
+        await self._request("DELETE", f"/library/metadata/{rating_key}/{field}")
+        await self.unlock_fields(rating_key, (field,))
+
     async def get_collections(self, section_key: str) -> list[PlexMetadata]:
         """Return a section's collections with their theme field."""
         return await self._metadata(
@@ -789,7 +810,7 @@ class PlexClient(MediaServerHttpClient):
     async def get_collection_member_ids(self, rating_key: str) -> list[str]:
         """Return the rating keys of the items a collection holds."""
         children = await self._metadata(
-            f"/library/collections/{rating_key}/children", {"includeGuids": 0}
+            f"/library/collections/{rating_key}/children", {**_KEYS_ONLY}
         )
         return [str(child["ratingKey"]) for child in children]
 
@@ -1023,7 +1044,8 @@ class PlexClient(MediaServerHttpClient):
         # filter, so the page bounds join the query here.
         data = await self._get(
             f"/library/sections/{section_key}/all?type={_PLEX_TYPES[media_type]}"
-            f"&X-Plex-Container-Start=0&X-Plex-Container-Size={size}{suffix}"
+            f"&X-Plex-Container-Start=0&X-Plex-Container-Size={size}"
+            f"&{urllib.parse.urlencode(_KEYS_ONLY)}{suffix}"
         )
         page = plex_page(data)
         return (
@@ -1036,18 +1058,30 @@ class PlexClient(MediaServerHttpClient):
     ) -> None:
         """Put promoted collections' rows first on Plex's Home, in this order.
 
-        Plex names a collection's hub after its section and rating key; each
-        moves after the previous one, the first to the top.
+        Only a row out of its place moves: after the one before it, or to the
+        top as the first.
         """
-        previous: str | None = None
-        for collection_id in collection_ids:
-            identifier = f"custom.collection.{section_key}.{collection_id}"
+        wanted = [_collection_hub(section_key, held) for held in collection_ids]
+        if not wanted:
+            return
+        path = f"/hubs/sections/{section_key}/manage"
+        shown = [hub.get("identifier") for hub in await self._hubs(path)]
+        for position, identifier in enumerate(wanted):
+            if shown[position : position + 1] == [identifier]:
+                continue
             await self._request(
                 "PUT",
-                f"/hubs/sections/{section_key}/manage/{identifier}/move",
-                params={"after": previous} if previous else None,
+                f"{path}/{identifier}/move",
+                params={"after": wanted[position - 1]} if position else None,
             )
-            previous = identifier
+            if identifier in shown:
+                shown.remove(identifier)
+            shown.insert(position, identifier)
+
+    async def _hubs(self, path: str, **params: str) -> list[dict[str, Any]]:
+        """The rows Plex can show on its Home from a section, in their order."""
+        data = wire_object(await self._get(path, params=params))
+        return wire_object(data.get("MediaContainer")).get("Hub") or []
 
     async def delete_collection(self, collection_id: str) -> None:
         """Delete only the collection metadata."""
@@ -1070,41 +1104,36 @@ class PlexClient(MediaServerHttpClient):
     ) -> MemberWrite:
         """Use Plex's item endpoints; children is a read-only listing."""
         current_ids = await self.get_collection_member_ids(collection_id)
-        current = set(current_ids)
-        if append:
-            requested = set(member_ids)
-            member_ids = [
-                *member_ids,
-                *(identity for identity in current_ids if identity not in requested),
-            ]
-        wanted = set(member_ids)
-        additions = [item for item in member_ids if item not in current]
-        if additions:
+        change = MemberChange.between(current_ids, member_ids, append=append)
+        wanted = change.wanted
+        if change.additions:
             await self._request(
                 "PUT",
                 f"/library/collections/{collection_id}/items",
-                params={"uri": await self._collection_uri(additions)},
+                params={"uri": await self._collection_uri(change.additions)},
             )
-        removals = sorted(current - wanted)
-        for item in removals:
+        for item in change.removals:
             await self._request(
                 "DELETE", f"/library/collections/{collection_id}/items/{item}"
             )
-        server_order = [item for item in current_ids if item in wanted] + additions
-        if order not in PLEX_COLLECTION_SORTS and server_order != member_ids:
-            settled = longest_ordered_run(server_order, member_ids)
+        removed = set(change.removals)
+        server_order = [
+            *(item for item in current_ids if item not in removed),
+            *change.additions,
+        ]
+        if order not in PLEX_COLLECTION_SORTS and server_order != wanted:
+            settled = longest_ordered_run(server_order, wanted)
             # Each move puts an item after its predecessor, so moving in the
             # wanted order leaves every earlier item where it belongs.
-            for position, item in enumerate(member_ids):
+            for position, item in enumerate(wanted):
                 if item in settled:
                     continue
                 await self._request(
                     "PUT",
                     f"/library/collections/{collection_id}/items/{item}/move",
-                    params={"after": member_ids[position - 1]} if position else {},
+                    params={"after": wanted[position - 1]} if position else {},
                 )
-
-        return MemberWrite(member_ids, len(additions), len(removals))
+        return change.write
 
     async def update_collection_details(
         self, collection_id: str, section_id: str, details: CollectionDetails
@@ -1130,14 +1159,11 @@ class PlexClient(MediaServerHttpClient):
             "includeExternalMedia": 1,
             "title.value": title,
             "title.locked": 1,
+            "summary.value": summary,
+            "summary.locked": int(bool(summary)),
+            "titleSort.value": sort_title,
+            "titleSort.locked": int(bool(sort_title)),
         }
-        if summary is not None:
-            fields |= {"summary.value": summary, "summary.locked": int(bool(summary))}
-        if sort_title is not None:
-            fields |= {
-                "titleSort.value": sort_title,
-                "titleSort.locked": int(bool(sort_title)),
-            }
         if details.empty:
             await self._request(
                 "PUT", f"/library/metadata/{collection_id}", params=fields
@@ -1161,17 +1187,12 @@ class PlexClient(MediaServerHttpClient):
         if details.empty:
             return
         path = f"/hubs/sections/{section_id}/manage"
-        data = wire_object(
-            await self._get(path, params={"metadataItemId": collection_id})
-        )
-        container = wire_object(data.get("MediaContainer"))
-        hubs: list[dict[str, Any]] = container.get("Hub") or []
+        identifier = _collection_hub(section_id, collection_id)
         hub = next(
             (
                 row
-                for row in hubs
-                if row.get("identifier")
-                == f"custom.collection.{section_id}.{collection_id}"
+                for row in await self._hubs(path, metadataItemId=collection_id)
+                if row.get("identifier") == identifier
             ),
             None,
         )
@@ -1185,7 +1206,7 @@ class PlexClient(MediaServerHttpClient):
         if hub:
             # The hub was just read, so a write only follows a change.
             if any(bool(hub.get(key)) != bool(value) for key, value in params.items()):
-                await self._request("PUT", f"{path}/{hub['identifier']}", params=params)
+                await self._request("PUT", f"{path}/{identifier}", params=params)
         elif home or shared or library:
             await self._request(
                 "POST", path, params={**params, "metadataItemId": collection_id}

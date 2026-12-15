@@ -74,8 +74,8 @@
           {src}
           {fallbackSrc}
           onselect={() => drillInto(season)}
-          meta={"file_count" in season && season.file_count
-            ? countOf(season.file_count, "file")
+          meta={"episode_count" in season && season.episode_count
+            ? countOf(season.episode_count, "episode")
             : null}
         />
       {/each}

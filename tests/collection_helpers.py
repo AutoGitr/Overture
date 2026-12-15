@@ -10,10 +10,8 @@ lazy from overture.domain import DeliveryChannel, MediaType, ServerAsset
 lazy from overture.schemas.collections import (
     CollectionLibraryCriteria,
     CollectionRuleWrite,
-    FilterGroup,
-    SourceCondition,
-    TmdbItemSource,
 )
+lazy from overture.schemas.criteria import FilterGroup, SourceCondition, TmdbItemSource
 lazy from tests.factories import build
 
 _CRITERIA = FilterGroup(

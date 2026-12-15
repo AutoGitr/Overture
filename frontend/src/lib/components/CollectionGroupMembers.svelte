@@ -2,6 +2,7 @@
   import type { CollectionRead } from "../../generated/rest/types.gen";
   import { goToCollection } from "../router/routes";
   import { countOf } from "../utils/plural";
+  import { toggleSelectedValue } from "../utils/popupSelection";
   import Checklist, { type ChecklistGroup } from "./Checklist.svelte";
   import DetailForm from "./DetailForm.svelte";
 
@@ -45,12 +46,12 @@
   );
 
   function toggle(id: string) {
-    chosen = chosen.includes(id) ? chosen.filter((each) => each !== id) : [...chosen, id];
+    chosen = toggleSelectedValue(chosen, id);
   }
 
-  function toggleShown(checked: boolean) {
-    const ids = new Set(shown.map((row) => String(row.id)));
-    chosen = checked ? [...new Set([...chosen, ...ids])] : chosen.filter((id) => !ids.has(id));
+  /** Tick every shown candidate beside those ticked before, or clear them all, shown or not. */
+  function toggleAll(checked: boolean) {
+    chosen = checked ? [...new Set([...chosen, ...shown.map((row) => String(row.id))])] : [];
   }
 
   async function add() {
@@ -93,9 +94,10 @@
       <Checklist
         label="Add collections"
         groups={checklist}
+        someSelected={chosen.length > 0}
         selectAllDisabled={shown.length === 0}
         ontoggle={(_, id) => toggle(id)}
-        ontoggleall={toggleShown}
+        ontoggleall={toggleAll}
       />
       <div class="actions-row">
         <button

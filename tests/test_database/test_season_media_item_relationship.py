@@ -22,8 +22,8 @@ async def _seed_item_with_seasons(session: AsyncSession) -> MediaItem:
     item_id = item.id
     session.add_all(
         [
-            Season(media_item_id=item_id, season_num=1, file_count=3),
-            Season(media_item_id=item_id, season_num=2, file_count=5),
+            Season(media_item_id=item_id, season_num=1, episode_count=3),
+            Season(media_item_id=item_id, season_num=2, episode_count=5),
         ]
     )
     await session.flush()

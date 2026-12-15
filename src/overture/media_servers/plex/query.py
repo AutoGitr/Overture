@@ -22,11 +22,7 @@ lazy from overture.domain import (
     FilterOperator,
     MediaType,
 )
-lazy from overture.schemas.collections import (
-    FieldCondition,
-    FilterGroup,
-    SourceCondition,
-)
+lazy from overture.schemas.criteria import FieldCondition, FilterGroup, SourceCondition
 lazy from overture.utils.collection_fields import (
     FIELDS,
     PlexField,

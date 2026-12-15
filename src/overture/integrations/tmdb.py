@@ -711,22 +711,20 @@ class TMDBClient:
         )
         return tuple(_title(result) for result in _records(data, "results"))
 
+    async def _person_credits(self, person_id: int, media_type: MediaType) -> Any:
+        """Return a person's ``cast`` and ``crew`` credits; empty for no such person."""
+        kind = "movie" if media_type is MediaType.MOVIE else "tv"
+        return await self._cache.get_or_compute(
+            ("person_credits", person_id, media_type.value),
+            self._get_found,
+            f"/person/{person_id}/{kind}_credits",
+        )
+
     async def person_titles(
         self, person_id: int, media_type: MediaType
     ) -> tuple[TmdbTitle, ...]:
         """Return every movie or show a person is credited in, newest first."""
-        endpoint = (
-            f"/person/{person_id}/movie_credits"
-            if media_type is MediaType.MOVIE
-            else f"/person/{person_id}/tv_credits"
-        )
-        data = await self._cache.get_or_compute(
-            ("person_credits", person_id, media_type.value),
-            self._get_found,
-            endpoint,
-        )
-        if not data:
-            return ()
+        data = await self._person_credits(person_id, media_type)
         found: dict[int, TmdbTitle] = {}
         for credit in (*_records(data, "cast"), *_records(data, "crew")):
             title = _title(credit)
@@ -759,18 +757,7 @@ class TMDBClient:
         role_set = frozenset(roles)
         if not role_set:
             return ()
-        endpoint = (
-            f"/person/{person_id}/movie_credits"
-            if media_type is MediaType.MOVIE
-            else f"/person/{person_id}/tv_credits"
-        )
-        data = await self._cache.get_or_compute(
-            ("person_credits", person_id, media_type.value),
-            self._get_found,
-            endpoint,
-        )
-        if not data:
-            return ()
+        data = await self._person_credits(person_id, media_type)
         matched: dict[int, tuple[date, int]] = {}
         include_actor = TmdbPersonRole.ACTOR in role_set
         include_bio = TmdbPersonRole.BIOGRAPHY in role_set

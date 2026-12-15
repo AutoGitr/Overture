@@ -15,13 +15,15 @@ lazy from overture.domain import (
 )
 lazy from overture.repositories.collection_items import CollectionItem
 lazy from overture.schemas.collections import (
-    GROUP_CONDITIONS_MAX,
-    GROUP_GROUPS_MAX,
-    TMDB_ITEM_IDS_MAX,
     CollectionGenerator,
     CollectionLibraryCriteria,
     CollectionRuleRead,
     CollectionRuleWrite,
+)
+lazy from overture.schemas.criteria import (
+    GROUP_CONDITIONS_MAX,
+    GROUP_GROUPS_MAX,
+    TMDB_ITEM_IDS_MAX,
     Condition,
     FieldCondition,
     FilterGroup,

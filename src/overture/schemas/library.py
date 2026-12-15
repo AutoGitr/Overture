@@ -152,7 +152,7 @@ class SeasonRead(StrictBaseModel):
     media_item_id: int
     season_num: int
     title: str | None = None
-    file_count: int = 0
+    episode_count: int = 0
     folder_path: str | None = None
     poster: AssetRead
     #: The version of the poster the lead server shows, which names the image

@@ -306,7 +306,7 @@ describe("FiltersPopup edits one draft of the filter set", () => {
           body: {
             forget: { count: 2 },
             delete_file: { count: 1 },
-            delete_from_server: { count: 0, unavailable: "Plex's API cannot delete artwork" },
+            delete_from_server: { count: 0, unavailable: "The media server has no copy" },
           },
         },
         { body: { item_ids: [1, 2], operation, errors: {} } },
@@ -319,7 +319,7 @@ describe("FiltersPopup edits one draft of the filter set", () => {
       expect(
         within(dialog).getByRole("checkbox", { name: "Delete from the media server" }),
       ).toBeDisabled();
-      expect(within(dialog).getByText("Plex's API cannot delete artwork")).toBeInTheDocument();
+      expect(within(dialog).getByText("The media server has no copy")).toBeInTheDocument();
       expect(within(dialog).getByRole("checkbox", { name: "Forget the selection" })).toBeChecked();
       await answerConfirmation(true, undefined, [deleteFiles]);
 

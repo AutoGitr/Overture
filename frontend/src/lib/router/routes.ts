@@ -169,6 +169,16 @@ export function routedCollectionArtType(): "poster" | "background" {
   return route.params.subtab === "background" ? "background" : "poster";
 }
 
+const COLLECTION_VIEW_PATHS = {
+  configure: "/collections/:collectionSlug",
+  art: "/collections/:collectionSlug/art/:subtab",
+  themes: "/collections/:collectionSlug/themes",
+} as const;
+
+function collectionParams(collection: SelectableCollection, subtab: "poster" | "background") {
+  return { collectionSlug: buildIdSlug(collection.id, collection.title), subtab };
+}
+
 /** Open a collection's view; `hash` names a configure section to show. */
 export function goToCollectionView(
   collection: SelectableCollection,
@@ -176,11 +186,20 @@ export function goToCollectionView(
   subtab: "poster" | "background" = "poster",
   hash?: string,
 ): void {
-  const params = { collectionSlug: buildIdSlug(collection.id, collection.title), subtab };
-  const options = { params, search: sidebarSearch(), hash };
-  if (view === "configure") void navigate("/collections/:collectionSlug", options);
-  else if (view === "art") void navigate("/collections/:collectionSlug/art/:subtab", options);
-  else void navigate("/collections/:collectionSlug/themes", options);
+  void navigate(COLLECTION_VIEW_PATHS[view], {
+    params: collectionParams(collection, subtab),
+    search: sidebarSearch(),
+    hash,
+  });
+}
+
+/** A link to a collection's view. */
+export function collectionViewHref(
+  collection: SelectableCollection,
+  view: CollectionView,
+  subtab: "poster" | "background" = "poster",
+): string {
+  return p(COLLECTION_VIEW_PATHS[view], { params: collectionParams(collection, subtab) });
 }
 
 /** The URL owns the sidebar's source, tab and mode together. */
@@ -373,52 +392,56 @@ export async function goToItem(
   });
 }
 
-/** Navigate to an item's Art tab, on its poster unless another sub-tab is named. */
-export function goToItemArt(
-  item: SelectableItem,
-  { subtab = "poster", replace }: NavigateOptions & { subtab?: ArtSubTab } = {},
-): void {
-  void navigate(`${tabBase(item.media_type)}/:itemSlug/art/:subtab`, {
-    params: { itemSlug: itemSlug(item), subtab },
-    replace,
-    search: sidebarSearch(),
-  });
-}
-
-/** Navigate to an item's Themes tab. */
-export function goToItemThemes(item: SelectableItem, { replace }: NavigateOptions = {}): void {
-  void navigate(`${tabBase(item.media_type)}/:itemSlug/themes`, {
-    params: { itemSlug: itemSlug(item) },
-    replace,
-    search: sidebarSearch(),
-  });
-}
-
-/** Drill into a specific season's art for a show. */
-export function goToSeason(
-  item: SelectableItem,
-  season: SelectableSeason,
-  { replace }: NavigateOptions = {},
-): void {
-  void navigate(`${tabBase(item.media_type)}/:itemSlug/art/seasons/:seasonNum`, {
-    params: { itemSlug: itemSlug(item), seasonNum: String(season.season_num) },
-    replace,
-    search: sidebarSearch(),
-  });
+/** The route and parameters of *item* in *view*. */
+function itemViewRoute(item: SelectableItem, view: ItemView) {
+  const base = `${tabBase(item.media_type)}/:itemSlug` as const;
+  const params = {
+    itemSlug: itemSlug(item),
+    subtab: view.artSubTab,
+    seasonNum: String(view.drillSeasonNum),
+  };
+  if (view.mode === "themes") return { path: `${base}/themes`, params } as const;
+  if (view.drillSeasonNum === null) return { path: `${base}/art/:subtab`, params } as const;
+  return { path: `${base}/art/seasons/:seasonNum`, params } as const;
 }
 
 /** Show *item* in *view*, as when a TMDB title opens as the item it became. */
 export function goToItemView(
   item: SelectableItem,
   view: ItemView,
+  { replace }: NavigateOptions = {},
+): void {
+  const { path, params } = itemViewRoute(item, view);
+  void navigate(path, { params, replace, search: sidebarSearch() });
+}
+
+/** A link to *item* in *view*. */
+export function itemViewHref(item: SelectableItem, view: ItemView): string {
+  const { path, params } = itemViewRoute(item, view);
+  return p(path, { params });
+}
+
+/** Navigate to an item's Art tab, on its poster unless another sub-tab is named. */
+export function goToItemArt(
+  item: SelectableItem,
+  { subtab = "poster", ...options }: NavigateOptions & { subtab?: ArtSubTab } = {},
+): void {
+  goToItemView(item, { mode: "art", artSubTab: subtab, drillSeasonNum: null }, options);
+}
+
+/** Navigate to an item's Themes tab. */
+export function goToItemThemes(item: SelectableItem, options?: NavigateOptions): void {
+  goToItemView(item, { mode: "themes", artSubTab: "poster", drillSeasonNum: null }, options);
+}
+
+/** Drill into a specific season's art for a show. */
+export function goToSeason(
+  item: SelectableItem,
+  season: SelectableSeason,
   options?: NavigateOptions,
 ): void {
-  if (view.mode === "themes") goToItemThemes(item, options);
-  else if (view.drillSeasonNum === null) {
-    goToItemArt(item, { ...options, subtab: view.artSubTab });
-  } else {
-    goToSeason(item, { season_num: view.drillSeasonNum }, options);
-  }
+  const view = { mode: "art", artSubTab: "seasons", drillSeasonNum: season.season_num } as const;
+  goToItemView(item, view, options);
 }
 
 /** Back out of a season drill-in to the season grid. */

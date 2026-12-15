@@ -9,17 +9,14 @@ description: One collection spanning several libraries, and what each server hol
 Choose several libraries in Setup to make one collection with its own criteria
 per library. The libraries may be on any of your
 [media servers](../../install/media-servers.mdx#several-servers); each server
-gets its own copy:
-
-| Server         | On the server                                                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Jellyfin, Emby | One collection holding every library's members, movies and shows together                                                      |
-| Plex           | One collection per library, since Plex keeps a collection in one library; all get the same title, summary, sort, art and theme |
+gets its own copy. Jellyfin and Emby hold one collection of every library's
+members; Plex keeps a collection in one library, so it holds one per library,
+all alike.
 
 Settings, group, art and theme belong to the whole collection. **Limit**
-applies per library, **Minimum members** to the whole. A smart collection is
-smart on Plex and a regular one on Jellyfin and Emby, evaluated by Overture.
-Plex display options apply to Plex copies only.
+applies per library, **Minimum members** to the whole. What a server cannot
+keep, such as a smart collection or an order, gives way on that server only;
+see the [media server comparison](../../reference/media-servers.md#collections).
 
 A library with no members gets no copy until it has some, and a library taken
 out of the collection loses its copy at the next sync. Orphaning a Plex

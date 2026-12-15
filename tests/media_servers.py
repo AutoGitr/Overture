@@ -41,7 +41,7 @@ _COPY_FIELDS = {
     "server_item_id": "server_item_id",
     "library_id": "library_id",
     "server_verified_at": "verified_at",
-    "director_etag": "director_etag",
+    "credits_etag": "credits_etag",
 }
 
 

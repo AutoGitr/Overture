@@ -16,7 +16,7 @@ lazy from overture.media_servers.plex.query import (
     plex_operators,
     plex_sort,
 )
-lazy from overture.schemas.collections import FilterGroup
+lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.utils.collection_fields import FIELDS, PlexFieldType
 lazy from overture.utils.errors import InvalidRequestError
 lazy from scripts.json_values import is_array

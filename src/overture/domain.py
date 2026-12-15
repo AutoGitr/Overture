@@ -65,6 +65,15 @@ class TermKind(StrEnum):
     AUDIO_LAYOUT = "audio_layout"
 
 
+#: The kinds that name the people credited in a title.
+CREDIT_KINDS: tuple[TermKind, ...] = (
+    TermKind.DIRECTOR,
+    TermKind.ACTOR,
+    TermKind.WRITER,
+    TermKind.PRODUCER,
+)
+
+
 class CatalogMediaType(StrEnum):
     """Kind of OvertureDB catalog entry: a movie, a show or a movie collection."""
 
@@ -248,6 +257,25 @@ class TmdbChart(StrEnum):
     UPCOMING = "upcoming"
     AIRING_TODAY = "airing_today"
     ON_THE_AIR = "on_the_air"
+
+    @property
+    def label(self) -> str:
+        """How the chart is named to users."""
+        return _CHART_LABELS[self]
+
+
+_CHART_LABELS: frozendict[TmdbChart, str] = frozendict(
+    {
+        TmdbChart.POPULAR: "Popular",
+        TmdbChart.TOP_RATED: "Top rated",
+        TmdbChart.TRENDING_DAY: "Trending today",
+        TmdbChart.TRENDING_WEEK: "Trending this week",
+        TmdbChart.NOW_PLAYING: "In cinemas",
+        TmdbChart.UPCOMING: "Coming soon",
+        TmdbChart.AIRING_TODAY: "Airing today",
+        TmdbChart.ON_THE_AIR: "Airing this week",
+    }
+)
 
 
 class TmdbSearchBy(StrEnum):

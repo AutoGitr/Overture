@@ -881,7 +881,7 @@ async def test_process_season_poster_job_updates_asset_and_parent_aggregates(
             id=10,
             media_item_id=1,
             season_num=1,
-            file_count=8,
+            episode_count=8,
         )
         session.add(season)
         await session.flush()

@@ -38,8 +38,8 @@ lazy from overture.repositories.libraries import LibraryRepository
 lazy from overture.schemas.collections import (
     CollectionGroupPolicy,
     CollectionLibraryCriteria,
-    FilterGroup,
 )
+lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.services.collections.copies import (
     CollectionCopy,
     held_copies,

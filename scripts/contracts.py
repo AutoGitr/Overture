@@ -1,8 +1,8 @@
-"""Generate, or check, every contract the frontend reads from the backend.
+"""Generate, or check, every file written from the backend's own definitions.
 
 This is the one entry point: the OpenAPI schema, the WebSocket payload types,
-the settings defaults, and (through Bun) the REST client generated from the
-schema.
+the settings defaults, the documentation's collection tables, and (through Bun)
+the REST client generated from the schema.
 """
 
 lazy import argparse
@@ -15,6 +15,7 @@ lazy from pathlib import Path
 lazy from typing import Any
 
 lazy from overture.main import create_app
+lazy from scripts.generate_collection_tables import render_collection_tables
 lazy from scripts.generate_settings_defaults import render_settings_defaults
 lazy from scripts.generate_ws_types import render_ws_types
 
@@ -54,6 +55,10 @@ OUTPUTS: tuple[tuple[Path, Callable[[], str]], ...] = (
     (ROOT_DIR / "openapi" / "overture.json", render_openapi_schema),
     (FRONTEND_DIR / "src" / "generated" / "ws.ts", render_ws_types),
     (FRONTEND_DIR / "src" / "generated" / "settings.ts", render_settings_defaults),
+    (
+        ROOT_DIR / "docs" / "overture" / "reference" / "_collection-tables.md",
+        render_collection_tables,
+    ),
 )
 
 

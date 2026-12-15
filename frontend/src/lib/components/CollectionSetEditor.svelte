@@ -49,8 +49,6 @@
 
   const id = $props.id();
   const preview = createMutation(() => previewCollectionSetMutation());
-  let dimensions = $derived(capabilities?.dimensions ?? []);
-  let dimension = $derived(dimensions.find((entry) => entry.dimension === generator.dimension));
   let custom = $derived(generator.dimension === "custom");
   let libraryId = $derived(inLibraryOrder(libraries, libraryIds, (each) => each)[0] ?? "");
   let scope = $derived.by(() => {
@@ -61,14 +59,9 @@
   let mediaType = $derived(
     libraries.find((library) => library.id === libraryId)?.media_type ?? "movie",
   );
-  // Overture counts values itself, then Plex may evaluate smart collections. Plex
-  // counts the values only it knows, so it must test the shared criteria itself.
+  // Overture counts values itself, then Plex may evaluate smart collections.
   function offered(fields: CollectionFieldRead[]) {
-    return fields.filter((field) =>
-      dimension?.smart_only
-        ? field.smart && !field.labelled
-        : field.local && (!generator.smart || field.smart),
-    );
+    return fields.filter((field) => field.local && (!generator.smart || field.smart));
   }
   let fields = $derived(offered(capabilities?.fields ?? []));
   /** Each media type's first library, whose values a custom value's criteria suggest. */
@@ -79,7 +72,7 @@
       (each) => each,
     )[0];
   }
-  let sharedSources = $derived(dimension?.smart_only ? [] : (capabilities?.sources ?? []));
+  let sharedSources = $derived(capabilities?.sources ?? []);
   /** What the preview is asked for: the set as the form holds it now. */
   let request = $derived({
     generator: { ...$state.snapshot(generator), library_ids: libraryIds },
@@ -156,7 +149,7 @@
   </FieldRow>
 {/if}
 
-{#if capabilities?.smart && !dimension?.smart_only}
+{#if capabilities?.smart}
   <CollectionKindField
     bind:smart={() => generator.smart, onkindchange}
     mixedServers={capabilities.server_types.some((server) => server !== "plex")}

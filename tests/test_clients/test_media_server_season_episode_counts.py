@@ -1,4 +1,4 @@
-"""Season file_count must come from each provider's reliable count source."""
+"""Season episode_count must come from each provider's reliable count source."""
 
 lazy from collections import Counter
 lazy from collections.abc import AsyncIterator, Callable
@@ -10,7 +10,7 @@ lazy import pytest
 lazy from pydantic import SecretStr
 
 lazy from overture.config import Settings
-lazy from overture.domain import ServerType
+lazy from overture.domain import CREDIT_KINDS, ServerType, TermKind
 lazy from overture.media_servers.emby import EmbyProvider
 lazy from overture.media_servers.emby.client import EmbyClient
 lazy from overture.media_servers.errors import MediaServerError
@@ -193,7 +193,7 @@ async def test_plex_reads_show_folders_seasons_and_resolutions_once_per_page(
     movie, show, empty = items
     assert movie.folder_path == "/media/movies/Movie"
     assert show.folder_path == "/media/shows/Show"
-    assert [(s.num, s.file_count, s.server_item_id) for s in show.seasons] == [
+    assert [(s.num, s.episode_count, s.server_item_id) for s in show.seasons] == [
         (1, 3, "201"),
         (2, 1, "200"),
     ]
@@ -302,6 +302,8 @@ async def test_jellyfin_reads_seasons_and_episode_counts_once_per_library(
                                     {"Name": "Jonathan Pryce", "Type": "Actor"},
                                     {"Name": "Terry Gilliam", "Type": "Director"},
                                     {"Name": "Terry Jones", "Type": "Director"},
+                                    {"Name": "Tom Stoppard", "Type": "Writer"},
+                                    {"Name": "Arnon Milchan", "Type": "Producer"},
                                 ],
                             },
                             {"Id": "movie2", "People": []},
@@ -382,16 +384,10 @@ async def test_jellyfin_reads_seasons_and_episode_counts_once_per_library(
                         ]
                     },
                 )
-            if include_types == "Movie":
-                assert params.get("fields") == (
-                    "Genres,ProviderIds,Path,Studios,DateCreated,DateLastMediaAdded,"
-                    "Tags,ProductionLocations,Width,SortName,MediaSources,Etag"
-                )
-            else:
-                assert params.get("fields") == (
-                    "Genres,ProviderIds,Path,Studios,DateCreated,DateLastMediaAdded,"
-                    "Tags,ProductionLocations,Width,SortName,MediaSources"
-                )
+            assert params.get("fields") == (
+                "Genres,ProviderIds,Path,Studios,DateCreated,DateLastMediaAdded,"
+                "Tags,ProductionLocations,Width,SortName,MediaSources,Etag"
+            )
             assert params.get("enableUserData") == "false"
             if params.get("parentId") == "lib2":
                 assert include_types == "Movie"
@@ -434,7 +430,8 @@ async def test_jellyfin_reads_seasons_and_episode_counts_once_per_library(
                 )
             assert include_types == "Series"
             return httpx2.Response(
-                200, json={"Items": [{"Id": "show1", "Name": "Show"}]}
+                200,
+                json={"Items": [{"Id": "show1", "Name": "Show", "Etag": "show-etag"}]},
             )
         return httpx2.Response(404, json={})
 
@@ -466,12 +463,13 @@ async def test_jellyfin_reads_seasons_and_episode_counts_once_per_library(
     assert items[0].background_url == (
         "http://jellyfin.test/Items/movie1/Images/Backdrop?tag=background-tag"
     )
-    assert items[0].directors == ()
-    assert items[0].director_etag == "movie-etag"
-    assert items[1].director_etag is None
+    assert [(item.credits, item.credits_etag) for item in items] == [
+        ({}, "movie-etag"),
+        ({}, "show-etag"),
+    ]
     seasons = {season.num: season for season in items[1].seasons}
-    assert seasons[1].file_count == 3
-    assert seasons[2].file_count == 1
+    assert seasons[1].episode_count == 3
+    assert seasons[2].episode_count == 1
     # A show comes in each resolution its episodes do.
     assert items[1].resolutions == ("1080", "4k", "sd")
     assert items[0].video_codecs == ("H.264",)
@@ -490,9 +488,15 @@ async def test_jellyfin_reads_seasons_and_episode_counts_once_per_library(
     assert (items[1].hdr, items[1].hdr10_plus, items[1].atmos) == (True, True, True)
     listed = [r.url.params.get("includeItemTypes") for r in transport.requests]
     assert listed.count("Season") == listed.count("Episode") == 1
-    assert await provider.get_directors(["movie1", "movie2"]) == {
-        "movie1": ("Terry Gilliam", "Terry Jones"),
-        "movie2": (),
+    nobody = dict.fromkeys(CREDIT_KINDS, ())
+    assert await provider.get_credits(["movie1", "movie2"]) == {
+        "movie1": {
+            TermKind.DIRECTOR: ("Terry Gilliam", "Terry Jones"),
+            TermKind.ACTOR: ("Jonathan Pryce",),
+            TermKind.WRITER: ("Tom Stoppard",),
+            TermKind.PRODUCER: ("Arnon Milchan",),
+        },
+        "movie2": nobody,
     }
 
 
@@ -533,10 +537,16 @@ async def test_jellyfin_poll_reads_seasons_of_changed_shows_only(
         _section_id: str, _item_type: str
     ) -> AsyncIterator[list[dict[str, Any]]]:
         yield [
-            {"Id": "old", "Name": "Old", "DateCreated": "2026-01-01T00:00:00Z"},
+            {
+                "Id": "old",
+                "Name": "Old",
+                "Etag": "old-etag",
+                "DateCreated": "2026-01-01T00:00:00Z",
+            },
             {
                 "Id": "new",
                 "Name": "New",
+                "Etag": "new-etag",
                 "DateCreated": "2026-01-01T00:00:00Z",
                 "DateLastMediaAdded": "2026-03-01T00:00:00Z",
             },
@@ -551,7 +561,7 @@ async def test_jellyfin_poll_reads_seasons_of_changed_shows_only(
     result = [item async for page in provider.iter_items_since(since) for item in page]
 
     assert [item.id for item in result] == ["new"]
-    assert [season.file_count for season in result[0].seasons] == [5]
+    assert [season.episode_count for season in result[0].seasons] == [5]
     assert result[0].resolutions == ("720",)
     assert season_parents == count_parents == ["new"]
 
@@ -583,7 +593,7 @@ async def test_jellyfin_leaves_out_seasons_without_a_number(
     async def items(
         _section_id: str, _item_type: str
     ) -> AsyncIterator[list[dict[str, Any]]]:
-        yield [{"Id": "show1", "Name": "Show"}]
+        yield [{"Id": "show1", "Name": "Show", "Etag": "show-etag"}]
 
     monkeypatch.setattr(provider.client, "get_sections", sections)
     monkeypatch.setattr(provider.client, "iter_seasons", seasons)
@@ -592,7 +602,7 @@ async def test_jellyfin_leaves_out_seasons_without_a_number(
 
     result = [item async for page in provider.iter_items(["1:lib1"]) for item in page]
 
-    assert [(s.num, s.title, s.file_count) for s in result[0].seasons] == [
+    assert [(s.num, s.title, s.episode_count) for s in result[0].seasons] == [
         (1, None, 3),
         (0, "Specials", 6),
     ]
@@ -626,7 +636,7 @@ async def test_jellyfin_lists_one_season_per_number(
     async def items(
         _section_id: str, _item_type: str
     ) -> AsyncIterator[list[dict[str, Any]]]:
-        yield [{"Id": "show1", "Name": "Show"}]
+        yield [{"Id": "show1", "Name": "Show", "Etag": "show-etag"}]
 
     monkeypatch.setattr(provider.client, "get_sections", sections)
     monkeypatch.setattr(provider.client, "iter_seasons", seasons)
@@ -636,7 +646,7 @@ async def test_jellyfin_lists_one_season_per_number(
     result = [item async for page in provider.iter_items(["1:lib1"]) for item in page]
 
     assert [
-        (s.num, s.title, s.file_count, s.server_item_id) for s in result[0].seasons
+        (s.num, s.title, s.episode_count, s.server_item_id) for s in result[0].seasons
     ] == [(1, "Season 1", 9, "s1"), (2, None, 4, "s2")]
 
 
@@ -752,16 +762,10 @@ async def test_emby_uses_prefixed_api_and_real_episode_counts(
                     200,
                     json={"Items": [{"Id": "e1", "SeasonId": "s1"}]},
                 )
-            if include_types == "Movie":
-                assert params.get("Fields") == (
-                    "ProviderIds,Path,Studios,Genres,DateCreated,ProductionYear,Tags,"
-                    "ProductionLocations,Width,SortName,MediaSources,Etag"
-                )
-            else:
-                assert params.get("Fields") == (
-                    "ProviderIds,Path,Studios,Genres,DateCreated,ProductionYear,Tags,"
-                    "ProductionLocations,Width,SortName,MediaSources"
-                )
+            assert params.get("Fields") == (
+                "ProviderIds,Path,Studios,Genres,DateCreated,ProductionYear,Tags,"
+                "ProductionLocations,Width,SortName,MediaSources,Etag"
+            )
             assert params.get("EnableUserData") == "false"
             assert params.get("EnableImages") == "true"
             assert params.get("EnableImageTypes") == "Primary,Backdrop"
@@ -793,6 +797,7 @@ async def test_emby_uses_prefixed_api_and_real_episode_counts(
                         {
                             "Id": "show1",
                             "Name": "Show",
+                            "Etag": "show-etag",
                             "ProductionYear": 2024,
                             "Path": "/media/shows/Show",
                             "ImageTags": {"Primary": "poster-tag"},
@@ -835,16 +840,17 @@ async def test_emby_uses_prefixed_api_and_real_episode_counts(
     assert show.background_url == (
         "http://emby.test:8096/emby/Items/show1/Images/Backdrop?Tag=background-tag"
     )
-    assert show.seasons[0].file_count == 1
+    assert show.seasons[0].episode_count == 1
     assert movie.year == 1982
     assert movie.folder_path == "/media/movies/Movie"
     # Emby sends a movie's frame width and countries only when asked for them.
     assert movie.resolutions == ("4k",)
     assert movie.countries == ("United States of America",)
-    assert movie.directors == ()
-    assert movie.director_etag == "movie-etag"
-    assert show.director_etag is None
-    assert await provider.get_directors(["movie1"]) == {"movie1": ("John Carpenter",)}
+    assert (movie.credits, movie.credits_etag) == ({}, "movie-etag")
+    assert (show.credits, show.credits_etag) == ({}, "show-etag")
+    assert (await provider.get_credits(["movie1"]))["movie1"][TermKind.DIRECTOR] == (
+        "John Carpenter",
+    )
     assert (await provider.web_links()).item == (
         "http://emby.test:8096/web/index.html#!/item?id={id}&serverId=server-1"
     )

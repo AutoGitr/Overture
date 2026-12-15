@@ -1,3 +1,4 @@
+import { chooseEveryCollection, type CollectionChoice } from "../utils/popupSelection";
 import { readJson, renameInStoredList, writeJson } from "../utils/storage";
 
 /** The groups and collections a shortcut opens the Sync tab with. */
@@ -10,9 +11,7 @@ export type SyncFocus = {
 class SyncSelection {
   /** The chosen libraries; `null` until a choice is made means all of them. */
   libraries = $state<string[] | null>(null);
-  allCollections = $state(true);
-  groups = $state<string[]>([]);
-  collectionIds = $state<number[]>([]);
+  collections = $state<CollectionChoice>(chooseEveryCollection(true));
   #focused = false;
 
   /** Start a visit from the saved choice, unless a shortcut just chose what to sync. */
@@ -22,33 +21,35 @@ class SyncSelection {
       return;
     }
     this.libraries = readJson<string[] | null>("syncPopup_selectedLibraries", null);
-    this.allCollections = readJson<boolean>("syncPopup_includeCollections", true);
-    this.groups = readJson<string[]>("syncPopup_collectionGroups", []);
-    this.collectionIds = readJson<unknown[]>("syncPopup_collectionIds", []).filter(
-      (id): id is number => typeof id === "number",
-    );
+    this.collections = {
+      all: readJson<boolean>("syncPopup_includeCollections", true),
+      groups: readJson<string[]>("syncPopup_collectionGroups", []),
+      ids: readJson<unknown[]>("syncPopup_collectionIds", []).filter(
+        (id): id is number => typeof id === "number",
+      ),
+    };
   }
 
   /** Remember the choice, with the libraries it resolved to. */
   save(libraries: string[]): void {
     writeJson("syncPopup_selectedLibraries", libraries);
-    writeJson("syncPopup_includeCollections", this.allCollections);
-    writeJson("syncPopup_collectionGroups", this.groups);
-    writeJson("syncPopup_collectionIds", this.collectionIds);
+    writeJson("syncPopup_includeCollections", this.collections.all);
+    writeJson("syncPopup_collectionGroups", this.collections.groups);
+    writeJson("syncPopup_collectionIds", this.collections.ids);
   }
 
   /** Keep a renamed group chosen, now and for the next visit. */
   renameGroup(name: string, replacement: string): void {
-    this.groups = this.groups.map((group) => (group === name ? replacement : group));
+    this.collections.groups = this.collections.groups.map((group) =>
+      group === name ? replacement : group,
+    );
     renameInStoredList("syncPopup_collectionGroups", name, replacement);
   }
 
   /** Choose only these groups and collections, and no library, for the next visit. */
   focus({ groups = [], collectionIds = [] }: SyncFocus): void {
     this.libraries = [];
-    this.allCollections = false;
-    this.groups = groups;
-    this.collectionIds = collectionIds;
+    this.collections = { all: false, groups, ids: collectionIds };
     this.#focused = true;
   }
 }

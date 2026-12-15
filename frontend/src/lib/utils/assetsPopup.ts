@@ -17,7 +17,12 @@ import {
 } from "../../generated/settings";
 
 import type { JobStatus } from "../stores/jobLifecycleState.svelte";
-import { filterAvailableValues, selectedValuesForAll } from "./popupSelection";
+import {
+  chooseEveryCollection,
+  filterAvailableValues,
+  selectedValuesForAll,
+  type CollectionChoice,
+} from "./popupSelection";
 
 export type AssetsRequest = AssetsRequestInput;
 export type ArtAssetSource = ArtSourceStep;
@@ -168,11 +173,8 @@ export type AssetsRequestParams = {
   itemIds?: number[];
   /** The sidebar's collections, which run alone. */
   sidebarCollectionIds?: number[];
-  /** Collections chosen one by one beside the libraries; ignored with every collection. */
-  collectionIds?: number[];
-  /** Collection groups beside the libraries; ignored with every collection. */
-  collectionGroups?: string[];
-  allCollections?: boolean;
+  /** The collections beside the libraries. */
+  collections?: CollectionChoice;
   includeUnmonitored: boolean;
   skipRecentVal: number;
   skipRecentUnit: RecentUnit;
@@ -188,18 +190,14 @@ export type AssetsRequestParams = {
 export function buildAssetsRequest(params: AssetsRequestParams): AssetsRequest {
   // A sidebar snapshot runs alone; otherwise libraries and collections combine.
   const snapshot = params.itemIds !== undefined || params.sidebarCollectionIds !== undefined;
-  const chosen = snapshot || params.allCollections;
-  const groups = chosen ? [] : (params.collectionGroups ?? []);
-  const collectionIds = snapshot
-    ? params.sidebarCollectionIds
-    : params.allCollections
-      ? undefined
-      : params.collectionIds;
+  const { all, groups, ids } = snapshot
+    ? { ...chooseEveryCollection(false), ids: params.sidebarCollectionIds ?? [] }
+    : (params.collections ?? chooseEveryCollection(false));
   return {
     library_ids: snapshot ? [] : params.selectedLibraries,
     ...(params.itemIds !== undefined && { item_ids: [...params.itemIds] }),
-    ...(collectionIds?.length && { collection_ids: [...collectionIds] }),
-    ...(!snapshot && params.allCollections && { all_collections: true }),
+    ...(ids.length > 0 && { collection_ids: [...ids] }),
+    ...(all && { all_collections: true }),
     ...(groups.length > 0 && { collection_groups: [...groups] }),
     include_unmonitored: params.includeUnmonitored,
     skip_recent_val: params.skipRecentVal,

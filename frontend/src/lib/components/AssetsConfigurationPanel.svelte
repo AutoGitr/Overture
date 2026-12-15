@@ -47,13 +47,9 @@
     {#if settingsState.current.collections_supported}
       <CollectionChecklist
         groups={form.collectionGroupOptions}
-        choice={config.useSidebarItems
-          ? undefined
-          : { all: config.allCollections, groups: form.selectedCollectionGroups }}
-        onchange={(choice) => form.chooseCollections(choice)}
         collections={form.collectionOptions}
-        collectionIds={config.useSidebarItems ? [] : form.selectedCollectionIds}
-        oncollectionschange={(ids) => form.chooseCollectionIds(ids)}
+        choice={config.useSidebarItems ? undefined : form.collectionChoice}
+        onchange={(choice) => form.chooseCollections(choice)}
       />
     {/if}
   </div>

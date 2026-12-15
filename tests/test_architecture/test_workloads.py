@@ -29,6 +29,8 @@ lazy from overture.schemas.collections import (
     CollectionCreate,
     CollectionKindRequest,
     CollectionPreviewRequest,
+)
+lazy from overture.schemas.criteria import (
     FieldCondition,
     FilterGroup,
     SourceCondition,
@@ -387,7 +389,9 @@ def _listing(count: int) -> list[ServerItem]:
             poster_url=None,
             background_url=None,
             library_id="1:movies",
-            actors=tuple(f"Actor {index % 40 + n}" for n in range(30)),
+            credits={
+                TermKind.ACTOR: tuple(f"Actor {index % 40 + n}" for n in range(30))
+            },
             genres=("Drama", "Action"),
         )
         for index in range(1, count + 1)

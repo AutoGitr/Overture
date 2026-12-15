@@ -4,7 +4,7 @@ lazy import uuid
 lazy from datetime import datetime
 lazy from typing import Any, ClassVar, Optional
 
-lazy from sqlmodel import Field, Index, Relationship, SQLModel
+lazy from sqlmodel import CheckConstraint, Field, Index, Relationship, SQLModel
 
 lazy from overture.db.columns import enum_type, typed_columns
 lazy from overture.db.models.media_collection import MediaCollection
@@ -23,6 +23,14 @@ class DownloadJob(SQLModel, table=True):
 
     __tablename__: ClassVar[Any] = "download_jobs"
     __table_args__ = (
+        CheckConstraint(
+            "(media_item_id IS NOT NULL) + (collection_id IS NOT NULL) = 1",
+            name="ck_download_jobs_owner",
+        ),
+        CheckConstraint(
+            "season_id IS NULL OR media_item_id IS NOT NULL",
+            name="ck_download_jobs_season",
+        ),
         Index(
             "ix_download_jobs_active_equivalent",
             "media_item_id",

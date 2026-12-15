@@ -825,7 +825,7 @@ async def test_plex_refresh_reads_posters_then_unlocks_only_the_fields_replaced(
     ]
 
 
-async def test_plex_serves_a_theme_without_its_version_and_unlocks_only_collections(
+async def test_plex_serves_a_theme_without_its_version_and_unlocks_what_it_refills(
     monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
 ) -> None:
     configure(app_config, url="http://plex.local:32400")
@@ -848,6 +848,7 @@ async def test_plex_serves_a_theme_without_its_version_and_unlocks_only_collecti
         # A fix deletes an item's theme, then its refresh unlocks the field.
         await client.delete_theme("7")
         await client.delete_collection_theme("8")
+        await client.delete_art("7", "thumb")
     finally:
         await client.close()
 
@@ -865,6 +866,8 @@ async def test_plex_serves_a_theme_without_its_version_and_unlocks_only_collecti
         ("DELETE", "/library/metadata/7/theme", {}),
         ("DELETE", "/library/metadata/8/theme", {}),
         ("PUT", "/library/metadata/8", {"theme.locked": "0"}),
+        ("DELETE", "/library/metadata/7/thumb", {}),
+        ("PUT", "/library/metadata/7", {"thumb.locked": "0"}),
     ]
 
 

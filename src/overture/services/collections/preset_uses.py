@@ -30,7 +30,6 @@ lazy from overture.schemas.collection_presets import (
     PresetUses,
 )
 lazy from overture.schemas.collections import (
-    CollectionContent,
     CollectionContentPolicy,
     CollectionGenerator,
     CollectionLibraryCriteria,
@@ -39,11 +38,11 @@ lazy from overture.schemas.collections import (
 )
 lazy from overture.services.catalog.issue import preset_issue
 lazy from overture.services.collections.access import CollectionAccess
-lazy from overture.services.collections.display import saved_options
 lazy from overture.services.collections.editor import CollectionEditor
 lazy from overture.services.collections.groups import CollectionGroups
 lazy from overture.services.collections.presets import CollectionPresets
 lazy from overture.services.collections.rules import rule_read
+lazy from overture.utils.collection_formats import literal_template
 lazy from overture.utils.errors import NotFoundError, UpstreamError
 
 #: What a preset item's parts are called when OvertureDB changes them.
@@ -63,10 +62,29 @@ _PARTS: Mapping[str, str] = {
     "active_end_mmdd": "active dates",
     "delete_when_inactive": "active dates",
 }
-#: A collection's options a preset decides, beside its rule.
-_OPTIONS = frozenset(CollectionContent.model_fields) - {"title", "collection_group"}
+#: A preset's sort title or summary as it is, by the template that keeps it.
+_LITERALS: Mapping[str, str] = {
+    "sort_title_format": "sort_title",
+    "summary_format": "summary",
+}
 #: A collection's rule fields a preset decides, beside its criteria.
-_RULE = frozenset({"minimum_items", "smart", "limit"})
+_RULE = frozenset(CollectionContentPolicy.model_fields) | {"smart", "limit"}
+
+
+def _rule_changes(item: PortableCollection, changed: list[str]) -> dict[str, Any]:
+    """The item's *changed* parts as a collection's rule holds them."""
+    keys = {key for key in changed if key in _RULE}
+    keys |= {template for template, text in _LITERALS.items() if text in changed}
+    # Its dates go together, whichever of them changed.
+    window = {"active_start_mmdd", "active_end_mmdd"}
+    if keys & window:
+        keys |= window
+    rule = item.model_dump(include=keys)
+    for template in keys & _LITERALS.keys():
+        text = getattr(item, _LITERALS[template])
+        if not rule[template]:
+            rule[template] = literal_template(text) if text else None
+    return rule
 
 
 def _changed(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
@@ -222,9 +240,8 @@ class PresetUseTracker:
         self, collection_id: int, item: PortableCollection, changed: list[str]
     ) -> None:
         """Apply the item's changed parts to the collection; the rest stays."""
-        options = {key: getattr(item, key) for key in changed if key in _OPTIONS}
-        rule = {key: getattr(item, key) for key in changed if key in _RULE}
-        if not options and not rule and "criteria" not in changed:
+        rule = _rule_changes(item, changed)
+        if not rule and not {"criteria", "tmdb_collection_id"}.intersection(changed):
             return
         async with self._access.database.read_session() as session:
             row = await self._access.require_managed(session, collection_id)
@@ -244,28 +261,17 @@ class PresetUseTracker:
                 )
                 for library in saved.libraries
             ]
-        # A set's collection takes its criteria from the set; the update refuses
-        # a change to them.
-        keeps_set_rule = row.generated_value is not None and not rule
-        await self._editor.update(
-            collection_id,
-            CollectionUpdate.model_validate(
-                {
-                    # Left unset, the TMDB collection follows the criteria.
-                    **saved_options(row, row.rule).model_dump(
-                        exclude_unset=True, exclude={"tmdb_collection_id"}
-                    ),
-                    **options,
-                    "rule": None
-                    if keeps_set_rule
-                    else CollectionRuleWrite(
-                        **saved.model_dump(
-                            include=set(CollectionRuleWrite.model_fields)
-                        ),
-                    ).model_copy(update=rule),
-                }
-            ),
+        body = CollectionUpdate(
+            title=row.title,
+            collection_group=row.group_name,
+            rule=CollectionRuleWrite(
+                **saved.model_dump(include=set(CollectionRuleWrite.model_fields))
+            ).model_copy(update=rule),
         )
+        # Left unset, the TMDB collection follows the criteria.
+        if "tmdb_collection_id" in changed:
+            body.tmdb_collection_id = item.tmdb_collection_id
+        await self._editor.update(collection_id, body)
 
     async def _take_group(
         self, name: str, item: PortableGroup, changed: list[str]

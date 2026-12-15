@@ -92,11 +92,11 @@ async def test_creates_new_seasons_and_applies_art_urls_without_filesystem_io(
         ServerSeason(
             num=0,
             title=None,
-            file_count=2,
+            episode_count=2,
             poster_url="https://example.test/specials.jpg",
             server_item_id="srv-special",
         ),
-        ServerSeason(num=1, title=None, file_count=5, poster_url=None),
+        ServerSeason(num=1, title=None, episode_count=5, poster_url=None),
     ]
 
     await module.upsert_seasons(
@@ -117,7 +117,7 @@ async def test_creates_new_seasons_and_applies_art_urls_without_filesystem_io(
     by_num = {s.season_num: s for s in seasons}
 
     assert by_num[0].title == "Specials"
-    assert by_num[0].file_count == 2
+    assert by_num[0].episode_count == 2
     assert by_num[0].folder_path is None
     copies = await CopyRepository(db_session).season_copies(by_num[0].id or 0)
     assert copies == {1: "srv-special"}
@@ -129,7 +129,7 @@ async def test_creates_new_seasons_and_applies_art_urls_without_filesystem_io(
     assert special.poster_version != "https://example.test/specials.jpg"
 
     assert by_num[1].title == "Season 1"
-    assert by_num[1].file_count == 5
+    assert by_num[1].episode_count == 5
     assert by_num[1].folder_path is None
 
     assert len(art_url_calls) == 2
@@ -158,7 +158,7 @@ async def test_updates_existing_season_without_reprobing_when_path_still_relativ
         media_item_id=item.id,
         season_num=1,
         title="Old Title",
-        file_count=1,
+        episode_count=1,
         folder_path="/media/Show Two/Season 01",
         server_item_id="old-season-id",
     )
@@ -172,7 +172,7 @@ async def test_updates_existing_season_without_reprobing_when_path_still_relativ
         item,
         [
             ServerSeason(
-                num=1, title="New Title", file_count=9, server_item_id=server_item_id
+                num=1, title="New Title", episode_count=9, server_item_id=server_item_id
             )
         ],
         {},
@@ -183,7 +183,7 @@ async def test_updates_existing_season_without_reprobing_when_path_still_relativ
 
     await db_session.refresh(existing)
     assert existing.title == "New Title"
-    assert existing.file_count == 9
+    assert existing.episode_count == 9
     copies = await CopyRepository(db_session).season_copies(existing.id or 0)
     assert copies.get(1) == server_item_id
 
@@ -209,7 +209,7 @@ async def test_leaves_folder_inspection_to_detached_refresh(
         media_item_id=item.id,
         season_num=1,
         title="Old",
-        file_count=1,
+        episode_count=1,
         folder_path="/completely/different/path",
     )
     db_session.add(existing)
@@ -220,7 +220,7 @@ async def test_leaves_folder_inspection_to_detached_refresh(
     await module.upsert_seasons(
         db_session,
         item,
-        [ServerSeason(num=1, file_count=3)],
+        [ServerSeason(num=1, episode_count=3)],
         {},
         server_id=1,
         lead=True,
@@ -252,7 +252,7 @@ async def test_seasons_missing_from_new_data_are_zeroed_out(
         media_item_id=item.id,
         season_num=2,
         title="Season 2",
-        file_count=7,
+        episode_count=7,
         folder_path="/media/Show Five/Season 02",
     )
     db_session.add(stale)
@@ -264,7 +264,7 @@ async def test_seasons_missing_from_new_data_are_zeroed_out(
     await module.upsert_seasons(
         db_session,
         item,
-        [ServerSeason(num=1, file_count=4)],
+        [ServerSeason(num=1, episode_count=4)],
         {},
         server_id=1,
         lead=True,
@@ -272,4 +272,4 @@ async def test_seasons_missing_from_new_data_are_zeroed_out(
     )
 
     await db_session.refresh(stale)
-    assert stale.file_count == 0
+    assert stale.episode_count == 0

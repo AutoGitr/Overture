@@ -16,20 +16,12 @@
   } = $props();
 
   const id = $props.id();
-  let current = $derived(dimensions.find((entry) => entry.dimension === value));
   let options = $derived(
-    dimensions.map((entry) => ({
-      value: entry.dimension,
-      label: `${entry.label}${entry.smart_only ? " (Plex smart)" : ""}`,
-    })),
+    dimensions.map((entry) => ({ value: entry.dimension, label: entry.label })),
   );
 </script>
 
-<FieldRow
-  label="Split by"
-  for="{id}-dimension"
-  hint={current?.smart_only ? "Only Plex knows these values." : undefined}
->
+<FieldRow label="Split by" for="{id}-dimension">
   <Select
     id="{id}-dimension"
     {options}

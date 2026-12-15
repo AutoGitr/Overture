@@ -99,8 +99,7 @@ class AssetRemover:
             )
             if target.item_ids:
                 return _options(
-                    await repo.item_assets(target.item_ids, kinds, target.season_id),
-                    server_unavailable=None if theme else self.art_deletion_unavailable,
+                    await repo.item_assets(target.item_ids, kinds, target.season_id)
                 )
             counts = await repo.collection_assets(target.collection_ids, kinds)
             if theme:
@@ -109,22 +108,7 @@ class AssetRemover:
                     file_unavailable=self._collection_theme_file_unavailable(),
                     server_unavailable=self._collection_theme_server_unavailable(),
                 )
-            return _options(
-                counts,
-                file_unavailable=NO_COLLECTION_ART_FILE,
-                server_unavailable=self.art_deletion_unavailable,
-            )
-
-    @property
-    def art_deletion_unavailable(self) -> str | None:
-        """Why no configured server can delete artwork, or ``None`` when one can."""
-        reasons = [
-            provider.art_deletion_unavailable
-            for provider in self._providers.providers()
-        ]
-        if not reasons or any(reason is None for reason in reasons):
-            return None
-        return reasons[0]
+            return _options(counts, file_unavailable=NO_COLLECTION_ART_FILE)
 
     def _collection_supports(self) -> list[CollectionSupport]:
         return [
@@ -150,15 +134,6 @@ class AssetRemover:
                 "Jellyfin plays the theme from the collection's folder: delete the file"
             )
         return "Emby keeps no collection themes"
-
-    def require_art_deletion(self) -> None:
-        """Refuse a removal no configured server's API can carry out.
-
-        Raises:
-            ConflictError: When no server can delete artwork.
-        """
-        if (reason := self.art_deletion_unavailable) is not None:
-            raise ConflictError(reason)
 
     async def _item_copies(self, item_id: int) -> list[ServerCopy]:
         """Each configured server's ID of a title its sync found there."""
@@ -209,15 +184,7 @@ class AssetRemover:
     async def delete_item_art_on_server(
         self, owners: Sequence[MediaItem | Season], art_type: ArtType
     ) -> None:
-        """Delete each server's image of *art_type* for each owner it holds.
-
-        A server whose API cannot delete artwork keeps its image; the local
-        file's removal reaches it at its next refresh.
-
-        Raises:
-            ConflictError: When no server can delete artwork.
-        """
-        self.require_art_deletion()
+        """Delete each server's image of *art_type* for each owner it holds."""
         for owner in owners:
             copies = (
                 await self._season_copies(owner.id or 0)
@@ -225,8 +192,7 @@ class AssetRemover:
                 else await self._item_copies(owner.id or 0)
             )
             for copy in copies:
-                if copy.provider.art_deletion_unavailable is None:
-                    await copy.provider.delete_art(copy.server_item_id, art_type)
+                await copy.provider.delete_art(copy.server_item_id, art_type)
 
     async def delete_item_theme_on_server(self, item: MediaItem) -> None:
         """Delete the theme songs every server plays for the item."""
@@ -255,7 +221,7 @@ class AssetRemover:
     async def delete_collection_art(
         self, row: MediaCollection, art_type: ArtType, deleted: set[tuple[int, str]]
     ) -> None:
-        """Delete the collection's image from every server copy that can.
+        """Delete the collection's image from every server copy.
 
         Args:
             row: The collection.
@@ -263,15 +229,10 @@ class AssetRemover:
             deleted: Receives the server ID and server item ID of each copy as
                 its image is deleted, so a copy that fails after others leaves
                 theirs known.
-
-        Raises:
-            ConflictError: When no server can delete artwork.
         """
-        self.require_art_deletion()
         for copy in self._collection_copies(row):
-            if copy.provider.art_deletion_unavailable is None:
-                await copy.provider.delete_art(copy.server_item_id, art_type)
-                deleted.add((copy.provider.server_id, copy.server_item_id))
+            await copy.provider.delete_art(copy.server_item_id, art_type)
+            deleted.add((copy.provider.server_id, copy.server_item_id))
 
     async def delete_collection_theme(self, row: MediaCollection) -> None:
         """Delete the theme Plex keeps for each of the collection's Plex copies.

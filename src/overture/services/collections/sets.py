@@ -6,8 +6,8 @@ lazy from dataclasses import dataclass
 
 lazy from overture.domain import FilterOperator, MediaType, SetDimension
 lazy from overture.repositories.collection_items import CollectionItem
-lazy from overture.schemas.collections import (
-    CollectionGeneratorBase,
+lazy from overture.schemas.collections import CollectionGeneratorBase
+lazy from overture.schemas.criteria import (
     FieldCondition,
     FilterGroup,
     SourceCondition,

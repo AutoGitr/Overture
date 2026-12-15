@@ -22,15 +22,8 @@ the same field; TMDB title IDs and charts paste only within one media type.
 ![The list of criteria, open on a condition](../../images/collection-criteria-fields-light.webp#gh-light-mode-only)
 ![The list of criteria, open on a condition](../../images/collection-criteria-fields-dark.webp#gh-dark-mode-only)
 
-| About             | Criteria                                                                                                                                                                                                                 |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Title             | Title, Year, Decade, Release date, Genre, Country, Studio, Content rating, Folder, TMDB ID, TVDB ID, IMDb ID; movies: Duration; Plex movies: Edition, Versions; Plex: Label, Minimum age (smart); Jellyfin and Emby: Tag |
-| People            | Actor; movies: Director, Writer, Producer                                                                                                                                                                                |
-| Ratings           | Critic rating, Audience rating, TMDB rating, TMDB votes; Plex: User rating                                                                                                                                               |
-| Video and audio   | Resolution, HDR, HDR10+, Dolby Vision, Dolby Atmos, Video codec, Audio codec, Audio channels, Audio language, Subtitle codec, Subtitle language; movies, and shows in Plex smart collections: File size, Bitrate         |
-| TMDB facts        | Original language, Origin country, TMDB keyword, Production company, Streaming on; shows: Network, Show status, Last aired                                                                                               |
-| Library and plays | Date added, Collection, In a collection; Plex: Unplayed, In progress, Last played; Plex movies: Plays; Plex shows (smart): Episode added, Episode last played                                                            |
-| Lists & tags      | MDBList, TMDB chart, TMDB list, TMDB person, TMDB title list; movies: TMDB franchise, Radarr tags; shows: Sonarr tags                                                                                                    |
+[Collection capabilities](../../reference/collections.mdx) lists every
+criterion and list, its operators, and the servers and media types it works on.
 
 ## Values
 
@@ -47,23 +40,12 @@ searched by name or entered by ID.
 
 - **Resolution** matches any version of a movie or episode of a show, as Plex
   does.
-- Plex smart collections cannot test **Resolution** with **is not**, nor, for
-  shows, **HDR** or **In progress**, which Plex tests on any one episode; a
-  regular collection can.
-- Radarr tags and TMDB franchises are for movies, Sonarr tags for shows.
 - TMDB lists take IDs or links; TMDB title lists and MDBList lists can also be
   searched by name with their keys set.
-- MDBList franchise and official-list URLs are refused, since MDBList's API
-  serves neither.
 - A failed list lookup keeps the existing members.
 
-## TMDB facts
-
-With `TMDB_READ_ACCESS_TOKEN`, a full Sync stores each title's TMDB facts,
-refreshed weekly: original language, origin country, rating and votes,
-keywords, production companies, streaming services in your region, and for
-shows network, status and last air date. Missing IMDb and TVDB IDs are filled
-in too.
+[External services](../../reference/external-services.md#lists-and-metadata)
+has the limits of each list, and the facts Sync stores from TMDB.
 
 ## Collection and In a collection
 
@@ -86,14 +68,7 @@ smart collections, so there a smart collection is a regular one.
 
 Conditions Plex cannot filter by, such as lists and TMDB facts, label the
 matching items (for example `overture:field:original_language:is:ja`) so the
-smart collection filters on the label; labels refresh on each sync. A show's
-**Network** comes from TMDB on both kinds.
-
-Stream details (audio and subtitle language, codecs, audio layout, HDR, Dolby
-Vision, HDR10+, Dolby Atmos, and a movie's file size and bitrate) are synced
-from every server. Only Plex smart collections test a show's file size and
-bitrate per episode, play state, **Episode added** and **Episode last
-played**, and sort by **Latest episode added** or **Unplayed episodes**.
+smart collection filters on the label; labels refresh on each sync.
 
 **In the last** counts days back from the moment of testing, as Plex does.
 Plex cannot match an apostrophe exactly, so in a smart collection **is**

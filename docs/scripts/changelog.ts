@@ -11,7 +11,7 @@ const source = resolve(root, "../.github/CHANGELOG.md");
 const target = resolve(root, "overture/changelog.md");
 
 const frontMatter = `---
-sidebar_position: 7
+sidebar_position: 8
 description: Every release of Overture, newest first.
 custom_edit_url: https://github.com/AutoGitr/Overture/edit/main/.github/CHANGELOG.md
 ---

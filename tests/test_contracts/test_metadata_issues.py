@@ -2,8 +2,8 @@
 
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import MediaType, MetadataIssue
-lazy from overture.schemas.collections import collection_metadata_issues
 lazy from overture.schemas.library import item_metadata_issues
+lazy from overture.services.collections.reader import collection_metadata_issues
 lazy from tests.collection_helpers import stored_collection
 lazy from tests.media_servers import served_item
 

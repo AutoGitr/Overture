@@ -65,7 +65,9 @@ class JobLogLine(SQLModel, table=True):
     ordinal: int = Field(primary_key=True)
     outcome: JobOutcome = Field(sa_type=enum_type(JobOutcome))
     #: The database's number of the media server the line is about.
-    server_id: int | None = None
+    server_id: int | None = Field(
+        default=None, foreign_key="media_servers.id", ondelete="SET NULL"
+    )
     entry: dict[str, Any] = Field(sa_type=JSON)
 
     run: "JobRun" = Relationship(

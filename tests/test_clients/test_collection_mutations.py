@@ -159,7 +159,7 @@ async def test_emby_clearing_a_sort_title_releases_its_lock(
             "box",
             CollectionDetails(
                 title="Box",
-                summary=None,
+                summary="",
                 sort_title="",
                 mode=CollectionMode.DEFAULT,
                 order=CollectionOrder.TITLE_ASC,
@@ -202,7 +202,7 @@ async def test_emby_clearing_a_summary_hands_it_back_unlocked(
             CollectionDetails(
                 title="Box",
                 summary="",
-                sort_title=None,
+                sort_title="",
                 mode=CollectionMode.DEFAULT,
                 order=CollectionOrder.TITLE_ASC,
                 smart=False,
@@ -237,8 +237,8 @@ async def test_a_collection_the_server_does_not_return_whole_is_left_as_it_is(
                 "box",
                 CollectionDetails(
                     title="Box",
-                    summary=None,
-                    sort_title=None,
+                    summary="",
+                    sort_title="",
                     mode=CollectionMode.DEFAULT,
                     order=CollectionOrder.TITLE_ASC,
                     smart=False,
@@ -304,7 +304,7 @@ async def test_plex_creates_then_diffs_moves_and_uploads_bytes(
             "1",
             CollectionDetails(
                 title="Saga",
-                summary=None,
+                summary="",
                 sort_title="!Saga",
                 mode=CollectionMode.HIDE_ITEMS,
                 order=CollectionOrder.CRITIC_RATING_DESC,
@@ -319,7 +319,7 @@ async def test_plex_creates_then_diffs_moves_and_uploads_bytes(
             CollectionDetails(
                 title="Saga",
                 summary="",
-                sort_title=None,
+                sort_title="",
                 mode=CollectionMode.DEFAULT,
                 order=CollectionOrder.CRITIC_RATING_DESC,
                 smart=True,
@@ -354,23 +354,19 @@ async def test_plex_creates_then_diffs_moves_and_uploads_bytes(
         if entry[:2] == ("PUT", "/library/sections/1/all")
     ]
     # The section edits the collection, which renames its members' tag too.
-    # An unset summary or sort title stays as it is; an empty one is cleared.
-    edited = {"type": "18", "id": "box", "includeExternalMedia": "1"}
+    # An empty summary or sort title is handed back to the server, unlocked.
+    edited = {
+        "type": "18",
+        "id": "box",
+        "includeExternalMedia": "1",
+        "title.value": "Saga",
+        "title.locked": "1",
+        "summary.value": "",
+        "summary.locked": "0",
+    }
     assert edits == [
-        {
-            **edited,
-            "title.value": "Saga",
-            "title.locked": "1",
-            "titleSort.value": "!Saga",
-            "titleSort.locked": "1",
-        },
-        {
-            **edited,
-            "title.value": "Saga",
-            "title.locked": "1",
-            "summary.value": "",
-            "summary.locked": "0",
-        },
+        {**edited, "titleSort.value": "!Saga", "titleSort.locked": "1"},
+        {**edited, "titleSort.value": "", "titleSort.locked": "0"},
     ]
     prefs = [entry[2] for entry in mutations if entry[1].endswith("/prefs")]
     # Plex keeps an order it cannot sort by as its custom order. It refuses a
@@ -724,8 +720,8 @@ async def test_plex_leaves_a_collections_hub_alone_when_its_visibility_holds(
                 "1",
                 CollectionDetails(
                     title="Saga",
-                    summary=None,
-                    sort_title=None,
+                    summary="",
+                    sort_title="",
                     mode=CollectionMode.DEFAULT,
                     order=CollectionOrder.TITLE_ASC,
                     smart=False,
@@ -766,7 +762,7 @@ async def test_plex_edits_an_empty_collection_as_its_metadata_item_without_a_hub
             "1",
             CollectionDetails(
                 title="Charts",
-                summary=None,
+                summary="",
                 sort_title="Charts",
                 mode=CollectionMode.DEFAULT,
                 order=CollectionOrder.TITLE_ASC,
@@ -815,8 +811,8 @@ async def test_plex_collection_rename_clears_orphaned_tag_when_no_collection_hol
     monkeypatch.setattr(PlexClient, "resolve_secure_url", keep_configured_plex_url)
     details = CollectionDetails(
         title="Renamed",
-        summary=None,
-        sort_title=None,
+        summary="",
+        sort_title="",
         mode=CollectionMode.DEFAULT,
         order=CollectionOrder.TITLE_ASC,
         smart=False,

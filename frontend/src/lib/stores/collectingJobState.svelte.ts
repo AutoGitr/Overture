@@ -157,10 +157,10 @@ export class CollectingJobState<
     this.anchor = index;
   }
 
-  /** Select or clear every shown, actionable finding, or only those *matches* accepts. */
-  setSelected(selected: boolean, matches: (item: TItem) => boolean = () => true) {
+  /** Choose each shown, actionable finding, or clear them all, also those hidden. */
+  setSelected(selected: boolean) {
     this.items = this.items.map((item) =>
-      this.isActionable(item) && this.isShown(item) && matches(item) ? { ...item, selected } : item,
+      !selected || (this.isActionable(item) && this.isShown(item)) ? { ...item, selected } : item,
     );
   }
 

@@ -16,41 +16,15 @@ MP3s, and before it renames or deletes a file it checks the file's contents
 are one. It never creates, renames or removes a folder there, and video,
 subtitles and everything else are never touched.
 
-| File                                    | Plex                         | Jellyfin and Emby            |
-| --------------------------------------- | ---------------------------- | ---------------------------- |
-| Poster                                  | `poster.jpg`                 | `poster.jpg`                 |
-| Background                              | `background.jpg`             | `background.jpg`             |
-| Season poster, in the season folder     | `Season01.jpg`               | `poster.jpg`                 |
-| Specials poster, in the specials folder | `season-specials-poster.jpg` | `season-specials-poster.jpg` |
-| Theme                                   | `theme.mp3`                  | `theme.mp3`                  |
+The [media server comparison](../reference/media-servers.md#where-titles-art-and-themes-are-kept)
+lists every file name, and how each server is made to show a change.
+Collection art and themes go to the servers instead, as
+[its collections table](../reference/media-servers.md#collections) shows.
 
-A show on both Plex and Jellyfin gets both `Season01.jpg` and `poster.jpg` in
-each season folder.
-
-## Where each asset goes, and how each server takes it
-
-After a change, Overture asks every server holding the title or collection to
-pick it up.
-
-| Asset                            | Plex                                                        | Jellyfin and Emby                                                                          |
-| -------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Title poster and background      | File in the title's folder; field unlocked, title refreshed | File in the title's folder; downloaded backgrounds removed first, title refreshed          |
-| Season poster                    | File in the season folder; show refreshed                   | File in the season folder; show refreshed                                                  |
-| Title theme                      | File in the title's folder; title refreshed                 | File in the title's folder; title refreshed                                                |
-| Collection poster and background | Uploaded to each library's copy                             | Uploaded to the BoxSet                                                                     |
-| Collection theme                 | Uploaded to each library's copy                             | Jellyfin: `theme.mp3` in the BoxSet's folder under `COLLECTIONS_PATH`. Emby: not supported |
-
-Plex reads local files only for unlocked fields. Overture unlocks just the
-fields it changes, so anything you locked stays.
-
-Jellyfin and Emby prefer some names over Overture's: a poster named after the
-video (`Movie (2000).jpg`) beats `poster.jpg`, and `fanart.jpg` beats
+Jellyfin and Emby prefer some names over Overture's, such as `fanart.jpg` over
 `background.jpg`. Rename or delete such files with **Renamer** (see
 [Operations](operations.md#renamer)), and stop the servers saving them (see
 [server settings](../install/server-settings.mdx)).
-
-Downloads run in two queues, art and themes, sized by `ART_DOWNLOAD_WORKERS`
-and `THEME_DOWNLOAD_WORKERS`.
 
 ## The config directory
 

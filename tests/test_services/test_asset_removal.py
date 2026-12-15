@@ -17,7 +17,6 @@ lazy from overture.runtime import RuntimeServices
 lazy from overture.schemas.removal import AssetRemoval, RemovalTarget
 lazy from overture.services.storage import media_files
 lazy from overture.services.storage.media_files import PathTraversalError
-lazy from overture.utils.errors import ConflictError
 lazy from tests.factories import (
     JPEG,
     MP3,
@@ -43,10 +42,8 @@ class Server:
     def __init__(
         self,
         *,
-        art_deletion_unavailable: str | None = None,
         themes: list[ServerTheme] | None = None,
     ) -> None:
-        self.art_deletion_unavailable = art_deletion_unavailable
         self.themes = themes or []
         self.deleted_art: list[tuple[str, ArtType]] = []
         self.deleted_themes: list[tuple[str, str | None]] = []
@@ -184,18 +181,6 @@ async def test_options_say_what_each_choice_would_remove(
     assert background.forget.unavailable == "Nothing is selected"
     assert background.delete_file.unavailable == "There is no local file"
 
-    plex = _runtime(
-        tmp_path,
-        db_session,
-        Server(art_deletion_unavailable="Plex's API cannot delete artwork"),
-        app_config,
-    )
-    refused = await plex.remover.options(
-        RemovalTarget(asset=ArtType.POSTER, item_ids=[1])
-    )
-    assert refused.delete_from_server.unavailable == "Plex's API cannot delete artwork"
-    assert refused.delete_from_server.count == 0
-
 
 async def test_deleting_art_removes_the_file_and_the_server_copy_and_keeps_the_rest(
     tmp_path: Path, db_session: AsyncSession, app_config: Settings
@@ -225,26 +210,6 @@ async def test_deleting_art_removes_the_file_and_the_server_copy_and_keeps_the_r
         "https://image.tmdb.org/t/p/original/p.jpg",
         None,
     )
-
-
-async def test_a_server_that_cannot_delete_art_is_refused_before_anything_goes(
-    tmp_path: Path, db_session: AsyncSession, app_config: Settings
-) -> None:
-    folder = tmp_path / "Movie"
-    await _item(db_session, folder)
-    runtime = _runtime(
-        tmp_path,
-        db_session,
-        Server(art_deletion_unavailable="Plex's API cannot delete artwork"),
-        app_config,
-    )
-
-    with pytest.raises(ConflictError):
-        await runtime.art.remove(
-            1, "art", AssetRemoval(delete_file=True, delete_from_server=True)
-        )
-
-    assert (folder / "poster.jpg").read_bytes() == JPEG
 
 
 async def test_deleting_a_theme_removes_only_mp3_theme_songs(

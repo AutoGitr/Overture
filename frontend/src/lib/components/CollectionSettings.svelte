@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { CollectionDraft } from "../utils/collectionDraft.svelte";
   import type { CollectionEditor } from "../utils/collectionEditor.svelte";
-  import { formPolicy } from "../utils/collectionFormShared.svelte";
   import CollectionPolicyFields from "./CollectionPolicyFields.svelte";
   import DetailForm from "./DetailForm.svelte";
   import FieldRow from "./FieldRow.svelte";
@@ -11,7 +10,7 @@
 
   const identityId = $props.id();
   let capabilities = $derived(editor.capabilities.data);
-  let policy = $derived(formPolicy(editor));
+  let policy = $derived(editor.rule);
 </script>
 
 <DetailForm

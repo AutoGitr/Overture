@@ -11,11 +11,11 @@ lists and people, or one per decade, genre or studio, and keeps them on your
 servers. Collections made outside Overture stay untouched until you
 [adopt](managing.md) them.
 
-| Feature                                          | Needs                    |
-| ------------------------------------------------ | ------------------------ |
-| TMDB lists, charts, people, franchises and facts | `TMDB_READ_ACCESS_TOKEN` |
-| MDBList lists                                    | `MDBLIST_API_KEY`        |
-| Radarr or Sonarr requests and tags               | Their URL and API key    |
+What they can test, sort and split by is in
+[Collection capabilities](../../reference/collections.mdx), what each server
+supports in the [media server comparison](../../reference/media-servers.md#collections),
+and the keys lists and requests need in
+[External services](../../reference/external-services.md).
 
 ## The collection sidebar
 
@@ -76,9 +76,9 @@ Sort titles drop a leading "The", "A" or "An", as Plex does.
 ## What Overture writes to the server
 
 Every sync writes a managed collection's title, sort title and summary, the
-same on every server. A field Overture has a value for is locked so the
-server's refresh keeps it; a field without one is cleared and unlocked for the
-server to fill.
+same on every server, and keeps the servers' own refreshes from replacing
+them; how is in the
+[media server comparison](../../reference/media-servers.md#collections).
 
 ## Minimum members and active dates
 

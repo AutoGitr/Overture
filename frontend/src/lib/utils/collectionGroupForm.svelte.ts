@@ -141,8 +141,7 @@ export class CollectionGroupForm {
   chooseDimension(dimension: CollectionDimensionRead) {
     const generator = this.generator;
     if (!generator) return;
-    const previous = this.dimensions.find((entry) => entry.dimension === generator.dimension);
-    this.generator = withDimension(generator, dimension, previous, this.mediaTypes);
+    this.generator = withDimension(generator, dimension, this.mediaTypes);
     this.current.order_type = dimension.order_type;
   }
 

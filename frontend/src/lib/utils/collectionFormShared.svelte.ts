@@ -5,12 +5,12 @@ import { SvelteSet } from "svelte/reactivity";
 import type {
   ArtStyle,
   AutoArtSource,
+  CollectionCreate,
   CollectionDimensionRead,
   CollectionFiltering,
   CollectionGeneratorOutput,
   CollectionGroupPolicyInput,
   CollectionMode,
-  CollectionUpdate,
   CollectionOrder,
   CollectionPosterStyle,
   CollectionRuleWriteOutput,
@@ -79,17 +79,6 @@ export type CollectionFormLike = {
   readonly orders: CollectionOrder[];
   rule: CollectionRuleWriteOutput;
   title: string;
-  sortTitleFormat: string;
-  summaryFormat: string;
-  activeStartMmdd: string;
-  activeEndMmdd: string;
-  deleteWhenInactive: boolean | null;
-  collectionFiltering: CollectionFiltering | null;
-  collectionMode: CollectionMode | null;
-  orderType: CollectionOrder | null;
-  visibleHome: boolean | null;
-  visibleShared: boolean | null;
-  visibleLibrary: boolean | null;
   collectionGroup: string;
   tmdbCollectionId: number | undefined;
   /** A chosen library is on Plex, so the collection can be smart. */
@@ -109,7 +98,8 @@ export function switchKind(form: CollectionFormLike, smart: boolean) {
  */
 export function dropUnoffered(form: CollectionFormLike) {
   if (form.rule.smart && !form.spansPlex) form.rule.smart = false;
-  if (form.orderType !== null && !form.orders.includes(form.orderType)) form.orderType = null;
+  const { order_type: order } = form.rule;
+  if (order && !form.orders.includes(order)) form.rule.order_type = null;
 }
 
 /** What a collection form derives from its rule and the libraries it names. */
@@ -170,6 +160,8 @@ export function defaultRule(): CollectionRuleWriteOutput {
     sync_mode: null,
     minimum_items: null,
     delete_below_minimum: null,
+    sort_title_format: null,
+    summary_format: null,
     auto_art: null,
     generated_style: null,
     generated_title_only: null,
@@ -183,8 +175,6 @@ export function defaultRule(): CollectionRuleWriteOutput {
     visible_shared: null,
     visible_library: null,
     order_type: null,
-    sort_title_format: null,
-    summary_format: null,
     active_start_mmdd: null,
     active_end_mmdd: null,
     delete_when_inactive: null,
@@ -195,15 +185,10 @@ export function defaultRule(): CollectionRuleWriteOutput {
   };
 }
 
-/**
- * A generator split by *dimension*, starting with what the dimension starts sets with.
- * Only Plex can count a smart-only dimension, so it makes the set smart; leaving one
- * for a dimension Overture counts returns the set to Overture's evaluation.
- */
+/** A generator split by *dimension*, starting with what the dimension starts sets with. */
 export function withDimension(
   generator: SetGenerator,
   dimension: CollectionDimensionRead,
-  previous: CollectionDimensionRead | undefined,
   mediaTypes: readonly MediaType[],
 ): SetGenerator {
   return {
@@ -212,7 +197,6 @@ export function withDimension(
     title_format: dimension.title_format,
     strip_prefix: dimension.strip_prefix,
     strip_suffix: dimension.strip_suffix,
-    smart: dimension.smart_only || (generator.smart && !previous?.smart_only),
     custom_values:
       dimension.dimension === "custom"
         ? generator.custom_values.length > 0
@@ -253,39 +237,13 @@ function heldTypes(libraryIds: string[], typeOf: (id: string) => MediaType): Med
   return (["movie", "show"] as const).filter((mediaType) => held.has(mediaType));
 }
 
-/** The rule a form saves; display choices are the rule's overrides. */
-export function ruleBody(form: CollectionFormLike): CollectionRuleWriteOutput {
-  return {
-    ...$state.snapshot(form.rule),
-    sort_title_format: null,
-    summary_format: null,
-    collection_mode: form.collectionMode,
-    collection_filtering: form.collectionFiltering,
-    order_type: form.orderType,
-    visible_home: form.visibleHome,
-    visible_shared: form.visibleShared,
-    visible_library: form.visibleLibrary,
-  };
-}
-
-export function optionsBody(form: CollectionFormLike): Omit<CollectionUpdate, "rule"> {
+/** What a collection form saves: what names the collection, and its rule. */
+export function collectionBody(form: CollectionFormLike): CollectionCreate {
   return {
     title: form.title.trim(),
-    summary: null,
-    sort_title: null,
-    sort_title_format: form.sortTitleFormat || null,
-    summary_format: form.summaryFormat || null,
-    active_start_mmdd: form.activeStartMmdd || null,
-    active_end_mmdd: form.activeEndMmdd || null,
-    delete_when_inactive: form.deleteWhenInactive,
-    collection_filtering: form.collectionFiltering,
     collection_group: form.collectionGroup.trim(),
     tmdb_collection_id: form.tmdbCollectionId ?? null,
-    collection_mode: form.collectionMode,
-    order_type: form.orderType,
-    ...(form.visibleHome !== null && { visible_home: form.visibleHome }),
-    ...(form.visibleShared !== null && { visible_shared: form.visibleShared }),
-    ...(form.visibleLibrary !== null && { visible_library: form.visibleLibrary }),
+    rule: $state.snapshot(form.rule),
   };
 }
 
@@ -320,111 +278,4 @@ export function setLibrary(
       ]
     : form.rule.libraries.filter((entry) => entry.library_id !== libraryId);
   dropUnoffered(form);
-}
-
-/** The rule settings a collection keeps; Default leaves them null. */
-const RULE_POLICY = [
-  "sync_mode",
-  "minimum_items",
-  "delete_below_minimum",
-  "auto_art",
-  "generated_style",
-  "generated_title_only",
-  "overturedb_posters",
-  "backgrounds",
-  "themes",
-  "auto_match_theme",
-  "request_missing",
-  "member_label",
-  "arr_tag",
-  "home_order",
-] as const satisfies readonly (keyof CollectionRuleWriteOutput)[];
-type RulePolicy = Pick<CollectionRuleWriteOutput, (typeof RULE_POLICY)[number]>;
-
-/**
- * A form's settings as the settings fields edit them at every level. Display
- * choices belong to the collection as well as its rule, so they live on the
- * form; the rest are the rule's.
- */
-export function formPolicy(form: CollectionFormLike) {
-  // Each of its keys is defined just below, reading and writing the form.
-  const rule = {} as RulePolicy;
-  for (const key of RULE_POLICY) {
-    Object.defineProperty(rule, key, {
-      enumerable: true,
-      get: () => form.rule[key],
-      set: (value: RulePolicy[typeof key]) => {
-        Object.assign(form.rule, { [key]: value ?? null });
-      },
-    });
-  }
-  return Object.defineProperties(rule, {
-    order_type: {
-      get: () => form.orderType,
-      set: (value: CollectionOrder | null | undefined) => {
-        form.orderType = value ?? null;
-      },
-    },
-    collection_mode: {
-      get: () => form.collectionMode,
-      set: (value: CollectionMode | null | undefined) => {
-        form.collectionMode = value ?? null;
-      },
-    },
-    collection_filtering: {
-      get: () => form.collectionFiltering,
-      set: (value: CollectionFiltering | null | undefined) => {
-        form.collectionFiltering = value ?? null;
-      },
-    },
-    visible_home: {
-      get: () => form.visibleHome,
-      set: (value: boolean | null | undefined) => {
-        form.visibleHome = value ?? null;
-      },
-    },
-    visible_shared: {
-      get: () => form.visibleShared,
-      set: (value: boolean | null | undefined) => {
-        form.visibleShared = value ?? null;
-      },
-    },
-    visible_library: {
-      get: () => form.visibleLibrary,
-      set: (value: boolean | null | undefined) => {
-        form.visibleLibrary = value ?? null;
-      },
-    },
-    sort_title_format: {
-      get: () => form.sortTitleFormat || null,
-      set: (value: string | null | undefined) => {
-        form.sortTitleFormat = value ?? "";
-      },
-    },
-    summary_format: {
-      get: () => form.summaryFormat || null,
-      set: (value: string | null | undefined) => {
-        form.summaryFormat = value ?? "";
-      },
-    },
-    active_start_mmdd: {
-      get: () => form.activeStartMmdd || null,
-      set: (value: string | null | undefined) => {
-        form.activeStartMmdd = value ?? "";
-      },
-    },
-    active_end_mmdd: {
-      get: () => form.activeEndMmdd || null,
-      set: (value: string | null | undefined) => {
-        form.activeEndMmdd = value ?? "";
-      },
-    },
-    delete_when_inactive: {
-      get: () => form.deleteWhenInactive,
-      set: (value: boolean | null | undefined) => {
-        form.deleteWhenInactive = value ?? null;
-      },
-    },
-    // Object.defineProperties types only its target, not the accessors it adds.
-  }) as RulePolicy & PolicyData & ScheduleData;
 }
