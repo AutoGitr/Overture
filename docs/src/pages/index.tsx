@@ -41,8 +41,9 @@ export default function Home(): ReactNode {
       <header className={styles.hero}>
         <Logo />
         <p className={styles.tagline}>
-          Complete control of your media library's look and sound. Choose posters, backgrounds,
-          season posters and theme songs yourself, or let OvertureDB's community picks fill them in.
+          Complete control of the artwork, theme music and collections of your Plex, Jellyfin and
+          Emby libraries. Choose everything yourself, or automate it with OvertureDB, the community
+          catalog of art and themes.
         </p>
         <div className={styles.actions}>
           <Link className="button button--primary button--lg" to="/overture/install">

@@ -19,16 +19,16 @@ _Artwork, collections & themes for Plex, Jellyfin and Emby_
 
 </div>
 
-Overture gives you complete control of the artwork, theme songs and collections
-of your Plex, Jellyfin and Emby libraries. Choose everything yourself, or let
-scheduled runs do the work with the community picks in
-[OvertureDB](https://github.com/AutoGitr/OvertureDB).
+Overture gives you complete control of the artwork, theme music and collections
+of your Plex, Jellyfin and Emby libraries. Choose everything yourself, or
+automate it with [OvertureDB](https://github.com/AutoGitr/OvertureDB), the
+community catalog of art and themes.
 
 ## Features
 
 - **Artwork:** Choose posters, backgrounds and season posters from your media
   servers, TMDB and OvertureDB, or upload your own.
-- **Theme songs:** Preview and save songs from OvertureDB, LizardByte's
+- **Theme music:** Preview and save themes from OvertureDB, LizardByte's
   [ThemerrDB](https://github.com/LizardByte/ThemerrDB) and YouTube.
 - **Collections:** Build them from 50+ criteria, lists, franchises and people, or
   create one per decade, genre or studio. Overture keeps them in sync and can
@@ -67,14 +67,14 @@ closest matches to your current art, or paste, drop or upload your own.
 
 ### Preview themes
 
-Play community picks and YouTube results before you choose. Overture searches
+Play themes from OvertureDB and YouTube before you choose. Overture searches
 YouTube when you open a title and saves your choice as an MP3, with optional
 loudness normalization.
 
 <a href="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-themes-dark.webp">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-themes-dark.webp" />
-    <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-themes-light.webp" alt="Four theme songs for Sintel, ready to play and select" />
+    <img src="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-themes-light.webp" alt="Four themes for Sintel, ready to play and select" />
   </picture>
 </a>
 

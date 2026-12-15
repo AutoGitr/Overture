@@ -1,7 +1,7 @@
 ---
 sidebar_position: 3
 title: Themes
-description: Theme songs from OvertureDB, ThemerrDB and YouTube, saved as MP3.
+description: Theme music from OvertureDB, ThemerrDB and YouTube, saved as MP3.
 ---
 
 # Themes

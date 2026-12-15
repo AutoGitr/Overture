@@ -22,7 +22,7 @@ subtitles and everything else are never touched.
 | Background                              | `background.jpg`             | `background.jpg`             |
 | Season poster, in the season folder     | `Season01.jpg`               | `poster.jpg`                 |
 | Specials poster, in the specials folder | `season-specials-poster.jpg` | `season-specials-poster.jpg` |
-| Theme song                              | `theme.mp3`                  | `theme.mp3`                  |
+| Theme                                   | `theme.mp3`                  | `theme.mp3`                  |
 
 A show on both Plex and Jellyfin gets both `Season01.jpg` and `poster.jpg` in
 each season folder.

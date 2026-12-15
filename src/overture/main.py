@@ -89,7 +89,7 @@ _TAGS = {
     "library": "Titles and seasons, their art and themes, as the library holds them.",
     "library-filters": "Saved filters and the values they test.",
     "art": "Choosing, uploading and removing posters and backgrounds.",
-    "themes": "Choosing, searching for and removing theme songs.",
+    "themes": "Choosing, searching for and removing theme music.",
     "tmdb": "Looking up titles, people and franchises on TMDB.",
     "catalog": "OvertureDB: its catalog, drafts and contributions.",
     "collections": (

@@ -7,36 +7,36 @@ description: What Overture does and how it fits with OvertureDB.
 
 # Overture
 
-Overture gives you complete control of the artwork, theme songs and collections
-of your Plex, Jellyfin and Emby libraries. Choose everything yourself, or let
-scheduled runs do the work with the community picks in [OvertureDB](/overturedb).
-
-Art and themes are saved as ordinary files beside your media, named the way your
-servers read them, so they survive server reinstalls and switches.
+Overture gives you complete control of the artwork, theme music and collections
+of your Plex, Jellyfin and Emby libraries. Choose everything yourself, or
+automate it with [OvertureDB](/overturedb), the community catalog of art and
+themes.
 
 ![The poster candidates of Metropolis, from Plex and Jellyfin](images/movie-poster-light.webp#gh-light-mode-only)
 ![The poster candidates of Metropolis, from Plex and Jellyfin](images/movie-poster-dark.webp#gh-dark-mode-only)
 
 ## Features
 
-- **Artwork in one place.** Candidates from your server, TMDB and OvertureDB,
-  sorted by resolution and ranked by similarity. Paste, drop or upload your
-  own.
-- **Themes with a preview.** OvertureDB's community picks, which include
-  those of LizardByte's [ThemerrDB](https://github.com/LizardByte/ThemerrDB),
-  YouTube search or a pasted link, saved as MP3 with optional loudness
-  normalization.
-- **Collections that maintain themselves.** Built from criteria, TMDB
-  franchises and lists, MDBList lists and people, or one per decade, genre or
-  studio, kept in sync on a schedule, with missing titles requested from
-  Radarr or Sonarr.
-- **Automation you control.** Scheduled syncs and Assets runs, with your
-  sources, their order and your libraries. Saved choices are kept by default.
-- **Choose ahead of time.** Search TMDB, including unreleased titles; choices
-  download when a sync finds the media.
-- **A tidy library.** Renamer standardizes filenames; Audit checks
-  that each server shows and plays the files on disk.
-- **Installable app.** Install it from the browser on desktop or phone.
+- **[Artwork](features/artwork.md):** Choose posters, backgrounds and season
+  posters from your media servers, TMDB and OvertureDB, or upload your own.
+- **[Theme music](features/themes.md):** Preview and save themes from
+  OvertureDB, LizardByte's [ThemerrDB](https://github.com/LizardByte/ThemerrDB)
+  and YouTube.
+- **[Collections](features/collections/index.md):** Build them from 50+
+  criteria, lists, franchises and people, or create one per decade, genre or
+  studio. Overture keeps them in sync and can request missing titles from Radarr
+  and Sonarr.
+- **[Automation](features/operations.md):** Schedule library syncs and artwork
+  and theme downloads, with the sources and order you choose.
+- **[Local files](features/files.md):** Art and themes are saved beside your
+  media, so all your servers can use them and they survive reinstalls.
+- **[Future titles](features/getting-started.md#tmdb-search):** Choose art and
+  themes before you have the media. Overture downloads them when it arrives.
+- **[Maintenance](features/operations.md#renamer):** Rename artwork and theme
+  files with nonstandard names, and find and fix the ones your servers don't
+  show or play.
+- **[Web app](features/getting-started.md#install-as-an-app):** Install
+  Overture from your browser on desktop or phone.
 
 ## Use cases
 
