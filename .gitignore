@@ -81,3 +81,4 @@ docs/overture/changelog.md
 
 # ── Benchmarks (scripts/benchmarks.py)
 .benchmarks/
+mutants/

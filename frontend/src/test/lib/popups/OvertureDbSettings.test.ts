@@ -74,4 +74,26 @@ describe("OvertureDB in Settings", () => {
     const saved = calls.find((call) => call.url === "/api/settings");
     expect(JSON.parse(String(saved?.init.body))).toMatchObject({ overturedb_no_theme: false });
   });
+
+  it("keeps the saved settings and says why when the switch cannot be turned", async () => {
+    storeCatalogStatus(catalogStatus({ enabled: false }));
+    mockFetchRoutes({
+      "/api/settings": appSettings(),
+      "/api/catalog/enabled": () => Response.json({ detail: "A sync is running" }, { status: 409 }),
+    });
+    renderWithQueryClient(SettingsPopup);
+
+    await fireEvent.click(await screen.findByRole("checkbox", { name: "Enable OvertureDB" }));
+    await fireEvent.click(screen.getByLabelText("Increase contrast"));
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(
+      await screen.findByText(
+        "Settings saved, but OvertureDB could not be turned on: A sync is running",
+      ),
+    ).toBeInTheDocument();
+    expect(uiState.openPopup).toBe("settings");
+    expect(document.documentElement).toHaveAttribute("data-contrast", "more");
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
 });

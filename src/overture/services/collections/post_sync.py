@@ -8,10 +8,12 @@ lazy from collections.abc import Sequence
 lazy from dataclasses import dataclass
 lazy from typing import ClassVar, Protocol, override
 
+lazy from overture.collection_rules.formats import format_arr_tag, format_member_tag
 lazy from overture.db.ledger import missing_deliveries, read_asset, selection
 lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.settings import AppSettings, get_app_settings
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     ITEM_ART_TYPES,
     ArtSource,
@@ -33,20 +35,22 @@ lazy from overture.services.art.collection_art import (
     CollectionArtService,
     chosen_poster_style,
 )
+lazy from overture.services.collection_policy.destinations import place_collection
+lazy from overture.services.collection_policy.effective import (
+    CollectionPolicy,
+    resolve_policy,
+)
 lazy from overture.services.collections.access import (
     CollectionAccess,
     catalog_collections,
 )
 lazy from overture.services.collections.arr_requests import CollectionArr
-lazy from overture.services.collections.destinations import place_collection
 lazy from overture.services.collections.member_effects import MemberEffects
 lazy from overture.services.collections.membership import Membership
-lazy from overture.services.collections.policy import CollectionPolicy, resolve_policy
 lazy from overture.services.collections.rules import criteria_of
 lazy from overture.services.collections.sources import SourceResolver
 lazy from overture.services.collections.themes import CollectionThemes
 lazy from overture.services.needs import apply_needs
-lazy from overture.utils.collection_formats import format_arr_tag, format_member_tag
 lazy from overture.utils.errors import UpstreamError
 lazy from overture.utils.failures import Failure, attempt
 
@@ -66,7 +70,7 @@ class SyncedCollection:
     @property
     def collection_id(self) -> int:
         """The collection's ID."""
-        return self.row.id or 0
+        return stored_id(self.row)
 
     @property
     def on_server(self) -> bool:
@@ -316,7 +320,7 @@ class MemberTag(PostSyncStep):
             repo = CollectionRepository(session)
             defaults = await get_app_settings(session)
             sharing = [
-                row.id or 0
+                stored_id(row)
                 for row in await repo.list_listed()
                 if row.id != collection_id
                 and row.rule is not None

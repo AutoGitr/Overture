@@ -5,7 +5,6 @@ lazy from collections.abc import Collection, Mapping, Sequence
 lazy from dataclasses import dataclass
 lazy from datetime import datetime
 
-lazy from overture import protocols
 lazy from overture.db.ledger import (
     Destination,
     Evidence,
@@ -19,15 +18,14 @@ lazy from overture.db.ledger import (
 lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     AssetScope,
     CollectionKind,
     CollectionOrder,
     DeliveryChannel,
-    IncrementalThemeOrder,
     JobOutcome,
     MediaType,
-    ScheduleKind,
     ServerAsset,
 )
 lazy from overture.jobs.runner import ManagedJob
@@ -40,27 +38,28 @@ lazy from overture.media_servers.collections import (
     theme_support,
 )
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.media_servers.registry import Provider, log_server
+lazy from overture.media_servers.registry import Provider, ProviderRegistry, log_server
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.repositories.copies import CopyRepository, ServerItemFacts
-lazy from overture.repositories.saved_schedules import SavedScheduleRepository
-lazy from overture.schemas.sync import SyncScheduleConfig
-lazy from overture.services.catalog.downloads import (
-    queue_catalog_themes_for_collections,
+lazy from overture.services.collection_policy.copies import (
+    CopyKey,
+    held_copies,
+    lead_part,
 )
-lazy from overture.services.collections.copies import CopyKey, held_copies, lead_part
-lazy from overture.services.collections.destinations import place_collection
-lazy from overture.services.collections.locks import COLLECTIONS_LOCK
-lazy from overture.services.collections.theme_files import (
+lazy from overture.services.collection_policy.destinations import place_collection
+lazy from overture.services.collection_policy.locks import COLLECTIONS_LOCK
+lazy from overture.services.downloads.queue import DownloadQueue
+lazy from overture.services.needs import apply_needs
+lazy from overture.services.servers.copies import ServerCopies
+lazy from overture.services.storage.collection_folders import (
     collection_folder,
     inspect_theme_file,
 )
-lazy from overture.services.downloads.service import DownloadService
-lazy from overture.services.needs import apply_needs
-lazy from overture.services.server_copies import ServerCopies
 lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.threads import owned_thread
 lazy from overture.utils.time import utc_now
+lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +126,7 @@ def by_row(
         if owner is None:
             alone.append((None, [copy]))
         else:
-            grouped.setdefault(owner.id or 0, (owner, []))[1].append(copy)
+            grouped.setdefault(stored_id(owner), (owner, []))[1].append(copy)
     for row, copies in grouped.values():
         order = [
             (part.server_id, part.server_item_id)
@@ -190,7 +189,6 @@ def _store_placement(row: MediaCollection, placement: Sequence[_Placed]) -> None
     row.libraries = [
         parts.get(placed.library_id)
         or CollectionLibrary(
-            collection_id=row.id or 0,
             library_id=placed.library_id,
             media_type=placed.media_type,
             server_id=placed.server_id,
@@ -209,7 +207,10 @@ def _store_paths(row: MediaCollection, placement: Sequence[_Placed]) -> None:
         for placed in placement
     }
     for part in row.libraries:
-        if (key := (part.server_id, part.server_item_id or "")) in paths:
+        if (
+            part.server_item_id is not None
+            and (key := (part.server_id, part.server_item_id)) in paths
+        ):
             part.server_path = paths[key]
 
 
@@ -234,14 +235,18 @@ class CollectionSync:
     def __init__(
         self,
         *,
-        publisher: protocols.EventPublisher,
+        publisher: EventPublisher,
         database: Database,
-        downloads: DownloadService,
+        downloads: DownloadQueue,
+        asset_locks: KeyedLock[int | str],
+        provider_registry: ProviderRegistry,
         checks: ServerCopies,
     ) -> None:
         self._publisher = publisher
         self._database = database
         self._downloads = downloads
+        self._asset_locks = asset_locks
+        self._provider_registry = provider_registry
         self._checks = checks
 
     async def run(
@@ -250,9 +255,8 @@ class CollectionSync:
         providers: Sequence[Provider],
         *,
         library_ids: list[str] | None,
-        theme_order: IncrementalThemeOrder = IncrementalThemeOrder.OFF,
     ) -> None:
-        """Refresh what *providers*' servers hold, then queue catalog themes.
+        """Refresh what *providers*' servers hold.
 
         Only those servers' copies are read; another server's copies stay as
         the last sync of it left them.
@@ -264,15 +268,14 @@ class CollectionSync:
         ]
         if job.stop_requested() or not keeping:
             return
-        newly_identified: list[int] = []
-        async with self._downloads.asset_locks.acquire(COLLECTIONS_LOCK):
+        async with self._asset_locks.acquire(COLLECTIONS_LOCK):
             listed, providers = await _list_copies(job, keeping)
             if not providers:
                 return
             by_server = {provider.server_id: provider for provider in providers}
             known = await self._read_known(providers)
             identified = 0
-            server_order = self._downloads.provider_registry.server_ids()
+            server_order = self._provider_registry.server_ids()
             for previous, copies in by_row(listed, known.rows, server_order):
                 if job.stop_requested():
                     return
@@ -288,29 +291,12 @@ class CollectionSync:
                 if row is None:
                     continue
                 identified += row.tmdb_collection_id is not None
-                if (
-                    row.id is not None
-                    and row.tmdb_collection_id is not None
-                    and (
-                        previous is None
-                        or previous.tmdb_collection_id != row.tmdb_collection_id
-                    )
-                ):
-                    newly_identified.append(row.id)
                 await self._publisher.broadcast(
                     "collection.updated", {"collection_id": row.id, "titles": True}
                 )
             seen = {copy.key for copy in listed}
             await self._reconcile_missing(job, by_server, seen, library_ids)
             await self._publisher.broadcast("collections.changed")
-        await queue_catalog_themes_for_collections(
-            newly_identified,
-            theme_order=theme_order,
-            downloads=self._downloads,
-            database=self._database,
-        )
-        if theme_order is IncrementalThemeOrder.OFF and newly_identified:
-            await self._queue_incremental_choices(newly_identified)
         await job.report(
             JobOutcome.CHECKED,
             "Collections",
@@ -395,7 +381,7 @@ class CollectionSync:
             library_ids and not {p.library_id for p in placement} & set(library_ids)
         ):
             return None
-        async with self._downloads.asset_locks.acquire(
+        async with self._asset_locks.acquire(
             f"collection:{previous.id}"
             if previous
             else f"new-collection:{lead.server_id}:{lead.collection.id}"
@@ -452,8 +438,7 @@ class CollectionSync:
                         key
                         for part in row.copies
                         if part.server_id in by_server
-                        and (key := (part.server_id, part.server_item_id or ""))
-                        not in seen
+                        and (key := (part.server_id, part.copy_id)) not in seen
                     }
                 )
                 and (
@@ -467,7 +452,7 @@ class CollectionSync:
             managed = await CollectionRepository(session).managed_ids(list(rows))
         for collection_id, (title, missing) in rows.items():
             async with (
-                self._downloads.asset_locks.acquire(f"collection:{collection_id}"),
+                self._asset_locks.acquire(f"collection:{collection_id}"),
                 self._database.write_session() as session,
             ):
                 repo = CollectionRepository(session)
@@ -478,7 +463,7 @@ class CollectionSync:
                         collection_id, utc_now(), missing
                     )
                     if saved is not None:
-                        place_collection(saved, self._downloads.provider_registry)
+                        place_collection(saved, self._provider_registry)
                         session.add(saved)
                 else:
                     await self._downloads.cancel_assets(
@@ -562,7 +547,7 @@ class CollectionSync:
         self, row: MediaCollection, observations: Sequence[_Observation]
     ) -> None:
         """Place the collection's assets on its copies and record what each shows."""
-        place_collection(row, self._downloads.provider_registry)
+        place_collection(row, self._provider_registry)
         now = utc_now()
         for seen in observations:
             if seen.destination.channel is DeliveryChannel.FILE:
@@ -578,41 +563,6 @@ class CollectionSync:
                     ref=seen.ref,
                     at=now,
                 )
-
-    async def _queue_incremental_choices(self, collection_ids: list[int]) -> None:
-        """Use the oldest enabled incremental policy covering each collection."""
-        async with self._database.read_session() as session:
-            schedules = await SavedScheduleRepository(session).of_kind(
-                ScheduleKind.SYNC
-            )
-            policies = [
-                SyncScheduleConfig.model_validate(row.payload)
-                for row in schedules
-                if row.enabled
-            ]
-            rows = await CollectionRepository(session).run_targets(
-                collection_ids=collection_ids
-            )
-        groups: dict[IncrementalThemeOrder, list[int]] = {}
-        for row in rows:
-            for policy in policies:
-                if (
-                    policy.mode == "incremental"
-                    and policy.download_themes is not IncrementalThemeOrder.OFF
-                    and (
-                        not policy.library_ids
-                        or set(row.library_ids) & set(policy.library_ids)
-                    )
-                ):
-                    groups.setdefault(policy.download_themes, []).append(row.id or 0)
-                    break
-        for order, ids in groups.items():
-            await queue_catalog_themes_for_collections(
-                ids,
-                theme_order=order,
-                downloads=self._downloads,
-                database=self._database,
-            )
 
     @staticmethod
     async def _store(
@@ -668,15 +618,14 @@ class CollectionSync:
             _store_choices(row, collection)
         repository.session.add(row)
         await repository.session.flush()
-        if row.id is None:
-            raise RuntimeError("Collection row was not assigned an ID")
+        row_id = stored_id(row)
         if not row.unsynced_members:
             kept = (
-                await repository.member_ids_in(row.id, elsewhere) if elsewhere else []
+                await repository.member_ids_in(row_id, elsewhere) if elsewhere else []
             )
             member_ids = list(dict.fromkeys([*(m.id for m in members), *kept]))
             row.child_count = len(member_ids) + unknown
-            await repository.replace_members(row.id, member_ids)
+            await repository.replace_members(row_id, member_ids)
         return row
 
 

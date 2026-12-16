@@ -5,8 +5,7 @@ lazy from collections.abc import Callable, Mapping
 lazy from typing import Any
 
 lazy from overture.config import MediaServerConfig, Settings
-lazy from overture.domain import ArtType, ServerType
-lazy from overture.jobs.progress_log import LogServer
+lazy from overture.domain import ServerType
 lazy from overture.media_servers.adapters import ServerSection, ServerWebLinks
 lazy from overture.media_servers.base import BaseMediaServerProvider
 lazy from overture.media_servers.collections import ServerCollections
@@ -18,6 +17,7 @@ lazy from overture.media_servers.health import (
 )
 lazy from overture.media_servers.jellyfin import JellyfinProvider
 lazy from overture.media_servers.plex import PlexProvider
+lazy from overture.schemas.job_log import LogServer
 lazy from overture.utils.errors import ConflictError
 
 logger = logging.getLogger(__name__)
@@ -76,6 +76,15 @@ class ProviderRegistry:
         """Whether any media server is configured; MEDIA_SERVERS=none has none."""
         return bool(self.servers)
 
+    def require_configured(self) -> None:
+        """Refuse server-bound work under MEDIA_SERVERS=none.
+
+        Raises:
+            ConflictError: When no media server is configured.
+        """
+        if not self.configured:
+            raise ConflictError(NO_MEDIA_SERVER)
+
     def attach(self, ids: Mapping[str, int]) -> None:
         """Note the database's number for each configured server, by its key."""
         self._ids = {server.key: ids[server.key] for server in self.servers}
@@ -96,8 +105,7 @@ class ProviderRegistry:
         """
         if (provider := self._providers.get(server_id)) is not None:
             return provider
-        if not self.configured:
-            raise ConflictError(NO_MEDIA_SERVER)
+        self.require_configured()
         server = next(
             (server for server in self.servers if self._id(server) == server_id), None
         )
@@ -240,25 +248,6 @@ class ProviderRegistry:
         if not links and failure is not None:
             raise failure
         return links
-
-    async def fetch_server_active_art_url(
-        self, server_id: int, server_item_id: str, art_type: ArtType
-    ) -> str | None:
-        """Return the image URL currently selected on one of the media servers."""
-        if not self.configured_server_id(server_id):
-            return None
-        provider = self.get(server_id)
-        try:
-            return await provider.get_active_art_url(server_item_id, art_type)
-        except MediaServerError as exc:
-            logger.debug(
-                "Could not read the active %s of %s item %s: %s",
-                art_type,
-                provider.server.title,
-                server_item_id,
-                exc,
-            )
-            return None
 
     def for_url(self, url: str) -> Provider | None:
         """Return the provider of the server *url* is on, if it is on one."""

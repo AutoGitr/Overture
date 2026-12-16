@@ -10,6 +10,10 @@ lazy from pydantic import (
     model_validator,
 )
 
+lazy from overture.collection_rules.fields import (
+    FIELDS,
+    OPERATORS,
+)
 lazy from overture.domain import (
     FieldKind,
     FilterField,
@@ -18,12 +22,8 @@ lazy from overture.domain import (
     TmdbChart,
     TmdbPersonRole,
 )
-lazy from overture.integrations.mdblist import mdblist_identifier
 lazy from overture.schemas.base import PositiveId, StrictBaseModel
-lazy from overture.utils.collection_fields import (
-    FIELDS,
-    OPERATORS,
-)
+lazy from overture.schemas.validators import mdblist_identifier
 
 
 class FieldCondition(StrictBaseModel):

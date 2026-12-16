@@ -1,14 +1,13 @@
 """Library service reads, writes and local images against an isolated database."""
 
 lazy import asyncio
+lazy import os
 lazy from datetime import UTC, datetime
 lazy from pathlib import Path
 lazy from typing import Any, cast
 lazy from unittest.mock import patch
 
 lazy import pytest
-lazy from fastapi import Response
-lazy from fastapi.responses import FileResponse
 lazy from PIL import Image
 lazy from sqlmodel import text
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
@@ -46,17 +45,19 @@ lazy from overture.media_servers.adapters import ProviderImageRequest, ServerSec
 lazy from overture.repositories.libraries import LibraryRepository
 lazy from overture.schemas.common import Status, StatusResponse
 lazy from overture.schemas.library import BulkItemOperation, MediaItemListResponse
-lazy from overture.schemas.records import DatabaseRecord
+lazy from overture.services import library as library_module
 lazy from overture.services.art.service import ArtService
-lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.downloads.queue import DownloadQueue
+lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.services.image_workers import ImageWorkers
-lazy from overture.services.library import service as library_module
-lazy from overture.services.library.service import LibraryService
+lazy from overture.services.library import LibraryService
+lazy from overture.services.records import database_record
 lazy from overture.services.removal import AssetRemover
+lazy from overture.services.served import Keep, ServedBytes, ServedFile
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.services.storage.media_files import PathTraversalError
-lazy from overture.services.themes.service import ThemesService
+lazy from overture.services.themes import ThemesService
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.assets import season_poster_candidates
 lazy from overture.utils.errors import InvalidRequestError, NotFoundError
@@ -64,12 +65,14 @@ lazy from overture.utils.hashing import compute_file_hash
 lazy from overture.utils.phash import PHASH_HEX_LENGTH
 lazy from overture.utils.time import utc_now
 lazy from overture.utils.types import JsonValue
-lazy from tests.factories import seed_asset, seed_theme
-lazy from tests.media_servers import TEST_SERVER, TEST_SERVER_ID, served_item
-lazy from tests.publishers import NullEventPublisher
-lazy from tests.runtime_helpers import (
+lazy from tests.helpers.factories import seed_asset, seed_theme
+lazy from tests.helpers.media_servers import TEST_SERVER, TEST_SERVER_ID, served_item
+lazy from tests.helpers.publishers import NullEventPublisher
+lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
+    RecordingPublisher,
     database_for,
+    make_downloads,
     make_local_assets,
     make_runtime,
     one_session,
@@ -82,7 +85,7 @@ async def _listed(
 ) -> MediaItemListResponse:
     """The library list as the client receives it."""
     response = await service.list_items(media_type=media_type)
-    return MediaItemListResponse.model_validate_json(bytes(response.body))
+    return MediaItemListResponse.model_validate_json(response.content)
 
 
 def _library_service(
@@ -820,8 +823,7 @@ async def _poster_movie(
     return file_hash
 
 
-def _response_image(response: Response) -> tuple[str | None, tuple[int, int]]:
-    assert isinstance(response, FileResponse)
+def _response_image(response: ServedFile) -> tuple[str | None, tuple[int, int]]:
     with Image.open(response.path) as image:
         image.load()
         return image.format, image.size
@@ -848,13 +850,13 @@ async def test_local_image_display_is_downscaled_to_avif_and_served_from_cache(
         version=file_hash,
     )
 
-    assert isinstance(response, FileResponse)
+    assert isinstance(response, ServedFile)
     assert response.media_type == "image/avif"
     assert Path(response.path) == (
         tmp_path / "cache" / "thumbs" / file_hash[:2] / f"{file_hash}.avif"
     )
     assert _response_image(response) == ("AVIF", (400, 600))
-    assert response.headers["Cache-Control"] == "private, max-age=31536000, immutable"
+    assert response.keep is Keep.FOREVER
 
     # Once cached, serving never touches the media folder again.
     (folder / "poster.jpg").unlink()
@@ -864,7 +866,7 @@ async def test_local_image_display_is_downscaled_to_avif_and_served_from_cache(
         size=None,
         version=file_hash,
     )
-    assert isinstance(cached_original, FileResponse)
+    assert isinstance(cached_original, ServedFile)
     assert Path(cached_original.path) == (
         tmp_path / "cache" / "originals" / file_hash[:2] / f"{file_hash}.jpg"
     )
@@ -903,7 +905,7 @@ async def test_local_image_is_not_cached_for_another_version_or_a_changed_file(
         size=ImageSize.DISPLAY,
         version="old",
     )
-    assert stale_url.headers["Cache-Control"] == "no-cache"
+    assert stale_url.keep is Keep.NEVER
 
 
 async def test_local_image_serves_cached_original_without_size_and_avif_thumb_with_size(
@@ -929,15 +931,15 @@ async def test_local_image_serves_cached_original_without_size_and_avif_thumb_wi
         version=file_hash,
     )
 
-    assert isinstance(original, FileResponse)
+    assert isinstance(original, ServedFile)
     assert original.media_type == "image/jpeg"
     assert Path(original.path).is_relative_to(tmp_path / "cache" / "originals")
-    assert original.headers["Cache-Control"] == "private, max-age=31536000, immutable"
+    assert original.keep is Keep.FOREVER
 
-    assert isinstance(display, FileResponse)
+    assert isinstance(display, ServedFile)
     assert display.media_type == "image/avif"
     assert Path(display.path).is_relative_to(tmp_path / "cache" / "thumbs")
-    assert display.headers["Cache-Control"] == "private, max-age=31536000, immutable"
+    assert display.keep is Keep.FOREVER
 
 
 async def test_local_image_rejects_season_artwork_for_an_item(
@@ -1030,14 +1032,16 @@ async def test_local_season_poster_is_downscaled_and_cached_while_current(
 
     assert response.media_type == "image/avif"
     assert _response_image(response) == ("AVIF", (400, 600))
-    assert response.headers["Cache-Control"] == "private, max-age=31536000, immutable"
+    assert response.keep is Keep.FOREVER
 
 
+@pytest.mark.parametrize("readable", [True, False])
 async def test_refresh_imports_unchanged_recorded_file_when_cache_is_cold(
     tmp_path: Path,
     database: Database,
     *,
     app_config: Settings,
+    readable: bool,
 ) -> None:
     folder = tmp_path / "Movie"
     poster = folder / "poster.jpg"
@@ -1069,12 +1073,17 @@ async def test_refresh_imports_unchanged_recorded_file_when_cache_is_cold(
     )
     assert not image_cache.has_original(file_hash)
     assert not image_cache.has_thumb(file_hash)
+    if not readable:
+        # Bytes that are no image, with the stat the record holds.
+        poster.write_bytes(b"x" * file_stat.st_size)
+        os.utime(poster, ns=(file_stat.st_atime_ns, file_stat.st_mtime_ns))
 
-    changed = await local_assets.refresh(1, themes=False)
+    changed = await local_assets.refresh(1, kinds={ServerAsset.POSTER})
 
-    assert changed is False
-    assert image_cache.has_original(file_hash)
-    assert image_cache.has_thumb(file_hash)
+    # A file the cache cannot take back is read again, and recorded as it is.
+    assert changed is not readable
+    assert image_cache.has_original(file_hash) is readable
+    assert image_cache.has_thumb(file_hash) is readable
 
 
 async def test_catalog_themerrdb_separation_and_completeness(
@@ -1229,9 +1238,9 @@ def proxied(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Answer every proxied image request; record the URLs proxied."""
     urls: list[str] = []
 
-    async def proxy(request: ProviderImageRequest, **_kwargs: object) -> Response:
+    async def proxy(request: ProviderImageRequest, **_kwargs: object) -> ServedBytes:
         urls.append(request.url)
-        return Response(b"image", media_type="image/jpeg")
+        return ServedBytes(b"image", "image/jpeg")
 
     monkeypatch.setattr(library_module, "proxy_provider_image", proxy)
     return urls
@@ -1240,7 +1249,7 @@ def proxied(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def _service(database: Database, server: ArtServer) -> LibraryService:
     return LibraryService(
         database=database,
-        downloads=cast("DownloadService", None),
+        downloads=cast("DownloadQueue", None),
         publisher=NullEventPublisher(),
         asset_storage=cast("AssetStorage", None),
         image_cache=unused(ImageCache),
@@ -1358,7 +1367,7 @@ async def test_item_provider_art_is_proxied_by_its_server_id(
         1, ArtType.POSTER, ImageSize.DISPLAY
     )
 
-    assert response.body == b"image"
+    assert response.content == b"image"
     assert server.art_requests == [("s1", ArtType.POSTER, ImageSize.DISPLAY)]
     assert proxied == ["http://plex.local/s1"]
     for item_id, art_type, kind in (
@@ -1461,7 +1470,7 @@ def test_record_rows_name_the_asset_and_server_a_delivery_is_on() -> None:
         ("collection_rules", {"id": 19}),
     ]
 
-    record = DatabaseRecord.of(
+    record = database_record(
         rows, StatusResponse(status=Status.OK), libraries={}, servers={6: "Jellyfin"}
     )
 
@@ -1510,3 +1519,59 @@ async def test_the_list_is_built_once_until_a_write_commits(
         "Ronin",
     ]
     assert built == 2
+
+
+async def test_a_deleted_title_goes_with_its_downloads_and_its_files_stay(
+    tmp_path: Path, *, database: Database, app_config: Settings
+) -> None:
+    folder = tmp_path / "Movie"
+    folder.mkdir()
+    (folder / "poster.jpg").write_bytes(b"poster")
+    publisher = RecordingPublisher()
+    runtime = make_runtime(
+        config_dir=tmp_path / "config",
+        database=database,
+        app_config=app_config,
+        events=publisher,
+        downloads=make_downloads(
+            publisher,
+            provider_registry=NoopProviderRegistry(),
+            asset_storage=AssetStorage(app_config=app_config),
+            image_workers=unused(ImageWorkers),
+            image_clients=unused(ProxyClientManager),
+            youtube_resolver=unused(YouTubeResolver),
+            app_config=app_config,
+            database=database,
+        ).queue,
+    )
+    async with database.write_session() as session:
+        session.add(
+            served_item(
+                id=1,
+                media_type=MediaType.MOVIE,
+                title="Movie",
+                folder_path=str(folder),
+                server_item_id="srv-1",
+            )
+        )
+        await session.flush()
+        session.add(
+            DownloadJob(
+                id="job-7",
+                job_type=JobType.THEME,
+                media_item_id=1,
+                created_at=utc_now(),
+                target_url="abcDEF123_4",
+            )
+        )
+
+    await runtime.library.delete_item(1)
+
+    async with database.read_session() as session:
+        assert await session.get(MediaItem, 1) is None
+        job = await session.get(DownloadJob, "job-7")
+    assert job is None or job.status is JobStatus.CANCELLED
+    assert (folder / "poster.jpg").read_bytes() == b"poster"
+    assert "library.item.removed" in publisher.names()
+    with pytest.raises(NotFoundError):
+        await runtime.library.delete_item(1)

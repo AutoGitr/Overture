@@ -24,6 +24,7 @@ lazy from overture.schemas.catalog import (
     ContributionIssue,
 )
 lazy from overture.schemas.common import StatusResponse
+lazy from overture.web.served import file_response
 
 CatalogMediaTypePath = Annotated[CatalogMediaType, Path(description="Entry kind")]
 EntryKeyPath = Annotated[
@@ -47,7 +48,7 @@ _CATALOG_OFF = errors({409: "OvertureDB is disabled"})
 )
 async def export_catalog_selections(catalog: CatalogDep) -> Response:
     """Download saved selections as an archive for an OvertureDB contribution."""
-    return await catalog.export_selections()
+    return file_response(await catalog.export_selections())
 
 
 @router.get("/status")

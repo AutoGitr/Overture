@@ -13,7 +13,7 @@ lazy from overture.domain import MediaType, Workflow
 lazy from overture.migrations.head import versions_at_head
 lazy from overture.schemas.backup import BackupRetention
 lazy from overture.services.backup.files import BackupStore
-lazy from tests.media_servers import seed_test_server, served_item
+lazy from tests.helpers.media_servers import seed_test_server, served_item
 
 
 async def test_a_live_backup_restores_data_and_starts_at_schema_head(

@@ -13,7 +13,7 @@ CPython's license.
 
 | Component | License |
 | --- | --- |
-| aiosqlite, Alembic, FastAPI, jsonschema, Pydantic Settings, SQLAlchemy, SQLModel | MIT |
+| aiosqlite, Alembic, FastAPI, jsonschema, Pydantic, Pydantic Settings, SQLAlchemy, SQLModel | MIT |
 | greenlet | MIT and Python Software Foundation License Version 2 |
 | argon2-cffi, python-dotenv | MIT |
 | argon2-cffi-bindings | MIT (bundled Argon2 reference implementation: Apache-2.0 or CC0-1.0) |
@@ -23,10 +23,10 @@ CPython's license.
 | Authlib, httpx2, joserfc | BSD-3-Clause |
 | Pillow | MIT-CMU |
 | fontTools | MIT |
-| Uvicorn | BSD-3-Clause |
+| Starlette, Uvicorn | BSD-3-Clause |
 | yt-dlp | Unlicense |
 | yt-dlp-ejs | Unlicense, MIT, and ISC components |
-| Svelte, Vite, TanStack Query, sv-router | MIT |
+| Svelte, Vite, TanStack Query, sv-router, clsx, Workbox | MIT |
 | Lucide | ISC |
 | Deno | MIT; official binary imported from `denoland/deno:bin`; license is in `licenses/Deno-LICENSE.txt` |
 | FFmpeg and FFprobe | GPL-3.0-or-later build (`--enable-gpl --enable-version3`); static multi-arch binaries imported from `mwader/static-ffmpeg`; see the [upstream build configuration](https://github.com/wader/static-ffmpeg) and [FFmpeg legal page](https://ffmpeg.org/legal.html). |

@@ -16,14 +16,14 @@ lazy from overture.db.session import CHUNK_SIZE, Database
 lazy from overture.domain import ArtType, MediaType, ServerAsset
 lazy from overture.schemas.library import BulkItemOperation
 lazy from overture.utils.art_urls import PublicArtUrl
-lazy from tests.factories import (
+lazy from tests.helpers.factories import (
     file_hash_of,
     seed_asset,
     seed_theme,
     theme_file_hash,
     theme_of,
 )
-lazy from tests.runtime_helpers import RecordingPublisher, make_runtime
+lazy from tests.helpers.runtime_helpers import RecordingPublisher, make_runtime
 
 
 @pytest.mark.parametrize(

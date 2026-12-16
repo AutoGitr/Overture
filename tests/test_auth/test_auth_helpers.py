@@ -11,7 +11,7 @@ lazy from overture.config import Settings
 lazy from overture.db.models.auth_session import AuthSession
 lazy from overture.db.session import Database
 lazy from overture.schemas.auth import LoginRequest
-lazy from overture.services.auth import AuthService
+lazy from overture.services.auth.service import AuthService
 lazy from overture.utils.errors import (
     NotSignedInError,
     OvertureError,
@@ -138,7 +138,7 @@ async def test_failed_and_refused_sign_ins_are_warnings_naming_the_client(
 ) -> None:
     service = AuthService(app_config, database, password_verifier=_never_verify)
     body = LoginRequest.model_validate({"password": "hunter2-attempt"})
-    caplog.set_level(logging.WARNING, logger="overture.services.auth")
+    caplog.set_level(logging.WARNING, logger="overture.services.auth.service")
 
     for _ in range(6):
         with pytest.raises(OvertureError):

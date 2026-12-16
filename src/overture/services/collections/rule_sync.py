@@ -5,6 +5,7 @@ lazy from collections.abc import Mapping
 
 lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import UNMANAGED_REFUSAL, CollectionKind, SyncMode
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.repositories.collection_items import (
@@ -12,9 +13,14 @@ lazy from overture.repositories.collection_items import (
     CollectionItemRepository,
 )
 lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.services.collection_policy.copies import (
+    CollectionCopy,
+    CopyKey,
+    copy_keys,
+)
+lazy from overture.services.collection_policy.destinations import place_collection
+lazy from overture.services.collection_policy.effective import CollectionPolicy
 lazy from overture.services.collections.access import CollectionAccess, LibraryScope
-lazy from overture.services.collections.copies import CollectionCopy, CopyKey, copy_keys
-lazy from overture.services.collections.destinations import place_collection
 lazy from overture.services.collections.display import saved_identity
 lazy from overture.services.collections.editor import (
     CollectionEditor,
@@ -23,7 +29,6 @@ lazy from overture.services.collections.editor import (
     store_placement,
 )
 lazy from overture.services.collections.membership import Membership
-lazy from overture.services.collections.policy import CollectionPolicy
 lazy from overture.services.collections.post_sync import PostSync
 lazy from overture.services.collections.rules import criteria_of, library_criteria
 lazy from overture.services.collections.sources import SourceResolver
@@ -302,7 +307,9 @@ class RuleSync:
                 if item.id not in chosen and item.library_id in wanted:
                     wanted[item.library_id].append(item)
             append = False
-        member_count = await self._member_count(row, wanted, append=append)
+        member_count = len({item.id for items in wanted.values() for item in items})
+        if append and member_count < policy.minimum_items:
+            member_count = await self._appended_count(row, wanted)
         if member_count < policy.minimum_items:
             below = (
                 f"{member_count} of the {policy.minimum_items} titles its minimum needs"
@@ -327,30 +334,23 @@ class RuleSync:
                 await self._membership.prune_labels(scope.library_id, scope.media_type)
         return outcome
 
-    async def _member_count(
-        self,
-        row: MediaCollection,
-        wanted: Mapping[str, list[CollectionItem]],
-        *,
-        append: bool,
+    async def _appended_count(
+        self, row: MediaCollection, wanted: Mapping[str, list[CollectionItem]]
     ) -> int:
-        """How many titles the sync leaves; append keeps what the servers hold."""
-        chosen: set[Held] = {item.id for items in wanted.values() for item in items}
-        if not append:
-            return len(chosen)
-        kept: set[Held] = set()
+        """How many titles *wanted* and what the servers hold make together."""
+        titles: set[Held] = {item.id for items in wanted.values() for item in items}
         for server_id, server_item_id in copy_keys(row.copies):
             if not self._access.servers.configured(server_id):
                 continue
             held = await self._access.servers.collections(server_id).member_ids(
                 server_item_id
             )
-            kept.update(await self._editor.held(server_id, held))
-        return len(kept | chosen)
+            titles.update(await self._editor.held(server_id, held))
+        return len(titles)
 
     async def _save_placement(self, row: MediaCollection) -> None:
         async with self._access.database.write_session() as session:
-            saved = await self._access.require(session, row.id or 0)
+            saved = await self._access.require(session, stored_id(row))
             await store_placement(session, saved, row, self._access.provider_registry)
 
     async def _refresh_source_summary(
@@ -397,13 +397,13 @@ class RuleSync:
             return False
         async with self._access.database.write_session() as session:
             saved = await CollectionRepository(session).clear_server_copies(
-                row.id or 0, utc_now(), gone
+                stored_id(row), utc_now(), gone
             )
             if saved is not None:
                 place_collection(saved, self._access.provider_registry)
                 session.add(saved)
         for part in row.libraries:
-            if CopyKey(part.server_id, part.server_item_id or "") in gone:
+            if (part.server_id, part.server_item_id) in gone:
                 part.server_item_id = None
                 part.server_path = None
         return True
@@ -440,23 +440,25 @@ class RuleSync:
                 self._access.database.write_session() as session,
             ):
                 # Read again under its lock: a sync may have moved or adopted it.
-                other = await CollectionRepository(session).get(listed.id or 0)
+                other = await CollectionRepository(session).get(stored_id(listed))
                 if other is None or other.rule is not None:
                     continue
-                saved = await self._access.require(session, row.id or 0)
+                saved = await self._access.require(session, stored_id(row))
                 held = {
                     part.library_id: (part.server_item_id, part.server_path)
                     for part in other.libraries
                     if part.library_id in waiting and part.server_item_id
                 }
+                if not held:
+                    continue
                 for part in saved.libraries:
                     if part.library_id in held:
                         part.server_item_id, part.server_path = held[part.library_id]
                 place_collection(saved, self._access.provider_registry)
                 session.add(saved)
-                await CollectionRepository(session).delete_ids([other.id or 0])
+                await CollectionRepository(session).delete_ids([stored_id(other)])
                 save_placement(row, saved)
-            waiting -= set(other.library_ids)
+            waiting -= held.keys()
 
     async def _mark_synced(self, collection_id: int) -> None:
         async with self._access.database.write_session() as session:

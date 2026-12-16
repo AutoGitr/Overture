@@ -64,3 +64,18 @@ async def test_a_failing_holder_releases_the_key() -> None:
     assert locks.tracked_keys == 0
     async with locks.acquire("poster"):
         pass
+
+
+async def test_a_task_taking_a_key_it_holds_is_refused_rather_than_hanging() -> None:
+    locks = KeyedLock[int]()
+
+    async with locks.acquire(1):
+        with pytest.raises(RuntimeError, match="already holds"):
+            async with locks.acquire(1):
+                pass
+        async with locks.acquire(2):
+            pass
+
+    async with locks.acquire(1):
+        pass
+    assert locks.tracked_keys == 0

@@ -24,9 +24,33 @@
       "allowedVersions": "<8"
     },
     {
+      "description": "@hey-api/shared pins a semver 7 with a known advisory; the override gives it the patched 7, and the override is removed once @hey-api/shared depends on one itself",
+      "matchPackageNames": ["semver"],
+      "matchDepTypes": ["overrides"],
+      "allowedVersions": "<8"
+    },
+    {
+      "description": "Overture's own test and dependency tools update with the rest of the tooling",
+      "matchPackageNames": ["deptry", "hypothesis", "mutmut"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pinDigest"],
+      "groupName": "Tooling, Linters & Testing Rules"
+    },
+    {
       "description": "Deno's image tags start with the name of the variant, which no built-in versioning reads",
       "matchPackageNames": ["denoland/deno"],
       "versioning": "regex:^(?<compatibility>[a-z]+)-(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
+    },
+    {
+      "description": "static-ffmpeg tags a release with two or three numbers and a rebuild with -N, which docker versioning holds apart as incompatible",
+      "matchPackageNames": ["mwader/static-ffmpeg"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)(?:\\.(?<patch>\\d+))?(?:-(?<build>\\d+))?$"
+    },
+    {
+      "description": "The native archive's oldest supported releases, pinned by codename, move only with the support policy, by hand",
+      "matchFileNames": ["packaging/linux/test.Dockerfile"],
+      "matchCurrentValue": "/^[a-z]+$/",
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "enabled": false
     },
     {
       "description": "Finished rather than abandoned: deepmerge comes only through Vite's plugins and argon2-cffi is the reference Argon2 binding",

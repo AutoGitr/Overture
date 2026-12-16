@@ -10,7 +10,6 @@ lazy import sys
 lazy from datetime import datetime, tzinfo
 lazy from typing import override
 
-lazy from overture.config import Settings
 lazy from overture.utils.security import Redactor
 
 _RESET = "\x1b[0m"
@@ -61,7 +60,9 @@ class LogFormatter(logging.Formatter):
         return f"{time} {level} {name} {body}"
 
 
-def configure_logging(config: Settings, redactor: Redactor) -> None:
+def configure_logging(
+    *, level: str, colour: bool, timezone: tzinfo, redactor: Redactor
+) -> None:
     """Route every record through one redacting handler on standard output.
 
     Libraries log at ``WARNING`` and above, so the log shows what Overture did
@@ -72,14 +73,14 @@ def configure_logging(config: Settings, redactor: Redactor) -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(
         LogFormatter(
-            timezone=config.tzinfo,
+            timezone=timezone,
             redactor=redactor,
-            colour=config.LOG_COLOUR,
+            colour=colour,
         )
     )
-    logging.basicConfig(level=config.LOG_LEVEL.upper(), handlers=[handler], force=True)
-    verbose = logging.DEBUG if config.LOG_LEVEL == "debug" else logging.WARNING
-    for name, level in {
+    logging.basicConfig(level=level.upper(), handlers=[handler], force=True)
+    verbose = logging.DEBUG if level == "debug" else logging.WARNING
+    for name, library_level in {
         "alembic": verbose,
         "httpx2": verbose,
         "uvicorn": verbose,
@@ -87,4 +88,4 @@ def configure_logging(config: Settings, redactor: Redactor) -> None:
         "httpcore2": logging.WARNING,
         "PIL": logging.WARNING,
     }.items():
-        logging.getLogger(name).setLevel(level)
+        logging.getLogger(name).setLevel(library_level)

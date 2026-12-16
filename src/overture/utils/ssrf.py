@@ -11,6 +11,22 @@ _ALLOWED_SCHEMES = {"http", "https"}
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 """Host names that always mean this machine."""
 
+PLEX_DIRECT_DOMAIN = "plex.direct"
+"""The domain of Plex's HTTPS connection hosts."""
+
+
+def in_plex_direct_domain(hostname: str) -> bool:
+    """Return whether *hostname* is Plex's HTTPS connection domain or a host in it."""
+    hostname = hostname.lower().rstrip(".")
+    return hostname == PLEX_DIRECT_DOMAIN or hostname.endswith(f".{PLEX_DIRECT_DOMAIN}")
+
+
+def is_plex_direct_host(hostname: str) -> bool:
+    """Return whether *hostname* is a host in Plex's HTTPS connection domain."""
+    return in_plex_direct_domain(hostname) and (
+        hostname.lower().rstrip(".") != PLEX_DIRECT_DOMAIN
+    )
+
 
 async def is_private_url(
     url: str, *, dns_cache: dict[str, asyncio.Task[bool]] | None = None

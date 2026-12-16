@@ -6,7 +6,7 @@
   import { consumeLoginError } from "./lib/auth/loginError";
   import { loginRoute } from "./lib/auth/loginRoute";
   import { session } from "./lib/auth/session.svelte";
-  import ProductBrand from "./lib/components/ProductBrand.svelte";
+  import ProductBrand from "./lib/components/app/ProductBrand.svelte";
   import { isApiError } from "./lib/rest/transport";
   import { oidcLoginUrl } from "./lib/rest/urls";
   import { errorMessage } from "./lib/utils/errors";

@@ -9,7 +9,6 @@ import type {
   TmdbItemPreview,
   TmdbSeasonPreview,
 } from "../../generated/rest/types.gen";
-import type { CatalogContext } from "../utils/catalogDraft";
 
 /**
  * Observe an item's seasons.
@@ -28,7 +27,8 @@ export function createSeasonsQuery(item: () => MediaItemRead | null) {
 export type SeasonSource = {
   item: MediaItemRead | null;
   preview: TmdbItemPreview | null;
-  catalog?: CatalogContext | null;
+  /** A catalog entry, whose seasons come with it. */
+  catalog?: { seasons: TmdbSeasonPreview[] } | null;
 };
 
 /**

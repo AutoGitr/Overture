@@ -3,7 +3,13 @@
 lazy from collections.abc import Sequence
 
 lazy from overture.config import Settings
-lazy from overture.domain import FilterOperator, Integration, MediaType, SourceType
+lazy from overture.domain import (
+    FilterOperator,
+    Integration,
+    MediaType,
+    SourceType,
+    TmdbSearchBy,
+)
 lazy from overture.integrations.arr import ArrClient
 lazy from overture.integrations.mdblist import MDBListClient, MdblistList
 lazy from overture.integrations.tmdb import TMDBClient
@@ -210,7 +216,8 @@ class SourceResolver:
         """TMDB keywords named like *query*, none without a TMDB token."""
         if not self._config.tmdb_configured:
             return ()
-        return await self._tmdb.search_keywords(query)
+        found = await self._tmdb.search_named(TmdbSearchBy.KEYWORD, query)
+        return tuple(keyword.name for keyword in found)
 
     async def mdblist_lists(self, query: str) -> list[MdblistList]:
         """Public MDBList lists named like *query*.

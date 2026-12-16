@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
-  import { CatalogBrowsing } from "../../utils/catalogBrowsing.svelte";
+  import { CatalogBrowsing } from "../../features/catalog/catalogBrowsing.svelte";
   import { goToLibrary, routeScope } from "../routes";
 
   let { children }: { children: Snippet } = $props();

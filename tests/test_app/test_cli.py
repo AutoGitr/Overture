@@ -24,9 +24,13 @@ lazy from overture.config import (
     write_configuration,
 )
 lazy from overture.db.session import Database
-lazy from overture.passwords import hash_password, validate_hash, verify_password
-lazy from overture.services.themes.youtube_resolver import THEME_TOOLS
-lazy from tests.runtime_helpers import make_runtime
+lazy from overture.services.downloads.youtube import THEME_TOOLS
+lazy from overture.utils.passwords import (
+    hash_password,
+    validate_hash,
+    verify_password,
+)
+lazy from tests.helpers.runtime_helpers import make_runtime
 
 
 @pytest.fixture(autouse=True)
@@ -453,6 +457,9 @@ def test_serve_passes_owned_runtime_and_logging_to_uvicorn(
     application = object()
     create = Mock(return_value=application)
     run = Mock()
+    order = Mock()
+    order.attach_mock(configure, "configure_logging")
+    order.attach_mock(run, "run")
     monkeypatch.setattr(cli, "build_runtime", build)
     monkeypatch.setattr(cli, "configure_logging", configure)
     monkeypatch.setattr(cli, "create_app", create)
@@ -461,7 +468,12 @@ def test_serve_passes_owned_runtime_and_logging_to_uvicorn(
     cli.serve(app_config)
 
     build.assert_called_once_with(app_settings=app_config)
-    configure.assert_called_once_with(app_config, runtime.redactor)
+    configure.assert_called_once_with(
+        level=app_config.LOG_LEVEL,
+        colour=app_config.LOG_COLOUR,
+        timezone=app_config.tzinfo,
+        redactor=runtime.redactor,
+    )
     create.assert_called_once_with(runtime)
     run.assert_called_once_with(
         application,
@@ -472,6 +484,8 @@ def test_serve_passes_owned_runtime_and_logging_to_uvicorn(
         log_config=None,
         access_log=False,
     )
+    # Logging is configured once, before uvicorn starts.
+    assert [name for name, *_ in order.mock_calls] == ["configure_logging", "run"]
 
 
 def test_setup_switches_from_password_to_oidc(

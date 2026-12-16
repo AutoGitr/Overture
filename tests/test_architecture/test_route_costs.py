@@ -18,9 +18,9 @@ lazy from overture.db.session import Database
 lazy from overture.domain import ArtType, MediaType, TermKind
 lazy from overture.repositories.terms import TermRepository
 lazy from overture.utils.time import utc_now
-lazy from tests.factories import seed_asset
-lazy from tests.media_servers import served_item
-lazy from tests.workload import Workload, recording
+lazy from tests.helpers.factories import seed_asset
+lazy from tests.helpers.media_servers import served_item
+lazy from tests.helpers.workload import Workload, recording
 
 _TITLES = 100
 #: The statements any one read may take, whatever the library holds.

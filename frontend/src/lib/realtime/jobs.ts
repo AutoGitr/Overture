@@ -12,6 +12,7 @@ import { auditFixState } from "../stores/auditFixState.svelte";
 import { notify } from "../stores/notificationState.svelte";
 import { auditState } from "../stores/auditState.svelte";
 import { jobEventErrorMessage, type JobEventErrorLike } from "../utils/errors";
+import { keysOf } from "../utils/records";
 
 /** Every job a popup follows, by its kind. Downloads are tracked per item. */
 export const JOB_STATES = {
@@ -112,7 +113,7 @@ export function resetJobStates(except: ReadonlySet<string | null> = new Set()): 
 export function jobLifecycleOf(
   event: string,
 ): { kind: FollowedKind; status: LifecycleStatus } | null {
-  for (const kind of Object.keys(JOB_STATES) as FollowedKind[]) {
+  for (const kind of keysOf(JOB_STATES)) {
     const prefix = `${JOB_EVENT_PREFIXES[kind]}.`;
     if (!event.startsWith(prefix)) continue;
     const status = event.slice(prefix.length);

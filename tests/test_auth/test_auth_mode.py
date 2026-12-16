@@ -17,11 +17,11 @@ lazy from overture.dependencies import get_auth
 lazy from overture.main import create_app, websocket_endpoint
 lazy from overture.runtime import RuntimeServices, build_runtime
 lazy from overture.schemas.auth import LoginRequest
-lazy from overture.services.auth import AuthService
-lazy from overture.services.oidc import OIDCService
+lazy from overture.services.auth.oidc import OIDCService
+lazy from overture.services.auth.service import AuthService
 lazy from overture.utils.errors import NotFoundError
-lazy from tests.media_servers import attach_servers
-lazy from tests.oidc_provider import TestOIDCProvider
+lazy from tests.helpers.media_servers import attach_servers
+lazy from tests.helpers.oidc_provider import TestOIDCProvider
 
 
 async def _async_noop(*_args: object, **_kwargs: object) -> None:

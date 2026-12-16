@@ -14,8 +14,7 @@ export function slugify(title: string): string {
     .toLowerCase()
     .replaceAll(/['\u{2019}]/gu, "")
     .replaceAll(/[^a-z0-9\s-]/g, "")
-    .replaceAll(/\s+/g, "-")
-    .replaceAll(/-+/g, "-")
+    .replaceAll(/[\s-]+/g, "-")
     .replaceAll(/^-|-$/g, "");
 }
 

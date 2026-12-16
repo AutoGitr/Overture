@@ -15,7 +15,7 @@ lazy from overture.repositories.collection_items import (
     TermSelection,
 )
 lazy from overture.repositories.terms import TermRepository
-lazy from tests.media_servers import served_item
+lazy from tests.helpers.media_servers import served_item
 
 
 async def _terms(session: AsyncSession) -> int:

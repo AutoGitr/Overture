@@ -100,6 +100,8 @@ export default defineConfig(({ mode }) => ({
     // The backend package serves the build, so it is written into it.
     outDir: "../src/overture/frontend",
     emptyOutDir: true,
+    // The licenses of the code the build bundles, which ship beside it.
+    license: { fileName: "licenses.md" },
     rolldownOptions: {
       output: {
         codeSplitting: {

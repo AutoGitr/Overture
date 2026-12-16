@@ -13,7 +13,6 @@ lazy from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 lazy from sqlmodel import func, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture import protocols
 lazy from overture.db import metadata
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import as_writer, configure_sqlite
@@ -25,9 +24,9 @@ lazy from overture.jobs.tally import JobTally
 lazy from overture.schemas.backup import BackupRetention
 lazy from overture.services.backup.files import BackupStore
 lazy from overture.utils.types import JsonValue
-lazy from overture.ws.connection_manager import ConnectionManager
-lazy from tests.media_servers import seed_test_server, served_item
-lazy from tests.runtime_helpers import RecordingPublisher, database_for
+lazy from overture.ws.connection_manager import ClientConnection, ConnectionManager
+lazy from tests.helpers.media_servers import seed_test_server, served_item
+lazy from tests.helpers.runtime_helpers import RecordingPublisher, database_for
 
 pytestmark = pytest.mark.serial
 
@@ -189,7 +188,7 @@ async def test_broadcast_and_reconnect_soak_drops_only_failed_clients() -> None:
     manager = ConnectionManager()
     clients = [_Client(fail_after=5 if index % 7 == 0 else None) for index in range(24)]
     for client in clients:
-        await manager.connect(cast("protocols.ClientConnection", client))
+        await manager.connect(cast("ClientConnection", client))
 
     broadcasts = _rounds(100)
     for sequence in range(broadcasts):
@@ -202,15 +201,15 @@ async def test_broadcast_and_reconnect_soak_drops_only_failed_clients() -> None:
     assert all(len(client.messages) == broadcasts for client in healthy)
 
     reconnected = _Client()
-    await manager.connect(cast("protocols.ClientConnection", reconnected))
+    await manager.connect(cast("ClientConnection", reconnected))
     await manager.send_realtime_snapshot(
-        cast("protocols.ClientConnection", reconnected), _Snapshot()
+        cast("ClientConnection", reconnected), _Snapshot()
     )
     await asyncio.sleep(0)
     assert '"event": "realtime.snapshot"' in reconnected.messages[-1]
 
     for client in [*clients, reconnected]:
-        manager.disconnect(cast("protocols.ClientConnection", client))
+        manager.disconnect(cast("ClientConnection", client))
     await manager.close()
     assert manager.active_connections == 0
 

@@ -13,6 +13,12 @@ lazy from pydantic import field_validator
 lazy from sqlmodel import JSON, CheckConstraint, Field, SQLModel
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
+lazy from overture.collection_rules.formats import (
+    SORT_TITLE_FORMAT_LENGTH,
+    SUMMARY_FORMAT_LENGTH,
+    validate_sort_title_format,
+    validate_summary_format,
+)
 lazy from overture.db.columns import enum_type, typed_columns
 lazy from overture.domain import (
     DEFAULT_COLLECTION_ORDER,
@@ -29,12 +35,6 @@ lazy from overture.domain import (
     SyncMode,
     TmdbLanguageFilter,
     Workflow,
-)
-lazy from overture.utils.collection_formats import (
-    SORT_TITLE_FORMAT_LENGTH,
-    SUMMARY_FORMAT_LENGTH,
-    validate_sort_title_format,
-    validate_summary_format,
 )
 
 #: The settings row is a singleton; pinning its key makes that a database rule

@@ -2,6 +2,15 @@
 
 lazy from collections.abc import Collection, Iterable, Mapping
 
+lazy from overture.collection_rules.fields import (
+    DIMENSIONS,
+    available_orders,
+    dimension_available,
+    field_available,
+    field_label,
+    field_operators,
+    library_field_available,
+)
 lazy from overture.domain import (
     SMART_CUSTOM_ORDER,
     CollectionMode,
@@ -19,18 +28,9 @@ lazy from overture.schemas.collections import (
     CollectionRuleWrite,
 )
 lazy from overture.schemas.criteria import FilterGroup, TmdbChartSource
+lazy from overture.services.collection_policy.effective import CollectionPolicy
 lazy from overture.services.collections.access import CollectionAccess
-lazy from overture.services.collections.policy import CollectionPolicy
 lazy from overture.services.collections.sources import SourceResolver
-lazy from overture.utils.collection_fields import (
-    DIMENSIONS,
-    available_orders,
-    dimension_available,
-    field_available,
-    field_label,
-    field_operators,
-    library_field_available,
-)
 lazy from overture.utils.errors import InvalidRequestError
 lazy from overture.utils.text import spoken_list
 
@@ -53,7 +53,7 @@ class CollectionValidator:
 
     A collection may span servers that differ in what they keep: a choice is
     accepted when one of its servers can keep it, and the others fall back to
-    their nearest (:mod:`overture.utils.collection_fields`). Criteria belong
+    their nearest (:mod:`overture.collection_rules.fields`). Criteria belong
     to one library, so they are checked against its server.
     """
 

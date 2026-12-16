@@ -178,21 +178,24 @@ describe("log target counts", () => {
 describe("downloading", () => {
   it("is on while deciding is over and queued downloads have not all settled", () => {
     const state = new AssetsJobState<AssetsArtJobEvent>("Art matching failed");
-    state.handleStarted(assetsArtEvent({ total: 2 }));
+    state.handleStarted(assetsArtEvent({ total: 4 }));
 
-    state.handleProgress(assetsArtEvent({ done: 1, settled: 0, log_targets: { Queued: 2 } }));
+    state.handleProgress(assetsArtEvent({ done: 3, settled: 0, log_targets: { Queued: 2 } }));
     expect(state.unsettled).toBe(2);
+    expect(state.progress).toBe(25);
     expect(state.downloading).toBe(false);
 
-    state.handleProgress(assetsArtEvent({ done: 2, settled: 1, log_targets: { Queued: 2 } }));
+    state.handleProgress(assetsArtEvent({ done: 4, settled: 1, log_targets: { Queued: 2 } }));
     expect(state.unsettled).toBe(1);
+    expect(state.progress).toBe(75);
     expect(state.downloading).toBe(true);
 
     // A failed download settles too, so the run is not stuck "downloading".
     state.handleProgress(
-      assetsArtEvent({ done: 2, settled: 2, log_targets: { Queued: 2, Downloaded: 1, Error: 1 } }),
+      assetsArtEvent({ done: 4, settled: 2, log_targets: { Queued: 2, Downloaded: 1, Error: 1 } }),
     );
     expect(state.unsettled).toBe(0);
+    expect(state.progress).toBe(100);
     expect(state.downloading).toBe(false);
   });
 

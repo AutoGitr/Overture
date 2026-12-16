@@ -26,7 +26,7 @@ lazy from overture.utils.errors import (
     UnsupportedMediaError,
     UpstreamError,
 )
-lazy from overture.utils.request_logging import note_failure
+lazy from overture.web.request_logging import note_failure
 
 #: The status each kind of failure is answered with. A subclass answers as the
 #: nearest kind it has, and a failure of no kind is one of Overture's own.

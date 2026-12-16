@@ -9,11 +9,11 @@ lazy from overture.services.downloads.results import (
     DownloadTarget,
     PreparedDownload,
 )
-lazy from overture.services.storage.assets import AssetStorage, require_folder_path
-lazy from overture.services.themes.youtube_resolver import (
+lazy from overture.services.downloads.youtube import (
     DownloadError,
     YouTubeResolver,
 )
+lazy from overture.services.storage.assets import AssetStorage, require_folder_path
 lazy from overture.utils.progress import ProgressCallback
 
 
@@ -45,13 +45,13 @@ class DownloadThemeHandler:
 
     async def download_youtube(
         self,
-        youtube_id: str,
+        youtube_id: str | None,
         progress_cb: ProgressCallback | None = None,
     ) -> tuple[bytes, DownloadedTheme]:
         """Download and transcode *youtube_id*, returning audio bytes and metadata.
 
         Raises:
-            DownloadError: When *youtube_id* is empty or the download fails.
+            DownloadError: When there is no *youtube_id*, or the download fails.
         """
         if not youtube_id:
             raise DownloadError("No YouTube ID specified")
@@ -92,6 +92,6 @@ class DownloadThemeHandler:
         """
         require_folder_path(item)
         audio_bytes, downloaded = await self.download_youtube(
-            job.target_url or "", progress_cb
+            job.target_url, progress_cb
         )
         return PreparedDownload(data=audio_bytes, result=downloaded)

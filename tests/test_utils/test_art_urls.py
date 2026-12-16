@@ -19,7 +19,7 @@ lazy from overture.utils.art_urls import (
     public_art_url,
     selected_art_source,
 )
-lazy from tests.media_servers import configure
+lazy from tests.helpers.media_servers import configure
 
 TMDB = "https://image.tmdb.org/t/p/original/zgZRJZvZn5cpsWAB0zMUdad3iZd.jpg"
 

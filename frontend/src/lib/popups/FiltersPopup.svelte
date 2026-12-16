@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { CatalogBrowsing } from "../utils/catalogBrowsing.svelte";
+  import { CatalogBrowsing } from "../features/catalog/catalogBrowsing.svelte";
   import { createMutation, createQuery } from "@tanstack/svelte-query";
   import {
     bulkOperateCollectionsMutation,
@@ -16,7 +16,7 @@
     selectedValuesForAll,
     toggleSelectedValue,
   } from "../utils/popupSelection";
-  import { filterCatalogEntries } from "../utils/sidebarDomain";
+  import { filterCatalogEntries } from "../utils/sidebar/sidebarDomain";
   import {
     ART_SLOT_LABELS,
     ART_SOURCES,
@@ -24,7 +24,6 @@
     CATALOG_FILTER_LABELS,
     FILTERS,
     FILTER_GROUPS,
-    type FilterGroup,
     type FilterKey,
     THEME_SOURCES,
     TMDB_FILTER_LABELS,
@@ -34,31 +33,33 @@
     metadataIssuesFor,
     tmdbFilterKeysFor,
     withoutCatalogFilters,
-  } from "../utils/sidebarFilters";
+  } from "../utils/sidebar/sidebarFilters";
   import {
     METADATA_ISSUES,
     SELECTED_ART_SOURCE_LABELS,
     THEME_ID_SOURCE_LABELS,
   } from "../../generated/settings";
-  import BulkOperationsCard from "../components/BulkOperationsCard.svelte";
-  import CardColumn from "../components/CardColumn.svelte";
-  import CatalogDraftsCard from "../components/CatalogDraftsCard.svelte";
-  import CustomFilterCard from "../components/CustomFilterCard.svelte";
-  import Checklist from "../components/Checklist.svelte";
-  import LibraryOptions from "../components/LibraryOptions.svelte";
-  import FieldRow from "../components/FieldRow.svelte";
-  import PopupSection from "../components/PopupSection.svelte";
-  import PopupShell from "../components/PopupShell.svelte";
-  import RangeFields from "../components/RangeFields.svelte";
-  import SegmentedControl from "../components/SegmentedControl.svelte";
-  import Select from "../components/Select.svelte";
+  import BulkCollectionOperations from "../components/filters/BulkCollectionOperations.svelte";
+  import BulkItemOperations from "../components/filters/BulkItemOperations.svelte";
+  import CardColumn from "../components/ui/CardColumn.svelte";
+  import CatalogDraftsCard from "../components/catalog/CatalogDraftsCard.svelte";
+  import CustomFilterCard from "../components/filters/CustomFilterCard.svelte";
+  import Checklist from "../components/ui/Checklist.svelte";
+  import LibraryOptions from "../components/ui/LibraryOptions.svelte";
+  import FieldRow from "../components/ui/FieldRow.svelte";
+  import PopupSection from "../components/ui/PopupSection.svelte";
+  import PopupShell from "../components/ui/PopupShell.svelte";
+  import RangeFields from "../components/ui/RangeFields.svelte";
+  import SegmentedControl from "../components/ui/SegmentedControl.svelte";
+  import Select from "../components/ui/Select.svelte";
   import type { SelectOption } from "../utils/selectOptions";
   import { SectionView, setSectionView } from "../stores/sectionState.svelte";
   import { settingsState } from "../stores/settingsState.svelte";
-  import { alphabetical } from "../utils/alphabetical";
+  import { alphabetical } from "../utils/sidebar/alphabetical";
   import { keysOf } from "../utils/records";
-  import { COLLECTION_POSTER_OPTIONS } from "../utils/collectionPosters";
-  import { filterState, defaultFilters, type FilterState } from "../stores/filterState.svelte";
+  import { COLLECTION_POSTER_OPTIONS } from "../utils/collections/collectionPosters";
+  import { filterState, defaultFilters } from "../stores/filterState.svelte";
+  import type { FilterState } from "../utils/sidebar/sidebarFilters";
 
   // Its sections stay as the user left them across visits and reloads.
   setSectionView(new SectionView(() => true, "filters"));
@@ -201,7 +202,7 @@
       smart: !!capabilities.data?.smart,
       collections: settingsState.current.collections_supported,
     });
-    return (Object.keys(FILTER_GROUPS) as FilterGroup[])
+    return keysOf(FILTER_GROUPS)
       .map((group) => [group, shown.filter((key) => FILTERS[key].group === group)] as const)
       .filter(([, keys]) => keys.length > 0);
   });
@@ -236,12 +237,10 @@
         : draft.collectionId,
   });
 
-  const bulkSetCollectionMonitoredRequest = createMutation(() => bulkOperateCollectionsMutation());
+  const bulkCollectionsRequest = createMutation(() => bulkOperateCollectionsMutation());
   const bulkItemsRequest = createMutation(() => bulkOperateItemsMutation());
 
-  let bulkActionBusy = $derived(
-    bulkItemsRequest.isPending || bulkSetCollectionMonitoredRequest.isPending,
-  );
+  let bulkActionBusy = $derived(bulkItemsRequest.isPending || bulkCollectionsRequest.isPending);
 
   let catalogDraft = $state($state.snapshot(filterState.catalog));
   let catalogPosters = $state(uiState.catalogPosters);
@@ -521,12 +520,11 @@
         {/if}
       {/each}
 
-      <BulkOperationsCard
-        {filters}
-        {catalogEnabled}
-        itemsRequest={bulkItemsRequest}
-        collectionsRequest={bulkSetCollectionMonitoredRequest}
-      />
+      {#if uiState.sidebarMode === "items"}
+        <BulkItemOperations {filters} {catalogEnabled} request={bulkItemsRequest} />
+      {:else}
+        <BulkCollectionOperations {filters} {catalogEnabled} request={bulkCollectionsRequest} />
+      {/if}
     {/if}
   </CardColumn>
 

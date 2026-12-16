@@ -11,6 +11,14 @@ lazy from collections.abc import Callable
 lazy from pathlib import Path
 lazy from typing import Any
 
+lazy from overture.collection_rules.fields import (
+    DIMENSIONS,
+    FIELDS,
+    OPERATORS,
+    dimension_available,
+    field_available,
+    plex_tests,
+)
 lazy from overture.domain import (
     FilterField,
     MediaType,
@@ -24,14 +32,6 @@ lazy from overture.schemas.collection_presets import CollectionPresetFile
 lazy from overture.services.collections.sources import (
     selects_media,
     source_integration,
-)
-lazy from overture.utils.collection_fields import (
-    DIMENSIONS,
-    FIELDS,
-    OPERATORS,
-    dimension_available,
-    field_available,
-    plex_tests,
 )
 
 _SMART = (False, True)

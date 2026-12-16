@@ -5,28 +5,25 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
 lazy from overture.domain import ITEM_ART_TYPES, ArtType, ServerAsset
 lazy from overture.repositories.seasons import SeasonRepository
-lazy from overture.services.downloads.queue import JobTarget
-lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.downloads.queue import DownloadQueue, JobTarget
 
 
 async def queue_saved_selection_downloads(
     item_id: int,
     *,
     youtube_id: str | None,
-    downloads: DownloadService,
+    downloads: DownloadQueue,
     database: Database,
 ) -> int:
     """Queue the choices made before adoption, replacing existing local files.
 
     An item chosen from TMDB records selections only; once sync gives it a
     folder, these downloads fetch what was chosen. The theme ID comes from
-    before the local refresh, which may discover an unrelated file's ID.
+    before the local refresh, which may discover an unrelated file's ID. The
+    caller holds the item's asset lock, as sync does for each item.
     Returns how many were queued.
     """
-    async with (
-        downloads.asset_locks.acquire(item_id),
-        database.write_session() as session,
-    ):
+    async with database.write_session() as session:
         item = await session.get(MediaItem, item_id)
         if item is None:
             return 0

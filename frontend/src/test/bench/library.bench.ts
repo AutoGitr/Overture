@@ -7,7 +7,7 @@ import type { MediaItemListResponse } from "../../generated/rest/types.gen";
 import { upsertLibraryItem } from "../../lib/rest/cache";
 import { queryClient } from "../../lib/rest/queryClient";
 import { formatInstant } from "../../lib/utils/popupFormat";
-import { sortBy } from "../../lib/utils/sidebarSorts";
+import { sortBy } from "../../lib/utils/sidebar/sidebarSorts";
 import { mediaItem, mediaSummary } from "../helpers/fixtures";
 
 const TITLES = 10_000;

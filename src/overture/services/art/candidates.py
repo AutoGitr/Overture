@@ -36,9 +36,9 @@ lazy from overture.services.catalog.entries import (
     collection_poster_field,
 )
 lazy from overture.services.catalog.lookup import build_candidate, get_art_candidates
-lazy from overture.services.collections.policy import resolve_policy
-lazy from overture.services.schedule_store import catalog_enabled
-lazy from overture.services.server_identity import resolve_art_owners
+lazy from overture.services.collection_policy.effective import resolve_policy
+lazy from overture.services.schedules.store import catalog_enabled
+lazy from overture.services.servers.identity import resolve_art_owners
 lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.image import is_valid_aspect_ratio
 lazy from overture.utils.image_fetch import is_valid_image_format
@@ -267,7 +267,7 @@ class ArtCandidates:
                 provider = self._providers.get(part.server_id)
                 if provider.server.title not in lookups:
                     lookups[provider.server.title] = self._server_art(
-                        provider, part.server_item_id or "", art_type, policy
+                        provider, part.copy_id, art_type, policy
                     )
         found = await _resolve(collection.title, lookups)
         catalog = _catalog_collection_candidates(entry, art_type, posters)

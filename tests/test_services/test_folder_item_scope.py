@@ -15,8 +15,8 @@ lazy from overture.schemas.renamer import ScanRequest
 lazy from overture.services.audit.work import AuditTarget, plan_audit
 lazy from overture.services.renamer import scan
 lazy from overture.utils.time import utc_now
-lazy from tests.factories import MediaItemFactory
-lazy from tests.runtime_helpers import make_local_assets, row_id
+lazy from tests.helpers.factories import MediaItemFactory
+lazy from tests.helpers.runtime_helpers import make_local_assets, row_id
 
 
 @pytest.mark.parametrize("model", [ScanRequest, AuditRequest])

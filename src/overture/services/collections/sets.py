@@ -4,6 +4,8 @@ lazy from collections import Counter
 lazy from collections.abc import Mapping, Sequence
 lazy from dataclasses import dataclass
 
+lazy from overture.collection_rules.fields import DIMENSIONS
+lazy from overture.collection_rules.formats import format_set_title, strip_affixes
 lazy from overture.domain import FilterOperator, MediaType, SetDimension
 lazy from overture.repositories.collection_items import CollectionItem
 lazy from overture.schemas.collections import CollectionGeneratorBase
@@ -18,8 +20,6 @@ lazy from overture.services.collections.criteria import (
     evaluate,
     field_value,
 )
-lazy from overture.utils.collection_fields import DIMENSIONS
-lazy from overture.utils.collection_formats import format_set_title, strip_affixes
 
 
 @dataclass(slots=True, frozen=True)

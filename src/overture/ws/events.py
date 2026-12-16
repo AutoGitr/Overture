@@ -1,12 +1,12 @@
-"""Typed WebSocket event registry and payload validation."""
+"""WebSocket events: their registry, payload checks and the port publishing them."""
 
+lazy from collections.abc import Callable
 lazy from dataclasses import dataclass
-lazy from typing import Any, cast
+lazy from typing import Any, Protocol, cast
 
 lazy from pydantic import BaseModel
 
-lazy from overture.domain import JobKind
-lazy from overture.jobs.kinds import LifecycleStatus
+lazy from overture.domain import JobKind, LifecycleStatus
 lazy from overture.schemas.asset_runs import AssetsArtJobEvent, AssetsThemesJobEvent
 lazy from overture.schemas.audit import AuditFixEvent, AuditProgressEvent
 lazy from overture.schemas.backup import BackupJobEvent
@@ -29,6 +29,27 @@ lazy from overture.schemas.realtime import RealtimeSnapshot
 lazy from overture.schemas.renamer import RenamerProgressEvent
 lazy from overture.schemas.schedules import SchedulesChangedEvent
 lazy from overture.schemas.sync import SyncJobEvent
+
+
+class EventPublisher(Protocol):
+    """Publishes validated events to connected clients."""
+
+    async def broadcast(
+        self,
+        event: str,
+        payload: Any = None,
+        *,
+        before_publish: Callable[[str, Any], None] | None = None,
+    ) -> None:
+        """Publish *event* with *payload*, calling *before_publish* just before."""
+        ...
+
+    async def broadcast_built(
+        self,
+        builder: Callable[[], tuple[str, Any] | None],
+    ) -> bool:
+        """Publish the event *builder* returns, if any, and return whether it did."""
+        ...
 
 
 @dataclass(slots=True, frozen=True)

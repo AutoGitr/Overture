@@ -103,10 +103,13 @@ def test_every_record_goes_through_one_handler_on_standard_output(
 ) -> None:
     stream = io.StringIO()
     monkeypatch.setattr(sys, "stdout", stream)
-    config = app_config.model_copy(update={"LOG_LEVEL": log_level, "LOG_COLOUR": False})
-
     with _isolated_logging():
-        configure_logging(config, Redactor(()))
+        configure_logging(
+            level=log_level,
+            colour=False,
+            timezone=app_config.tzinfo,
+            redactor=Redactor(()),
+        )
         root = logging.getLogger()
         [handler] = root.handlers
         configured_level = root.level
@@ -139,7 +142,10 @@ def test_colour_follows_the_setting_even_without_a_terminal(
 
     with _isolated_logging():
         configure_logging(
-            app_config.model_copy(update={"LOG_COLOUR": colour}), Redactor(())
+            level="info",
+            colour=colour,
+            timezone=app_config.tzinfo,
+            redactor=Redactor(()),
         )
         logging.getLogger("overture.http").warning("refused")
 

@@ -24,7 +24,7 @@ lazy from overture.utils.phash import (
     hamming_distance,
 )
 lazy from overture.utils.waiting import waited_on
-lazy from tests.runtime_helpers import NoopProviderRegistry
+lazy from tests.helpers.runtime_helpers import NoopProviderRegistry
 
 
 def test_hamming_distance_counts_hex_bit_differences() -> None:

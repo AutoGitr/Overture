@@ -9,7 +9,7 @@ lazy from overture.utils.image import (
     get_local_image_size,
     inspect_saved_image,
 )
-lazy from tests.factories import png_header
+lazy from tests.helpers.factories import png_header
 
 
 @pytest.mark.parametrize("side", [8_000, 20_000])

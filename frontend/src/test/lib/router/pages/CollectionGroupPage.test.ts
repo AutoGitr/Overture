@@ -202,6 +202,63 @@ describe("collection group page", () => {
     expect(JSON.parse(String(deleted?.init.body))).toEqual({ collections: "move", group: "Films" });
   });
 
+  it("keeps a group with the collections that failed to go, naming them and why", async () => {
+    mockGroup({
+      routes: {
+        "/api/collection-groups/Weekend": ({ init }: FetchCall) =>
+          Response.json(
+            init.method === "DELETE"
+              ? { collection_ids: [], errors: { 12: "Plex refused the request" } }
+              : {},
+          ),
+      },
+    });
+    await openGroup();
+    await screen.findByText("1 collection");
+    await fireEvent.click(screen.getByRole("button", { name: "Delete group" }));
+    await answerConfirmation(true, "Orphan them");
+
+    expect(
+      await screen.findByText(
+        "The group was kept, as 1 collection failed: Saga: Plex refused the request",
+      ),
+    ).toBeInTheDocument();
+    expect(route.pathname).toBe("/collections/groups/Weekend");
+  });
+
+  it("adds collections of other groups, keeping those that failed ticked", async () => {
+    const { calls } = mockGroup({
+      routes: {
+        "/api/collections": [
+          collection({ id: 13, title: "Alien", collection_group: "Films" }),
+          collection({ id: 14, title: "Dune", collection_group: "Films" }),
+        ],
+        "/api/collections/bulk-operation": {
+          collection_ids: [13],
+          errors: { 14: "It has no group" },
+        },
+      },
+    });
+    await openGroup();
+    await fireEvent.click(await screen.findByRole("button", { name: "Members" }));
+    await fireEvent.click(await screen.findByRole("checkbox", { name: "Alien" }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Dune" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Add 2 collections" }));
+
+    expect(
+      await screen.findByText(
+        'Added 1 collection to "Weekend". They get its settings with their next sync. 1 failed: Dune: It has no group',
+      ),
+    ).toBeInTheDocument();
+    const moved = calls.find((call) => call.url === "/api/collections/bulk-operation");
+    expect(JSON.parse(String(moved?.init.body))).toEqual({
+      collection_ids: [13, 14],
+      operation: "set_group",
+      collection_group: "Weekend",
+    });
+    expect(await screen.findByRole("button", { name: "Add 1 collection" })).toBeEnabled();
+  });
+
   it("moves a deleted group's collections to the group chosen", async () => {
     const { calls } = mockGroup({
       routes: {

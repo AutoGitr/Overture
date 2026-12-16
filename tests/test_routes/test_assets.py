@@ -20,7 +20,7 @@ lazy from overture.schemas.asset_runs import (
     AssetsThemeConfig,
 )
 lazy from overture.schemas.common import Status, StatusResponse
-lazy from tests.runtime_helpers import NoopAssets, RecordingSchedules
+lazy from tests.helpers.runtime_helpers import NoopAssets, RecordingSchedules
 
 
 async def test_assets_start_reports_per_asset_status(

@@ -5,8 +5,8 @@ import { DEFAULT_APP_SETTINGS, POLICY_SETTINGS } from "../../../generated/settin
 const SOURCES = import.meta.glob<string>(
   [
     "../../../lib/popups/SettingsPopup.svelte",
-    "../../../lib/components/GlobalCollectionDefaults.svelte",
-    "../../../lib/components/OvertureDbSettings.svelte",
+    "../../../lib/components/settings/GlobalCollectionDefaults.svelte",
+    "../../../lib/components/settings/OvertureDbSettings.svelte",
   ],
   { query: "?raw", import: "default", eager: true },
 );
@@ -14,8 +14,8 @@ const SOURCES = import.meta.glob<string>(
 /** The fields of a collection's settings, which the global defaults edit through `POLICY_SETTINGS`. */
 const POLICY_SOURCES = import.meta.glob<string>(
   [
-    "../../../lib/components/CollectionPolicyFields.svelte",
-    "../../../lib/components/CollectionScheduleFields.svelte",
+    "../../../lib/components/collections/CollectionPolicyFields.svelte",
+    "../../../lib/components/collections/CollectionScheduleFields.svelte",
   ],
   { query: "?raw", import: "default", eager: true },
 );

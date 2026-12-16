@@ -26,7 +26,7 @@ lazy from overture.media_servers.adapters import (
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.schemas.assets import TitleAssets
 lazy from overture.schemas.collections import CollectionCapabilities
-lazy from overture.utils.http_security import API_KEY_HEADER
+lazy from overture.services.auth.credentials import API_KEY_HEADER
 lazy from scripts.verify import cli, common, media_browser, writes
 lazy from scripts.verify import library as verify_library
 lazy from scripts.verify import plex as verify_plex
@@ -1117,6 +1117,52 @@ async def test_the_years_are_narrowed_until_the_title_that_differs_is_named() ->
     )
     # Halving the years takes a handful of previews, not one per year.
     assert previews.sent <= 20
+
+
+async def test_a_stream_the_evaluators_disagree_on_is_shown_as_the_file_holds_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plex = verify_plex.PlexServer("http://plex-server.test", "token")
+    streams = [
+        {"streamType": 2, "displayTitle": "English (AAC)", "languageCode": "eng"},
+        {"streamType": 3, "displayTitle": "Svenska (SRT)", "languageCode": "swe"},
+        {"streamType": 3, "displayTitle": "Unknown (SRT)"},
+    ]
+
+    async def container(_path: str, **_params: Any) -> dict[str, Any]:
+        return {"Metadata": [{"Media": [{"Part": [{"Stream": streams}]}]}]}
+
+    async def directory(*_args: Any) -> dict[str, str]:
+        return {"English": "eng"}
+
+    monkeypatch.setattr(plex, "container", container)
+    monkeypatch.setattr(plex, "directory", directory)
+    library = verify_library.Library(
+        cast("Any", _Previews()),
+        "Plex",
+        capabilities=_capabilities("plex"),
+        media_type="movie",
+        library={"id": "1:1", "title": "Movies"},
+        regular=set(),
+        items=[
+            {
+                "title": "Sound",
+                "copies": [{"library_id": "1:1", "server_item_id": "7"}],
+            }
+        ],
+        collections=[],
+        direct=None,
+        listing=common.Listing(frozenset(), import_unmanaged=True),
+        plex=None,
+        lead=True,
+    )
+
+    assert await plex.explain(
+        library, {"field": "subtitle_language"}, "English", ("Sound", False)
+    ) == (
+        "only Overture selects Sound; its files now hold "
+        "Svenska (SRT) [swe], Unknown (SRT) [no language]"
+    )
 
 
 def test_a_refused_request_is_named_with_what_the_server_answered() -> None:

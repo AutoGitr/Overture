@@ -33,6 +33,7 @@ lazy from overture.schemas.library import (
     SeasonRead,
 )
 lazy from overture.schemas.records import DatabaseRecord
+lazy from overture.web.served import bytes_response, file_response
 
 MediaTypeFilter = Annotated[
     MediaType | None, Query(description="Only items of this media type")
@@ -52,7 +53,9 @@ async def proxy_item_provider_art(
     _cache_key: ImageCacheKeyQuery = None,
 ) -> Response:
     """Proxy the current poster or background from the media server for an item."""
-    return await library.proxy_item_provider_art(item_id, art_type, size)
+    return bytes_response(
+        await library.proxy_item_provider_art(item_id, art_type, size)
+    )
 
 
 @router.get("/seasons/{season_id}/provider-art", response_class=Response)
@@ -63,7 +66,7 @@ async def proxy_season_provider_art(
     _cache_key: ImageCacheKeyQuery = None,
 ) -> Response:
     """Proxy the current poster from the media server for a season."""
-    return await library.proxy_season_provider_art(season_id, size)
+    return bytes_response(await library.proxy_season_provider_art(season_id, size))
 
 
 @router.get("/libraries")
@@ -85,7 +88,7 @@ async def list_items(
     library: LibraryDep, media_type: MediaTypeFilter = None
 ) -> Response:
     """List all visible media items; the client filters, searches and sorts."""
-    return await library.list_items(media_type=media_type)
+    return bytes_response(await library.list_items(media_type=media_type))
 
 
 @router.get("/items/{item_id}")
@@ -137,8 +140,10 @@ async def serve_local_season_image(
     version: ImageVersionQuery = None,
 ) -> Response:
     """Serve a show season poster from disk."""
-    return await library.serve_local_season_image(
-        season_id=season_id, size=size, version=version
+    return file_response(
+        await library.serve_local_season_image(
+            season_id=season_id, size=size, version=version
+        )
     )
 
 
@@ -151,6 +156,8 @@ async def serve_local_image(
     version: ImageVersionQuery = None,
 ) -> Response:
     """Serve a locally stored poster or background for a movie or show."""
-    return await library.serve_local_image(
-        item_id=item_id, art_type=art_type, size=size, version=version
+    return file_response(
+        await library.serve_local_image(
+            item_id=item_id, art_type=art_type, size=size, version=version
+        )
     )

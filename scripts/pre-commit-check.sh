@@ -101,6 +101,7 @@ if [ "$BACKEND_CHANGED" = true ]; then
         uv run ruff check
     fi
     uv run python -m pyright
+    uv run deptry src
 fi
 
 if [ "$FRONTEND_CHANGED" = true ] || [ "$CONTRACTS_CHANGED" = true ] || [ "$DUPLICATION_CHANGED" = true ]; then

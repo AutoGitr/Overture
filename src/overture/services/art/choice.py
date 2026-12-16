@@ -13,7 +13,7 @@ lazy from overture.domain import ArtType
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.art import SaveArtRequest
-lazy from overture.services.art.uploads import ArtUploads
+lazy from overture.services.storage.uploads import ArtUploads
 lazy from overture.utils.art_urls import PublicArtUrl, public_art_url
 lazy from overture.utils.errors import InvalidRequestError, UnavailableError
 lazy from overture.utils.image import is_valid_aspect_ratio

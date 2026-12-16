@@ -63,6 +63,7 @@ regenerates contracts. The Git hook runs the quick part on staged changes.
 | ---------------------------------------------- | ------------------------------------------------------------- |
 | Lint and format Python                         | `uv run ruff check --fix` and `uv run ruff format`            |
 | Type-check Python                              | `uv run python -m pyright`                                    |
+| Declared Python dependencies                   | `uv run deptry src`                                           |
 | Backend tests                                  | `uv run python -m pytest`                                     |
 | Frontend checks, in `frontend/`                | `bun run format:fix`, `typecheck`, `lint`, `test:unit`        |
 | End-to-end tests, in `frontend/`               | `bun run test:e2e`, and `test:oidc` for sign-in               |
@@ -134,6 +135,25 @@ Overture's own address rather than a proxy, which may throttle its many reads.
 Run it before each release and after changing
 `src/overture/services/collections/` or `src/overture/media_servers/`, and turn
 each problem it reports into a test.
+
+### Testing the tests
+
+The backend tests run in a random order each time, so one that leans on
+another's leftovers fails. `uv run python -m pytest --randomly-seed=last`
+repeats the last order. Property tests (Hypothesis in the backend,
+fast-check in the frontend) try many inputs; `FUZZ_EXAMPLES=1000` asks for
+more.
+
+Mutation testing changes the backend code and checks that a test fails: it
+finds tests that run a line but check nothing. It is slow, so run it on what
+you changed:
+
+```sh
+uv run mutmut run "overture.utils.cron*"     # then: uv run mutmut results
+```
+
+A surviving change needs a test that catches it, unless it behaves exactly
+like the original.
 
 ## Dependencies
 

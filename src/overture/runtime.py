@@ -13,7 +13,6 @@ lazy from pathlib import Path
 lazy from sqlalchemy.exc import SQLAlchemyError
 lazy from sqlmodel import text
 
-lazy from overture import protocols
 lazy from overture.config import MediaServerConfig, Settings, load_configuration
 lazy from overture.db.session import Database
 lazy from overture.domain import JobKind, MediaServerState
@@ -32,51 +31,54 @@ lazy from overture.runtime_paths import (
     uploads_path,
 )
 lazy from overture.schemas.common import JobEnvelope
-lazy from overture.schemas.media_server import media_server_status
 lazy from overture.schemas.settings import ConnectivityStatusResponse
 lazy from overture.services.art.candidates import ArtCandidates
 lazy from overture.services.art.choice import ArtSelector
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.art.service import ArtService
-lazy from overture.services.art.uploads import ArtUploads
 lazy from overture.services.assets import AssetsService
 lazy from overture.services.audit.service import AuditService
-lazy from overture.services.auth import AuthService
+lazy from overture.services.auth.service import AuthService
 lazy from overture.services.backup.events import BackupEvents
 lazy from overture.services.backup.files import BackupStore
 lazy from overture.services.backup.service import BackupService
 lazy from overture.services.catalog.service import CatalogService
 lazy from overture.services.collections.service import CollectionsService
-lazy from overture.services.downloads import DownloadService
 lazy from overture.services.downloads.art import DownloadArtHandler
 lazy from overture.services.downloads.events import DownloadEventPublisher
+lazy from overture.services.downloads.queue import DownloadQueue
+lazy from overture.services.downloads.runner import DownloadRunner
 lazy from overture.services.downloads.theme import DownloadThemeHandler
+lazy from overture.services.downloads.youtube import (
+    YouTubeResolver,
+    theme_runtime_available,
+)
 lazy from overture.services.health import get_service_status
 lazy from overture.services.image_workers import ImageWorkers
-lazy from overture.services.library.service import LibraryService
+lazy from overture.services.job_snapshots import JobSnapshots
+lazy from overture.services.library import LibraryService
 lazy from overture.services.local_assets.service import LocalAssets
-lazy from overture.services.media_server_roster import MediaServerRoster
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.notifications import (
     NotificationSettings,
     NotifyingPublisher,
     RunNotifier,
 )
-lazy from overture.services.realtime import RealtimeSnapshotBuilder
+lazy from overture.services.realtime import RealtimeSnapshotBuilder, media_server_status
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.renamer.service import RenamerService
-lazy from overture.services.scheduler import SchedulerService
-lazy from overture.services.server_copies import ServerCopies
-lazy from overture.services.stats.service import StatsService
+lazy from overture.services.schedules.scheduler import SchedulerService
+lazy from overture.services.servers.copies import ServerCopies
+lazy from overture.services.servers.listing import ServerListing
+lazy from overture.services.servers.roster import MediaServerRoster
+lazy from overture.services.settings import SettingsService
+lazy from overture.services.stats import StatsService
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
+lazy from overture.services.storage.uploads import ArtUploads
 lazy from overture.services.sync.engine import SyncEngine
-lazy from overture.services.themes.service import ThemesService
-lazy from overture.services.themes.youtube_resolver import (
-    YouTubeResolver,
-    theme_runtime_available,
-)
+lazy from overture.services.themes import ThemesService
 lazy from overture.services.tmdb_items import TmdbItemsService
 lazy from overture.utils.file import process_owner
 lazy from overture.utils.security import Redactor
@@ -85,7 +87,7 @@ lazy from overture.utils.threads import owned_thread
 lazy from overture.version import APP_VERSION
 lazy from overture.ws.connection_manager import ConnectionManager
 lazy from overture.ws.emitter import WebSocketEventEmitter
-lazy from overture.ws.events import event_model
+lazy from overture.ws.events import EventPublisher, event_model
 
 logger = logging.getLogger(__name__)
 
@@ -120,7 +122,7 @@ class RuntimeServices:
     redactor: Redactor
     scheduler: SchedulerService
     websockets: ConnectionManager
-    events: protocols.EventPublisher
+    events: EventPublisher
     background_jobs: BackgroundJobRegistry
     image_workers: ImageWorkers
     asset_storage: AssetStorage
@@ -129,7 +131,8 @@ class RuntimeServices:
     provider_registry: ProviderRegistry
     art_matcher: ArtMatcher
     proxy_clients: ProxyClientManager
-    downloads: DownloadService
+    downloads: DownloadQueue
+    download_runner: DownloadRunner
     sync: SyncEngine
     backups: BackupService
     assets: AssetsService
@@ -174,6 +177,24 @@ class RuntimeServices:
         ]
         return {slot.lifecycle.kind: slot for slot in slots}
 
+    def server_listing(self) -> ServerListing:
+        """Return what the media servers offer: their libraries and web links."""
+        return ServerListing(self.provider_registry)
+
+    def settings_service(self) -> SettingsService:
+        """Return the application settings service over the live services."""
+        return SettingsService(
+            database=self.database,
+            app_config=self.app_settings,
+            provider_registry=self.provider_registry,
+            needs=self.needs,
+            tmdb=self.tmdb,
+        )
+
+    def job_snapshots(self) -> JobSnapshots:
+        """Return what clients read and clear of the job slots' runs."""
+        return JobSnapshots(job_slots=self.job_slots, database=self.database)
+
     def realtime_snapshot(self) -> RealtimeSnapshotBuilder:
         """Return a builder of one realtime snapshot from the live services."""
         return RealtimeSnapshotBuilder(
@@ -188,7 +209,9 @@ class RuntimeServices:
     def _lifecycle(self) -> tuple[LifecycleService, ...]:
         """Return services in dependency-safe startup order."""
         return (
-            LifecycleService("downloads", self.downloads.start, self.downloads.stop),
+            LifecycleService(
+                "downloads", self.download_runner.start, self.download_runner.stop
+            ),
             LifecycleService("sync", self.sync.start, self.sync.stop),
             LifecycleService("backups", self.backups.start, self.backups.stop),
             LifecycleService(
@@ -396,7 +419,7 @@ class RuntimeServices:
             "config": True,
             "database": False,
             "theme_runtime": theme_runtime_available(),
-            "downloads": self.downloads.healthy,
+            "downloads": self.download_runner.healthy,
             "image_workers": self.image_workers.healthy,
             "asset_schedules": self.assets.healthy,
             "sync_schedules": self.sync.schedules.healthy,
@@ -472,7 +495,7 @@ def build_runtime(
     # Infrastructure: events, storage, images and the clients of outside services.
     websockets = ConnectionManager()
     notifier = RunNotifier(app_config=app_config, database=database)
-    events: protocols.EventPublisher = NotifyingPublisher(
+    events: EventPublisher = NotifyingPublisher(
         WebSocketEventEmitter(websockets), notifier
     )
     image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
@@ -554,7 +577,15 @@ def build_runtime(
     )
 
     # Feature services.
-    downloads = DownloadService(
+    download_events = DownloadEventPublisher(events)
+    downloads = DownloadQueue(events=download_events, database=database)
+    download_themes = DownloadThemeHandler(
+        asset_storage=asset_storage,
+        youtube_resolver=youtube,
+        database=database,
+    )
+    download_runner = DownloadRunner(
+        queue=downloads,
         art_handler=DownloadArtHandler(
             provider_registry=provider_registry,
             asset_storage=asset_storage,
@@ -565,15 +596,11 @@ def build_runtime(
             database=database,
         ),
         collection_art=collection_art,
-        theme_handler=DownloadThemeHandler(
-            asset_storage=asset_storage,
-            youtube_resolver=youtube,
-            database=database,
-        ),
+        theme_handler=download_themes,
         provider_registry=provider_registry,
-        events=DownloadEventPublisher(events),
+        events=download_events,
         publisher=events,
-        asset_storage=asset_storage,
+        asset_locks=asset_storage.asset_locks,
         app_config=app_config,
         database=database,
     )
@@ -621,6 +648,7 @@ def build_runtime(
         provider_registry=provider_registry,
         publisher=events,
         downloads=downloads,
+        asset_locks=asset_storage.asset_locks,
         proxy_clients=proxy_clients,
         app_config=app_config,
     )
@@ -654,12 +682,14 @@ def build_runtime(
         art_matcher=art_matcher,
         proxy_clients=proxy_clients,
         downloads=downloads,
+        download_runner=download_runner,
         sync=SyncEngine(
             tmdb_client=tmdb,
             library_gate=background_jobs.library_gate,
             app_config=app_config,
             database=database,
             downloads=downloads,
+            asset_locks=asset_storage.asset_locks,
             provider_registry=provider_registry,
             scheduler=scheduler,
             publisher=events,
@@ -672,6 +702,8 @@ def build_runtime(
         assets=AssetsService(
             background_jobs=background_jobs,
             downloads=downloads,
+            asset_locks=asset_storage.asset_locks,
+            provider_registry=provider_registry,
             art_matcher=art_matcher,
             art=collection_art,
             youtube_resolver=youtube,
@@ -705,7 +737,7 @@ def build_runtime(
             database=database,
             collection_art=collection_art,
             server_copies=server_copies,
-            theme_handler=downloads.theme_handler,
+            theme_handler=download_themes,
             app_config=app_config,
         ),
         collections=collections,
@@ -717,6 +749,7 @@ def build_runtime(
             art=art,
             themes=themes,
             downloads=downloads,
+            asset_locks=asset_storage.asset_locks,
             publisher=events,
             catalog=catalog.browser,
         ),

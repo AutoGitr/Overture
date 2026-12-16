@@ -23,7 +23,7 @@ lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.domain import ArtType
 lazy from overture.repositories.seasons import SeasonRepository
-lazy from overture.services.library.completion import auto_unmonitor_completed
+lazy from overture.services.items.completion import auto_unmonitor_completed
 lazy from overture.services.storage import media_files
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.art_urls import PublicArtUrl

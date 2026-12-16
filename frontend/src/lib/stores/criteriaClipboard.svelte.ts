@@ -1,5 +1,9 @@
 import type { ConditionOutput, FilterGroupOutput, MediaType } from "../../generated/rest/types.gen";
-import { conditionFits, groupFits, type CriteriaTarget } from "../utils/collectionCriteria";
+import {
+  conditionFits,
+  groupFits,
+  type CriteriaTarget,
+} from "../utils/collections/collectionCriteria";
 
 /** A copied condition or group, and the media type whose fields it names. */
 type Copied = { mediaType: MediaType } & (

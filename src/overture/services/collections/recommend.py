@@ -1,14 +1,14 @@
 """Whether a rule suits a Plex smart collection or a regular one."""
 
-lazy from overture.domain import CollectionKind, CollectionOrder, MediaType, ServerType
-lazy from overture.schemas.collections import CollectionCapabilities, KindRecommendation
-lazy from overture.schemas.criteria import FieldCondition, FilterGroup
-lazy from overture.utils.collection_fields import (
+lazy from overture.collection_rules.fields import (
     FIELDS,
     field_available,
     field_operators,
     plex_tests,
 )
+lazy from overture.domain import CollectionKind, CollectionOrder, MediaType, ServerType
+lazy from overture.schemas.collections import CollectionCapabilities, KindRecommendation
+lazy from overture.schemas.criteria import FieldCondition, FilterGroup
 
 
 def _tests(

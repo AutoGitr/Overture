@@ -1,5 +1,5 @@
 import type { JobEnvelope, JobOutcome } from "../../generated/ws";
-import { serverClock } from "../realtime/serverClock";
+import { serverClock } from "./serverClock";
 import { jobEventErrorMessage } from "../utils/errors";
 import { JobLogFeed } from "./jobLogFeed.svelte";
 

@@ -10,7 +10,7 @@ lazy import httpx2
 
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.http_client import server_answer
-lazy from overture.utils.http_security import API_KEY_HEADER
+lazy from overture.services.auth.credentials import API_KEY_HEADER
 lazy from overture.utils.rate_limit import retry_after_seconds
 lazy from scripts.json_values import is_object
 

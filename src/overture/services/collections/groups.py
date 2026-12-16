@@ -5,8 +5,14 @@ lazy from typing import Literal
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
+lazy from overture.collection_rules.fields import DIMENSIONS
+lazy from overture.collection_rules.formats import (
+    GROUPED_SORT_TITLE,
+    separator_sort_title,
+)
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     SMART_CUSTOM_ORDER,
     CollectionKind,
@@ -25,21 +31,16 @@ lazy from overture.schemas.collections import (
     CollectionGroupSet,
 )
 lazy from overture.schemas.common import Status, StatusResponse
+lazy from overture.services.collection_policy.locks import COLLECTIONS_LOCK
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.adoption import CollectionAdoption
 lazy from overture.services.collections.editor import CollectionEditor
-lazy from overture.services.collections.locks import COLLECTIONS_LOCK
 lazy from overture.services.collections.rule_sync import RuleSync
 lazy from overture.services.collections.rules import generator, group_name
 lazy from overture.services.collections.separators import CollectionSeparators
 lazy from overture.services.collections.set_runner import CollectionSets
 lazy from overture.services.collections.validation import CollectionValidator
 lazy from overture.services.needs import apply_needs
-lazy from overture.utils.collection_fields import DIMENSIONS
-lazy from overture.utils.collection_formats import (
-    GROUPED_SORT_TITLE,
-    separator_sort_title,
-)
 lazy from overture.utils.errors import (
     ConflictError,
     InvalidRequestError,
@@ -144,7 +145,7 @@ class CollectionGroups:
             if body.collections in ("orphan", "both"):
                 await self._release(held, body.collections, result)
             else:
-                result.collection_ids.extend(row.id or 0 for row in held)
+                result.collection_ids.extend(stored_id(row) for row in held)
             if not result.errors:
                 await self._separators.discard(rows)
                 await self._drop(name, body.group)
@@ -159,7 +160,7 @@ class CollectionGroups:
     ) -> None:
         """Orphan or delete each collection, recording which succeeded."""
         for row in rows:
-            identity = row.id or 0
+            identity = stored_id(row)
             async with self._access.asset_locks.acquire(f"collection:{identity}"):
                 released = await attempt(
                     f"{how} of collection {identity}",
@@ -405,7 +406,7 @@ class CollectionGroups:
             if row.rule is None or row.kind is CollectionKind.SEPARATOR:
                 continue
             outcome = await attempt(
-                f"Syncing collection {row.title}", self._rules.sync(row.id or 0)
+                f"Syncing collection {row.title}", self._rules.sync(stored_id(row))
             )
             if isinstance(outcome, Failure):
                 await report(

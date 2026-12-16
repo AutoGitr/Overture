@@ -5,9 +5,10 @@ lazy from dataclasses import dataclass, field
 lazy from typing import Self
 
 lazy from overture.domain import JobOutcome
-lazy from overture.jobs.progress_log import LogServer, Report
+lazy from overture.jobs.progress_log import Report
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.services.collections.copies import CollectionCopy
+lazy from overture.schemas.job_log import LogServer
+lazy from overture.services.collection_policy.copies import CollectionCopy
 
 
 def _titles(count: int) -> str:

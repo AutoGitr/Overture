@@ -3,7 +3,8 @@ import type { ArtType } from "../../generated/rest/types.gen";
 import type { CatalogTarget } from "../rest/cache";
 import { notify } from "../stores/notificationState.svelte";
 import { settingsState } from "../stores/settingsState.svelte";
-import type { SidebarMode, SidebarSource, SidebarTab } from "../utils/sidebarShared";
+import type { SidebarMode, SidebarSource, SidebarTab } from "../utils/sidebar/sidebarShared";
+import type { AssetMode } from "../utils/artTypes";
 import { buildIdSlug, parseCatalogSlug, parseItemSlug, type ItemSlug } from "../utils/slug";
 
 /**
@@ -135,7 +136,7 @@ type NavigateOptions = { replace?: boolean };
 
 /** The detail view an item route shows. */
 export type ItemView = {
-  mode: "art" | "themes";
+  mode: AssetMode;
   artSubTab: ArtSubTab;
   drillSeasonNum: number | null;
 };
@@ -157,7 +158,7 @@ export function routedCollectionId(): number | null {
   return slug?.kind === "item" ? slug.id : null;
 }
 
-export type CollectionView = "configure" | "art" | "themes";
+export type CollectionView = "configure" | AssetMode;
 
 export function routedCollectionView(): CollectionView {
   if (route.pathname.includes("/art")) return "art";

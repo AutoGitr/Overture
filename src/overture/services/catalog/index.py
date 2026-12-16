@@ -11,11 +11,12 @@ lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import get_app_settings
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import ArtType, CollectionPosterStyle, ThemeRunSource
 lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.services.catalog.entries import CatalogArt, catalog_collection_poster
-lazy from overture.services.collections.policy import resolve_policy
-lazy from overture.services.schedule_store import catalog_enabled
+lazy from overture.services.collection_policy.effective import resolve_policy
+lazy from overture.services.schedules.store import catalog_enabled
 
 
 def catalog_art_url(
@@ -78,7 +79,7 @@ class CatalogPick:
 NO_THEME = "OvertureDB: this title has no theme"
 
 #: Why a theme run leaves a collection whose settings need no theme.
-THEME_NOT_NEEDED = "its collection settings need no theme"
+THEME_NOT_NEEDED = "collection settings need no theme"
 
 #: Why OvertureDB offers nothing while the user has it switched off.
 CATALOG_DISABLED = "OvertureDB is disabled"
@@ -179,12 +180,12 @@ class CatalogIndex:
         season: Season | None = None,
     ) -> str | None:
         """Return the catalog's URL for one art slot, if it has one."""
-        public_item = self.items.get(item.id) if item.id is not None else None
-        if public_item is None or public_item.id is None:
+        public_item = self.items.get(stored_id(item))
+        if public_item is None:
             return None
         return catalog_art_url(
             public_item,
-            self.season_posters.get(public_item.id, {}),
+            self.season_posters.get(stored_id(public_item), {}),
             art_type,
             season.season_num if season else None,
         )
@@ -197,7 +198,7 @@ class CatalogIndex:
             return CatalogPick(url, "OvertureDB artwork")
         return CatalogPick(
             None,
-            notes=(self._missing(item, f"no {art_type.label} for it"),),
+            notes=(self._missing(item, f"no {art_type.label}"),),
             enabled=self.enabled,
         )
 
@@ -207,7 +208,7 @@ class CatalogIndex:
             return CatalogPick(art.url, "OvertureDB artwork")
         return CatalogPick(
             None,
-            notes=(self._missing(row, f"no {art_type.label} for it"),),
+            notes=(self._missing(row, f"no {art_type.label}"),),
             enabled=self.enabled,
         )
 
@@ -225,7 +226,7 @@ class CatalogIndex:
         if entry is None:
             return None
         return catalog_collection_art(
-            entry, art_type, self.collection_posters[row.id or 0]
+            entry, art_type, self.collection_posters[stored_id(row)]
         )
 
     def theme(
@@ -242,7 +243,7 @@ class CatalogIndex:
         public_item = (
             self.collections.get(item.tmdb_collection_id or 0)
             if isinstance(item, MediaCollection)
-            else self.items.get(item.id or 0)
+            else self.items.get(stored_id(item))
         )
         notes: list[str] = []
         for source in sources:
@@ -265,7 +266,7 @@ class CatalogIndex:
             isinstance(item, MediaCollection)
             and item.tmdb_collection_id not in self.collections
         ) or (isinstance(item, MediaItem) and item.id not in self.items):
-            return "OvertureDB has no entry for it"
+            return "OvertureDB has no entry"
         return f"OvertureDB has {what}"
 
     def _theme_missing(
@@ -278,10 +279,10 @@ class CatalogIndex:
         "entries", since a ThemerrDB theme may come without one.
         """
         if source is ThemeRunSource.OVERTUREDB:
-            return self._missing(item, "no theme for it")
+            return self._missing(item, "no theme")
         if not self.enabled:
             return "ThemerrDB needs OvertureDB enabled"
-        return "ThemerrDB has no theme for it"
+        return "ThemerrDB has no theme"
 
 
 def _catalog_youtube_id(

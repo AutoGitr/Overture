@@ -19,17 +19,17 @@ lazy from overture.schemas.themes import (
     SearchRequest,
     ThemeSearchResult,
 )
+lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.assets import AssetStorage
-lazy from overture.services.themes.youtube_resolver import YouTubeResolver
 lazy from overture.utils.errors import NotFoundError
-lazy from tests.factories import seed_theme, theme_file_hash, theme_of
-lazy from tests.media_servers import served_item
-lazy from tests.runtime_helpers import (
+lazy from tests.helpers.factories import seed_theme, theme_file_hash, theme_of
+lazy from tests.helpers.media_servers import served_item
+lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
     NoopYoutube,
     database_for,
-    make_download_service,
+    make_downloads,
     make_runtime,
     one_session,
     unused,
@@ -172,7 +172,7 @@ async def test_theme_download_creates_job_and_reuses_existing(
     app_config: Settings,
 ) -> None:
     database = database_for(one_session(db_session))
-    downloads = make_download_service(
+    downloads = make_downloads(
         make_runtime(
             config_dir=tmp_path, app_config=app_config, database=database
         ).events,
@@ -183,7 +183,7 @@ async def test_theme_download_creates_job_and_reuses_existing(
         youtube_resolver=unused(YouTubeResolver),
         app_config=app_config,
         database=database,
-    )
+    ).queue
     runtime = make_runtime(
         config_dir=tmp_path,
         downloads=downloads,

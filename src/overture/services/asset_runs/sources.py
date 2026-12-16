@@ -13,6 +13,7 @@ lazy from dataclasses import dataclass, field
 
 lazy from overture.db.ledger import FileFacts, local_file
 lazy from overture.db.models.season import Season
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     MATCH_THRESHOLD_MAX,
     PERFECT_MATCH_ONLY,
@@ -41,7 +42,7 @@ lazy from overture.services.asset_runs.plan import (
     triage,
 )
 lazy from overture.services.catalog.index import CatalogIndex
-lazy from overture.services.themes.youtube_resolver import YouTubeResolver
+lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.utils.failures import Failure, attempt
 
 #: Why artwork candidates were not compared.
@@ -276,7 +277,7 @@ class Sources:
             raise ValueError("Local art matching compares a title's artwork")
         threshold = self._threshold
         outcome = await self.art_matcher.match_item_art(
-            item_id=title.id or 0,
+            item_id=stored_id(title),
             art_type=art_type,
             threshold=comparison_threshold(threshold),
             season_id=target.owner.id if isinstance(target.owner, Season) else None,
@@ -328,7 +329,7 @@ class Sources:
             raise ValueError("Local art matching compares a collection's artwork")
         threshold = self._threshold
         result = await self.art.match(
-            row.id or 0, art_type, comparison_threshold(threshold)
+            stored_id(row), art_type, comparison_threshold(threshold)
         )
         matches = accepted_matches(result.matches, threshold)
         if not matches:

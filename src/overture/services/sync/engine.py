@@ -8,13 +8,11 @@ lazy from datetime import datetime, timedelta
 lazy from pathlib import Path
 lazy from typing import Any
 
-lazy from overture import protocols
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import JobKind, JobOutcome, ScheduleKind
+lazy from overture.domain import JobKind, JobOutcome, LifecycleStatus, ScheduleKind
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.jobs.gate import LibraryGate, WaitReporter
-lazy from overture.jobs.kinds import LifecycleStatus
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.progress_log import OutcomeCounts
 lazy from overture.jobs.runner import JobContext
@@ -29,21 +27,21 @@ lazy from overture.schemas.sync import (
     SyncScheduleConfig,
     SyncScheduleResponse,
 )
-lazy from overture.services.catalog.downloads import (
+lazy from overture.services.downloads.catalog import (
     QueuedDownloads,
     queue_overturedb_downloads_for_items,
 )
-lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.local_assets.service import LocalAssets
-lazy from overture.services.named_schedules import (
+lazy from overture.services.schedules.named import (
     Attribution,
     NamedSchedule,
     NamedSchedules,
     ScheduleRunResult,
     job_run_summary,
 )
-lazy from overture.services.scheduler import SchedulerService
-lazy from overture.services.server_copies import ServerCopies
+lazy from overture.services.schedules.scheduler import SchedulerService
+lazy from overture.services.servers.copies import ServerCopies
 lazy from overture.services.sync.collection_sync import CollectionSync
 lazy from overture.services.sync.reconciler import LibraryReconciler, ServerTurn
 lazy from overture.services.sync.runner import CollectionGroupRunner
@@ -52,7 +50,9 @@ lazy from overture.services.sync.tmdb_enrichment import TmdbEnrichment
 lazy from overture.services.sync.tmdb_seasons import TmdbSeasonSync
 lazy from overture.utils.errors import OvertureError
 lazy from overture.utils.failures import EXPECTED_ERRORS, failure_reason
+lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.time import format_duration, utc_now
+lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -125,10 +125,11 @@ class SyncEngine:
     def __init__(
         self,
         *,
-        downloads: DownloadService,
+        downloads: DownloadQueue,
+        asset_locks: KeyedLock[int | str],
         provider_registry: ProviderRegistry,
         scheduler: SchedulerService,
-        publisher: protocols.EventPublisher,
+        publisher: EventPublisher,
         library_gate: LibraryGate,
         local_assets: LocalAssets,
         app_config: Settings,
@@ -144,6 +145,7 @@ class SyncEngine:
         self._config_dir = config_dir
         self._library_gate = library_gate
         self.downloads = downloads
+        self._asset_locks = asset_locks
         self.provider_registry = provider_registry
         self._tmdb_seasons = TmdbSeasonSync(
             app_config=app_config,
@@ -158,6 +160,8 @@ class SyncEngine:
             publisher=publisher,
             database=database,
             downloads=downloads,
+            asset_locks=self._asset_locks,
+            provider_registry=provider_registry,
             checks=server_copies,
         )
         self.reconciler = LibraryReconciler(
@@ -308,6 +312,7 @@ class SyncEngine:
                     include_art=config.download_overturedb_art,
                     theme_order=config.download_themes,
                     downloads=self.downloads,
+                    asset_locks=self._asset_locks,
                     database=self._database,
                 )
         except MediaServerError as exc:

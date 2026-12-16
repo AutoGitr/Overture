@@ -14,15 +14,23 @@ lazy import httpx2
 lazy from sqlmodel import select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture import protocols
 lazy from overture.config import Settings
 lazy from overture.db.models.notification import NotificationRule
 lazy from overture.db.session import Database
-lazy from overture.domain import JobKind, JobOutcome, NotifyCompleted
+lazy from overture.domain import (
+    NOTIFIABLE_KINDS,
+    JobKind,
+    JobOutcome,
+    LifecycleStatus,
+    NotifyCompleted,
+)
 lazy from overture.integrations.http import create_client
-lazy from overture.integrations.notify import NotifyLevel, NotifyMessage, NotifyService
-lazy from overture.jobs.kinds import NOTIFIABLE_KINDS, LifecycleStatus
-lazy from overture.jobs.lifecycle import label
+lazy from overture.integrations.notify import (
+    NotifyLevel,
+    NotifyMessage,
+    notify_request,
+    notify_service,
+)
 lazy from overture.jobs.progress_log import CHANGE_OUTCOMES
 lazy from overture.schemas.common import JobEnvelope, Status, StatusResponse
 lazy from overture.schemas.notifications import (
@@ -33,7 +41,8 @@ lazy from overture.schemas.notifications import (
 )
 lazy from overture.utils.errors import ConflictError, UnavailableError, UpstreamError
 lazy from overture.utils.security import sanitise_error
-lazy from overture.ws.events import EVENT_REGISTRY
+lazy from overture.utils.text import sentence_case
+lazy from overture.ws.events import EVENT_REGISTRY, EventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +71,7 @@ async def notification_rules(
 
 
 def _title(kind: JobKind, status: LifecycleStatus) -> str:
-    return f"{label(kind.label)} {status}"
+    return f"{sentence_case(kind.label)} {status}"
 
 
 def _summary(outcomes: Mapping[JobOutcome, int]) -> str:
@@ -116,7 +125,7 @@ class RunNotifier:
 
     def __init__(self, *, app_config: Settings, database: Database) -> None:
         self._url = app_config.NOTIFY_URL.get_secret_value()
-        self.service = NotifyService.of(self._url) if self._url else None
+        self.service = notify_service(self._url) if self._url else None
         self._database = database
         self._secrets = tuple(app_config.secret_values())
         self._client: httpx2.AsyncClient | None = None
@@ -163,7 +172,7 @@ class RunNotifier:
         # the kind of error.
         try:
             response = await self._client.post(
-                self._url, **self.service.request(message)
+                self._url, **notify_request(self.service, message)
             )
             response.raise_for_status()
         except httpx2.HTTPStatusError as exc:
@@ -202,7 +211,7 @@ class NotificationSettings:
             service_label=service.label if service else None,
             rules=[
                 NotificationRuleRead.model_validate(
-                    {**rule.model_dump(), "label": label(rule.kind.label)}
+                    {**rule.model_dump(), "label": sentence_case(rule.kind.label)}
                 )
                 for rule in rules.values()
             ],
@@ -238,7 +247,7 @@ class NotificationSettings:
 class NotifyingPublisher:
     """Publish events as *inner* does, and show each to the notifier."""
 
-    def __init__(self, inner: protocols.EventPublisher, notifier: RunNotifier) -> None:
+    def __init__(self, inner: EventPublisher, notifier: RunNotifier) -> None:
         self._inner = inner
         self._notifier = notifier
 

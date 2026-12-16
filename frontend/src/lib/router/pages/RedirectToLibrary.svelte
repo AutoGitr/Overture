@@ -6,8 +6,8 @@
     getLibrariesOptions,
     getSettingsOptions,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
-  import DataStatus from "../../components/DataStatus.svelte";
-  import { CatalogBrowsing } from "../../utils/catalogBrowsing.svelte";
+  import DataStatus from "../../components/ui/DataStatus.svelte";
+  import { CatalogBrowsing } from "../../features/catalog/catalogBrowsing.svelte";
   import { navigate } from "../routes";
 
   let leaving = false;

@@ -6,7 +6,7 @@ lazy from datetime import datetime
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.jobs.kinds import LifecycleStatus
+lazy from overture.domain import LifecycleStatus
 lazy from overture.schemas.backup import (
     BackupCreatedResponse,
     BackupListResponse,
@@ -16,14 +16,17 @@ lazy from overture.schemas.backup import (
 lazy from overture.services.backup.events import BackupEvents
 lazy from overture.services.backup.files import BackupStore
 lazy from overture.services.retention import run_retention_pass
-lazy from overture.services.schedule_store import (
+lazy from overture.services.schedules.scheduler import (
+    ScheduledJobInfo,
+    SchedulerService,
+)
+lazy from overture.services.schedules.store import (
     BACKUP_SCHEDULE,
     BackupPayload,
     Schedule,
     load_schedule,
     save_schedule,
 )
-lazy from overture.services.scheduler import ScheduledJobInfo, SchedulerService
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.failures import attempt, failure_reason

@@ -20,15 +20,16 @@ lazy from overture.schemas.sync import (
     SyncScheduleConfig,
     SyncScheduleWrite,
 )
-lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.local_assets.service import LocalAssets
-lazy from overture.services.scheduler import SchedulerService
-lazy from overture.services.server_copies import ServerCopies
+lazy from overture.services.schedules.scheduler import SchedulerService
+lazy from overture.services.servers.copies import ServerCopies
 lazy from overture.services.sync.engine import SyncEngine
 lazy from overture.services.sync.runner import CollectionGroupRunner
 lazy from overture.utils.errors import ConflictError, OvertureError
-lazy from tests.publishers import NullEventPublisher
-lazy from tests.runtime_helpers import (
+lazy from overture.utils.locks import KeyedLock
+lazy from tests.helpers.publishers import NullEventPublisher
+lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
     RecordingPublisher,
     unused,
@@ -180,7 +181,8 @@ def _engine(
     return SyncEngine(
         tmdb_client=unused(TMDBClient),
         config_dir=config_dir,
-        downloads=unused(DownloadService),
+        downloads=unused(DownloadQueue),
+        asset_locks=KeyedLock[int | str](),
         provider_registry=NoopProviderRegistry(),
         scheduler=SchedulerService(app_config=app_config),
         publisher=publisher,

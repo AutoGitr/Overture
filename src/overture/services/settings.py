@@ -1,14 +1,19 @@
-"""Application settings route-facing service operations."""
+"""The application settings people save, and the services they reach."""
 
 lazy from overture.config import Settings
 lazy from overture.db.models.settings import AppSettings, get_app_settings
 lazy from overture.db.session import Database
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.media_server import MediaServerRead
-lazy from overture.schemas.settings import AppSettingsRead, AppSettingsUpdate
+lazy from overture.schemas.settings import (
+    AppSettingsRead,
+    AppSettingsUpdate,
+    ConnectivityStatusResponse,
+)
 lazy from overture.services.downloads.collection_theme import (
     collection_themes_unavailable,
 )
+lazy from overture.services.health import ConnectivityProbe, get_service_status
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.utils.errors import InvalidRequestError
 lazy from overture.utils.time import utc_now
@@ -45,50 +50,59 @@ def _read(
     )
 
 
-async def get_settings(
-    *,
-    database: Database,
-    app_config: Settings,
-    provider_registry: ProviderRegistry,
-) -> AppSettingsRead:
-    """Return current settings, falling back to defaults when unsaved.
+class SettingsService:
+    """The settings people save, with what the environment and servers add."""
 
-    Reading does not write. Settings nobody has saved yet read as their
-    defaults; the row appears when :func:`update_settings` saves one.
-    """
-    async with database.read_session() as db:
-        return _read(await get_app_settings(db), app_config, provider_registry)
+    def __init__(
+        self,
+        *,
+        database: Database,
+        app_config: Settings,
+        provider_registry: ProviderRegistry,
+        needs: AssetNeeds,
+        tmdb: ConnectivityProbe,
+    ) -> None:
+        self._database = database
+        self._app_config = app_config
+        self._providers = provider_registry
+        self._needs = needs
+        self._tmdb = tmdb
 
+    async def get(self) -> AppSettingsRead:
+        """Return current settings, falling back to defaults when unsaved.
 
-async def update_settings(
-    body: AppSettingsUpdate,
-    *,
-    app_config: Settings,
-    database: Database,
-    provider_registry: ProviderRegistry,
-    needs: AssetNeeds,
-) -> AppSettingsRead:
-    """Update persisted application settings.
+        Reading does not write. Settings nobody has saved yet read as their
+        defaults; the row appears when :meth:`update` saves one.
+        """
+        async with self._database.read_session() as db:
+            return _read(await get_app_settings(db), self._app_config, self._providers)
 
-    Only the fields the request actually sent are applied; the schema has
-    already checked every value against the persisted model's ranges. The
-    defaults and the trust in OvertureDB's No theme flag decide which assets
-    are wanted, so those are recorded again.
-    """
-    async with database.write_session() as db:
-        settings_row = await get_app_settings(db)
-        settings_row.sqlmodel_update(
-            body.model_dump(exclude_unset=True, exclude_none=True)
-        )
+    async def update(self, body: AppSettingsUpdate) -> AppSettingsRead:
+        """Update persisted application settings.
 
-        if settings_row.min_duration_seconds > settings_row.max_duration_seconds:
-            raise InvalidRequestError(
-                "min_duration_seconds must be less than or equal to "
-                "max_duration_seconds",
+        Only the fields the request actually sent are applied; the schema has
+        already checked every value against the persisted model's ranges. The
+        defaults and the trust in OvertureDB's No theme flag decide which assets
+        are wanted, so those are recorded again.
+        """
+        async with self._database.write_session() as db:
+            settings_row = await get_app_settings(db)
+            settings_row.sqlmodel_update(
+                body.model_dump(exclude_unset=True, exclude_none=True)
             )
 
-        settings_row.updated_at = utc_now()
-        db.add(settings_row)
+            if settings_row.min_duration_seconds > settings_row.max_duration_seconds:
+                raise InvalidRequestError(
+                    "min_duration_seconds must be less than or equal to "
+                    "max_duration_seconds",
+                )
 
-    await needs.apply_all()
-    return _read(settings_row, app_config, provider_registry)
+            settings_row.updated_at = utc_now()
+            db.add(settings_row)
+
+        await self._needs.apply_all()
+        return _read(settings_row, self._app_config, self._providers)
+
+    async def connectivity(self) -> ConnectivityStatusResponse:
+        """Probe every external service and report which are reachable."""
+        return await get_service_status(self._providers, self._tmdb)

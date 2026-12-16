@@ -21,6 +21,7 @@ lazy from overture.catalog_contract.contract import (
 lazy from overture.db.models.catalog import CatalogCollection, CatalogDraft, CatalogItem
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     ArtType,
     CatalogMediaType,
@@ -46,7 +47,7 @@ lazy from overture.services.catalog.entries import (
     collection_poster_field,
 )
 lazy from overture.services.catalog.issue import contribution_issue
-lazy from overture.services.schedule_store import catalog_enabled
+lazy from overture.services.schedules.store import catalog_enabled
 lazy from overture.utils.art_urls import art_preview_url, refused_art_host
 lazy from overture.utils.errors import (
     ConflictError,
@@ -169,7 +170,7 @@ class CatalogBrowser:
                     {item.id for item in items if item.id is not None}
                 )
                 entries = [
-                    catalog_item_entry(item, seasons.get(item.id or 0, {}))
+                    catalog_item_entry(item, seasons.get(stored_id(item), {}))
                     for item in items
                 ]
             drafts = await CatalogDraftRepository(session).list_all()
@@ -435,7 +436,7 @@ async def _entry(
         if found:
             return catalog_collection_entry(next(iter(found.values())))
     elif item := await catalog.find_item(MediaType(media_type), field, value):
-        seasons = await catalog.list_seasons(item.id or 0)
+        seasons = await catalog.list_seasons(stored_id(item))
         return catalog_item_entry(
             item,
             {s.season_num: s.poster_url for s in seasons if s.poster_url},

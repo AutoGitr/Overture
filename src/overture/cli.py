@@ -32,12 +32,12 @@ lazy from overture.config import (
 lazy from overture.db.session import alembic_config
 lazy from overture.domain import ServerType
 lazy from overture.main import create_app
-lazy from overture.passwords import hash_password
 lazy from overture.runtime import build_runtime
 lazy from overture.runtime_paths import FRONTEND_DIR
-lazy from overture.services.themes.youtube_resolver import THEME_PACKAGES, THEME_TOOLS
+lazy from overture.services.downloads.youtube import THEME_PACKAGES, THEME_TOOLS
 lazy from overture.utils.file import process_owner, staged_file
 lazy from overture.utils.logging import configure_logging
+lazy from overture.utils.passwords import hash_password
 lazy from overture.utils.process import child_environment
 lazy from overture.utils.security import sanitise_error
 lazy from overture.version import APP_VERSION
@@ -235,7 +235,12 @@ def check(settings: Settings) -> None:
 def serve(settings: Settings) -> None:
     """Configure logging once and hand the owned runtime to uvicorn."""
     runtime = build_runtime(app_settings=settings)
-    configure_logging(settings, runtime.redactor)
+    configure_logging(
+        level=settings.LOG_LEVEL,
+        colour=settings.LOG_COLOUR,
+        timezone=settings.tzinfo,
+        redactor=runtime.redactor,
+    )
     uvicorn.run(
         create_app(runtime),
         host=settings.OVERTURE_HOST,

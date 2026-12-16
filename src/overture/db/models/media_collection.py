@@ -193,8 +193,13 @@ class CollectionLibrary(SQLModel, table=True):
     )
 
     id: int | None = Field(default=None, primary_key=True)
-    collection_id: int = Field(
-        foreign_key="media_collections.id", ondelete="CASCADE", index=True
+    #: Set on flush from the collection that holds the part, as :attr:`id` is.
+    collection_id: int | None = Field(
+        default=None,
+        foreign_key="media_collections.id",
+        ondelete="CASCADE",
+        index=True,
+        nullable=False,
     )
     library_id: str
     media_type: MediaType = Field(sa_type=enum_type(MediaType), index=True)
@@ -214,6 +219,17 @@ class CollectionLibrary(SQLModel, table=True):
     library: Optional["Library"] = Relationship(
         sa_relationship_kwargs={"lazy": "raise", "viewonly": True}
     )
+
+    @property
+    def copy_id(self) -> str:
+        """The ID of the server collection holding this library's members.
+
+        Raises:
+            ValueError: When the server holds no collection for it yet.
+        """
+        if self.server_item_id is None:
+            raise ValueError("The library has no server collection yet")
+        return self.server_item_id
 
 
 class MediaCollectionMember(SQLModel, table=True):

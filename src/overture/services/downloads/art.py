@@ -16,10 +16,10 @@ lazy from overture.services.downloads.results import (
     DownloadTarget,
     PreparedDownload,
 )
+lazy from overture.services.downloads.youtube import DownloadError
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.assets import AssetStorage, require_folder_path
 lazy from overture.services.storage.image_cache import ImageCache
-lazy from overture.services.themes.youtube_resolver import DownloadError
 lazy from overture.utils.art_urls import PublicArtUrl, public_art_url
 lazy from overture.utils.image_fetch import (
     RATE_LIMIT_RETRIES,

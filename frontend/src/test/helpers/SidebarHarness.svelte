@@ -2,7 +2,7 @@
   import { toLibrarySummary } from "../../lib/rest/mediaItemSummary";
   import { QueryClientProvider, type QueryClient } from "@tanstack/svelte-query";
   import type { MediaItemRead, MediaItemSummary } from "../../generated/rest/types.gen";
-  import Sidebar from "../../lib/components/Sidebar.svelte";
+  import Sidebar from "../../lib/components/sidebar/Sidebar.svelte";
 
   let {
     client,

@@ -3,6 +3,7 @@ import type { AppSettingsRead, MediaServerRead, ServerType } from "../../generat
 import { followQuery } from "../rest/queryClient";
 import { DEFAULT_APP_SETTINGS } from "../../generated/settings";
 import { loadAppearancePreferences } from "../utils/appearance";
+import type { AssetMode } from "../utils/artTypes";
 
 /** What the dashboard assumes until the saved settings arrive. */
 const INITIAL_SETTINGS: AppSettingsRead = {
@@ -30,7 +31,7 @@ class SettingsState {
     followQuery(getSettingsOptions().queryKey, (data) => this.load(data));
   }
 
-  get initial_tab(): "art" | "themes" {
+  get initial_tab(): AssetMode {
     return this.current.workflow === "themes" ? "themes" : "art";
   }
 

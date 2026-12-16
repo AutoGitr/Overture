@@ -3,10 +3,8 @@
 lazy import logging
 lazy from collections.abc import Callable, Mapping
 
-lazy from fastapi.responses import FileResponse
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture import protocols
 lazy from overture.config import Settings
 lazy from overture.db.ledger import (
     ContentFacts,
@@ -28,6 +26,7 @@ lazy from overture.db.ledger import generation as ledger_generation
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     ITEM_ART_TYPES,
     UNMANAGED_REFUSAL,
@@ -61,18 +60,19 @@ lazy from overture.services.art.candidates import (
 )
 lazy from overture.services.art.choice import ArtSelector, require_valid_aspect_ratio
 lazy from overture.services.art.matcher import ArtMatcher
-lazy from overture.services.art.uploads import ArtUploads
-lazy from overture.services.collections.copies import held_copies
-lazy from overture.services.collections.destinations import (
+lazy from overture.services.collection_policy.copies import held_copies
+lazy from overture.services.collection_policy.destinations import (
     collection_destinations,
     place_collection,
 )
-lazy from overture.services.collections.locks import COLLECTIONS_LOCK
+lazy from overture.services.collection_policy.locks import COLLECTIONS_LOCK
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.removal import NO_COLLECTION_ART_FILE, AssetRemover
-lazy from overture.services.server_copies import ServerCopies
+lazy from overture.services.served import ServedFile
+lazy from overture.services.servers.copies import ServerCopies
 lazy from overture.services.storage.image_cache import CachedOriginal, ImageCache
-lazy from overture.services.storage.responses import cached_image_response
+lazy from overture.services.storage.served_images import cached_image
+lazy from overture.services.storage.uploads import ArtUploads
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.errors import (
     ConflictError,
@@ -88,6 +88,7 @@ lazy from overture.utils.image_fetch import (
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.threads import owned_thread
 lazy from overture.utils.time import utc_now
+lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +125,7 @@ class CollectionArtService:
         asset_locks: KeyedLock[int | str],
         matcher: ArtMatcher,
         image_workers: ImageWorkers,
-        publisher: protocols.EventPublisher,
+        publisher: EventPublisher,
         provider_registry: ProviderRegistry,
         candidates: ArtCandidates,
         image_clients: ProxyClientManager,
@@ -457,8 +458,8 @@ class CollectionArtService:
                 for destination in collection_destinations(
                     row, kind, self._provider_registry
                 ):
-                    provider = self._provider_registry.get(destination.server_id or 0)
-                    copy_id = destination.server_item_id or ""
+                    server_id, copy_id = destination.server_copy
+                    provider = self._provider_registry.get(server_id)
                     await self._provider_registry.collections(
                         provider.server_id
                     ).upload_art(copy_id, art_type, data, media_type)
@@ -531,7 +532,7 @@ class CollectionArtService:
         art_type: ArtType,
         size: ImageSize | None,
         version: str | None,
-    ) -> FileResponse:
+    ) -> ServedFile:
         """Serve the image Overture last uploaded to a collection, as it keeps it.
 
         The server keeps its own encoding, so a fetched image the cache lost is
@@ -551,7 +552,7 @@ class CollectionArtService:
                 raise NotFoundError("Collection image not found")
             return generated
 
-        return await cached_image_response(
+        return await cached_image(
             self._image_cache,
             file_hash,
             restore=restore,
@@ -595,7 +596,7 @@ class CollectionArtService:
             self._asset_locks.acquire(f"collection:{row.id}"),
             self._database.write_session() as db,
         ):
-            saved = await CollectionRepository(db).get_listed(row.id or 0)
+            saved = await CollectionRepository(db).get_listed(stored_id(row))
             # Another upload may have replaced the content meanwhile.
             if saved is not None and read_asset(saved, kind).content_hash == (
                 kept.content_hash
@@ -783,8 +784,8 @@ class CollectionArtService:
             return None
         destination, ref = shown
         fingerprint = await self._server_copies.collection_image(
-            self._provider_registry.get(destination.server_id or 0),
-            destination.server_item_id or "",
+            self._provider_registry.get(destination.server_copy[0]),
+            destination.server_copy[1],
             art_type,
             ref,
         )

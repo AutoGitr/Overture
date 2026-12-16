@@ -19,6 +19,11 @@ export class AssetsJobState<
     return this.count("Queued") - this.settled;
   }
 
+  /** How much of the run has ended: a target with a queued download ends with it. */
+  override get progress(): number {
+    return this.total ? ((this.done - this.unsettled) / this.total) * 100 : 0;
+  }
+
   /** Whether deciding is over and the run is waiting for its downloads to settle. */
   get downloading(): boolean {
     return this.running && this.total !== null && this.done >= this.total && this.unsettled > 0;

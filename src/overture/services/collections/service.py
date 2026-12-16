@@ -1,6 +1,5 @@
 """The collections feature, assembled from its focused parts."""
 
-lazy from overture import protocols
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.integrations.arr import ArrClient
@@ -38,9 +37,11 @@ lazy from overture.services.collections.set_runner import CollectionSets
 lazy from overture.services.collections.sources import SourceResolver
 lazy from overture.services.collections.themes import CollectionThemes
 lazy from overture.services.collections.validation import CollectionValidator
-lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.removal import AssetRemover
+lazy from overture.utils.locks import KeyedLock
+lazy from overture.ws.events import EventPublisher
 
 
 class CollectionsService:
@@ -55,8 +56,9 @@ class CollectionsService:
         *,
         database: Database,
         provider_registry: ProviderRegistry,
-        publisher: protocols.EventPublisher,
-        downloads: DownloadService,
+        publisher: EventPublisher,
+        downloads: DownloadQueue,
+        asset_locks: KeyedLock[int | str],
         proxy_clients: ProxyClientManager,
         app_config: Settings,
         tmdb: TMDBClient,
@@ -79,7 +81,7 @@ class CollectionsService:
             database=database,
             provider_registry=provider_registry,
             publisher=publisher,
-            asset_locks=downloads.asset_locks,
+            asset_locks=asset_locks,
             app_config=app_config,
             needs=needs,
         )

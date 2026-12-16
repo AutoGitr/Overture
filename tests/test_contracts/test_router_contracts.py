@@ -70,13 +70,10 @@ lazy from overture.schemas.audit import (
 )
 lazy from overture.schemas.common import SaveSelectionResponse
 lazy from overture.schemas.library import (
-    ItemFacts,
     LibrarySectionRead,
     MediaItemListResponse,
     MediaItemSummary,
     folder_roots_response,
-    media_item_read_from_model,
-    season_read_from_model,
 )
 lazy from overture.schemas.media_server import ServerLibraryRead
 lazy from overture.schemas.settings import ConnectivityStatusResponse
@@ -84,7 +81,7 @@ lazy from overture.schemas.themes import (
     SearchRequest,
     SelectThemeRequest,
 )
-lazy from overture.services import health
+lazy from overture.services import settings as settings_service
 lazy from overture.services.art.targets import target_label
 lazy from overture.services.asset_runs.plan import kinds
 lazy from overture.services.audit.work import (
@@ -92,15 +89,20 @@ lazy from overture.services.audit.work import (
     item_audit_work,
     item_in_selected_roots,
 )
-lazy from overture.services.collections.policy import resolve_policy
+lazy from overture.services.auth.credentials import API_KEY_HEADER
+lazy from overture.services.collection_policy.effective import resolve_policy
 lazy from overture.services.collections.reader import collection_read
+lazy from overture.services.items.reads import (
+    ItemFacts,
+    media_item_read_from_model,
+    season_read_from_model,
+)
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.assets import season_poster_candidates
-lazy from overture.utils.http_security import API_KEY_HEADER
 lazy from overture.utils.path import real_path
-lazy from tests.collection_helpers import shown_on_server, stored_collection
-lazy from tests.factories import MediaItemFactory, SeasonFactory, seed_asset
-lazy from tests.runtime_helpers import make_runtime
+lazy from tests.helpers.collection_helpers import shown_on_server, stored_collection
+lazy from tests.helpers.factories import MediaItemFactory, SeasonFactory, seed_asset
+lazy from tests.helpers.runtime_helpers import make_runtime
 
 
 class TestRestResponseContracts:
@@ -279,14 +281,12 @@ class TestRestResponseContracts:
         ) -> ConnectivityStatusResponse:
             return ConnectivityStatusResponse(media_server=True, tmdb=False)
 
-        monkeypatch.setattr(health, "get_service_status", fake_status)
+        monkeypatch.setattr(settings_service, "get_service_status", fake_status)
 
         runtime = make_runtime(
             config_dir=tmp_path, app_config=app_config, database=database
         )
-        response = await settings_router.check_connectivity(
-            runtime.provider_registry, runtime.tmdb
-        )
+        response = await settings_router.check_connectivity(runtime.settings_service())
 
         assert response == ConnectivityStatusResponse(media_server=True, tmdb=False)
 

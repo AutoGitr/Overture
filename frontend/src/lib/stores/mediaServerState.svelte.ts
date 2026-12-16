@@ -1,12 +1,14 @@
 import { checkConnectivity } from "../../generated/rest/sdk.gen";
 import type { MediaServerStatus } from "../../generated/ws";
-import { sdkData } from "../rest/sdk";
+import { errorMessage } from "../utils/errors";
+import { createNotifier } from "./notificationState.svelte";
 
 /** Whether each media server answered Overture's last request, as the server reports it. */
 class MediaServerState {
   /** Each configured server's state, the lead first. */
   statuses = $state.raw<MediaServerStatus[]>([]);
   checking = $state(false);
+  private readonly feedback = createNotifier();
 
   /** The servers that are down or refuse their credentials. */
   get down(): MediaServerStatus[] {
@@ -31,8 +33,11 @@ class MediaServerState {
   /** Ask the servers again; the answers arrive as status events. */
   async check(): Promise<void> {
     this.checking = true;
+    this.feedback.clear();
     try {
-      await sdkData(checkConnectivity());
+      await checkConnectivity();
+    } catch (error) {
+      this.feedback.error(errorMessage(error, "Could not check the media servers."));
     } finally {
       this.checking = false;
     }

@@ -3,7 +3,7 @@ import type { ServerType } from "../../generated/rest/types.gen";
 import { getJobResults } from "../../generated/rest/sdk.gen";
 import { sdkData } from "../rest/sdk";
 import { errorMessage } from "../utils/errors";
-import { orderGroups, type ResultGroup } from "../utils/resultGroups";
+import { orderGroups, type ResultGroup } from "../utils/operations/resultGroups";
 import type { JobEnvelope } from "../../generated/ws";
 import { JobLifecycleState, type JobLifecycleConfig } from "./jobLifecycleState.svelte";
 
@@ -241,7 +241,7 @@ export class CollectingJobState<
     const held = this.items.length;
     try {
       const result = await sdkData(
-        getJobResults({ path: { run_id: runId }, signal: request.signal, throwOnError: true }),
+        getJobResults({ path: { run_id: runId }, signal: request.signal }),
       );
       if (request !== this.request) return;
       // Rows are serialized by the same backend models as the typed WS events.

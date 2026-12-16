@@ -11,15 +11,15 @@
     getCatalogCollectionRecordOptions,
     getCatalogRecordOptions,
   } from "../../generated/rest/@tanstack/svelte-query.gen";
-  import CardColumn from "../components/CardColumn.svelte";
-  import DataStatus from "../components/DataStatus.svelte";
-  import Disclosure from "../components/Disclosure.svelte";
-  import PopupShell from "../components/PopupShell.svelte";
+  import CardColumn from "../components/ui/CardColumn.svelte";
+  import DataStatus from "../components/ui/DataStatus.svelte";
+  import Disclosure from "../components/ui/Disclosure.svelte";
+  import PopupShell from "../components/ui/PopupShell.svelte";
   import { routedCatalogEntry, routedCollectionId, routedItemId } from "../router/routes";
   import { createNotifier } from "../stores/notificationState.svelte";
   import { SectionView } from "../stores/sectionState.svelte";
   import { uiState } from "../stores/uiState.svelte";
-  import { dbRecordFields, type DisplayField } from "../utils/dbRecordFields";
+  import { dbRecordFields, type DisplayField } from "../utils/catalog/dbRecordFields";
 
   /** Its field groups, closed until opened while it is open. */
   const sections = new SectionView(() => false);

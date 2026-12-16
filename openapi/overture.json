@@ -3073,19 +3073,11 @@
             },
             "title": "Errors",
             "type": "object"
-          },
-          "skipped": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Skipped",
-            "type": "object"
           }
         },
         "required": [
           "collection_ids",
-          "errors",
-          "skipped"
+          "errors"
         ],
         "title": "BulkCollectionOperationResult",
         "type": "object"

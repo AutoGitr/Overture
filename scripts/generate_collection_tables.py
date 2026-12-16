@@ -8,6 +8,17 @@ lazy from collections.abc import Callable, Iterable, Sequence
 lazy from functools import partial
 lazy from typing import get_args
 
+lazy from overture.collection_rules.fields import (
+    DIMENSIONS,
+    FIELDS,
+    OPERATORS,
+    available_orders,
+    dimension_available,
+    field_available,
+    field_label,
+    field_operators,
+    labelled_field,
+)
 lazy from overture.domain import (
     CollectionOrder,
     FieldKind,
@@ -26,17 +37,6 @@ lazy from overture.services.collections.sources import (
     SOURCE_LABELS,
     selects_media,
     source_integration,
-)
-lazy from overture.utils.collection_fields import (
-    DIMENSIONS,
-    FIELDS,
-    OPERATORS,
-    available_orders,
-    dimension_available,
-    field_available,
-    field_label,
-    field_operators,
-    labelled_field,
 )
 
 #: How each value kind is named in the tables.

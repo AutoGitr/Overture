@@ -19,8 +19,9 @@ lazy from overture.db.ledger import (
 lazy from overture.db.models.asset import Asset
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import ServerAsset
-lazy from overture.services.library.completion import auto_unmonitor_completed
+lazy from overture.services.items.completion import auto_unmonitor_completed
 lazy from overture.services.storage.assets import AssetStorage, FolderListing
 lazy from overture.utils.audio import ThemeAudioMetadata, ffprobe_theme_metadata
 lazy from overture.utils.path import same_revision
@@ -139,9 +140,7 @@ async def refresh_theme(
 
     *item* is the row as read before the file is.
     """
-    if item.id is None:
-        return False
-    item_id = item.id
+    item_id = stored_id(item)
     before_file = local_file(_theme(item))
     before_selection = _selection(_theme(item))
     before_folder = item.folder_path

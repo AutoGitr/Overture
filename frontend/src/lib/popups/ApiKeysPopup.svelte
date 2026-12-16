@@ -14,8 +14,8 @@
   import { uiState } from "../stores/uiState.svelte";
   import { errorMessage } from "../utils/errors";
   import { formatInstant } from "../utils/popupFormat";
-  import DataStatus from "../components/DataStatus.svelte";
-  import PopupShell from "../components/PopupShell.svelte";
+  import DataStatus from "../components/ui/DataStatus.svelte";
+  import PopupShell from "../components/ui/PopupShell.svelte";
 
   const queryClient = useQueryClient();
   const keysQuery = createQuery(() => listApiKeysOptions());

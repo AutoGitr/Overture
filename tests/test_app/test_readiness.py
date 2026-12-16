@@ -11,7 +11,7 @@ lazy from overture.db.session import Database
 lazy from overture.runtime import RuntimeServices
 lazy from overture.schemas.app import ReadinessResponse
 lazy from overture.services.image_workers import ImageWorkers
-lazy from tests.runtime_helpers import NoopAssets, make_runtime
+lazy from tests.helpers.runtime_helpers import NoopAssets, make_runtime
 
 
 class FakeRuntime:

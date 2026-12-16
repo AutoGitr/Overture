@@ -9,8 +9,8 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import MediaType
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.utils.time import utc_now
-lazy from tests.collection_helpers import stored_collection
-lazy from tests.media_servers import served_item
+lazy from tests.helpers.collection_helpers import stored_collection
+lazy from tests.helpers.media_servers import served_item
 
 
 async def test_item_links_choose_the_matching_franchise(

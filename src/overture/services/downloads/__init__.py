@@ -1,5 +1,1 @@
-"""Runtime-owned download services."""
-
-lazy from overture.services.downloads.service import DownloadService
-
-__all__ = ["DownloadService"]
+"""The queue that downloads and places art and themes, and its workers."""

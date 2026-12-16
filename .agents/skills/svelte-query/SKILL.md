@@ -77,7 +77,7 @@ stores: `create*` functions take option thunks and return reactive objects.
   `query.error`) and derive from it with `$derived`; destructuring it loses
   reactivity, and it is not a store to prefix with `$`.
 - Show a query's loading, failure and retry with `DataStatus`
-  (`src/lib/components/DataStatus.svelte`) rather than hand-rolled states.
+  (`src/lib/components/ui/DataStatus.svelte`) rather than hand-rolled states.
 - When a key changes, compare the result with what the route asked for before
   showing it (`itemQuery.data?.id === itemId`), so a previous entity never
   flashes in. While the detail loads, show the summary the list already holds,

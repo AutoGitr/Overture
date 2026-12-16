@@ -14,6 +14,7 @@ lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import ArtType, CatalogMediaType, MediaType
 lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.repositories.seasons import SeasonRepository
@@ -28,7 +29,7 @@ lazy from overture.schemas.catalog import (
     CatalogSourcesItem,
 )
 lazy from overture.services.catalog.index import CatalogIndex, catalog_art_url
-lazy from overture.services.schedule_store import catalog_enabled
+lazy from overture.services.schedules.store import catalog_enabled
 lazy from overture.utils.art_urls import art_preview_url, art_source_label
 
 
@@ -89,16 +90,20 @@ async def get_art_candidates(
     if not await catalog_enabled(session):
         return []
     public_item = await find_own_entry(session, item)
-    if public_item is None or public_item.id is None:
+    if public_item is None:
         return []
+    public_id = stored_id(public_item)
     season_posters = (
-        await CatalogRepository(session).season_posters_by_item_ids({public_item.id})
+        await CatalogRepository(session).season_posters_by_item_ids({public_id})
         if art_type.owned_by_season
         else {}
     )
     candidate = build_candidate(
         catalog_art_url(
-            public_item, season_posters.get(public_item.id, {}), art_type, season_num
+            public_item,
+            season_posters.get(public_id, {}),
+            art_type,
+            season_num,
         ),
         art_type,
     )
@@ -134,10 +139,10 @@ async def sources_for(
         return CatalogSources(found=False)
 
     public_item = await find_own_entry(session, item)
-    if not public_item or public_item.id is None:
+    if public_item is None:
         return CatalogSources(found=False)
 
-    seasons = await CatalogRepository(session).list_seasons(public_item.id)
+    seasons = await CatalogRepository(session).list_seasons(stored_id(public_item))
     season_ids_by_num = {s.season_num: s.id for s in local_seasons}
     poster = build_candidate(public_item.poster_url, ArtType.POSTER)
     background = build_candidate(public_item.background_url, ArtType.BACKGROUND)
@@ -179,9 +184,9 @@ async def get_record_for_item(item_id: int, *, database: Database) -> CatalogRec
 async def _item_record(
     session: AsyncSession, public_item: CatalogItem | None
 ) -> CatalogRecord:
-    if public_item is None or public_item.id is None:
+    if public_item is None:
         return CatalogRecord(found=False)
-    seasons = await CatalogRepository(session).list_seasons(public_item.id)
+    seasons = await CatalogRepository(session).list_seasons(stored_id(public_item))
     return CatalogRecord(
         found=True,
         item=CatalogRecordItem.model_validate(public_item),

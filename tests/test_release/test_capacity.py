@@ -1,6 +1,6 @@
 """Capacity budgets for the paths that scale with a user's library.
 
-Each workload comes from ``tests/scenarios.py``, which the benchmarks in
+Each workload comes from ``tests/helpers/scenarios.py``, which the benchmarks in
 ``tests/benchmarks`` time too; these hold the line, those measure a change.
 """
 
@@ -27,8 +27,8 @@ lazy from overture.config import Settings
 lazy from overture.db.models.catalog import CatalogItem, CatalogItemSeason
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import JobOutcome
-lazy from tests import scenarios
-lazy from tests.workload import watching_the_event_loop
+lazy from tests.helpers import scenarios
+lazy from tests.helpers.workload import watching_the_event_loop
 
 pytestmark = pytest.mark.serial
 

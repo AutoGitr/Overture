@@ -7,7 +7,6 @@ lazy from functools import partial
 lazy from pathlib import Path
 lazy from typing import Any
 
-lazy from overture import protocols
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.domain import ServerAsset
@@ -42,6 +41,7 @@ lazy from overture.services.storage.trusted_roots import (
 lazy from overture.utils.assets import is_safe_asset_target
 lazy from overture.utils.path import is_within_roots
 lazy from overture.utils.threads import owned_thread
+lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -159,7 +159,7 @@ class RenamerService:
         self,
         *,
         background_jobs: BackgroundJobRegistry,
-        publisher: protocols.EventPublisher,
+        publisher: EventPublisher,
         app_config: Settings,
         local_assets: LocalAssets,
         provider_registry: ProviderRegistry,
@@ -245,8 +245,9 @@ class RenamerService:
             unlock = assets.setdefault(owner.item_id, set())
             if not owner.item_folder or not isinstance(outcome, AssetRenameResult):
                 continue
-            stem = Path(outcome.suggested_path or "").stem
-            if asset := _ITEM_FOLDER_ASSETS.get(stem):
+            if outcome.suggested_path is not None and (
+                asset := _ITEM_FOLDER_ASSETS.get(Path(outcome.suggested_path).stem)
+            ):
                 unlock.add(asset)
         async with self._database.read_session() as session:
             copies = await CopyRepository(session).of_items(list(assets))

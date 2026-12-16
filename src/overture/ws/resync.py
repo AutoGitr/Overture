@@ -2,8 +2,11 @@
 
 lazy import logging
 
-lazy from overture.protocols import ClientConnection
-lazy from overture.ws.connection_manager import ConnectionManager, SnapshotBuilder
+lazy from overture.ws.connection_manager import (
+    ClientConnection,
+    ConnectionManager,
+    SnapshotBuilder,
+)
 
 logger = logging.getLogger(__name__)
 

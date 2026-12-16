@@ -13,28 +13,27 @@
     stopAuditFixMutation,
     stopAuditMutation,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
-  import ArtTypeFiltersCard from "../ArtTypeFiltersCard.svelte";
-  import CardColumn from "../CardColumn.svelte";
-  import Checklist from "../Checklist.svelte";
-  import FolderScopeCard from "../FolderScopeCard.svelte";
-  import PendingButton from "../PendingButton.svelte";
+  import ArtTypeFiltersCard from "./ArtTypeFiltersCard.svelte";
+  import CardColumn from "../ui/CardColumn.svelte";
+  import Checklist from "../ui/Checklist.svelte";
+  import FolderScopeCard from "./FolderScopeCard.svelte";
+  import PendingButton from "../ui/PendingButton.svelte";
   import JobFooter from "./JobFooter.svelte";
-  import AuditResultsPanel from "../AuditResultsPanel.svelte";
+  import AuditResultsPanel from "./AuditResultsPanel.svelte";
   import { confirmAction } from "../../stores/notificationState.svelte";
   import { auditFixState } from "../../stores/auditFixState.svelte";
-  import { auditState } from "../../stores/auditState.svelte";
+  import { auditRowKey, auditState } from "../../stores/auditState.svelte";
   import { settingsState } from "../../stores/settingsState.svelte";
   import { assetsInScope } from "../../utils/artTypes";
   import { errorMessage } from "../../utils/errors";
-  import { createFolderScope } from "../../utils/folderScope.svelte";
-  import { OperationRun } from "../../utils/operationRun.svelte";
+  import { createFolderScope } from "../../features/operations/folderScope.svelte";
+  import { OperationRun } from "../../features/operations/operationRun.svelte";
   import { persistedState } from "../../utils/persistedState.svelte";
   import { toggleSelectedValue } from "../../utils/popupSelection";
   import {
-    auditRowKey,
     selectedArtAuditResults,
     selectedThemeAuditResults,
-  } from "../../utils/auditPopup";
+  } from "../../features/operations/auditPopup";
 
   let {
     isActive = false,
@@ -161,7 +160,7 @@
       const { status } = await fixRequest.mutateAsync({
         body: {
           snapshot_finished_at: snapshot,
-          // A row naming no server, such as a missing local file, has nothing there to fix.
+          // A row naming no server copy, such as a missing local file, has nothing there to fix.
           targets: art.flatMap((result) =>
             result.art_type === "theme" || result.server_id == null
               ? []
@@ -174,16 +173,16 @@
                 },
           ),
           themes: themes.flatMap((result) =>
-            (result.item_id != null || result.collection_id != null) && result.server_id != null
-              ? [
-                  {
-                    item_id: result.item_id,
-                    collection_id: result.collection_id,
-                    server_id: result.server_id,
-                    server_item_id: result.server_item_id || "",
-                    theme_id: result.theme_id,
-                  },
-                ]
+            (result.item_id != null || result.collection_id != null) &&
+            result.server_id != null &&
+            result.server_item_id
+              ? {
+                  item_id: result.item_id,
+                  collection_id: result.collection_id,
+                  server_id: result.server_id,
+                  server_item_id: result.server_item_id,
+                  theme_id: result.theme_id,
+                }
               : [],
           ),
         },

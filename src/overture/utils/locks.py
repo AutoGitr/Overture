@@ -15,12 +15,15 @@ class KeyedLock[KeyT: Hashable]:
 
     Locks are created on demand and dropped once the last waiter leaves, so a
     long-running process does not accumulate one per key it has ever seen.
+    A lock is not re-entrant: a task that takes a key it holds is refused,
+    since waiting on itself would never end.
     """
 
     def __init__(self) -> None:
         """Initialize an empty lock registry."""
         self._locks: dict[KeyT, asyncio.Lock] = {}
         self._waiters: dict[KeyT, int] = {}
+        self._holders: dict[KeyT, asyncio.Task[object]] = {}
 
     @property
     def tracked_keys(self) -> int:
@@ -29,7 +32,14 @@ class KeyedLock[KeyT: Hashable]:
 
     @asynccontextmanager
     async def acquire(self, key: KeyT) -> AsyncGenerator[None]:
-        """Hold the lock for *key* for the duration of the block."""
+        """Hold the lock for *key* for the duration of the block.
+
+        Raises:
+            RuntimeError: When the current task already holds *key*.
+        """
+        task = asyncio.current_task()
+        if task is not None and self._holders.get(key) is task:
+            raise RuntimeError(f"This task already holds the lock for {key!r}")
         lock = self._locks.get(key)
         if lock is None:
             lock = asyncio.Lock()
@@ -37,7 +47,12 @@ class KeyedLock[KeyT: Hashable]:
         self._waiters[key] = self._waiters.get(key, 0) + 1
         try:
             async with lock:
-                yield
+                if task is not None:
+                    self._holders[key] = task
+                try:
+                    yield
+                finally:
+                    self._holders.pop(key, None)
         finally:
             remaining = self._waiters[key] - 1
             if remaining:

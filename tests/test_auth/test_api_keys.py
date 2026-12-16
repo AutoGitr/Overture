@@ -3,7 +3,7 @@
 lazy from fastapi.testclient import TestClient
 
 lazy from overture.config import Settings
-lazy from overture.utils.http_security import API_KEY_HEADER
+lazy from overture.services.auth.credentials import API_KEY_HEADER
 
 PREVIEW = {
     "media_type": "movie",

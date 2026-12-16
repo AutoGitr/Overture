@@ -50,12 +50,23 @@ lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.renamer.service import RenamerService
 lazy from overture.services.sync.reconciler import LibraryReconciler
+lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.time import utc_now
-lazy from tests.collection_helpers import library_rule
-lazy from tests.factories import JPEG
-lazy from tests.media_servers import TEST_SERVER_ID, served_item
-lazy from tests.publishers import NullEventPublisher
-lazy from tests.runtime_helpers import (
+lazy from tests.helpers.collection_fakes import (
+    Art,
+    FakeArrClient,
+    FakeDownloads,
+    FakePublisher,
+    Lists,
+    Provider,
+    Tmdb,
+    settings_row,
+)
+lazy from tests.helpers.collection_helpers import library_rule
+lazy from tests.helpers.factories import JPEG
+lazy from tests.helpers.media_servers import TEST_SERVER_ID, served_item
+lazy from tests.helpers.publishers import NullEventPublisher
+lazy from tests.helpers.runtime_helpers import (
     FINISHED,
     NoopDownloads,
     NoopProviderRegistry,
@@ -65,20 +76,8 @@ lazy from tests.runtime_helpers import (
     scan_issue,
     unused,
 )
-lazy from tests.sync_helpers import sync_full
-lazy from tests.test_services.test_collection_management import (
-    Art,
-    FakeArrClient,
-    Lists,
-    Provider,
-    Tmdb,
-    settings_row,
-)
-lazy from tests.test_services.test_collections_service import (
-    FakeDownloads,
-    FakePublisher,
-)
-lazy from tests.workload import WRITING, Workload, recording, table_scans
+lazy from tests.helpers.sync_helpers import sync_full
+lazy from tests.helpers.workload import WRITING, Workload, recording, table_scans
 
 #: Titles the small library holds; the operation runs again at twice as many.
 _TITLES = 100
@@ -182,6 +181,7 @@ async def bed(
         provider_registry=registry,
         publisher=FakePublisher(),
         downloads=FakeDownloads(),
+        asset_locks=KeyedLock[int | str](),
         proxy_clients=unused(ProxyClientManager),
         app_config=app_config,
         tmdb=Tmdb(),

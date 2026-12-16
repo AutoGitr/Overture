@@ -6,7 +6,8 @@ lazy from dataclasses import dataclass
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture import protocols
+lazy from overture.collection_rules.fields import PLEX_COLLECTION_KEY
+lazy from overture.collection_rules.formats import is_within_active_window
 lazy from overture.config import Settings
 lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.collection_group import CollectionGroup
@@ -20,7 +21,6 @@ lazy from overture.domain import (
     TermKind,
     library_server,
 )
-lazy from overture.jobs.progress_log import LogServer
 lazy from overture.media_servers.collections import ServerCollections, SmartCollections
 lazy from overture.media_servers.registry import (
     CollectionProvider,
@@ -40,23 +40,22 @@ lazy from overture.schemas.collections import (
     CollectionLibraryCriteria,
 )
 lazy from overture.schemas.criteria import FilterGroup
-lazy from overture.services.collections.copies import (
+lazy from overture.schemas.job_log import LogServer
+lazy from overture.services.collection_policy.copies import (
     CollectionCopy,
     held_copies,
     lead_part,
     server_copies,
 )
-lazy from overture.services.collections.criteria import criteria_terms
-lazy from overture.services.collections.locks import COLLECTIONS_LOCK
-lazy from overture.services.collections.policy import (
+lazy from overture.services.collection_policy.effective import (
     CollectionPolicy,
     RuleOrPolicy,
     resolve_policy,
 )
+lazy from overture.services.collection_policy.locks import COLLECTIONS_LOCK
+lazy from overture.services.collections.criteria import criteria_terms
 lazy from overture.services.needs import AssetNeeds
-lazy from overture.services.schedule_store import catalog_enabled
-lazy from overture.utils.collection_fields import PLEX_COLLECTION_KEY
-lazy from overture.utils.collection_formats import is_within_active_window
+lazy from overture.services.schedules.store import catalog_enabled
 lazy from overture.utils.errors import (
     ConflictError,
     InvalidRequestError,
@@ -64,6 +63,7 @@ lazy from overture.utils.errors import (
 )
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.time import local_now
+lazy from overture.ws.events import EventPublisher
 
 
 @dataclass(slots=True, frozen=True)
@@ -399,7 +399,7 @@ class CollectionAccess:
         *,
         database: Database,
         provider_registry: ProviderRegistry,
-        publisher: protocols.EventPublisher,
+        publisher: EventPublisher,
         asset_locks: KeyedLock[int | str],
         app_config: Settings,
         needs: AssetNeeds,

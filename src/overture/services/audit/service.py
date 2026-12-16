@@ -3,7 +3,6 @@
 lazy from collections.abc import Mapping, Sequence
 lazy from datetime import datetime
 
-lazy from overture import protocols
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.jobs.registry import BackgroundJobRegistry
@@ -29,11 +28,12 @@ lazy from overture.services.downloads.theme import DownloadThemeHandler
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.job_snapshots import patch_snapshot, require_snapshot_keys
 lazy from overture.services.local_assets.service import LocalAssets
-lazy from overture.services.server_copies import ServerCopies
+lazy from overture.services.servers.copies import ServerCopies
 lazy from overture.services.storage.trusted_roots import (
     validate_folders_under_trusted_roots,
 )
 lazy from overture.utils.time import local_now
+lazy from overture.ws.events import EventPublisher
 
 
 class AuditService:
@@ -46,7 +46,7 @@ class AuditService:
         provider_registry: ProviderRegistry,
         local_assets: LocalAssets,
         image_workers: ImageWorkers,
-        publisher: protocols.EventPublisher,
+        publisher: EventPublisher,
         database: Database,
         collection_art: CollectionArtService,
         server_copies: ServerCopies,

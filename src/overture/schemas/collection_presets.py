@@ -13,6 +13,7 @@ lazy from typing import Annotated, Self
 lazy from pydantic import Field, model_validator
 
 lazy from overture.catalog_contract.contract import PRESET_ID_PATTERN, PRESET_VERSION
+lazy from overture.collection_rules.fields import FIELDS
 lazy from overture.domain import CollectionPosterStyle, MediaType, PresetCategory
 lazy from overture.schemas.base import PositiveId, PublicText, StrictBaseModel
 lazy from overture.schemas.collections import (
@@ -29,7 +30,6 @@ lazy from overture.schemas.validators import (
     RequiredGroupName,
     UniqueList,
 )
-lazy from overture.utils.collection_fields import FIELDS
 
 #: Collections one file adds.
 PRESET_COLLECTIONS_MAX = 50
@@ -241,6 +241,15 @@ class PresetSubject(StrictBaseModel):
         if (self.collection_id is None) == (self.group is None):
             raise ValueError("Name a collection or a group")
         return self
+
+    @property
+    def owner(self) -> int | str:
+        """The collection's ID, or the group's name."""
+        if self.collection_id is not None:
+            return self.collection_id
+        if self.group is not None:
+            return self.group
+        raise ValueError("Name a collection or a group")
 
 
 class PresetUseCreate(PresetSubject):

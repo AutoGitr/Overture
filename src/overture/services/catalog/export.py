@@ -3,14 +3,11 @@
 lazy import json
 lazy import sqlite3
 lazy from pathlib import Path
-lazy from tempfile import TemporaryDirectory
-lazy from typing import Any, cast, override
+lazy from typing import Any, cast
 lazy from zipfile import ZIP_DEFLATED, ZipFile
 
-lazy from fastapi.responses import FileResponse
 lazy from sqlalchemy.orm import QueryableAttribute, selectinload
 lazy from sqlmodel import col, select
-lazy from starlette.types import Receive, Scope, Send
 
 lazy from overture.catalog_contract.contract import (
     COLLECTION_POSTER_FIELDS,
@@ -39,6 +36,7 @@ lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.repositories.catalog_drafts import CatalogDraftRepository
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.services.catalog.entries import collection_poster_field
+lazy from overture.services.served import ServedFile
 lazy from overture.utils.art_urls import art_refusals
 lazy from overture.utils.errors import InvalidRequestError
 lazy from overture.utils.scratch import scratch_database
@@ -365,27 +363,17 @@ async def export_selections(database: Database, directory: Path) -> Path:
     return await owned_thread(_archive, directory, left_out)
 
 
-class _ArchiveResponse(FileResponse):
-    """An export archive, whose operation directory goes once it is sent."""
+async def export_archive(database: Database, config_dir: Path) -> ServedFile:
+    """Export saved selections as a zip archive, without holding it in memory.
 
-    def __init__(self, path: Path, directory: TemporaryDirectory[str]) -> None:
-        super().__init__(path, media_type="application/zip", filename=path.name)
-        self.directory = directory
-
-    @override
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        try:
-            await super().__call__(scope, receive, send)
-        finally:
-            await owned_thread(self.directory.cleanup)
-
-
-async def export_archive(database: Database, config_dir: Path) -> FileResponse:
-    """Export saved selections as a zip archive, without holding it in memory."""
+    The archive's operation directory goes once it is sent.
+    """
     directory = OperationDirectory(config_dir)
     try:
         path = await export_selections(database, Path(directory.name))
-        return _ArchiveResponse(path, directory)
+        return ServedFile(
+            path, "application/zip", filename=path.name, cleanup=directory.cleanup
+        )
     except BaseException:
         await owned_thread(directory.cleanup)
         raise

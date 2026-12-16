@@ -10,9 +10,14 @@ lazy from overture.domain import ServerAsset
 lazy from overture.media_servers.adapters import ServerTheme
 lazy from overture.media_servers.registry import Provider
 lazy from overture.schemas.audit import AuditResult, AuditStatus
-lazy from overture.services.audit.context import AuditContext, finding, for_server
+lazy from overture.services.audit.context import (
+    AuditContext,
+    finding,
+    for_server,
+    on_server,
+)
 lazy from overture.services.audit.work import AuditTarget
-lazy from overture.services.server_identity import resolve_owners
+lazy from overture.services.servers.identity import ServerCopy, resolve_owners
 lazy from overture.utils.audio import audio_hash, ffprobe_duration
 lazy from overture.utils.failures import EXPECTED_ERRORS
 lazy from overture.utils.threads import owned_thread
@@ -71,28 +76,37 @@ async def audit_item_theme(
         ]
     results: list[AuditResult] = []
     for server_copy in owners:
-        on_server = for_server(result, server_copy.provider)
-        on_server.server_item_id = server_copy.server_item_id
-        server_themes = await server_copy.provider.get_theme_songs(
-            server_copy.server_item_id
+        played = for_server(result, server_copy.provider)
+        results += await on_server(
+            played, _compare_server_themes(played, server_copy, local, context=context)
         )
-        if not server_themes:
-            results.append(
-                finding(
-                    on_server,
-                    AuditStatus.THEME_SERVER_MISSING,
-                    "Media server has no theme; refresh can pick up local theme.mp3",
-                    local_duration=await local.duration(),
-                )
-            )
-            continue
-        results += [
-            await _compare_theme(
-                on_server, theme, local, server_copy.provider, context=context
-            )
-            for theme in server_themes
-        ]
     return results
+
+
+async def _compare_server_themes(
+    result: AuditResult,
+    server_copy: ServerCopy,
+    local: _LocalTheme,
+    *,
+    context: AuditContext,
+) -> list[AuditResult]:
+    """Compare every theme one server has for an item with the local file."""
+    result.server_item_id = server_copy.server_item_id
+    provider = server_copy.provider
+    server_themes = await provider.get_theme_songs(server_copy.server_item_id)
+    if not server_themes:
+        return [
+            finding(
+                result,
+                AuditStatus.THEME_SERVER_MISSING,
+                "Media server has no theme; refresh can pick up local theme.mp3",
+                local_duration=await local.duration(),
+            )
+        ]
+    return [
+        await _compare_theme(result, theme, local, provider, context=context)
+        for theme in server_themes
+    ]
 
 
 @dataclass(slots=True)

@@ -16,12 +16,12 @@ lazy from typing import Any
 lazy from sqlmodel import col, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture import protocols
 lazy from overture.config import Settings
 lazy from overture.db.ledger import read_asset
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import PAGE_SIZE, Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     AutoUnmonitor,
     JobOutcome,
@@ -44,9 +44,9 @@ lazy from overture.repositories.libraries import LibraryRepository
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.repositories.saved_schedules import SavedScheduleRepository
 lazy from overture.schemas.library import LibraryChangeSource
+lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.downloads.selections import queue_saved_selection_downloads
-lazy from overture.services.downloads.service import DownloadService
-lazy from overture.services.library.items import (
+lazy from overture.services.items.library import (
     emit_library_item_removed,
     emit_library_items_upserted,
 )
@@ -62,6 +62,7 @@ lazy from overture.services.sync.item_sync import (
 lazy from overture.services.sync.staging import StagedListing
 lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.time import utc_now
+lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -115,9 +116,9 @@ class LibraryReconciler:
     def __init__(
         self,
         *,
-        publisher: protocols.EventPublisher,
+        publisher: EventPublisher,
         local_assets: LocalAssets,
-        downloads: DownloadService,
+        downloads: DownloadQueue,
         app_config: Settings,
         database: Database,
     ) -> None:
@@ -347,11 +348,11 @@ class LibraryReconciler:
                     exclude_item_ids=excluded,
                     for_update=False,
                 )
-            if candidate is None or candidate.id is None:
+            if candidate is None:
                 return excluded, None
-            if not await claimed(candidate.id):
+            if not await claimed(candidate_id := stored_id(candidate)):
                 return excluded, candidate
-            excluded.add(candidate.id)
+            excluded.add(candidate_id)
         raise MediaServerError(
             "Provider returned too many items matching one local asset"
         )

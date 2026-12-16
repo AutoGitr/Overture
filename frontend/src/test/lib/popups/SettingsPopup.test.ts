@@ -6,6 +6,7 @@ import {
   listCollectionsOptions,
   listItemsOptions,
 } from "../../../generated/rest/@tanstack/svelte-query.gen";
+import { DEFAULT_APP_SETTINGS } from "../../../generated/settings";
 import SettingsPopup from "../../../lib/popups/SettingsPopup.svelte";
 import { queryClient } from "../../../lib/rest/queryClient";
 import { ApiError } from "../../../lib/rest/transport";
@@ -290,5 +291,23 @@ describe("SettingsPopup", () => {
       expect(screen.getByRole("combobox", { name: "Workflow" })).toHaveTextContent("Themes"),
     );
     expect(screen.getByLabelText("Shortest theme (seconds)")).toHaveValue(30);
+  });
+
+  it("puts every field back to its default, and saves them only on Save", async () => {
+    updateSettings.mockResolvedValue({ data: storedSettings() });
+    renderWithQueryClient(SettingsPopup);
+    await fireEvent.click(screen.getByLabelText("Increase contrast"));
+
+    await fireEvent.click(screen.getByRole("button", { name: "Reset to defaults" }));
+
+    expect(screen.getByLabelText("Increase contrast")).not.toBeChecked();
+    expect(updateSettings).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(updateSettings).toHaveBeenCalledOnce());
+    expect(updateSettings.mock.calls[0]?.[0].body).toMatchObject({
+      min_duration_seconds: DEFAULT_APP_SETTINGS.min_duration_seconds,
+      aspect_ratio_tolerance: DEFAULT_APP_SETTINGS.aspect_ratio_tolerance,
+      workflow: DEFAULT_APP_SETTINGS.workflow,
+    });
   });
 });

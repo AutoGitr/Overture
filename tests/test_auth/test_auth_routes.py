@@ -12,10 +12,10 @@ lazy from overture.db.session import Database
 lazy from overture.dependencies import get_auth
 lazy from overture.routers.errors import status_of
 lazy from overture.schemas.auth import LoginRequest
-lazy from overture.services.auth import AuthService
-lazy from overture.services.oidc import OIDCError
+lazy from overture.services.auth.credentials import CSRF_COOKIE
+lazy from overture.services.auth.oidc import OIDCError
+lazy from overture.services.auth.service import AuthService
 lazy from overture.utils.errors import OvertureError
-lazy from overture.utils.http_security import CSRF_COOKIE
 
 
 def test_login_success_sets_session_and_csrf_cookies(

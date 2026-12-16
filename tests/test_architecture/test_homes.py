@@ -48,7 +48,7 @@ HOMES: dict[str, tuple[re.Pattern[str], frozenset[str]]] = {
                 "config.py",
                 "runtime.py",
                 # A run's copy of the cookies file, in its temporary folder.
-                "services/themes/youtube_resolver.py",
+                "services/downloads/youtube.py",
             }
         ),
     ),
@@ -85,8 +85,8 @@ HOMES: dict[str, tuple[re.Pattern[str], frozenset[str]]] = {
                 "media_servers/plex/client.py",
                 "services/catalog/remote.py",
                 "services/notifications.py",
-                "services/oidc.py",
-                "services/provider_images.py",
+                "services/auth/oidc.py",
+                "services/servers/images.py",
                 "utils/audio.py",
                 "utils/image_fetch.py",
             }

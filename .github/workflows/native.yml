@@ -66,8 +66,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The oldest supported and latest Ubuntu LTS and Debian stable releases.
-        distribution: ["ubuntu:22.04", "ubuntu:26.04", "debian:12", "debian:13"]
+        # The stages of test.Dockerfile, which pin each release.
+        distribution: [oldest-ubuntu, newest-ubuntu, oldest-debian, newest-debian]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -105,8 +105,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The oldest supported and latest Ubuntu LTS and Debian stable releases.
-        distribution: ["ubuntu:22.04", "ubuntu:26.04", "debian:12", "debian:13"]
+        # The stages of test.Dockerfile, which pin each release.
+        distribution: [oldest-ubuntu, newest-ubuntu, oldest-debian, newest-debian]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

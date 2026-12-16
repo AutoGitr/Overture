@@ -22,13 +22,13 @@ lazy from overture.main import (
     create_app,
     websocket_endpoint,
 )
-lazy from overture.passwords import hash_password
 lazy from overture.schemas.themes import ThemeSearchResult
-lazy from overture.services.themes.youtube_resolver import YouTubeResolver
-lazy from overture.utils.http_security import CSRF_COOKIE, CSRF_HEADER
+lazy from overture.services.auth.credentials import CSRF_COOKIE, CSRF_HEADER
+lazy from overture.services.downloads.youtube import YouTubeResolver
+lazy from overture.utils.passwords import hash_password
 lazy from overture.ws.connection_manager import ConnectionManager
-lazy from tests.factories import seed_asset
-lazy from tests.runtime_helpers import make_runtime
+lazy from tests.helpers.factories import seed_asset
+lazy from tests.helpers.runtime_helpers import make_runtime
 
 
 @pytest.fixture

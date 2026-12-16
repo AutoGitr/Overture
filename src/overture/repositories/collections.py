@@ -354,15 +354,17 @@ class CollectionRepository:
         unmanaged = ~col(CollectionLibrary.collection_id).in_(
             select(CollectionRule.collection_id)
         )
-        emptied = set(
-            (
+        emptied = {
+            collection_id
+            for collection_id in (
                 await self.session.exec(
                     select(CollectionLibrary.collection_id).where(
                         col(CollectionLibrary.server_id).in_(server_ids), unmanaged
                     )
                 )
             ).all()
-        )
+            if collection_id is not None
+        }
         await self.session.exec(
             delete(CollectionLibrary).where(
                 col(CollectionLibrary.server_id).in_(server_ids), unmanaged
@@ -435,7 +437,7 @@ class CollectionRepository:
         return {
             server_item_id: collection_id
             for server_item_id, collection_id in rows
-            if server_item_id
+            if server_item_id and collection_id is not None
         }
 
     async def managed_ids(self, collection_ids: list[int]) -> set[int]:

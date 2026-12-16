@@ -8,8 +8,8 @@
   import { uiState } from "../stores/uiState.svelte";
   import { delayedFlag } from "../utils/delayedFlag.svelte";
   import { errorMessage } from "../utils/errors";
-  import CardColumn from "../components/CardColumn.svelte";
-  import PopupShell from "../components/PopupShell.svelte";
+  import CardColumn from "../components/ui/CardColumn.svelte";
+  import PopupShell from "../components/ui/PopupShell.svelte";
   import BackupList from "../components/backup/BackupList.svelte";
   import BackupScheduleCard from "../components/backup/BackupScheduleCard.svelte";
   import BackupSection from "../components/backup/BackupSection.svelte";

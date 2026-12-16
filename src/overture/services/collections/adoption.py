@@ -3,6 +3,7 @@
 lazy import urllib.parse
 lazy from collections.abc import Awaitable, Callable
 
+lazy from overture.collection_rules.formats import literal_template
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.domain import CollectionKind
 lazy from overture.media_servers.plex.query import (
@@ -21,8 +22,8 @@ lazy from overture.schemas.collections import (
     CollectionRuleRead,
     CollectionRuleWrite,
 )
+lazy from overture.services.collection_policy.destinations import place_collection
 lazy from overture.services.collections.access import CollectionAccess
-lazy from overture.services.collections.destinations import place_collection
 lazy from overture.services.collections.membership import Membership
 lazy from overture.services.collections.reader import CollectionReader
 lazy from overture.services.collections.rules import (
@@ -31,7 +32,6 @@ lazy from overture.services.collections.rules import (
     shared_franchise,
 )
 lazy from overture.services.needs import apply_needs
-lazy from overture.utils.collection_formats import literal_template
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.time import utc_now
 

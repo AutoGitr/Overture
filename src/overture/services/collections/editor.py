@@ -6,7 +6,9 @@ lazy from http import HTTPStatus
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
+lazy from overture.collection_rules.fields import available_orders, kept_order
 lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     AssetScope,
     CollectionKind,
@@ -38,20 +40,20 @@ lazy from overture.schemas.common import (
     Status,
     StatusResponse,
 )
-lazy from overture.services.collections.access import CollectionAccess
-lazy from overture.services.collections.copies import (
+lazy from overture.services.collection_policy.copies import (
     CollectionCopy,
     CopyKey,
     copy_keys,
     copy_libraries,
 )
+lazy from overture.services.collection_policy.destinations import place_collection
+lazy from overture.services.collection_policy.locks import COLLECTIONS_LOCK
+lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.criteria import order_items
-lazy from overture.services.collections.destinations import place_collection
 lazy from overture.services.collections.display import (
     CollectionDisplay,
     shown_collection,
 )
-lazy from overture.services.collections.locks import COLLECTIONS_LOCK
 lazy from overture.services.collections.membership import Membership, resolve_members
 lazy from overture.services.collections.reader import CollectionReader
 lazy from overture.services.collections.rules import (
@@ -65,9 +67,8 @@ lazy from overture.services.collections.rules import (
 )
 lazy from overture.services.collections.sync_outcome import CopyChange
 lazy from overture.services.collections.validation import CollectionValidator
-lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.needs import apply_needs
-lazy from overture.utils.collection_fields import available_orders, kept_order
 lazy from overture.utils.errors import ConflictError, InvalidRequestError
 lazy from overture.utils.time import utc_now
 
@@ -160,12 +161,12 @@ async def store_placement(
     place_collection(saved, registry)
     session.add(saved)
     repository = CollectionRepository(session)
-    for other in await repository.holding(placed, besides=saved.id or 0):
+    for other in await repository.holding(placed, besides=stored_id(saved)):
         if other.rule is None:
-            await repository.delete_ids([other.id or 0])
+            await repository.delete_ids([stored_id(other)])
             continue
         released = await repository.clear_server_copies(
-            other.id or 0, utc_now(), placed
+            stored_id(other), utc_now(), placed
         )
         if released is not None:
             place_collection(released, registry)
@@ -199,7 +200,7 @@ class CollectionEditor:
         membership: Membership,
         display: CollectionDisplay,
         reader: CollectionReader,
-        downloads: DownloadService,
+        downloads: DownloadQueue,
     ) -> None:
         self._access = access
         self._validator = validator
@@ -250,12 +251,12 @@ class CollectionEditor:
                 row.group = await CollectionRepository(session).ensure_group(group)
                 session.add(row)
                 await session.flush()
-                row.rule = rule_row(row.id or 0, rule)
+                row.rule = rule_row(stored_id(row), rule)
                 place_collection(row, self._access.provider_registry)
                 await apply_needs(session, collections=[row])
                 session.add(row)
         await self._access.changed()
-        return await self._reader.get(row.id or 0)
+        return await self._reader.get(stored_id(row))
 
     # Saving
 
@@ -358,7 +359,7 @@ class CollectionEditor:
         shown = await self._display.shown(row, body, row.rule)
         refused = await self._display.push(row, shown) if push else []
         async with self._access.database.write_session() as session:
-            saved = await self._access.require_managed(session, row.id or 0)
+            saved = await self._access.require_managed(session, stored_id(row))
             saved.sqlmodel_update(asdict(shown))
             saved.group = await CollectionRepository(session).ensure_group(group)
             if "tmdb_collection_id" in body.model_fields_set:
@@ -405,7 +406,7 @@ class CollectionEditor:
 
         Returns the server collections deleted, by server and libraries.
         """
-        collection_id = row.id or 0
+        collection_id = stored_id(row)
         held = copy_libraries(row.copies)
         deleted = await self.delete_copies(held)
         async with self._access.database.write_session() as session:
@@ -427,7 +428,7 @@ class CollectionEditor:
 
         Returns the server collections deleted, by server and libraries.
         """
-        collection_id = row.id or 0
+        collection_id = stored_id(row)
         held = copy_libraries(row.copies)
         deleted = await self.delete_copies(held)
         # A copy on a server no longer configured stays recorded for its return.
@@ -462,7 +463,7 @@ class CollectionEditor:
         deleted = await self.delete_copies(key for key in held if key not in staying)
         ids = {part.library_id for part in leaving}
         async with self._access.database.write_session() as session:
-            saved = await self._access.require(session, row.id or 0)
+            saved = await self._access.require(session, stored_id(row))
             saved.libraries = [p for p in saved.libraries if p.library_id not in ids]
             place_collection(saved, self._access.provider_registry)
             session.add(saved)
@@ -575,7 +576,7 @@ class CollectionEditor:
         They stand for a copy whose server refused this sync.
         """
         async with self._access.database.read_session() as session:
-            stored = await CollectionItemRepository(session).members(row.id or 0)
+            stored = await CollectionItemRepository(session).members(stored_id(row))
         return [item.id for item in stored if item.library_id in copy.library_ids]
 
     async def _place_copy(
@@ -675,9 +676,9 @@ class CollectionEditor:
         Its titles become its members; items no sync stored yet count too.
         """
         async with self._access.database.write_session() as session:
-            current = await self._access.require(session, row.id or 0)
+            current = await self._access.require(session, stored_id(row))
             await CollectionRepository(session).replace_members(
-                row.id or 0,
+                stored_id(row),
                 [
                     member
                     for member in dict.fromkeys(members)
@@ -743,8 +744,8 @@ class CollectionEditor:
     ) -> None:
         ids = [item.id for items in wanted.values() for item in items]
         async with self._access.database.write_session() as session:
-            current = await self._access.require(session, row.id or 0)
-            await CollectionRepository(session).replace_members(row.id or 0, ids)
+            current = await self._access.require(session, stored_id(row))
+            await CollectionRepository(session).replace_members(stored_id(row), ids)
             current.child_count = len(ids)
             current.order_type = order
             current.unsynced = current.unsynced_members = outdates_server(current)
@@ -766,7 +767,7 @@ class CollectionEditor:
         self, row: MediaCollection, body: CollectionRuleWrite
     ) -> tuple[CollectionRuleRead, bool]:
         """Persist validated criteria; return them and whether its titles relink."""
-        collection_id = row.id or 0
+        collection_id = stored_id(row)
         types = await self._access.libraries.library_types(
             library.library_id for library in body.libraries
         )

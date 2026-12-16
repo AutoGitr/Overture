@@ -2,6 +2,8 @@
 
 lazy from dataclasses import dataclass
 
+lazy from overture.collection_rules.fields import kept_order
+lazy from overture.collection_rules.formats import format_sort_title, format_summary
 lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.domain import (
@@ -13,11 +15,9 @@ lazy from overture.domain import (
 lazy from overture.media_servers.adapters import CollectionDetails
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.schemas.collections import CollectionIdentity, CollectionRuleWrite
+lazy from overture.services.collection_policy.effective import CollectionPolicy
 lazy from overture.services.collections.access import CollectionAccess
-lazy from overture.services.collections.policy import CollectionPolicy
 lazy from overture.services.collections.sync_outcome import CopyChange
-lazy from overture.utils.collection_fields import kept_order
-lazy from overture.utils.collection_formats import format_sort_title, format_summary
 
 
 def saved_identity(row: MediaCollection) -> CollectionIdentity:

@@ -16,6 +16,7 @@ describe("slugify", () => {
     ["  Spaced   Out  ", "spaced-out"],
     ["Amélie", "amlie"],
     ["--Edge--", "edge"],
+    ["Mission - Impossible", "mission-impossible"],
   ])("turns %j into %j", (title, slug) => {
     expect(slugify(title)).toBe(slug);
   });
@@ -31,6 +32,7 @@ describe("id slugs", () => {
     expect(parseIdFromSlug("42-the-matrix")).toBe("42");
     expect(parseIdFromSlug("42")).toBe("42");
     expect(parseIdFromSlug("not-an-id")).toBe("not-an-id");
+    expect(parseIdFromSlug("blade-runner-2049")).toBe("blade-runner-2049");
     expect(parseIdFromSlug(undefined)).toBe("");
   });
 });
@@ -48,6 +50,7 @@ describe("item slugs", () => {
   it("rejects slugs that name neither", () => {
     expect(parseItemSlug(undefined)).toBeNull();
     expect(parseItemSlug("the-matrix")).toBeNull();
+    expect(parseItemSlug("blade-runner-2049")).toBeNull();
     expect(parseItemSlug("tmdb-")).toBeNull();
   });
 });

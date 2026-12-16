@@ -11,9 +11,10 @@ lazy import tempfile
 lazy from importlib.metadata import version
 lazy from pathlib import Path
 
-#: The oldest glibc the archive runs on. Wheels are chosen for it, and the build
-#: fails if any bundled binary needs a newer one.
-GLIBC_MINIMUM = (2, 28)
+#: The oldest glibc the archive runs on: Ubuntu 22.04's, the oldest release
+#: native.yml qualifies it on. Wheels are chosen for it, and the build fails if
+#: any bundled binary needs a newer one.
+GLIBC_MINIMUM = (2, 35)
 #: Where the Dockerfile copies this directory's files, the tools and the licenses.
 SOURCE = Path(__file__).parent
 _GLIBC_SYMBOL = re.compile(rb"GLIBC_(\d+)\.(\d+)")

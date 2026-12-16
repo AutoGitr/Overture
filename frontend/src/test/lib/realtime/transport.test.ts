@@ -7,7 +7,7 @@ import { ApiError, setUnauthorizedHandler } from "../../../lib/rest/transport";
 import { downloadState } from "../../../lib/stores/downloadState.svelte";
 import { realtimeConnectionState } from "../../../lib/stores/realtimeConnectionState.svelte";
 import { syncState } from "../../../lib/stores/jobStates.svelte";
-import { itemArtDisplayUrl } from "../../../lib/utils/artDisplay";
+import { itemArtDisplayUrl } from "../../../lib/rest/artDisplay";
 import {
   logEntry,
   loggedLines,

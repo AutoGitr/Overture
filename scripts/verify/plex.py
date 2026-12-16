@@ -5,6 +5,7 @@ lazy from urllib.parse import unquote
 
 lazy import httpx2
 
+lazy from overture.collection_rules.fields import FIELDS, PlexFieldType
 lazy from overture.domain import (
     CollectionOrder,
     MediaType,
@@ -17,7 +18,6 @@ lazy from overture.media_servers.plex.query import (
     plex_sort,
 )
 lazy from overture.schemas.criteria import FilterGroup
-lazy from overture.utils.collection_fields import FIELDS, PlexFieldType
 lazy from overture.utils.errors import InvalidRequestError
 lazy from scripts.json_values import is_array
 lazy from scripts.verify.common import (
@@ -91,6 +91,29 @@ PLEX_TEXT_PROBES = ("'", "!", "&", '"', "%")
 
 #: Where a title's metadata holds a filter's tags, when not under its name.
 PLEX_TAGS = {"actor": "Role", "contentRating": "contentRating"}
+
+
+#: The stream fields whose values a file's streams show, with the number Plex
+#: gives their kind of stream.
+_STREAM_TYPES = {
+    "videoCodec": 1,
+    "audioCodec": 2,
+    "audioLanguage": 2,
+    "audioLayout": 2,
+    "subtitleCodec": 3,
+    "subtitleLanguage": 3,
+}
+
+
+def _streams(row: dict[str, Any], stream_type: int) -> set[str]:
+    """A movie's streams of one kind, as Plex names them and by language code."""
+    return {
+        f"{stream.get('displayTitle')} [{stream.get('languageCode') or 'no language'}]"
+        for media in row.get("Media", [])
+        for part in media.get("Part", [])
+        for stream in part.get("Stream", [])
+        if stream.get("streamType") == stream_type
+    }
 
 
 class PlexServer(Server):
@@ -497,21 +520,27 @@ class PlexServer(Server):
         key = plex.key_for(MediaType(library.media_type))
         found = f"{side} {title}"
         item = next((row for row in library.items if row["title"] == title), None)
-        # An item lists its streams under its media, or its episodes'.
+        # A show lists its streams under its episodes'.
         if (
             item is not None
-            and plex.show_key is None
+            and not key.startswith("episode.")
             and (rating_key := item_copy_id(item, library.id))
         ):
             rows = (await self.container(f"/library/metadata/{rating_key}")).get(
                 "Metadata", [{}]
             )
-            tag = PLEX_TAGS.get(key, key.capitalize())
-            raw = rows[0].get(tag, rows[0].get(key)) if rows else None
-            shown = (
-                ", ".join(str(tag.get("tag")) for tag in raw) if is_array(raw) else raw
-            )
-            found += f"; Plex holds {key}={shown!r}"
+            if (stream_type := _STREAM_TYPES.get(key)) is not None:
+                streams = _streams(rows[0], stream_type) if rows else set[str]()
+                found += f"; its files now hold {named(streams) or 'none'}"
+            elif plex.show_key is None:
+                tag = PLEX_TAGS.get(key, key.capitalize())
+                raw = rows[0].get(tag, rows[0].get(key)) if rows else None
+                shown = (
+                    ", ".join(str(tag.get("tag")) for tag in raw)
+                    if is_array(raw)
+                    else raw
+                )
+                found += f"; Plex holds {key}={shown!r}"
         if plex.type == "tag" and not plex.keyed:
             episode = key.startswith("episode.")
             listed = await self.directory(

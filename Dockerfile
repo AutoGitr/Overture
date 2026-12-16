@@ -10,10 +10,7 @@ WORKDIR /build
 
 COPY frontend/package.json frontend/bun.lock ./
 RUN --mount=type=cache,target=/root/.bun/install/cache \
-    bun install --frozen-lockfile && \
-    mkdir -p /licenses/frontend && \
-    find node_modules -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' \) \
-        -exec cp --parents -t /licenses/frontend/ '{}' +
+    bun install --frozen-lockfile
 
 COPY frontend/ .
 RUN bun run build
@@ -65,7 +62,7 @@ COPY --from=uv /uv /usr/local/bin/uv
 COPY --from=deno /deno /build/tools/
 COPY --from=ffmpeg /ffmpeg /ffprobe /build/tools/
 COPY --from=backend-deps /licenses/python/ /build/licenses/dependencies/python/
-COPY --from=frontend /licenses/frontend/ /build/licenses/dependencies/frontend/
+COPY --from=frontend /src/overture/frontend/licenses.md /build/licenses/dependencies/frontend/
 COPY LICENSE licenses/ /build/licenses/
 COPY packaging/linux/build.py packaging/linux/install.sh packaging/linux/uninstall.sh \
     packaging/linux/overture packaging/linux/python packaging/linux/overture.service /build/
@@ -119,7 +116,7 @@ RUN --mount=from=uv,source=/uv,target=/bin/uv \
     uv pip install --python .venv/bin/python --no-deps --no-cache \
         --compile-bytecode --link-mode copy /dist/overture-*.whl
 COPY --from=backend-deps /licenses/python/ /usr/share/licenses/overture/dependencies/python/
-COPY --from=frontend /licenses/frontend/ /usr/share/licenses/overture/dependencies/frontend/
+COPY --from=frontend /src/overture/frontend/licenses.md /usr/share/licenses/overture/dependencies/frontend/
 COPY LICENSE /usr/share/licenses/overture/
 COPY licenses/ /usr/share/licenses/overture/
 

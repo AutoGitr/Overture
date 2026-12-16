@@ -6,13 +6,13 @@
     AssetsScheduleResponse,
     LibrarySectionRead,
   } from "../../../generated/rest/types.gen";
-  import CardColumn from "../CardColumn.svelte";
-  import AssetsConfigurationPanel from "../AssetsConfigurationPanel.svelte";
-  import AssetsResultsView from "../AssetsResultsView.svelte";
-  import AssetDownloads from "../AssetDownloads.svelte";
-  import AssetsSchedulePanel from "../AssetsSchedulePanel.svelte";
-  import PendingButton from "../PendingButton.svelte";
-  import ScheduleSaveButton from "../ScheduleSaveButton.svelte";
+  import CardColumn from "../ui/CardColumn.svelte";
+  import AssetsConfigurationPanel from "./AssetsConfigurationPanel.svelte";
+  import AssetsResultsView from "./AssetsResultsView.svelte";
+  import AssetDownloads from "./AssetDownloads.svelte";
+  import AssetsSchedulePanel from "./AssetsSchedulePanel.svelte";
+  import PendingButton from "../ui/PendingButton.svelte";
+  import ScheduleSaveButton from "../schedules/ScheduleSaveButton.svelte";
   import JobFooter from "./JobFooter.svelte";
   import {
     createAssetsScheduleMutation,
@@ -27,12 +27,18 @@
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import { settingsState } from "../../stores/settingsState.svelte";
   import { assetsArtState, assetsThemesState } from "../../stores/assetsJobState.svelte";
-  import { buildAssetsStopRequest, type AssetsRequest } from "../../utils/assetsPopup";
+  import {
+    buildAssetsStopRequest,
+    type AssetsRequest,
+  } from "../../features/operations/assetsPopup";
   import { errorMessage } from "../../utils/errors";
-  import { OperationRun } from "../../utils/operationRun.svelte";
-  import { AssetsForm } from "../../utils/assetsForm.svelte";
-  import { choosableCollections, collectionGroupNames } from "../../utils/collectionGroups.svelte";
-  import { ScheduleController } from "../../utils/schedules.svelte";
+  import { OperationRun } from "../../features/operations/operationRun.svelte";
+  import { AssetsForm } from "../../features/operations/assetsForm.svelte";
+  import {
+    choosableCollections,
+    collectionGroupNames,
+  } from "../../features/collections/collectionGroups.svelte";
+  import { ScheduleController } from "../../features/operations/schedules.svelte";
 
   let {
     isActive = false,

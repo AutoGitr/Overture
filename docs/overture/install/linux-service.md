@@ -6,9 +6,10 @@ description: Install Overture as a systemd service from the self-contained archi
 
 # Linux service
 
-For Linux `x86_64` and `arm64` with systemd and glibc 2.28 or newer (Debian
-12+, Ubuntu 22.04+, RHEL 8+, Fedora, Arch). The archive bundles Python, FFmpeg
-and Deno, so it installs offline. Generated art for Arabic and Hebrew titles
+For 64-bit Linux (`x86_64` or `arm64`) with systemd: Ubuntu 22.04 or newer,
+Debian 12 or newer, or another system with glibc 2.35 or newer, such as Fedora
+36+, RHEL 10+ or Arch. The archive bundles Python, FFmpeg and Deno, so it
+installs offline. Generated art for Arabic and Hebrew titles
 uses the system's FriBiDi library (`libfribidi0` or `fribidi`).
 
 ## Steps

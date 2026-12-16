@@ -190,4 +190,43 @@ describe("AuditTab results", () => {
     );
     expect(auditFixState.pending).toEqual(new Set(["collection:4:theme:1"]));
   });
+
+  it.each([
+    {
+      name: "another fix is running",
+      answer: async () => ({ data: { status: "already_running" } }),
+      notice: "Wait for the current fix to finish.",
+    },
+    {
+      name: "the request fails",
+      answer: async () => {
+        throw new Error("The audit has changed");
+      },
+      notice: "The audit has changed",
+    },
+  ])("frees the rows and says why when $name", async ({ answer, notice }) => {
+    auditState.handleCompleted(
+      auditEvent({
+        finished_at: "2026-09-05T12:00:00Z",
+        results: [
+          {
+            ...auditResult(),
+            art_type: "poster",
+            item_id: 1,
+            kind: "art",
+            server_id: 1,
+            status: "phash_mismatch",
+          },
+        ],
+      }),
+    );
+    fixAuditFindings.mockImplementation(answer);
+    renderWithQueryClient(OperationsPopup);
+
+    await fireEvent.click(await screen.findByRole("button", { name: "Refresh 1 Item" }));
+
+    expect(await screen.findByText(notice)).toBeInTheDocument();
+    expect(auditFixState.pending.size).toBe(0);
+    expect(screen.getByRole("button", { name: "Refresh 1 Item" })).toBeEnabled();
+  });
 });

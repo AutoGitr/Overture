@@ -4,7 +4,7 @@ import { getCatalogCountsOptions } from "../../../generated/rest/@tanstack/svelt
 import { queryClient } from "../../../lib/rest/queryClient";
 import OvertureDbPopup from "../../../lib/popups/OvertureDbPopup.svelte";
 import { storeCatalogStatus } from "../../../lib/realtime/cache";
-import { serverClock } from "../../../lib/realtime/serverClock";
+import { serverClock } from "../../../lib/stores/serverClock";
 import { catalogSyncState } from "../../../lib/stores/jobStates.svelte";
 import { uiState } from "../../../lib/stores/uiState.svelte";
 import { mockFetchRoutes } from "../../helpers/fetch";

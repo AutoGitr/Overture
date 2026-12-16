@@ -9,9 +9,13 @@ lazy from pydantic import SecretStr
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.passwords import hash_password, validate_hash, verify_password
 lazy from overture.schemas.auth import LoginRequest
-lazy from overture.services.auth import AuthService
+lazy from overture.services.auth.service import AuthService
+lazy from overture.utils.passwords import (
+    hash_password,
+    validate_hash,
+    verify_password,
+)
 
 
 async def test_reset_invalidates_previous_sessions(

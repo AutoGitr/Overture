@@ -46,13 +46,12 @@ lazy from overture.services.art import service as art_module
 lazy from overture.services.art.candidates import ArtCandidates
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.catalog.browse import CatalogBrowser
-lazy from overture.services.downloads.queue import JobTarget, QueuedJob
-lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.downloads.queue import DownloadQueue, JobTarget, QueuedJob
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
-lazy from overture.services.themes.service import ThemesService
+lazy from overture.services.themes import ThemesService
 lazy from overture.services.tmdb_items import TmdbItemsService
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.errors import (
@@ -62,15 +61,15 @@ lazy from overture.utils.errors import (
     UnavailableError,
 )
 lazy from overture.utils.locks import KeyedLock
-lazy from tests.asset_run_helpers import disable_catalog, enable_catalog
-lazy from tests.factories import (
+lazy from tests.helpers.asset_run_helpers import disable_catalog, enable_catalog
+lazy from tests.helpers.factories import (
     CatalogItemFactory,
     MediaItemFactory,
     seed_asset,
     theme_of,
 )
-lazy from tests.publishers import NullEventPublisher
-lazy from tests.runtime_helpers import (
+lazy from tests.helpers.publishers import NullEventPublisher
+lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
     NoopTmdb,
     NoopYoutube,
@@ -178,10 +177,10 @@ def _asset_services(
     app_config: Settings,
     database: Database,
     tmdb: TMDBClient,
-    downloads: DownloadService | None = None,
+    downloads: DownloadQueue | None = None,
 ) -> tuple[art_module.ArtService, ThemesService]:
     asset_storage = AssetStorage(app_config=app_config)
-    downloads_svc = downloads or unused(DownloadService)
+    downloads_svc = downloads or unused(DownloadQueue)
     remover = AssetRemover(
         asset_storage=asset_storage,
         provider_registry=NoopProviderRegistry(),
@@ -223,7 +222,7 @@ def _service(
     app_config: Settings,
     database: Database,
     tmdb: TMDBClient | None = None,
-    downloads: DownloadService | None = None,
+    downloads: DownloadQueue | None = None,
 ) -> TmdbItemsService:
     tmdb_client = tmdb or FakeTmdb()
     downloads = downloads or RecordingDownloads()
@@ -240,6 +239,7 @@ def _service(
         art=art,
         themes=themes,
         downloads=downloads,
+        asset_locks=KeyedLock[int | str](),
         publisher=NullEventPublisher(),
         catalog=CatalogBrowser(database=database),
     )
@@ -597,16 +597,10 @@ async def test_a_stored_item_without_a_folder_records_choices_only(
     assert theme_of(item).youtube_id_source == ThemeIdSource.SELECTION
 
 
-class RecordingDownloads(DownloadService):
+class RecordingDownloads(DownloadQueue):
     def __init__(self) -> None:
         self.jobs: list[JobTarget] = []
         self.committed_jobs: list[JobTarget] = []
-        self._asset_locks = KeyedLock[int | str]()
-
-    @property
-    @override
-    def asset_locks(self) -> KeyedLock[int | str]:
-        return self._asset_locks
 
     @override
     async def committed(self, session: AsyncSession) -> None:

@@ -1,10 +1,6 @@
 """Media server REST schemas."""
 
-lazy from typing import Self
-
 lazy from overture.domain import MediaServerState, MediaType, ServerType
-lazy from overture.media_servers.adapters import ServerSection
-lazy from overture.media_servers.health import MediaServerHealth
 lazy from overture.schemas.base import PublicText, StrictBaseModel
 
 
@@ -17,16 +13,6 @@ class ServerLibraryRead(StrictBaseModel):
     media_type: MediaType
     #: The database's number of its server.
     server_id: int
-
-    @classmethod
-    def from_section(cls, section: ServerSection, server_id: int) -> Self:
-        """Return the public form of a provider library section."""
-        return cls(
-            key=section.library_id,
-            title=section.title,
-            media_type=section.media_type,
-            server_id=server_id,
-        )
 
 
 class MediaServerRead(StrictBaseModel):
@@ -63,12 +49,3 @@ class MediaServerStatus(StrictBaseModel):
     state: MediaServerState = MediaServerState.UNKNOWN
     #: What the person running Overture can do about it, while it is down.
     message: PublicText = ""
-
-
-def media_server_status(
-    server_id: int, title: str, health: MediaServerHealth
-) -> MediaServerStatus:
-    """Return the public form of one media server's health."""
-    return MediaServerStatus(
-        server_id=server_id, title=title, state=health.state, message=health.message
-    )

@@ -29,6 +29,7 @@ lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     CURRENT_SELECTION_LABEL,
     CollectionPosterStyle,
@@ -37,6 +38,7 @@ lazy from overture.domain import (
 )
 lazy from overture.jobs.runner import JobContext, ManagedJob, run_managed_job
 lazy from overture.jobs.tally import AssetsTally
+lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.repositories.seasons import SeasonRepository
@@ -52,6 +54,7 @@ lazy from overture.services.asset_runs.plan import (
     checked_recently,
     holds,
     kept_reason,
+    kinds,
     plan_run,
 )
 lazy from overture.services.asset_runs.sources import (
@@ -76,14 +79,15 @@ lazy from overture.services.catalog.index import CatalogIndex
 lazy from overture.services.downloads.collection_theme import (
     collection_themes_unavailable,
 )
-lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.downloads.watch import DownloadWatch
-lazy from overture.services.library.items import emit_library_item_upserted
+lazy from overture.services.downloads.youtube import YouTubeResolver
+lazy from overture.services.items.library import emit_library_item_upserted
 lazy from overture.services.local_assets.service import LocalAssets
-lazy from overture.services.themes.youtube_resolver import YouTubeResolver
 lazy from overture.utils.art_urls import public_art_url
 lazy from overture.utils.concurrency import in_order
 lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.text import count_label
 
 logger = logging.getLogger(__name__)
@@ -124,8 +128,10 @@ class _Run:
     job: ManagedJob[AssetsTally]
     params: RunParams
     sources: Sources
-    downloads: DownloadService
+    downloads: DownloadQueue
     watch: DownloadWatch
+    asset_locks: KeyedLock[int | str]
+    provider_registry: ProviderRegistry
     local_assets: LocalAssets
     stamper: CheckedStamper
     app_config: Settings
@@ -150,6 +156,7 @@ class _Run:
             target.job(value, upload_hash=upload_hash, poster_style=poster_style),
             planned=selection(target.asset),
             downloads=self.downloads,
+            asset_locks=self.asset_locks,
             on_queued=self.watch.tracking(target.label),
             database=self.database,
         )
@@ -166,8 +173,7 @@ async def _load(run: _Run, batch: Batch) -> tuple[list[Target], BatchFacts]:
     if not batch.collections:
         await run.local_assets.reconcile(
             item_ids=owner_ids,
-            art=not run.themes,
-            themes=run.themes,
+            kinds=kinds(run.params),
             source="assets.themes" if run.themes else "assets.art",
         )
     async with run.database.read_session() as session:
@@ -184,7 +190,7 @@ async def _load(run: _Run, batch: Batch) -> tuple[list[Target], BatchFacts]:
             targets = [
                 Target(row, kind)
                 for row in rows
-                for kind, _ in batch.visits.get(row.id or 0, ())
+                for kind, _ in batch.visits.get(stored_id(row), ())
             ]
         else:
             # A refresh that completed a title may have unmonitored it; it
@@ -209,7 +215,7 @@ async def _load(run: _Run, batch: Batch) -> tuple[list[Target], BatchFacts]:
                 else CatalogIndex.empty()
             )
             for item in items:
-                for kind, season_id in batch.visits.get(item.id or 0, ()):
+                for kind, season_id in batch.visits.get(stored_id(item), ()):
                     if season_id is None:
                         targets.append(Target(item, kind))
                     elif season := seasons.get(season_id):
@@ -239,7 +245,11 @@ async def _decide(
         target = dataclasses.replace(
             target,
             owner=await refresh_folder_themes(
-                row, downloads=run.downloads, database=run.database
+                row,
+                asset_locks=run.asset_locks,
+                provider_registry=run.provider_registry,
+                publisher=run.job.context.publisher,
+                database=run.database,
             ),
         )
     holding = holds(target.asset)
@@ -338,7 +348,7 @@ async def _adopt(run: _Run, target: Target, decision: Decision) -> None:
         if run.sources.art is None:
             raise ValueError("Collection art runs adopt through collection art")
         if not await run.sources.art.adopt(
-            row.id or 0,
+            stored_id(row),
             art_type,
             url,
             decision.poster_style,
@@ -349,10 +359,10 @@ async def _adopt(run: _Run, target: Target, decision: Decision) -> None:
         sent = "nothing uploaded"
     else:
         title = target.title
-        if title is None or title.id is None or decision.verified is None:
+        if title is None or decision.verified is None:
             raise ValueError("A title's art is adopted for a verified local file")
         if not await adopt_art(
-            title.id,
+            stored_id(title),
             art_type,
             season_id=target.owner.id if isinstance(target.owner, Season) else None,
             url=url,
@@ -364,7 +374,7 @@ async def _adopt(run: _Run, target: Target, decision: Decision) -> None:
             await job.report(JobOutcome.SKIPPED, target.label, _CHANGED_MEANWHILE)
             return
         await emit_library_item_upserted(
-            title.id, "assets.art", job.context.publisher, database=run.database
+            stored_id(title), "assets.art", job.context.publisher, database=run.database
         )
         sent = "nothing downloaded"
     await job.report(
@@ -506,7 +516,9 @@ async def _run(
     params: RunParams,
     sources: Sources,
     *,
-    downloads: DownloadService,
+    downloads: DownloadQueue,
+    asset_locks: KeyedLock[int | str],
+    provider_registry: ProviderRegistry,
     local_assets: LocalAssets,
     app_config: Settings,
     database: Database,
@@ -525,12 +537,14 @@ async def _run(
                 sources=sources,
                 downloads=downloads,
                 watch=watch,
+                asset_locks=asset_locks,
+                provider_registry=provider_registry,
                 local_assets=local_assets,
                 stamper=CheckedStamper(database=database),
                 app_config=app_config,
                 database=database,
                 themes_unavailable=collection_themes_unavailable(
-                    downloads.provider_registry.collection_providers()
+                    provider_registry.collection_providers()
                 )
                 if themes
                 else None,
@@ -539,7 +553,9 @@ async def _run(
             await refresh_scope(
                 params,
                 local_assets=local_assets,
-                downloads=downloads,
+                asset_locks=asset_locks,
+                provider_registry=provider_registry,
+                publisher=context.publisher,
                 database=database,
             )
             plan = await plan_run(params, database=database, read=job.read)
@@ -555,7 +571,9 @@ async def run_art(
     context: JobContext,
     params: ArtRunRequest,
     *,
-    downloads: DownloadService,
+    downloads: DownloadQueue,
+    asset_locks: KeyedLock[int | str],
+    provider_registry: ProviderRegistry,
     art_matcher: ArtMatcher,
     art: CollectionArtService,
     local_assets: LocalAssets,
@@ -568,6 +586,8 @@ async def run_art(
         params,
         Sources(params, art_matcher=art_matcher, art=art),
         downloads=downloads,
+        asset_locks=asset_locks,
+        provider_registry=provider_registry,
         local_assets=local_assets,
         app_config=app_config,
         database=database,
@@ -578,7 +598,9 @@ async def run_themes(
     context: JobContext,
     params: ThemeRunRequest,
     *,
-    downloads: DownloadService,
+    downloads: DownloadQueue,
+    asset_locks: KeyedLock[int | str],
+    provider_registry: ProviderRegistry,
     youtube_resolver: YouTubeResolver,
     local_assets: LocalAssets,
     app_config: Settings,
@@ -590,6 +612,8 @@ async def run_themes(
         params,
         Sources(params, youtube_resolver=youtube_resolver),
         downloads=downloads,
+        asset_locks=asset_locks,
+        provider_registry=provider_registry,
         local_assets=local_assets,
         app_config=app_config,
         database=database,

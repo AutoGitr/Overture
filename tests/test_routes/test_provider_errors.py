@@ -15,8 +15,8 @@ lazy from overture.media_servers.errors import (
     MediaServerUnavailableError,
 )
 lazy from overture.media_servers.jellyfin.provider import JellyfinProvider
-lazy from tests.media_servers import TEST_SERVER_ID, server_of
-lazy from tests.runtime_helpers import (
+lazy from tests.helpers.media_servers import TEST_SERVER_ID, server_of
+lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
     make_runtime,
 )

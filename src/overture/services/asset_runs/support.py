@@ -22,25 +22,28 @@ lazy from overture.db.ledger import (
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import CHUNK_SIZE, Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import JobOutcome, ServerAsset
 lazy from overture.jobs.runner import ManagedJob
 lazy from overture.jobs.tally import AssetsTally
 lazy from overture.media_servers.collections import FolderThemes, theme_support
+lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.repositories.seasons import SeasonRepository
-lazy from overture.schemas.asset_runs import ArtRunRequest, ThemeRunRequest
-lazy from overture.services.asset_runs.plan import holds
-lazy from overture.services.collections.theme_files import inspect_theme_file
+lazy from overture.schemas.asset_runs import ThemeRunRequest
+lazy from overture.services.asset_runs.plan import RunParams, holds, kinds
 lazy from overture.services.downloads.collection_theme import theme_folders
-lazy from overture.services.downloads.queue import JobTarget
-lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.downloads.queue import DownloadQueue, JobTarget
 lazy from overture.services.downloads.watch import DownloadWatch
 lazy from overture.services.local_assets.service import LocalAssets
+lazy from overture.services.storage.collection_folders import inspect_theme_file
 lazy from overture.utils.errors import ConflictError, NotFoundError
 lazy from overture.utils.failures import EXPECTED_ERRORS, attempt, failure_reason
+lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.threads import owned_thread
 lazy from overture.utils.time import utc_now
+lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -59,17 +62,19 @@ NOT_PUBLIC_ART_URL = (
 async def refresh_folder_themes(
     row: MediaCollection,
     *,
-    downloads: DownloadService,
+    asset_locks: KeyedLock[int | str],
+    provider_registry: ProviderRegistry,
+    publisher: EventPublisher,
     database: Database,
 ) -> MediaCollection:
     """Record the theme file each Jellyfin server's folder holds for *row*."""
     changed = False
-    async with downloads.asset_locks.acquire(f"collection:{row.id}"):
+    async with asset_locks.acquire(f"collection:{row.id}"):
         async with database.read_session() as session:
-            current = await CollectionRepository(session).get(row.id or 0)
+            current = await CollectionRepository(session).get(stored_id(row))
         if current is None:
             raise NotFoundError("Collection no longer exists")
-        folders = await theme_folders(current, downloads.provider_registry)
+        folders = await theme_folders(current, provider_registry)
         if not folders:
             return current
         theme = read_asset(current, ServerAsset.THEME)
@@ -90,7 +95,7 @@ async def refresh_folder_themes(
         ):
             return current
         async with database.write_session() as session:
-            current = await CollectionRepository(session).get(row.id or 0)
+            current = await CollectionRepository(session).get(stored_id(row))
             if current is None:
                 raise NotFoundError("Collection no longer exists")
             now = utc_now()
@@ -108,7 +113,7 @@ async def refresh_folder_themes(
             if changed:
                 session.add(current)
     if changed:
-        await downloads.publisher.broadcast(
+        await publisher.broadcast(
             "collection.updated", {"collection_id": current.id, "titles": False}
         )
     return current
@@ -117,15 +122,16 @@ async def refresh_folder_themes(
 async def _refresh_collection_theme_folders(
     params: ThemeRunRequest,
     *,
-    downloads: DownloadService,
+    asset_locks: KeyedLock[int | str],
+    provider_registry: ProviderRegistry,
+    publisher: EventPublisher,
     database: Database,
 ) -> None:
     """Refresh recorded Jellyfin theme files for collections in scope."""
-    registry = downloads.provider_registry
     if not any(
         isinstance(theme_support(provider.collections), FolderThemes)
         and provider.server.collections_path is not None
-        for provider in registry.collection_providers()
+        for provider in provider_registry.collection_providers()
     ):
         return
     after = 0
@@ -144,31 +150,45 @@ async def _refresh_collection_theme_folders(
                 # A failure is met again, and reported, when the target is visited.
                 await attempt(
                     f"Refreshing the theme files of collection {row.id}",
-                    refresh_folder_themes(row, downloads=downloads, database=database),
+                    refresh_folder_themes(
+                        row,
+                        asset_locks=asset_locks,
+                        provider_registry=provider_registry,
+                        publisher=publisher,
+                        database=database,
+                    ),
                 )
         after = rows[-1].id or after
 
 
 async def refresh_scope(
-    params: ArtRunRequest | ThemeRunRequest,
+    params: RunParams,
     *,
     local_assets: LocalAssets,
-    downloads: DownloadService,
+    asset_locks: KeyedLock[int | str],
+    provider_registry: ProviderRegistry,
+    publisher: EventPublisher,
     database: Database,
 ) -> None:
-    """Record the files of what slots hold as they are, before planning.
+    """Record the files of what the run's slots hold as they are, before planning.
 
     Planning keeps what a slot holds on the strength of its recorded file: a
     saved selection, or a theme in place. A file deleted or replaced since the
     last refresh has to be seen first. Only titles and collection theme
-    folders with such a file are refreshed, and an unchanged file costs one
-    stat without being read. Every other target is visited, or decided without
-    its files, and a visit refreshes the files it decides on.
+    folders with such a file of the run's kinds are refreshed, for those kinds
+    alone, and an unchanged file costs one stat without being read. Every other
+    target is visited, or decided without its files, and a visit refreshes the
+    files it decides on.
     """
-    art = isinstance(params, ArtRunRequest)
-    if not art and params.collection_scope:
+    themes = isinstance(params, ThemeRunRequest)
+    wanted = kinds(params)
+    if themes and params.collection_scope:
         await _refresh_collection_theme_folders(
-            params, downloads=downloads, database=database
+            params,
+            asset_locks=asset_locks,
+            provider_registry=provider_registry,
+            publisher=publisher,
+            database=database,
         )
     if params.collection_scope and not params.library_ids:
         return
@@ -177,7 +197,7 @@ async def refresh_scope(
         async with database.read_session() as session:
             item_ids = await MediaItemRepository(session).run_target_ids_keeping_files(
                 params.library_ids,
-                art=art,
+                kinds=wanted,
                 item_ids=params.item_ids,
                 include_unmonitored=params.include_unmonitored,
                 after_id=after_id,
@@ -186,9 +206,8 @@ async def refresh_scope(
         if item_ids:
             await local_assets.reconcile(
                 item_ids=item_ids,
-                art=art,
-                themes=not art,
-                source="assets.art" if art else "assets.themes",
+                kinds=wanted,
+                source="assets.themes" if themes else "assets.art",
             )
         if len(item_ids) < CHUNK_SIZE:
             return
@@ -265,7 +284,8 @@ async def queue_download(
     target: JobTarget,
     *,
     planned: Selection | None,
-    downloads: DownloadService,
+    downloads: DownloadQueue,
+    asset_locks: KeyedLock[int | str],
     on_queued: Callable[[str], None],
     database: Database,
 ) -> bool:
@@ -278,7 +298,7 @@ async def queue_download(
             left the library: a newer choice is not superseded by the run's.
     """
     async with (
-        downloads.asset_locks.acquire(target.slot.lock_key),
+        asset_locks.acquire(target.slot.lock_key),
         database.write_session() as session,
     ):
         if not await _holds_selection(session, target, planned):
@@ -295,7 +315,7 @@ async def report_downloads(
     job: ManagedJob[AssetsTally],
     watch: DownloadWatch,
     *,
-    downloads: DownloadService,
+    downloads: DownloadQueue,
 ) -> AsyncGenerator[None]:
     """Report downloads concurrently while the caller queues more work.
 

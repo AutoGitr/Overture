@@ -8,17 +8,17 @@ row behind. The item has no local folder, so it records selections only.
 
 lazy import asyncio
 lazy import logging
-lazy from collections.abc import AsyncGenerator
+lazy from collections.abc import AsyncGenerator, Mapping
 lazy from contextlib import asynccontextmanager, nullcontext
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture import protocols
 lazy from overture.config import Settings
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     ArtSource,
     ArtType,
@@ -26,7 +26,13 @@ lazy from overture.domain import (
     MediaType,
     TmdbSearchBy,
 )
-lazy from overture.integrations.tmdb import TMDBClient, TmdbDetails, TmdbTitle
+lazy from overture.integrations.tmdb import (
+    TMDBClient,
+    TmdbCollection,
+    TmdbDetails,
+    TmdbPerson,
+    TmdbTitle,
+)
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.schemas.art import ArtSourcesResponse, SaveArtRequest
@@ -37,31 +43,32 @@ lazy from overture.schemas.themes import SelectThemeRequest
 lazy from overture.schemas.tmdb import (
     CollectionArtworkSource,
     TmdbCollectionResponse,
+    TmdbCollectionResult,
     TmdbItemPreview,
+    TmdbItemResult,
+    TmdbPersonResult,
     TmdbPersonSearchResponse,
     TmdbSearchResponse,
     TmdbSearchResult,
-    tmdb_collection_response,
-    tmdb_collection_result,
-    tmdb_item_preview,
-    tmdb_item_result,
-    tmdb_person_result,
+    TmdbSeasonPreview,
 )
 lazy from overture.services.art.candidates import CandidatePolicy
 lazy from overture.services.art.service import ArtService
 lazy from overture.services.catalog.browse import CatalogBrowser
 lazy from overture.services.catalog.lookup import sources_for
-lazy from overture.services.downloads.queue import QueuedJob
-lazy from overture.services.downloads.service import DownloadService
-lazy from overture.services.library.items import emit_library_item_upserted
+lazy from overture.services.downloads.queue import DownloadQueue, QueuedJob
+lazy from overture.services.items.library import emit_library_item_upserted
 lazy from overture.services.needs import apply_needs
-lazy from overture.services.themes.service import ThemesService
+lazy from overture.services.themes import ThemesService
+lazy from overture.utils.art_urls import art_preview_url
 lazy from overture.utils.errors import (
     ConflictError,
     InvalidRequestError,
     NotFoundError,
 )
+lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.tmdb_links import tmdb_page_id
+lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +112,87 @@ def _season_num(
     return season_num
 
 
+def _preview(url: str | None, art_type: ArtType) -> str | None:
+    return url and art_preview_url(url, art_type)
+
+
+def tmdb_item_result(
+    media_type: MediaType, title: TmdbTitle, existing_item_id: int | None
+) -> TmdbItemResult:
+    """Map a TMDB movie or show to its search result."""
+    return TmdbItemResult(
+        media_type=media_type,
+        tmdb_id=title.tmdb_id,
+        title=title.title,
+        year=title.year,
+        poster_url=title.poster_url,
+        poster_preview_url=_preview(title.poster_url, ArtType.POSTER),
+        existing_item_id=existing_item_id,
+    )
+
+
+def tmdb_collection_result(title: TmdbTitle) -> TmdbCollectionResult:
+    """Map a TMDB collection to its search result."""
+    return TmdbCollectionResult(
+        tmdb_id=title.tmdb_id,
+        title=title.title,
+        poster_url=title.poster_url,
+        poster_preview_url=_preview(title.poster_url, ArtType.POSTER),
+    )
+
+
+def tmdb_person_result(person: TmdbPerson) -> TmdbPersonResult:
+    """Map a TMDB person to its search result."""
+    return TmdbPersonResult(
+        tmdb_id=person.tmdb_id,
+        name=person.name,
+        known_for_department=person.known_for_department,
+        profile_url=person.profile_url,
+        profile_preview_url=_preview(person.profile_url, ArtType.POSTER),
+    )
+
+
+def tmdb_collection_response(
+    collection: TmdbCollection, existing_item_ids: Mapping[int, int]
+) -> TmdbCollectionResponse:
+    """Map a collection to its response, oldest movie first."""
+    return TmdbCollectionResponse(
+        tmdb_id=collection.tmdb_id,
+        title=collection.title,
+        items=[
+            tmdb_item_result(MediaType.MOVIE, part, existing_item_ids.get(part.tmdb_id))
+            for part in collection.parts
+        ],
+    )
+
+
+def tmdb_item_preview(
+    details: TmdbDetails, existing_item_id: int | None
+) -> TmdbItemPreview:
+    """Map TMDB details to the unsaved item's preview."""
+    return TmdbItemPreview(
+        media_type=details.media_type,
+        tmdb_id=details.tmdb_id,
+        title=details.title,
+        year=details.year,
+        tvdb_id=details.tvdb_id,
+        imdb_id=details.imdb_id,
+        poster_url=details.poster_url,
+        poster_preview_url=_preview(details.poster_url, ArtType.POSTER),
+        background_url=details.background_url,
+        seasons=[
+            TmdbSeasonPreview(
+                season_num=season.season_num,
+                title=season.title,
+                poster_url=season.poster_url,
+                poster_preview_url=_preview(season.poster_url, ArtType.SEASON_POSTER),
+            )
+            for season in details.tracked_seasons
+        ],
+        existing_item_id=existing_item_id,
+    )
+
+
 class TmdbItemsService:
     """Search TMDB and record the first selections of its movies and shows."""
 
@@ -116,8 +204,9 @@ class TmdbItemsService:
         tmdb_client: TMDBClient,
         art: ArtService,
         themes: ThemesService,
-        downloads: DownloadService,
-        publisher: protocols.EventPublisher,
+        downloads: DownloadQueue,
+        asset_locks: KeyedLock[int | str],
+        publisher: EventPublisher,
         catalog: CatalogBrowser,
     ) -> None:
         self._config = app_config
@@ -126,6 +215,7 @@ class TmdbItemsService:
         self._art = art
         self._themes = themes
         self._downloads = downloads
+        self._asset_locks = asset_locks
         self._publisher = publisher
         self._catalog = catalog
 
@@ -398,11 +488,12 @@ class TmdbItemsService:
         item = unsaved_item(details)
         db.add(item)
         await db.flush()
-        if item.id is None:
-            raise RuntimeError("A flushed item has an ID")
+        item_id = stored_id(item)
         db.add_all(
             Season(
-                media_item_id=item.id, season_num=season.season_num, title=season.title
+                media_item_id=item_id,
+                season_num=season.season_num,
+                title=season.title,
             )
             for season in details.tracked_seasons
         )
@@ -425,7 +516,7 @@ class TmdbItemsService:
                 _guids(details), details.media_type
             )
         async with (
-            self._downloads.asset_locks.acquire(existing.id)
+            self._asset_locks.acquire(existing.id)
             if existing is not None and existing.id is not None
             else nullcontext(),
             self._database.write_session() as db,
@@ -465,10 +556,10 @@ class TmdbItemsService:
         async with self._storing(details) as (db, item):
             target = (
                 item
-                if slot_season is None or item.id is None
-                else (await SeasonRepository(db).map_by_number_for_item(item.id)).get(
-                    slot_season
-                )
+                if slot_season is None
+                else (
+                    await SeasonRepository(db).map_by_number_for_item(stored_id(item))
+                ).get(slot_season)
             )
             if target is None:
                 raise InvalidRequestError(

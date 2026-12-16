@@ -7,9 +7,9 @@ lazy from typing import Literal, Self
 lazy from pydantic import Field, model_validator
 
 lazy from overture.domain import ArtType, JobOutcome, MediaType, ServerAsset
-lazy from overture.jobs.progress_log import LogServer
 lazy from overture.schemas.base import PositiveId, PublicText, StrictBaseModel
 lazy from overture.schemas.common import JobEnvelope, MediaFolderScope
+lazy from overture.schemas.job_log import LogServer
 lazy from overture.schemas.validators import UniqueList
 
 

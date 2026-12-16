@@ -67,18 +67,8 @@ def parse_utc_datetime(value: str | float | None) -> datetime | None:
         except OverflowError, OSError, ValueError:
             return None
 
-    text = str(value).strip()
-    if not text:
-        return None
-
     try:
-        if text.lstrip("-").isdigit():
-            return datetime.fromtimestamp(int(text), tz=UTC)
-    except OverflowError, OSError, ValueError:
-        return None
-
-    try:
-        parsed = datetime.fromisoformat(text)
+        parsed = datetime.fromisoformat(value)
     except ValueError:
         return None
 

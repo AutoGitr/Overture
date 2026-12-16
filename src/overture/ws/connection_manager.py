@@ -17,7 +17,6 @@ lazy from uuid import uuid4
 
 lazy from fastapi import WebSocketDisconnect
 
-lazy from overture.protocols import ClientConnection
 lazy from overture.utils.types import JsonValue
 
 logger = logging.getLogger(__name__)
@@ -25,6 +24,32 @@ _SEND_TIMEOUT_SECONDS = 5.0
 _PING_INTERVAL_SECONDS = 30.0
 _MAX_MESSAGES = 128
 _MAX_BYTES = 2 * 1024 * 1024
+
+
+class ClientConnection(Protocol):
+    """The WebSocket surface the event stream sends through.
+
+    The connection layer only ever accepts a client and writes frames to it,
+    so that is what it asks for. Declaring the parameters positionally keeps
+    any conforming client - Starlette's ``WebSocket`` included - compatible
+    regardless of what it names them.
+    """
+
+    async def accept(self) -> None:
+        """Accept the client's connection."""
+        ...
+
+    async def close(self, code: int = 1000) -> None:
+        """Close the connection with *code*."""
+        ...
+
+    async def send_text(self, data: str, /) -> None:
+        """Send *data* as a text frame."""
+        ...
+
+    async def send_json(self, data: Any, /) -> None:
+        """Send *data* as JSON."""
+        ...
 
 
 @dataclass(slots=True)

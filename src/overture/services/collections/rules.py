@@ -90,7 +90,6 @@ def apply_libraries(
             part.criteria = None
     row.libraries.extend(
         CollectionLibrary(
-            collection_id=row.id or 0,
             library_id=library_id,
             media_type=types[library_id],
             server_id=library_server(library_id),

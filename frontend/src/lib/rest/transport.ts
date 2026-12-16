@@ -77,51 +77,44 @@ function responseErrorMessage(payload: unknown, status: number): string {
   return validationDetailToMessage(detail) || fallback;
 }
 
-export async function overtureFetch(input: RequestInfo | URL, init: RequestInit = {}) {
-  const headers = new Headers(input instanceof Request ? input.headers : undefined);
-  new Headers(init.headers).forEach((value, key) => headers.set(key, value));
-  const method = (init.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
-  const signal = AbortSignal.any([
-    sessionController.signal,
-    ...(input instanceof Request ? [input.signal] : []),
-    ...(init.signal ? [init.signal] : []),
-  ]);
+/** Why the server refused a request, as an error to throw; *signal* ends reading it. */
+async function refusal(
+  response: Response,
+  request: Request,
+  signal: AbortSignal,
+): Promise<ApiError> {
+  if (response.status === 401) {
+    if (new URL(request.url).pathname !== "/api/auth/login") reportUnauthorized();
+    return new ApiError("Your session has expired. Please sign in again.", 401);
+  }
+  const payload: unknown = await response
+    .clone()
+    .json()
+    .catch(() => null);
+  signal.throwIfAborted();
+  return new ApiError(responseErrorMessage(payload, response.status), response.status);
+}
+
+/** Send a request of this session, throwing an `ApiError` for any answer but a success. */
+export async function overtureFetch(input: RequestInfo | URL, init?: RequestInit) {
+  const request = new Request(input, { ...init, credentials: "include" });
+  const signal = AbortSignal.any([sessionController.signal, request.signal]);
   signal.throwIfAborted();
 
-  if (MUTATING.has(method)) {
-    const csrf = cookieValue(CSRF_COOKIE);
-    if (csrf) headers.set(CSRF_HEADER, csrf);
-  }
+  const csrf = MUTATING.has(request.method) && cookieValue(CSRF_COOKIE);
+  if (csrf) request.headers.set(CSRF_HEADER, csrf);
 
   let response: Response;
   try {
-    response = await fetch(input, {
-      ...init,
-      credentials: "include",
-      headers,
-      signal,
-    });
-    signal.throwIfAborted();
+    response = await fetch(request, { signal });
   } catch (error) {
     if (signal.aborted) throw signal.reason;
     if (error instanceof Error && error.name === "AbortError") throw error;
     throw new ApiError("Could not reach Overture. Check your connection and try again.", 0);
   }
-
-  if (response.status === 401) {
-    const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
-    if (url.pathname !== "/api/auth/login") reportUnauthorized();
-    throw new ApiError("Your session has expired. Please sign in again.", 401);
-  }
-  if (!response.ok) {
-    const payload: unknown = await response
-      .clone()
-      .json()
-      .catch(() => null);
-    signal.throwIfAborted();
-    throw new ApiError(responseErrorMessage(payload, response.status), response.status);
-  }
-  return response;
+  signal.throwIfAborted();
+  if (response.ok) return response;
+  throw await refusal(response, request, signal);
 }
 
 export const createClientConfig: CreateClientConfig = (config) => ({

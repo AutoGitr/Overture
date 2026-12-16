@@ -3,17 +3,22 @@
 lazy import logging
 lazy from typing import Any
 
-lazy from overture import protocols
 lazy from overture.catalog_contract.contract import ART_SOURCE_LABELS
 lazy from overture.db.models.download_job import DownloadJob
-lazy from overture.domain import ArtSource, JobKind, JobOutcome, JobStatus
-lazy from overture.jobs.kinds import DownloadStatus
+lazy from overture.domain import (
+    ArtSource,
+    DownloadStatus,
+    JobKind,
+    JobOutcome,
+    JobStatus,
+)
 lazy from overture.jobs.lifecycle import build_job_payload, publish_job_lifecycle
 lazy from overture.jobs.progress_log import asset_target, log_entry
 lazy from overture.repositories.downloads import TitledJob
 lazy from overture.schemas.downloads import DownloadJobEvent
 lazy from overture.services.downloads.watch import UPLOADED, WRITTEN
 lazy from overture.utils.art_urls import art_source_label
+lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +110,7 @@ def _log_outcome(
 class DownloadEventPublisher:
     """Publish download lifecycle events and retain reconnect snapshots."""
 
-    def __init__(self, publisher: protocols.EventPublisher) -> None:
+    def __init__(self, publisher: EventPublisher) -> None:
         self._publisher = publisher
         self._active_events: dict[str, DownloadJobEvent] = {}
 

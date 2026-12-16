@@ -184,7 +184,7 @@ describe("FiltersPopup edits one draft of the filter set", () => {
 
     const { calls } = mockFetchSequence([
       { body: [] },
-      { body: { item_ids: [1, 2], operation: "unmonitor" } },
+      { body: { item_ids: [1, 2], operation: "unmonitor", errors: {} } },
     ]);
 
     const view = renderWithQueryClient(FiltersPopup);
@@ -209,7 +209,33 @@ describe("FiltersPopup edits one draft of the filter set", () => {
       );
       expect(updatedData?.items.every((item) => !item.monitored)).toBe(true);
     });
-    expect(await view.findByRole("status")).toHaveTextContent("Unmonitored 2 movies.");
+    expect(await view.findByText("Unmonitored 2 movies.")).toBeInTheDocument();
+  });
+
+  it("says in one notice what a bulk operation did and which titles failed, by reason", async () => {
+    const titles = ["One", "Two", "Three", "Four", "Five", "Six"];
+    queryClient.setQueryData(listItemsOptions({ query: { media_type: "movie" } }).queryKey, {
+      items: titles.map((title, index) => mediaItem({ id: index + 1, title, monitored: true })),
+      total: titles.length,
+    });
+    const refused = "The server refused it";
+    mockFetchRoutes({
+      "/api/library/items/bulk-operation": {
+        item_ids: [1],
+        operation: "unmonitor",
+        errors: { 2: refused, 3: refused, 4: refused, 5: refused, 6: "Not found" },
+      },
+    });
+
+    const view = renderWithQueryClient(FiltersPopup);
+    await fireEvent.click(view.getByRole("button", { name: "Unmonitor 6" }));
+    await answerConfirmation(true);
+
+    expect(
+      await view.findByText(
+        "Unmonitored 1 movie. 5 failed: Two, Three, Four, and 1 more: The server refused it; Six: Not found",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("monitors currently unmonitored filtered items after user confirmation", async () => {
@@ -222,7 +248,7 @@ describe("FiltersPopup edits one draft of the filter set", () => {
 
     const { calls } = mockFetchSequence([
       { body: [] },
-      { body: { item_ids: [1, 2], operation: "monitor" } },
+      { body: { item_ids: [1, 2], operation: "monitor", errors: {} } },
     ]);
 
     const view = renderWithQueryClient(FiltersPopup);
@@ -359,9 +385,9 @@ describe("FiltersPopup edits one draft of the filter set", () => {
     await waitFor(() => expect(calls).toHaveLength(1));
     await fireEvent.click(view.getByRole("radio", { name: "Unmonitored" }));
     await fireEvent.click(view.getByRole("button", { name: "Delete from Overture 1" }));
-    expect((await answerConfirmation(true)).title).toBe("Delete 1 filtered movies?");
+    expect((await answerConfirmation(true)).title).toBe("Delete 1 filtered movie?");
 
-    await waitFor(() => expect(view.getByRole("status")).toHaveTextContent("Deleted 1 movies"));
+    await waitFor(() => expect(view.getByRole("status")).toHaveTextContent("Deleted 1 movie"));
     const mutations = calls.filter((call) => call.init.method === "POST");
     expect(mutations).toHaveLength(1);
     expect(JSON.parse(mutations[0]?.init.body as string)).toEqual({
@@ -494,7 +520,7 @@ describe("FiltersPopup edits one draft of the filter set", () => {
       await chooseOption(view.getByLabelText("Visibility"), "Hide collection");
       await fireEvent.click(view.getByLabelText("Visible on home"));
     }
-    await fireEvent.click(view.getByRole("button", { name: "Apply to 1 collections" }));
+    await fireEvent.click(view.getByRole("button", { name: "Apply to 1 collection" }));
     await answerConfirmation(true, operation === "delete" ? "From Plex only" : undefined);
     await waitFor(() => expect(calls.some((call) => call.init.method === "POST")).toBe(true));
     expect(
@@ -692,7 +718,7 @@ describe("FiltersPopup edits one draft of the filter set", () => {
     const { calls } = mockFetchRoutes({
       "/api/library/libraries": [],
       "/api/collections/capabilities": collectionCapabilities(),
-      "/api/collections/bulk-operation": { collection_ids: [1], errors: {}, skipped: {} },
+      "/api/collections/bulk-operation": { collection_ids: [1], errors: {} },
       "/api/art/removal-options": {
         forget: { count: 1 },
         delete_file: { count: 0, unavailable: "Plex keeps collection themes itself" },

@@ -1,6 +1,7 @@
 """Custom library filters saved under a name."""
 
 lazy from overture.db.models.saved_filter import SavedFilter
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import MediaType
 lazy from overture.repositories.saved_filters import SavedFilterRepository
 lazy from overture.schemas.common import Status, StatusResponse
@@ -123,7 +124,7 @@ class SavedFilters:
         criteria = FilterGroup.model_validate(row.criteria)
         unavailable = self._unavailable(criteria, row.media_type)
         return SavedFilterRead(
-            id=row.id or 0,
+            id=stored_id(row),
             name=row.name,
             criteria=criteria,
             media_type=row.media_type,

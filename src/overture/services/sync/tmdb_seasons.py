@@ -5,11 +5,11 @@ lazy import logging
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture import protocols
 lazy from overture.config import Settings
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import JobOutcome, MediaType
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.jobs.runner import ManagedJob
@@ -17,10 +17,11 @@ lazy from overture.jobs.tally import JobTally
 lazy from overture.repositories.copies import CopyRepository
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.repositories.seasons import SeasonRepository
-lazy from overture.services.library.items import emit_library_item_upserted
+lazy from overture.services.items.library import emit_library_item_upserted
 lazy from overture.utils.errors import NotFoundError
 lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.time import utc_now
+lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ class TmdbSeasonSync:
         app_config: Settings,
         database: Database,
         tmdb_client: TMDBClient,
-        publisher: protocols.EventPublisher,
+        publisher: EventPublisher,
     ) -> None:
         self._config = app_config
         self._database = database
@@ -78,10 +79,11 @@ class TmdbSeasonSync:
 
     async def _refresh(self, expected: MediaItem) -> tuple[JobOutcome, str]:
         """Fetch outside the write session, then recheck that the show is unlinked."""
-        if expected.id is None or expected.tmdb_id is None:
-            raise ValueError("TMDB season sync requires a saved show with a TMDB ID")
+        if expected.tmdb_id is None:
+            raise ValueError("TMDB season sync requires a show with a TMDB ID")
+        item_id = stored_id(expected)
         async with self._database.read_session() as session:
-            current = await session.get(MediaItem, expected.id)
+            current = await session.get(MediaItem, item_id)
             if not await self._unconnected(session, current, expected):
                 return JobOutcome.SKIPPED, "show is no longer an unconnected TMDB item"
         details = await self._tmdb.get_details(MediaType.SHOW, expected.tmdb_id)
@@ -94,9 +96,7 @@ class TmdbSeasonSync:
                 session, current, expected
             ):
                 return JobOutcome.SKIPPED, "show changed while reading TMDB"
-            seasons = await SeasonRepository(session).map_by_number_for_item(
-                expected.id
-            )
+            seasons = await SeasonRepository(session).map_by_number_for_item(item_id)
             for incoming in details.tracked_seasons:
                 season = seasons.get(incoming.season_num)
                 if season is None:
@@ -116,7 +116,7 @@ class TmdbSeasonSync:
             session.add(current)
         if changed:
             await emit_library_item_upserted(
-                expected.id, "sync", self._publisher, database=self._database
+                item_id, "sync", self._publisher, database=self._database
             )
             return JobOutcome.UPDATED, "seasons refreshed from TMDB"
         return JobOutcome.UNCHANGED, "seasons match TMDB"
@@ -131,5 +131,5 @@ class TmdbSeasonSync:
             and current.media_type == MediaType.SHOW
             and current.tmdb_id == expected.tmdb_id
             and current.server_removed_at is None
-            and not await CopyRepository(session).of_item(expected.id or 0)
+            and not await CopyRepository(session).of_item(stored_id(expected))
         )

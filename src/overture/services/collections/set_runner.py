@@ -3,9 +3,13 @@
 lazy from collections.abc import Collection, Mapping
 lazy from dataclasses import dataclass
 
+lazy from overture.collection_rules.fields import (
+    DIMENSIONS,
+)
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import JobOutcome, MediaType, SetDimension
 lazy from overture.jobs.progress_log import Report
 lazy from overture.repositories.collections import CollectionRepository
@@ -27,9 +31,6 @@ lazy from overture.services.collections.rules import rule_read, title_taken
 lazy from overture.services.collections.sets import SetValue, count_values, set_values
 lazy from overture.services.collections.sources import SourceResolver
 lazy from overture.services.collections.validation import CollectionValidator
-lazy from overture.utils.collection_fields import (
-    DIMENSIONS,
-)
 lazy from overture.utils.failures import EXPECTED_ERRORS, failure_reason
 lazy from overture.utils.time import utc_now
 
@@ -190,7 +191,7 @@ class CollectionSets:
                 session.add(saved)
         await self._access.changed()
         return {
-            row.id or 0
+            stored_id(row)
             for value, row in members.items()
             if value not in selected and row.copies
         }
@@ -200,7 +201,7 @@ class CollectionSets:
     ) -> None:
         """Record which of the set's collections its values still select."""
         changed = {
-            row.id or 0: deselected
+            stored_id(row): deselected
             for rows, deselected in ((stale, True), (selected, False))
             for row in rows
             if row.deselected is not deselected
@@ -313,7 +314,7 @@ class CollectionSets:
         row = members.get(value)
         try:
             if row is not None:
-                await self._refresh(row, rules.get(row.id or 0), collection, rule)
+                await self._refresh(row, rules.get(stored_id(row)), collection, rule)
                 return
             if not any((library_id, title) in titles for library_id in library_ids):
                 await self._editor.create(
@@ -342,7 +343,7 @@ class CollectionSets:
         rule: CollectionRuleWrite,
     ) -> None:
         """Bring a set's collection in line with the set's current definition."""
-        async with self._access.locked(row.id or 0):
+        async with self._access.locked(stored_id(row)):
             if row.title != collection.title:
                 await self._editor.update_locked(
                     row,

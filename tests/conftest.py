@@ -63,13 +63,13 @@ lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.main import create_app
 lazy from overture.runtime import build_runtime
 lazy from overture.runtime_paths import database_path
-lazy from overture.services.auth import AuthService
+lazy from overture.services.auth.credentials import CSRF_COOKIE, CSRF_HEADER
+lazy from overture.services.auth.service import AuthService
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.utils import image_fetch, rate_limit
-lazy from overture.utils.http_security import CSRF_COOKIE, CSRF_HEADER
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.rate_limit import RateLimitPause
-lazy from tests.factories import (
+lazy from tests.helpers.factories import (
     AppSettingsFactory,
     ArtSpec,
     CatalogItemFactory,
@@ -78,10 +78,14 @@ lazy from tests.factories import (
     SeasonFactory,
     seed_asset,
 )
-lazy from tests.media_servers import attach_servers, seed_test_server, served_item
-lazy from tests.pause_clock import PauseClock
-lazy from tests.runtime_helpers import TEMP_IMAGE_CACHES
-lazy from tests.workload import WRITING
+lazy from tests.helpers.media_servers import (
+    attach_servers,
+    seed_test_server,
+    served_item,
+)
+lazy from tests.helpers.pause_clock import PauseClock
+lazy from tests.helpers.runtime_helpers import TEMP_IMAGE_CACHES
+lazy from tests.helpers.workload import WRITING
 
 #: Examples each fuzz test generates; the weekly run asks for many more.
 settings.register_profile(

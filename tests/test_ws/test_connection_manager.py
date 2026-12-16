@@ -12,13 +12,16 @@ lazy from uvicorn import Config
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.protocols import ClientConnection
 lazy from overture.utils.time import utc_now
 lazy from overture.utils.types import JsonValue
 lazy from overture.ws import resync
-lazy from overture.ws.connection_manager import ConnectionManager, SnapshotBuilder
+lazy from overture.ws.connection_manager import (
+    ClientConnection,
+    ConnectionManager,
+    SnapshotBuilder,
+)
 lazy from tests.conftest import FakeMediaServerProvider, FakeWebSocket
-lazy from tests.runtime_helpers import NoopProviderRegistry, make_runtime
+lazy from tests.helpers.runtime_helpers import NoopProviderRegistry, make_runtime
 
 
 async def test_connect_broadcast_and_disconnect(

@@ -5,6 +5,7 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from overture.db.ledger import place_local
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import ArtType, ServerAsset
 lazy from overture.media_servers.adapters import ServerSeason, image_version
 lazy from overture.repositories.copies import CopyRepository
@@ -77,7 +78,7 @@ async def upsert_seasons(
     for season_num, season in {**existing_seasons, **listed}.items():
         found = by_num.get(season_num)
         await copies.set_season_copy(
-            season.id or 0,
+            stored_id(season),
             server_id,
             found.server_item_id if found else None,
             image_version(found.poster_url) if found else None,

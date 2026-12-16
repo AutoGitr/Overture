@@ -11,6 +11,7 @@ lazy from typing import Any, ClassVar, Literal, override
 
 lazy import httpx2
 
+lazy from overture.collection_rules.fields import PLEX_COLLECTION_KEY
 lazy from overture.config import MediaServerConfig, Settings
 lazy from overture.domain import (
     ArtType,
@@ -55,7 +56,6 @@ lazy from overture.utils.art_urls import (
     art_source_label,
     public_art_url,
 )
-lazy from overture.utils.collection_fields import PLEX_COLLECTION_KEY
 lazy from overture.utils.image_fetch import RemoteImageError, sniff_image_size
 lazy from overture.utils.ssrf import LOOPBACK_HOSTS
 lazy from overture.version import APP_VERSION

@@ -27,6 +27,12 @@ const API_PATH_SELECTORS = [
   },
 ];
 
+const KEYS_SELECTOR = {
+  selector:
+    "TSAsExpression > CallExpression[callee.object.name='Object'][callee.property.name='keys']",
+  message: "Use keysOf from src/lib/utils/records, which types a record's keys.",
+};
+
 const SVELTE_LEGACY_DIRECTIVES = [
   {
     selector: 'SvelteDirective[kind="Class"]',
@@ -201,14 +207,19 @@ export default [
     files: ["src/**/*.ts"],
     ignores: ["src/lib/rest/**", "src/test/**"],
     rules: {
-      "no-restricted-syntax": ["error", ...API_PATH_SELECTORS],
+      "no-restricted-syntax": ["error", ...API_PATH_SELECTORS, KEYS_SELECTOR],
     },
   },
   {
     files: ["src/**/*.svelte"],
     ignores: ["src/test/**"],
     rules: {
-      "no-restricted-syntax": ["error", ...API_PATH_SELECTORS, ...SVELTE_LEGACY_DIRECTIVES],
+      "no-restricted-syntax": [
+        "error",
+        ...API_PATH_SELECTORS,
+        KEYS_SELECTOR,
+        ...SVELTE_LEGACY_DIRECTIVES,
+      ],
     },
   },
   {
@@ -400,10 +411,10 @@ export default [
     files: ["src/**/*.ts", "src/**/*.svelte"],
     ignores: ["src/test/**"],
     rules: {
-      complexity: ["error", 18],
+      complexity: ["error", 16],
       "max-depth": ["error", 4],
       "max-params": ["error", 5],
-      "sonarjs/cognitive-complexity": ["error", 19],
+      "sonarjs/cognitive-complexity": ["error", 17],
       "sonarjs/no-identical-functions": "error",
       "sonarjs/no-duplicated-branches": "error",
     },

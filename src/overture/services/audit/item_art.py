@@ -14,9 +14,10 @@ lazy from overture.services.audit.context import (
     finding,
     for_server,
     image_finding,
+    on_server,
 )
 lazy from overture.services.audit.work import AuditTarget
-lazy from overture.services.server_identity import ServerCopy, resolve_art_owners
+lazy from overture.services.servers.identity import ServerCopy, resolve_art_owners
 lazy from overture.services.storage.assets import require_folder_path
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.failures import EXPECTED_ERRORS, failure_reason
@@ -87,16 +88,16 @@ async def audit_item_art(
         )
     except EXPECTED_ERRORS as exc:
         return [result.model_copy(update={"reason": failure_reason(exc)})]
-    return [
-        await _compare_server_art(
-            for_server(result, server_copy.provider),
-            server_copy,
-            art_type,
-            local_phash,
-            context=context,
+    results: list[AuditResult] = []
+    for server_copy in owners:
+        shown = for_server(result, server_copy.provider)
+        results += await on_server(
+            shown,
+            _compare_server_art(
+                shown, server_copy, art_type, local_phash, context=context
+            ),
         )
-        for server_copy in owners
-    ]
+    return results
 
 
 async def _compare_server_art(
@@ -106,26 +107,22 @@ async def _compare_server_art(
     local_phash: str,
     *,
     context: AuditContext,
-) -> AuditResult:
+) -> list[AuditResult]:
     """Compare the image one server shows for a slot with the local file."""
     result.server_item_id = server_copy.server_item_id
-    server_url = await context.provider_registry.fetch_server_active_art_url(
-        server_copy.provider.server_id, server_copy.server_item_id, art_type
-    )
+    provider = server_copy.provider
+    server_url = await provider.get_active_art_url(server_copy.server_item_id, art_type)
     if not server_url:
-        return finding(
-            result,
-            AuditStatus.SERVER_MISSING,
-            f"{server_copy.provider.server.title} has no {art_type.label} for it",
-        )
+        return [
+            finding(
+                result,
+                AuditStatus.SERVER_MISSING,
+                f"{provider.server.title} has no {art_type.label} for it",
+            )
+        ]
     result.server_image_present = True
-    try:
-        server_phash = await context.server_copies.item_image(
-            server_copy.provider, server_url
-        )
-    except EXPECTED_ERRORS as exc:
-        return result.model_copy(update={"reason": failure_reason(exc)})
-    return image_finding(result, local_phash, server_phash)
+    server_phash = await context.server_copies.item_image(provider, server_url)
+    return [image_finding(result, local_phash, server_phash)]
 
 
 async def local_fingerprint(

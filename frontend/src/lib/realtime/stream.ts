@@ -7,7 +7,7 @@ import type {
 } from "../../generated/ws";
 import { applyRestCachePolicy, refreshRemovedDownloadTargets, storeCatalogStatus } from "./cache";
 import { projectRealtimeMessage, projectRealtimeSnapshot } from "./projector";
-import { serverClock } from "./serverClock";
+import { serverClock } from "../stores/serverClock";
 import { appUpdate } from "../stores/appUpdate.svelte";
 import { serverZone } from "../stores/serverZone.svelte";
 

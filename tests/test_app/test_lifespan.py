@@ -17,8 +17,8 @@ lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.runtime import build_runtime
 lazy from overture.schemas.settings import ConnectivityStatusResponse
 lazy from overture.version import APP_VERSION
-lazy from tests.media_servers import configure
-lazy from tests.runtime_helpers import make_runtime
+lazy from tests.helpers.media_servers import configure
+lazy from tests.helpers.runtime_helpers import make_runtime
 
 
 def _record_shutdown(
@@ -81,7 +81,7 @@ def _stub_startup(
     runtime.connectivity_probe = fake_status
     _record_shutdown(runtime, monkeypatch, events)
     for field, label in (
-        ("downloads", "download"),
+        ("download_runner", "download"),
         ("sync", "sync"),
         ("backups", "backup"),
         ("assets", "assets"),
@@ -311,7 +311,6 @@ def test_build_runtime_shares_one_instance_of_each_dependency(
 
     # This test is about how build_runtime wires the concrete services, so it
     registry = runtime.provider_registry
-    downloads = runtime.downloads
     art_matcher = runtime.art_matcher
     sync = runtime.sync
     backups = runtime.backups
@@ -320,12 +319,11 @@ def test_build_runtime_shares_one_instance_of_each_dependency(
     assert sync.reconciler.publisher is runtime.events
     assert sync.reconciler.asset_storage is runtime.asset_storage
 
-    art_handler = downloads.art_handler
-    theme_handler = downloads.theme_handler
+    art_handler = runtime.download_runner.art_handler
+    theme_handler = runtime.download_runner.theme_handler
     assert art_handler.provider_registry is registry
     assert art_handler.asset_storage is runtime.asset_storage
     assert art_handler.image_workers is runtime.image_workers
-    assert downloads.provider_registry is registry
     assert theme_handler.asset_storage is runtime.asset_storage
     assert theme_handler.youtube_resolver is runtime.youtube
 

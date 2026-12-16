@@ -6,15 +6,17 @@ lazy from dataclasses import dataclass
 lazy from typing import Any, cast
 
 lazy from pydantic import BaseModel
-lazy from pydantic_core import to_jsonable_python
 
-lazy from overture import protocols
-lazy from overture.domain import JobKind, JobOutcome
-lazy from overture.jobs.kinds import DownloadStatus, LifecycleStatus
+lazy from overture.domain import DownloadStatus, JobKind, JobOutcome, LifecycleStatus
 lazy from overture.schemas.common import JobEnvelope
+lazy from overture.utils.text import sentence_case
 lazy from overture.utils.time import format_duration
-lazy from overture.utils.types import JsonValue
-lazy from overture.ws.events import event_model
+lazy from overture.utils.types import JsonValue, as_json
+lazy from overture.ws.events import EventPublisher, event_model
+
+#: Why a run the application stopped did not finish.
+INTERRUPTED_MESSAGE = "Interrupted by application restart or shutdown"
+
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +44,7 @@ def build_job_payload(
     if target:
         job["target"] = dict(target)
 
-    data = cast("dict[str, JsonValue]", to_jsonable_python(payload))
+    data = cast("dict[str, JsonValue]", as_json(payload))
     error = data.pop("error", None)
     if isinstance(error, str) and error:
         job["error"] = {"message": error}
@@ -57,11 +59,6 @@ class ManagedJobLifecycle:
     kind: JobKind
     event_job_id: str | None = None
     target: Mapping[str, Any] | None = None
-
-
-def label(name: str) -> str:
-    """Return a run's name as the start of a sentence (``Library sync``)."""
-    return f"{name[:1].upper()}{name[1:]}"
 
 
 def _run_ending(status: LifecycleStatus, event: JobEnvelope) -> str:
@@ -107,7 +104,7 @@ def log_job_event(
     and the web UI tell the same story. A failed event's entry repeats the
     error its end line carries, so it is not written twice.
     """
-    run = label(name)
+    run = sentence_case(name)
     if status is LifecycleStatus.STARTED:
         logger.info("%s started", run)
     if event.log is not None and status is not LifecycleStatus.FAILED:
@@ -127,7 +124,7 @@ async def publish_job_lifecycle[EventT: BaseModel](
     status: LifecycleStatus | DownloadStatus,
     event_type: type[EventT],
     *,
-    publisher: protocols.EventPublisher,
+    publisher: EventPublisher,
     event_job_id: str | None = None,
     target: Mapping[str, Any] | None = None,
     save_snapshot: Callable[[str, EventT], None] | None = None,

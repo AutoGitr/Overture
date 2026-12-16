@@ -6,6 +6,7 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
 lazy from overture.db.models.settings import AppSettings, get_app_settings
+lazy from overture.db.session import Database
 lazy from overture.domain import (
     ArtStyle,
     AspectRatioTolerance,
@@ -16,23 +17,26 @@ lazy from overture.domain import (
     Workflow,
 )
 lazy from overture.schemas.settings import AppSettingsUpdate
-lazy from overture.services import settings as module
 lazy from overture.services.needs import AssetNeeds
+lazy from overture.services.settings import SettingsService
 lazy from overture.utils.errors import InvalidRequestError
-lazy from tests.media_servers import attached_registry, configure
-lazy from tests.runtime_helpers import (
+lazy from tests.helpers.media_servers import attached_registry, configure
+lazy from tests.helpers.runtime_helpers import (
     database_for,
     one_session,
 )
 
 
-class FakeProvider:
-    def __init__(self, *, server_type: str = "plex", connected: bool = True) -> None:
-        self.server_type = server_type
-        self._connected = connected
-
-    async def test_connection(self) -> bool:
-        return self._connected
+def settings_service(database: Database, app_config: Settings) -> SettingsService:
+    """The settings service over *database*, with the configured servers."""
+    registry = attached_registry(app_config)
+    return SettingsService(
+        database=database,
+        app_config=app_config,
+        provider_registry=registry,
+        needs=AssetNeeds(database=database, provider_registry=registry),
+        tmdb=FakeTmdbClient(),
+    )
 
 
 class FakeTmdbClient:
@@ -80,11 +84,9 @@ def test_workflow_rejects_invalid_and_removed_settings(
 async def test_get_settings_creates_default_row(
     db_session: AsyncSession, *, app_config: Settings
 ) -> None:
-    result = await module.get_settings(
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-        provider_registry=attached_registry(app_config),
-    )
+    result = await settings_service(
+        database_for(one_session(db_session)), app_config
+    ).get()
 
     assert result.auto_match_art is False
     assert result.workflow is Workflow.ART_AND_THEMES
@@ -112,11 +114,9 @@ async def test_get_settings_defaults_skip_tmdb_urls_disabled_even_when_tmdb_conf
 ) -> None:
     app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("a" * 32)
 
-    result = await module.get_settings(
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-        provider_registry=attached_registry(app_config),
-    )
+    result = await settings_service(
+        database_for(one_session(db_session)), app_config
+    ).get()
 
     assert result.skip_media_server_tmdb_urls is False
 
@@ -125,16 +125,8 @@ async def test_get_settings_returns_existing_row_without_recreating(
     db_session: AsyncSession, *, app_config: Settings
 ) -> None:
     database = database_for(one_session(db_session))
-    first = await module.get_settings(
-        database=database,
-        app_config=app_config,
-        provider_registry=attached_registry(app_config),
-    )
-    second = await module.get_settings(
-        database=database,
-        app_config=app_config,
-        provider_registry=attached_registry(app_config),
-    )
+    first = await settings_service(database, app_config).get()
+    second = await settings_service(database, app_config).get()
 
     assert first.workflow == second.workflow == "art_and_themes"
 
@@ -158,16 +150,7 @@ async def test_update_settings_creates_row_when_absent_and_applies_all_fields(
         auto_advance_skip_completed=False,
     )
 
-    result = await module.update_settings(
-        body,
-        app_config=app_config,
-        database=database,
-        provider_registry=attached_registry(app_config),
-        needs=AssetNeeds(
-            database=database,
-            provider_registry=attached_registry(app_config),
-        ),
-    )
+    result = await settings_service(database, app_config).update(body)
 
     assert result.auto_match_art is True
     assert result.workflow == "themes"
@@ -188,22 +171,9 @@ async def test_update_settings_with_no_fields_preserves_existing_row(
     db_session: AsyncSession, *, app_config: Settings
 ) -> None:
     database = database_for(one_session(db_session))
-    await module.get_settings(
-        database=database,
-        app_config=app_config,
-        provider_registry=attached_registry(app_config),
-    )
+    await settings_service(database, app_config).get()
 
-    result = await module.update_settings(
-        AppSettingsUpdate(),
-        app_config=app_config,
-        database=database,
-        provider_registry=attached_registry(app_config),
-        needs=AssetNeeds(
-            database=database,
-            provider_registry=attached_registry(app_config),
-        ),
-    )
+    result = await settings_service(database, app_config).update(AppSettingsUpdate())
 
     assert result.workflow == "art_and_themes"
     assert result.auto_match_art is False
@@ -231,28 +201,12 @@ async def test_update_settings_rejects_min_greater_than_max_duration(
     # The range spans two fields, so it is checked against the saved values
     # merged with the update, whether one or both bounds are sent.
     database = database_for(one_session(db_session))
-    await module.update_settings(
-        AppSettingsUpdate(min_duration_seconds=30, max_duration_seconds=60),
-        app_config=app_config,
-        database=database,
-        provider_registry=attached_registry(app_config),
-        needs=AssetNeeds(
-            database=database,
-            provider_registry=attached_registry(app_config),
-        ),
+    await settings_service(database, app_config).update(
+        AppSettingsUpdate(min_duration_seconds=30, max_duration_seconds=60)
     )
 
     with pytest.raises(InvalidRequestError) as exc_info:
-        await module.update_settings(
-            update,
-            app_config=app_config,
-            database=database,
-            provider_registry=attached_registry(app_config),
-            needs=AssetNeeds(
-                database=database,
-                provider_registry=attached_registry(app_config),
-            ),
-        )
+        await settings_service(database, app_config).update(update)
 
     assert "min_duration_seconds" in str(exc_info.value)
 
@@ -268,11 +222,9 @@ async def test_settings_mapping_includes_environment_fields(
     if saved:
         db_session.add(AppSettings(id=1))
         await db_session.commit()
-    result = await module.get_settings(
-        database=database_for(one_session(db_session)),
-        app_config=app_config,
-        provider_registry=attached_registry(app_config),
-    )
+    result = await settings_service(
+        database_for(one_session(db_session)), app_config
+    ).get()
     assert [(server.id, server.type) for server in result.media_servers] == [
         (1, "jellyfin")
     ]

@@ -21,9 +21,9 @@ lazy from overture.db.session import CHUNK_SIZE, Database
 lazy from overture.domain import ServerAsset
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.repositories.catalog import CatalogRepository
-lazy from overture.services.collections.destinations import place_collection
-lazy from overture.services.collections.policy import resolve_policy
-lazy from overture.services.schedule_store import catalog_enabled
+lazy from overture.services.collection_policy.destinations import place_collection
+lazy from overture.services.collection_policy.effective import resolve_policy
+lazy from overture.services.schedules.store import catalog_enabled
 
 
 async def _trusts_no_theme(session: AsyncSession, settings: AppSettings) -> bool:

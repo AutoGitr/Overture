@@ -25,7 +25,7 @@ lazy import pytest
 
 lazy from overture.config import Settings
 lazy from scripts.contracts import BUILD_ENVIRONMENT
-lazy from tests import scenarios
+lazy from tests.helpers import scenarios
 
 #: How many times each workload is timed, after one run to warm it up.
 ROUNDS = 3

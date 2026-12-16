@@ -2,8 +2,6 @@
 
 lazy from unittest.mock import AsyncMock, MagicMock
 
-lazy from starlette.responses import Response
-
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.domain import (
     ArtType,
@@ -20,7 +18,6 @@ lazy from overture.schemas.art import (
     ArtSourcesResponse,
     SaveCollectionArtRequest,
 )
-lazy from overture.schemas.assets import assets_read
 lazy from overture.schemas.collections import (
     ArrTagRead,
     BulkCollectionMonitorUpdate,
@@ -56,7 +53,9 @@ lazy from overture.schemas.criteria import (
     TmdbCollectionSource,
 )
 lazy from overture.schemas.removal import AssetRemoval
-lazy from tests.collection_helpers import library_rule
+lazy from overture.services.asset_reads import assets_read
+lazy from overture.services.served import ServedBytes
+lazy from tests.helpers.collection_helpers import library_rule
 
 
 async def test_collection_routes_delegate_to_service() -> None:
@@ -118,7 +117,7 @@ async def test_collection_routes_delegate_to_service() -> None:
     service.editor.bulk_set_monitored = AsyncMock(
         return_value=BulkMonitorResponse(updated=1)
     )
-    service.reader.image = AsyncMock(return_value=Response(content=b"img"))
+    service.reader.image = AsyncMock(return_value=ServedBytes(b"img", "image/jpeg"))
     service.editor.create = AsyncMock(return_value=detail_item)
     service.editor.update = AsyncMock(return_value=detail_item)
     service.editor.delete = AsyncMock(return_value=StatusResponse(status=Status.OK))

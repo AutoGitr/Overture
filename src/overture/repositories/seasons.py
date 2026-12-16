@@ -9,6 +9,7 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import ArtType
 
 #: Seasons whose artwork counts: those with episodes on the server, and every
@@ -44,9 +45,9 @@ class SeasonRepository:
         """
         if not art_type.owned_by_season:
             return item
-        if season_id is None or item.id is None:
+        if season_id is None:
             return None
-        return await self.get_for_item(season_id, item.id)
+        return await self.get_for_item(season_id, stored_id(item))
 
     async def mark_matched(self, season_ids: set[int], when: datetime) -> None:
         """Stamp ``last_matched_at`` on many seasons with one statement."""

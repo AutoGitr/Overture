@@ -9,7 +9,7 @@ fingerprint and size are taken from that copy, so the media folder is read once.
 
 lazy import logging
 lazy import os
-lazy from contextlib import suppress
+lazy from collections.abc import Collection
 lazy from dataclasses import dataclass
 lazy from pathlib import Path
 
@@ -19,10 +19,11 @@ lazy from overture.db.ledger import FileFacts, local_file, read_asset, record_fi
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import ITEM_ART_TYPES, ArtType
 lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.services.image_workers import ImageWorkers
-lazy from overture.services.library.completion import auto_unmonitor_completed
+lazy from overture.services.items.completion import auto_unmonitor_completed
 lazy from overture.services.storage.assets import (
     AssetStorage,
     FolderListing,
@@ -50,10 +51,15 @@ UNREADABLE = _Unreadable()
 class _SlotProbe:
     owner: MediaItem | Season
     art_type: ArtType
+    #: The facts recorded for the slot's file.
+    known: FileFacts | None
     #: The file, and the item folder it must lie inside.
-    path: Path | None
-    root: Path | None
-    stat: os.stat_result | None
+    path: Path | None = None
+    root: Path | None = None
+    #: Whether the file is still the one recorded.
+    unchanged: bool = False
+    #: Whether the image cache holds an unchanged file's copy and thumbnail.
+    cached: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +145,21 @@ class LocalArtInspector:
             height=(original.height or None) if original is not None else None,
         )
 
+    async def _recache(self, known: FileFacts, path: Path, root: Path) -> bool:
+        """Put an unchanged image's copy and thumbnail back in the cache.
+
+        Returns:
+            Whether the image could be read into the cache.
+        """
+        try:
+            original = await self._image_cache.original(
+                known.file_hash
+            ) or await self._image_cache.import_original(path, root)
+            await self._image_cache.thumb(original)
+        except UnsupportedImageFormatError, PathTraversalError, OSError:
+            return False
+        return True
+
     def _cached(self, known: FileFacts) -> bool:
         """Return whether an unchanged image's copy and thumbnail are in the cache."""
         return (
@@ -158,33 +179,49 @@ class LocalArtInspector:
         listing: FolderListing,
     ) -> _SlotProbe:
         """Find one slot's file and stat it, on a worker thread."""
+        owner = season or item
+        known = local_file(read_asset(owner, art_type.server_asset))
         path = self._asset_storage.find_local_art_path(
             art_type, item=item, season=season, listing=listing
         )
+        if path is None:
+            return _SlotProbe(owner, art_type, known)
+        root = Path(require_folder_path(item))
         try:
-            stat = path.stat() if path is not None else None
+            unchanged = known is not None and _unchanged(known, path.stat())
         except OSError:
-            stat = None
-        root = Path(require_folder_path(item)) if path is not None else None
-        return _SlotProbe(season or item, art_type, path, root, stat)
+            unchanged = False
+        return _SlotProbe(
+            owner,
+            art_type,
+            known,
+            path,
+            root,
+            unchanged=unchanged,
+            cached=unchanged and known is not None and self._cached(known),
+        )
 
     def _probe(
-        self, item: MediaItem, seasons: list[Season], listing: FolderListing
+        self,
+        item: MediaItem,
+        seasons: list[Season],
+        art_types: Collection[ArtType],
+        listing: FolderListing,
     ) -> tuple[dict[int, tuple[str | None, str | None]], list[_SlotProbe]]:
-        """Locate and stat every slot of an item in one worker-thread call.
+        """Locate and stat an item's slots of *art_types* in one worker-thread call.
 
         A season whose recorded folder lies outside the show is probed for its
         folder first, and its poster is looked for there.
         """
         slots = [
-            self._locate(art_type, item, None, listing) for art_type in ITEM_ART_TYPES
+            self._locate(art_type, item, None, listing)
+            for art_type in ITEM_ART_TYPES
+            if art_type in art_types
         ]
         folders: dict[int, tuple[str | None, str | None]] = {}
         for season in seasons:
-            if season.id is None:
-                continue
             if (probed := self._moved_season_folder(item, season, listing)) is not None:
-                folders[season.id] = (season.folder_path, probed)
+                folders[stored_id(season)] = (season.folder_path, probed)
                 season.folder_path = probed
             slots.append(self._locate(ArtType.SEASON_POSTER, item, season, listing))
         return folders, slots
@@ -192,28 +229,20 @@ class LocalArtInspector:
     async def _observe(self, probe: _SlotProbe) -> _SlotChange | None:
         """Return the change one probed slot records, reading only a changed file."""
         owner = probe.owner
-        if owner.id is None:
-            return None
-        before = known = local_file(read_asset(owner, probe.art_type.server_asset))
+        known = probe.known
         if probe.path is None or probe.root is None:
             after = None
-        elif (
-            probe.stat is not None
-            and known is not None
-            and _unchanged(known, probe.stat)
-        ):
-            if not await owned_thread(self._cached, known):
-                with suppress(UnsupportedImageFormatError, PathTraversalError, OSError):
-                    original = await self._image_cache.original(
-                        known.file_hash
-                    ) or await self._image_cache.import_original(probe.path, probe.root)
-                    await self._image_cache.thumb(original)
-            after = known
+        elif known is not None and probe.unchanged:
+            if probe.cached or await self._recache(known, probe.path, probe.root):
+                return None
+            # An image the cache cannot take back is read again in full, so its
+            # record says what the file is now.
+            after = await self.inspect(probe.path, probe.root, None)
         else:
             after = await self.inspect(probe.path, probe.root, known)
-        if isinstance(after, _Unreadable) or after == before:
+        if isinstance(after, _Unreadable) or after == known:
             return None
-        return _SlotChange(type(owner), owner.id, probe.art_type, before, after)
+        return _SlotChange(type(owner), stored_id(owner), probe.art_type, known, after)
 
     async def refresh_item(
         self,
@@ -221,9 +250,10 @@ class LocalArtInspector:
         seasons: list[Season],
         database: Database,
         *,
+        art_types: Collection[ArtType],
         listing: FolderListing,
     ) -> bool:
-        """Record the current files of an item's artwork and season posters.
+        """Record the current files of an item's and its *seasons'* *art_types*.
 
         *item* and *seasons* are the rows as read before the files are. Files
         are read with no transaction open, and every unchanged slot costs one
@@ -235,14 +265,16 @@ class LocalArtInspector:
             Whether any recorded fact or season folder changed.
         """
         # An item without a folder has no files; it records only its uploads.
-        if item.id is None or item.folder_path is None:
+        if item.folder_path is None:
             return False
-        folders, probes = await owned_thread(self._probe, item, seasons, listing)
+        folders, probes = await owned_thread(
+            self._probe, item, seasons, art_types, listing
+        )
         changes = [change for probe in probes if (change := await self._observe(probe))]
         if not changes and not folders:
             return False
         async with database.write_session() as session:
-            parent = await session.get(MediaItem, item.id)
+            parent = await session.get(MediaItem, stored_id(item))
             if parent is None or parent.folder_path != item.folder_path:
                 return False
             changed = await _apply(session, parent, folders, changes)

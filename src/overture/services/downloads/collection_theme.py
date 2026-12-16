@@ -8,7 +8,6 @@ lazy from pathlib import Path
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture import protocols
 lazy from overture.db.ledger import (
     ContentFacts,
     Destination,
@@ -38,22 +37,25 @@ lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.registry import CollectionProvider, ProviderRegistry
 lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.repositories.collections import CollectionRepository
-lazy from overture.services.collections.destinations import collection_destinations
-lazy from overture.services.collections.theme_files import (
-    collection_folder,
-    inspect_theme_file,
+lazy from overture.services.collection_policy.destinations import (
+    collection_destinations,
 )
 lazy from overture.services.downloads.queue import complete_running_job
 lazy from overture.services.downloads.results import DownloadedTheme
 lazy from overture.services.downloads.theme import DownloadThemeHandler
+lazy from overture.services.downloads.youtube import DownloadError
 lazy from overture.services.storage import media_files
 lazy from overture.services.storage.assets import AssetStorage
-lazy from overture.services.themes.youtube_resolver import DownloadError
+lazy from overture.services.storage.collection_folders import (
+    collection_folder,
+    inspect_theme_file,
+)
 lazy from overture.utils.assets import THEME_FILENAME
 lazy from overture.utils.errors import ConflictError, NotFoundError
 lazy from overture.utils.hashing import compute_bytes_hash
 lazy from overture.utils.threads import owned_thread
 lazy from overture.utils.time import utc_now
+lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +114,7 @@ async def theme_folders(
     ):
         if destination.channel is not DeliveryChannel.FILE:
             continue
-        provider = provider_registry.get(destination.server_id or 0)
+        provider = provider_registry.get(destination.server_copy[0])
         part = copy_part(row, destination)
         folder = await owned_thread(
             collection_folder, provider.server, part.server_path
@@ -144,6 +146,22 @@ async def collection_theme_unavailable(
     return None
 
 
+async def _require_destination(
+    row: MediaCollection, provider_registry: ProviderRegistry
+) -> None:
+    """Refuse a theme no server can take now.
+
+    Raises:
+        DownloadError: When no server can store it, or none holds the collection.
+    """
+    if reason := await collection_theme_unavailable(
+        row, provider_registry=provider_registry
+    ):
+        raise DownloadError(reason)
+    if not row.copies:
+        raise DownloadError("The collection is inactive and has no server copy")
+
+
 async def _deliver_collection_theme(
     row: MediaCollection,
     audio_bytes: bytes,
@@ -158,16 +176,15 @@ async def _deliver_collection_theme(
         row, ServerAsset.THEME, provider_registry
     ):
         if destination.channel is DeliveryChannel.UPLOAD:
-            provider = provider_registry.get(destination.server_id or 0)
+            server_id, copy_id = destination.server_copy
+            provider = provider_registry.get(server_id)
             themes = theme_support(provider.collections)
             # Only a server that stores uploaded themes is an upload destination.
             if not isinstance(themes, UploadThemes):
                 raise MediaServerError(
                     f"{provider.server.title} does not store uploaded collection themes"
                 )
-            theme_id = await themes.upload(
-                destination.server_item_id or "", audio_bytes
-            )
+            theme_id = await themes.upload(copy_id, audio_bytes)
             delivered.append(Delivered(destination, ref=theme_id))
     for folder in await theme_folders(row, provider_registry):
         stored = await media_files.write_file_async(
@@ -188,9 +205,7 @@ async def _deliver_collection_theme(
         # The theme is in place; a server that does not refresh now finds
         # it on its next library scan.
         try:
-            await folder.provider.refresh_item(
-                folder.part.server_item_id or "", unlock=()
-            )
+            await folder.provider.refresh_item(folder.part.copy_id, unlock=())
         except MediaServerError as exc:
             logger.warning(
                 "Could not refresh %s on %s: %s",
@@ -207,7 +222,7 @@ async def store_collection_theme(
     downloaded: DownloadedTheme,
     *,
     provider_registry: ProviderRegistry,
-    publisher: protocols.EventPublisher,
+    publisher: EventPublisher,
     database: Database,
 ) -> None:
     """Send the collection's theme to every server copy, then record it."""
@@ -217,12 +232,7 @@ async def store_collection_theme(
         row = await CollectionRepository(session).get(job.collection_id)
     if row is None:
         raise DownloadError("Collection no longer exists")
-    if reason := await collection_theme_unavailable(
-        row, provider_registry=provider_registry
-    ):
-        raise DownloadError(reason)
-    if not row.copies:
-        raise DownloadError("The collection is inactive and has no server copy")
+    await _require_destination(row, provider_registry)
     delivered = await _deliver_collection_theme(
         row,
         audio_bytes,
@@ -237,8 +247,7 @@ async def store_collection_theme(
             fingerprint=downloaded.fingerprint,
             duration=downloaded.duration,
         ),
-        title=downloaded.title,
-        duration=downloaded.duration,
+        downloaded=downloaded,
         delivered=delivered,
         publisher=publisher,
         database=database,
@@ -251,7 +260,7 @@ async def reupload_collection_theme(
     theme_handler: DownloadThemeHandler,
     provider_registry: ProviderRegistry,
     asset_storage: AssetStorage,
-    publisher: protocols.EventPublisher,
+    publisher: EventPublisher,
     database: Database,
 ) -> None:
     """Re-deliver a collection's theme to every server copy and record it delivered.
@@ -264,12 +273,7 @@ async def reupload_collection_theme(
             row = await CollectionRepository(session).get_listed(collection_id)
         if row is None:
             raise NotFoundError("Collection not found")
-        if reason := await collection_theme_unavailable(
-            row, provider_registry=provider_registry
-        ):
-            raise DownloadError(reason)
-        if not row.copies:
-            raise DownloadError("The collection is inactive and has no server copy")
+        await _require_destination(row, provider_registry)
         asset = read_asset(row, ServerAsset.THEME)
         audio_bytes: bytes | None = None
         content: ContentFacts | None = None
@@ -350,14 +354,14 @@ async def theme_found_by(
     session: AsyncSession, row: MediaCollection, youtube_id: str
 ) -> ThemeRunSource:
     """Return where a collection's theme video was found: a catalog, else a search."""
-    catalog = await CatalogRepository(session).collections_by_tmdb_id(
-        {row.tmdb_collection_id} if row.tmdb_collection_id else set()
-    )
-    entry = catalog.get(row.tmdb_collection_id or 0)
-    if entry and youtube_id == entry.youtube_id_themerrdb:
-        return ThemeRunSource.THEMERRDB
-    if entry and youtube_id == entry.youtube_id_overturedb:
-        return ThemeRunSource.OVERTUREDB
+    tmdb_id = row.tmdb_collection_id
+    if tmdb_id is not None:
+        catalog = await CatalogRepository(session).collections_by_tmdb_id({tmdb_id})
+        if entry := catalog.get(tmdb_id):
+            if youtube_id == entry.youtube_id_themerrdb:
+                return ThemeRunSource.THEMERRDB
+            if youtube_id == entry.youtube_id_overturedb:
+                return ThemeRunSource.OVERTUREDB
     return ThemeRunSource.YOUTUBE_SEARCH
 
 
@@ -365,10 +369,9 @@ async def record_collection_theme(
     job: DownloadJob,
     *,
     content: ContentFacts,
-    title: str | None,
-    duration: int | None,
+    downloaded: DownloadedTheme,
     delivered: Sequence[Delivered],
-    publisher: protocols.EventPublisher,
+    publisher: EventPublisher,
     database: Database,
 ) -> None:
     """Record a running download's collection theme and the copies it reached."""
@@ -377,14 +380,13 @@ async def record_collection_theme(
         row = await session.get(MediaCollection, job.collection_id)
         if row is None:
             return False
-        youtube_id = job.target_url or ""
         select_theme(
             row,
-            youtube_id,
+            downloaded.youtube_id,
             source=ThemeIdSource.DOWNLOAD,
-            title=title,
-            duration=duration,
-            found_by=await theme_found_by(session, row, youtube_id),
+            title=downloaded.title,
+            duration=downloaded.duration,
+            found_by=await theme_found_by(session, row, downloaded.youtube_id),
         )
         record_content(row, ServerAsset.THEME, content)
         _record_delivered(row, delivered, now=now)

@@ -20,7 +20,7 @@ lazy from overture.services import retention
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.utils.art_urls import PublicArtUrl
-lazy from tests.factories import seed_asset
+lazy from tests.helpers.factories import seed_asset
 
 NOW = datetime(2026, 8, 1, tzinfo=UTC)
 

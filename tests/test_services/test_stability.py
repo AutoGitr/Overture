@@ -28,7 +28,7 @@ lazy from overture.utils.process import run_process
 lazy from overture.utils.threads import owned_thread
 lazy from overture.ws.connection_manager import ConnectionManager
 lazy from tests.conftest import FakeWebSocket
-lazy from tests.runtime_helpers import RecordingPublisher
+lazy from tests.helpers.runtime_helpers import RecordingPublisher
 
 
 def _dead_worker(_data: bytes) -> str:

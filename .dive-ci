@@ -1,0 +1,10 @@
+# Wasted image space that CI refuses, read by dive (`dive --ci`): bytes a
+# layer adds and a later one deletes or overwrites still download. The
+# runtime stage's Debian upgrade and the removal of apt and pip waste some by
+# design, which these limits allow.
+rules:
+  # The share of the image's bytes that are still in the final filesystem.
+  lowestEfficiency: 0.9
+  # The share of the image above the base image that is wasted.
+  highestUserWastedPercent: 0.1
+  highestWastedBytes: disabled

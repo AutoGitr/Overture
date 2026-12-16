@@ -4,8 +4,8 @@ import type { JobEnvelope, JobLogEntry, JobOutcome } from "../../generated/ws";
 import { sdkData } from "../rest/sdk";
 import { settingsState } from "./settingsState.svelte";
 import { errorMessage } from "../utils/errors";
-import { OUTCOMES, OUTCOME_TONES } from "../utils/jobLog";
-import { orderGroups, type ResultGroup } from "../utils/resultGroups";
+import { OUTCOMES, OUTCOME_TONES } from "../utils/operations/jobLog";
+import { orderGroups, type ResultGroup } from "../utils/operations/resultGroups";
 
 /** Lines fetched per request. */
 const PAGE_SIZE = 200;
@@ -250,7 +250,6 @@ export class JobLogFeed {
           path: { run_id: runId },
           query: { offset: page * PAGE_SIZE, limit: PAGE_SIZE, outcome, hide_server },
           signal: request.signal,
-          throwOnError: true,
         }),
       );
       if (this.runId !== runId || request.signal.aborted) return;

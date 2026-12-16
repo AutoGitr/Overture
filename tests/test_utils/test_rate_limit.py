@@ -10,7 +10,7 @@ lazy from overture.utils.rate_limit import (
     RateLimitPause,
     retry_after_seconds,
 )
-lazy from tests.pause_clock import PauseClock
+lazy from tests.helpers.pause_clock import PauseClock
 
 
 @pytest.mark.parametrize(

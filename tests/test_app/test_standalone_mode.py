@@ -11,8 +11,8 @@ lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.main import create_app
 lazy from overture.runtime import build_runtime
-lazy from overture.services.auth import AuthService
-lazy from overture.utils.http_security import CSRF_COOKIE
+lazy from overture.services.auth.credentials import CSRF_COOKIE
+lazy from overture.services.auth.service import AuthService
 
 #: Clears the test server's settings, which MEDIA_SERVERS=none would warn of.
 NO_PLEX = {"MEDIA_SERVER_PLEX_URL": "", "MEDIA_SERVER_PLEX_API_KEY": ""}

@@ -38,4 +38,4 @@ jobs:
           FUZZ_EXAMPLES: "500"
         run: >-
           uv run --locked python -m pytest -n auto -p no:cacheprovider
-          tests/test_contracts/test_schema_fuzz.py tests/test_clients/test_wire_fuzz.py
+          tests/test_contracts/test_schema_fuzz.py tests/test_media_servers/test_wire_fuzz.py

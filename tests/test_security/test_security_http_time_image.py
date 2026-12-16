@@ -8,11 +8,10 @@ lazy from starlette.requests import Request
 
 lazy from overture.catalog_contract.contract import ASPECT_TOLERANCE
 lazy from overture.domain import ArtType, AspectRatioTolerance
-lazy from overture.utils.http_security import (
+lazy from overture.services.auth.credentials import (
     CSRF_COOKIE,
     CSRF_HEADER,
     new_csrf_token,
-    validate_mutating_request,
 )
 lazy from overture.utils.image import (
     UnsupportedImageFormatError,
@@ -30,6 +29,7 @@ lazy from overture.utils.security import (
 )
 lazy from overture.utils.ssrf import is_blocked_ip
 lazy from overture.utils.time import format_duration, parse_utc_datetime
+lazy from overture.web.security import validate_mutating_request
 
 
 def _request(

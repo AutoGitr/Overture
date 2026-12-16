@@ -37,19 +37,19 @@ lazy from overture.schemas.auth import (
     MeResponse,
 )
 lazy from overture.schemas.common import StatusResponse
-lazy from overture.services.auth import AuthService, LoginSession
-lazy from overture.services.oidc import (
+lazy from overture.services.auth.credentials import (
+    CSRF_COOKIE,
+    SESSION_COOKIE,
+    SIGNED_OUT_PATH,
+)
+lazy from overture.services.auth.oidc import (
     TRANSACTION_COOKIE,
     TRANSACTION_COOKIE_PATH,
     TRANSACTION_SECONDS,
     OIDCError,
 )
+lazy from overture.services.auth.service import AuthService, LoginSession
 lazy from overture.utils.errors import ForbiddenError, NotFoundError
-lazy from overture.utils.http_security import (
-    CSRF_COOKIE,
-    SESSION_COOKIE,
-    SIGNED_OUT_PATH,
-)
 lazy from overture.ws.connection_manager import ConnectionManager
 
 router = APIRouter(prefix="/auth", tags=["auth"])

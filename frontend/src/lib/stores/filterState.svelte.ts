@@ -6,55 +6,18 @@ import {
   THEME_SOURCES,
   defaultCatalogFilters,
   defaultTmdbFilters,
-  type ArtFilterSlot,
   type CatalogFilters,
+  type FilterState,
   type TmdbFilters,
-} from "../utils/sidebarFilters";
-import type { ArtSource } from "../utils/sidebarShared";
-import { keysOf } from "../utils/records";
+} from "../utils/sidebar/sidebarFilters";
+import type { NumberRange } from "../utils/sidebar/sidebarShared";
+import { keysOf, mapKeys } from "../utils/records";
 import { readJson, stringOption, writeJson } from "../utils/storage";
-import type { MetadataIssue, ThemeIdSource } from "../../generated/rest/types.gen";
 import {
   CATALOG_SELECTION_FILTERS,
   SELECTION_AGREEMENTS,
-  type CatalogSelectionFilter,
   type SelectionAgreement,
-} from "../utils/catalogSelections";
-
-type Completeness = "all" | "complete" | "incomplete";
-
-/** Inclusive bounds; null leaves that side open, and two nulls disable the filter. */
-export type NumberRange = {
-  min: number | null;
-  max: number | null;
-};
-
-export type FilterState = {
-  monitored: "all" | "monitored" | "unmonitored";
-  collectionSize: "all" | "empty" | "below_minimum";
-  collectionKind: "all" | "regular" | "smart";
-  collectionHolds: "all" | "movie" | "show" | "both";
-  /** Whether a collection stands alone or is one a set made per value. */
-  collectionOrigin: "all" | "single" | "set";
-  collectionMembers: "all" | "managed" | "unmanaged";
-  collectionSync: "all" | "synced" | "failed";
-  art: Completeness;
-  theme: Completeness;
-  seasonPosters: Completeness;
-  overtureDb: Completeness;
-  themerrDb: Completeness;
-  aspectRatio: "all" | "correct" | "incorrect";
-  mediaServer: "all" | "present" | "missing";
-  libraryIds: string[];
-  collectionId: number | null;
-  /** The saved custom filter applied to the titles, if any. */
-  customFilter: number | null;
-  themeSources: ThemeIdSource[];
-  artSource: { sources: ArtSource[]; artType: ArtFilterSlot };
-  metadataIssues: { flags: MetadataIssue[]; mode: "all" | "any" };
-  resolution: NumberRange & { artType: ArtFilterSlot };
-  themeLength: NumberRange;
-} & Record<CatalogSelectionFilter, SelectionAgreement>;
+} from "../utils/catalog/catalogSelections";
 
 const DEFAULT_FILTERS: FilterState = {
   monitored: "all",
@@ -69,10 +32,7 @@ const DEFAULT_FILTERS: FilterState = {
   seasonPosters: "all",
   overtureDb: "all",
   themerrDb: "all",
-  ...(Object.fromEntries(keysOf(CATALOG_SELECTION_FILTERS).map((key) => [key, "all"])) as Record<
-    CatalogSelectionFilter,
-    SelectionAgreement
-  >),
+  ...mapKeys(CATALOG_SELECTION_FILTERS, (): SelectionAgreement => "all"),
   aspectRatio: "all",
   mediaServer: "all",
   libraryIds: [],
@@ -169,12 +129,9 @@ function normalizeFilters(value: unknown): FilterState {
     seasonPosters: stringOption(source.seasonPosters, COMPLETENESS_FILTERS, defaults.seasonPosters),
     overtureDb: stringOption(source.overtureDb, COMPLETENESS_FILTERS, defaults.overtureDb),
     themerrDb: stringOption(source.themerrDb, COMPLETENESS_FILTERS, defaults.themerrDb),
-    ...(Object.fromEntries(
-      keysOf(CATALOG_SELECTION_FILTERS).map((key) => [
-        key,
-        stringOption(source[key], SELECTION_AGREEMENTS, defaults[key]),
-      ]),
-    ) as Record<CatalogSelectionFilter, SelectionAgreement>),
+    ...mapKeys(CATALOG_SELECTION_FILTERS, (key) =>
+      stringOption(source[key], SELECTION_AGREEMENTS, defaults[key]),
+    ),
     aspectRatio: stringOption(source.aspectRatio, ASPECT_RATIO_FILTERS, defaults.aspectRatio),
     mediaServer: stringOption(source.mediaServer, MEDIA_SERVER_FILTERS, defaults.mediaServer),
     libraryIds: stringArray(source.libraryIds),

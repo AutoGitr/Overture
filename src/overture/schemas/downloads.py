@@ -4,8 +4,7 @@ lazy from typing import Annotated, Literal
 
 lazy from pydantic import Field
 
-lazy from overture.domain import ArtType, JobKind, JobType
-lazy from overture.jobs.kinds import DownloadStatus
+lazy from overture.domain import ArtType, DownloadStatus, JobKind, JobType
 lazy from overture.schemas.base import StrictBaseModel
 lazy from overture.schemas.common import PublicError
 

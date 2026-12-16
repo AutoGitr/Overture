@@ -30,8 +30,8 @@ lazy from overture.services.audit.fix import (
 )
 lazy from overture.services.renamer.service import patch_rename_snapshot
 lazy from overture.utils.errors import ConflictError, NotFoundError
-lazy from tests.publishers import NullEventPublisher
-lazy from tests.runtime_helpers import (
+lazy from tests.helpers.publishers import NullEventPublisher
+lazy from tests.helpers.runtime_helpers import (
     EARLIER,
     FINISHED,
     FINISHED_TEXT,
@@ -76,12 +76,8 @@ async def test_clear_snapshot_broadcasts_only_for_matching_terminal_result(
         database=database,
     )
 
-    stale = await job_snapshots.clear_snapshot(
-        JobKind.RENAMER, EARLIER, runtime.job_slots
-    )
-    cleared = await job_snapshots.clear_snapshot(
-        JobKind.RENAMER, FINISHED, runtime.job_slots
-    )
+    stale = await runtime.job_snapshots().clear(JobKind.RENAMER, EARLIER)
+    cleared = await runtime.job_snapshots().clear(JobKind.RENAMER, FINISHED)
 
     assert stale.status == "stale"
     assert cleared.status == "cleared"
@@ -334,9 +330,7 @@ async def test_clearing_a_stored_snapshot_retires_its_findings(
         database=database,
     )
 
-    cleared = await job_snapshots.clear_snapshot(
-        JobKind.RENAMER, FINISHED, runtime.job_slots
-    )
+    cleared = await runtime.job_snapshots().clear(JobKind.RENAMER, FINISHED)
 
     assert cleared.status == "cleared"
     with pytest.raises(NotFoundError):
@@ -384,8 +378,8 @@ async def test_clearing_theme_results_survives_a_restart(
         database=database,
     )
 
-    cleared = await job_snapshots.clear_snapshot(
-        JobKind.ASSETS_THEMES, snapshot.finished_at, runtime.job_slots
+    cleared = await runtime.job_snapshots().clear(
+        JobKind.ASSETS_THEMES, snapshot.finished_at
     )
 
     assert cleared.status == "cleared"

@@ -3,7 +3,7 @@
 lazy from overture.config import Settings
 lazy from overture.routers import sync
 lazy from overture.schemas.sync import SyncScheduleConfig, SyncScheduleWrite
-lazy from tests.runtime_helpers import NoopSync, RecordingSchedules
+lazy from tests.helpers.runtime_helpers import NoopSync, RecordingSchedules
 
 
 async def test_sync_schedule_routes_delegate(

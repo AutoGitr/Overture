@@ -6,10 +6,9 @@ lazy from typing import Literal, Self
 
 lazy from pydantic import Field, model_validator
 
-lazy from overture.domain import JobKind, JobOutcome
-lazy from overture.jobs.kinds import LifecycleStatus
-lazy from overture.jobs.progress_log import JobLogEntry
+lazy from overture.domain import JobKind, JobOutcome, LifecycleStatus
 lazy from overture.schemas.base import PositiveId, PublicText, StrictBaseModel
+lazy from overture.schemas.job_log import JobLogEntry
 lazy from overture.schemas.validators import UniqueList
 lazy from overture.utils.types import JsonValue
 

@@ -11,6 +11,7 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import CHUNK_SIZE, Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     ITEM_ART_TYPES,
     ArtType,
@@ -23,7 +24,10 @@ lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.schemas.audit import AuditRequest
-lazy from overture.services.collections.policy import out_of_season, resolve_policy
+lazy from overture.services.collection_policy.effective import (
+    out_of_season,
+    resolve_policy,
+)
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.storage.assets import AssetStorage, FolderListing
 lazy from overture.utils.path import is_within_roots, real_path
@@ -131,7 +135,7 @@ def _inspect(
             item_audit_work(
                 item,
                 params.art_types,
-                seasons_by_item[item.id or 0],
+                seasons_by_item[stored_id(item)],
                 asset_storage,
                 check_themes=params.check_themes,
             ),
@@ -176,7 +180,7 @@ async def plan_audit(
         if params.check_themes and selected:
             await local_assets.reconcile(
                 item_ids=[item.id for item in selected if item.id is not None],
-                art=False,
+                kinds={ServerAsset.THEME},
                 source="audit",
             )
         show_ids = [
@@ -200,7 +204,7 @@ async def plan_audit(
             await read(sum(len(targets) for _, targets in inspected))
         if len(items) < chunk:
             return [target for _, targets in sorted(planned) for target in targets]
-        after_id = max(item.id or 0 for item in items)
+        after_id = max(stored_id(item) for item in items)
 
 
 async def plan_collection_audit(
@@ -215,14 +219,13 @@ async def plan_collection_audit(
         rows = await CollectionRepository(session).list_listed()
         settings = await get_app_settings(session)
     planned: list[CollectionAuditTarget] = []
-    for row in sorted(rows, key=lambda row: (row.title.casefold(), row.id or 0)):
-        if row.id is None or (
-            not row.copies
-            and out_of_season(resolve_policy(settings, row.group, row.rule), today)
+    for row in sorted(rows, key=lambda row: (row.title.casefold(), stored_id(row))):
+        if not row.copies and out_of_season(
+            resolve_policy(settings, row.group, row.rule), today
         ):
             continue
         planned.extend(
-            CollectionAuditTarget(row.id, art_type.server_asset)
+            CollectionAuditTarget(stored_id(row), art_type.server_asset)
             for art_type in ITEM_ART_TYPES
             if art_type in params.art_types
             and read_asset(row, art_type.server_asset).content_hash is not None
@@ -231,5 +234,5 @@ async def plan_collection_audit(
             params.check_themes
             and read_asset(row, ServerAsset.THEME).content_hash is not None
         ):
-            planned.append(CollectionAuditTarget(row.id, ServerAsset.THEME))
+            planned.append(CollectionAuditTarget(stored_id(row), ServerAsset.THEME))
     return planned

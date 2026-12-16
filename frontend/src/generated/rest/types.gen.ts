@@ -1480,12 +1480,6 @@ export type BulkCollectionOperationResult = {
     errors: {
         [key: string]: PublicText;
     };
-    /**
-     * Skipped
-     */
-    skipped: {
-        [key: string]: string;
-    };
 };
 
 /**

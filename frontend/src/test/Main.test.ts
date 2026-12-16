@@ -4,6 +4,7 @@ import Main from "../Main.svelte";
 import { queryClient } from "../lib/rest/queryClient";
 import { navigate } from "../lib/router/routes";
 import { mediaServerState } from "../lib/stores/mediaServerState.svelte";
+import { notificationState } from "../lib/stores/notificationState.svelte";
 import { realtimeConnectionState } from "../lib/stores/realtimeConnectionState.svelte";
 import { uiState } from "../lib/stores/uiState.svelte";
 import { type FetchCall, mockFetchRoutes } from "./helpers/fetch";
@@ -103,6 +104,26 @@ describe("Main", () => {
 
     mediaServerState.store({ server_id: 1, title: "Plex", state: "reachable", message: "" });
     await waitFor(() => expect(screen.queryByText("Plex refused Overture")).toBeNull());
+  });
+
+  it("says why checking the media servers again failed", async () => {
+    backend({
+      "/api/settings/connectivity": () =>
+        Response.json({ detail: "Overture is shutting down." }, { status: 503 }),
+    });
+    mediaServerState.store({ server_id: 1, title: "Plex", state: "unreachable", message: "x" });
+    renderWithQueryClient(Main, { onLogout: vi.fn() });
+
+    await fireEvent.click(
+      within(notice("Plex is unreachable")).getByRole("button", { name: "Check again" }),
+    );
+    await waitFor(() =>
+      expect(notificationState.toasts.map((toast) => toast.message)).toContain(
+        "Overture is shutting down.",
+      ),
+    );
+    expect(mediaServerState.checking).toBe(false);
+    mediaServerState.store({ server_id: 1, title: "Plex", state: "reachable", message: "" });
   });
 
   it("reveals the app even when a first load fails, and offers that load a retry", async () => {

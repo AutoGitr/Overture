@@ -74,7 +74,9 @@ describe("session", () => {
     uiState.openPopupByName("settings");
     syncState.markStartAccepted();
     mockFetch({ detail: "Session expired" }, { status: 401 });
-    await expect(overtureFetch("/api/settings")).rejects.toMatchObject({ status: 401 });
+    await expect(overtureFetch(`${location.origin}/api/settings`)).rejects.toMatchObject({
+      status: 401,
+    });
     expect(session.phase).toBe("anonymous");
     expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
     expect(uiState.openPopup).toBeNull();
@@ -126,7 +128,7 @@ describe("session", () => {
       .mockReturnValueOnce(staleResponse.promise)
       .mockReturnValueOnce(logoutResponse.promise);
     vi.stubGlobal("fetch", fetchMock);
-    const stale = overtureFetch("/api/settings");
+    const stale = overtureFetch(`${location.origin}/api/settings`);
     const staleRejected = expect(stale).rejects.toMatchObject({ name: "AbortError" });
     const loggingOut = session.logout();
     await session.logout();

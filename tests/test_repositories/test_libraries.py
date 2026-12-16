@@ -13,7 +13,7 @@ lazy from overture.domain import MediaType
 lazy from overture.media_servers.adapters import ServerSection
 lazy from overture.repositories.copies import CopyRepository
 lazy from overture.repositories.libraries import LibraryRepository
-lazy from tests.media_servers import TEST_SERVER_ID, served_item
+lazy from tests.helpers.media_servers import TEST_SERVER_ID, served_item
 
 _FIRST = datetime(2026, 1, 1, tzinfo=UTC)
 _LATER = datetime(2026, 2, 1, tzinfo=UTC)

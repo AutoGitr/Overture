@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { activeFilterCount } from "../../../lib/utils/sidebarFilters";
+import { activeFilterCount } from "../../../lib/utils/sidebar/sidebarFilters";
 
 describe("persisted filters", () => {
   it("normalizes malformed stored filters before exposing them to the UI", async () => {

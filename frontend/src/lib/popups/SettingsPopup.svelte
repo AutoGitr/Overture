@@ -24,16 +24,17 @@
   import { delayedFlag } from "../utils/delayedFlag.svelte";
   import { draftOf } from "../utils/draft.svelte";
   import { errorMessage } from "../utils/errors";
-  import CardColumn from "../components/CardColumn.svelte";
-  import PopupShell from "../components/PopupShell.svelte";
-  import DataStatus from "../components/DataStatus.svelte";
-  import ColorInput from "../components/ColorInput.svelte";
-  import GlobalCollectionDefaults from "../components/GlobalCollectionDefaults.svelte";
-  import OvertureDbSettings from "../components/OvertureDbSettings.svelte";
-  import PopupSection from "../components/PopupSection.svelte";
-  import SegmentedControl from "../components/SegmentedControl.svelte";
-  import Select from "../components/Select.svelte";
+  import CardColumn from "../components/ui/CardColumn.svelte";
+  import PopupShell from "../components/ui/PopupShell.svelte";
+  import DataStatus from "../components/ui/DataStatus.svelte";
+  import ColorInput from "../components/ui/ColorInput.svelte";
+  import GlobalCollectionDefaults from "../components/settings/GlobalCollectionDefaults.svelte";
+  import OvertureDbSettings from "../components/settings/OvertureDbSettings.svelte";
+  import PopupSection from "../components/ui/PopupSection.svelte";
+  import SegmentedControl from "../components/ui/SegmentedControl.svelte";
+  import Select from "../components/ui/Select.svelte";
   import type { SelectOption } from "../utils/selectOptions";
+  import { keysOf } from "../utils/records";
 
   const THEMES: readonly (readonly [ThemeMode, string])[] = [
     ["system", "System"],
@@ -99,6 +100,19 @@
     showBackgroundImage: settingsState.show_background_image,
   });
 
+  /** Turn OvertureDB on or off as chosen; returns why it stayed as it was, if it did. */
+  async function saveCatalogEnabled(): Promise<string | null> {
+    if (!catalogEnabledDirty) return null;
+    const enabled = catalogDraft.current.enabled;
+    try {
+      const status = await saveCatalogEnabledRequest.mutateAsync({ body: { enabled } });
+      queryClient.setQueryData(getCatalogStatusOptions().queryKey, status);
+      return null;
+    } catch (error) {
+      return `OvertureDB could not be turned ${enabled ? "on" : "off"}: ${errorMessage(error, "the request failed")}`;
+    }
+  }
+
   async function save() {
     if (saving || !canEdit) return;
     saving = true;
@@ -107,20 +121,7 @@
       const previous = settingsState.current;
       const fresh = await updateSettingsRequest.mutateAsync({ body: draft.current });
       queryClient.setQueryData(getSettingsOptions().queryKey, fresh);
-      if (catalogEnabledDirty) {
-        const enabled = catalogDraft.current.enabled;
-        try {
-          const status = await saveCatalogEnabledRequest.mutateAsync({ body: { enabled } });
-          queryClient.setQueryData(getCatalogStatusOptions().queryKey, status);
-        } catch (error) {
-          // The settings are saved; only the switch is not.
-          feedback.error(
-            `Settings saved, but OvertureDB could not be turned ${enabled ? "on" : "off"}: ${errorMessage(error, "the request failed")}`,
-          );
-          saving = false;
-          return;
-        }
-      }
+      const catalogFailure = await saveCatalogEnabled();
       // Refetch in the background: art candidates come from remote sources, and
       // waiting for them made saving slow. Library items carry
       // has_incorrect_aspect_ratio, computed for the tolerance, and their theme
@@ -134,8 +135,12 @@
       saveAppearancePreferences(appearance);
       settingsState.show_background_image = appearance.showBackgroundImage;
       applyAppearancePreferences(appearance);
-      uiState.closePopup();
-      feedback.success("Settings saved.");
+      if (catalogFailure) {
+        feedback.error(`Settings saved, but ${catalogFailure}`);
+      } else {
+        uiState.closePopup();
+        feedback.success("Settings saved.");
+      }
     } catch (error) {
       feedback.error(errorMessage(error, "Failed to save settings"));
     }
@@ -144,7 +149,7 @@
 
   /** Put every setting back to its default in the form; only Save keeps it. */
   function resetToDefaults() {
-    for (const key of Object.keys(draft.current) as (keyof typeof draft.current)[]) {
+    for (const key of keysOf(draft.current)) {
       if (Object.hasOwn(DEFAULT_APP_SETTINGS, key)) {
         Object.assign(draft.current, { [key]: DEFAULT_APP_SETTINGS[key] });
       }

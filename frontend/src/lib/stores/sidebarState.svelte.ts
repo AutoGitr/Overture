@@ -1,5 +1,22 @@
-import type { AdvanceRecord } from "../utils/recordAdvance";
-import type { SidebarTab } from "../utils/sidebarShared";
+import type { SidebarTab } from "../utils/sidebar/sidebarShared";
+
+/**
+ * A slot of a collection or catalog entry: its art, one season's poster (or
+ * the seasons as a whole, before their list is known), or its theme.
+ */
+export type RecordSlot = "poster" | "background" | "seasons" | `season:${number}` | "theme";
+
+/**
+ * A collection or catalog entry as auto-advance sees it, which moves through
+ * them as it does through items: the same settings, order, skips and delay.
+ */
+export type AdvanceRecord = {
+  /** The same for its sidebar row and its page. */
+  key: string;
+  /** Its slots in the order they are visited, and which are complete. */
+  slots: readonly { slot: RecordSlot; complete: boolean }[];
+  open: (slot: RecordSlot) => void;
+};
 
 /** A row auto-advance can move to: a stored item, or a TMDB title not yet stored. */
 export type AdvanceEntry =

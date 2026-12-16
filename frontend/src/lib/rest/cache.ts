@@ -22,7 +22,7 @@ import type {
   MediaItemSummary,
 } from "../../generated/rest/types.gen";
 import type { ApiTag, SchedulesChangedEvent } from "../../generated/ws";
-import { collectionPosterField } from "../utils/collectionPosters";
+import { collectionPosterField } from "../utils/collections/collectionPosters";
 import { toLibrarySummary } from "./mediaItemSummary";
 import { queryClient, queryOperationId } from "./queryClient";
 

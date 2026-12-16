@@ -1,8 +1,6 @@
 """MDBList JSON lists, resolved to TMDB IDs without fetching user URLs."""
 
-lazy import re
 lazy from typing import Self
-lazy from urllib.parse import urlsplit
 
 lazy import httpx2
 lazy from pydantic import (
@@ -23,36 +21,8 @@ lazy from overture.integrations.http import (
     create_client,
     request_with_retry,
 )
+lazy from overture.schemas.validators import mdblist_identifier
 lazy from overture.utils.errors import ConflictError, UpstreamError
-
-
-def mdblist_identifier(value: str) -> str:
-    """Normalize a list ID or list URL to a fixed-origin API path."""
-    value = value.strip()
-    if "://" in value:
-        parsed = urlsplit(value)
-        if (
-            parsed.scheme != "https"
-            or parsed.netloc not in {"mdblist.com", "www.mdblist.com"}
-            or parsed.query
-            or parsed.fragment
-        ):
-            raise ValueError("Use an MDBList list ID or an HTTPS mdblist.com list URL")
-        path = parsed.path.strip("/")
-        if path.startswith("lists/official"):
-            raise ValueError(
-                "MDBList's API does not serve its official lists; use a user list"
-            )
-        if path.startswith("franchises/"):
-            raise ValueError(
-                "MDBList's API does not serve its franchise pages; use a TMDB "
-                "franchise condition, or an MDBList list of the franchise's titles"
-            )
-        value = path.removeprefix("lists/")
-    if not re.fullmatch(r"[1-9][0-9]*|[A-Za-z0-9_-]+/[A-Za-z0-9_-]+", value):
-        raise ValueError("Use an MDBList list ID or user/list identifier")
-    return value
-
 
 #: The most titles MDBList lists in one page.
 _PAGE_SIZE = 1000

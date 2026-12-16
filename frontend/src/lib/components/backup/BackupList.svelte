@@ -3,7 +3,7 @@
   import { createQuery } from "@tanstack/svelte-query";
   import { listBackupsOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import { formatBytes, formatInstant } from "../../utils/popupFormat";
-  import DataStatus from "../DataStatus.svelte";
+  import DataStatus from "../ui/DataStatus.svelte";
   import BackupSection from "./BackupSection.svelte";
 
   const backupsQuery = createQuery(() => listBackupsOptions());

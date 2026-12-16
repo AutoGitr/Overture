@@ -11,16 +11,16 @@
     syncCatalogNowMutation,
   } from "../../generated/rest/@tanstack/svelte-query.gen";
   import { confirmAction, createNotifier } from "../stores/notificationState.svelte";
-  import { discardDrafts, draftedEntries } from "../utils/catalogDrafts";
+  import { discardDrafts, draftedEntries } from "../features/catalog/catalogDrafts";
   import { catalogSyncState } from "../stores/jobStates.svelte";
   import { uiState } from "../stores/uiState.svelte";
   import { errorMessage } from "../utils/errors";
-  import { serverClock } from "../realtime/serverClock";
+  import { serverClock } from "../stores/serverClock";
   import { formatBytes, formatInstant } from "../utils/popupFormat";
-  import CardColumn from "../components/CardColumn.svelte";
-  import PopupShell from "../components/PopupShell.svelte";
-  import DataStatus from "../components/DataStatus.svelte";
-  import PendingButton from "../components/PendingButton.svelte";
+  import CardColumn from "../components/ui/CardColumn.svelte";
+  import PopupShell from "../components/ui/PopupShell.svelte";
+  import DataStatus from "../components/ui/DataStatus.svelte";
+  import PendingButton from "../components/ui/PendingButton.svelte";
 
   const SYNC_OUTCOMES: Record<CatalogSyncOutcome, string> = {
     never_synced: "Never synced",
@@ -38,7 +38,7 @@
 
   const feedback = createNotifier();
   const exportRequest = createMutation(() => ({
-    mutationFn: async () => sdkData(exportCatalogSelections({ throwOnError: true })),
+    mutationFn: async () => sdkData(exportCatalogSelections()),
   }));
 
   async function exportSelections() {

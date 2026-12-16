@@ -26,6 +26,9 @@ export default defineConfig({
     {
       name: "@hey-api/client-fetch",
       runtimeConfigPath: "./src/lib/rest/transport.ts",
+      // A failed request rejects, as the query helpers' do, so no caller can
+      // read a failure as an empty answer.
+      throwOnError: true,
     },
     "@hey-api/typescript",
     {

@@ -44,10 +44,10 @@ lazy from pydantic_settings import (
 
 lazy from overture.catalog_contract.contract import has_unsafe_url_characters
 lazy from overture.domain import AuthMode, ServerType
-lazy from overture.passwords import validate_hash
 lazy from overture.utils.file import staged_file
 lazy from overture.utils.hashing import compute_bytes_hash
-lazy from overture.utils.ssrf import LOOPBACK_HOSTS
+lazy from overture.utils.passwords import validate_hash
+lazy from overture.utils.ssrf import LOOPBACK_HOSTS, is_plex_direct_host
 
 API_PREFIX = "/api"
 """Path prefix of every REST endpoint; the frontend owns every other path."""
@@ -67,9 +67,6 @@ CONFIG_FILE = Path("/etc/overture/overture.env")
 SECRETS_DIR = Path("/run/secrets")
 """Where Docker Compose mounts secrets; a file named like a setting supplies it."""
 
-PLEX_DIRECT_DOMAIN = "plex.direct"
-"""The domain of Plex's HTTPS connection hosts."""
-
 type LogLevel = Literal["debug", "info", "warning", "error", "critical"]
 type ProxyNetworks = tuple[IPv4Network | IPv6Network, ...]
 
@@ -77,19 +74,6 @@ type ProxyNetworks = tuple[IPv4Network | IPv6Network, ...]
 def media_server_identity(server: str, url: str) -> str:
     """Identify a server without storing its address in queued work."""
     return compute_bytes_hash(f"{server}:{url.rstrip('/')}".encode())
-
-
-def in_plex_direct_domain(hostname: str) -> bool:
-    """Return whether *hostname* is Plex's HTTPS connection domain or a host in it."""
-    hostname = hostname.lower().rstrip(".")
-    return hostname == PLEX_DIRECT_DOMAIN or hostname.endswith(f".{PLEX_DIRECT_DOMAIN}")
-
-
-def is_plex_direct_host(hostname: str) -> bool:
-    """Return whether *hostname* is a host in Plex's HTTPS connection domain."""
-    return in_plex_direct_domain(hostname) and (
-        hostname.lower().rstrip(".") != PLEX_DIRECT_DOMAIN
-    )
 
 
 def normalise_origin(value: str) -> str:

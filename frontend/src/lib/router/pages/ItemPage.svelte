@@ -5,13 +5,13 @@
     getItemOptions,
     getTmdbItemOptions,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
-  import DataStatus from "../../components/DataStatus.svelte";
-  import DetailPanel from "../../components/DetailPanel.svelte";
+  import DataStatus from "../../components/ui/DataStatus.svelte";
+  import DetailPanel from "../../components/detail/DetailPanel.svelte";
   import { findCachedLibraryItem } from "../../rest/cache";
   import { isApiError } from "../../rest/transport";
   import { settingsState } from "../../stores/settingsState.svelte";
   import { uiState } from "../../stores/uiState.svelte";
-  import { cancelPendingAutoAdvance, preloadNextItem } from "../../utils/autoAdvance";
+  import { cancelPendingAutoAdvance, preloadNextItem } from "../../features/autoAdvance";
   import { goToItemView, goToLibrary, route, routedItem, routedItemView } from "../routes";
 
   let slug = $derived(routedItem());

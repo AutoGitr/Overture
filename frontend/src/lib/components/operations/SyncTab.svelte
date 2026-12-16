@@ -9,16 +9,16 @@
     SyncScheduleMode,
     SyncScheduleResponse,
   } from "../../../generated/rest/types.gen";
-  import CardColumn from "../CardColumn.svelte";
-  import JobPanel from "../JobPanel.svelte";
-  import PendingButton from "../PendingButton.svelte";
-  import ScheduleSaveButton from "../ScheduleSaveButton.svelte";
+  import CardColumn from "../ui/CardColumn.svelte";
+  import JobPanel from "./JobPanel.svelte";
+  import PendingButton from "../ui/PendingButton.svelte";
+  import ScheduleSaveButton from "../schedules/ScheduleSaveButton.svelte";
   import JobFooter from "./JobFooter.svelte";
-  import CollectionChecklist from "../CollectionChecklist.svelte";
-  import LibraryChecklist from "../LibraryChecklist.svelte";
-  import FieldRow from "../FieldRow.svelte";
-  import Schedules from "../Schedules.svelte";
-  import Select from "../Select.svelte";
+  import CollectionChecklist from "./CollectionChecklist.svelte";
+  import LibraryChecklist from "./LibraryChecklist.svelte";
+  import FieldRow from "../ui/FieldRow.svelte";
+  import Schedules from "../schedules/Schedules.svelte";
+  import Select from "../ui/Select.svelte";
   import { fromLabels } from "../../utils/selectOptions";
   import {
     createSyncScheduleMutation,
@@ -34,11 +34,14 @@
   import { settingsState } from "../../stores/settingsState.svelte";
   import { syncState } from "../../stores/jobStates.svelte";
   import { syncSelection } from "../../stores/syncSelection.svelte";
-  import { collectionSummary } from "../../utils/assetsPopup";
-  import { librarySummary } from "../../utils/libraries.svelte";
-  import { choosableCollections, collectionGroupNames } from "../../utils/collectionGroups.svelte";
+  import { collectionSummary } from "../../features/operations/assetsPopup";
+  import { librarySummary } from "../../features/libraries.svelte";
+  import {
+    choosableCollections,
+    collectionGroupNames,
+  } from "../../features/collections/collectionGroups.svelte";
   import { errorMessage } from "../../utils/errors";
-  import { OperationRun } from "../../utils/operationRun.svelte";
+  import { OperationRun } from "../../features/operations/operationRun.svelte";
   import { formatInstant } from "../../utils/popupFormat";
   import {
     availableChoice,
@@ -52,8 +55,8 @@
     POLLING_CRON_PRESETS,
     ROUTINE_CRON_PRESETS,
     type CronPreset,
-  } from "../../utils/cronPresets";
-  import { ScheduleController } from "../../utils/schedules.svelte";
+  } from "../../utils/operations/cronPresets";
+  import { ScheduleController } from "../../features/operations/schedules.svelte";
 
   let {
     isActive = false,

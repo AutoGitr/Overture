@@ -5,7 +5,6 @@ lazy from dataclasses import replace
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture import protocols
 lazy from overture.db.ledger import (
     ContentFacts,
     clear_selection,
@@ -19,6 +18,7 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import ArtType, AssetScope, JobType, ServerAsset
 lazy from overture.repositories.copies import CopyRepository
 lazy from overture.repositories.seasons import SeasonRepository
@@ -38,23 +38,23 @@ lazy from overture.services.art.candidates import (
 lazy from overture.services.art.choice import ArtSelection, ArtSelector
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
-lazy from overture.services.art.uploads import ArtUploads
-lazy from overture.services.downloads.queue import JobTarget, QueuedJob
-lazy from overture.services.downloads.service import DownloadService
-lazy from overture.services.library.completion import auto_unmonitor_completed
-lazy from overture.services.library.items import (
+lazy from overture.services.downloads.queue import DownloadQueue, JobTarget, QueuedJob
+lazy from overture.services.items.completion import auto_unmonitor_completed
+lazy from overture.services.items.library import (
     emit_library_item_upserted,
     require_item,
 )
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.removal import ITEM_ART, AssetRemover
 lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.services.storage.uploads import ArtUploads
 lazy from overture.utils.errors import (
     InvalidRequestError,
     NotFoundError,
 )
 lazy from overture.utils.image_fetch import raise_if_rate_limited
 lazy from overture.utils.time import utc_now
+lazy from overture.ws.events import EventPublisher
 
 
 async def _require_art_target(
@@ -94,7 +94,10 @@ async def _art_owners(
             owners.append((art_type, [item]))
         elif season_id is None:
             owners.append(
-                (art_type, list(await SeasonRepository(db).list_for_item(item.id or 0)))
+                (
+                    art_type,
+                    list(await SeasonRepository(db).list_for_item(stored_id(item))),
+                )
             )
         else:
             owners.append(
@@ -116,8 +119,8 @@ class ArtService:
         database: Database,
         asset_storage: AssetStorage,
         matcher: ArtMatcher,
-        downloads: DownloadService,
-        publisher: protocols.EventPublisher,
+        downloads: DownloadQueue,
+        publisher: EventPublisher,
         candidates: ArtCandidates,
         uploads: ArtUploads,
         selector: ArtSelector,
@@ -247,12 +250,10 @@ class ArtService:
                 record_content(target, kind, upload)
             await auto_unmonitor_completed(db, item)
             return None
-        if item.id is None:
-            raise RuntimeError("A stored item needs its ID to queue downloads")
         return await self._downloads.queue_job(
             db,
             JobTarget.art(
-                item.id,
+                stored_id(item),
                 art_type,
                 source if isinstance(source, str) else None,
                 upload_hash=upload.content_hash if upload is not None else None,
@@ -323,7 +324,9 @@ class ArtService:
                 # Jellyfin and Emby delete an image's file in the media folder
                 # with it, even when they then fail.
                 if removal.delete_from_server:
-                    await self._local_assets.refresh(item_id, themes=False)
+                    await self._local_assets.refresh(
+                        item_id, kinds={kind.server_asset for kind in art_types}
+                    )
             async with self._database.write_session() as db:
                 item = await require_item(db, item_id)
                 for art_type, group in await _art_owners(

@@ -55,18 +55,18 @@ lazy from overture.routers.tmdb import router as tmdb_router
 lazy from overture.runtime import RuntimeServices, build_runtime
 lazy from overture.runtime_paths import FRONTEND_DIR
 lazy from overture.schemas.app import HealthResponse, ReadinessResponse
-lazy from overture.utils.http_security import (
+lazy from overture.services.auth.credentials import SESSION_COOKIE
+lazy from overture.utils.time import utc_now
+lazy from overture.version import APP_VERSION
+lazy from overture.web.answer_first import AnswerFirst
+lazy from overture.web.request_logging import RequestLogging
+lazy from overture.web.security import (
     BUILD_ASSETS_PATH,
-    SESSION_COOKIE,
     BrowserPolicy,
     CsrfProtection,
     is_backend_path,
     origin_allowed,
 )
-lazy from overture.utils.request_logging import RequestLogging
-lazy from overture.utils.time import utc_now
-lazy from overture.utils.waiting import AnswerFirst
-lazy from overture.version import APP_VERSION
 lazy from overture.ws.resync import send_client_resync
 
 logger = logging.getLogger(__name__)

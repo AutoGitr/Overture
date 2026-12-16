@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack, type ComponentProps } from "svelte";
-  import DetailSection from "../../lib/components/DetailSection.svelte";
+  import DetailSection from "../../lib/components/detail/DetailSection.svelte";
   import { setSectionView, type SectionView } from "../../lib/stores/sectionState.svelte";
 
   /** A section in the given view, as a view root provides it. */

@@ -5,6 +5,7 @@ lazy from itertools import batched
 
 lazy from sqlmodel import col, select
 
+lazy from overture.collection_rules.fields import labelled_field
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import CHUNK_SIZE
 lazy from overture.domain import (
@@ -45,7 +46,6 @@ lazy from overture.services.collections.sources import (
     condition_label,
     source_label,
 )
-lazy from overture.utils.collection_fields import labelled_field
 lazy from overture.utils.errors import InvalidRequestError
 lazy from overture.utils.time import local_now
 

@@ -5,6 +5,7 @@ the browser tests library status conditions against the live library list and
 combines the results, so status filters follow every change at once.
 """
 
+lazy from overture.collection_rules.fields import FIELDS
 lazy from overture.domain import MediaType
 lazy from overture.schemas.collections import CollectionLibraryCriteria
 lazy from overture.schemas.criteria import FieldCondition, FilterGroup
@@ -18,7 +19,6 @@ lazy from overture.services.collections.criteria import evaluate
 lazy from overture.services.collections.discovery import CollectionDiscovery
 lazy from overture.services.collections.membership import Membership
 lazy from overture.services.collections.validation import CollectionValidator
-lazy from overture.utils.collection_fields import FIELDS
 lazy from overture.utils.errors import InvalidRequestError
 
 

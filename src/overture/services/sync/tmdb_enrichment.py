@@ -11,6 +11,7 @@ lazy from overture.config import Settings
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import JobOutcome, MediaType, TermKind
 lazy from overture.integrations.tmdb import TMDBClient, TmdbFacts
 lazy from overture.jobs.runner import ManagedJob
@@ -40,7 +41,7 @@ async def record_tmdb_facts(
     """
     show = facts if item.media_type is MediaType.SHOW else None
     await TermRepository(session).assign(
-        item.id or 0,
+        stored_id(item),
         {
             TermKind.ORIGIN_COUNTRY: facts.origin_countries if facts else (),
             TermKind.TMDB_KEYWORD: facts.keywords if facts else (),

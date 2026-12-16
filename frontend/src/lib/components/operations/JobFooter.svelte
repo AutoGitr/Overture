@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { OperationRun } from "../../utils/operationRun.svelte";
-  import PendingButton from "../PendingButton.svelte";
+  import type { OperationRun } from "../../features/operations/operationRun.svelte";
+  import PendingButton from "../ui/PendingButton.svelte";
 
   /**
    * The footer every operation tab shares: what starts a run, Stop while one

@@ -498,6 +498,15 @@ class TMDBClient:
             overview=data.get("overview") or None,
         )
 
+    async def _list_page(self, list_id: int, page: int) -> Any:
+        """One page of a public list: its details and the page's titles."""
+        return await self._cache.get_or_compute(
+            ("list", list_id, page),
+            self._get,
+            f"https://api.themoviedb.org/4/list/{list_id}",
+            params={"page": page},
+        )
+
     async def list_titles(
         self, list_id: int, media_type: MediaType
     ) -> tuple[TmdbTitle, ...]:
@@ -505,12 +514,7 @@ class TMDBClient:
         found: dict[int, TmdbTitle] = {}
         page = 1
         while True:
-            data = await self._cache.get_or_compute(
-                ("list", list_id, page),
-                self._get,
-                f"https://api.themoviedb.org/4/list/{list_id}",
-                params={"page": page},
-            )
+            data = await self._list_page(list_id, page)
             for item in _records(data, "results"):
                 if item.get("media_type") == _TMDB_KIND[media_type]:
                     title = _title(item)
@@ -528,26 +532,12 @@ class TMDBClient:
         )
 
     async def get_list_name(self, list_id: int) -> str | None:
-        """A public list's name, from its first page."""
-        data = await self._cache.get_or_compute(
-            ("list", list_id, 1),
-            self._get,
-            f"https://api.themoviedb.org/4/list/{list_id}",
-            params={"page": 1},
-        )
-        name = data.get("name")
-        return name if isinstance(name, str) and name else None
+        """A public list's name."""
+        return (await self._list_page(list_id, 1)).get("name") or None
 
     async def get_list_description(self, list_id: int) -> str | None:
-        """The description of a public list, from its first page."""
-        data = await self._cache.get_or_compute(
-            ("list", list_id, 1),
-            self._get,
-            f"https://api.themoviedb.org/4/list/{list_id}",
-            params={"page": 1},
-        )
-        description = data.get("description")
-        return description if isinstance(description, str) and description else None
+        """The description of a public list."""
+        return (await self._list_page(list_id, 1)).get("description") or None
 
     async def get_chart_ids(
         self, media_type: MediaType, chart: TmdbChart, limit: int, region: str
@@ -712,11 +702,16 @@ class TMDBClient:
         return tuple(_title(result) for result in _records(data, "results"))
 
     async def _person_credits(self, person_id: int, media_type: MediaType) -> Any:
-        """Return a person's ``cast`` and ``crew`` credits; empty for no such person."""
+        """Return a person's ``cast`` and ``crew`` credits.
+
+        Raises:
+            NotFoundError: When TMDB has no such person, which is not the same as
+                one without credits.
+        """
         kind = "movie" if media_type is MediaType.MOVIE else "tv"
         return await self._cache.get_or_compute(
             ("person_credits", person_id, media_type.value),
-            self._get_found,
+            self._get,
             f"/person/{person_id}/{kind}_credits",
         )
 
@@ -736,16 +731,6 @@ class TMDBClient:
                 reverse=True,
             )
         )
-
-    async def search_keywords(self, query: str) -> tuple[str, ...]:
-        """Return the names on the first page of TMDB's keyword search."""
-        data = await self._cache.get_or_compute(
-            ("search", "keyword", query.casefold()),
-            self._get,
-            "/search/keyword",
-            params={"query": query},
-        )
-        return _names(_records(data, "results"))
 
     async def get_person_credits(
         self,

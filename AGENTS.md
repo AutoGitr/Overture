@@ -68,11 +68,10 @@ messages and the changelog.
 - **Comment the why, not the what:** an outside constraint, a non-obvious
   invariant, or why the obvious approach is wrong. Rename or restructure
   instead of explaining unclear code. No author tags.
-- **Docstrings** follow the Google style: a one-line summary of what a
-  module, class or function is or returns, then `Args:`, `Returns:` and
-  `Raises:` for what the summary leaves a caller to guess. Document a field
-  (`#:` in Python, `/** */` in TypeScript) when its meaning, unit or `None`
-  case is not obvious.
+- **Docstrings** say what a module, class or function is or returns, with
+  `Args:`, `Returns:` and `Raises:` only for what that leaves a caller to
+  guess. Document a field (`#:` in Python, `/** */` in TypeScript) when its
+  meaning, unit or `None` case is not obvious.
 - **Docs follow the code.** A change to behaviour, settings or the API updates
   `docs/overture/` in the same task, written for the person running Overture.
   A catalog change updates `../OvertureDB/docs/` too.
@@ -81,11 +80,15 @@ messages and the changelog.
 
 - `routers/` parse and authorise a request and call one service. `services/`
   own the rules, transactions and their effects, and a feature package keeps
-  each responsibility in its own class.
+  each responsibility in its own class. A service returns values such as
+  `ServedFile`, and `web/` builds the response.
+- A service is given each collaborator it uses, never one reached through
+  another service. What two feature packages share moves down into a package
+  of its own.
 - Keep write transactions short: `Database.write_session()` serialises every
   writer behind SQLite's write lock.
 - Effects others observe (broadcasts, scheduler registration, waking download
-  workers through `DownloadService.committed(session)`) happen after the
+  workers through `DownloadQueue.committed(session)`) happen after the
   commit. Work over many rows commits per item or per `CHUNK_SIZE` chunk.
 - An operation's working rows go in a scratch database (`utils/scratch.py`).
 
@@ -103,8 +106,15 @@ messages and the changelog.
 
 - Views live in `lib/router/` (pages), `lib/components/` and `lib/popups/`
   (opened through `popups/registry.ts`); client state in `lib/stores/`; pure
-  helpers and `.svelte.ts` classes in `lib/utils/`; `lib/realtime/` applies
-  WebSocket events. `src/test/` mirrors `src/`.
+  helpers in `lib/utils/`; `lib/realtime/` applies WebSocket events; code that
+  works a feature across the cache, stores and routes in `lib/features/`.
+  `src/test/` mirrors `src/`.
+- A helper that needs a store or the cache is a feature, and a type a lower
+  folder needs lives in that folder.
+- `lib/components/`, `lib/features/` and `lib/utils/` group by feature
+  (`collections/`, `artwork/`, `operations/`, ...); `components/ui/` holds the
+  controls any feature uses, and a module that serves several features stays
+  at the top of its folder.
 - **One owner per piece of state.** Server data lives in the query cache; what
   is open lives in the URL (`routes.ts`); stores hold only client state and
   realtime projections. Route pages own their queries and pass data as props.
@@ -129,6 +139,8 @@ messages and the changelog.
 
 - Backend tests use the real services and test database, replacing only the
   network and collaborators a test is not about.
+- Shared builders and fakes live in `tests/helpers/`, shared fixtures in a
+  `conftest.py`.
 - Test components through their props and find elements by role or label. Run
   `bun run test:e2e` after changing layout or styles, and refresh a snapshot
   only for a change you meant.

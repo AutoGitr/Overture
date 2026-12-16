@@ -20,12 +20,12 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.domain import JobOutcome, ServerAsset
-lazy from overture.jobs.progress_log import LogServer
 lazy from overture.jobs.runner import JobContext, ManagedJob, run_managed_job
 lazy from overture.jobs.tally import JobTally
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.registry import log_server
 lazy from overture.schemas.audit import AuditRefreshTarget, AuditThemeDeleteTarget
+lazy from overture.schemas.job_log import LogServer
 lazy from overture.services.art.targets import target_label
 lazy from overture.services.audit.compare import (
     AUDIT_CONCURRENCY,
@@ -39,7 +39,7 @@ lazy from overture.services.audit.work import (
     CollectionAuditTarget,
 )
 lazy from overture.services.downloads.collection_theme import reupload_collection_theme
-lazy from overture.services.server_identity import resolve_owners
+lazy from overture.services.servers.identity import resolve_owners
 lazy from overture.utils.concurrency import in_order
 lazy from overture.utils.failures import Failure, attempt
 

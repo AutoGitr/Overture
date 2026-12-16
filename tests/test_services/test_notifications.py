@@ -8,9 +8,18 @@ lazy from pydantic import SecretStr
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import JobKind, NotifyCompleted
-lazy from overture.integrations.notify import NotifyLevel, NotifyMessage, NotifyService
-lazy from overture.jobs.kinds import NOTIFIABLE_KINDS
+lazy from overture.domain import (
+    NOTIFIABLE_KINDS,
+    JobKind,
+    NotifyCompleted,
+    NotifyService,
+)
+lazy from overture.integrations.notify import (
+    NotifyLevel,
+    NotifyMessage,
+    notify_request,
+    notify_service,
+)
 lazy from overture.schemas.notifications import (
     NotificationRuleWrite,
     NotificationSettingsUpdate,
@@ -21,9 +30,9 @@ lazy from overture.services.notifications import (
     RunNotifier,
 )
 lazy from overture.utils.errors import ConflictError, UpstreamError
-lazy from tests.http_mock import mock_client_factory
-lazy from tests.media_servers import configure
-lazy from tests.publishers import NullEventPublisher
+lazy from tests.helpers.http_mock import mock_client_factory
+lazy from tests.helpers.media_servers import configure
+lazy from tests.helpers.publishers import NullEventPublisher
 
 _FAILED_SYNC = {
     "job": {
@@ -256,8 +265,8 @@ _MESSAGE = NotifyMessage(title="T", body="B", level=NotifyLevel.FAILURE)
 def test_each_service_gets_the_body_its_api_documents(
     url: str, service: NotifyService, request_kwargs: dict[str, object]
 ) -> None:
-    assert NotifyService.of(url) is service
-    assert service.request(_MESSAGE) == request_kwargs
+    assert notify_service(url) is service
+    assert notify_request(service, _MESSAGE) == request_kwargs
 
 
 @pytest.mark.parametrize(
@@ -271,7 +280,7 @@ def test_each_service_gets_the_body_its_api_documents(
 def test_services_are_told_apart_by_their_exact_webhook_address(
     url: str, service: NotifyService
 ) -> None:
-    assert NotifyService.of(url) is service
+    assert notify_service(url) is service
 
 
 def test_messages_ping_no_one_keep_their_text_and_fit_each_service() -> None:
@@ -280,18 +289,18 @@ def test_messages_ping_no_one_keep_their_text_and_fit_each_service() -> None:
         body="@everyone <!channel> in <module> & more",
         level=NotifyLevel.FAILURE,
     )
-    assert NotifyService.SLACK.request(quoted)["json"]["text"] == (
+    assert notify_request(NotifyService.SLACK, quoted)["json"]["text"] == (
         "*T*\n@everyone &lt;!channel&gt; in &lt;module&gt; &amp; more"
     )
-    discord = NotifyService.DISCORD.request(quoted)["json"]
+    discord = notify_request(NotifyService.DISCORD, quoted)["json"]
     assert discord["allowed_mentions"] == {"parse": []}
 
     long = NotifyMessage(title="T", body="x" * 10_000, level=NotifyLevel.FAILURE)
-    content = NotifyService.DISCORD.request(long)["json"]["content"]
+    content = notify_request(NotifyService.DISCORD, long)["json"]["content"]
     assert len(content) == 2000
     assert content.startswith("**T**\nxxx")
     assert content.endswith("\u2026")
-    assert len(NotifyService.TELEGRAM.request(long)["json"]["text"]) == 4096
+    assert len(notify_request(NotifyService.TELEGRAM, long)["json"]["text"]) == 4096
 
 
 def test_only_http_notify_urls_are_accepted(app_config: Settings) -> None:

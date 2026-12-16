@@ -16,6 +16,7 @@ async function fetchCall(input: RequestInfo | URL, init: RequestInit = {}): Prom
       body: init.body ?? (request.body ? await request.clone().text() : undefined),
       headers: Object.fromEntries(new Headers(init.headers ?? request.headers).entries()),
       method: init.method ?? request.method,
+      credentials: init.credentials ?? request.credentials,
     },
   };
 }

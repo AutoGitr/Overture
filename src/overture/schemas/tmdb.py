@@ -1,19 +1,11 @@
 """TMDB search and unsaved-item REST schemas."""
 
-lazy from collections.abc import Mapping
 lazy from typing import Annotated, Literal
 
 lazy from pydantic import Field
 
-lazy from overture.domain import ArtSource, ArtType, MediaType
-lazy from overture.integrations.tmdb import (
-    TmdbCollection,
-    TmdbDetails,
-    TmdbPerson,
-    TmdbTitle,
-)
+lazy from overture.domain import ArtSource, MediaType
 lazy from overture.schemas.base import StrictBaseModel
-lazy from overture.utils.art_urls import art_preview_url
 
 
 class TmdbItemResult(StrictBaseModel):
@@ -110,84 +102,3 @@ class TmdbItemPreview(StrictBaseModel):
     seasons: list[TmdbSeasonPreview]
     #: The stored item matching these IDs, which opens instead.
     existing_item_id: int | None = None
-
-
-def _preview(url: str | None, art_type: ArtType) -> str | None:
-    return url and art_preview_url(url, art_type)
-
-
-def tmdb_item_result(
-    media_type: MediaType, title: TmdbTitle, existing_item_id: int | None
-) -> TmdbItemResult:
-    """Map a TMDB movie or show to its search result."""
-    return TmdbItemResult(
-        media_type=media_type,
-        tmdb_id=title.tmdb_id,
-        title=title.title,
-        year=title.year,
-        poster_url=title.poster_url,
-        poster_preview_url=_preview(title.poster_url, ArtType.POSTER),
-        existing_item_id=existing_item_id,
-    )
-
-
-def tmdb_collection_result(title: TmdbTitle) -> TmdbCollectionResult:
-    """Map a TMDB collection to its search result."""
-    return TmdbCollectionResult(
-        tmdb_id=title.tmdb_id,
-        title=title.title,
-        poster_url=title.poster_url,
-        poster_preview_url=_preview(title.poster_url, ArtType.POSTER),
-    )
-
-
-def tmdb_person_result(person: TmdbPerson) -> TmdbPersonResult:
-    """Map a TMDB person to its search result."""
-    return TmdbPersonResult(
-        tmdb_id=person.tmdb_id,
-        name=person.name,
-        known_for_department=person.known_for_department,
-        profile_url=person.profile_url,
-        profile_preview_url=_preview(person.profile_url, ArtType.POSTER),
-    )
-
-
-def tmdb_collection_response(
-    collection: TmdbCollection, existing_item_ids: Mapping[int, int]
-) -> TmdbCollectionResponse:
-    """Map a collection to its response, oldest movie first."""
-    return TmdbCollectionResponse(
-        tmdb_id=collection.tmdb_id,
-        title=collection.title,
-        items=[
-            tmdb_item_result(MediaType.MOVIE, part, existing_item_ids.get(part.tmdb_id))
-            for part in collection.parts
-        ],
-    )
-
-
-def tmdb_item_preview(
-    details: TmdbDetails, existing_item_id: int | None
-) -> TmdbItemPreview:
-    """Map TMDB details to the unsaved item's preview."""
-    return TmdbItemPreview(
-        media_type=details.media_type,
-        tmdb_id=details.tmdb_id,
-        title=details.title,
-        year=details.year,
-        tvdb_id=details.tvdb_id,
-        imdb_id=details.imdb_id,
-        poster_url=details.poster_url,
-        poster_preview_url=_preview(details.poster_url, ArtType.POSTER),
-        background_url=details.background_url,
-        seasons=[
-            TmdbSeasonPreview(
-                season_num=season.season_num,
-                title=season.title,
-                poster_url=season.poster_url,
-                poster_preview_url=_preview(season.poster_url, ArtType.SEASON_POSTER),
-            )
-            for season in details.tracked_seasons
-        ],
-        existing_item_id=existing_item_id,
-    )

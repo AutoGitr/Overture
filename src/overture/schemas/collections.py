@@ -9,6 +9,19 @@ lazy from pydantic import (
     model_validator,
 )
 
+lazy from overture.collection_rules.fields import (
+    FIELDS,
+    field_label,
+    field_operators,
+)
+lazy from overture.collection_rules.formats import (
+    MAX_COLLECTION_SUMMARY_LENGTH,
+    MemberTagFormat,
+    SeasonalDate,
+    SetTitleFormat,
+    SortTitleFormat,
+    SummaryFormat,
+)
 lazy from overture.domain import (
     SMART_CUSTOM_ORDER,
     ArtStyle,
@@ -42,19 +55,6 @@ lazy from overture.schemas.validators import (
     RequiredGroupName,
     UniqueList,
     YouTubeId,
-)
-lazy from overture.utils.collection_fields import (
-    FIELDS,
-    field_label,
-    field_operators,
-)
-lazy from overture.utils.collection_formats import (
-    MAX_COLLECTION_SUMMARY_LENGTH,
-    MemberTagFormat,
-    SeasonalDate,
-    SetTitleFormat,
-    SortTitleFormat,
-    SummaryFormat,
 )
 
 type LibraryId = Annotated[str, Field(min_length=1, max_length=200)]
@@ -847,5 +847,3 @@ class BulkCollectionOperationResult(StrictBaseModel):
 
     collection_ids: list[int] = Field(default_factory=list[int])
     errors: dict[int, PublicText] = Field(default_factory=dict[int, PublicText])
-    #: Collections left as they were, and why.
-    skipped: dict[int, str] = Field(default_factory=dict[int, str])

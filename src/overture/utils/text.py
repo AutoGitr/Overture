@@ -14,3 +14,8 @@ def spoken_list(names: Iterable[str]) -> str:
     if len(listed) <= 1:
         return "".join(listed)
     return f"{', '.join(listed[:-1])} and {listed[-1]}"
+
+
+def sentence_case(name: str) -> str:
+    """Return *name* as the start of a sentence (``Library sync``)."""
+    return f"{name[:1].upper()}{name[1:]}"

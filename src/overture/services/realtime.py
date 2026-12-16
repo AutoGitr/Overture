@@ -5,13 +5,14 @@ lazy from dataclasses import dataclass
 lazy from typing import cast
 
 lazy from overture.jobs.slot import ManagedBackgroundJob
+lazy from overture.media_servers.health import MediaServerHealth
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.catalog import CatalogStatus
 lazy from overture.schemas.downloads import DownloadJobEvent
-lazy from overture.schemas.media_server import MediaServerStatus, media_server_status
+lazy from overture.schemas.media_server import MediaServerStatus
 lazy from overture.schemas.realtime import RealtimeJobSnapshot, RealtimeSnapshot
 lazy from overture.services.catalog.service import CatalogService
-lazy from overture.services.downloads import DownloadService
+lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.utils.time import utc_now
 lazy from overture.utils.types import JsonValue
 
@@ -24,6 +25,15 @@ def _job_snapshot(job: ManagedBackgroundJob) -> RealtimeJobSnapshot | None:
     return RealtimeJobSnapshot(
         event=snapshot.event,
         data=snapshot.payload.model_dump(mode="json"),
+    )
+
+
+def media_server_status(
+    server_id: int, title: str, health: MediaServerHealth
+) -> MediaServerStatus:
+    """Return the public form of one media server's health."""
+    return MediaServerStatus(
+        server_id=server_id, title=title, state=health.state, message=health.message
     )
 
 
@@ -60,7 +70,7 @@ class RealtimeSnapshotBuilder:
     app_version: str
     #: The app's ``TZ``, which every time is shown in.
     timezone: str
-    downloads: DownloadService
+    downloads: DownloadQueue
     catalog: CatalogService
 
     def capture(self) -> _Captured:

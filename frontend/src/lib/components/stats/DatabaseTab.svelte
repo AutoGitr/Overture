@@ -3,8 +3,8 @@
   import HardDrive from "@lucide/svelte/icons/hard-drive";
   import type { StatsResponse } from "../../../generated/rest/types.gen";
   import { formatBytes, formatInstant } from "../../utils/popupFormat";
-  import Metric from "../Metric.svelte";
-  import MetricGrid from "../MetricGrid.svelte";
+  import Metric from "../ui/Metric.svelte";
+  import MetricGrid from "../ui/MetricGrid.svelte";
 
   let { stats }: { stats: StatsResponse } = $props();
 </script>

@@ -1,14 +1,14 @@
 import { goToCatalog, goToCollectionsList, goToLibrary, routeScope } from "../router/routes";
-import { tmdbSearchBy, type SidebarSearchField } from "../utils/sidebarSearches";
+import { tmdbSearchBy, type SidebarSearchField } from "../utils/sidebar/sidebarSearches";
 import type {
   CollectionListing,
   SidebarMode,
   SidebarSource,
   SidebarTab,
-} from "../utils/sidebarShared";
+} from "../utils/sidebar/sidebarShared";
 import { readJson, stringOption, writeJson } from "../utils/storage";
 import type { CollectionPosterStyle } from "../../generated/rest/types.gen";
-import { COLLECTION_POSTER_STYLES } from "../utils/collectionPosters";
+import { COLLECTION_POSTER_STYLES } from "../utils/collections/collectionPosters";
 import { settingsState } from "./settingsState.svelte";
 
 export type OperationsTab = "assets" | "sync" | "renamer" | "audit";

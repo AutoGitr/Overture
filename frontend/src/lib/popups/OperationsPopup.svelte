@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import PopupShell from "../components/PopupShell.svelte";
-  import PopupTabs from "../components/PopupTabs.svelte";
+  import PopupShell from "../components/ui/PopupShell.svelte";
+  import PopupTabs from "../components/ui/PopupTabs.svelte";
   import AssetsTab from "../components/operations/AssetsTab.svelte";
   import RenamerTab from "../components/operations/RenamerTab.svelte";
   import AuditTab from "../components/operations/AuditTab.svelte";

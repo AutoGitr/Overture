@@ -11,7 +11,7 @@ lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.main import create_app
 lazy from overture.runtime import build_runtime
-lazy from overture.utils.http_security import CSRF_COOKIE, CSRF_HEADER
+lazy from overture.services.auth.credentials import CSRF_COOKIE, CSRF_HEADER
 
 HTML_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 

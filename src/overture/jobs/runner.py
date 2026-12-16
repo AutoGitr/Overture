@@ -11,36 +11,32 @@ lazy from functools import partial
 lazy from typing import Any
 lazy from uuid import uuid4
 
-lazy from overture import protocols
 lazy from overture.db.session import CHUNK_SIZE, Database
-lazy from overture.domain import JobOutcome
+lazy from overture.domain import JobOutcome, LifecycleStatus
 lazy from overture.jobs import results as job_results
-lazy from overture.jobs.kinds import (
-    INTERRUPTED_MESSAGE,
-    JOB_STREAMED_KEYS,
-    LifecycleStatus,
-)
 lazy from overture.jobs.lifecycle import (
+    INTERRUPTED_MESSAGE,
     ManagedJobLifecycle,
-    label,
     log_job_event,
     publish_job_lifecycle,
 )
-lazy from overture.jobs.progress_log import (
-    JobLogEntry,
-    LogServer,
-    OutcomeCounts,
-    log_entry,
-)
+lazy from overture.jobs.progress_log import OutcomeCounts, log_entry
 lazy from overture.jobs.tally import JobTally
 lazy from overture.schemas.base import StrictBaseModel
 lazy from overture.schemas.common import JobEnvelope
+lazy from overture.schemas.job_log import JobLogEntry, LogServer
 lazy from overture.utils.failures import (
     EXPECTED_ERRORS,
     UNEXPECTED_FAILURE,
     failure_reason,
 )
+lazy from overture.utils.text import sentence_case
 lazy from overture.utils.time import utc_now
+lazy from overture.ws.events import EventPublisher
+
+#: What a run streams to its own tables rather than keeping in its payload.
+JOB_STREAMED_KEYS = frozenset({"issues", "results"})
+
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +114,7 @@ class JobContext:
     started_at: datetime
     save_snapshot: Callable[[str, JobEnvelope], None]
     save_resume_snapshot: Callable[[str, JobEnvelope], None]
-    publisher: protocols.EventPublisher
+    publisher: EventPublisher
     #: Set once the run is asked to stop.
     stop_event: asyncio.Event = field(default_factory=asyncio.Event)
     persistence: JobPersistence | None = None
@@ -163,7 +159,7 @@ class JobContext:
             ):
                 # The error ends the run's log as well as its terminal event.
                 payload.setdefault(
-                    "log", log_entry(JobOutcome.ERROR, label(name), error)
+                    "log", log_entry(JobOutcome.ERROR, sentence_case(name), error)
                 )
             if (raw := payload.get("log")) is not None:
                 entry = JobLogEntry.model_validate(raw)
@@ -356,7 +352,9 @@ async def run_managed_job[TallyT: JobTally](
         )
     except Exception:
         # Its message may say anything, so only the log has it.
-        logger.exception("%s failed unexpectedly", label(context.lifecycle.kind.label))
+        logger.exception(
+            "%s failed unexpectedly", sentence_case(context.lifecycle.kind.label)
+        )
         await job.publish_terminal(LifecycleStatus.FAILED, error=UNEXPECTED_FAILURE)
     else:
         await job.publish_terminal(

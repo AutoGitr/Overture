@@ -9,11 +9,8 @@ lazy from pydantic import ValidationError
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import MediaType
 lazy from overture.schemas.catalog import CatalogStatus
-lazy from overture.schemas.library import (
-    ItemFacts,
-    LibraryItemUpsertedEvent,
-    media_item_read_from_model,
-)
+lazy from overture.schemas.library import LibraryItemUpsertedEvent
+lazy from overture.services.items.reads import ItemFacts, media_item_read_from_model
 lazy from overture.ws.events import EVENT_REGISTRY, validate_event_payload
 
 

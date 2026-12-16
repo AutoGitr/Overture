@@ -14,19 +14,19 @@
     startScanMutation,
     stopScanMutation,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
-  import ArtTypeFiltersCard from "../ArtTypeFiltersCard.svelte";
-  import RenamerResultsPanel from "../RenamerResultsPanel.svelte";
-  import CardColumn from "../CardColumn.svelte";
-  import FolderScopeCard from "../FolderScopeCard.svelte";
-  import PendingButton from "../PendingButton.svelte";
+  import ArtTypeFiltersCard from "./ArtTypeFiltersCard.svelte";
+  import RenamerResultsPanel from "./RenamerResultsPanel.svelte";
+  import CardColumn from "../ui/CardColumn.svelte";
+  import FolderScopeCard from "./FolderScopeCard.svelte";
+  import PendingButton from "../ui/PendingButton.svelte";
   import JobFooter from "./JobFooter.svelte";
   import { renamerState } from "../../stores/renamerState.svelte";
   import { confirmAction } from "../../stores/notificationState.svelte";
-  import { assetRenameRequests } from "../../utils/renamerPopup";
+  import { assetRenameRequests } from "../../features/operations/renamerPopup";
   import { assetsInScope } from "../../utils/artTypes";
   import { errorMessage } from "../../utils/errors";
-  import { createFolderScope } from "../../utils/folderScope.svelte";
-  import { OperationRun } from "../../utils/operationRun.svelte";
+  import { createFolderScope } from "../../features/operations/folderScope.svelte";
+  import { OperationRun } from "../../features/operations/operationRun.svelte";
   import { persistedState } from "../../utils/persistedState.svelte";
   import { toggleSelectedValue } from "../../utils/popupSelection";
 

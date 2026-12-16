@@ -1,5 +1,5 @@
 import type { ArtType, CatalogMediaType, MediaItemRead } from "../../generated/rest/types.gen";
-import type { ItemView } from "../router/routes";
+import type { AssetMode } from "./artTypes";
 
 /** What the detail view shows: a stored item, or a TMDB title not yet stored. */
 export type DetailSubject = Pick<
@@ -9,7 +9,7 @@ export type DetailSubject = Pick<
 
 export function buildTmdbUrl(
   item: DetailSubject | null,
-  mode: ItemView["mode"],
+  mode: AssetMode,
   artType: ArtType,
   season: { season_num: number } | null,
 ) {

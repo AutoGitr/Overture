@@ -8,6 +8,7 @@ lazy from dataclasses import dataclass
 lazy from datetime import UTC, date, datetime, timedelta
 lazy from itertools import chain
 
+lazy from overture.collection_rules.fields import FIELDS, order_field
 lazy from overture.domain import (
     CollectionOrder,
     FieldKind,
@@ -17,7 +18,6 @@ lazy from overture.domain import (
 )
 lazy from overture.repositories.collection_items import CollectionItem, TermSelection
 lazy from overture.schemas.criteria import FieldCondition, FilterGroup, SourceCondition
-lazy from overture.utils.collection_fields import FIELDS, order_field
 
 type FieldValue = str | float | date | bool | Sequence[str] | None
 

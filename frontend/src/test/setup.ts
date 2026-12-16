@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import "fake-indexeddb/auto";
 import { cleanup, render, setup } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, vi } from "vitest";
-import NotificationHost from "../lib/components/NotificationHost.svelte";
+import NotificationHost from "../lib/components/app/NotificationHost.svelte";
 import { notificationState } from "../lib/stores/notificationState.svelte";
 import { criteriaClipboard } from "../lib/stores/criteriaClipboard.svelte";
 import { serverZone } from "../lib/stores/serverZone.svelte";

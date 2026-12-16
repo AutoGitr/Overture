@@ -8,7 +8,7 @@ rendition shown while browsing, and a short name for where artwork comes from.
 """
 
 lazy import asyncio
-lazy from typing import NewType
+lazy from typing import NewType, Protocol
 lazy from urllib.parse import urlsplit
 
 lazy from overture.catalog_contract.contract import (
@@ -17,10 +17,9 @@ lazy from overture.catalog_contract.contract import (
     canonical_art_url,
     preview_art_url,
 )
-lazy from overture.config import Settings, in_plex_direct_domain
 lazy from overture.domain import ArtSource, ArtType
 lazy from overture.utils.security import remove_sensitive_url_params
-lazy from overture.utils.ssrf import is_private_url
+lazy from overture.utils.ssrf import in_plex_direct_domain, is_private_url
 
 #: Preview widths of TMDB's own size ladder, by the shape of the slot.
 _TMDB_PREVIEW_SIZES = frozendict(
@@ -33,12 +32,20 @@ _TMDB_DEFAULT_PREVIEW_SIZE = "w780"
 PublicArtUrl = NewType("PublicArtUrl", str)
 
 
+class TrustedServers(Protocol):
+    """What knows the configured media servers' origins."""
+
+    def is_trusted_media_server_url(self, url: str) -> bool:
+        """Return whether *url* is a configured or verified server origin."""
+        ...
+
+
 async def public_art_url(
     value: str | None,
     *,
     dns_cache: dict[str, asyncio.Task[bool]] | None = None,
     fetched_publicly: bool = False,
-    app_config: Settings,
+    app_config: TrustedServers,
 ) -> PublicArtUrl | None:
     """Return the canonical form of *value* when it is safe to store publicly.
 

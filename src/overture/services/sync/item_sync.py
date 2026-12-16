@@ -9,6 +9,7 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from overture.db.ledger import local_file, place_local, read_asset, selection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     CREDIT_KINDS,
     ITEM_ASSETS,
@@ -26,7 +27,7 @@ lazy from overture.media_servers.adapters import (
 )
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.repositories.terms import TermRepository
-lazy from overture.services.library.completion import auto_unmonitor_completed
+lazy from overture.services.items.completion import auto_unmonitor_completed
 lazy from overture.services.needs import apply_needs
 lazy from overture.services.sync.art_urls import (
     ResolvedArtUrls,
@@ -362,7 +363,7 @@ async def record_copy(
     )
     if copy is None:
         copy = MediaItemCopy(
-            media_item_id=item.id or 0,
+            media_item_id=stored_id(item),
             server_id=server_id,
             media_type=item.media_type,
             server_item_id=server_item.id,
@@ -395,7 +396,7 @@ async def apply_server_metadata(
     """
     movie = server_item.media_type == MediaType.MOVIE
     changed = await TermRepository(session).assign(
-        item.id or 0,
+        stored_id(item),
         {
             TermKind.GENRE: server_item.genres,
             TermKind.COUNTRY: server_item.countries,

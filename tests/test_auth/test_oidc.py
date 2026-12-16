@@ -15,15 +15,15 @@ lazy from pydantic import ValidationError
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.dependencies import get_auth
-lazy from overture.services.auth import AuthService
-lazy from overture.services.oidc import (
+lazy from overture.services.auth.oidc import (
     TRANSACTION_COOKIE,
     OIDCError,
     OIDCService,
     validate_return_to,
 )
+lazy from overture.services.auth.service import AuthService
 lazy from overture.utils.security import sanitise_error
-lazy from tests.oidc_provider import TestOIDCProvider
+lazy from tests.helpers.oidc_provider import TestOIDCProvider
 
 
 @pytest.fixture

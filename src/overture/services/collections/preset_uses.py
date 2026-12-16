@@ -13,8 +13,10 @@ lazy from sqlalchemy import ColumnElement
 lazy from sqlmodel import col, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
+lazy from overture.collection_rules.formats import literal_template
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.preset_use import PresetUse
+lazy from overture.db.stored import stored_id
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.catalog import ContributionIssue
 lazy from overture.schemas.collection_presets import (
@@ -42,8 +44,7 @@ lazy from overture.services.collections.editor import CollectionEditor
 lazy from overture.services.collections.groups import CollectionGroups
 lazy from overture.services.collections.presets import CollectionPresets
 lazy from overture.services.collections.rules import rule_read
-lazy from overture.utils.collection_formats import literal_template
-lazy from overture.utils.errors import NotFoundError, UpstreamError
+lazy from overture.utils.errors import ConflictError, NotFoundError, UpstreamError
 
 #: What a preset item's parts are called when OvertureDB changes them.
 _PARTS: Mapping[str, str] = {
@@ -136,14 +137,13 @@ class PresetUseTracker:
             source = (
                 await session.exec(select(PresetUse.preset_id).where(owner))
             ).first()
-            if subject.collection_id is None:
-                title = subject.group or ""
-                request = PresetExportRequest(groups=[title])
-            else:
-                title = (
-                    await self._access.require(session, subject.collection_id)
-                ).title
-                request = PresetExportRequest(collection_ids=[subject.collection_id])
+            match subject.owner:
+                case int(collection_id):
+                    title = (await self._access.require(session, collection_id)).title
+                    request = PresetExportRequest(collection_ids=[collection_id])
+                case str(group):
+                    title = group
+                    request = PresetExportRequest(groups=[group])
         exported = await self._presets.export(request)
         return preset_issue(exported, title=title, source=source)
 
@@ -178,10 +178,11 @@ class PresetUseTracker:
             row = (await session.exec(select(PresetUse).where(owner))).first()
             if row is None:
                 row = PresetUse(preset_id=body.preset_id, item=body.item)
-                if body.collection_id is not None:
-                    row.collection_id = body.collection_id
-                else:
-                    row.group_id = await self._group_id(session, body.group or "")
+                match body.owner:
+                    case int(collection_id):
+                        row.collection_id = collection_id
+                    case str(group):
+                        row.group_id = await self._group_id(session, group)
             row.preset_id, row.item = body.preset_id, body.item
             row.definition = current.model_dump(mode="json")
             session.add(row)
@@ -220,10 +221,13 @@ class PresetUseTracker:
         after = current.model_dump(mode="json")
         changed = _changed(row.definition, after)
         if body.take and changed:
-            if isinstance(current, PortableGroup):
-                await self._take_group(body.group or "", current, changed)
-            else:
-                await self._take_collection(body.collection_id or 0, current, changed)
+            match body.owner, current:
+                case str(group), PortableGroup():
+                    await self._take_group(group, current, changed)
+                case int(collection_id), PortableCollection():
+                    await self._take_collection(collection_id, current, changed)
+                case _:
+                    raise ConflictError("The preset item is not what it was saved as")
         async with self._access.database.write_session() as session:
             stored = await session.get(PresetUse, row.id)
             if stored is not None:
@@ -336,19 +340,19 @@ class PresetUseTracker:
         Raises:
             NotFoundError: For a collection or group that does not exist.
         """
-        if subject.collection_id is not None:
-            await self._access.require_managed(session, subject.collection_id)
-            return col(PresetUse.collection_id) == subject.collection_id
-        return col(PresetUse.group_id) == await self._group_id(
-            session, subject.group or ""
-        )
+        match subject.owner:
+            case int(collection_id):
+                await self._access.require_managed(session, collection_id)
+                return col(PresetUse.collection_id) == collection_id
+            case str(group):
+                return col(PresetUse.group_id) == await self._group_id(session, group)
 
     @staticmethod
     async def _group_id(session: AsyncSession, name: str) -> int:
         group = await CollectionRepository(session).group(name.strip())
-        if group is None or group.id is None:
+        if group is None:
             raise NotFoundError("Collection group not found")
-        return group.id
+        return stored_id(group)
 
     @staticmethod
     async def _group_names(

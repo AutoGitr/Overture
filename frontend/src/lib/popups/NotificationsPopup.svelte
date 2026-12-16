@@ -10,10 +10,10 @@
   import { createNotifier } from "../stores/notificationState.svelte";
   import { uiState } from "../stores/uiState.svelte";
   import { errorMessage } from "../utils/errors";
-  import DataStatus from "../components/DataStatus.svelte";
-  import PendingButton from "../components/PendingButton.svelte";
-  import PopupShell from "../components/PopupShell.svelte";
-  import Select from "../components/Select.svelte";
+  import DataStatus from "../components/ui/DataStatus.svelte";
+  import PendingButton from "../components/ui/PendingButton.svelte";
+  import PopupShell from "../components/ui/PopupShell.svelte";
+  import Select from "../components/ui/Select.svelte";
   import { draftOf } from "../utils/draft.svelte";
   import type { SelectOption } from "../utils/selectOptions";
 

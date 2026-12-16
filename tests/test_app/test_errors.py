@@ -8,13 +8,13 @@ lazy import pytest
 lazy from fastapi import FastAPI
 lazy from fastapi.testclient import TestClient
 
+lazy from overture.collection_rules.formats import InvalidFormatError
 lazy from overture.media_servers.errors import (
     MediaServerError,
     MediaServerUnavailableError,
 )
 lazy from overture.routers.errors import STATUSES, register_error_handlers, status_of
 lazy from overture.utils import errors
-lazy from overture.utils.collection_formats import InvalidFormatError
 lazy from overture.utils.errors import (
     ConflictError,
     NotFoundError,
@@ -22,7 +22,7 @@ lazy from overture.utils.errors import (
     UpstreamError,
 )
 lazy from overture.utils.image_fetch import RateLimitedError
-lazy from overture.utils.request_logging import RequestLogging
+lazy from overture.web.request_logging import RequestLogging
 
 
 def test_every_kind_has_a_status() -> None:

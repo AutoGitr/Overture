@@ -8,15 +8,11 @@ lazy from datetime import datetime
 lazy from functools import partial
 lazy from pathlib import Path
 
-lazy from fastapi.responses import FileResponse
-
-lazy from overture import protocols
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import CatalogMediaType, JobKind, JobOutcome
-lazy from overture.jobs.kinds import LifecycleStatus
+lazy from overture.domain import CatalogMediaType, JobKind, JobOutcome, LifecycleStatus
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
-lazy from overture.jobs.progress_log import JobLogEntry, log_entry
+lazy from overture.jobs.progress_log import log_entry
 lazy from overture.jobs.runner import JobContext
 lazy from overture.jobs.slot import ManagedBackgroundJob
 lazy from overture.schemas.catalog import (
@@ -27,6 +23,7 @@ lazy from overture.schemas.catalog import (
     ContributionIssue,
 )
 lazy from overture.schemas.common import Status, StatusResponse
+lazy from overture.schemas.job_log import JobLogEntry
 lazy from overture.services.catalog import remote, staging
 lazy from overture.services.catalog.browse import CatalogBrowser
 lazy from overture.services.catalog.export import export_archive
@@ -38,7 +35,8 @@ lazy from overture.services.catalog.lookup import (
     get_sources_for_item,
 )
 lazy from overture.services.needs import AssetNeeds
-lazy from overture.services.schedule_store import (
+lazy from overture.services.schedules.scheduler import SchedulerService
+lazy from overture.services.schedules.store import (
     CATALOG_SCHEDULE,
     CatalogImport,
     CatalogPayload,
@@ -47,10 +45,11 @@ lazy from overture.services.schedule_store import (
     patch_payload,
     save_schedule,
 )
-lazy from overture.services.scheduler import SchedulerService
+lazy from overture.services.served import ServedFile
 lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.temporary import operation_directory
 lazy from overture.utils.time import utc_now
+lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +67,7 @@ class CatalogService:
         self,
         *,
         scheduler: SchedulerService,
-        publisher: protocols.EventPublisher,
+        publisher: EventPublisher,
         app_config: Settings,
         database: Database,
         config_dir: Path,
@@ -325,7 +324,7 @@ class CatalogService:
         """Kick off a background sync task; returns False if already running."""
         return self.job.start_with_context(partial(self.run_sync, scheduled=scheduled))
 
-    async def export_selections(self) -> FileResponse:
+    async def export_selections(self) -> ServedFile:
         """Export saved selections as an archive for an OvertureDB contribution."""
         return await export_archive(self._database, self._config_dir)
 

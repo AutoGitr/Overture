@@ -17,12 +17,12 @@
   import { delayedFlag } from "./lib/utils/delayedFlag.svelte";
   import { errorMessage } from "./lib/utils/errors";
 
-  import AppLoader from "./lib/components/AppLoader.svelte";
-  import Header from "./lib/components/Header.svelte";
-  import Notice from "./lib/components/Notice.svelte";
-  import PinnedNotices from "./lib/components/PinnedNotices.svelte";
-  import PopupShell from "./lib/components/PopupShell.svelte";
-  import Sidebar from "./lib/components/Sidebar.svelte";
+  import AppLoader from "./lib/components/app/AppLoader.svelte";
+  import Header from "./lib/components/app/Header.svelte";
+  import Notice from "./lib/components/ui/Notice.svelte";
+  import PinnedNotices from "./lib/components/app/PinnedNotices.svelte";
+  import PopupShell from "./lib/components/ui/PopupShell.svelte";
+  import Sidebar from "./lib/components/sidebar/Sidebar.svelte";
 
   import type { ActivePopupType } from "./lib/popups/registry";
 

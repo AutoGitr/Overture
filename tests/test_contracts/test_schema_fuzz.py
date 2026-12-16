@@ -38,7 +38,7 @@ lazy from schemathesis.specs.openapi.checks import (
     unsupported_method,
 )
 
-lazy from overture.utils.http_security import CSRF_COOKIE, SESSION_COOKIE
+lazy from overture.services.auth.credentials import CSRF_COOKIE, SESSION_COOKIE
 
 #: Checks that hold Overture to what it does not do, each with why.
 NOT_CHECKED = [

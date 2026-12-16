@@ -2,8 +2,6 @@
 
 lazy from collections.abc import Sequence
 
-lazy from fastapi import Response
-
 lazy from overture.catalog_contract.contract import entry_file_stem
 lazy from overture.db.ledger import (
     Destination,
@@ -15,6 +13,7 @@ lazy from overture.db.ledger import (
 lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
 lazy from overture.db.models.settings import AppSettings, get_app_settings
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     ITEM_ART_TYPES,
     ArtType,
@@ -28,7 +27,6 @@ lazy from overture.media_servers.adapters import image_version
 lazy from overture.repositories.collection_items import CollectionItemRepository
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.repositories.records import RecordRepository
-lazy from overture.schemas.assets import assets_read
 lazy from overture.schemas.collections import (
     CollectionCopyRead,
     CollectionDefaults,
@@ -36,18 +34,24 @@ lazy from overture.schemas.collections import (
     CollectionRead,
 )
 lazy from overture.schemas.records import DatabaseRecord
+lazy from overture.services.asset_reads import assets_read
 lazy from overture.services.catalog.agreement import collection_agreement
+lazy from overture.services.collection_policy.effective import (
+    CollectionPolicy,
+    resolve_policy,
+)
 lazy from overture.services.collections.access import (
     CollectionAccess,
     catalog_collections,
 )
 lazy from overture.services.collections.membership import display_order
-lazy from overture.services.collections.policy import CollectionPolicy, resolve_policy
 lazy from overture.services.collections.rules import criteria_of, rule_read
 lazy from overture.services.downloads.collection_theme import (
     collection_theme_unavailable,
 )
-lazy from overture.services.provider_images import proxy_provider_image
+lazy from overture.services.records import database_record
+lazy from overture.services.served import ServedBytes
+lazy from overture.services.servers.images import proxy_provider_image
 lazy from overture.utils.errors import NotFoundError
 lazy from overture.utils.image import has_incorrect_aspect_ratio
 
@@ -93,7 +97,7 @@ def collection_read(
     lead = copies[0] if copies else None
     rule = row.rule
     return CollectionRead(
-        id=row.id or 0,
+        id=stored_id(row),
         assets=assets_read(row),
         art_status=combined_status(
             read_asset(row, kind).status
@@ -134,7 +138,7 @@ def collection_read(
         copies=[
             CollectionCopyRead(
                 server_id=copy.server_id,
-                server_item_id=copy.server_item_id or "",
+                server_item_id=copy.copy_id,
                 library_ids=[
                     part.library_id
                     for part in row.libraries
@@ -221,7 +225,7 @@ class CollectionReader:
             stored = await records.rows(MediaCollection, collection_id)
             libraries = await records.library_names(stored)
             servers = await records.server_names(stored)
-        return DatabaseRecord.of(stored, read, libraries=libraries, servers=servers)
+        return database_record(stored, read, libraries=libraries, servers=servers)
 
     async def get(self, collection_id: int) -> CollectionDetail:
         """Return one collection with its members and catalog entry.
@@ -238,7 +242,7 @@ class CollectionReader:
                     {
                         member.id: member
                         for member in await CollectionItemRepository(session).members(
-                            row.id or 0
+                            stored_id(row)
                         )
                     }.values()
                 ),
@@ -292,7 +296,7 @@ class CollectionReader:
 
     async def image(
         self, collection_id: int, art_type: ArtType, size: ImageSize | None
-    ) -> Response:
+    ) -> ServedBytes:
         """Proxy the lead copy's poster or background with bounded response size."""
         self._access.servers.require_collections()
         if art_type.owned_by_season:
@@ -311,6 +315,6 @@ class CollectionReader:
         request = await self._access.servers.provider(
             lead.server_id
         ).build_collection_image_request(
-            lead.server_item_id or "", art_type, size, current_url=current_url
+            lead.copy_id, art_type, size, current_url=current_url
         )
         return await proxy_provider_image(request, proxy_clients=self._proxy_clients)

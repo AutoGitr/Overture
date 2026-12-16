@@ -2,22 +2,37 @@
 
 lazy from collections.abc import Collection
 lazy from pathlib import Path
+lazy from types import SimpleNamespace
 lazy from typing import Any, override
 
 lazy import pytest
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
-lazy from overture.db.ledger import local_file, read_asset
+lazy from overture.db.ledger import ContentFacts, local_file, read_asset, record_content
 lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.media_item_copy import SeasonCopy
+lazy from overture.db.models.season import Season
+lazy from overture.db.session import Database
 lazy from overture.domain import ArtType, MediaType, ServerAsset
 lazy from overture.media_servers.adapters import ServerTheme
+lazy from overture.media_servers.collections import (
+    CollectionSupport,
+    FolderThemes,
+    NoCollectionThemes,
+)
 lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.media_servers.plex.client import PlexClient
+lazy from overture.media_servers.plex.provider import PlexCollectionThemes
 lazy from overture.runtime import RuntimeServices
 lazy from overture.schemas.removal import AssetRemoval, RemovalTarget
+lazy from overture.services.removal import AssetRemover
 lazy from overture.services.storage import media_files
+lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.media_files import PathTraversalError
-lazy from tests.factories import (
+lazy from overture.utils.errors import ConflictError
+lazy from tests.helpers.collection_helpers import stored_collection
+lazy from tests.helpers.factories import (
     JPEG,
     MP3,
     PNG,
@@ -27,12 +42,13 @@ lazy from tests.factories import (
     theme_file_hash,
     theme_of,
 )
-lazy from tests.media_servers import served_item
-lazy from tests.runtime_helpers import (
+lazy from tests.helpers.media_servers import TEST_SERVER_ID, served_item
+lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
     database_for,
     make_runtime,
     one_session,
+    unused,
 )
 
 
@@ -312,3 +328,95 @@ async def test_overtures_own_file_goes_before_the_server_is_asked_to_delete(
     )
 
     assert server.deleted_art == [("srv-1", ArtType.POSTER)]
+
+
+async def test_a_season_poster_is_deleted_from_the_servers_season(
+    tmp_path: Path, db_session: AsyncSession, app_config: Settings
+) -> None:
+    show = served_item(
+        id=1, media_type=MediaType.SHOW, title="Show", server_item_id="srv-1"
+    )
+    db_session.add(show)
+    season = Season(id=5, media_item_id=1, season_num=1)
+    db_session.add(season)
+    await db_session.flush()
+    db_session.add(
+        SeasonCopy(season_id=5, server_id=TEST_SERVER_ID, server_item_id="season-1")
+    )
+    await db_session.commit()
+    server = Server()
+    runtime = _runtime(tmp_path, db_session, server, app_config)
+
+    await runtime.remover.delete_item_art_on_server([season], ArtType.SEASON_POSTER)
+
+    assert server.deleted_art == [("season-1", ArtType.SEASON_POSTER)]
+
+
+@pytest.mark.parametrize(
+    ("themes", "file", "on_server"),
+    [
+        (
+            [PlexCollectionThemes(unused(PlexClient))],
+            "Plex keeps collection themes itself: delete it from the server",
+            None,
+        ),
+        (
+            [FolderThemes()],
+            None,
+            "Jellyfin plays the theme from the collection's folder: delete the file",
+        ),
+        (
+            [NoCollectionThemes()],
+            "Emby keeps no collection themes",
+            "Emby keeps no collection themes",
+        ),
+        ([FolderThemes(), PlexCollectionThemes(unused(PlexClient))], None, None),
+    ],
+)
+async def test_where_collection_themes_go_follows_the_servers(
+    *,
+    app_config: Settings,
+    database: Database,
+    themes: list[CollectionSupport],
+    file: str | None,
+    on_server: str | None,
+) -> None:
+    class Registry(NoopProviderRegistry):
+        @override
+        def collection_providers(self) -> list[Any]:
+            return [
+                SimpleNamespace(collections=SimpleNamespace(themes=each))
+                for each in themes
+            ]
+
+    remover = AssetRemover(
+        asset_storage=AssetStorage(app_config=app_config),
+        provider_registry=Registry(object()),
+        database=database,
+    )
+    async with database.write_session() as session:
+        row = stored_collection(
+            id=1, server_item_id="c1", media_type=MediaType.MOVIE, title="Saga"
+        )
+        record_content(row, ServerAsset.THEME, ContentFacts("hash"))
+        session.add(row)
+
+    options = await remover.options(RemovalTarget(asset="theme", collection_ids=[1]))
+
+    reasons = (
+        options.delete_file.unavailable,
+        options.delete_from_server.unavailable,
+    )
+    assert reasons == (
+        file or "There is no local file",
+        on_server or "The media server has no copy",
+    )
+    for reason, deleting in (
+        (file, remover.delete_collection_theme_file(Path("/gone"), Path("/gone"))),
+        (on_server, remover.delete_collection_theme(row)),
+    ):
+        if reason is None:
+            deleting.close()
+            continue
+        with pytest.raises(ConflictError, match=reason):
+            await deleting

@@ -6,11 +6,11 @@
     getTmdbCollectionOptions,
     getTmdbItemOptions,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
-  import { CatalogDraft, type CatalogContext } from "../../utils/catalogDraft";
-  import { collectionPosterField } from "../../utils/collectionPosters";
-  import DetailPanel from "../../components/DetailPanel.svelte";
-  import CollectionMembers from "../../components/CollectionMembers.svelte";
-  import DataStatus from "../../components/DataStatus.svelte";
+  import { CatalogDraft, type CatalogContext } from "../../features/catalogDraft";
+  import { collectionPosterField } from "../../utils/collections/collectionPosters";
+  import DetailPanel from "../../components/detail/DetailPanel.svelte";
+  import CollectionMembers from "../../components/collections/CollectionMembers.svelte";
+  import DataStatus from "../../components/ui/DataStatus.svelte";
   import { settingsState } from "../../stores/settingsState.svelte";
   import { uiState } from "../../stores/uiState.svelte";
   import { routedCatalogEntry, routedItemView } from "../routes";

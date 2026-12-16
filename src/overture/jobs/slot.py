@@ -9,20 +9,27 @@ lazy from typing import Any
 
 lazy from sqlmodel import col, select
 
-lazy from overture import protocols
 lazy from overture.db.models.job_result import JobRun
 lazy from overture.db.session import Database
-lazy from overture.jobs.kinds import (
-    JOB_INTERNAL_KEYS,
-    LifecycleStatus,
-    SnapshotClearStatus,
-)
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle, label
-lazy from overture.jobs.runner import JobContext, JobPersistence
+lazy from overture.domain import LifecycleStatus, SnapshotClearStatus
+lazy from overture.jobs.lifecycle import ManagedJobLifecycle
+lazy from overture.jobs.runner import JOB_STREAMED_KEYS, JobContext, JobPersistence
 lazy from overture.schemas.common import JobEnvelope
 lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.text import sentence_case
 lazy from overture.utils.time import utc_now
 lazy from overture.utils.waiting import background_context
+lazy from overture.ws.events import EventPublisher
+
+#: What a run keeps in its payload for itself, which a client never reads.
+JOB_INTERNAL_KEYS = JOB_STREAMED_KEYS | {
+    "log",
+    "job",
+    "error",
+    "started_at",
+    "finished_at",
+}
+
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +76,7 @@ class ManagedBackgroundJob:
     def __init__(
         self,
         lifecycle: ManagedJobLifecycle,
-        publisher: protocols.EventPublisher,
+        publisher: EventPublisher,
         *,
         database: Database | None = None,
     ) -> None:
@@ -216,7 +223,7 @@ class ManagedBackgroundJob:
             return
         logger.warning(
             "%s did not stop within %.0fs; cancelling it",
-            label(self.name),
+            sentence_case(self.name),
             STOP_GRACE_SECONDS,
         )
         task.cancel()
@@ -343,7 +350,7 @@ class ManagedBackgroundJob:
             elif failure is not None:
                 logger.error(
                     "%s failed after publishing its result",
-                    label(self.name),
+                    sentence_case(self.name),
                     exc_info=failure,
                 )
         finally:

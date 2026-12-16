@@ -5,7 +5,6 @@ lazy from collections.abc import Callable, Coroutine
 lazy from dataclasses import dataclass
 lazy from typing import Any
 
-lazy from overture import protocols
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.domain import JobOutcome, ScheduleKind
@@ -13,6 +12,7 @@ lazy from overture.jobs.gate import WaitReporter
 lazy from overture.jobs.registry import BackgroundJobRegistry
 lazy from overture.jobs.runner import JobContext
 lazy from overture.jobs.slot import JobSnapshot, ManagedBackgroundJob
+lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.asset_runs import (
     ArtRunRequest,
     AssetsRequest,
@@ -25,17 +25,19 @@ lazy from overture.schemas.common import Status, StatusResponse
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.asset_runs.run import run_art, run_themes
-lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.downloads.queue import DownloadQueue
+lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.services.local_assets.service import LocalAssets
-lazy from overture.services.named_schedules import (
+lazy from overture.services.schedules.named import (
     Attribution,
     NamedSchedule,
     NamedSchedules,
     ScheduleRunResult,
     job_run_summary,
 )
-lazy from overture.services.scheduler import SchedulerService
-lazy from overture.services.themes.youtube_resolver import YouTubeResolver
+lazy from overture.services.schedules.scheduler import SchedulerService
+lazy from overture.utils.locks import KeyedLock
+lazy from overture.ws.events import EventPublisher
 
 #: The counters of an Assets run's jobs, as its schedule shows them.
 _ASSETS_COUNTERS = frozendict(
@@ -64,12 +66,14 @@ class AssetsService:
         self,
         *,
         background_jobs: BackgroundJobRegistry,
-        downloads: DownloadService,
+        downloads: DownloadQueue,
+        asset_locks: KeyedLock[int | str],
+        provider_registry: ProviderRegistry,
         art_matcher: ArtMatcher,
         art: CollectionArtService,
         youtube_resolver: YouTubeResolver,
         scheduler: SchedulerService,
-        publisher: protocols.EventPublisher,
+        publisher: EventPublisher,
         app_config: Settings,
         local_assets: LocalAssets,
         database: Database,
@@ -78,6 +82,8 @@ class AssetsService:
         self._database = database
         self.background_jobs = background_jobs
         self.downloads = downloads
+        self._asset_locks = asset_locks
+        self._provider_registry = provider_registry
         self.art_matcher = art_matcher
         self._art = art
         self.local_assets = local_assets
@@ -211,6 +217,8 @@ class AssetsService:
             context,
             params,
             downloads=self.downloads,
+            asset_locks=self._asset_locks,
+            provider_registry=self._provider_registry,
             art_matcher=self.art_matcher,
             art=self._art,
             local_assets=self.local_assets,
@@ -227,6 +235,8 @@ class AssetsService:
             context,
             params,
             downloads=self.downloads,
+            asset_locks=self._asset_locks,
+            provider_registry=self._provider_registry,
             youtube_resolver=self.youtube_resolver,
             app_config=self._app_config,
             local_assets=self.local_assets,

@@ -3,6 +3,17 @@
 lazy from collections import Counter
 lazy from collections.abc import Iterable, Sequence
 
+lazy from overture.collection_rules.fields import (
+    DIMENSIONS,
+    FIELDS,
+    available_orders,
+    dimension_available,
+    field_available,
+    field_label,
+    labelled_field,
+    library_field_available,
+    plex_tests,
+)
 lazy from overture.config import Settings
 lazy from overture.domain import (
     CollectionOrder,
@@ -37,17 +48,6 @@ lazy from overture.services.collections.sources import (
     selects_media,
 )
 lazy from overture.services.collections.validation import CollectionValidator
-lazy from overture.utils.collection_fields import (
-    DIMENSIONS,
-    FIELDS,
-    available_orders,
-    dimension_available,
-    field_available,
-    field_label,
-    labelled_field,
-    library_field_available,
-    plex_tests,
-)
 lazy from overture.utils.errors import InvalidRequestError
 
 #: How many members a preview names.

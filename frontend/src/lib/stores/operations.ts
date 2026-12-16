@@ -8,6 +8,7 @@ import { syncState } from "./jobStates.svelte";
 import { auditFixState } from "./auditFixState.svelte";
 import { auditState } from "./auditState.svelte";
 import type { OperationsTab } from "./uiState.svelte";
+import { keysOf } from "../utils/records";
 
 /** One of the operations the Operations window runs, with the jobs behind it. */
 export type Operation = {
@@ -81,7 +82,7 @@ export const OPERATIONS: Readonly<Record<OperationsTab, Operation>> = {
   },
 };
 
-export const OPERATION_TABS = Object.keys(OPERATIONS) as OperationsTab[];
+export const OPERATION_TABS = keysOf(OPERATIONS);
 
 /** Operations that read or change the media server, so MEDIA_SERVERS=none has none. */
 const SERVER_OPERATIONS: ReadonlySet<OperationsTab> = new Set(["sync", "audit"]);

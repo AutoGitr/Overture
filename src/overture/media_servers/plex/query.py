@@ -15,6 +15,12 @@ lazy from contextlib import suppress
 lazy from dataclasses import dataclass
 lazy from datetime import UTC, date, datetime, timedelta
 
+lazy from overture.collection_rules.fields import (
+    FIELDS,
+    PlexField,
+    PlexFieldType,
+    order_field,
+)
 lazy from overture.domain import (
     SMART_CUSTOM_ORDER,
     CollectionOrder,
@@ -23,12 +29,6 @@ lazy from overture.domain import (
     MediaType,
 )
 lazy from overture.schemas.criteria import FieldCondition, FilterGroup, SourceCondition
-lazy from overture.utils.collection_fields import (
-    FIELDS,
-    PlexField,
-    PlexFieldType,
-    order_field,
-)
 lazy from overture.utils.errors import InvalidRequestError
 
 #: A key no Plex tag has, for names the section does not list.

@@ -235,6 +235,17 @@ class Destination:
         """The destination's server and server item, which identify it."""
         return self.server_id, self.server_item_id
 
+    @property
+    def server_copy(self) -> tuple[int, str]:
+        """The server and its collection this destination is.
+
+        Raises:
+            ValueError: When it is the local folder, which is no server copy.
+        """
+        if self.server_id is None or self.server_item_id is None:
+            raise ValueError("The local folder is no server copy")
+        return self.server_id, self.server_item_id
+
 
 #: The item's or season's local folder, which every file asset is written to.
 LOCAL = Destination()
@@ -715,8 +726,8 @@ def observe(
 
 
 def _add(asset: Asset, destination: Destination) -> AssetDelivery:
+    """Attach a delivery of *asset* to *destination*; a flush gives it its key."""
     row = AssetDelivery(
-        asset_id=asset.id or 0,
         server_id=destination.server_id,
         server_item_id=destination.server_item_id,
         channel=destination.channel,

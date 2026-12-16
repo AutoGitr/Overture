@@ -6,15 +6,15 @@
     listCollectionGroupsOptions,
     getTmdbCollectionOptions,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
-  import CollectionManager from "../../components/CollectionManager.svelte";
-  import DataStatus from "../../components/DataStatus.svelte";
-  import DetailPanel from "../../components/DetailPanel.svelte";
+  import CollectionManager from "../../components/collections/CollectionManager.svelte";
+  import DataStatus from "../../components/ui/DataStatus.svelte";
+  import DetailPanel from "../../components/detail/DetailPanel.svelte";
   import { findCachedCollection } from "../../rest/cache";
   import { settingsState } from "../../stores/settingsState.svelte";
   import { uiState } from "../../stores/uiState.svelte";
-  import { cancelPendingAutoAdvance } from "../../utils/autoAdvance";
-  import { allLibraries } from "../../utils/libraries.svelte";
-  import { preloadNextCollection } from "../../utils/recordAdvance";
+  import { cancelPendingAutoAdvance } from "../../features/autoAdvance";
+  import { allLibraries } from "../../features/libraries.svelte";
+  import { preloadNextCollection } from "../../features/recordAdvance";
   import {
     route,
     routedCollectionId,

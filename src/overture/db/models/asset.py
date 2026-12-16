@@ -205,7 +205,14 @@ class AssetDelivery(SQLModel, table=True):
     )
 
     id: int | None = Field(default=None, primary_key=True)
-    asset_id: int = Field(foreign_key="assets.id", ondelete="CASCADE", index=True)
+    #: Set on flush from :attr:`asset`, as :attr:`id` is.
+    asset_id: int | None = Field(
+        default=None,
+        foreign_key="assets.id",
+        ondelete="CASCADE",
+        index=True,
+        nullable=False,
+    )
     server_id: int | None = Field(
         default=None, foreign_key="media_servers.id", ondelete="CASCADE"
     )

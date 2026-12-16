@@ -1,6 +1,6 @@
 """Radarr and Sonarr v3 API client: tags, libraries and requested titles."""
 
-lazy from collections.abc import Sequence
+lazy from collections.abc import Iterable, Sequence
 lazy from dataclasses import dataclass
 lazy from typing import Any, Literal
 
@@ -22,7 +22,12 @@ lazy from overture.integrations.http import (
     create_client,
     request_with_retry,
 )
-lazy from overture.utils.errors import ConflictError, NotFoundError, UpstreamError
+lazy from overture.utils.errors import (
+    ConflictError,
+    NotFoundError,
+    UnavailableError,
+    UpstreamError,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +54,7 @@ class ArrTitle:
     id: int
     tmdb_id: int | None
     tvdb_id: int | None
+    imdb_id: str | None
     tags: frozenset[int]
     #: Its folder, as the Arr server sees it.
     path: str | None
@@ -113,6 +119,11 @@ _PROFILE_LIST = TypeAdapter(list[_ProfileRecord])
 _LOOKUP = TypeAdapter(list[dict[str, Any]])
 
 
+def _known[T](ids: Iterable[T | None]) -> tuple[T, ...]:
+    """The IDs the server knows, each once; it writes 0 or an empty text for none."""
+    return tuple(dict.fromkeys(value for value in ids if value))
+
+
 class ArrClient:
     """Client for a Radarr or Sonarr v3 instance."""
 
@@ -150,97 +161,72 @@ class ArrClient:
         """Close the owned HTTP client."""
         await self._client.close()
 
-    def _require_configured(self) -> None:
+    async def _request(self, method: str, path: str, **kwargs: Any) -> Any:
+        """Send one request and return the JSON it answers, ``None`` for no body.
+
+        Raises:
+            ConflictError: When the server has no URL or API key.
+            UpstreamError: When the server refuses the request, or answers no JSON.
+            UnavailableError: When the server does not answer.
+        """
         if not self._configured:
             setting = self._kind.value.upper()
             raise ConflictError(
-                f"Set {setting}_URL and {setting}_API_KEY to use {self._label} tags",
+                f"Set {setting}_URL and {setting}_API_KEY to use {self._label}"
             )
-
-    async def list_tags(self) -> list[ArrTag]:
-        """Return all tags configured on the Arr server, sorted by label."""
-        self._require_configured()
-        try:
-            response = await request_with_retry(
-                await self._client.get(),
-                "GET",
-                "/api/v3/tag",
-                limiter=self._limiter,
-            )
-            response.raise_for_status()
-            records = _TAG_LIST.validate_python(response.json())
-        except (httpx2.HTTPError, ValueError, ValidationError) as exc:
-            raise UpstreamError(f"{self._label} could not return its tag list") from exc
-        return sorted(
-            (ArrTag(id=record.id, label=record.label.strip()) for record in records),
-            key=lambda tag: tag.label.casefold(),
-        )
-
-    async def external_ids_for_tags(self, tag_names: Sequence[str]) -> ArrTagMatches:
-        """Return external IDs of movies or series matching any of *tag_names*."""
-        self._require_configured()
-        wanted = {name.strip().casefold() for name in tag_names if name.strip()}
-        if not wanted:
-            return ArrTagMatches()
-        tags = await self.list_tags()
-        tag_ids = {tag.id for tag in tags if tag.label.casefold() in wanted}
-        if not tag_ids:
-            return ArrTagMatches()
-        try:
-            response = await request_with_retry(
-                await self._client.get(),
-                "GET",
-                self._endpoint,
-                limiter=self._limiter,
-            )
-            response.raise_for_status()
-            records = _MEDIA_LIST.validate_python(response.json())
-        except (httpx2.HTTPError, ValueError, ValidationError) as exc:
-            raise UpstreamError(
-                f"{self._label} could not return its library; membership was kept",
-            ) from exc
-
-        tmdb_ids: dict[int, None] = {}
-        tvdb_ids: dict[int, None] = {}
-        imdb_ids: dict[str, None] = {}
-        for record in records:
-            if not tag_ids.intersection(record.tags):
-                continue
-            if isinstance(record.tmdb_id, int) and record.tmdb_id > 0:
-                tmdb_ids[record.tmdb_id] = None
-            if isinstance(record.tvdb_id, int) and record.tvdb_id > 0:
-                tvdb_ids[record.tvdb_id] = None
-            if isinstance(record.imdb_id, str) and record.imdb_id.strip():
-                imdb_ids[record.imdb_id.strip()] = None
-        return ArrTagMatches(
-            tmdb_ids=tuple(tmdb_ids),
-            tvdb_ids=tuple(tvdb_ids),
-            imdb_ids=tuple(imdb_ids),
-        )
-
-    async def _request(self, method: str, path: str, **kwargs: Any) -> Any:
-        """Send one request, raising a public error naming the server."""
-        self._require_configured()
         try:
             response = await request_with_retry(
                 await self._client.get(), method, path, limiter=self._limiter, **kwargs
             )
             response.raise_for_status()
-        except httpx2.HTTPError as exc:
-            raise UpstreamError(f"{self._label} refused the request") from exc
-        try:
             return response.json() if response.content else None
+        except httpx2.HTTPStatusError as exc:
+            raise UpstreamError(
+                f"{self._label} refused the request (HTTP {exc.response.status_code})"
+            ) from exc
+        except httpx2.HTTPError as exc:
+            raise UnavailableError(
+                f"Could not reach {self._label}: {type(exc).__name__}"
+            ) from exc
         except ValueError as exc:
             raise UpstreamError(f"{self._label} returned an unreadable answer") from exc
 
+    async def _read[T](self, answer: TypeAdapter[T], path: str, **kwargs: Any) -> T:
+        """Return what the server holds at *path*, checked to be an *answer*."""
+        data = await self._request("GET", path, **kwargs)
+        try:
+            return answer.validate_python(data)
+        except ValidationError as exc:
+            raise UpstreamError(f"{self._label} returned an unreadable answer") from exc
+
+    async def list_tags(self) -> list[ArrTag]:
+        """Return all tags configured on the Arr server, sorted by label."""
+        return sorted(
+            (
+                ArrTag(id=record.id, label=record.label.strip())
+                for record in await self._read(_TAG_LIST, "/api/v3/tag")
+            ),
+            key=lambda tag: tag.label.casefold(),
+        )
+
+    async def external_ids_for_tags(self, tag_names: Sequence[str]) -> ArrTagMatches:
+        """Return external IDs of movies or series matching any of *tag_names*."""
+        wanted = {name.strip().casefold() for name in tag_names}
+        tag_ids = {
+            tag.id for tag in await self.list_tags() if tag.label.casefold() in wanted
+        }
+        if not tag_ids:
+            return ArrTagMatches()
+        tagged = [title for title in await self.titles() if title.tags & tag_ids]
+        return ArrTagMatches(
+            tmdb_ids=_known(title.tmdb_id for title in tagged),
+            tvdb_ids=_known(title.tvdb_id for title in tagged),
+            imdb_ids=_known(title.imdb_id for title in tagged),
+        )
+
     async def options(self) -> ArrOptions:
         """The quality profiles requests can use, by name."""
-        try:
-            profiles = _PROFILE_LIST.validate_python(
-                await self._request("GET", "/api/v3/qualityprofile")
-            )
-        except ValidationError as exc:
-            raise UpstreamError(f"{self._label} returned unreadable options") from exc
+        profiles = await self._read(_PROFILE_LIST, "/api/v3/qualityprofile")
         return ArrOptions(
             quality_profiles=tuple(
                 sorted(
@@ -252,35 +238,21 @@ class ArrClient:
 
     async def root_folders(self) -> list[str]:
         """The folders the server adds titles to."""
-        try:
-            folders = _FOLDER_LIST.validate_python(
-                await self._request("GET", "/api/v3/rootfolder")
-            )
-        except ValidationError as exc:
-            raise UpstreamError(
-                f"{self._label} returned unreadable root folders"
-            ) from exc
+        folders = await self._read(_FOLDER_LIST, "/api/v3/rootfolder")
         return [folder.path for folder in folders]
 
     async def titles(self) -> list[ArrTitle]:
         """Every movie or series the server holds."""
-        try:
-            records = _MEDIA_LIST.validate_python(
-                await self._request("GET", self._endpoint)
-            )
-        except ValidationError as exc:
-            raise UpstreamError(
-                f"{self._label} returned an unreadable library"
-            ) from exc
         return [
             ArrTitle(
                 id=record.id,
                 tmdb_id=record.tmdb_id,
                 tvdb_id=record.tvdb_id,
+                imdb_id=record.imdb_id,
                 tags=frozenset(record.tags),
                 path=record.path,
             )
-            for record in records
+            for record in await self._read(_MEDIA_LIST, self._endpoint)
             if record.id > 0
         ]
 
@@ -297,17 +269,11 @@ class ArrClient:
             id_field = "tvdbId"
             options = {"monitor": "all", "searchForMissingEpisodes": request.search}
         prefix = "tmdb" if self._kind is Integration.RADARR else "tvdb"
-        try:
-            results = _LOOKUP.validate_python(
-                await self._request(
-                    "GET",
-                    f"{self._endpoint}/lookup",
-                    params={"term": f"{prefix}:{external_id}"},
-                )
-                or []
-            )
-        except ValidationError as exc:
-            raise UpstreamError(f"{self._label} returned an unreadable lookup") from exc
+        results = await self._read(
+            _LOOKUP,
+            f"{self._endpoint}/lookup",
+            params={"term": f"{prefix}:{external_id}"},
+        )
         found = next(
             (result for result in results if result.get(id_field) == external_id),
             None,

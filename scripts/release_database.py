@@ -11,7 +11,7 @@ take the first value a constraint admits, and the rest their defaults. So the
 rows hold what that release stores, such as JSON's ``null`` for a JSON field it
 left empty, rather than what a test author pictured. Both are kept as SQL under
 ``tests/fixtures/databases/``, which
-``tests/test_database/test_release_upgrades.py`` upgrades to the current schema.
+``tests/test_db/test_release_upgrades.py`` upgrades to the current schema.
 
 """
 

@@ -24,6 +24,7 @@ lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import CHUNK_SIZE, PAGE_SIZE, Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     CURRENT_SELECTION_LABEL,
     ArtRunSource,
@@ -65,12 +66,11 @@ NO_SOURCES = f"no source besides {CURRENT_SELECTION_LABEL} is chosen"
 
 #: Why a saved selection on disk was kept without asking a source.
 SAVED_SELECTION = (
-    f"saved selection kept; sources above {CURRENT_SELECTION_LABEL} would search again"
+    f"saved selection kept; no source is ranked above {CURRENT_SELECTION_LABEL}"
 )
 #: Why a theme in place that nothing selects was kept without asking a source.
 KEPT_IN_PLACE = (
-    f"kept the theme in place; sources above {CURRENT_SELECTION_LABEL} would "
-    "search again"
+    f"kept the theme in place; no source is ranked above {CURRENT_SELECTION_LABEL}"
 )
 
 
@@ -228,6 +228,16 @@ class Target:
         """When an Assets run last finished with the asset's owner."""
         return self.owner.last_matched_at
 
+    def _title_id(self) -> int:
+        """The stored title's ID, which its downloads are queued under.
+
+        Raises:
+            ValueError: When the title is not stored.
+        """
+        if self.title is None:
+            raise ValueError("A download is queued under a title")
+        return stored_id(self.title)
+
     def job(
         self,
         value: str | None,
@@ -241,28 +251,23 @@ class Target:
             ValueError: When a theme names no video, or the title is not stored.
         """
         owner, art_type = self.owner, self.kind.art_type
-        if art_type is None and value is None:
-            raise ValueError("A theme download names its video")
+        if art_type is None:
+            if value is None:
+                raise ValueError("A theme download names its video")
+            if isinstance(owner, MediaCollection):
+                return JobTarget.collection_theme(stored_id(owner), owner.title, value)
+            return JobTarget.theme(self._title_id(), value)
         if isinstance(owner, MediaCollection):
-            if art_type is None:
-                return JobTarget.collection_theme(
-                    owner.id or 0, owner.title, value or ""
-                )
             return JobTarget.collection_art(
-                owner.id or 0,
+                stored_id(owner),
                 owner.title,
                 art_type,
                 value,
                 upload_hash=upload_hash,
                 poster_style=poster_style,
             )
-        title = self.title
-        if title is None or title.id is None:
-            raise ValueError("A stored title needs its ID to queue downloads")
-        if art_type is None:
-            return JobTarget.theme(title.id, value or "")
         return JobTarget.art(
-            title.id,
+            self._title_id(),
             art_type,
             value,
             upload_hash=upload_hash,
@@ -399,7 +404,7 @@ def not_needed(target: Target, index: CatalogIndex) -> str | None:
     if row is None:
         return NO_THEME
     if target.kind is not ServerAsset.THEME:
-        return f"its collection settings need no {target.kind.value}"
+        return f"collection settings need no {target.kind.value}"
     entry = (
         index.collections.get(row.tmdb_collection_id)
         if row.tmdb_collection_id is not None
@@ -443,14 +448,15 @@ class AssetPlan:
 
     def visit(self, owner: MediaItem | MediaCollection, slots: list[Slot]) -> None:
         """Keep *owner*'s *slots* for a visit, in the order they are given."""
-        if not slots or owner.id is None:
+        if not slots:
             return
+        owner_id = stored_id(owner)
         if isinstance(owner, MediaCollection):
-            key = media_sort_key(owner.media_types[0], owner.title, owner.id)
-            self._collections.append((key, owner.id, tuple(slots)))
+            key = media_sort_key(owner.media_types[0], owner.title, owner_id)
+            self._collections.append((key, owner_id, tuple(slots)))
         else:
             key = media_sort_key(owner.media_type, owner.title, owner.id)
-            self._titles.append((key, owner.id, tuple(slots)))
+            self._titles.append((key, owner_id, tuple(slots)))
 
     @property
     def total(self) -> int:
@@ -484,7 +490,7 @@ def title_targets(
         if ServerAsset.SEASON_POSTER in wanted:
             targets.extend(
                 Target(season, ServerAsset.SEASON_POSTER, item)
-                for season in by_item[item.id or 0]
+                for season in by_item[stored_id(item)]
             )
     return targets
 
@@ -518,9 +524,9 @@ def _plan_targets(
     visits: dict[int, tuple[MediaItem | MediaCollection, list[Slot]]] = {}
     for target in targets:
         owner = target.collection or target.title
-        if owner is None or owner.id is None:
-            continue
-        visits.setdefault(owner.id, (owner, []))
+        if owner is None:
+            raise ValueError("An asset belongs to a title or a collection")
+        visits.setdefault(stored_id(owner), (owner, []))
         if reason := not_needed(target, index):
             plan.decide(target, (JobOutcome.SKIPPED, reason))
             continue
@@ -539,7 +545,7 @@ def _plan_targets(
             ),
         )
         if decided is None:
-            visits[owner.id][1].append(slot(target))
+            visits[stored_id(owner)][1].append(slot(target))
         else:
             plan.decide(target, decided)
     for owner, slots in visits.values():
@@ -609,7 +615,7 @@ async def plan_run(
             await report()
             if len(items) < chunk:
                 break
-            after_id = max(item.id or 0 for item in items)
+            after_id = max(stored_id(item) for item in items)
     if params.collection_scope:
         after = 0
         while True:

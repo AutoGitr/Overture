@@ -4,7 +4,6 @@ lazy from datetime import datetime
 lazy from typing import Any
 lazy from weakref import WeakValueDictionary
 
-lazy from pydantic_core import to_jsonable_python
 lazy from sqlalchemy import ColumnElement
 lazy from sqlmodel import col, delete, func, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
@@ -12,9 +11,10 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from overture.db.models.job_result import JobLogLine, JobResult, JobRun
 lazy from overture.db.session import Database
 lazy from overture.domain import JobKind, JobOutcome
-lazy from overture.jobs.kinds import INTERRUPTED_MESSAGE
-lazy from overture.jobs.progress_log import JobLogEntry, log_entry
+lazy from overture.jobs.lifecycle import INTERRUPTED_MESSAGE
+lazy from overture.jobs.progress_log import log_entry
 lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.job_log import JobLogEntry
 lazy from overture.schemas.job_snapshots import JobLogPage, JobResults
 lazy from overture.utils.errors import NotFoundError
 lazy from overture.utils.time import utc_now
@@ -63,7 +63,7 @@ async def persist(
     kind's earlier ones with their logs and findings.
     """
     # Serialised through their schemas, which redact, before the write lock.
-    payloads = [to_jsonable_python(result) for result in results]
+    payloads = [result.model_dump(mode="json") for result in results]
     async with database.write_session() as session:
         run = await session.get(JobRun, run_id)
         if run is None:

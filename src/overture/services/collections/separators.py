@@ -4,23 +4,24 @@ lazy from collections.abc import Sequence
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
+lazy from overture.collection_rules.formats import (
+    literal_template,
+    separator_sort_title,
+)
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import CollectionKind, MediaType
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.collections import CollectionLibraryCriteria
 lazy from overture.schemas.criteria import FilterGroup
+lazy from overture.services.collection_policy.locks import COLLECTIONS_LOCK
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.editor import CollectionEditor
-lazy from overture.services.collections.locks import COLLECTIONS_LOCK
 lazy from overture.services.collections.rule_sync import RuleSync
 lazy from overture.services.collections.rules import apply_libraries, title_taken
 lazy from overture.services.collections.sync_outcome import SyncOutcome
-lazy from overture.utils.collection_formats import (
-    literal_template,
-    separator_sort_title,
-)
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.time import utc_now
 
@@ -151,7 +152,7 @@ class CollectionSeparators:
         """Store the separator as it should be, adding it if missing."""
         async with self._access.database.write_session() as session:
             row = (
-                await CollectionRepository(session).get(separator.id or 0)
+                await CollectionRepository(session).get(stored_id(separator))
                 if separator is not None
                 else None
             )
@@ -176,7 +177,7 @@ class CollectionSeparators:
             session.add(row)
             await session.flush()
             if created:
-                row.rule = CollectionRule(collection_id=row.id or 0)
+                row.rule = CollectionRule(collection_id=stored_id(row))
             if row.rule is not None:
                 row.rule.sort_title_format = sort_title_format
-            return row.id or 0
+            return stored_id(row)

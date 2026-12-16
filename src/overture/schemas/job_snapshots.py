@@ -4,10 +4,9 @@ lazy from datetime import datetime
 
 lazy from pydantic import Field
 
-lazy from overture.domain import JobKind
-lazy from overture.jobs.kinds import SnapshotClearStatus
-lazy from overture.jobs.progress_log import JobLogEntry
+lazy from overture.domain import JobKind, SnapshotClearStatus
 lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.job_log import JobLogEntry
 lazy from overture.utils.types import JsonValue
 
 

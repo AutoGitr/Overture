@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { serverClock } from "../../../lib/realtime/serverClock";
+import { serverClock } from "../../../lib/stores/serverClock";
 import { client } from "../../../generated/rest/client.gen";
 import { realtimeStream } from "../../../lib/realtime/stream";
 import { queryClient } from "../../../lib/rest/queryClient";

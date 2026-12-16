@@ -9,10 +9,10 @@
   import RefreshCw from "@lucide/svelte/icons/refresh-cw";
   import { createQuery } from "@tanstack/svelte-query";
   import { getStatsOptions } from "../../generated/rest/@tanstack/svelte-query.gen";
-  import CoverageCard from "../components/CoverageCard.svelte";
-  import DataStatus from "../components/DataStatus.svelte";
-  import PopupShell from "../components/PopupShell.svelte";
-  import PopupTabs from "../components/PopupTabs.svelte";
+  import CoverageCard from "../components/stats/CoverageCard.svelte";
+  import DataStatus from "../components/ui/DataStatus.svelte";
+  import PopupShell from "../components/ui/PopupShell.svelte";
+  import PopupTabs from "../components/ui/PopupTabs.svelte";
   import DatabaseTab from "../components/stats/DatabaseTab.svelte";
   import OverviewTab from "../components/stats/OverviewTab.svelte";
   import { uiState } from "../stores/uiState.svelte";

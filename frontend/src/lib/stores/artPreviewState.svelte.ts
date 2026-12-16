@@ -1,6 +1,6 @@
 import { SvelteMap } from "svelte/reactivity";
 import { ITEM_ART_TYPES } from "../../generated/settings";
-import { itemArtDisplayUrl, type MediaItemLike } from "../utils/artDisplay";
+import { itemArtDisplayUrl, type MediaItemLike } from "../rest/artDisplay";
 
 type DetailArtType = (typeof ITEM_ART_TYPES)[number];
 

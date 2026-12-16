@@ -17,6 +17,7 @@ lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.schemas.catalog import ContributionIssue
 lazy from overture.schemas.collection_presets import PresetExport
@@ -174,7 +175,7 @@ async def item_issue(item_id: int, *, database: Database) -> ContributionIssue:
             raise NotFoundError("Item not found")
         current = None
         if (public := await find_public_item(session, item)) is not None:
-            seasons = await CatalogRepository(session).list_seasons(public.id or 0)
+            seasons = await CatalogRepository(session).list_seasons(stored_id(public))
             current = catalog_item_entry(
                 public,
                 {

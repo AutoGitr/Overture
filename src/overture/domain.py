@@ -764,6 +764,34 @@ _METADATA_ISSUE_LABELS = frozendict(
 )
 
 
+class NotifyService(StrEnum):
+    """A service ``NOTIFY_URL`` can name; ``apprise`` covers every other URL."""
+
+    APPRISE = "apprise"
+    DISCORD = "discord"
+    SLACK = "slack"
+    TELEGRAM = "telegram"
+    GOTIFY = "gotify"
+    NTFY = "ntfy"
+
+    @property
+    def label(self) -> str:
+        """How the service is named to users."""
+        return _NOTIFY_LABELS[self]
+
+
+_NOTIFY_LABELS = frozendict(
+    {
+        NotifyService.APPRISE: "Apprise or webhook",
+        NotifyService.DISCORD: "Discord",
+        NotifyService.SLACK: "Slack",
+        NotifyService.TELEGRAM: "Telegram",
+        NotifyService.GOTIFY: "Gotify",
+        NotifyService.NTFY: "ntfy",
+    }
+)
+
+
 class NotifyCompleted(StrEnum):
     """Which completed runs are announced."""
 
@@ -997,6 +1025,50 @@ _CLEARABLE = frozenset(
         JobKind.AUDIT,
     }
 )
+
+
+#: The kinds of run a notification rule can announce, in the order rules list them.
+NOTIFIABLE_KINDS = tuple(kind for kind in JobKind if kind.notifiable)
+
+
+class LifecycleStatus(StrEnum):
+    """One step of a run's lifecycle, as its events name it."""
+
+    STARTED = "started"
+    PROGRESS = "progress"
+    COMPLETED = "completed"
+    STOPPED = "stopped"
+    FAILED = "failed"
+
+    @property
+    def running(self) -> bool:
+        """Whether the run is still going after this step."""
+        return self in {LifecycleStatus.STARTED, LifecycleStatus.PROGRESS}
+
+    @property
+    def terminal(self) -> bool:
+        """Whether this step ends the run."""
+        return not self.running
+
+
+class DownloadStatus(StrEnum):
+    """One step of a queued download, as its events name it."""
+
+    PENDING = "pending"
+    STARTED = "started"
+    PROGRESS = "progress"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+    @property
+    def running(self) -> bool:
+        """Whether the download is being fetched or written."""
+        return self in {DownloadStatus.STARTED, DownloadStatus.PROGRESS}
+
+
+#: What clearing a run's result found: the result it named, a newer one, or none.
+type SnapshotClearStatus = Literal["cleared", "stale", "empty"]
 
 
 class JobOutcome(StrEnum):

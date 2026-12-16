@@ -25,30 +25,31 @@ lazy from overture.main import create_app
 lazy from overture.runtime_paths import image_cache_path, uploads_path
 lazy from overture.schemas.art import ArtCandidate
 lazy from overture.schemas.common import MonitoredResponse
+lazy from overture.services.auth.credentials import CSRF_COOKIE, CSRF_HEADER
 lazy from overture.services.catalog.service import CatalogService
-lazy from overture.services.downloads.service import DownloadService
+lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.image_workers import ImageWorkers
-lazy from overture.services.library.service import LibraryService
+lazy from overture.services.library import LibraryService
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.needs import AssetNeeds
-lazy from overture.services.scheduler import SchedulerService
-lazy from overture.services.server_copies import ServerCopies
+lazy from overture.services.schedules.scheduler import SchedulerService
+lazy from overture.services.servers.copies import ServerCopies
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.services.sync.engine import SyncEngine
 lazy from overture.services.sync.runner import CollectionGroupRunner
 lazy from overture.utils.art_urls import PublicArtUrl
-lazy from overture.utils.http_security import CSRF_COOKIE, CSRF_HEADER
 lazy from overture.utils.image_fetch import MAX_IMAGE_BYTES
+lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.time import utc_now
-lazy from tests.collection_helpers import stored_collection
-lazy from tests.factories import png_header
-lazy from tests.media_servers import served_item
-lazy from tests.runtime_helpers import (
+lazy from tests.helpers.collection_helpers import stored_collection
+lazy from tests.helpers.factories import png_header
+lazy from tests.helpers.media_servers import served_item
+lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
     NoopYoutube,
     RecordingPublisher,
-    make_download_service,
+    make_downloads,
     make_runtime,
     unused,
 )
@@ -73,7 +74,7 @@ async def test_http_services_use_bound_database_events_and_queue(
 ) -> None:
     events = RecordingPublisher()
     registry = NoopProviderRegistry(Provider())
-    downloads = make_download_service(
+    downloads = make_downloads(
         events,
         provider_registry=registry,
         asset_storage=AssetStorage(app_config=app_config),
@@ -82,7 +83,7 @@ async def test_http_services_use_bound_database_events_and_queue(
         youtube_resolver=NoopYoutube(),
         app_config=app_config,
         database=database,
-    )
+    ).queue
     catalog = CatalogService(
         app_version="1.0.0",
         scheduler=SchedulerService(app_config=app_config),
@@ -284,7 +285,8 @@ async def test_sync_http_timezone_matches_scheduler_in_winter_and_summer(
     engine = SyncEngine(
         tmdb_client=unused(TMDBClient),
         config_dir=tmp_path,
-        downloads=unused(DownloadService),
+        downloads=unused(DownloadQueue),
+        asset_locks=KeyedLock[int | str](),
         provider_registry=NoopProviderRegistry(),
         scheduler=scheduler,
         publisher=RecordingPublisher(),

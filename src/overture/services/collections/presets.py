@@ -12,6 +12,7 @@ lazy from overture.catalog_contract.contract import (
     preset_text,
     validate_preset,
 )
+lazy from overture.collection_rules.fields import FIELDS
 lazy from overture.domain import (
     ArtType,
     CollectionPosterStyle,
@@ -46,7 +47,6 @@ lazy from overture.services.collections.groups import CollectionGroups
 lazy from overture.services.collections.reader import CollectionReader
 lazy from overture.services.collections.sources import SourceResolver
 lazy from overture.utils.art_urls import art_preview_url
-lazy from overture.utils.collection_fields import FIELDS
 lazy from overture.utils.errors import InvalidRequestError, OvertureError, UpstreamError
 
 #: What a collection's detail holds as it chose it; its summary and sort title

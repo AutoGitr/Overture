@@ -299,7 +299,7 @@ class MediaItemRepository:
         self,
         library_ids: list[str] | None,
         *,
-        art: bool,
+        kinds: Collection[ServerAsset],
         item_ids: list[int] | None,
         include_unmonitored: bool,
         after_id: int,
@@ -307,20 +307,18 @@ class MediaItemRepository:
     ) -> list[int]:
         """Return the IDs of run targets whose held content has a recorded file.
 
-        *art* asks about artwork, of the item or its seasons, whose saved
-        selection is held; otherwise about the theme, any theme in place being
-        held as well.
+        Of the item's and its seasons' assets of *kinds*, one holds its saved
+        selection, and a theme holds any file in place.
         """
-        selected = or_(
+        held = or_(
+            col(Asset.kind) == ServerAsset.THEME,
             col(Asset.url).is_not(None),
             col(Asset.upload_hash).is_not(None),
             col(Asset.youtube_id).is_not(None),
         )
         kept = (
-            col(Asset.kind).in_(
-                [kind for kind in ServerAsset if (kind is ServerAsset.THEME) is not art]
-            ),
-            *((selected,) if art else ()),
+            col(Asset.kind).in_(kinds),
+            held,
             select(AssetDelivery.id)
             .where(
                 col(AssetDelivery.asset_id) == Asset.id,

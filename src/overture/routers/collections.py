@@ -101,6 +101,7 @@ lazy from overture.schemas.common import (
 lazy from overture.schemas.records import DatabaseRecord
 lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.schemas.validators import GROUP_NAME_LENGTH, GROUP_NAME_PATTERN
+lazy from overture.web.served import bytes_response, file_response
 
 router = media_server_router(prefix="/collections", tags=["collections"])
 #: Groups are a resource of their own: under /collections a group's name and a
@@ -433,7 +434,7 @@ async def serve_collection_local_image(
     version: ImageVersionQuery = None,
 ) -> Response:
     """Serve the image Overture last uploaded to a collection, or its thumbnail."""
-    return await art.local_image(collection_id, art_type, size, version)
+    return file_response(await art.local_image(collection_id, art_type, size, version))
 
 
 @router.get("/{collection_id}/image/{art_type}", response_class=Response)
@@ -445,7 +446,7 @@ async def proxy_collection_image(
     _cache_key: ImageCacheKeyQuery = None,
 ) -> Response:
     """Proxy a collection's poster or background from the media server."""
-    return await reader.image(collection_id, art_type, size)
+    return bytes_response(await reader.image(collection_id, art_type, size))
 
 
 @router.post("")

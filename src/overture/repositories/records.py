@@ -1,8 +1,8 @@
 """Read a row and every row that refers to it, from the table metadata alone."""
 
 lazy from collections.abc import Sequence
+lazy from typing import cast
 
-lazy from pydantic_core import to_jsonable_python
 lazy from sqlalchemy import ColumnElement
 lazy from sqlmodel import SQLModel, Table, col, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
@@ -11,7 +11,7 @@ lazy from overture.db.models.download_job import DownloadJob
 lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_server import MediaServer
 lazy from overture.db.tables import table_models, table_of
-lazy from overture.utils.types import JsonValue
+lazy from overture.utils.types import JsonValue, as_json
 
 #: One stored row: its table's name and its values.
 type StoredValues = tuple[str, dict[str, JsonValue]]
@@ -45,7 +45,7 @@ class RecordRepository:
         for row in (
             await connection.execute(table.select().where(condition))
         ).mappings():
-            found.append((table.name, to_jsonable_python(dict(row))))
+            found.append((table.name, cast("dict[str, JsonValue]", as_json(dict(row)))))
             primary = list(table.primary_key.columns)
             if len(primary) != 1:
                 continue

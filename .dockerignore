@@ -5,6 +5,7 @@
 .github
 .githooks
 .dockerignore
+.dive-ci
 .editorconfig
 .env
 .env.*
@@ -24,6 +25,7 @@
 .bun-cache
 .benchmarks/
 .hypothesis/
+mutants/
 .gitattributes
 .jscpd.json
 .pytest-run-tmp

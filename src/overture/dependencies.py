@@ -5,19 +5,12 @@ lazy from typing import Annotated
 lazy from fastapi import Depends
 lazy from starlette.requests import HTTPConnection
 
-lazy from overture.config import Settings
-lazy from overture.db.session import Database
-lazy from overture.domain import JobKind
-lazy from overture.integrations.tmdb import TMDBClient
-lazy from overture.jobs.slot import ManagedBackgroundJob
-lazy from overture.media_servers.registry import NO_MEDIA_SERVER, ProviderRegistry
 lazy from overture.runtime import RuntimeServices
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.service import ArtService
-lazy from overture.services.art.uploads import ArtUploads
 lazy from overture.services.assets import AssetsService
 lazy from overture.services.audit.service import AuditService
-lazy from overture.services.auth import AuthService
+lazy from overture.services.auth.service import AuthService
 lazy from overture.services.backup.service import BackupService
 lazy from overture.services.catalog.service import CatalogService
 lazy from overture.services.collections.adoption import CollectionAdoption
@@ -33,17 +26,19 @@ lazy from overture.services.collections.reader import CollectionReader
 lazy from overture.services.collections.saved_filters import SavedFilters
 lazy from overture.services.collections.set_runner import CollectionSets
 lazy from overture.services.collections.themes import CollectionThemes
-lazy from overture.services.library.service import LibraryService
-lazy from overture.services.needs import AssetNeeds
+lazy from overture.services.job_snapshots import JobSnapshots
+lazy from overture.services.library import LibraryService
 lazy from overture.services.notifications import NotificationSettings
 lazy from overture.services.realtime import RealtimeSnapshotBuilder
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.renamer.service import RenamerService
-lazy from overture.services.stats.service import StatsService
+lazy from overture.services.servers.listing import ServerListing
+lazy from overture.services.settings import SettingsService
+lazy from overture.services.stats import StatsService
+lazy from overture.services.storage.uploads import ArtUploads
 lazy from overture.services.sync.engine import SyncEngine
-lazy from overture.services.themes.service import ThemesService
+lazy from overture.services.themes import ThemesService
 lazy from overture.services.tmdb_items import TmdbItemsService
-lazy from overture.utils.errors import ConflictError
 lazy from overture.ws.connection_manager import ConnectionManager
 
 
@@ -63,23 +58,11 @@ def get_runtime(connection: HTTPConnection) -> RuntimeServices:
 RuntimeDep = Annotated[RuntimeServices, Depends(get_runtime)]
 
 
-def get_settings(runtime: RuntimeDep) -> Settings:
-    """Resolve application configuration for HTTP and WebSocket dependencies."""
-    return runtime.app_settings
-
-
-def get_database(runtime: RuntimeDep) -> Database:
-    """Resolve this application's database owner."""
-    return runtime.database
-
-
 def get_auth(runtime: RuntimeDep) -> AuthService:
     """Resolve this application's authentication service."""
     return runtime.auth
 
 
-SettingsDep = Annotated[Settings, Depends(get_settings)]
-DatabaseDep = Annotated[Database, Depends(get_database)]
 AuthDep = Annotated[AuthService, Depends(get_auth)]
 
 
@@ -223,29 +206,24 @@ def get_stats(runtime: RuntimeDep) -> StatsService:
     return runtime.stats
 
 
-def get_needs(runtime: RuntimeDep) -> AssetNeeds:
-    """Resolve what keeps assets' needs in step with their settings."""
-    return runtime.needs
-
-
-def get_provider_registry(runtime: RuntimeDep) -> ProviderRegistry:
-    """Resolve the media server provider registry."""
-    return runtime.provider_registry
-
-
-def get_tmdb(runtime: RuntimeDep) -> TMDBClient:
-    """Resolve the TMDB client."""
-    return runtime.tmdb
-
-
 def get_websockets(runtime: RuntimeDep) -> ConnectionManager:
     """Resolve the WebSocket connection manager."""
     return runtime.websockets
 
 
-def get_job_slots(runtime: RuntimeDep) -> dict[JobKind, ManagedBackgroundJob]:
-    """Resolve every managed job slot, by the kind of job it runs."""
-    return runtime.job_slots
+def get_server_listing(runtime: RuntimeDep) -> ServerListing:
+    """Resolve what the media servers offer: their libraries and web links."""
+    return runtime.server_listing()
+
+
+def get_settings_service(runtime: RuntimeDep) -> SettingsService:
+    """Resolve the application settings service."""
+    return runtime.settings_service()
+
+
+def get_job_snapshots(runtime: RuntimeDep) -> JobSnapshots:
+    """Resolve what clients read and clear of the job slots' runs."""
+    return runtime.job_snapshots()
 
 
 def get_realtime_snapshot(runtime: RuntimeDep) -> RealtimeSnapshotBuilder:
@@ -283,11 +261,10 @@ AssetsDep = Annotated[AssetsService, Depends(get_assets)]
 RenamerDep = Annotated[RenamerService, Depends(get_renamer)]
 StatsDep = Annotated[StatsService, Depends(get_stats)]
 NotificationsDep = Annotated[NotificationSettings, Depends(get_notifications)]
-ProviderRegistryDep = Annotated[ProviderRegistry, Depends(get_provider_registry)]
-NeedsDep = Annotated[AssetNeeds, Depends(get_needs)]
-TmdbDep = Annotated[TMDBClient, Depends(get_tmdb)]
 WebSocketsDep = Annotated[ConnectionManager, Depends(get_websockets)]
-JobSlotsDep = Annotated[dict[JobKind, ManagedBackgroundJob], Depends(get_job_slots)]
+ServerListingDep = Annotated[ServerListing, Depends(get_server_listing)]
+SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]
+JobSnapshotsDep = Annotated[JobSnapshots, Depends(get_job_snapshots)]
 RealtimeSnapshotDep = Annotated[RealtimeSnapshotBuilder, Depends(get_realtime_snapshot)]
 
 
@@ -297,5 +274,4 @@ def require_media_server(runtime: RuntimeDep) -> None:
     Raises:
         ConflictError: When no media server is configured.
     """
-    if not runtime.provider_registry.configured:
-        raise ConflictError(NO_MEDIA_SERVER)
+    runtime.provider_registry.require_configured()

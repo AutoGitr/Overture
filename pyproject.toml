@@ -32,10 +32,12 @@ dependencies = [
     "joserfc==1.8.0",
     "jsonschema==4.26.0",
     "pillow==13.0.0",
+    "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
     "python-dotenv==1.2.4",
     "sqlalchemy[asyncio]==2.1.10",
     "sqlmodel==0.0.50",
+    "starlette==1.10.0",
     "tzdata==2026.6",
     # uvicorn's "standard" extra without PyYAML and watchfiles, which only
     # YAML log configs and --reload use.
@@ -55,11 +57,15 @@ Changelog = "https://github.com/AutoGitr/Overture/blob/main/.github/CHANGELOG.md
 
 [dependency-groups]
 dev = [
+    "deptry==0.25.1",
+    "hypothesis==6.170.40",
+    "mutmut==3.10.0",
     "pyright==1.1.414",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
     "pytest-benchmark==5.3.1",
     "pytest-cov==7.1.0",
+    "pytest-randomly==5.1.0",
     "pytest-xdist==3.9.0",
     # The release tests read the GitHub workflow files.
     "pyyaml==6.0.4",
@@ -75,6 +81,36 @@ script_location = "%(here)s/src/overture/migrations"
 
 [tool.uv]
 required-version = "0.13.15"
+
+[tool.deptry]
+known_first_party = ["overture"]
+
+[tool.deptry.per_rule_ignores]
+# Loaded by name rather than imported: aiosqlite is the database URL's
+# driver, uvicorn picks httptools, uvloop and websockets when they are
+# installed, zoneinfo reads tzdata where the system has no time zones, and
+# yt-dlp runs as its own process.
+DEP002 = ["aiosqlite", "httptools", "tzdata", "uvloop", "websockets", "yt-dlp"]
+
+[tool.mutmut]
+source_paths = ["src/overture/"]
+# Released migrations are history: they run once, as written.
+do_not_mutate = ["src/overture/migrations/*"]
+# The architecture and release tests read the source and the repository,
+# not what the code does, so a mutant changes nothing they check. The wire
+# fuzz test lists the parsers by reading the module, where the mutants are
+# functions too, and the schema fuzz test's cases have no test IDs mutmut can
+# select.
+pytest_add_cli_args = [
+    "-m",
+    "not serial",
+    "-p",
+    "no:randomly",
+    "--ignore=tests/test_architecture",
+    "--ignore=tests/test_release",
+    "--ignore=tests/test_media_servers/test_wire_fuzz.py",
+    "--ignore=tests/test_contracts/test_schema_fuzz.py",
+]
 
 [tool.pytest]
 minversion = "9.2"

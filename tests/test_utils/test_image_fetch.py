@@ -28,7 +28,7 @@ lazy from overture.utils.image_fetch import (
     raise_if_rate_limited,
     sniff_image_size,
 )
-lazy from tests.pause_clock import PauseClock
+lazy from tests.helpers.pause_clock import PauseClock
 
 PNG_DATA = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"

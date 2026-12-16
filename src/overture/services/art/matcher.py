@@ -10,6 +10,7 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import MATCH_THRESHOLD_DEFAULT, ArtSource, ArtType
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.media_servers.registry import ProviderRegistry
@@ -23,7 +24,7 @@ lazy from overture.services.art.perfect_match import (
 lazy from overture.services.art.selection import resolve_art_target
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.local_assets.service import LocalAssets
-lazy from overture.services.server_identity import resolve_lead_owner
+lazy from overture.services.servers.identity import resolve_lead_owner
 lazy from overture.utils.errors import OvertureError, UpstreamError
 lazy from overture.utils.image_fetch import RemoteImageError
 lazy from overture.utils.phash import hamming_distance
@@ -170,11 +171,9 @@ class ArtMatcher:
         Raises:
             UpstreamError: When the server cannot be asked.
         """
-        if item.id is None:
-            return None
         try:
             owner = await resolve_lead_owner(
-                item.id,
+                stored_id(item),
                 art_type,
                 season_id,
                 database=self._database,
@@ -182,8 +181,8 @@ class ArtMatcher:
             )
             if owner is None:
                 return None
-            return await self.provider_registry.fetch_server_active_art_url(
-                owner.provider.server_id, owner.server_item_id, art_type
+            return await owner.provider.get_active_art_url(
+                owner.server_item_id, art_type
             )
         except OvertureError as exc:
             logger.debug(
@@ -342,7 +341,7 @@ class ArtMatcher:
         """
         if refresh:
             await self._local_assets.refresh_locked(
-                item_id, source="art.match", themes=False
+                item_id, source="art.match", kinds={art_type.server_asset}
             )
         async with self._database.read_session() as session:
             target = await resolve_art_target(session, item_id, art_type, season_id)

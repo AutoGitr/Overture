@@ -2,6 +2,9 @@
 import type { ServerAsset } from "../../generated/rest/types.gen";
 import { SEASON_ART_TYPES } from "../../generated/settings";
 
+/** Which of a title's assets a view works on: its artwork or its theme. */
+export type AssetMode = "art" | "themes";
+
 export const ASSET_BADGES: Record<ServerAsset, string> = {
   poster: "badge-art",
   background: "badge-art",

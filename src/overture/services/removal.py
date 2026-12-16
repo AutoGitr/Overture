@@ -15,6 +15,7 @@ lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import ArtType, ServerAsset
 lazy from overture.media_servers.collections import (
     CollectionSupport,
@@ -30,7 +31,7 @@ lazy from overture.schemas.removal import (
     RemovalOptions,
     RemovalTarget,
 )
-lazy from overture.services.server_identity import ServerCopy, resolve_owners
+lazy from overture.services.servers.identity import ServerCopy, resolve_owners
 lazy from overture.services.storage import media_files
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.assets import THEME_FILENAME
@@ -187,16 +188,16 @@ class AssetRemover:
         """Delete each server's image of *art_type* for each owner it holds."""
         for owner in owners:
             copies = (
-                await self._season_copies(owner.id or 0)
+                await self._season_copies(stored_id(owner))
                 if isinstance(owner, Season)
-                else await self._item_copies(owner.id or 0)
+                else await self._item_copies(stored_id(owner))
             )
             for copy in copies:
                 await copy.provider.delete_art(copy.server_item_id, art_type)
 
     async def delete_item_theme_on_server(self, item: MediaItem) -> None:
         """Delete the theme songs every server plays for the item."""
-        for copy in await self._item_copies(item.id or 0):
+        for copy in await self._item_copies(stored_id(item)):
             for theme in await copy.provider.get_theme_songs(copy.server_item_id):
                 # Deleting a Jellyfin or Emby theme song deletes its file.
                 if theme.path is not None and not theme.path.lower().endswith(".mp3"):
@@ -207,13 +208,13 @@ class AssetRemover:
         """Have every server read the item again after local files of *assets* went."""
         if not assets:
             return
-        for copy in await self._item_copies(item.id or 0):
+        for copy in await self._item_copies(stored_id(item)):
             await copy.provider.refresh_item(copy.server_item_id, unlock=assets)
 
     def _collection_copies(self, row: MediaCollection) -> list[ServerCopy]:
         """Each configured server's copies of a collection."""
         return [
-            ServerCopy(self._providers.get(part.server_id), part.server_item_id or "")
+            ServerCopy(self._providers.get(part.server_id), part.copy_id)
             for part in row.copies
             if self._providers.configured_server_id(part.server_id)
         ]

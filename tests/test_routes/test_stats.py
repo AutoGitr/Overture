@@ -30,9 +30,9 @@ lazy from overture.domain import (
 lazy from overture.main import create_app
 lazy from overture.schemas.stats import StatsResponse
 lazy from overture.utils.time import utc_now
-lazy from tests.collection_helpers import shown_on_server, stored_collection
-lazy from tests.factories import seed_asset, seed_theme
-lazy from tests.runtime_helpers import NoopProviderRegistry, make_runtime
+lazy from tests.helpers.collection_helpers import shown_on_server, stored_collection
+lazy from tests.helpers.factories import seed_asset, seed_theme
+lazy from tests.helpers.runtime_helpers import NoopProviderRegistry, make_runtime
 
 
 class FakePlex:

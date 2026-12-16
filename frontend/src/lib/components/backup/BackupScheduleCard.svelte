@@ -11,9 +11,9 @@
   import { draftOf } from "../../utils/draft.svelte";
   import { errorMessage } from "../../utils/errors";
   import { formatInstant } from "../../utils/popupFormat";
-  import CronScheduleField from "../CronScheduleField.svelte";
-  import DataStatus from "../DataStatus.svelte";
-  import PendingButton from "../PendingButton.svelte";
+  import CronScheduleField from "../schedules/CronScheduleField.svelte";
+  import DataStatus from "../ui/DataStatus.svelte";
+  import PendingButton from "../ui/PendingButton.svelte";
   import BackupSection from "./BackupSection.svelte";
 
   const RETENTION_FIELDS = [

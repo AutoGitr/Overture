@@ -23,15 +23,18 @@ lazy from overture.services.audit.context import (
     finding,
     for_server,
     image_finding,
+    on_server,
 )
 lazy from overture.services.audit.themes import different_file_reason
 lazy from overture.services.audit.work import CollectionAuditTarget
-lazy from overture.services.collections.destinations import collection_destinations
-lazy from overture.services.collections.theme_files import (
+lazy from overture.services.collection_policy.destinations import (
+    collection_destinations,
+)
+lazy from overture.services.downloads.collection_theme import copy_part
+lazy from overture.services.storage.collection_folders import (
     collection_folder,
     inspect_theme_file,
 )
-lazy from overture.services.downloads.collection_theme import copy_part
 lazy from overture.utils.assets import THEME_FILENAME
 lazy from overture.utils.audio import ffprobe_duration
 lazy from overture.utils.failures import EXPECTED_ERRORS, failure_reason
@@ -51,7 +54,7 @@ def _compared_destinations(
             row, asset, context.provider_registry
         )
         if context.compared(
-            provider := context.provider_registry.get(destination.server_id or 0)
+            provider := context.provider_registry.get(destination.server_copy[0])
         )
     ]
 
@@ -99,17 +102,21 @@ async def audit_collection_art(
     destinations = _compared_destinations(row, target.asset, context)
     if not destinations:
         return [_no_copy(result)]
-    return [
-        await _compare_collection_copy(
-            for_server(result, provider),
-            provider,
-            destination.server_item_id or "",
-            uploaded.fingerprint,
-            expected_hash=uploaded.content_hash,
-            context=context,
+    results: list[AuditResult] = []
+    for destination, provider in destinations:
+        shown = for_server(result, provider)
+        results += await on_server(
+            shown,
+            _compare_collection_copy(
+                shown,
+                provider,
+                destination.server_copy[1],
+                uploaded.fingerprint,
+                expected_hash=uploaded.content_hash,
+                context=context,
+            ),
         )
-        for destination, provider in destinations
-    ]
+    return results
 
 
 async def _compare_collection_copy(
@@ -120,7 +127,7 @@ async def _compare_collection_copy(
     *,
     expected_hash: str,
     context: AuditContext,
-) -> AuditResult:
+) -> list[AuditResult]:
     """Compare one server copy's image with the one Overture uploaded, and record it.
 
     What the copy shows is recorded as a sync records it, so the collection's
@@ -139,18 +146,17 @@ async def _compare_collection_copy(
             expected_hash=expected_hash,
             ref=None,
         )
-        return finding(
-            result,
-            AuditStatus.SERVER_MISSING,
-            f"{provider.server.title} has no {art_type.label} for it",
-        )
+        return [
+            finding(
+                result,
+                AuditStatus.SERVER_MISSING,
+                f"{provider.server.title} has no {art_type.label} for it",
+            )
+        ]
     result.server_image_present = True
-    try:
-        server_phash = await context.server_copies.collection_image(
-            provider, server_item_id, art_type, server_url
-        )
-    except EXPECTED_ERRORS as exc:
-        return result.model_copy(update={"reason": failure_reason(exc)})
+    server_phash = await context.server_copies.collection_image(
+        provider, server_item_id, art_type, server_url
+    )
     found = image_finding(result, phash, server_phash)
     evidence = (
         Evidence.SAME if found.status is AuditStatus.PHASH_MATCH else Evidence.DIFFERENT
@@ -163,7 +169,7 @@ async def _compare_collection_copy(
         expected_hash=expected_hash,
         ref=server_url,
     )
-    return found
+    return [found]
 
 
 def _asset_snapshot(asset: Asset) -> tuple[object, list[tuple[object, ...]]]:
@@ -263,29 +269,56 @@ async def audit_collection_theme(
         return [_no_copy(result)]
     results: list[AuditResult] = []
     for destination, provider in destinations:
-        on_server = for_server(result, provider)
-        on_server.server_item_id = destination.server_item_id
-        if destination.channel is DeliveryChannel.UPLOAD:
-            found = await _audit_uploaded_collection_theme(
-                on_server,
-                asset,
-                destination,
-                provider,
-                expected_hash=expected_hash,
-                context=context,
-            )
-        else:
-            found = await _audit_folder_collection_theme(
-                on_server,
+        played = for_server(result, provider)
+        played.server_item_id = destination.server_item_id
+        results += await on_server(
+            played,
+            _compare_collection_theme(
+                played,
                 row,
                 asset,
                 destination,
                 provider,
                 expected_hash=expected_hash,
                 context=context,
-            )
-        results.append(found)
+            ),
+        )
     return results
+
+
+async def _compare_collection_theme(
+    result: AuditResult,
+    row: MediaCollection,
+    asset: Asset,
+    destination: Destination,
+    provider: Provider,
+    *,
+    expected_hash: str,
+    context: AuditContext,
+) -> list[AuditResult]:
+    """Compare the theme one server plays for a collection with Overture's."""
+    if destination.channel is DeliveryChannel.UPLOAD:
+        return [
+            await _audit_uploaded_collection_theme(
+                result,
+                asset,
+                destination,
+                provider,
+                expected_hash=expected_hash,
+                context=context,
+            )
+        ]
+    return [
+        await _audit_folder_collection_theme(
+            result,
+            row,
+            asset,
+            destination,
+            provider,
+            expected_hash=expected_hash,
+            context=context,
+        )
+    ]
 
 
 async def _audit_uploaded_collection_theme(
@@ -297,7 +330,7 @@ async def _audit_uploaded_collection_theme(
     expected_hash: str,
     context: AuditContext,
 ) -> AuditResult:
-    server_themes = await provider.get_theme_songs(destination.server_item_id or "")
+    server_themes = await provider.get_theme_songs(destination.server_copy[1])
     if not server_themes:
         await _record(
             context,
@@ -390,12 +423,7 @@ async def _audit_folder_collection_theme(
     context: AuditContext,
 ) -> AuditResult:
     part = copy_part(row, destination)
-    try:
-        folder = await owned_thread(
-            collection_folder, provider.server, part.server_path
-        )
-    except EXPECTED_ERRORS as exc:
-        return finding(result, AuditStatus.ERROR, failure_reason(exc))
+    folder = await owned_thread(collection_folder, provider.server, part.server_path)
     theme_path = folder / THEME_FILENAME
     result.local_path = str(theme_path)
     try:

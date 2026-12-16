@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { auditEvent, auditResult as fixtureResult } from "../../helpers/fixtures";
 import type { AuditResult } from "../../../generated/ws";
-import { auditState } from "../../../lib/stores/auditState.svelte";
+import { auditRowKey, auditState } from "../../../lib/stores/auditState.svelte";
 
 function auditResult(overrides: Partial<AuditResult> = {}): AuditResult {
   return {
@@ -84,5 +84,34 @@ describe("auditState", () => {
 
     auditState.reset();
     expect(auditState.hasRun).toBe(false);
+  });
+});
+
+function themeRow(overrides: Partial<AuditResult> = {}): AuditResult {
+  return auditResult({
+    kind: "theme",
+    art_type: "theme",
+    server_id: 1,
+    server_item_id: "server-1",
+    theme_id: "theme-1",
+    status: "theme_mismatch",
+    ...overrides,
+  });
+}
+
+describe("auditRowKey", () => {
+  it("keys art rows by item, season, art type and server", () => {
+    expect(auditRowKey(auditResult({ server_id: 1, season_id: 2 }))).toBe("art:1:2:poster:1");
+    expect(auditRowKey(auditResult({ server_id: 1 }))).toBe("art:1::poster:1");
+    expect(auditRowKey(auditResult({ server_id: 2 }))).toBe("art:1::poster:2");
+  });
+
+  it("keys theme rows by item, server item, server theme and server", () => {
+    expect(auditRowKey(themeRow())).toBe("theme:1:server-1:theme-1:1");
+    expect(auditRowKey(themeRow({ server_item_id: null, theme_id: null }))).toBe("theme:1:::1");
+  });
+
+  it("keys collection rows before theme rows so collection themes align with backend keys", () => {
+    expect(auditRowKey(themeRow({ item_id: null, collection_id: 4 }))).toBe("collection:4:theme:1");
   });
 });

@@ -43,15 +43,39 @@ and `SCHEMA_VERSION` is bumped when the other side cannot read it.
   `runtime.py` builds them and is the only place that wires services
   together. A feature package with several parts (`collections/`, `art/`)
   keeps each responsibility in its own class; its service class only assembles
-  them, and routers depend on the one part they call.
+  them, and routers depend on the one part they call. Code several features
+  share sits in a package below them, such as `items/`, `collection_policy/`
+  and `storage/`. A service is given each collaborator it uses, never one
+  reached through another service.
+- Features queue and cancel downloads through `DownloadQueue`;
+  `DownloadRunner` runs them, uploading collection art through the
+  `CollectionArtPlacer` it declares.
 - `repositories/` run queries against the session they are given; they never
   commit.
 - `db/models/` hold the tables, `schemas/` the API contracts and
-  `ws/events.py` the registry of WebSocket events.
+  `ws/events.py` the registry of WebSocket events. Schemas are plain
+  contracts: services read rows into them.
+- Services know nothing of HTTP. A file or image they serve is a `ServedFile`
+  or `ServedBytes` (`services/served.py`) that says how long a browser may
+  keep it, and `web/served.py` turns it into a response.
+- `dependencies.py` hands routers the services `runtime.py` built; routers
+  never reach the database, the job slots or a client directly. `web/` holds
+  the HTTP layer around them: browser security, request logging, request
+  priority and serving files.
+- `domain.py` names the values every layer shares, and `collection_rules/`
+  the criteria fields and formats a collection is read and written by.
 
-Dependencies point inward: `routers` → `services` → `repositories` → `db`,
-and everything may use `domain`, `utils` and `catalog_contract`. `domain`,
-`utils`, `jobs`, `media_servers` and `repositories` never import `services`.
+Each layer imports only the layers below it, lowest first:
+
+1. `catalog_contract`, `domain`, `utils`, `collection_rules`, `config`
+2. `db`, `repositories`, `schemas`
+3. `integrations`, `media_servers`, `ws`, `jobs`
+4. `services`
+5. `runtime`, which builds the services
+6. `web`, `dependencies`, `routers`
+7. `main` and `cli`, which start the app
+
+`tests/test_architecture/test_layers.py` holds the exact edges.
 
 ### Media servers
 
@@ -115,9 +139,16 @@ credentials never reach URLs, responses or the browser.
   and WebSocket events; it is never edited by hand. The frontend talks to the
   backend only through the REST client and query helpers in `lib/rest/`;
   `lib/realtime/` applies WebSocket events to the cache and stores.
-- Views live in `lib/router/` (pages), `lib/components/` and `lib/popups/`;
-  client state in `lib/stores/`; pure helpers and `.svelte.ts` classes in
-  `lib/utils/`. `src/test/` mirrors `src/`.
+- Each folder of `lib/` imports only those before it:
+  1. `utils/`: pure helpers, which import nothing else of the app.
+  2. `rest/`: the REST client, query helpers and the URLs the browser loads.
+  3. `stores/` and `router/routes.ts`: client state, and what is open.
+  4. `realtime/`: applies WebSocket events to the cache and stores.
+  5. `features/`: what a feature does across the cache, stores and routes,
+     such as an editor's `.svelte.ts` class or a bulk action.
+  6. `auth/`, then the views: `router/pages/`, `components/` and `popups/`.
+- `utils/`, `features/` and `components/` group by feature, with the controls
+  every feature uses in `lib/components/ui/`. `src/test/` mirrors `src/`.
 - Server data lives in the query cache. What is open, and in which view,
   lives in the URL. Stores hold only client state, such as UI preferences, and
   realtime projections.
@@ -134,13 +165,24 @@ These tests fail when a change costs more or reaches across a layer:
 - `tests/conftest.py` fails any test that makes a network request, starts
   blocking work or takes an asset lock inside a write transaction.
 - `tests/test_architecture/test_layers.py` holds which layer may import which,
-  and that only services open transactions.
+  that every module has a layer, that neither the layers nor the packages
+  within a layer form a cycle, that no allowed edge goes unused, that only
+  services open transactions, that each framework (FastAPI, Starlette,
+  SQLAlchemy, Uvicorn, Alembic) stays in its layers, that schemas reach the
+  database only for shared table bases, and that the tests are laid out by
+  layer without importing each other.
 - `tests/test_architecture/test_workloads.py` and `test_route_costs.py`
   measure statements, ORM entities and write size. An operation costs the same
   at twice the titles, and reads no large table end to end.
 - `tests/test_release/test_capacity.py` holds time, memory and event-loop
   budgets.
-- `frontend/.dependency-cruiser.mjs` holds the frontend's import rules,
+- CI's container job reports the image's size and refuses layers that add
+  bytes a later layer removes, with the limits in `.dive-ci`.
+- `frontend/.dependency-cruiser.mjs` holds the frontend's layer order, that
+  `utils/` never reaches the server or the query cache, that a module shared
+  by several features uses none of their folders, that every import resolves
+  and that the app never imports tests; `src/test/architecture/layers.test.ts`
+  that feature folders import each other in one direction;
   `frontend/scripts/check-bundle.ts` its download budget, and
   `src/test/e2e/performance.spec.ts` how long a large library may block the
   page.
@@ -150,5 +192,5 @@ These tests fail when a change costs more or reaches across a layer:
 A model change is autogenerated at head and reviewed. A new stored format
 converts existing rows, including JSON copies in `saved_schedules.payload` and
 `job_results.payload`, with the rule the app uses. Each migration implements
-`downgrade()` and has a test in `tests/test_database/test_migrations.py` that
+`downgrade()` and has a test in `tests/test_db/test_migrations.py` that
 seeds the previous revision. Migrations run at start, after a backup.

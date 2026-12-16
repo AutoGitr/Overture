@@ -25,7 +25,7 @@ describe("REST transport", () => {
   it("sends credentials for reads", async () => {
     const { calls } = mockFetch({});
 
-    await overtureFetch("/api/settings");
+    await overtureFetch(`${location.origin}/api/settings`);
 
     expect(calls[0]?.init.credentials).toBe("include");
   });
@@ -34,7 +34,7 @@ describe("REST transport", () => {
     document.cookie = "overture_csrf=csrf-token; path=/";
     const { calls } = mockFetch({});
 
-    await overtureFetch("/api/settings", { method: "PUT" });
+    await overtureFetch(`${location.origin}/api/settings`, { method: "PUT" });
 
     expect(new Headers(calls[0]?.init.headers).get("X-CSRF-Token")).toBe("csrf-token");
   });
@@ -42,7 +42,7 @@ describe("REST transport", () => {
   it("omits csrf when the cookie is absent", async () => {
     const { calls } = mockFetch({});
 
-    await overtureFetch("/api/settings", { method: "PUT" });
+    await overtureFetch(`${location.origin}/api/settings`, { method: "PUT" });
 
     expect(new Headers(calls[0]?.init.headers).has("X-CSRF-Token")).toBe(false);
   });
@@ -52,7 +52,7 @@ describe("REST transport", () => {
     setUnauthorizedHandler(expired);
     mockFetch({ detail: "token expired" }, { status: 401 });
 
-    await expect(overtureFetch("/api/auth/me")).rejects.toMatchObject({
+    await expect(overtureFetch(`${location.origin}/api/auth/me`)).rejects.toMatchObject({
       message: "Your session has expired. Please sign in again.",
       status: 401,
     });
@@ -63,7 +63,9 @@ describe("REST transport", () => {
     const expired = vi.fn<() => void>();
     setUnauthorizedHandler(expired);
     mockFetch({ detail: "Invalid credentials" }, { status: 401 });
-    await expect(overtureFetch("/api/auth/login", { method: "POST" })).rejects.toMatchObject({
+    await expect(
+      overtureFetch(`${location.origin}/api/auth/login`, { method: "POST" }),
+    ).rejects.toMatchObject({
       status: 401,
     });
     expect(expired).not.toHaveBeenCalled();
@@ -74,7 +76,7 @@ describe("REST transport", () => {
       "fetch",
       vi.fn().mockRejectedValue(new TypeError("token=private at https://private.test")),
     );
-    await expect(overtureFetch("/api/settings")).rejects.toMatchObject({
+    await expect(overtureFetch(`${location.origin}/api/settings`)).rejects.toMatchObject({
       status: 0,
       message: "Could not reach Overture. Check your connection and try again.",
       retryable: true,
@@ -91,7 +93,7 @@ describe("REST transport", () => {
         "fetch",
         vi.fn(async () => response),
       );
-      const request = overtureFetch(path);
+      const request = overtureFetch(`${location.origin}${path}`);
       const rejected = expect(request).rejects.toMatchObject({ name: "AbortError" });
       resetTransportSession();
       respond(new Response(null, { status: 401 }));
@@ -105,7 +107,7 @@ describe("REST transport", () => {
     controller.abort();
     const { fetchMock } = mockFetch({});
     await expect(
-      overtureFetch("/api/settings", { signal: controller.signal }),
+      overtureFetch(`${location.origin}/api/settings`, { signal: controller.signal }),
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -115,7 +117,7 @@ describe("REST transport", () => {
       "fetch",
       vi.fn(async () => new Response("<html>private upstream</html>", { status: 502 })),
     );
-    await expect(overtureFetch("/api/settings")).rejects.toMatchObject({
+    await expect(overtureFetch(`${location.origin}/api/settings`)).rejects.toMatchObject({
       message: "Overture is unavailable. Please try again.",
       status: 502,
     });
@@ -129,7 +131,9 @@ describe("REST transport", () => {
   it("throws the server's error message", async () => {
     mockFetch({ detail: "Plex refused the request" }, { status: 502 });
 
-    await expect(overtureFetch("/api/settings")).rejects.toThrow("Plex refused the request");
+    await expect(overtureFetch(`${location.origin}/api/settings`)).rejects.toThrow(
+      "Plex refused the request",
+    );
   });
 
   it("normalizes validation arrays into readable messages", async () => {
