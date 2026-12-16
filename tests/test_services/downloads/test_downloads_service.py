@@ -86,6 +86,7 @@ lazy from tests.helpers.runtime_helpers import (
     make_image_cache,
     unused,
 )
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 @pytest.mark.parametrize(
@@ -415,12 +416,12 @@ async def test_shutdown_owns_remote_upload_until_it_settles(
                 )
             watch.tracking("Saga")(job_id)
             await queue.committed(session)
-            await asyncio.wait_for(entered.wait(), timeout=2)
+            await asyncio.wait_for(entered.wait(), timeout=HANG_GUARD)
             stopping = asyncio.create_task(runner.stop())
             await asyncio.sleep(0)
             assert not stopping.done()
             release.set()
-            await asyncio.wait_for(stopping, timeout=2)
+            await asyncio.wait_for(stopping, timeout=HANG_GUARD)
             watch.close()
             (outcome,) = [outcome async for outcome in watch.stream()]
         async with database.read_session() as session:
@@ -1492,7 +1493,7 @@ async def test_idle_workers_sleep_without_claiming_or_delaying_shutdown(
     try:
         await asyncio.sleep(0)
         claim.assert_not_awaited()
-        await asyncio.wait_for(runner.stop(), timeout=2)
+        await asyncio.wait_for(runner.stop(), timeout=HANG_GUARD)
         assert not runner.healthy
     finally:
         await runner.stop()
@@ -1541,7 +1542,7 @@ async def test_a_job_a_request_queues_goes_first_and_is_waited_on(
                     JobTarget.art(2, ArtType.POSTER, "https://images.test/chosen.jpg"),
                 )
         await queue.committed(session)
-        await asyncio.wait_for(both_ran.wait(), timeout=2)
+        await asyncio.wait_for(both_ran.wait(), timeout=HANG_GUARD)
     finally:
         await runner.stop()
 

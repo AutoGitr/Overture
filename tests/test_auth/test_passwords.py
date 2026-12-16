@@ -16,6 +16,7 @@ lazy from overture.utils.passwords import (
     validate_hash,
     verify_password,
 )
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 async def test_reset_invalidates_previous_sessions(
@@ -54,7 +55,7 @@ async def test_hash_work_is_limited_across_client_addresses(
             if active == 2:
                 entered.set()
         try:
-            assert release.wait(timeout=5)
+            assert release.wait(timeout=HANG_GUARD)
             return False
         finally:
             with guard:

@@ -22,6 +22,7 @@ lazy from overture.ws.connection_manager import (
 )
 lazy from tests.conftest import FakeMediaServerProvider, FakeWebSocket
 lazy from tests.helpers.runtime_helpers import NoopProviderRegistry, make_runtime
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 async def test_connect_broadcast_and_disconnect(
@@ -111,10 +112,10 @@ async def test_slow_snapshot_drops_dead_connection_without_blocking(
 
     await asyncio.wait_for(
         manager.send_realtime_snapshot(websocket, FakeSnapshotBuilder()),
-        timeout=1,
+        timeout=HANG_GUARD,
     )
 
-    await asyncio.wait_for(closed.wait(), timeout=1)
+    await asyncio.wait_for(closed.wait(), timeout=HANG_GUARD)
     assert manager.active_connections == 0
     await manager.close()
 
@@ -168,7 +169,7 @@ async def test_broadcast_fans_out_without_waiting_for_each_client(
     broadcast = asyncio.create_task(
         manager.broadcast("schedules.changed", {"kind": "sync"})
     )
-    await asyncio.wait_for(fast_client_sent.wait(), timeout=1)
+    await asyncio.wait_for(fast_client_sent.wait(), timeout=HANG_GUARD)
 
     assert len(fast_websocket.sent_text) == 1
     assert broadcast.done() is True

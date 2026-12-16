@@ -34,6 +34,7 @@ lazy from tests.helpers.runtime_helpers import (
     RecordingPublisher,
     unused,
 )
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 def _job(kind: JobKind) -> ManagedBackgroundJob:
@@ -118,7 +119,7 @@ async def test_a_scheduled_run_waits_for_the_other_side_and_reports_it() -> None
     assert ran == []
 
     release_scan.set()
-    await asyncio.wait_for(waiting, timeout=1)
+    await asyncio.wait_for(waiting, timeout=HANG_GUARD)
 
     assert ran == ["sync"]
     assert reports == ["Renamer scan", None]
@@ -147,7 +148,7 @@ async def test_a_waiting_run_holds_the_gate_while_its_slot_is_busy() -> None:
         gate.start("sync", sync, _held(asyncio.Event()))
 
     release_manual.set()
-    await asyncio.wait_for(waiting, timeout=1)
+    await asyncio.wait_for(waiting, timeout=HANG_GUARD)
     await _finish(art)
     assert gate.blocker("sync") is None
 
@@ -275,7 +276,7 @@ async def test_queued_and_waiting_schedules_report_why_and_announce_changes(
         await publisher.wait_until(first_waits_and_second_queues)
 
     release.set()
-    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=2)
+    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=HANG_GUARD)
     await engine.schedules.stop()
 
     assert ran == ["First", "Second"]

@@ -102,6 +102,7 @@ lazy from tests.helpers.sync_helpers import (
     RecordedReport,
     sync_full,
 )
+lazy from tests.helpers.waits import HANG_GUARD
 
 LIFECYCLE = ManagedJobLifecycle(JobKind.SYNC)
 
@@ -623,7 +624,7 @@ async def test_sync_schedule_waits_for_a_busy_slot(
     assert order == ["manual"]
 
     release.set()
-    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=2)
+    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=HANG_GUARD)
     assert order == ["manual", mode]
     await engine.schedules.stop()
 
@@ -988,7 +989,7 @@ async def test_incremental_sync_forwards_items_and_preserves_failed_checkpoints(
         session.add(record)
 
     await engine.schedules.run_now(schedule.id)
-    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=2)
+    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=HANG_GUARD)
     await engine.job.wait_idle()
 
     assert bool(reconciled) is (failure not in {"fetch", "cancel"})
@@ -1033,7 +1034,7 @@ async def test_first_incremental_poll_only_sets_the_checkpoint(
     schedule = await engine.schedules.create(body)
 
     await engine.schedules.run_now(schedule.id)
-    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=2)
+    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=HANG_GUARD)
 
     [saved] = await engine.schedules.all()
     assert saved.state.checkpoints.get(1) == now
@@ -1074,7 +1075,7 @@ async def test_a_poll_replaces_a_manual_result_and_retires_its_own(
         )
     )
     await engine.schedules.run_now(schedule.id)
-    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=2)
+    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=HANG_GUARD)
 
     assert engine.job.final_snapshot is None
     assert JobKind.SYNC not in await job_results.latest_runs(database)
@@ -1310,9 +1311,9 @@ async def test_only_a_full_sync_its_cron_starts_names_its_schedule(
 
     await engine.schedules.start()
     await engine.schedules.scheduler.trigger_job(f"saved_schedule:{schedule.id}")
-    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=5)
+    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=HANG_GUARD)
     await engine.schedules.run_now(schedule.id)
-    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=5)
+    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=HANG_GUARD)
 
     by_cron, by_hand = [
         payload for event, payload in publisher.events if event == "sync.completed"
@@ -1343,7 +1344,7 @@ async def test_a_scheduled_full_sync_names_its_schedule_and_retires_even_errors(
     )
 
     await engine.schedules.run_now(schedule.id)
-    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=5)
+    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=HANG_GUARD)
 
     [payload] = [
         payload for event, payload in publisher.events if event == "sync.completed"
@@ -1387,7 +1388,7 @@ async def test_a_clean_scheduled_full_sync_clears_its_own_result(
     )
 
     await engine.schedules.run_now(schedule.id)
-    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=5)
+    await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=HANG_GUARD)
 
     assert engine.job.final_snapshot is None
     [cleared] = [

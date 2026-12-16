@@ -56,6 +56,7 @@ lazy from tests.helpers.runtime_helpers import (
     make_local_assets,
     unused,
 )
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 def _assets_body(
@@ -405,7 +406,9 @@ async def test_assets_schedule_runs_selected_jobs(
     )
 
     await service.schedules.run_now(schedule.id)
-    await asyncio.wait_for(service.schedules.wait_for_pending_runs(), timeout=1)
+    await asyncio.wait_for(
+        service.schedules.wait_for_pending_runs(), timeout=HANG_GUARD
+    )
 
     assert sorted(started) == sorted(expected)
     await service.stop()

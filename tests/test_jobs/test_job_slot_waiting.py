@@ -10,6 +10,7 @@ lazy from overture.jobs.runner import JobContext
 lazy from overture.jobs.slot import ManagedBackgroundJob
 lazy from overture.utils.waiting import someone_waits, waited_on
 lazy from tests.helpers.publishers import NullEventPublisher
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 async def _hold(_context: JobContext, release: asyncio.Event) -> None:
@@ -50,7 +51,7 @@ async def test_start_when_idle_returns_immediately_for_a_free_slot() -> None:
     async def only(_context: JobContext) -> None:
         started.append("only")
 
-    await asyncio.wait_for(slot.start_when_idle(only), timeout=1)
+    await asyncio.wait_for(slot.start_when_idle(only), timeout=HANG_GUARD)
     if slot.task is not None:
         await slot.task
 
@@ -71,7 +72,7 @@ async def test_run_when_idle_reports_a_cancelled_run_to_its_caller() -> None:
     slot.task.cancel()
 
     with pytest.raises(RuntimeError, match="sync was cancelled"):
-        await asyncio.wait_for(waiter, timeout=1)
+        await asyncio.wait_for(waiter, timeout=HANG_GUARD)
     await slot.shutdown()
 
 
@@ -82,7 +83,7 @@ async def test_run_when_idle_reports_a_failed_run() -> None:
         raise OSError("disk gone")
 
     with pytest.raises(RuntimeError, match="sync failed") as failure:
-        await asyncio.wait_for(slot.run_when_idle(broken), timeout=1)
+        await asyncio.wait_for(slot.run_when_idle(broken), timeout=HANG_GUARD)
     assert isinstance(failure.value.__cause__, OSError)
     await slot.shutdown()
 

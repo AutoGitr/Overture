@@ -26,6 +26,7 @@ lazy from tests.helpers.runtime_helpers import (
     make_local_assets,
     unused,
 )
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 def _policy(tolerance: AspectRatioTolerance) -> CandidatePolicy:
@@ -311,7 +312,7 @@ async def test_one_hash_worker_compares_two_candidates_at_once(
             [ArtCandidate(url=f"https://ok.test/{n}.jpg") for n in range(5)],
         )
     )
-    await asyncio.wait_for(two_running.wait(), timeout=5)
+    await asyncio.wait_for(two_running.wait(), timeout=HANG_GUARD)
     for _ in range(10):
         await asyncio.sleep(0)
     assert peak == 2

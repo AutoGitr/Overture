@@ -26,6 +26,7 @@ lazy from overture.utils.errors import UnavailableError, UpstreamError
 lazy from overture.utils.process import ProcessResult
 lazy from overture.utils.progress import ProgressUpdate
 lazy from tests.helpers.pause_clock import PauseClock
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 @pytest.fixture(autouse=True)
@@ -703,7 +704,7 @@ async def test_youtube_requests_run_once_per_theme_download_worker(
     monkeypatch.setattr(module, "run_process", fake_run)
     resolver = YouTubeResolver(tmp_path, download_workers=3)
     searches = [asyncio.create_task(resolver.search(f"theme {n}")) for n in range(5)]
-    await asyncio.wait_for(three_running.wait(), timeout=5)
+    await asyncio.wait_for(three_running.wait(), timeout=HANG_GUARD)
     for _ in range(10):
         await asyncio.sleep(0)
     assert peak == 3

@@ -19,6 +19,7 @@ lazy from overture.schemas.settings import ConnectivityStatusResponse
 lazy from overture.version import APP_VERSION
 lazy from tests.helpers.media_servers import configure
 lazy from tests.helpers.runtime_helpers import make_runtime
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 def _record_shutdown(
@@ -135,7 +136,7 @@ async def test_runtime_starts_and_stops_managers_in_order(
         "assets.start",
         "catalog.start",
     ]
-    await asyncio.wait_for(connectivity_done.wait(), timeout=1)
+    await asyncio.wait_for(connectivity_done.wait(), timeout=HANG_GUARD)
     assert "status.map" in events
 
     await runtime.stop()

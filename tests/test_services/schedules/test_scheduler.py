@@ -13,6 +13,7 @@ lazy from overture.services.schedules.scheduler import (
     ScheduledJobInfo,
     SchedulerService,
 )
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 @dataclass(slots=True)
@@ -53,7 +54,7 @@ async def test_interval_dispatch_coalesces_and_preserves_phase(
     clock.current += timedelta(hours=3, seconds=20)
     scheduler.start()
     try:
-        await asyncio.wait_for(called.wait(), timeout=1)
+        await asyncio.wait_for(called.wait(), timeout=HANG_GUARD)
         assert scheduler.job_info("job").next_run == datetime.fromisoformat(
             "2026-03-29T06:30:00+02:00"
         )
@@ -80,7 +81,7 @@ async def test_registration_wakes_idle_loop_and_dispatches_cron(
             "2026-03-29T04:00:00+02:00"
         )
         clock.current = datetime(2026, 3, 29, 2, tzinfo=UTC)
-        await asyncio.wait_for(called.wait(), timeout=1)
+        await asyncio.wait_for(called.wait(), timeout=HANG_GUARD)
         assert scheduler.job_info("job").next_run == datetime.fromisoformat(
             "2026-03-30T04:00:00+02:00"
         )
@@ -105,7 +106,7 @@ async def test_replaced_job_does_not_overlap_active_callback(
     scheduler.set_interval_job("job", enabled=True, func=callback, minutes=1)
     active = scheduler.trigger_job("job")
     assert scheduler.trigger_job("job") is active
-    await asyncio.wait_for(entered.wait(), timeout=1)
+    await asyncio.wait_for(entered.wait(), timeout=HANG_GUARD)
     if remove_first:
         scheduler.remove_job("job")
     scheduler.set_interval_job("job", enabled=True, func=setter(replacement), minutes=1)

@@ -44,6 +44,7 @@ lazy from tests.helpers.runtime_helpers import (
     database_for,
     make_image_cache,
 )
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 def _store(tmp_path: Path) -> BackupStore:
@@ -209,7 +210,7 @@ async def test_inflight_backup_snapshot_and_durable_terminal_state(
     task = asyncio.create_task(backup_service.backup_now())
     stopping: asyncio.Task[None] | None = None
     try:
-        await asyncio.wait_for(entered.wait(), timeout=2)
+        await asyncio.wait_for(entered.wait(), timeout=HANG_GUARD)
         [snapshot] = builder.capture().jobs
         assert snapshot.event == "backup.progress"
         with pytest.raises(ConflictError):

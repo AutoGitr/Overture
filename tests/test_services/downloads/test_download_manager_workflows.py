@@ -59,6 +59,7 @@ lazy from tests.helpers.runtime_helpers import (
     make_runtime,
     unused,
 )
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 def _image_bytes(fmt: str, color: str = "red") -> bytes:
@@ -518,7 +519,7 @@ async def test_a_download_reaching_its_save_waits_for_a_cancel_being_committed(
         stored.status = JobStatus.CANCELLED
         session.add(stored)
         can_finish.set()
-        await asyncio.wait_for(saving.wait(), timeout=5)
+        await asyncio.wait_for(saving.wait(), timeout=HANG_GUARD)
         # Long enough for a save that does not wait for the cancel to write.
         await asyncio.sleep(0.2)
     await task

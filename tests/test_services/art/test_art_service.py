@@ -57,6 +57,7 @@ lazy from tests.helpers.runtime_helpers import (
     row_id,
     unused,
 )
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 class FakePublisher:
@@ -765,7 +766,7 @@ async def test_art_sources_fetch_independently_and_keep_successful_results(
             art_type=art_type,
             season_id=season_id,
         ),
-        timeout=2,
+        timeout=HANG_GUARD,
     )
 
     assert response.current_url == saved_url

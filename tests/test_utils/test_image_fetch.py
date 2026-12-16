@@ -29,6 +29,7 @@ lazy from overture.utils.image_fetch import (
     sniff_image_size,
 )
 lazy from tests.helpers.pause_clock import PauseClock
+lazy from tests.helpers.waits import HANG_GUARD
 
 PNG_DATA = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
@@ -407,7 +408,7 @@ async def test_a_transfer_without_slots_does_not_wait_for_shared_transfers() -> 
     async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
         fetched = await asyncio.wait_for(
             fetch_image("https://images.test/poster.png", client, transfer_slots=None),
-            timeout=1,
+            timeout=HANG_GUARD,
         )
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(
@@ -517,7 +518,7 @@ async def test_a_fetch_waiting_out_a_pause_holds_no_transfer_slot(
         )
         await waiting.wait()
         other = fetch_image("https://other.test/a.png", client, transfer_slots=slots)
-        assert (await asyncio.wait_for(other, timeout=1)).data == PNG_DATA
+        assert (await asyncio.wait_for(other, timeout=HANG_GUARD)).data == PNG_DATA
         release.set()
         assert (await paused).data == PNG_DATA
 
