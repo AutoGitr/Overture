@@ -5,8 +5,8 @@ import type {
   RemovalOption,
   RemovalTarget,
 } from "../../generated/rest/types.gen";
-import { sdkData } from "../rest/sdk";
 import { selectActions, type ConfirmChoice } from "../stores/notificationState.svelte";
+import { keysOf } from "../utils/records";
 
 type RemovalChoice = keyof AssetRemoval;
 
@@ -16,32 +16,28 @@ function files(asset: RemovableAsset, several: boolean): string {
   return several ? `${noun}s` : noun;
 }
 
-/** Each choice, worded for what is being removed. */
-function describe(choice: RemovalChoice, what: string, asset: RemovableAsset, several: boolean) {
-  const kept = asset === "theme" ? "the MP3" : "the image";
-  switch (choice) {
-    case "forget": {
-      return {
-        label: "Forget the selection",
-        description: `Overture no longer chooses ${what}; ${kept} stays in the media folder and on the server.`,
-      };
-    }
-    case "delete_file": {
-      return {
-        label: `Delete the local ${files(asset, several)}`,
-        description: `Deletes ${what} from the media folder.`,
-      };
-    }
-    case "delete_from_server": {
-      return {
-        label: "Delete from the media server",
-        description: `Deletes the copy of ${what} the media server shows.`,
-      };
-    }
-  }
-}
+/** A choice's label and description, worded for what is being removed. */
+type Wording = (
+  what: string,
+  asset: RemovableAsset,
+  several: boolean,
+) => { label: string; description: string };
 
-const CHOICES: readonly RemovalChoice[] = ["forget", "delete_file", "delete_from_server"];
+/** Each choice, in the order the dialog offers them. */
+const CHOICES: Record<RemovalChoice, Wording> = {
+  forget: (what, asset) => ({
+    label: "Forget the selection",
+    description: `Overture no longer chooses ${what}; ${asset === "theme" ? "the MP3" : "the image"} stays in the media folder and on the server.`,
+  }),
+  delete_file: (what, asset, several) => ({
+    label: `Delete the local ${files(asset, several)}`,
+    description: `Deletes ${what} from the media folder.`,
+  }),
+  delete_from_server: (what) => ({
+    label: "Delete from the media server",
+    description: `Deletes the copy of ${what} the media server shows.`,
+  }),
+};
 
 /** What a choice would change: how many of several targets, or nothing said for one. */
 function detail(option: RemovalOption, description: string, several: boolean): string {
@@ -62,10 +58,10 @@ export async function askRemoval(
   target: RemovalTarget,
   what: string,
 ): Promise<AssetRemoval | null> {
-  const options = await sdkData(getRemovalOptions({ body: target }));
+  const options = await getRemovalOptions({ body: target });
   const many = hasSeveral(target);
-  const choices: ConfirmChoice<RemovalChoice>[] = CHOICES.map((value) => {
-    const { label, description } = describe(value, what, target.asset, many);
+  const choices: ConfirmChoice<RemovalChoice>[] = keysOf(CHOICES).map((value) => {
+    const { label, description } = CHOICES[value](what, target.asset, many);
     return {
       value,
       label,

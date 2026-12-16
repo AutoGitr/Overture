@@ -25,7 +25,7 @@ export type SidebarSortDir = "asc" | "desc";
 export type StatusTone = "success" | "warning" | "danger" | "downloading";
 
 /** The hosts a selected artwork is attributed to. */
-export type ArtSource = keyof typeof SELECTED_ART_SOURCE_LABELS;
+export type SelectedArtSource = keyof typeof SELECTED_ART_SOURCE_LABELS;
 
 /** Which list a search or filter applies to. */
 export type ListScope = "library" | "collections" | "overturedb";

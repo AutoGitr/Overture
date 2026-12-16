@@ -1,5 +1,4 @@
 import { getRealtimeSnapshot } from "../../generated/rest/sdk.gen";
-import { sdkData } from "../rest/sdk";
 import { realtimeStream } from "./stream";
 
 /**
@@ -9,7 +8,7 @@ import { realtimeStream } from "./stream";
  *   change it announces, so without any the data the client holds is current.
  */
 export async function loadRealtimeSnapshot(signal: AbortSignal): Promise<boolean> {
-  const snapshot = await sdkData(getRealtimeSnapshot({ signal }));
+  const snapshot = await getRealtimeSnapshot({ signal });
   signal.throwIfAborted();
   const news = !realtimeStream.covers(snapshot);
   realtimeStream.applySnapshot(snapshot);

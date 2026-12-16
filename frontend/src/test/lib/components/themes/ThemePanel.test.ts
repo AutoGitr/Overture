@@ -80,9 +80,10 @@ describe("ThemePanel search", () => {
     settingsState.load(appSettings({ workflow: "themes" }));
     showItem(mediaItem({ title: "Alien" }));
     vi.resetAllMocks();
-    searchYoutube.mockResolvedValue({ data: { results: [] } });
+    searchYoutube.mockResolvedValue({ results: [] });
     selectTheme.mockResolvedValue({
-      data: { selection: { job_id: "theme-job", status: "enqueued" }, item: mediaItem({ id: 1 }) },
+      selection: { job_id: "theme-job", status: "enqueued" },
+      item: mediaItem({ id: 1 }),
     });
   });
 
@@ -104,9 +105,7 @@ describe("ThemePanel search", () => {
 
   it("treats a missing OvertureDB entry as a normal empty result", async () => {
     storeCatalogStatus(catalogStatus());
-    getCatalogSources.mockResolvedValue({
-      data: { found: false, item: null, seasons: [] },
-    });
+    getCatalogSources.mockResolvedValue({ found: false, item: null, seasons: [] });
 
     renderPanel();
 
@@ -156,11 +155,9 @@ describe("ThemePanel search", () => {
       storeCatalogStatus(catalogStatus());
       showItem(mediaItem({ id: 7, assets: { theme: { youtube_id: current } } }));
       getCatalogSources.mockResolvedValue({
-        data: {
-          found: true,
-          item: { youtube_id_overturedb: primary, youtube_id_themerrdb: secondary },
-          seasons: [],
-        },
+        found: true,
+        item: { youtube_id_overturedb: primary, youtube_id_themerrdb: secondary },
+        seasons: [],
       });
       renderPanel();
 
@@ -209,36 +206,32 @@ describe("ThemePanel search", () => {
       }),
     );
     getCatalogSources.mockResolvedValue({
-      data: {
-        found: true,
-        item: {
-          youtube_id_overturedb: "overture_yt",
-          youtube_id_themerrdb: "themerr_yt",
-        },
-        seasons: [],
+      found: true,
+      item: {
+        youtube_id_overturedb: "overture_yt",
+        youtube_id_themerrdb: "themerr_yt",
       },
+      seasons: [],
     });
     searchYoutube.mockResolvedValue({
-      data: {
-        results: [
-          {
-            id: "overture_yt",
-            title: "Alien Overture Suite",
-            channel: "OST Channel",
-            duration: 200,
-            thumbnail: null,
-            url: "https://youtu.be/overture_yt",
-          },
-          {
-            id: "search_yt",
-            title: "Alien Search Result",
-            channel: "Search Channel",
-            duration: 180,
-            thumbnail: null,
-            url: "https://youtu.be/search_yt",
-          },
-        ],
-      },
+      results: [
+        {
+          id: "overture_yt",
+          title: "Alien Overture Suite",
+          channel: "OST Channel",
+          duration: 200,
+          thumbnail: null,
+          url: "https://youtu.be/overture_yt",
+        },
+        {
+          id: "search_yt",
+          title: "Alien Search Result",
+          channel: "Search Channel",
+          duration: 180,
+          thumbnail: null,
+          url: "https://youtu.be/search_yt",
+        },
+      ],
     });
 
     renderPanel();
@@ -279,28 +272,24 @@ describe("ThemePanel search", () => {
       }),
     );
     getCatalogSources.mockResolvedValue({
-      data: {
-        found: true,
-        item: {
-          youtube_id_overturedb: "overture_yt",
-          youtube_id_themerrdb: "themerr_yt",
-        },
-        seasons: [],
+      found: true,
+      item: {
+        youtube_id_overturedb: "overture_yt",
+        youtube_id_themerrdb: "themerr_yt",
       },
+      seasons: [],
     });
     searchYoutube.mockResolvedValue({
-      data: {
-        results: [
-          {
-            id: "themerr_yt",
-            title: "Alien OST - Main Title",
-            channel: "Soundtrack Collector",
-            duration: 145,
-            thumbnail: null,
-            url: "https://youtu.be/themerr_yt",
-          },
-        ],
-      },
+      results: [
+        {
+          id: "themerr_yt",
+          title: "Alien OST - Main Title",
+          channel: "Soundtrack Collector",
+          duration: 145,
+          thumbnail: null,
+          url: "https://youtu.be/themerr_yt",
+        },
+      ],
     });
 
     renderPanel();
@@ -312,26 +301,22 @@ describe("ThemePanel search", () => {
 
   it("keeps search results available when a download fails and permits retry", async () => {
     searchYoutube.mockResolvedValue({
-      data: {
-        results: [
-          {
-            channel: "Studio",
-            duration: 120,
-            id: "video-1",
-            thumbnail: null,
-            title: "Alien Theme",
-            url: "https://youtu.be/video-1",
-          },
-        ],
-      },
+      results: [
+        {
+          channel: "Studio",
+          duration: 120,
+          id: "video-1",
+          thumbnail: null,
+          title: "Alien Theme",
+          url: "https://youtu.be/video-1",
+        },
+      ],
     });
     selectTheme
       .mockRejectedValueOnce(new ApiError("Download unavailable", 503))
       .mockResolvedValueOnce({
-        data: {
-          selection: { job_id: "theme-job", status: "enqueued" },
-          item: mediaItem({ id: 1 }),
-        },
+        selection: { job_id: "theme-job", status: "enqueued" },
+        item: mediaItem({ id: 1 }),
       });
     renderPanel();
 
@@ -409,11 +394,9 @@ describe("ThemePanel search", () => {
   it("fetches catalog themes apart from the search, which runs only once", async () => {
     storeCatalogStatus(catalogStatus());
     getCatalogSources.mockResolvedValue({
-      data: {
-        found: true,
-        item: { youtube_id_overturedb: "overture_yt", youtube_id_themerrdb: null },
-        seasons: [],
-      },
+      found: true,
+      item: { youtube_id_overturedb: "overture_yt", youtube_id_themerrdb: null },
+      seasons: [],
     });
     renderPanel();
 
@@ -450,18 +433,17 @@ describe("ThemePanel for TMDB titles", () => {
       existing_item_id: null,
       seasons: [],
     });
-    getTmdbCatalogSources.mockResolvedValue({
-      data: { found: false, item: null, seasons: [] },
-    });
+    getTmdbCatalogSources.mockResolvedValue({ found: false, item: null, seasons: [] });
     searchYoutube.mockResolvedValue({
-      data: { results: [{ id: "abcDEF123_4", title: "Main Theme", duration: 95 }] },
+      results: [{ id: "abcDEF123_4", title: "Main Theme", duration: 95 }],
     });
   });
 
   it("searches by title and stores the title with its first theme", async () => {
     const stored = mediaItem({ id: 9, title: "The Matrix" });
     selectTmdbTheme.mockResolvedValue({
-      data: { selection: { job_id: null, status: "selected" }, item: stored },
+      selection: { job_id: null, status: "selected" },
+      item: stored,
     });
     renderPanel();
 

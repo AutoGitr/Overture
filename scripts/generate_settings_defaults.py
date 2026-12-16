@@ -34,6 +34,7 @@ lazy from overture.domain import (
     ArtSource,
     ArtType,
     AspectRatioTolerance,
+    CatalogMediaType,
     CollectionOrder,
     CollectionPosterStyle,
     FilterOperator,
@@ -232,6 +233,8 @@ def render_settings_defaults() -> str:
             },
         ),
         ("SERVER_ASSETS", [asset.value for asset in ServerAsset]),
+        ("MEDIA_TYPES", [media_type.value for media_type in MediaType]),
+        ("CATALOG_MEDIA_TYPES", [media_type.value for media_type in CatalogMediaType]),
         (
             "SEASON_ART_TYPES",
             [art_type.value for art_type in ArtType if art_type.owned_by_season],

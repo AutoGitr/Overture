@@ -4,11 +4,10 @@ import {
   type CollectingJobEvent,
 } from "../../../lib/stores/collectingJobState.svelte";
 import { jobEvent, logEntry } from "../../helpers/fixtures";
+import type { JobResults } from "../../../generated/rest/types.gen";
 
-type Answer = { data: unknown };
-// Only `data` of the SDK's answer matters to this store.
 const { fetchResults } = vi.hoisted(() => ({
-  fetchResults: vi.fn<(options: { path: { run_id: string } }) => Promise<Answer>>(),
+  fetchResults: vi.fn<(options: { path: { run_id: string } }) => Promise<JobResults>>(),
 }));
 vi.mock("../../../generated/rest/sdk.gen", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../generated/rest/sdk.gen")>()),
@@ -28,8 +27,9 @@ function event(overrides: Partial<FindingEvent> = {}): FindingEvent {
   return { ...jobEvent(), results_total: null, findings: null, findings_found: null, ...overrides };
 }
 
-const stored = (run: string, ids: number[]): Answer => ({
-  data: { run_id: run, items: ids.map((id) => ({ id })) },
+const stored = (run: string, ids: number[]): JobResults => ({
+  run_id: run,
+  items: ids.map((id) => ({ id })),
 });
 const range = (count: number) => Array.from({ length: count }, (_, i) => i);
 const ids = (state: CollectingJobState<FindingEvent, Finding>) =>
@@ -94,7 +94,7 @@ describe("a collecting job's findings", () => {
   });
 
   it("fetches again while findings were stored during a fetch", async () => {
-    const { promise, resolve: answer } = Promise.withResolvers<Answer>();
+    const { promise, resolve: answer } = Promise.withResolvers<JobResults>();
     fetchResults.mockImplementationOnce(async () => promise);
     fetchResults.mockResolvedValueOnce(stored("run", range(3)));
     const state = makeState();
@@ -132,7 +132,7 @@ describe("a collecting job's findings", () => {
   });
 
   it("drops a late answer for a run that was replaced", async () => {
-    const { promise, resolve: answerOld } = Promise.withResolvers<Answer>();
+    const { promise, resolve: answerOld } = Promise.withResolvers<JobResults>();
     fetchResults.mockImplementationOnce(async () => promise);
     const state = makeState();
     state.handleCompleted(event({ run_id: "old", results_total: 1 }));

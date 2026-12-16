@@ -89,8 +89,8 @@ describe("CollectionThemePanel search", () => {
     queryClient.clear();
     show(collection({ id: 1, title: "Star Wars" }));
     vi.resetAllMocks();
-    searchYoutube.mockResolvedValue({ data: { results: [] } });
-    setCollectionTheme.mockResolvedValue({ data: { job_id: "col-theme-job" } });
+    searchYoutube.mockResolvedValue({ results: [] });
+    setCollectionTheme.mockResolvedValue({ job_id: "col-theme-job" });
   });
 
   it("switches search button label to Select when input is a YouTube URL and selects directly on click", async () => {
@@ -137,7 +137,7 @@ describe("CollectionThemePanel theme state", () => {
   beforeEach(() => {
     queryClient.clear();
     vi.resetAllMocks();
-    searchYoutube.mockResolvedValue({ data: { results: [] } });
+    searchYoutube.mockResolvedValue({ results: [] });
   });
 
   it("shows no facts about an assigned theme", () => {
@@ -167,13 +167,11 @@ describe("CollectionThemePanel theme state", () => {
 
   it("removes the theme from the media server once confirmed", async () => {
     getRemovalOptions.mockResolvedValue({
-      data: {
-        forget: { count: 1 },
-        delete_file: { count: 0, unavailable: "Plex keeps collection themes itself" },
-        delete_from_server: { count: 1 },
-      },
+      forget: { count: 1 },
+      delete_file: { count: 0, unavailable: "Plex keeps collection themes itself" },
+      delete_from_server: { count: 1 },
     });
-    deleteCollectionTheme.mockResolvedValue({ data: { status: "ok", theme: asset("theme") } });
+    deleteCollectionTheme.mockResolvedValue({ status: "ok", theme: asset("theme") });
     show(withAsset(starWars, "theme", { status: "complete", youtube_id: "abc12345678" }));
     await renderPage();
 
@@ -197,7 +195,7 @@ describe("CollectionThemePanel theme state", () => {
   });
 
   it("toggles monitoring with the server's answer and reports a failure", async () => {
-    setCollectionMonitored.mockResolvedValueOnce({ data: { monitored: false } });
+    setCollectionMonitored.mockResolvedValueOnce({ monitored: false });
     show({ ...starWars, monitored: true });
     await renderPage();
 
@@ -230,7 +228,7 @@ describe("CollectionThemePanel theme state", () => {
   });
 
   it("tracks the chosen theme's download", async () => {
-    setCollectionTheme.mockResolvedValue({ data: { job_id: "job-1" } });
+    setCollectionTheme.mockResolvedValue({ job_id: "job-1" });
     show(starWars);
     await renderPage();
     const input = await screen.findByLabelText("Search collection themes");
@@ -251,7 +249,7 @@ describe("Jellyfin collection themes", () => {
   beforeEach(() => {
     queryClient.clear();
     vi.resetAllMocks();
-    searchYoutube.mockResolvedValue({ data: { results: [] } });
+    searchYoutube.mockResolvedValue({ results: [] });
   });
   it("offers catalog themes when Jellyfin's collection folder is writable", async () => {
     show(

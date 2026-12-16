@@ -31,16 +31,14 @@ const defaultCatalogStatus = vi.hoisted(() => ({
 
 vi.mock("../../../../generated/rest/sdk.gen", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../generated/rest/sdk.gen")>()),
-  listServerLibraries: async () => ({ data: await libraries() }),
-  listSyncSchedules: async () => ({ data: await schedules() }),
-  getCatalogStatus: async () => ({ data: await catalogStatus() }),
-  listCollectionGroups: async () => ({
-    data: [
-      { name: "Sagas", set: null },
-      { name: "Ungrouped", set: null },
-    ],
-  }),
-  listCollections: async () => ({ data: await collections() }),
+  listServerLibraries: async () => await libraries(),
+  listSyncSchedules: async () => await schedules(),
+  getCatalogStatus: async () => await catalogStatus(),
+  listCollectionGroups: async () => [
+    { name: "Sagas", set: null },
+    { name: "Ungrouped", set: null },
+  ],
+  listCollections: async () => await collections(),
 }));
 vi.mock("../../../../generated/rest/@tanstack/svelte-query.gen", async (importOriginal) => ({
   ...(await importOriginal<

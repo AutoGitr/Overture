@@ -1,6 +1,7 @@
 import { readJson, writeJson } from "./storage";
 
-export type ThemeMode = "system" | "dark" | "light";
+const THEME_MODES = ["system", "dark", "light"] as const;
+export type ThemeMode = (typeof THEME_MODES)[number];
 type ContrastMode = "standard" | "more";
 
 export type AppearancePreferences = {
@@ -21,7 +22,6 @@ export const DEFAULT_APPEARANCE: AppearancePreferences = {
   showBackgroundImage: true,
 };
 
-const THEME_MODES: readonly ThemeMode[] = ["system", "dark", "light"];
 export const DARK_QUERY = "(prefers-color-scheme: dark)";
 
 export function normalizeHexColor(value: string): string | null {

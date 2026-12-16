@@ -57,9 +57,9 @@ describe.each([
       showInSidebar({ current: null });
       uiState.openOperations(initialTab);
       state.reset();
-      getFolderRoots.mockResolvedValue({ data: { movies: ["/movies"], shows: [] } });
-      start.mockResolvedValue({ data: { status: "started" } });
-      stop.mockResolvedValue({ data: { status: "stopping" } });
+      getFolderRoots.mockResolvedValue({ movies: ["/movies"], shows: [] });
+      start.mockResolvedValue({ status: "started" });
+      stop.mockResolvedValue({ status: "stopping" });
     });
 
     it("keeps failed folder loading distinct from empty folders and permits retry", async () => {
@@ -68,7 +68,7 @@ describe.each([
       expect(await screen.findByRole("alert")).toHaveTextContent("Folders unavailable");
       expect(screen.queryByText("No media folders found.")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: startLabel })).toBeDisabled();
-      getFolderRoots.mockResolvedValue({ data: { movies: ["/movies"], shows: [] } });
+      getFolderRoots.mockResolvedValue({ movies: ["/movies"], shows: [] });
       await fireEvent.click(screen.getByRole("button", { name: "Retry folders" }));
       expect(await screen.findByRole("checkbox", { name: "/movies" })).toBeVisible();
     });

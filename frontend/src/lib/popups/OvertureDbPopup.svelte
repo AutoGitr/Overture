@@ -3,7 +3,6 @@
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import { createMutation, createQuery } from "@tanstack/svelte-query";
   import { exportCatalogSelections } from "../../generated/rest/sdk.gen";
-  import { sdkData } from "../rest/sdk";
   import type { CatalogStatus, CatalogSyncOutcome } from "../../generated/rest/types.gen";
   import {
     getCatalogStatusOptions,
@@ -38,7 +37,7 @@
 
   const feedback = createNotifier();
   const exportRequest = createMutation(() => ({
-    mutationFn: async () => sdkData(exportCatalogSelections()),
+    mutationFn: async () => exportCatalogSelections(),
   }));
 
   async function exportSelections() {

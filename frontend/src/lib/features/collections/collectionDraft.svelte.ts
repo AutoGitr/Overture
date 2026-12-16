@@ -1,6 +1,6 @@
 import { createMutation, createQuery } from "@tanstack/svelte-query";
 import { SvelteMap } from "svelte/reactivity";
-import { UNMANAGED_GROUP } from "../../../generated/settings";
+import { MEDIA_TYPES, UNMANAGED_GROUP } from "../../../generated/settings";
 import {
   createCollectionMutation,
   getCollectionGroupPolicyOptions,
@@ -362,7 +362,7 @@ export class CollectionDraft extends CollectionRuleForm {
    * themes stay at Default, which the group and this install decide.
    */
   private fillCollection(collection: PortableCollectionOutput) {
-    for (const mediaType of ["movie", "show"] as const) {
+    for (const mediaType of MEDIA_TYPES) {
       const criteria = collection.criteria[mediaType];
       // A library of the kind chosen later starts with the preset's criteria.
       if (criteria) this.lastCriteria.set(mediaType, criteria);

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { loadRealtimeSnapshot } from "../../../lib/realtime/bootstrap";
 import { realtimeStream } from "../../../lib/realtime/stream";
 import * as sdk from "../../../generated/rest/sdk.gen";
+import { realtimeSnapshot } from "../../helpers/fixtures";
 
 vi.mock("../../../generated/rest/sdk.gen", () => ({
   getRealtimeSnapshot: vi.fn(),
@@ -10,13 +11,8 @@ vi.mock("../../../generated/rest/sdk.gen", () => ({
 describe("loadRealtimeSnapshot", () => {
   it("fetches snapshot and applies it to realtimeStream", async () => {
     const applySpy = vi.spyOn(realtimeStream, "applySnapshot").mockImplementation(() => true);
-    const mockSnapshot = { timestamp: "2026-01-01T00:00:00Z" };
-    vi.mocked(sdk.getRealtimeSnapshot).mockResolvedValueOnce({
-      data: mockSnapshot,
-      error: undefined,
-      request: new Request("http://localhost"),
-      response: new Response(),
-    } as unknown as Awaited<ReturnType<typeof sdk.getRealtimeSnapshot>>);
+    const mockSnapshot = realtimeSnapshot();
+    vi.mocked(sdk.getRealtimeSnapshot).mockResolvedValueOnce(mockSnapshot);
 
     const controller = new AbortController();
     await loadRealtimeSnapshot(controller.signal);
@@ -29,12 +25,7 @@ describe("loadRealtimeSnapshot", () => {
     const controller = new AbortController();
     controller.abort();
 
-    vi.mocked(sdk.getRealtimeSnapshot).mockResolvedValueOnce({
-      data: {},
-      error: undefined,
-      request: new Request("http://localhost"),
-      response: new Response(),
-    } as unknown as Awaited<ReturnType<typeof sdk.getRealtimeSnapshot>>);
+    vi.mocked(sdk.getRealtimeSnapshot).mockResolvedValueOnce(realtimeSnapshot());
 
     await expect(loadRealtimeSnapshot(controller.signal)).rejects.toThrow();
   });

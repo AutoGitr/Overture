@@ -23,7 +23,7 @@ describe("RenamerTab results", () => {
     queryClient.clear();
     renamerState.reset();
     uiState.openOperations("renamer");
-    getFolderRoots.mockResolvedValue({ data: { movies: ["/movies"], shows: [] } });
+    getFolderRoots.mockResolvedValue({ movies: ["/movies"], shows: [] });
   });
 
   it("applies successful asset renames to the completed scan", async () => {
@@ -48,9 +48,7 @@ describe("RenamerTab results", () => {
       }),
     );
     renameAssets.mockResolvedValue({
-      data: {
-        results: [{ current_path: "/movies/Movie/movie.jpg", status: "renamed" }],
-      },
+      results: [{ current_path: "/movies/Movie/movie.jpg", status: "renamed" }],
     });
     renderWithQueryClient(OperationsPopup);
 
@@ -91,7 +89,7 @@ describe("RenamerTab results", () => {
       }),
     );
     deleteAssets.mockResolvedValue({
-      data: { results: [{ current_path: "/movies/Movie/folder.jpg", status: "deleted" }] },
+      results: [{ current_path: "/movies/Movie/folder.jpg", status: "deleted" }],
     });
     renderWithQueryClient(OperationsPopup);
 

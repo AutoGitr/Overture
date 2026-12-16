@@ -6,7 +6,6 @@ import { resetRealtimeProjection } from "../realtime/projector";
 import { realtimeTransport } from "../realtime/transport";
 import { forgetCache, restoreCache } from "../rest/persistedCache";
 import { queryClient } from "../rest/queryClient";
-import { sdkData } from "../rest/sdk";
 import { resetTransportSession, setUnauthorizedHandler } from "../rest/transport";
 import { settingsState } from "../stores/settingsState.svelte";
 import { uiState } from "../stores/uiState.svelte";
@@ -43,8 +42,8 @@ class Session {
     try {
       const signal = AbortSignal.timeout(15_000);
       const [result, config] = await Promise.all([
-        sdkData(me({ signal })),
-        sdkData(authConfig({ signal })),
+        me({ signal }),
+        authConfig({ signal }),
         restoreCache(),
       ]);
       if (revision !== this.revision) return;
@@ -77,7 +76,7 @@ class Session {
     if (revision !== this.revision) return;
     window.history.replaceState(null, "", SIGNED_OUT_PATH);
     try {
-      const result = await sdkData(logout({ signal: AbortSignal.timeout(15_000) }));
+      const result = await logout({ signal: AbortSignal.timeout(15_000) });
       if (revision !== this.revision) return;
       if (result.redirect_url === SIGNED_OUT_PATH) this.phase = "anonymous";
       else window.location.replace(result.redirect_url);

@@ -3,7 +3,7 @@ import type {
   CollectionRead,
   MediaItemRead,
   MediaItemSummary,
-  ProxyCollectionImageData,
+  ImageSize,
   SeasonRead,
 } from "../../generated/rest/types.gen";
 import {
@@ -20,8 +20,6 @@ import { SELECTED_ART_SOURCE_LABELS } from "../../generated/settings";
 export type MediaItemLike = MediaItemSummary | MediaItemRead;
 
 /** The rendition sized for the detail page; no size means the original image. */
-type ImageSize = NonNullable<NonNullable<ProxyCollectionImageData["query"]>["size"]>;
-
 /**
  * How a remote poster (TMDB, fanart.tv, TheTVDB) is shown: by its preview,
  * the size of an art grid card and of the detail poster, when its source has

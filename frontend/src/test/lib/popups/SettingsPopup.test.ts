@@ -42,7 +42,7 @@ function storedSettings() {
 describe("SettingsPopup", () => {
   beforeEach(() => {
     queryClient.clear();
-    getCatalogStatus.mockResolvedValue({ data: catalogStatus() });
+    getCatalogStatus.mockResolvedValue(catalogStatus());
     uiState.openPopupByName("settings");
     settingsState.load(
       appSettings({
@@ -56,11 +56,11 @@ describe("SettingsPopup", () => {
       }),
     );
     queryClient.setQueryData(getSettingsOptions().queryKey, storedSettings());
-    getSettings.mockResolvedValue({ data: storedSettings() });
+    getSettings.mockResolvedValue(storedSettings());
   });
 
   it("closes without saving when cancel is clicked", async () => {
-    updateSettings.mockResolvedValue({ data: storedSettings() });
+    updateSettings.mockResolvedValue(storedSettings());
     renderWithQueryClient(SettingsPopup);
 
     await chooseOption(screen.getByRole("combobox", { name: "Workflow" }), "Themes");
@@ -101,12 +101,10 @@ describe("SettingsPopup", () => {
 
   it("saves the workflow and completion policy independently of navigation", async () => {
     updateSettings.mockResolvedValue({
-      data: {
-        ...storedSettings(),
-        workflow: "art_and_themes",
-        auto_unmonitor: "art_and_theme",
-        auto_advance: "off",
-      },
+      ...storedSettings(),
+      workflow: "art_and_themes",
+      auto_unmonitor: "art_and_theme",
+      auto_advance: "off",
     });
     renderWithQueryClient(SettingsPopup);
     await chooseOption(screen.getByRole("combobox", { name: "Workflow" }), "Art & Themes");
@@ -129,7 +127,7 @@ describe("SettingsPopup", () => {
   });
 
   it("chooses an auto-advance mode, enabling Skip completed once it moves on", async () => {
-    updateSettings.mockResolvedValue({ data: { ...storedSettings(), auto_advance: "slots" } });
+    updateSettings.mockResolvedValue({ ...storedSettings(), auto_advance: "slots" });
     renderWithQueryClient(SettingsPopup);
     expect(screen.getByLabelText("Skip completed slots and items")).toBeDisabled();
     await fireEvent.click(screen.getByRole("radio", { name: "Slots" }));
@@ -145,11 +143,9 @@ describe("SettingsPopup", () => {
 
   it("saves editable settings and applies the returned server settings", async () => {
     updateSettings.mockResolvedValue({
-      data: {
-        ...storedSettings(),
-        workflow: "themes",
-        auto_match_art: false,
-      },
+      ...storedSettings(),
+      workflow: "themes",
+      auto_match_art: false,
     });
     renderWithQueryClient(SettingsPopup);
 
@@ -170,9 +166,7 @@ describe("SettingsPopup", () => {
   });
 
   it("saves theme loudness normalization, on by default", async () => {
-    updateSettings.mockResolvedValue({
-      data: { ...storedSettings(), normalize_theme_loudness: false },
-    });
+    updateSettings.mockResolvedValue({ ...storedSettings(), normalize_theme_loudness: false });
     renderWithQueryClient(SettingsPopup);
 
     const normalize = screen.getByLabelText("Normalize theme loudness");
@@ -199,9 +193,7 @@ describe("SettingsPopup", () => {
       const collectionsKey = listCollectionsOptions().queryKey;
       queryClient.setQueryData(collectionsKey, []);
       queryClient.setQueryData(itemsKey, { items: [], total: 0 });
-      updateSettings.mockResolvedValue({
-        data: { ...storedSettings(), aspect_ratio_tolerance: tolerance },
-      });
+      updateSettings.mockResolvedValue({ ...storedSettings(), aspect_ratio_tolerance: tolerance });
       renderWithQueryClient(SettingsPopup);
 
       await chooseOption(
@@ -226,7 +218,7 @@ describe("SettingsPopup", () => {
   });
 
   it("persists and applies appearance only when settings are saved", async () => {
-    updateSettings.mockResolvedValue({ data: { ...storedSettings(), workflow: "art" } });
+    updateSettings.mockResolvedValue({ ...storedSettings(), workflow: "art" });
     renderWithQueryClient(SettingsPopup);
     const theme = within(screen.getByRole("radiogroup", { name: "Theme" }));
     expect(theme.getByLabelText("System")).toBeChecked();
@@ -244,7 +236,7 @@ describe("SettingsPopup", () => {
   });
 
   it("persists and applies a custom accent when edited and saved", async () => {
-    updateSettings.mockResolvedValue({ data: { ...storedSettings(), workflow: "art" } });
+    updateSettings.mockResolvedValue({ ...storedSettings(), workflow: "art" });
     renderWithQueryClient(SettingsPopup);
 
     const accentInput = screen.getByLabelText("Accent color hex value");
@@ -269,9 +261,7 @@ describe("SettingsPopup", () => {
       "Settings unavailable",
     );
     expect(screen.getByRole("combobox", { name: "Workflow" })).toBeDisabled();
-    getSettings.mockResolvedValue({
-      data: appSettings({ workflow: "themes" }),
-    });
+    getSettings.mockResolvedValue(appSettings({ workflow: "themes" }));
     await fireEvent.click(screen.getByRole("button", { name: "Retry settings" }));
     await waitFor(() =>
       expect(screen.getByRole("combobox", { name: "Workflow" })).toHaveTextContent("Themes"),
@@ -294,7 +284,7 @@ describe("SettingsPopup", () => {
   });
 
   it("puts every field back to its default, and saves them only on Save", async () => {
-    updateSettings.mockResolvedValue({ data: storedSettings() });
+    updateSettings.mockResolvedValue(storedSettings());
     renderWithQueryClient(SettingsPopup);
     await fireEvent.click(screen.getByLabelText("Increase contrast"));
 

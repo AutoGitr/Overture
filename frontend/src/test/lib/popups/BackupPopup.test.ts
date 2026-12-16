@@ -41,10 +41,10 @@ describe("BackupPopup", () => {
   beforeEach(() => {
     queryClient.clear();
     backupState.reset();
-    getBackupSchedule.mockResolvedValue({ data: schedule });
-    listBackups.mockResolvedValue({ data: backups });
-    updateBackupSchedule.mockResolvedValue({ data: schedule });
-    createBackup.mockResolvedValue({ data: { filename: "overture-backup.zip", removed: [] } });
+    getBackupSchedule.mockResolvedValue(schedule);
+    listBackups.mockResolvedValue(backups);
+    updateBackupSchedule.mockResolvedValue(schedule);
+    createBackup.mockResolvedValue({ filename: "overture-backup.zip", removed: [] });
   });
 
   it("keeps the schedule locked until a failed read is successfully retried", async () => {
@@ -54,7 +54,7 @@ describe("BackupPopup", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Schedule unavailable");
     // Nothing to edit until the schedule is read.
     expect(screen.queryByLabelText("Cron expression")).toBeNull();
-    getBackupSchedule.mockResolvedValue({ data: schedule });
+    getBackupSchedule.mockResolvedValue(schedule);
     await fireEvent.click(screen.getByRole("button", { name: "Retry backup schedule" }));
     await waitFor(() => expect(screen.getByLabelText("Cron expression")).toHaveValue("0 4 * * *"));
     // The server reads the expression on its own clock, which the field names.
@@ -106,7 +106,7 @@ describe("BackupPopup", () => {
     renderWithQueryClient(BackupPopup);
     expect(await screen.findByRole("alert")).toHaveTextContent("Backups unavailable");
     expect(screen.queryByText("No backups yet.")).not.toBeInTheDocument();
-    listBackups.mockResolvedValue({ data: { directory: "/config/backups", backups: [] } });
+    listBackups.mockResolvedValue({ directory: "/config/backups", backups: [] });
     await fireEvent.click(screen.getByRole("button", { name: "Retry backups" }));
     expect(await screen.findByText("No backups yet.")).toBeInTheDocument();
   });
@@ -123,7 +123,7 @@ describe("BackupPopup", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Showing last loaded data.");
     expect(screen.getByText("overture-backup.zip")).toBeVisible();
     expect(screen.getByLabelText("Cron expression")).toHaveValue("0 6 * * *");
-    listBackups.mockResolvedValue({ data: backups });
+    listBackups.mockResolvedValue(backups);
     await fireEvent.click(screen.getByRole("button", { name: "Retry backups" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
@@ -163,14 +163,12 @@ describe("BackupPopup retention feedback", () => {
   beforeEach(() => {
     queryClient.clear();
     backupState.reset();
-    getBackupSchedule.mockResolvedValue({ data: schedule });
-    listBackups.mockResolvedValue({ data: backups });
+    getBackupSchedule.mockResolvedValue(schedule);
+    listBackups.mockResolvedValue(backups);
   });
 
   it("says which backups the retention removed and where backups are saved", async () => {
-    createBackup.mockResolvedValue({
-      data: { filename: "overture_new.db", removed: ["overture_old.db"] },
-    });
+    createBackup.mockResolvedValue({ filename: "overture_new.db", removed: ["overture_old.db"] });
     renderWithQueryClient(BackupPopup);
     expect(await screen.findByText("/config/backups")).toBeVisible();
     await fireEvent.click(screen.getByRole("button", { name: "Back up now" }));
@@ -180,7 +178,7 @@ describe("BackupPopup retention feedback", () => {
   });
 
   it("refreshes the backup list after saving, because saving applies the retention", async () => {
-    updateBackupSchedule.mockResolvedValue({ data: schedule });
+    updateBackupSchedule.mockResolvedValue(schedule);
     renderWithQueryClient(BackupPopup);
     await screen.findByText("overture-backup.zip");
     listBackups.mockClear();

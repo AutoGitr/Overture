@@ -1,7 +1,6 @@
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { getJobLog } from "../../generated/rest/sdk.gen";
 import type { JobEnvelope, JobLogEntry, JobOutcome } from "../../generated/ws";
-import { sdkData } from "../rest/sdk";
 import { settingsState } from "./settingsState.svelte";
 import { errorMessage } from "../utils/errors";
 import { OUTCOMES, OUTCOME_TONES } from "../utils/operations/jobLog";
@@ -245,13 +244,11 @@ export class JobLogFeed {
       this.hidden.size > 0 ? OUTCOMES.filter((shown) => !this.hidden.has(shown)) : undefined;
     const hide_server = this.hiddenServers.size > 0 ? [...this.hiddenServers] : undefined;
     try {
-      const result = await sdkData(
-        getJobLog({
-          path: { run_id: runId },
-          query: { offset: page * PAGE_SIZE, limit: PAGE_SIZE, outcome, hide_server },
-          signal: request.signal,
-        }),
-      );
+      const result = await getJobLog({
+        path: { run_id: runId },
+        query: { offset: page * PAGE_SIZE, limit: PAGE_SIZE, outcome, hide_server },
+        signal: request.signal,
+      });
       if (this.runId !== runId || request.signal.aborted) return;
       for (const [index, entry] of result.items.entries()) {
         const ordinal = result.offset + index;

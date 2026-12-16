@@ -1,7 +1,6 @@
 import { SvelteSet } from "svelte/reactivity";
 import type { ServerType } from "../../generated/rest/types.gen";
 import { getJobResults } from "../../generated/rest/sdk.gen";
-import { sdkData } from "../rest/sdk";
 import { errorMessage } from "../utils/errors";
 import { orderGroups, type ResultGroup } from "../utils/operations/resultGroups";
 import type { JobEnvelope } from "../../generated/ws";
@@ -240,9 +239,7 @@ export class CollectingJobState<
     this.loadError = "";
     const held = this.items.length;
     try {
-      const result = await sdkData(
-        getJobResults({ path: { run_id: runId }, signal: request.signal }),
-      );
+      const result = await getJobResults({ path: { run_id: runId }, signal: request.signal });
       if (request !== this.request) return;
       // Rows are serialized by the same backend models as the typed WS events.
       this.items = this.selectable(result.items as TItem[], this.items);

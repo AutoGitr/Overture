@@ -13,14 +13,11 @@ import type { AdoptCollectionData, AdoptCollectionError, AdoptCollectionResponse
  */
 export const getRemovalOptionsMutation = (options?: Partial<Options<GetRemovalOptionsData>>): MutationOptions<GetRemovalOptionsResponse, GetRemovalOptionsError, Options<GetRemovalOptionsData>> => {
     const mutationOptions: MutationOptions<GetRemovalOptionsResponse, GetRemovalOptionsError, Options<GetRemovalOptionsData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await getRemovalOptions({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await getRemovalOptions({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -35,14 +32,11 @@ export const getRemovalOptionsMutation = (options?: Partial<Options<GetRemovalOp
  */
 export const uploadArtMutation = (options?: Partial<Options<UploadArtData>>): MutationOptions<UploadArtResponse, UploadArtError, Options<UploadArtData>> => {
     const mutationOptions: MutationOptions<UploadArtResponse, UploadArtError, Options<UploadArtData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await uploadArt({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await uploadArt({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -54,14 +48,11 @@ export const uploadArtMutation = (options?: Partial<Options<UploadArtData>>): Mu
  */
 export const startAssetsMutation = (options?: Partial<Options<StartAssetsData>>): MutationOptions<StartAssetsResponse, StartAssetsError, Options<StartAssetsData>> => {
     const mutationOptions: MutationOptions<StartAssetsResponse, StartAssetsError, Options<StartAssetsData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await startAssets({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await startAssets({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -107,15 +98,12 @@ export const listAssetsSchedulesQueryKey = (options?: Options<ListAssetsSchedule
  * List saved assets schedules.
  */
 export const listAssetsSchedulesOptions = (options?: Options<ListAssetsSchedulesData>) => queryOptions<ListAssetsSchedulesResponse, ListAssetsSchedulesError, ListAssetsSchedulesResponse, ReturnType<typeof listAssetsSchedulesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listAssetsSchedules({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await listAssetsSchedules({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: listAssetsSchedulesQueryKey(options)
 });
 
@@ -126,14 +114,11 @@ export const listAssetsSchedulesOptions = (options?: Options<ListAssetsSchedules
  */
 export const createAssetsScheduleMutation = (options?: Partial<Options<CreateAssetsScheduleData>>): MutationOptions<CreateAssetsScheduleResponse, CreateAssetsScheduleError, Options<CreateAssetsScheduleData>> => {
     const mutationOptions: MutationOptions<CreateAssetsScheduleResponse, CreateAssetsScheduleError, Options<CreateAssetsScheduleData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await createAssetsSchedule({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await createAssetsSchedule({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -145,14 +130,11 @@ export const createAssetsScheduleMutation = (options?: Partial<Options<CreateAss
  */
 export const deleteAssetsScheduleMutation = (options?: Partial<Options<DeleteAssetsScheduleData>>): MutationOptions<DeleteAssetsScheduleResponse, DeleteAssetsScheduleError, Options<DeleteAssetsScheduleData>> => {
     const mutationOptions: MutationOptions<DeleteAssetsScheduleResponse, DeleteAssetsScheduleError, Options<DeleteAssetsScheduleData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await deleteAssetsSchedule({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await deleteAssetsSchedule({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -164,14 +146,11 @@ export const deleteAssetsScheduleMutation = (options?: Partial<Options<DeleteAss
  */
 export const updateAssetsScheduleMutation = (options?: Partial<Options<UpdateAssetsScheduleData>>): MutationOptions<UpdateAssetsScheduleResponse, UpdateAssetsScheduleError, Options<UpdateAssetsScheduleData>> => {
     const mutationOptions: MutationOptions<UpdateAssetsScheduleResponse, UpdateAssetsScheduleError, Options<UpdateAssetsScheduleData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await updateAssetsSchedule({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await updateAssetsSchedule({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -183,14 +162,11 @@ export const updateAssetsScheduleMutation = (options?: Partial<Options<UpdateAss
  */
 export const runAssetsScheduleMutation = (options?: Partial<Options<RunAssetsScheduleData>>): MutationOptions<RunAssetsScheduleResponse, RunAssetsScheduleError, Options<RunAssetsScheduleData>> => {
     const mutationOptions: MutationOptions<RunAssetsScheduleResponse, RunAssetsScheduleError, Options<RunAssetsScheduleData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await runAssetsSchedule({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await runAssetsSchedule({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -202,14 +178,11 @@ export const runAssetsScheduleMutation = (options?: Partial<Options<RunAssetsSch
  */
 export const stopAssetsMutation = (options?: Partial<Options<StopAssetsData>>): MutationOptions<StopAssetsResponse, StopAssetsError, Options<StopAssetsData>> => {
     const mutationOptions: MutationOptions<StopAssetsResponse, StopAssetsError, Options<StopAssetsData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await stopAssets({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await stopAssets({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -224,14 +197,11 @@ export const stopAssetsMutation = (options?: Partial<Options<StopAssetsData>>): 
  */
 export const fixAuditFindingsMutation = (options?: Partial<Options<FixAuditFindingsData>>): MutationOptions<FixAuditFindingsResponse, FixAuditFindingsError, Options<FixAuditFindingsData>> => {
     const mutationOptions: MutationOptions<FixAuditFindingsResponse, FixAuditFindingsError, Options<FixAuditFindingsData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await fixAuditFindings({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await fixAuditFindings({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -243,14 +213,11 @@ export const fixAuditFindingsMutation = (options?: Partial<Options<FixAuditFindi
  */
 export const stopAuditFixMutation = (options?: Partial<Options<StopAuditFixData>>): MutationOptions<StopAuditFixResponse, StopAuditFixError, Options<StopAuditFixData>> => {
     const mutationOptions: MutationOptions<StopAuditFixResponse, StopAuditFixError, Options<StopAuditFixData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await stopAuditFix({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await stopAuditFix({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -262,14 +229,11 @@ export const stopAuditFixMutation = (options?: Partial<Options<StopAuditFixData>
  */
 export const startAuditMutation = (options?: Partial<Options<StartAuditData>>): MutationOptions<StartAuditResponse, StartAuditError, Options<StartAuditData>> => {
     const mutationOptions: MutationOptions<StartAuditResponse, StartAuditError, Options<StartAuditData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await startAudit({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await startAudit({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -281,14 +245,11 @@ export const startAuditMutation = (options?: Partial<Options<StartAuditData>>): 
  */
 export const stopAuditMutation = (options?: Partial<Options<StopAuditData>>): MutationOptions<StopAuditResponse, StopAuditError, Options<StopAuditData>> => {
     const mutationOptions: MutationOptions<StopAuditResponse, StopAuditError, Options<StopAuditData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await stopAudit({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await stopAudit({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -301,15 +262,12 @@ export const listApiKeysQueryKey = (options?: Options<ListApiKeysData>) => creat
  * List the API keys, without the keys themselves.
  */
 export const listApiKeysOptions = (options?: Options<ListApiKeysData>) => queryOptions<ListApiKeysResponse, ListApiKeysError, ListApiKeysResponse, ReturnType<typeof listApiKeysQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listApiKeys({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await listApiKeys({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: listApiKeysQueryKey(options)
 });
 
@@ -320,14 +278,11 @@ export const listApiKeysOptions = (options?: Options<ListApiKeysData>) => queryO
  */
 export const createApiKeyMutation = (options?: Partial<Options<CreateApiKeyData>>): MutationOptions<CreateApiKeyResponse, CreateApiKeyError, Options<CreateApiKeyData>> => {
     const mutationOptions: MutationOptions<CreateApiKeyResponse, CreateApiKeyError, Options<CreateApiKeyData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await createApiKey({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await createApiKey({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -339,14 +294,11 @@ export const createApiKeyMutation = (options?: Partial<Options<CreateApiKeyData>
  */
 export const deleteApiKeyMutation = (options?: Partial<Options<DeleteApiKeyData>>): MutationOptions<DeleteApiKeyResponse, DeleteApiKeyError, Options<DeleteApiKeyData>> => {
     const mutationOptions: MutationOptions<DeleteApiKeyResponse, DeleteApiKeyError, Options<DeleteApiKeyData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await deleteApiKey({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await deleteApiKey({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -359,15 +311,12 @@ export const authConfigQueryKey = (options?: Options<AuthConfigData>) => createQ
  * Public login configuration.
  */
 export const authConfigOptions = (options?: Options<AuthConfigData>) => queryOptions<AuthConfigResponse, DefaultError, AuthConfigResponse, ReturnType<typeof authConfigQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await authConfig({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await authConfig({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: authConfigQueryKey(options)
 });
 
@@ -378,14 +327,11 @@ export const authConfigOptions = (options?: Options<AuthConfigData>) => queryOpt
  */
 export const loginMutation = (options?: Partial<Options<LoginData>>): MutationOptions<LoginResponse2, LoginError, Options<LoginData>> => {
     const mutationOptions: MutationOptions<LoginResponse2, LoginError, Options<LoginData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await login({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await login({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -397,14 +343,11 @@ export const loginMutation = (options?: Partial<Options<LoginData>>): MutationOp
  */
 export const logoutMutation = (options?: Partial<Options<LogoutData>>): MutationOptions<LogoutResponse2, DefaultError, Options<LogoutData>> => {
     const mutationOptions: MutationOptions<LogoutResponse2, DefaultError, Options<LogoutData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await logout({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await logout({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -417,15 +360,12 @@ export const meQueryKey = (options?: Options<MeData>) => createQueryKey('me', op
  * Check auth status.
  */
 export const meOptions = (options?: Options<MeData>) => queryOptions<MeResponse2, DefaultError, MeResponse2, ReturnType<typeof meQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await me({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await me({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: meQueryKey(options)
 });
 
@@ -437,15 +377,12 @@ export const oidcCallbackQueryKey = (options?: Options<OidcCallbackData>) => cre
  * Validate a single-use authorization response and establish local cookies.
  */
 export const oidcCallbackOptions = (options?: Options<OidcCallbackData>) => queryOptions<unknown, OidcCallbackError, unknown, ReturnType<typeof oidcCallbackQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await oidcCallback({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await oidcCallback({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: oidcCallbackQueryKey(options)
 });
 
@@ -457,15 +394,12 @@ export const oidcLoginQueryKey = (options?: Options<OidcLoginData>) => createQue
  * Start a browser-bound authorization code flow with the trusted provider.
  */
 export const oidcLoginOptions = (options?: Options<OidcLoginData>) => queryOptions<unknown, OidcLoginError, unknown, ReturnType<typeof oidcLoginQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await oidcLogin({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await oidcLogin({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: oidcLoginQueryKey(options)
 });
 
@@ -477,15 +411,12 @@ export const listBackupsQueryKey = (options?: Options<ListBackupsData>) => creat
  * Return all existing backups, newest first.
  */
 export const listBackupsOptions = (options?: Options<ListBackupsData>) => queryOptions<ListBackupsResponse, ListBackupsError, ListBackupsResponse, ReturnType<typeof listBackupsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listBackups({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await listBackups({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: listBackupsQueryKey(options)
 });
 
@@ -496,14 +427,11 @@ export const listBackupsOptions = (options?: Options<ListBackupsData>) => queryO
  */
 export const createBackupMutation = (options?: Partial<Options<CreateBackupData>>): MutationOptions<CreateBackupResponse, CreateBackupError, Options<CreateBackupData>> => {
     const mutationOptions: MutationOptions<CreateBackupResponse, CreateBackupError, Options<CreateBackupData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await createBackup({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await createBackup({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -516,15 +444,12 @@ export const getBackupScheduleQueryKey = (options?: Options<GetBackupScheduleDat
  * Return the current backup schedule configuration.
  */
 export const getBackupScheduleOptions = (options?: Options<GetBackupScheduleData>) => queryOptions<GetBackupScheduleResponse, GetBackupScheduleError, GetBackupScheduleResponse, ReturnType<typeof getBackupScheduleQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getBackupSchedule({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getBackupSchedule({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getBackupScheduleQueryKey(options)
 });
 
@@ -535,14 +460,11 @@ export const getBackupScheduleOptions = (options?: Options<GetBackupScheduleData
  */
 export const updateBackupScheduleMutation = (options?: Partial<Options<UpdateBackupScheduleData>>): MutationOptions<UpdateBackupScheduleResponse, UpdateBackupScheduleError, Options<UpdateBackupScheduleData>> => {
     const mutationOptions: MutationOptions<UpdateBackupScheduleResponse, UpdateBackupScheduleError, Options<UpdateBackupScheduleData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await updateBackupSchedule({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await updateBackupSchedule({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -555,15 +477,12 @@ export const listCatalogEntriesQueryKey = (options: Options<ListCatalogEntriesDa
  * Return every catalog entry of a kind, with what the library holds of it.
  */
 export const listCatalogEntriesOptions = (options: Options<ListCatalogEntriesData>) => queryOptions<ListCatalogEntriesResponse, ListCatalogEntriesError, ListCatalogEntriesResponse, ReturnType<typeof listCatalogEntriesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listCatalogEntries({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await listCatalogEntries({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: listCatalogEntriesQueryKey(options)
 });
 
@@ -575,15 +494,12 @@ export const getCatalogCountsQueryKey = (options?: Options<GetCatalogCountsData>
  * Return catalog and draft counts without reading every entry.
  */
 export const getCatalogCountsOptions = (options?: Options<GetCatalogCountsData>) => queryOptions<GetCatalogCountsResponse, GetCatalogCountsError, GetCatalogCountsResponse, ReturnType<typeof getCatalogCountsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCatalogCounts({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCatalogCounts({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCatalogCountsQueryKey(options)
 });
 
@@ -594,14 +510,11 @@ export const getCatalogCountsOptions = (options?: Options<GetCatalogCountsData>)
  */
 export const discardCatalogDraftsMutation = (options?: Partial<Options<DiscardCatalogDraftsData>>): MutationOptions<DiscardCatalogDraftsResponse, DiscardCatalogDraftsError, Options<DiscardCatalogDraftsData>> => {
     const mutationOptions: MutationOptions<DiscardCatalogDraftsResponse, DiscardCatalogDraftsError, Options<DiscardCatalogDraftsData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await discardCatalogDrafts({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await discardCatalogDrafts({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -614,15 +527,12 @@ export const getCatalogEntryQueryKey = (options: Options<GetCatalogEntryData>) =
  * Return one catalog entry with its local draft.
  */
 export const getCatalogEntryOptions = (options: Options<GetCatalogEntryData>) => queryOptions<GetCatalogEntryResponse, GetCatalogEntryError, GetCatalogEntryResponse, ReturnType<typeof getCatalogEntryQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCatalogEntry({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCatalogEntry({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCatalogEntryQueryKey(options)
 });
 
@@ -633,14 +543,11 @@ export const getCatalogEntryOptions = (options: Options<GetCatalogEntryData>) =>
  */
 export const discardCatalogDraftMutation = (options?: Partial<Options<DiscardCatalogDraftData>>): MutationOptions<DiscardCatalogDraftResponse, DiscardCatalogDraftError, Options<DiscardCatalogDraftData>> => {
     const mutationOptions: MutationOptions<DiscardCatalogDraftResponse, DiscardCatalogDraftError, Options<DiscardCatalogDraftData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await discardCatalogDraft({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await discardCatalogDraft({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -652,14 +559,11 @@ export const discardCatalogDraftMutation = (options?: Partial<Options<DiscardCat
  */
 export const saveCatalogDraftMutation = (options?: Partial<Options<SaveCatalogDraftData>>): MutationOptions<SaveCatalogDraftResponse, SaveCatalogDraftError, Options<SaveCatalogDraftData>> => {
     const mutationOptions: MutationOptions<SaveCatalogDraftResponse, SaveCatalogDraftError, Options<SaveCatalogDraftData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await saveCatalogDraft({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await saveCatalogDraft({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -672,15 +576,12 @@ export const getCatalogEntryRecordQueryKey = (options: Options<GetCatalogEntryRe
  * Return the catalog record an entry name identifies.
  */
 export const getCatalogEntryRecordOptions = (options: Options<GetCatalogEntryRecordData>) => queryOptions<GetCatalogEntryRecordResponse, GetCatalogEntryRecordError, GetCatalogEntryRecordResponse, ReturnType<typeof getCatalogEntryRecordQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCatalogEntryRecord({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCatalogEntryRecord({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCatalogEntryRecordQueryKey(options)
 });
 
@@ -692,15 +593,12 @@ export const getCatalogCollectionIssueQueryKey = (options: Options<GetCatalogCol
  * Return a prefilled issue contributing a collection's art and theme.
  */
 export const getCatalogCollectionIssueOptions = (options: Options<GetCatalogCollectionIssueData>) => queryOptions<GetCatalogCollectionIssueResponse, GetCatalogCollectionIssueError, GetCatalogCollectionIssueResponse, ReturnType<typeof getCatalogCollectionIssueQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCatalogCollectionIssue({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCatalogCollectionIssue({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCatalogCollectionIssueQueryKey(options)
 });
 
@@ -712,15 +610,12 @@ export const getCatalogCollectionRecordQueryKey = (options: Options<GetCatalogCo
  * Return the catalog record of a library collection.
  */
 export const getCatalogCollectionRecordOptions = (options: Options<GetCatalogCollectionRecordData>) => queryOptions<GetCatalogCollectionRecordResponse, GetCatalogCollectionRecordError, GetCatalogCollectionRecordResponse, ReturnType<typeof getCatalogCollectionRecordQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCatalogCollectionRecord({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCatalogCollectionRecord({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCatalogCollectionRecordQueryKey(options)
 });
 
@@ -731,14 +626,11 @@ export const getCatalogCollectionRecordOptions = (options: Options<GetCatalogCol
  */
 export const setCatalogEnabledMutation = (options?: Partial<Options<SetCatalogEnabledData>>): MutationOptions<SetCatalogEnabledResponse, SetCatalogEnabledError, Options<SetCatalogEnabledData>> => {
     const mutationOptions: MutationOptions<SetCatalogEnabledResponse, SetCatalogEnabledError, Options<SetCatalogEnabledData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await setCatalogEnabled({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await setCatalogEnabled({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -751,15 +643,12 @@ export const exportCatalogSelectionsQueryKey = (options?: Options<ExportCatalogS
  * Download saved selections as an archive for an OvertureDB contribution.
  */
 export const exportCatalogSelectionsOptions = (options?: Options<ExportCatalogSelectionsData>) => queryOptions<ExportCatalogSelectionsResponse, ExportCatalogSelectionsError, ExportCatalogSelectionsResponse, ReturnType<typeof exportCatalogSelectionsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await exportCatalogSelections({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await exportCatalogSelections({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: exportCatalogSelectionsQueryKey(options)
 });
 
@@ -771,15 +660,12 @@ export const getCatalogItemIssueQueryKey = (options: Options<GetCatalogItemIssue
  * Return a prefilled issue contributing an item's saved selections.
  */
 export const getCatalogItemIssueOptions = (options: Options<GetCatalogItemIssueData>) => queryOptions<GetCatalogItemIssueResponse, GetCatalogItemIssueError, GetCatalogItemIssueResponse, ReturnType<typeof getCatalogItemIssueQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCatalogItemIssue({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCatalogItemIssue({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCatalogItemIssueQueryKey(options)
 });
 
@@ -791,15 +677,12 @@ export const getCatalogRecordQueryKey = (options: Options<GetCatalogRecordData>)
  * Return catalog record.
  */
 export const getCatalogRecordOptions = (options: Options<GetCatalogRecordData>) => queryOptions<GetCatalogRecordResponse, GetCatalogRecordError, GetCatalogRecordResponse, ReturnType<typeof getCatalogRecordQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCatalogRecord({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCatalogRecord({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCatalogRecordQueryKey(options)
 });
 
@@ -811,15 +694,12 @@ export const getCatalogSourcesQueryKey = (options: Options<GetCatalogSourcesData
  * Return catalog sources, including a normal not-found result.
  */
 export const getCatalogSourcesOptions = (options: Options<GetCatalogSourcesData>) => queryOptions<GetCatalogSourcesResponse, GetCatalogSourcesError, GetCatalogSourcesResponse, ReturnType<typeof getCatalogSourcesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCatalogSources({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCatalogSources({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCatalogSourcesQueryKey(options)
 });
 
@@ -831,15 +711,12 @@ export const getCatalogStatusQueryKey = (options?: Options<GetCatalogStatusData>
  * Return catalog status.
  */
 export const getCatalogStatusOptions = (options?: Options<GetCatalogStatusData>) => queryOptions<GetCatalogStatusResponse, GetCatalogStatusError, GetCatalogStatusResponse, ReturnType<typeof getCatalogStatusQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCatalogStatus({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCatalogStatus({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCatalogStatusQueryKey(options)
 });
 
@@ -850,14 +727,11 @@ export const getCatalogStatusOptions = (options?: Options<GetCatalogStatusData>)
  */
 export const syncCatalogNowMutation = (options?: Partial<Options<SyncCatalogNowData>>): MutationOptions<SyncCatalogNowResponse, SyncCatalogNowError, Options<SyncCatalogNowData>> => {
     const mutationOptions: MutationOptions<SyncCatalogNowResponse, SyncCatalogNowError, Options<SyncCatalogNowData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await syncCatalogNow({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await syncCatalogNow({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -870,15 +744,12 @@ export const listCollectionGroupsQueryKey = (options?: Options<ListCollectionGro
  * Return the collection groups, each with its set.
  */
 export const listCollectionGroupsOptions = (options?: Options<ListCollectionGroupsData>) => queryOptions<ListCollectionGroupsResponse, ListCollectionGroupsError, ListCollectionGroupsResponse, ReturnType<typeof listCollectionGroupsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listCollectionGroups({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await listCollectionGroups({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: listCollectionGroupsQueryKey(options)
 });
 
@@ -889,14 +760,11 @@ export const listCollectionGroupsOptions = (options?: Options<ListCollectionGrou
  */
 export const deleteCollectionGroupMutation = (options?: Partial<Options<DeleteCollectionGroupData>>): MutationOptions<DeleteCollectionGroupResponse, DeleteCollectionGroupError, Options<DeleteCollectionGroupData>> => {
     const mutationOptions: MutationOptions<DeleteCollectionGroupResponse, DeleteCollectionGroupError, Options<DeleteCollectionGroupData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await deleteCollectionGroup({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await deleteCollectionGroup({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -909,15 +777,12 @@ export const getCollectionGroupPolicyQueryKey = (options: Options<GetCollectionG
  * Read a group's nullable overrides for the active media server.
  */
 export const getCollectionGroupPolicyOptions = (options: Options<GetCollectionGroupPolicyData>) => queryOptions<GetCollectionGroupPolicyResponse, GetCollectionGroupPolicyError, GetCollectionGroupPolicyResponse, ReturnType<typeof getCollectionGroupPolicyQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCollectionGroupPolicy({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCollectionGroupPolicy({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCollectionGroupPolicyQueryKey(options)
 });
 
@@ -928,14 +793,11 @@ export const getCollectionGroupPolicyOptions = (options: Options<GetCollectionGr
  */
 export const renameCollectionGroupMutation = (options?: Partial<Options<RenameCollectionGroupData>>): MutationOptions<RenameCollectionGroupResponse, RenameCollectionGroupError, Options<RenameCollectionGroupData>> => {
     const mutationOptions: MutationOptions<RenameCollectionGroupResponse, RenameCollectionGroupError, Options<RenameCollectionGroupData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await renameCollectionGroup({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await renameCollectionGroup({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -947,14 +809,11 @@ export const renameCollectionGroupMutation = (options?: Partial<Options<RenameCo
  */
 export const saveCollectionGroupPolicyMutation = (options?: Partial<Options<SaveCollectionGroupPolicyData>>): MutationOptions<SaveCollectionGroupPolicyResponse, SaveCollectionGroupPolicyError, Options<SaveCollectionGroupPolicyData>> => {
     const mutationOptions: MutationOptions<SaveCollectionGroupPolicyResponse, SaveCollectionGroupPolicyError, Options<SaveCollectionGroupPolicyData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await saveCollectionGroupPolicy({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await saveCollectionGroupPolicy({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -967,15 +826,12 @@ export const listCollectionsQueryKey = (options?: Options<ListCollectionsData>) 
  * Return the collections the last sync listed.
  */
 export const listCollectionsOptions = (options?: Options<ListCollectionsData>) => queryOptions<ListCollectionsResponse, ListCollectionsError, ListCollectionsResponse, ReturnType<typeof listCollectionsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listCollections({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await listCollections({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: listCollectionsQueryKey(options)
 });
 
@@ -986,14 +842,11 @@ export const listCollectionsOptions = (options?: Options<ListCollectionsData>) =
  */
 export const createCollectionMutation = (options?: Partial<Options<CreateCollectionData>>): MutationOptions<CreateCollectionResponse, CreateCollectionError, Options<CreateCollectionData>> => {
     const mutationOptions: MutationOptions<CreateCollectionResponse, CreateCollectionError, Options<CreateCollectionData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await createCollection({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await createCollection({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1006,15 +859,12 @@ export const getCollectionArrOptionsQueryKey = (options: Options<GetCollectionAr
  * List the quality profiles Radarr or Sonarr offers for requested titles.
  */
 export const getCollectionArrOptionsOptions = (options: Options<GetCollectionArrOptionsData>) => queryOptions<GetCollectionArrOptionsResponse, GetCollectionArrOptionsError, GetCollectionArrOptionsResponse, ReturnType<typeof getCollectionArrOptionsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCollectionArrOptions({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCollectionArrOptions({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCollectionArrOptionsQueryKey(options)
 });
 
@@ -1025,14 +875,11 @@ export const getCollectionArrOptionsOptions = (options: Options<GetCollectionArr
  */
 export const bulkSetCollectionMonitoredMutation = (options?: Partial<Options<BulkSetCollectionMonitoredData>>): MutationOptions<BulkSetCollectionMonitoredResponse, BulkSetCollectionMonitoredError, Options<BulkSetCollectionMonitoredData>> => {
     const mutationOptions: MutationOptions<BulkSetCollectionMonitoredResponse, BulkSetCollectionMonitoredError, Options<BulkSetCollectionMonitoredData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await bulkSetCollectionMonitored({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await bulkSetCollectionMonitored({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1044,14 +891,11 @@ export const bulkSetCollectionMonitoredMutation = (options?: Partial<Options<Bul
  */
 export const bulkOperateCollectionsMutation = (options?: Partial<Options<BulkOperateCollectionsData>>): MutationOptions<BulkOperateCollectionsResponse, BulkOperateCollectionsError, Options<BulkOperateCollectionsData>> => {
     const mutationOptions: MutationOptions<BulkOperateCollectionsResponse, BulkOperateCollectionsError, Options<BulkOperateCollectionsData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await bulkOperateCollections({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await bulkOperateCollections({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1064,15 +908,12 @@ export const getCollectionCapabilitiesQueryKey = (options: Options<GetCollection
  * Describe the fields, sources, orders and sets the servers support.
  */
 export const getCollectionCapabilitiesOptions = (options: Options<GetCollectionCapabilitiesData>) => queryOptions<GetCollectionCapabilitiesResponse, GetCollectionCapabilitiesError, GetCollectionCapabilitiesResponse, ReturnType<typeof getCollectionCapabilitiesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCollectionCapabilities({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCollectionCapabilities({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCollectionCapabilitiesQueryKey(options)
 });
 
@@ -1084,15 +925,12 @@ export const getCollectionDefaultsQueryKey = (options?: Options<GetCollectionDef
  * Resolve inherited values for collection form placeholders.
  */
 export const getCollectionDefaultsOptions = (options?: Options<GetCollectionDefaultsData>) => queryOptions<GetCollectionDefaultsResponse, GetCollectionDefaultsError, GetCollectionDefaultsResponse, ReturnType<typeof getCollectionDefaultsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCollectionDefaults({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCollectionDefaults({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCollectionDefaultsQueryKey(options)
 });
 
@@ -1106,15 +944,12 @@ export const listCollectionFieldValuesQueryKey = (options: Options<ListCollectio
  * The values are those of one library, or of every library of the media type.
  */
 export const listCollectionFieldValuesOptions = (options: Options<ListCollectionFieldValuesData>) => queryOptions<ListCollectionFieldValuesResponse, ListCollectionFieldValuesError, ListCollectionFieldValuesResponse, ReturnType<typeof listCollectionFieldValuesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listCollectionFieldValues({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await listCollectionFieldValues({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: listCollectionFieldValuesQueryKey(options)
 });
 
@@ -1126,15 +961,12 @@ export const searchMdblistListsQueryKey = (options: Options<SearchMdblistListsDa
  * Search MDBList's public lists, for an MDBList source condition.
  */
 export const searchMdblistListsOptions = (options: Options<SearchMdblistListsData>) => queryOptions<SearchMdblistListsResponse, SearchMdblistListsError, SearchMdblistListsResponse, ReturnType<typeof searchMdblistListsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await searchMdblistLists({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await searchMdblistLists({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: searchMdblistListsQueryKey(options)
 });
 
@@ -1146,15 +978,12 @@ export const listCollectionPresetsQueryKey = (options?: Options<ListCollectionPr
  * Return the presets OvertureDB publishes, and what each needs here.
  */
 export const listCollectionPresetsOptions = (options?: Options<ListCollectionPresetsData>) => queryOptions<ListCollectionPresetsResponse, ListCollectionPresetsError, ListCollectionPresetsResponse, ReturnType<typeof listCollectionPresetsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listCollectionPresets({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await listCollectionPresets({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: listCollectionPresetsQueryKey(options)
 });
 
@@ -1165,14 +994,11 @@ export const listCollectionPresetsOptions = (options?: Options<ListCollectionPre
  */
 export const exportCollectionPresetMutation = (options?: Partial<Options<ExportCollectionPresetData>>): MutationOptions<ExportCollectionPresetResponse, ExportCollectionPresetError, Options<ExportCollectionPresetData>> => {
     const mutationOptions: MutationOptions<ExportCollectionPresetResponse, ExportCollectionPresetError, Options<ExportCollectionPresetData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await exportCollectionPreset({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await exportCollectionPreset({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1184,14 +1010,11 @@ export const exportCollectionPresetMutation = (options?: Partial<Options<ExportC
  */
 export const readCollectionPresetFileMutation = (options?: Partial<Options<ReadCollectionPresetFileData>>): MutationOptions<ReadCollectionPresetFileResponse, ReadCollectionPresetFileError, Options<ReadCollectionPresetFileData>> => {
     const mutationOptions: MutationOptions<ReadCollectionPresetFileResponse, ReadCollectionPresetFileError, Options<ReadCollectionPresetFileData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await readCollectionPresetFile({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await readCollectionPresetFile({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1204,15 +1027,12 @@ export const getPresetIssueQueryKey = (options?: Options<GetPresetIssueData>) =>
  * Return the OvertureDB issue contributing a collection or group as a preset.
  */
 export const getPresetIssueOptions = (options?: Options<GetPresetIssueData>) => queryOptions<GetPresetIssueResponse, GetPresetIssueError, GetPresetIssueResponse, ReturnType<typeof getPresetIssueQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getPresetIssue({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getPresetIssue({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getPresetIssueQueryKey(options)
 });
 
@@ -1224,15 +1044,12 @@ export const listPresetUsesQueryKey = (options?: Options<ListPresetUsesData>) =>
  * Return the collections and sets saved from presets, and OvertureDB's changes.
  */
 export const listPresetUsesOptions = (options?: Options<ListPresetUsesData>) => queryOptions<ListPresetUsesResponse, ListPresetUsesError, ListPresetUsesResponse, ReturnType<typeof listPresetUsesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listPresetUses({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await listPresetUses({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: listPresetUsesQueryKey(options)
 });
 
@@ -1243,14 +1060,11 @@ export const listPresetUsesOptions = (options?: Options<ListPresetUsesData>) => 
  */
 export const recordPresetUseMutation = (options?: Partial<Options<RecordPresetUseData>>): MutationOptions<RecordPresetUseResponse, RecordPresetUseError, Options<RecordPresetUseData>> => {
     const mutationOptions: MutationOptions<RecordPresetUseResponse, RecordPresetUseError, Options<RecordPresetUseData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await recordPresetUse({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await recordPresetUse({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1265,14 +1079,11 @@ export const recordPresetUseMutation = (options?: Partial<Options<RecordPresetUs
  */
 export const reviewPresetUseMutation = (options?: Partial<Options<ReviewPresetUseData>>): MutationOptions<ReviewPresetUseResponse, ReviewPresetUseError, Options<ReviewPresetUseData>> => {
     const mutationOptions: MutationOptions<ReviewPresetUseResponse, ReviewPresetUseError, Options<ReviewPresetUseData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await reviewPresetUse({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await reviewPresetUse({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1284,14 +1095,11 @@ export const reviewPresetUseMutation = (options?: Partial<Options<ReviewPresetUs
  */
 export const previewCollectionMutation = (options?: Partial<Options<PreviewCollectionData>>): MutationOptions<PreviewCollectionResponse, PreviewCollectionError, Options<PreviewCollectionData>> => {
     const mutationOptions: MutationOptions<PreviewCollectionResponse, PreviewCollectionError, Options<PreviewCollectionData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await previewCollection({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await previewCollection({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1304,15 +1112,12 @@ export const recommendCollectionKindQueryKey = (options: Options<RecommendCollec
  * Recommend a smart or regular collection for a rule, changing nothing.
  */
 export const recommendCollectionKindOptions = (options: Options<RecommendCollectionKindData>) => queryOptions<RecommendCollectionKindResponse, RecommendCollectionKindError, RecommendCollectionKindResponse, ReturnType<typeof recommendCollectionKindQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await recommendCollectionKind({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await recommendCollectionKind({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: recommendCollectionKindQueryKey(options)
 });
 
@@ -1323,14 +1128,11 @@ export const recommendCollectionKindOptions = (options: Options<RecommendCollect
  */
 export const previewCollectionSetMutation = (options?: Partial<Options<PreviewCollectionSetData>>): MutationOptions<PreviewCollectionSetResponse, PreviewCollectionSetError, Options<PreviewCollectionSetData>> => {
     const mutationOptions: MutationOptions<PreviewCollectionSetResponse, PreviewCollectionSetError, Options<PreviewCollectionSetData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await previewCollectionSet({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await previewCollectionSet({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1343,15 +1145,12 @@ export const listRadarrTagsQueryKey = (options?: Options<ListRadarrTagsData>) =>
  * Return available Radarr tags when Radarr is configured.
  */
 export const listRadarrTagsOptions = (options?: Options<ListRadarrTagsData>) => queryOptions<ListRadarrTagsResponse, ListRadarrTagsError, ListRadarrTagsResponse, ReturnType<typeof listRadarrTagsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listRadarrTags({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await listRadarrTags({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: listRadarrTagsQueryKey(options)
 });
 
@@ -1363,15 +1162,12 @@ export const listSonarrTagsQueryKey = (options?: Options<ListSonarrTagsData>) =>
  * Return available Sonarr tags when Sonarr is configured.
  */
 export const listSonarrTagsOptions = (options?: Options<ListSonarrTagsData>) => queryOptions<ListSonarrTagsResponse, ListSonarrTagsError, ListSonarrTagsResponse, ReturnType<typeof listSonarrTagsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listSonarrTags({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await listSonarrTags({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: listSonarrTagsQueryKey(options)
 });
 
@@ -1382,14 +1178,11 @@ export const listSonarrTagsOptions = (options?: Options<ListSonarrTagsData>) => 
  */
 export const deleteCollectionMutation = (options?: Partial<Options<DeleteCollectionData>>): MutationOptions<DeleteCollectionResponse, DeleteCollectionError, Options<DeleteCollectionData>> => {
     const mutationOptions: MutationOptions<DeleteCollectionResponse, DeleteCollectionError, Options<DeleteCollectionData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await deleteCollection({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await deleteCollection({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1402,15 +1195,12 @@ export const getCollectionQueryKey = (options: Options<GetCollectionData>) => cr
  * Return one collection with its members and catalog themes.
  */
 export const getCollectionOptions = (options: Options<GetCollectionData>) => queryOptions<GetCollectionResponse, GetCollectionError, GetCollectionResponse, ReturnType<typeof getCollectionQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCollection({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCollection({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCollectionQueryKey(options)
 });
 
@@ -1421,14 +1211,11 @@ export const getCollectionOptions = (options: Options<GetCollectionData>) => que
  */
 export const updateCollectionMutation = (options?: Partial<Options<UpdateCollectionData>>): MutationOptions<UpdateCollectionResponse, UpdateCollectionError, Options<UpdateCollectionData>> => {
     const mutationOptions: MutationOptions<UpdateCollectionResponse, UpdateCollectionError, Options<UpdateCollectionData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await updateCollection({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await updateCollection({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1441,15 +1228,12 @@ export const planCollectionAdoptionQueryKey = (options: Options<PlanCollectionAd
  * Show the rule adopting a collection would save, changing nothing.
  */
 export const planCollectionAdoptionOptions = (options: Options<PlanCollectionAdoptionData>) => queryOptions<PlanCollectionAdoptionResponse, PlanCollectionAdoptionError, PlanCollectionAdoptionResponse, ReturnType<typeof planCollectionAdoptionQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await planCollectionAdoption({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await planCollectionAdoption({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: planCollectionAdoptionQueryKey(options)
 });
 
@@ -1460,14 +1244,11 @@ export const planCollectionAdoptionOptions = (options: Options<PlanCollectionAdo
  */
 export const adoptCollectionMutation = (options?: Partial<Options<AdoptCollectionData>>): MutationOptions<AdoptCollectionResponse, AdoptCollectionError, Options<AdoptCollectionData>> => {
     const mutationOptions: MutationOptions<AdoptCollectionResponse, AdoptCollectionError, Options<AdoptCollectionData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await adoptCollection({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await adoptCollection({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1479,14 +1260,11 @@ export const adoptCollectionMutation = (options?: Partial<Options<AdoptCollectio
  */
 export const removeAllCollectionArtMutation = (options?: Partial<Options<RemoveAllCollectionArtData>>): MutationOptions<RemoveAllCollectionArtResponse, RemoveAllCollectionArtError, Options<RemoveAllCollectionArtData>> => {
     const mutationOptions: MutationOptions<RemoveAllCollectionArtResponse, RemoveAllCollectionArtError, Options<RemoveAllCollectionArtData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await removeAllCollectionArt({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await removeAllCollectionArt({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1498,14 +1276,11 @@ export const removeAllCollectionArtMutation = (options?: Partial<Options<RemoveA
  */
 export const removeCollectionArtMutation = (options?: Partial<Options<RemoveCollectionArtData>>): MutationOptions<RemoveCollectionArtResponse, RemoveCollectionArtError, Options<RemoveCollectionArtData>> => {
     const mutationOptions: MutationOptions<RemoveCollectionArtResponse, RemoveCollectionArtError, Options<RemoveCollectionArtData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await removeCollectionArt({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await removeCollectionArt({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1517,14 +1292,11 @@ export const removeCollectionArtMutation = (options?: Partial<Options<RemoveColl
  */
 export const saveCollectionArtMutation = (options?: Partial<Options<SaveCollectionArtData>>): MutationOptions<SaveCollectionArtResponse, SaveCollectionArtError, Options<SaveCollectionArtData>> => {
     const mutationOptions: MutationOptions<SaveCollectionArtResponse, SaveCollectionArtError, Options<SaveCollectionArtData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await saveCollectionArt({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await saveCollectionArt({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1537,15 +1309,12 @@ export const getGeneratedCollectionArtQueryKey = (options: Options<GetGeneratedC
  * Return the art Overture would generate for the collection in *style*.
  */
 export const getGeneratedCollectionArtOptions = (options: Options<GetGeneratedCollectionArtData>) => queryOptions<unknown, GetGeneratedCollectionArtError, unknown, ReturnType<typeof getGeneratedCollectionArtQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getGeneratedCollectionArt({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getGeneratedCollectionArt({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getGeneratedCollectionArtQueryKey(options)
 });
 
@@ -1556,14 +1325,11 @@ export const getGeneratedCollectionArtOptions = (options: Options<GetGeneratedCo
  */
 export const matchCollectionArtMutation = (options?: Partial<Options<MatchCollectionArtData>>): MutationOptions<MatchCollectionArtResponse, MatchCollectionArtError, Options<MatchCollectionArtData>> => {
     const mutationOptions: MutationOptions<MatchCollectionArtResponse, MatchCollectionArtError, Options<MatchCollectionArtData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await matchCollectionArt({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await matchCollectionArt({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1576,15 +1342,12 @@ export const getCollectionArtSourcesQueryKey = (options: Options<GetCollectionAr
  * Browse shared collection artwork sources.
  */
 export const getCollectionArtSourcesOptions = (options: Options<GetCollectionArtSourcesData>) => queryOptions<GetCollectionArtSourcesResponse, GetCollectionArtSourcesError, GetCollectionArtSourcesResponse, ReturnType<typeof getCollectionArtSourcesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCollectionArtSources({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCollectionArtSources({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCollectionArtSourcesQueryKey(options)
 });
 
@@ -1596,15 +1359,12 @@ export const proxyCollectionImageQueryKey = (options: Options<ProxyCollectionIma
  * Proxy a collection's poster or background from the media server.
  */
 export const proxyCollectionImageOptions = (options: Options<ProxyCollectionImageData>) => queryOptions<unknown, ProxyCollectionImageError, unknown, ReturnType<typeof proxyCollectionImageQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await proxyCollectionImage({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await proxyCollectionImage({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: proxyCollectionImageQueryKey(options)
 });
 
@@ -1616,15 +1376,12 @@ export const serveCollectionLocalImageQueryKey = (options: Options<ServeCollecti
  * Serve the image Overture last uploaded to a collection, or its thumbnail.
  */
 export const serveCollectionLocalImageOptions = (options: Options<ServeCollectionLocalImageData>) => queryOptions<unknown, ServeCollectionLocalImageError, unknown, ReturnType<typeof serveCollectionLocalImageQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await serveCollectionLocalImage({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await serveCollectionLocalImage({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: serveCollectionLocalImageQueryKey(options)
 });
 
@@ -1635,14 +1392,11 @@ export const serveCollectionLocalImageOptions = (options: Options<ServeCollectio
  */
 export const setCollectionMembersMutation = (options?: Partial<Options<SetCollectionMembersData>>): MutationOptions<SetCollectionMembersResponse, SetCollectionMembersError, Options<SetCollectionMembersData>> => {
     const mutationOptions: MutationOptions<SetCollectionMembersResponse, SetCollectionMembersError, Options<SetCollectionMembersData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await setCollectionMembers({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await setCollectionMembers({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1655,15 +1409,12 @@ export const getCollectionMissingQueryKey = (options: Options<GetCollectionMissi
  * List titles the collection's lists hold that the library lacks.
  */
 export const getCollectionMissingOptions = (options: Options<GetCollectionMissingData>) => queryOptions<GetCollectionMissingResponse, GetCollectionMissingError, GetCollectionMissingResponse, ReturnType<typeof getCollectionMissingQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCollectionMissing({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCollectionMissing({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCollectionMissingQueryKey(options)
 });
 
@@ -1674,14 +1425,11 @@ export const getCollectionMissingOptions = (options: Options<GetCollectionMissin
  */
 export const requestCollectionMissingMutation = (options?: Partial<Options<RequestCollectionMissingData>>): MutationOptions<RequestCollectionMissingResponse, RequestCollectionMissingError, Options<RequestCollectionMissingData>> => {
     const mutationOptions: MutationOptions<RequestCollectionMissingResponse, RequestCollectionMissingError, Options<RequestCollectionMissingData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await requestCollectionMissing({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await requestCollectionMissing({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1693,14 +1441,11 @@ export const requestCollectionMissingMutation = (options?: Partial<Options<Reque
  */
 export const setCollectionMonitoredMutation = (options?: Partial<Options<SetCollectionMonitoredData>>): MutationOptions<SetCollectionMonitoredResponse, SetCollectionMonitoredError, Options<SetCollectionMonitoredData>> => {
     const mutationOptions: MutationOptions<SetCollectionMonitoredResponse, SetCollectionMonitoredError, Options<SetCollectionMonitoredData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await setCollectionMonitored({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await setCollectionMonitored({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1712,14 +1457,11 @@ export const setCollectionMonitoredMutation = (options?: Partial<Options<SetColl
  */
 export const orphanCollectionMutation = (options?: Partial<Options<OrphanCollectionData>>): MutationOptions<OrphanCollectionResponse, OrphanCollectionError, Options<OrphanCollectionData>> => {
     const mutationOptions: MutationOptions<OrphanCollectionResponse, OrphanCollectionError, Options<OrphanCollectionData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await orphanCollection({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await orphanCollection({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1732,15 +1474,12 @@ export const getCollectionRecordQueryKey = (options: Options<GetCollectionRecord
  * Return the collection's stored rows and what the API derives from them.
  */
 export const getCollectionRecordOptions = (options: Options<GetCollectionRecordData>) => queryOptions<GetCollectionRecordResponse, GetCollectionRecordError, GetCollectionRecordResponse, ReturnType<typeof getCollectionRecordQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCollectionRecord({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCollectionRecord({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCollectionRecordQueryKey(options)
 });
 
@@ -1751,14 +1490,11 @@ export const getCollectionRecordOptions = (options: Options<GetCollectionRecordD
  */
 export const removeCollectionThemeMutation = (options?: Partial<Options<RemoveCollectionThemeData>>): MutationOptions<RemoveCollectionThemeResponse, RemoveCollectionThemeError, Options<RemoveCollectionThemeData>> => {
     const mutationOptions: MutationOptions<RemoveCollectionThemeResponse, RemoveCollectionThemeError, Options<RemoveCollectionThemeData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await removeCollectionTheme({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await removeCollectionTheme({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1771,15 +1507,12 @@ export const getCollectionThemeQueryKey = (options: Options<GetCollectionThemeDa
  * Return the current theme status for a collection.
  */
 export const getCollectionThemeOptions = (options: Options<GetCollectionThemeData>) => queryOptions<GetCollectionThemeResponse, GetCollectionThemeError, GetCollectionThemeResponse, ReturnType<typeof getCollectionThemeQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getCollectionTheme({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getCollectionTheme({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getCollectionThemeQueryKey(options)
 });
 
@@ -1790,14 +1523,11 @@ export const getCollectionThemeOptions = (options: Options<GetCollectionThemeDat
  */
 export const setCollectionThemeMutation = (options?: Partial<Options<SetCollectionThemeData>>): MutationOptions<SetCollectionThemeResponse2, SetCollectionThemeError, Options<SetCollectionThemeData>> => {
     const mutationOptions: MutationOptions<SetCollectionThemeResponse2, SetCollectionThemeError, Options<SetCollectionThemeData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await setCollectionTheme({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await setCollectionTheme({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1810,15 +1540,12 @@ export const healthQueryKey = (options?: Options<HealthData>) => createQueryKey(
  * Unauthenticated liveness probe.
  */
 export const healthOptions = (options?: Options<HealthData>) => queryOptions<HealthResponse2, DefaultError, HealthResponse2, ReturnType<typeof healthQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await health({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await health({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: healthQueryKey(options)
 });
 
@@ -1830,15 +1557,12 @@ export const getJobLogQueryKey = (options: Options<GetJobLogData>) => createQuer
  * Return an ordered, bounded page of a retained run's progress log.
  */
 export const getJobLogOptions = (options: Options<GetJobLogData>) => queryOptions<GetJobLogResponse, GetJobLogError, GetJobLogResponse, ReturnType<typeof getJobLogQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getJobLog({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getJobLog({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getJobLogQueryKey(options)
 });
 
@@ -1890,13 +1614,12 @@ export const getJobLogInfiniteOptions = (options: Options<GetJobLogData>) => {
                 }
             };
             const params = createInfiniteParams(queryKey, page);
-            const { data } = await getJobLog({
+            return await getJobLog({
                 ...options,
                 ...params,
                 signal,
                 throwOnError: true
             });
-            return data;
         },
         queryKey: getJobLogInfiniteQueryKey(options)
     });
@@ -1911,15 +1634,12 @@ export const getJobResultsQueryKey = (options: Options<GetJobResultsData>) => cr
  * Return every retained finding of a run, in the order found.
  */
 export const getJobResultsOptions = (options: Options<GetJobResultsData>) => queryOptions<GetJobResultsResponse, GetJobResultsError, GetJobResultsResponse, ReturnType<typeof getJobResultsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getJobResults({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getJobResults({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getJobResultsQueryKey(options)
 });
 
@@ -1930,14 +1650,11 @@ export const getJobResultsOptions = (options: Options<GetJobResultsData>) => que
  */
 export const clearJobSnapshotMutation = (options?: Partial<Options<ClearJobSnapshotData>>): MutationOptions<ClearJobSnapshotResponse, ClearJobSnapshotError, Options<ClearJobSnapshotData>> => {
     const mutationOptions: MutationOptions<ClearJobSnapshotResponse, ClearJobSnapshotError, Options<ClearJobSnapshotData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await clearJobSnapshot({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await clearJobSnapshot({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -1950,15 +1667,12 @@ export const getLibraryFilterCapabilitiesQueryKey = (options: Options<GetLibrary
  * Describe the fields and sources custom filters of the media type test.
  */
 export const getLibraryFilterCapabilitiesOptions = (options: Options<GetLibraryFilterCapabilitiesData>) => queryOptions<GetLibraryFilterCapabilitiesResponse, GetLibraryFilterCapabilitiesError, GetLibraryFilterCapabilitiesResponse, ReturnType<typeof getLibraryFilterCapabilitiesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getLibraryFilterCapabilities({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getLibraryFilterCapabilities({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getLibraryFilterCapabilitiesQueryKey(options)
 });
 
@@ -1970,15 +1684,12 @@ export const matchLibraryFilterQueryKey = (options: Options<MatchLibraryFilterDa
  * Return the titles each of a custom filter's conditions selects.
  */
 export const matchLibraryFilterOptions = (options: Options<MatchLibraryFilterData>) => queryOptions<MatchLibraryFilterResponse, MatchLibraryFilterError, MatchLibraryFilterResponse, ReturnType<typeof matchLibraryFilterQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await matchLibraryFilter({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await matchLibraryFilter({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: matchLibraryFilterQueryKey(options)
 });
 
@@ -1990,15 +1701,12 @@ export const listSavedFiltersQueryKey = (options?: Options<ListSavedFiltersData>
  * List every saved filter by name, with the media types it applies to.
  */
 export const listSavedFiltersOptions = (options?: Options<ListSavedFiltersData>) => queryOptions<ListSavedFiltersResponse, ListSavedFiltersError, ListSavedFiltersResponse, ReturnType<typeof listSavedFiltersQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listSavedFilters({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await listSavedFilters({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: listSavedFiltersQueryKey(options)
 });
 
@@ -2009,14 +1717,11 @@ export const listSavedFiltersOptions = (options?: Options<ListSavedFiltersData>)
  */
 export const createSavedFilterMutation = (options?: Partial<Options<CreateSavedFilterData>>): MutationOptions<CreateSavedFilterResponse, CreateSavedFilterError, Options<CreateSavedFilterData>> => {
     const mutationOptions: MutationOptions<CreateSavedFilterResponse, CreateSavedFilterError, Options<CreateSavedFilterData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await createSavedFilter({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await createSavedFilter({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2028,14 +1733,11 @@ export const createSavedFilterMutation = (options?: Partial<Options<CreateSavedF
  */
 export const deleteSavedFilterMutation = (options?: Partial<Options<DeleteSavedFilterData>>): MutationOptions<DeleteSavedFilterResponse, DeleteSavedFilterError, Options<DeleteSavedFilterData>> => {
     const mutationOptions: MutationOptions<DeleteSavedFilterResponse, DeleteSavedFilterError, Options<DeleteSavedFilterData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await deleteSavedFilter({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await deleteSavedFilter({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2047,14 +1749,11 @@ export const deleteSavedFilterMutation = (options?: Partial<Options<DeleteSavedF
  */
 export const updateSavedFilterMutation = (options?: Partial<Options<UpdateSavedFilterData>>): MutationOptions<UpdateSavedFilterResponse, UpdateSavedFilterError, Options<UpdateSavedFilterData>> => {
     const mutationOptions: MutationOptions<UpdateSavedFilterResponse, UpdateSavedFilterError, Options<UpdateSavedFilterData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await updateSavedFilter({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await updateSavedFilter({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2067,15 +1766,12 @@ export const getFolderRootsQueryKey = (options?: Options<GetFolderRootsData>) =>
  * Return unique root folder paths derived from media item folder values.
  */
 export const getFolderRootsOptions = (options?: Options<GetFolderRootsData>) => queryOptions<GetFolderRootsResponse, GetFolderRootsError, GetFolderRootsResponse, ReturnType<typeof getFolderRootsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getFolderRoots({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getFolderRoots({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getFolderRootsQueryKey(options)
 });
 
@@ -2087,15 +1783,12 @@ export const listItemsQueryKey = (options?: Options<ListItemsData>) => createQue
  * List all visible media items; the client filters, searches and sorts.
  */
 export const listItemsOptions = (options?: Options<ListItemsData>) => queryOptions<ListItemsResponse, ListItemsError, ListItemsResponse, ReturnType<typeof listItemsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listItems({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await listItems({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: listItemsQueryKey(options)
 });
 
@@ -2106,14 +1799,11 @@ export const listItemsOptions = (options?: Options<ListItemsData>) => queryOptio
  */
 export const bulkOperateItemsMutation = (options?: Partial<Options<BulkOperateItemsData>>): MutationOptions<BulkOperateItemsResponse, BulkOperateItemsError, Options<BulkOperateItemsData>> => {
     const mutationOptions: MutationOptions<BulkOperateItemsResponse, BulkOperateItemsError, Options<BulkOperateItemsData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await bulkOperateItems({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await bulkOperateItems({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2125,14 +1815,11 @@ export const bulkOperateItemsMutation = (options?: Partial<Options<BulkOperateIt
  */
 export const deleteItemMutation = (options?: Partial<Options<DeleteItemData>>): MutationOptions<DeleteItemResponse, DeleteItemError, Options<DeleteItemData>> => {
     const mutationOptions: MutationOptions<DeleteItemResponse, DeleteItemError, Options<DeleteItemData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await deleteItem({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await deleteItem({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2145,15 +1832,12 @@ export const getItemQueryKey = (options: Options<GetItemData>) => createQueryKey
  * Get a single media item.
  */
 export const getItemOptions = (options: Options<GetItemData>) => queryOptions<GetItemResponse, GetItemError, GetItemResponse, ReturnType<typeof getItemQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getItem({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getItem({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getItemQueryKey(options)
 });
 
@@ -2164,14 +1848,11 @@ export const getItemOptions = (options: Options<GetItemData>) => queryOptions<Ge
  */
 export const removeAllArtMutation = (options?: Partial<Options<RemoveAllArtData>>): MutationOptions<RemoveAllArtResponse, RemoveAllArtError, Options<RemoveAllArtData>> => {
     const mutationOptions: MutationOptions<RemoveAllArtResponse, RemoveAllArtError, Options<RemoveAllArtData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await removeAllArt({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await removeAllArt({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2183,14 +1864,11 @@ export const removeAllArtMutation = (options?: Partial<Options<RemoveAllArtData>
  */
 export const removeArtMutation = (options?: Partial<Options<RemoveArtData>>): MutationOptions<RemoveArtResponse, RemoveArtError, Options<RemoveArtData>> => {
     const mutationOptions: MutationOptions<RemoveArtResponse, RemoveArtError, Options<RemoveArtData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await removeArt({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await removeArt({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2204,14 +1882,11 @@ export const removeArtMutation = (options?: Partial<Options<RemoveArtData>>): Mu
  */
 export const saveArtMutation = (options?: Partial<Options<SaveArtData>>): MutationOptions<SaveArtResponse, SaveArtError, Options<SaveArtData>> => {
     const mutationOptions: MutationOptions<SaveArtResponse, SaveArtError, Options<SaveArtData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await saveArt({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await saveArt({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2223,14 +1898,11 @@ export const saveArtMutation = (options?: Partial<Options<SaveArtData>>): Mutati
  */
 export const matchArtMutation = (options?: Partial<Options<MatchArtData>>): MutationOptions<MatchArtResponse, MatchArtError, Options<MatchArtData>> => {
     const mutationOptions: MutationOptions<MatchArtResponse, MatchArtError, Options<MatchArtData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await matchArt({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await matchArt({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2243,15 +1915,12 @@ export const getArtSourcesQueryKey = (options: Options<GetArtSourcesData>) => cr
  * Fetch art options from TMDB, OvertureDB and the media servers.
  */
 export const getArtSourcesOptions = (options: Options<GetArtSourcesData>) => queryOptions<GetArtSourcesResponse, GetArtSourcesError, GetArtSourcesResponse, ReturnType<typeof getArtSourcesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getArtSources({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getArtSources({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getArtSourcesQueryKey(options)
 });
 
@@ -2263,15 +1932,12 @@ export const serveLocalImageQueryKey = (options: Options<ServeLocalImageData>) =
  * Serve a locally stored poster or background for a movie or show.
  */
 export const serveLocalImageOptions = (options: Options<ServeLocalImageData>) => queryOptions<unknown, ServeLocalImageError, unknown, ReturnType<typeof serveLocalImageQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await serveLocalImage({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await serveLocalImage({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: serveLocalImageQueryKey(options)
 });
 
@@ -2282,14 +1948,11 @@ export const serveLocalImageOptions = (options: Options<ServeLocalImageData>) =>
  */
 export const setMonitoredMutation = (options?: Partial<Options<SetMonitoredData>>): MutationOptions<SetMonitoredResponse, SetMonitoredError, Options<SetMonitoredData>> => {
     const mutationOptions: MutationOptions<SetMonitoredResponse, SetMonitoredError, Options<SetMonitoredData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await setMonitored({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await setMonitored({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2302,15 +1965,12 @@ export const proxyItemProviderArtQueryKey = (options: Options<ProxyItemProviderA
  * Proxy the current poster or background from the media server for an item.
  */
 export const proxyItemProviderArtOptions = (options: Options<ProxyItemProviderArtData>) => queryOptions<unknown, ProxyItemProviderArtError, unknown, ReturnType<typeof proxyItemProviderArtQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await proxyItemProviderArt({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await proxyItemProviderArt({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: proxyItemProviderArtQueryKey(options)
 });
 
@@ -2322,15 +1982,12 @@ export const getItemRecordQueryKey = (options: Options<GetItemRecordData>) => cr
  * Return the item's stored rows and what the API derives from them.
  */
 export const getItemRecordOptions = (options: Options<GetItemRecordData>) => queryOptions<GetItemRecordResponse, GetItemRecordError, GetItemRecordResponse, ReturnType<typeof getItemRecordQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getItemRecord({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getItemRecord({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getItemRecordQueryKey(options)
 });
 
@@ -2342,15 +1999,12 @@ export const getSeasonsQueryKey = (options: Options<GetSeasonsData>) => createQu
  * Get season list for a show.
  */
 export const getSeasonsOptions = (options: Options<GetSeasonsData>) => queryOptions<GetSeasonsResponse, GetSeasonsError, GetSeasonsResponse, ReturnType<typeof getSeasonsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getSeasons({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getSeasons({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getSeasonsQueryKey(options)
 });
 
@@ -2361,14 +2015,11 @@ export const getSeasonsOptions = (options: Options<GetSeasonsData>) => queryOpti
  */
 export const removeThemeMutation = (options?: Partial<Options<RemoveThemeData>>): MutationOptions<RemoveThemeResponse, RemoveThemeError, Options<RemoveThemeData>> => {
     const mutationOptions: MutationOptions<RemoveThemeResponse, RemoveThemeError, Options<RemoveThemeData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await removeTheme({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await removeTheme({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2382,14 +2033,11 @@ export const removeThemeMutation = (options?: Partial<Options<RemoveThemeData>>)
  */
 export const selectThemeMutation = (options?: Partial<Options<SelectThemeData>>): MutationOptions<SelectThemeResponse, SelectThemeError, Options<SelectThemeData>> => {
     const mutationOptions: MutationOptions<SelectThemeResponse, SelectThemeError, Options<SelectThemeData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await selectTheme({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await selectTheme({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2402,15 +2050,12 @@ export const getLibrariesQueryKey = (options?: Options<GetLibrariesData>) => cre
  * Return all distinct libraries for a media type, with counts and titles.
  */
 export const getLibrariesOptions = (options?: Options<GetLibrariesData>) => queryOptions<GetLibrariesResponse, GetLibrariesError, GetLibrariesResponse, ReturnType<typeof getLibrariesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getLibraries({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getLibraries({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getLibrariesQueryKey(options)
 });
 
@@ -2422,15 +2067,12 @@ export const serveLocalSeasonImageQueryKey = (options: Options<ServeLocalSeasonI
  * Serve a show season poster from disk.
  */
 export const serveLocalSeasonImageOptions = (options: Options<ServeLocalSeasonImageData>) => queryOptions<unknown, ServeLocalSeasonImageError, unknown, ReturnType<typeof serveLocalSeasonImageQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await serveLocalSeasonImage({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await serveLocalSeasonImage({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: serveLocalSeasonImageQueryKey(options)
 });
 
@@ -2442,15 +2084,12 @@ export const proxySeasonProviderArtQueryKey = (options: Options<ProxySeasonProvi
  * Proxy the current poster from the media server for a season.
  */
 export const proxySeasonProviderArtOptions = (options: Options<ProxySeasonProviderArtData>) => queryOptions<unknown, ProxySeasonProviderArtError, unknown, ReturnType<typeof proxySeasonProviderArtQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await proxySeasonProviderArt({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await proxySeasonProviderArt({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: proxySeasonProviderArtQueryKey(options)
 });
 
@@ -2462,15 +2101,12 @@ export const listServerLibrariesQueryKey = (options?: Options<ListServerLibrarie
  * List the servers' movie and show libraries, the lead server's first.
  */
 export const listServerLibrariesOptions = (options?: Options<ListServerLibrariesData>) => queryOptions<ListServerLibrariesResponse, ListServerLibrariesError, ListServerLibrariesResponse, ReturnType<typeof listServerLibrariesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listServerLibraries({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await listServerLibraries({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: listServerLibrariesQueryKey(options)
 });
 
@@ -2482,15 +2118,12 @@ export const getServerWebLinksQueryKey = (options?: Options<GetServerWebLinksDat
  * Return where each server's web app opens items and collections.
  */
 export const getServerWebLinksOptions = (options?: Options<GetServerWebLinksData>) => queryOptions<GetServerWebLinksResponse, GetServerWebLinksError, GetServerWebLinksResponse, ReturnType<typeof getServerWebLinksQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getServerWebLinks({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getServerWebLinks({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getServerWebLinksQueryKey(options)
 });
 
@@ -2502,15 +2135,12 @@ export const getNotificationsQueryKey = (options?: Options<GetNotificationsData>
  * Return where notifications go and when each kind of run sends one.
  */
 export const getNotificationsOptions = (options?: Options<GetNotificationsData>) => queryOptions<GetNotificationsResponse, GetNotificationsError, GetNotificationsResponse, ReturnType<typeof getNotificationsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getNotifications({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getNotifications({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getNotificationsQueryKey(options)
 });
 
@@ -2521,14 +2151,11 @@ export const getNotificationsOptions = (options?: Options<GetNotificationsData>)
  */
 export const updateNotificationsMutation = (options?: Partial<Options<UpdateNotificationsData>>): MutationOptions<UpdateNotificationsResponse, UpdateNotificationsError, Options<UpdateNotificationsData>> => {
     const mutationOptions: MutationOptions<UpdateNotificationsResponse, UpdateNotificationsError, Options<UpdateNotificationsData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await updateNotifications({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await updateNotifications({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2540,14 +2167,11 @@ export const updateNotificationsMutation = (options?: Partial<Options<UpdateNoti
  */
 export const sendTestNotificationMutation = (options?: Partial<Options<SendTestNotificationData>>): MutationOptions<SendTestNotificationResponse, SendTestNotificationError, Options<SendTestNotificationData>> => {
     const mutationOptions: MutationOptions<SendTestNotificationResponse, SendTestNotificationError, Options<SendTestNotificationData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await sendTestNotification({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await sendTestNotification({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2560,15 +2184,12 @@ export const readyQueryKey = (options?: Options<ReadyData>) => createQueryKey('r
  * Readiness probe for dependencies required to serve authenticated traffic.
  */
 export const readyOptions = (options?: Options<ReadyData>) => queryOptions<ReadyResponse, ReadyError, ReadyResponse, ReturnType<typeof readyQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await ready({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await ready({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: readyQueryKey(options)
 });
 
@@ -2580,15 +2201,12 @@ export const getRealtimeSnapshotQueryKey = (options?: Options<GetRealtimeSnapsho
  * Return the current process-local realtime state.
  */
 export const getRealtimeSnapshotOptions = (options?: Options<GetRealtimeSnapshotData>) => queryOptions<GetRealtimeSnapshotResponse, GetRealtimeSnapshotError, GetRealtimeSnapshotResponse, ReturnType<typeof getRealtimeSnapshotQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getRealtimeSnapshot({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getRealtimeSnapshot({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getRealtimeSnapshotQueryKey(options)
 });
 
@@ -2599,14 +2217,11 @@ export const getRealtimeSnapshotOptions = (options?: Options<GetRealtimeSnapshot
  */
 export const deleteAssetsMutation = (options?: Partial<Options<DeleteAssetsData>>): MutationOptions<DeleteAssetsResponse, DeleteAssetsError, Options<DeleteAssetsData>> => {
     const mutationOptions: MutationOptions<DeleteAssetsResponse, DeleteAssetsError, Options<DeleteAssetsData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await deleteAssets({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await deleteAssets({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2618,14 +2233,11 @@ export const deleteAssetsMutation = (options?: Partial<Options<DeleteAssetsData>
  */
 export const renameAssetsMutation = (options?: Partial<Options<RenameAssetsData>>): MutationOptions<RenameAssetsResponse, RenameAssetsError, Options<RenameAssetsData>> => {
     const mutationOptions: MutationOptions<RenameAssetsResponse, RenameAssetsError, Options<RenameAssetsData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await renameAssets({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await renameAssets({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2637,14 +2249,11 @@ export const renameAssetsMutation = (options?: Partial<Options<RenameAssetsData>
  */
 export const startScanMutation = (options?: Partial<Options<StartScanData>>): MutationOptions<StartScanResponse, StartScanError, Options<StartScanData>> => {
     const mutationOptions: MutationOptions<StartScanResponse, StartScanError, Options<StartScanData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await startScan({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await startScan({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2656,14 +2265,11 @@ export const startScanMutation = (options?: Partial<Options<StartScanData>>): Mu
  */
 export const stopScanMutation = (options?: Partial<Options<StopScanData>>): MutationOptions<StopScanResponse, StopScanError, Options<StopScanData>> => {
     const mutationOptions: MutationOptions<StopScanResponse, StopScanError, Options<StopScanData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await stopScan({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await stopScan({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2676,15 +2282,12 @@ export const getSettingsQueryKey = (options?: Options<GetSettingsData>) => creat
  * Return current settings.
  */
 export const getSettingsOptions = (options?: Options<GetSettingsData>) => queryOptions<GetSettingsResponse, GetSettingsError, GetSettingsResponse, ReturnType<typeof getSettingsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getSettings({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getSettings({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getSettingsQueryKey(options)
 });
 
@@ -2695,14 +2298,11 @@ export const getSettingsOptions = (options?: Options<GetSettingsData>) => queryO
  */
 export const updateSettingsMutation = (options?: Partial<Options<UpdateSettingsData>>): MutationOptions<UpdateSettingsResponse, UpdateSettingsError, Options<UpdateSettingsData>> => {
     const mutationOptions: MutationOptions<UpdateSettingsResponse, UpdateSettingsError, Options<UpdateSettingsData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await updateSettings({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await updateSettings({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2715,15 +2315,12 @@ export const checkConnectivityQueryKey = (options?: Options<CheckConnectivityDat
  * Probe every external service and report which are reachable.
  */
 export const checkConnectivityOptions = (options?: Options<CheckConnectivityData>) => queryOptions<CheckConnectivityResponse, CheckConnectivityError, CheckConnectivityResponse, ReturnType<typeof checkConnectivityQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await checkConnectivity({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await checkConnectivity({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: checkConnectivityQueryKey(options)
 });
 
@@ -2735,15 +2332,12 @@ export const getStatsQueryKey = (options?: Options<GetStatsData>) => createQuery
  * Return aggregated totals, percentages, sizes, and database statistics.
  */
 export const getStatsOptions = (options?: Options<GetStatsData>) => queryOptions<GetStatsResponse, GetStatsError, GetStatsResponse, ReturnType<typeof getStatsQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getStats({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getStats({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getStatsQueryKey(options)
 });
 
@@ -2754,14 +2348,11 @@ export const getStatsOptions = (options?: Options<GetStatsData>) => queryOptions
  */
 export const runSyncMutation = (options?: Partial<Options<RunSyncData>>): MutationOptions<RunSyncResponse, RunSyncError, Options<RunSyncData>> => {
     const mutationOptions: MutationOptions<RunSyncResponse, RunSyncError, Options<RunSyncData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await runSync({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await runSync({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2774,15 +2365,12 @@ export const listSyncSchedulesQueryKey = (options?: Options<ListSyncSchedulesDat
  * List saved sync schedules.
  */
 export const listSyncSchedulesOptions = (options?: Options<ListSyncSchedulesData>) => queryOptions<ListSyncSchedulesResponse, ListSyncSchedulesError, ListSyncSchedulesResponse, ReturnType<typeof listSyncSchedulesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await listSyncSchedules({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await listSyncSchedules({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: listSyncSchedulesQueryKey(options)
 });
 
@@ -2793,14 +2381,11 @@ export const listSyncSchedulesOptions = (options?: Options<ListSyncSchedulesData
  */
 export const createSyncScheduleMutation = (options?: Partial<Options<CreateSyncScheduleData>>): MutationOptions<CreateSyncScheduleResponse, CreateSyncScheduleError, Options<CreateSyncScheduleData>> => {
     const mutationOptions: MutationOptions<CreateSyncScheduleResponse, CreateSyncScheduleError, Options<CreateSyncScheduleData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await createSyncSchedule({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await createSyncSchedule({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2812,14 +2397,11 @@ export const createSyncScheduleMutation = (options?: Partial<Options<CreateSyncS
  */
 export const deleteSyncScheduleMutation = (options?: Partial<Options<DeleteSyncScheduleData>>): MutationOptions<DeleteSyncScheduleResponse, DeleteSyncScheduleError, Options<DeleteSyncScheduleData>> => {
     const mutationOptions: MutationOptions<DeleteSyncScheduleResponse, DeleteSyncScheduleError, Options<DeleteSyncScheduleData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await deleteSyncSchedule({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await deleteSyncSchedule({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2831,14 +2413,11 @@ export const deleteSyncScheduleMutation = (options?: Partial<Options<DeleteSyncS
  */
 export const updateSyncScheduleMutation = (options?: Partial<Options<UpdateSyncScheduleData>>): MutationOptions<UpdateSyncScheduleResponse, UpdateSyncScheduleError, Options<UpdateSyncScheduleData>> => {
     const mutationOptions: MutationOptions<UpdateSyncScheduleResponse, UpdateSyncScheduleError, Options<UpdateSyncScheduleData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await updateSyncSchedule({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await updateSyncSchedule({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2850,14 +2429,11 @@ export const updateSyncScheduleMutation = (options?: Partial<Options<UpdateSyncS
  */
 export const runSyncScheduleMutation = (options?: Partial<Options<RunSyncScheduleData>>): MutationOptions<RunSyncScheduleResponse, RunSyncScheduleError, Options<RunSyncScheduleData>> => {
     const mutationOptions: MutationOptions<RunSyncScheduleResponse, RunSyncScheduleError, Options<RunSyncScheduleData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await runSyncSchedule({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await runSyncSchedule({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2870,15 +2446,12 @@ export const getSyncStatusQueryKey = (options?: Options<GetSyncStatusData>) => c
  * Get whether a sync is running.
  */
 export const getSyncStatusOptions = (options?: Options<GetSyncStatusData>) => queryOptions<GetSyncStatusResponse, GetSyncStatusError, GetSyncStatusResponse, ReturnType<typeof getSyncStatusQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getSyncStatus({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getSyncStatus({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getSyncStatusQueryKey(options)
 });
 
@@ -2889,14 +2462,11 @@ export const getSyncStatusOptions = (options?: Options<GetSyncStatusData>) => qu
  */
 export const stopSyncMutation = (options?: Partial<Options<StopSyncData>>): MutationOptions<StopSyncResponse, StopSyncError, Options<StopSyncData>> => {
     const mutationOptions: MutationOptions<StopSyncResponse, StopSyncError, Options<StopSyncData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await stopSync({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await stopSync({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -2909,15 +2479,12 @@ export const searchYoutubeQueryKey = (options?: Options<SearchYoutubeData>) => c
  * Search YouTube for theme music, filtered by configured duration limits.
  */
 export const searchYoutubeOptions = (options?: Options<SearchYoutubeData>) => queryOptions<SearchYoutubeResponse, SearchYoutubeError, SearchYoutubeResponse, ReturnType<typeof searchYoutubeQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await searchYoutube({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await searchYoutube({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: searchYoutubeQueryKey(options)
 });
 
@@ -2929,15 +2496,12 @@ export const getTmdbCollectionQueryKey = (options: Options<GetTmdbCollectionData
  * List the movies of a TMDB collection.
  */
 export const getTmdbCollectionOptions = (options: Options<GetTmdbCollectionData>) => queryOptions<GetTmdbCollectionResponse, GetTmdbCollectionError, GetTmdbCollectionResponse, ReturnType<typeof getTmdbCollectionQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getTmdbCollection({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getTmdbCollection({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getTmdbCollectionQueryKey(options)
 });
 
@@ -2949,15 +2513,12 @@ export const searchTmdbPeopleQueryKey = (options: Options<SearchTmdbPeopleData>)
  * Search TMDB people by name or numeric person ID.
  */
 export const searchTmdbPeopleOptions = (options: Options<SearchTmdbPeopleData>) => queryOptions<SearchTmdbPeopleResponse, SearchTmdbPeopleError, SearchTmdbPeopleResponse, ReturnType<typeof searchTmdbPeopleQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await searchTmdbPeople({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await searchTmdbPeople({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: searchTmdbPeopleQueryKey(options)
 });
 
@@ -2969,15 +2530,12 @@ export const searchTmdbQueryKey = (options: Options<SearchTmdbData>) => createQu
  * Search TMDB by title, or for the titles of a person, company or list.
  */
 export const searchTmdbOptions = (options: Options<SearchTmdbData>) => queryOptions<SearchTmdbResponse, SearchTmdbError, SearchTmdbResponse, ReturnType<typeof searchTmdbQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await searchTmdb({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await searchTmdb({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: searchTmdbQueryKey(options)
 });
 
@@ -2989,15 +2547,12 @@ export const getTmdbItemQueryKey = (options: Options<GetTmdbItemData>) => create
  * Describe a TMDB movie or show, naming the stored item it matches.
  */
 export const getTmdbItemOptions = (options: Options<GetTmdbItemData>) => queryOptions<GetTmdbItemResponse, GetTmdbItemError, GetTmdbItemResponse, ReturnType<typeof getTmdbItemQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getTmdbItem({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getTmdbItem({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getTmdbItemQueryKey(options)
 });
 
@@ -3008,14 +2563,11 @@ export const getTmdbItemOptions = (options: Options<GetTmdbItemData>) => queryOp
  */
 export const saveTmdbArtMutation = (options?: Partial<Options<SaveTmdbArtData>>): MutationOptions<SaveTmdbArtResponse, SaveTmdbArtError, Options<SaveTmdbArtData>> => {
     const mutationOptions: MutationOptions<SaveTmdbArtResponse, SaveTmdbArtError, Options<SaveTmdbArtData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await saveTmdbArt({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await saveTmdbArt({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };
@@ -3028,15 +2580,12 @@ export const getTmdbArtSourcesQueryKey = (options: Options<GetTmdbArtSourcesData
  * Fetch artwork options for one slot of an unsaved item.
  */
 export const getTmdbArtSourcesOptions = (options: Options<GetTmdbArtSourcesData>) => queryOptions<GetTmdbArtSourcesResponse, GetTmdbArtSourcesError, GetTmdbArtSourcesResponse, ReturnType<typeof getTmdbArtSourcesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getTmdbArtSources({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getTmdbArtSources({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getTmdbArtSourcesQueryKey(options)
 });
 
@@ -3048,15 +2597,12 @@ export const getTmdbCatalogSourcesQueryKey = (options: Options<GetTmdbCatalogSou
  * Look up what OvertureDB holds for an unsaved item.
  */
 export const getTmdbCatalogSourcesOptions = (options: Options<GetTmdbCatalogSourcesData>) => queryOptions<GetTmdbCatalogSourcesResponse, GetTmdbCatalogSourcesError, GetTmdbCatalogSourcesResponse, ReturnType<typeof getTmdbCatalogSourcesQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-        const { data } = await getTmdbCatalogSources({
-            ...options,
-            ...queryKey[0],
-            signal,
-            throwOnError: true
-        });
-        return data;
-    },
+    queryFn: async ({ queryKey, signal }) => await getTmdbCatalogSources({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true
+    }),
     queryKey: getTmdbCatalogSourcesQueryKey(options)
 });
 
@@ -3067,14 +2613,11 @@ export const getTmdbCatalogSourcesOptions = (options: Options<GetTmdbCatalogSour
  */
 export const selectTmdbThemeMutation = (options?: Partial<Options<SelectTmdbThemeData>>): MutationOptions<SelectTmdbThemeResponse, SelectTmdbThemeError, Options<SelectTmdbThemeData>> => {
     const mutationOptions: MutationOptions<SelectTmdbThemeResponse, SelectTmdbThemeError, Options<SelectTmdbThemeData>> = {
-        mutationFn: async (fnOptions) => {
-            const { data } = await selectTmdbTheme({
-                ...options,
-                ...fnOptions,
-                throwOnError: true
-            });
-            return data;
-        }
+        mutationFn: async (fnOptions) => await selectTmdbTheme({
+            ...options,
+            ...fnOptions,
+            throwOnError: true
+        })
     };
     return mutationOptions;
 };

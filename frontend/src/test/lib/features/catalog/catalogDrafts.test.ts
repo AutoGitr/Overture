@@ -22,9 +22,24 @@ describe("discardDrafts", () => {
     invalidateTags.mockClear();
   });
 
+  it("discards each media type's drafts and counts them", async () => {
+    discardCatalogDrafts
+      .mockResolvedValueOnce({ discarded: 1 })
+      .mockResolvedValueOnce({ discarded: 2 });
+
+    await expect(
+      discardDrafts([
+        catalogRow({ media_type: "movie", entry_key: "tmdb-1", has_draft: true }),
+        catalogRow({ media_type: "show", entry_key: "tmdb-2", has_draft: true }),
+        catalogRow({ media_type: "show", entry_key: "tmdb-3", has_draft: true }),
+      ]),
+    ).resolves.toBe(3);
+    expect(discardCatalogDrafts).toHaveBeenCalledTimes(2);
+  });
+
   it("refreshes the catalog when a later media type fails", async () => {
     discardCatalogDrafts
-      .mockResolvedValueOnce({ data: { discarded: 1 } })
+      .mockResolvedValueOnce({ discarded: 1 })
       .mockRejectedValueOnce(new Error("Discarding failed"));
 
     await expect(

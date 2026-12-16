@@ -26,6 +26,7 @@ import {
   emptyGroup,
 } from "../../utils/collections/collectionCriteria";
 import { CollectionOptions as Capabilities, spansPlex } from "../libraries.svelte";
+import { MEDIA_TYPES } from "../../../generated/settings";
 
 /** What takes requests and tags for each media type's titles. */
 export const ARR_NAMES = { movie: "Radarr", show: "Sonarr" } as const satisfies Record<
@@ -238,7 +239,7 @@ export function defaultGenerator(libraryIds: string[] = []): SetGenerator {
 /** Radarr, Sonarr or both, as far as the form's libraries can use them. */
 function heldTypes(libraryIds: string[], typeOf: (id: string) => MediaType): MediaType[] {
   const held = new SvelteSet(libraryIds.map(typeOf));
-  return (["movie", "show"] as const).filter((mediaType) => held.has(mediaType));
+  return MEDIA_TYPES.filter((mediaType) => held.has(mediaType));
 }
 
 /** What a collection form saves: what names the collection, and its rule. */

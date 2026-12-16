@@ -23,7 +23,8 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
  *
  * Say what each removal choice would change for items or collections.
  */
-export const getRemovalOptions = <ThrowOnError extends boolean = true>(options: Options<GetRemovalOptionsData, ThrowOnError>): RequestResult<GetRemovalOptionsResponses, GetRemovalOptionsErrors, ThrowOnError> => (options.client ?? client).post<GetRemovalOptionsResponses, GetRemovalOptionsErrors, ThrowOnError>({
+export const getRemovalOptions = <ThrowOnError extends boolean = true>(options: Options<GetRemovalOptionsData, ThrowOnError>): RequestResult<GetRemovalOptionsResponses, GetRemovalOptionsErrors, ThrowOnError, 'data'> => (options.client ?? client).post<GetRemovalOptionsResponses, GetRemovalOptionsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/art/removal-options',
     ...options,
     headers: {
@@ -40,8 +41,9 @@ export const getRemovalOptions = <ThrowOnError extends boolean = true>(options: 
  * Save it into a slot by sending the returned ``upload_hash`` in place of a
  * link.
  */
-export const uploadArt = <ThrowOnError extends boolean = true>(options: Options<UploadArtData, ThrowOnError>): RequestResult<UploadArtResponses, UploadArtErrors, ThrowOnError> => (options.client ?? client).post<UploadArtResponses, UploadArtErrors, ThrowOnError>({
+export const uploadArt = <ThrowOnError extends boolean = true>(options: Options<UploadArtData, ThrowOnError>): RequestResult<UploadArtResponses, UploadArtErrors, ThrowOnError, 'data'> => (options.client ?? client).post<UploadArtResponses, UploadArtErrors, ThrowOnError, 'data'>({
     bodySerializer: null,
+    responseStyle: 'data',
     url: '/api/art/uploads',
     ...options,
     headers: {
@@ -55,7 +57,8 @@ export const uploadArt = <ThrowOnError extends boolean = true>(options: Options<
  *
  * Start selected Assets jobs.
  */
-export const startAssets = <ThrowOnError extends boolean = true>(options: Options<StartAssetsData, ThrowOnError>): RequestResult<StartAssetsResponses, StartAssetsErrors, ThrowOnError> => (options.client ?? client).post<StartAssetsResponses, StartAssetsErrors, ThrowOnError>({
+export const startAssets = <ThrowOnError extends boolean = true>(options: Options<StartAssetsData, ThrowOnError>): RequestResult<StartAssetsResponses, StartAssetsErrors, ThrowOnError, 'data'> => (options.client ?? client).post<StartAssetsResponses, StartAssetsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/assets',
     ...options,
     headers: {
@@ -69,14 +72,19 @@ export const startAssets = <ThrowOnError extends boolean = true>(options: Option
  *
  * List saved assets schedules.
  */
-export const listAssetsSchedules = <ThrowOnError extends boolean = true>(options?: Options<ListAssetsSchedulesData, ThrowOnError>): RequestResult<ListAssetsSchedulesResponses, ListAssetsSchedulesErrors, ThrowOnError> => (options?.client ?? client).get<ListAssetsSchedulesResponses, ListAssetsSchedulesErrors, ThrowOnError>({ url: '/api/assets/schedules', ...options });
+export const listAssetsSchedules = <ThrowOnError extends boolean = true>(options?: Options<ListAssetsSchedulesData, ThrowOnError>): RequestResult<ListAssetsSchedulesResponses, ListAssetsSchedulesErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListAssetsSchedulesResponses, ListAssetsSchedulesErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/assets/schedules',
+    ...options
+});
 
 /**
  * Create Assets Schedule
  *
  * Create a saved assets schedule.
  */
-export const createAssetsSchedule = <ThrowOnError extends boolean = true>(options: Options<CreateAssetsScheduleData, ThrowOnError>): RequestResult<CreateAssetsScheduleResponses, CreateAssetsScheduleErrors, ThrowOnError> => (options.client ?? client).post<CreateAssetsScheduleResponses, CreateAssetsScheduleErrors, ThrowOnError>({
+export const createAssetsSchedule = <ThrowOnError extends boolean = true>(options: Options<CreateAssetsScheduleData, ThrowOnError>): RequestResult<CreateAssetsScheduleResponses, CreateAssetsScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).post<CreateAssetsScheduleResponses, CreateAssetsScheduleErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/assets/schedules',
     ...options,
     headers: {
@@ -90,14 +98,19 @@ export const createAssetsSchedule = <ThrowOnError extends boolean = true>(option
  *
  * Delete a saved assets schedule.
  */
-export const deleteAssetsSchedule = <ThrowOnError extends boolean = true>(options: Options<DeleteAssetsScheduleData, ThrowOnError>): RequestResult<DeleteAssetsScheduleResponses, DeleteAssetsScheduleErrors, ThrowOnError> => (options.client ?? client).delete<DeleteAssetsScheduleResponses, DeleteAssetsScheduleErrors, ThrowOnError>({ url: '/api/assets/schedules/{schedule_id}', ...options });
+export const deleteAssetsSchedule = <ThrowOnError extends boolean = true>(options: Options<DeleteAssetsScheduleData, ThrowOnError>): RequestResult<DeleteAssetsScheduleResponses, DeleteAssetsScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<DeleteAssetsScheduleResponses, DeleteAssetsScheduleErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/assets/schedules/{schedule_id}',
+    ...options
+});
 
 /**
  * Update Assets Schedule
  *
  * Update a saved assets schedule.
  */
-export const updateAssetsSchedule = <ThrowOnError extends boolean = true>(options: Options<UpdateAssetsScheduleData, ThrowOnError>): RequestResult<UpdateAssetsScheduleResponses, UpdateAssetsScheduleErrors, ThrowOnError> => (options.client ?? client).put<UpdateAssetsScheduleResponses, UpdateAssetsScheduleErrors, ThrowOnError>({
+export const updateAssetsSchedule = <ThrowOnError extends boolean = true>(options: Options<UpdateAssetsScheduleData, ThrowOnError>): RequestResult<UpdateAssetsScheduleResponses, UpdateAssetsScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).put<UpdateAssetsScheduleResponses, UpdateAssetsScheduleErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/assets/schedules/{schedule_id}',
     ...options,
     headers: {
@@ -111,14 +124,19 @@ export const updateAssetsSchedule = <ThrowOnError extends boolean = true>(option
  *
  * Queue a saved assets schedule for immediate execution.
  */
-export const runAssetsSchedule = <ThrowOnError extends boolean = true>(options: Options<RunAssetsScheduleData, ThrowOnError>): RequestResult<RunAssetsScheduleResponses, RunAssetsScheduleErrors, ThrowOnError> => (options.client ?? client).post<RunAssetsScheduleResponses, RunAssetsScheduleErrors, ThrowOnError>({ url: '/api/assets/schedules/{schedule_id}/run', ...options });
+export const runAssetsSchedule = <ThrowOnError extends boolean = true>(options: Options<RunAssetsScheduleData, ThrowOnError>): RequestResult<RunAssetsScheduleResponses, RunAssetsScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).post<RunAssetsScheduleResponses, RunAssetsScheduleErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/assets/schedules/{schedule_id}/run',
+    ...options
+});
 
 /**
  * Stop Assets
  *
  * Stop running Assets jobs.
  */
-export const stopAssets = <ThrowOnError extends boolean = true>(options?: Options<StopAssetsData, ThrowOnError>): RequestResult<StopAssetsResponses, StopAssetsErrors, ThrowOnError> => (options?.client ?? client).post<StopAssetsResponses, StopAssetsErrors, ThrowOnError>({
+export const stopAssets = <ThrowOnError extends boolean = true>(options?: Options<StopAssetsData, ThrowOnError>): RequestResult<StopAssetsResponses, StopAssetsErrors, ThrowOnError, 'data'> => (options?.client ?? client).post<StopAssetsResponses, StopAssetsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/assets/stop',
     ...options,
     headers: {
@@ -135,7 +153,8 @@ export const stopAssets = <ThrowOnError extends boolean = true>(options?: Option
  * Images are unlocked and refreshed; themes have their server theme deleted
  * before their item is refreshed.
  */
-export const fixAuditFindings = <ThrowOnError extends boolean = true>(options: Options<FixAuditFindingsData, ThrowOnError>): RequestResult<FixAuditFindingsResponses, FixAuditFindingsErrors, ThrowOnError> => (options.client ?? client).post<FixAuditFindingsResponses, FixAuditFindingsErrors, ThrowOnError>({
+export const fixAuditFindings = <ThrowOnError extends boolean = true>(options: Options<FixAuditFindingsData, ThrowOnError>): RequestResult<FixAuditFindingsResponses, FixAuditFindingsErrors, ThrowOnError, 'data'> => (options.client ?? client).post<FixAuditFindingsResponses, FixAuditFindingsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/audit/fix',
     ...options,
     headers: {
@@ -149,14 +168,19 @@ export const fixAuditFindings = <ThrowOnError extends boolean = true>(options: O
  *
  * Stop fixing audit findings.
  */
-export const stopAuditFix = <ThrowOnError extends boolean = true>(options?: Options<StopAuditFixData, ThrowOnError>): RequestResult<StopAuditFixResponses, StopAuditFixErrors, ThrowOnError> => (options?.client ?? client).post<StopAuditFixResponses, StopAuditFixErrors, ThrowOnError>({ url: '/api/audit/fix/stop', ...options });
+export const stopAuditFix = <ThrowOnError extends boolean = true>(options?: Options<StopAuditFixData, ThrowOnError>): RequestResult<StopAuditFixResponses, StopAuditFixErrors, ThrowOnError, 'data'> => (options?.client ?? client).post<StopAuditFixResponses, StopAuditFixErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/audit/fix/stop',
+    ...options
+});
 
 /**
  * Start Audit
  *
  * Start an audit comparing local assets to current media-server assets.
  */
-export const startAudit = <ThrowOnError extends boolean = true>(options: Options<StartAuditData, ThrowOnError>): RequestResult<StartAuditResponses, StartAuditErrors, ThrowOnError> => (options.client ?? client).post<StartAuditResponses, StartAuditErrors, ThrowOnError>({
+export const startAudit = <ThrowOnError extends boolean = true>(options: Options<StartAuditData, ThrowOnError>): RequestResult<StartAuditResponses, StartAuditErrors, ThrowOnError, 'data'> => (options.client ?? client).post<StartAuditResponses, StartAuditErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/audit/scan',
     ...options,
     headers: {
@@ -170,21 +194,30 @@ export const startAudit = <ThrowOnError extends boolean = true>(options: Options
  *
  * Stop a running audit.
  */
-export const stopAudit = <ThrowOnError extends boolean = true>(options?: Options<StopAuditData, ThrowOnError>): RequestResult<StopAuditResponses, StopAuditErrors, ThrowOnError> => (options?.client ?? client).post<StopAuditResponses, StopAuditErrors, ThrowOnError>({ url: '/api/audit/scan/stop', ...options });
+export const stopAudit = <ThrowOnError extends boolean = true>(options?: Options<StopAuditData, ThrowOnError>): RequestResult<StopAuditResponses, StopAuditErrors, ThrowOnError, 'data'> => (options?.client ?? client).post<StopAuditResponses, StopAuditErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/audit/scan/stop',
+    ...options
+});
 
 /**
  * List Api Keys
  *
  * List the API keys, without the keys themselves.
  */
-export const listApiKeys = <ThrowOnError extends boolean = true>(options?: Options<ListApiKeysData, ThrowOnError>): RequestResult<ListApiKeysResponses, ListApiKeysErrors, ThrowOnError> => (options?.client ?? client).get<ListApiKeysResponses, ListApiKeysErrors, ThrowOnError>({ url: '/api/auth/api-keys', ...options });
+export const listApiKeys = <ThrowOnError extends boolean = true>(options?: Options<ListApiKeysData, ThrowOnError>): RequestResult<ListApiKeysResponses, ListApiKeysErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListApiKeysResponses, ListApiKeysErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/auth/api-keys',
+    ...options
+});
 
 /**
  * Create Api Key
  *
  * Create a read-only API key and return it, this once.
  */
-export const createApiKey = <ThrowOnError extends boolean = true>(options: Options<CreateApiKeyData, ThrowOnError>): RequestResult<CreateApiKeyResponses, CreateApiKeyErrors, ThrowOnError> => (options.client ?? client).post<CreateApiKeyResponses, CreateApiKeyErrors, ThrowOnError>({
+export const createApiKey = <ThrowOnError extends boolean = true>(options: Options<CreateApiKeyData, ThrowOnError>): RequestResult<CreateApiKeyResponses, CreateApiKeyErrors, ThrowOnError, 'data'> => (options.client ?? client).post<CreateApiKeyResponses, CreateApiKeyErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/auth/api-keys',
     ...options,
     headers: {
@@ -198,21 +231,30 @@ export const createApiKey = <ThrowOnError extends boolean = true>(options: Optio
  *
  * Revoke an API key.
  */
-export const deleteApiKey = <ThrowOnError extends boolean = true>(options: Options<DeleteApiKeyData, ThrowOnError>): RequestResult<DeleteApiKeyResponses, DeleteApiKeyErrors, ThrowOnError> => (options.client ?? client).delete<DeleteApiKeyResponses, DeleteApiKeyErrors, ThrowOnError>({ url: '/api/auth/api-keys/{key_id}', ...options });
+export const deleteApiKey = <ThrowOnError extends boolean = true>(options: Options<DeleteApiKeyData, ThrowOnError>): RequestResult<DeleteApiKeyResponses, DeleteApiKeyErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<DeleteApiKeyResponses, DeleteApiKeyErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/auth/api-keys/{key_id}',
+    ...options
+});
 
 /**
  * Auth Config
  *
  * Public login configuration.
  */
-export const authConfig = <ThrowOnError extends boolean = true>(options?: Options<AuthConfigData, ThrowOnError>): RequestResult<AuthConfigResponses, unknown, ThrowOnError> => (options?.client ?? client).get<AuthConfigResponses, unknown, ThrowOnError>({ url: '/api/auth/config', ...options });
+export const authConfig = <ThrowOnError extends boolean = true>(options?: Options<AuthConfigData, ThrowOnError>): RequestResult<AuthConfigResponses, unknown, ThrowOnError, 'data'> => (options?.client ?? client).get<AuthConfigResponses, unknown, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/auth/config',
+    ...options
+});
 
 /**
  * Login
  *
  * Authenticate and issue opaque session and CSRF cookies.
  */
-export const login = <ThrowOnError extends boolean = true>(options: Options<LoginData, ThrowOnError>): RequestResult<LoginResponses, LoginErrors, ThrowOnError> => (options.client ?? client).post<LoginResponses, LoginErrors, ThrowOnError>({
+export const login = <ThrowOnError extends boolean = true>(options: Options<LoginData, ThrowOnError>): RequestResult<LoginResponses, LoginErrors, ThrowOnError, 'data'> => (options.client ?? client).post<LoginResponses, LoginErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/auth/login',
     ...options,
     headers: {
@@ -226,56 +268,85 @@ export const login = <ThrowOnError extends boolean = true>(options: Options<Logi
  *
  * Revoke locally before offering provider logout.
  */
-export const logout = <ThrowOnError extends boolean = true>(options?: Options<LogoutData, ThrowOnError>): RequestResult<LogoutResponses, unknown, ThrowOnError> => (options?.client ?? client).post<LogoutResponses, unknown, ThrowOnError>({ url: '/api/auth/logout', ...options });
+export const logout = <ThrowOnError extends boolean = true>(options?: Options<LogoutData, ThrowOnError>): RequestResult<LogoutResponses, unknown, ThrowOnError, 'data'> => (options?.client ?? client).post<LogoutResponses, unknown, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/auth/logout',
+    ...options
+});
 
 /**
  * Me
  *
  * Check auth status.
  */
-export const me = <ThrowOnError extends boolean = true>(options?: Options<MeData, ThrowOnError>): RequestResult<MeResponses, unknown, ThrowOnError> => (options?.client ?? client).get<MeResponses, unknown, ThrowOnError>({ url: '/api/auth/me', ...options });
+export const me = <ThrowOnError extends boolean = true>(options?: Options<MeData, ThrowOnError>): RequestResult<MeResponses, unknown, ThrowOnError, 'data'> => (options?.client ?? client).get<MeResponses, unknown, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/auth/me',
+    ...options
+});
 
 /**
  * Oidc Callback
  *
  * Validate a single-use authorization response and establish local cookies.
  */
-export const oidcCallback = <ThrowOnError extends boolean = true>(options?: Options<OidcCallbackData, ThrowOnError>): RequestResult<OidcCallbackResponses, OidcCallbackErrors, ThrowOnError> => (options?.client ?? client).get<OidcCallbackResponses, OidcCallbackErrors, ThrowOnError>({ url: '/api/auth/oidc/callback', ...options });
+export const oidcCallback = <ThrowOnError extends boolean = true>(options?: Options<OidcCallbackData, ThrowOnError>): RequestResult<OidcCallbackResponses, OidcCallbackErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<OidcCallbackResponses, OidcCallbackErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/auth/oidc/callback',
+    ...options
+});
 
 /**
  * Oidc Login
  *
  * Start a browser-bound authorization code flow with the trusted provider.
  */
-export const oidcLogin = <ThrowOnError extends boolean = true>(options?: Options<OidcLoginData, ThrowOnError>): RequestResult<OidcLoginResponses, OidcLoginErrors, ThrowOnError> => (options?.client ?? client).get<OidcLoginResponses, OidcLoginErrors, ThrowOnError>({ url: '/api/auth/oidc/login', ...options });
+export const oidcLogin = <ThrowOnError extends boolean = true>(options?: Options<OidcLoginData, ThrowOnError>): RequestResult<OidcLoginResponses, OidcLoginErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<OidcLoginResponses, OidcLoginErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/auth/oidc/login',
+    ...options
+});
 
 /**
  * List Backups
  *
  * Return all existing backups, newest first.
  */
-export const listBackups = <ThrowOnError extends boolean = true>(options?: Options<ListBackupsData, ThrowOnError>): RequestResult<ListBackupsResponses, ListBackupsErrors, ThrowOnError> => (options?.client ?? client).get<ListBackupsResponses, ListBackupsErrors, ThrowOnError>({ url: '/api/backups', ...options });
+export const listBackups = <ThrowOnError extends boolean = true>(options?: Options<ListBackupsData, ThrowOnError>): RequestResult<ListBackupsResponses, ListBackupsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListBackupsResponses, ListBackupsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/backups',
+    ...options
+});
 
 /**
  * Create Backup
  *
  * Back the database up now.
  */
-export const createBackup = <ThrowOnError extends boolean = true>(options?: Options<CreateBackupData, ThrowOnError>): RequestResult<CreateBackupResponses, CreateBackupErrors, ThrowOnError> => (options?.client ?? client).post<CreateBackupResponses, CreateBackupErrors, ThrowOnError>({ url: '/api/backups', ...options });
+export const createBackup = <ThrowOnError extends boolean = true>(options?: Options<CreateBackupData, ThrowOnError>): RequestResult<CreateBackupResponses, CreateBackupErrors, ThrowOnError, 'data'> => (options?.client ?? client).post<CreateBackupResponses, CreateBackupErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/backups',
+    ...options
+});
 
 /**
  * Get Backup Schedule
  *
  * Return the current backup schedule configuration.
  */
-export const getBackupSchedule = <ThrowOnError extends boolean = true>(options?: Options<GetBackupScheduleData, ThrowOnError>): RequestResult<GetBackupScheduleResponses, GetBackupScheduleErrors, ThrowOnError> => (options?.client ?? client).get<GetBackupScheduleResponses, GetBackupScheduleErrors, ThrowOnError>({ url: '/api/backups/schedule', ...options });
+export const getBackupSchedule = <ThrowOnError extends boolean = true>(options?: Options<GetBackupScheduleData, ThrowOnError>): RequestResult<GetBackupScheduleResponses, GetBackupScheduleErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetBackupScheduleResponses, GetBackupScheduleErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/backups/schedule',
+    ...options
+});
 
 /**
  * Update Backup Schedule
  *
  * Update the backup schedule configuration.
  */
-export const updateBackupSchedule = <ThrowOnError extends boolean = true>(options: Options<UpdateBackupScheduleData, ThrowOnError>): RequestResult<UpdateBackupScheduleResponses, UpdateBackupScheduleErrors, ThrowOnError> => (options.client ?? client).put<UpdateBackupScheduleResponses, UpdateBackupScheduleErrors, ThrowOnError>({
+export const updateBackupSchedule = <ThrowOnError extends boolean = true>(options: Options<UpdateBackupScheduleData, ThrowOnError>): RequestResult<UpdateBackupScheduleResponses, UpdateBackupScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).put<UpdateBackupScheduleResponses, UpdateBackupScheduleErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/backups/schedule',
     ...options,
     headers: {
@@ -289,21 +360,30 @@ export const updateBackupSchedule = <ThrowOnError extends boolean = true>(option
  *
  * Return every catalog entry of a kind, with what the library holds of it.
  */
-export const listCatalogEntries = <ThrowOnError extends boolean = true>(options: Options<ListCatalogEntriesData, ThrowOnError>): RequestResult<ListCatalogEntriesResponses, ListCatalogEntriesErrors, ThrowOnError> => (options.client ?? client).get<ListCatalogEntriesResponses, ListCatalogEntriesErrors, ThrowOnError>({ url: '/api/catalog/catalog', ...options });
+export const listCatalogEntries = <ThrowOnError extends boolean = true>(options: Options<ListCatalogEntriesData, ThrowOnError>): RequestResult<ListCatalogEntriesResponses, ListCatalogEntriesErrors, ThrowOnError, 'data'> => (options.client ?? client).get<ListCatalogEntriesResponses, ListCatalogEntriesErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/catalog/catalog',
+    ...options
+});
 
 /**
  * Get Catalog Counts
  *
  * Return catalog and draft counts without reading every entry.
  */
-export const getCatalogCounts = <ThrowOnError extends boolean = true>(options?: Options<GetCatalogCountsData, ThrowOnError>): RequestResult<GetCatalogCountsResponses, GetCatalogCountsErrors, ThrowOnError> => (options?.client ?? client).get<GetCatalogCountsResponses, GetCatalogCountsErrors, ThrowOnError>({ url: '/api/catalog/catalog/counts', ...options });
+export const getCatalogCounts = <ThrowOnError extends boolean = true>(options?: Options<GetCatalogCountsData, ThrowOnError>): RequestResult<GetCatalogCountsResponses, GetCatalogCountsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetCatalogCountsResponses, GetCatalogCountsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/catalog/catalog/counts',
+    ...options
+});
 
 /**
  * Discard Catalog Drafts
  *
  * Discard the local drafts of the named entries.
  */
-export const discardCatalogDrafts = <ThrowOnError extends boolean = true>(options: Options<DiscardCatalogDraftsData, ThrowOnError>): RequestResult<DiscardCatalogDraftsResponses, DiscardCatalogDraftsErrors, ThrowOnError> => (options.client ?? client).delete<DiscardCatalogDraftsResponses, DiscardCatalogDraftsErrors, ThrowOnError>({
+export const discardCatalogDrafts = <ThrowOnError extends boolean = true>(options: Options<DiscardCatalogDraftsData, ThrowOnError>): RequestResult<DiscardCatalogDraftsResponses, DiscardCatalogDraftsErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<DiscardCatalogDraftsResponses, DiscardCatalogDraftsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/catalog/catalog/{media_type}/drafts',
     ...options,
     headers: {
@@ -317,21 +397,30 @@ export const discardCatalogDrafts = <ThrowOnError extends boolean = true>(option
  *
  * Return one catalog entry with its local draft.
  */
-export const getCatalogEntry = <ThrowOnError extends boolean = true>(options: Options<GetCatalogEntryData, ThrowOnError>): RequestResult<GetCatalogEntryResponses, GetCatalogEntryErrors, ThrowOnError> => (options.client ?? client).get<GetCatalogEntryResponses, GetCatalogEntryErrors, ThrowOnError>({ url: '/api/catalog/catalog/{media_type}/{entry_key}', ...options });
+export const getCatalogEntry = <ThrowOnError extends boolean = true>(options: Options<GetCatalogEntryData, ThrowOnError>): RequestResult<GetCatalogEntryResponses, GetCatalogEntryErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCatalogEntryResponses, GetCatalogEntryErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/catalog/catalog/{media_type}/{entry_key}',
+    ...options
+});
 
 /**
  * Discard Catalog Draft
  *
  * Discard an entry's local draft.
  */
-export const discardCatalogDraft = <ThrowOnError extends boolean = true>(options: Options<DiscardCatalogDraftData, ThrowOnError>): RequestResult<DiscardCatalogDraftResponses, DiscardCatalogDraftErrors, ThrowOnError> => (options.client ?? client).delete<DiscardCatalogDraftResponses, DiscardCatalogDraftErrors, ThrowOnError>({ url: '/api/catalog/catalog/{media_type}/{entry_key}/draft', ...options });
+export const discardCatalogDraft = <ThrowOnError extends boolean = true>(options: Options<DiscardCatalogDraftData, ThrowOnError>): RequestResult<DiscardCatalogDraftResponses, DiscardCatalogDraftErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<DiscardCatalogDraftResponses, DiscardCatalogDraftErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/catalog/catalog/{media_type}/{entry_key}/draft',
+    ...options
+});
 
 /**
  * Save Catalog Draft
  *
  * Change an entry's local draft, to contribute later.
  */
-export const saveCatalogDraft = <ThrowOnError extends boolean = true>(options: Options<SaveCatalogDraftData, ThrowOnError>): RequestResult<SaveCatalogDraftResponses, SaveCatalogDraftErrors, ThrowOnError> => (options.client ?? client).put<SaveCatalogDraftResponses, SaveCatalogDraftErrors, ThrowOnError>({
+export const saveCatalogDraft = <ThrowOnError extends boolean = true>(options: Options<SaveCatalogDraftData, ThrowOnError>): RequestResult<SaveCatalogDraftResponses, SaveCatalogDraftErrors, ThrowOnError, 'data'> => (options.client ?? client).put<SaveCatalogDraftResponses, SaveCatalogDraftErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/catalog/catalog/{media_type}/{entry_key}/draft',
     ...options,
     headers: {
@@ -345,28 +434,41 @@ export const saveCatalogDraft = <ThrowOnError extends boolean = true>(options: O
  *
  * Return the catalog record an entry name identifies.
  */
-export const getCatalogEntryRecord = <ThrowOnError extends boolean = true>(options: Options<GetCatalogEntryRecordData, ThrowOnError>): RequestResult<GetCatalogEntryRecordResponses, GetCatalogEntryRecordErrors, ThrowOnError> => (options.client ?? client).get<GetCatalogEntryRecordResponses, GetCatalogEntryRecordErrors, ThrowOnError>({ url: '/api/catalog/catalog/{media_type}/{entry_key}/record', ...options });
+export const getCatalogEntryRecord = <ThrowOnError extends boolean = true>(options: Options<GetCatalogEntryRecordData, ThrowOnError>): RequestResult<GetCatalogEntryRecordResponses, GetCatalogEntryRecordErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCatalogEntryRecordResponses, GetCatalogEntryRecordErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/catalog/catalog/{media_type}/{entry_key}/record',
+    ...options
+});
 
 /**
  * Get Catalog Collection Issue
  *
  * Return a prefilled issue contributing a collection's art and theme.
  */
-export const getCatalogCollectionIssue = <ThrowOnError extends boolean = true>(options: Options<GetCatalogCollectionIssueData, ThrowOnError>): RequestResult<GetCatalogCollectionIssueResponses, GetCatalogCollectionIssueErrors, ThrowOnError> => (options.client ?? client).get<GetCatalogCollectionIssueResponses, GetCatalogCollectionIssueErrors, ThrowOnError>({ url: '/api/catalog/collections/{collection_id}/issue', ...options });
+export const getCatalogCollectionIssue = <ThrowOnError extends boolean = true>(options: Options<GetCatalogCollectionIssueData, ThrowOnError>): RequestResult<GetCatalogCollectionIssueResponses, GetCatalogCollectionIssueErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCatalogCollectionIssueResponses, GetCatalogCollectionIssueErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/catalog/collections/{collection_id}/issue',
+    ...options
+});
 
 /**
  * Get Catalog Collection Record
  *
  * Return the catalog record of a library collection.
  */
-export const getCatalogCollectionRecord = <ThrowOnError extends boolean = true>(options: Options<GetCatalogCollectionRecordData, ThrowOnError>): RequestResult<GetCatalogCollectionRecordResponses, GetCatalogCollectionRecordErrors, ThrowOnError> => (options.client ?? client).get<GetCatalogCollectionRecordResponses, GetCatalogCollectionRecordErrors, ThrowOnError>({ url: '/api/catalog/collections/{collection_id}/record', ...options });
+export const getCatalogCollectionRecord = <ThrowOnError extends boolean = true>(options: Options<GetCatalogCollectionRecordData, ThrowOnError>): RequestResult<GetCatalogCollectionRecordResponses, GetCatalogCollectionRecordErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCatalogCollectionRecordResponses, GetCatalogCollectionRecordErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/catalog/collections/{collection_id}/record',
+    ...options
+});
 
 /**
  * Set Catalog Enabled
  *
  * Turn the catalog on or off.
  */
-export const setCatalogEnabled = <ThrowOnError extends boolean = true>(options: Options<SetCatalogEnabledData, ThrowOnError>): RequestResult<SetCatalogEnabledResponses, SetCatalogEnabledErrors, ThrowOnError> => (options.client ?? client).put<SetCatalogEnabledResponses, SetCatalogEnabledErrors, ThrowOnError>({
+export const setCatalogEnabled = <ThrowOnError extends boolean = true>(options: Options<SetCatalogEnabledData, ThrowOnError>): RequestResult<SetCatalogEnabledResponses, SetCatalogEnabledErrors, ThrowOnError, 'data'> => (options.client ?? client).put<SetCatalogEnabledResponses, SetCatalogEnabledErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/catalog/enabled',
     ...options,
     headers: {
@@ -380,56 +482,85 @@ export const setCatalogEnabled = <ThrowOnError extends boolean = true>(options: 
  *
  * Download saved selections as an archive for an OvertureDB contribution.
  */
-export const exportCatalogSelections = <ThrowOnError extends boolean = true>(options?: Options<ExportCatalogSelectionsData, ThrowOnError>): RequestResult<ExportCatalogSelectionsResponses, ExportCatalogSelectionsErrors, ThrowOnError> => (options?.client ?? client).get<ExportCatalogSelectionsResponses, ExportCatalogSelectionsErrors, ThrowOnError>({ url: '/api/catalog/export', ...options });
+export const exportCatalogSelections = <ThrowOnError extends boolean = true>(options?: Options<ExportCatalogSelectionsData, ThrowOnError>): RequestResult<ExportCatalogSelectionsResponses, ExportCatalogSelectionsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ExportCatalogSelectionsResponses, ExportCatalogSelectionsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/catalog/export',
+    ...options
+});
 
 /**
  * Get Catalog Item Issue
  *
  * Return a prefilled issue contributing an item's saved selections.
  */
-export const getCatalogItemIssue = <ThrowOnError extends boolean = true>(options: Options<GetCatalogItemIssueData, ThrowOnError>): RequestResult<GetCatalogItemIssueResponses, GetCatalogItemIssueErrors, ThrowOnError> => (options.client ?? client).get<GetCatalogItemIssueResponses, GetCatalogItemIssueErrors, ThrowOnError>({ url: '/api/catalog/items/{item_id}/issue', ...options });
+export const getCatalogItemIssue = <ThrowOnError extends boolean = true>(options: Options<GetCatalogItemIssueData, ThrowOnError>): RequestResult<GetCatalogItemIssueResponses, GetCatalogItemIssueErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCatalogItemIssueResponses, GetCatalogItemIssueErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/catalog/items/{item_id}/issue',
+    ...options
+});
 
 /**
  * Get Catalog Record
  *
  * Return catalog record.
  */
-export const getCatalogRecord = <ThrowOnError extends boolean = true>(options: Options<GetCatalogRecordData, ThrowOnError>): RequestResult<GetCatalogRecordResponses, GetCatalogRecordErrors, ThrowOnError> => (options.client ?? client).get<GetCatalogRecordResponses, GetCatalogRecordErrors, ThrowOnError>({ url: '/api/catalog/items/{item_id}/record', ...options });
+export const getCatalogRecord = <ThrowOnError extends boolean = true>(options: Options<GetCatalogRecordData, ThrowOnError>): RequestResult<GetCatalogRecordResponses, GetCatalogRecordErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCatalogRecordResponses, GetCatalogRecordErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/catalog/items/{item_id}/record',
+    ...options
+});
 
 /**
  * Get Catalog Sources
  *
  * Return catalog sources, including a normal not-found result.
  */
-export const getCatalogSources = <ThrowOnError extends boolean = true>(options: Options<GetCatalogSourcesData, ThrowOnError>): RequestResult<GetCatalogSourcesResponses, GetCatalogSourcesErrors, ThrowOnError> => (options.client ?? client).get<GetCatalogSourcesResponses, GetCatalogSourcesErrors, ThrowOnError>({ url: '/api/catalog/items/{item_id}/sources', ...options });
+export const getCatalogSources = <ThrowOnError extends boolean = true>(options: Options<GetCatalogSourcesData, ThrowOnError>): RequestResult<GetCatalogSourcesResponses, GetCatalogSourcesErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCatalogSourcesResponses, GetCatalogSourcesErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/catalog/items/{item_id}/sources',
+    ...options
+});
 
 /**
  * Get Catalog Status
  *
  * Return catalog status.
  */
-export const getCatalogStatus = <ThrowOnError extends boolean = true>(options?: Options<GetCatalogStatusData, ThrowOnError>): RequestResult<GetCatalogStatusResponses, GetCatalogStatusErrors, ThrowOnError> => (options?.client ?? client).get<GetCatalogStatusResponses, GetCatalogStatusErrors, ThrowOnError>({ url: '/api/catalog/status', ...options });
+export const getCatalogStatus = <ThrowOnError extends boolean = true>(options?: Options<GetCatalogStatusData, ThrowOnError>): RequestResult<GetCatalogStatusResponses, GetCatalogStatusErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetCatalogStatusResponses, GetCatalogStatusErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/catalog/status',
+    ...options
+});
 
 /**
  * Sync Catalog Now
  *
  * Sync catalog now.
  */
-export const syncCatalogNow = <ThrowOnError extends boolean = true>(options?: Options<SyncCatalogNowData, ThrowOnError>): RequestResult<SyncCatalogNowResponses, SyncCatalogNowErrors, ThrowOnError> => (options?.client ?? client).post<SyncCatalogNowResponses, SyncCatalogNowErrors, ThrowOnError>({ url: '/api/catalog/sync', ...options });
+export const syncCatalogNow = <ThrowOnError extends boolean = true>(options?: Options<SyncCatalogNowData, ThrowOnError>): RequestResult<SyncCatalogNowResponses, SyncCatalogNowErrors, ThrowOnError, 'data'> => (options?.client ?? client).post<SyncCatalogNowResponses, SyncCatalogNowErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/catalog/sync',
+    ...options
+});
 
 /**
  * List Collection Groups
  *
  * Return the collection groups, each with its set.
  */
-export const listCollectionGroups = <ThrowOnError extends boolean = true>(options?: Options<ListCollectionGroupsData, ThrowOnError>): RequestResult<ListCollectionGroupsResponses, ListCollectionGroupsErrors, ThrowOnError> => (options?.client ?? client).get<ListCollectionGroupsResponses, ListCollectionGroupsErrors, ThrowOnError>({ url: '/api/collection-groups', ...options });
+export const listCollectionGroups = <ThrowOnError extends boolean = true>(options?: Options<ListCollectionGroupsData, ThrowOnError>): RequestResult<ListCollectionGroupsResponses, ListCollectionGroupsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListCollectionGroupsResponses, ListCollectionGroupsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collection-groups',
+    ...options
+});
 
 /**
  * Delete Collection Group
  *
  * Delete a group, optionally deleting its collections in either application.
  */
-export const deleteCollectionGroup = <ThrowOnError extends boolean = true>(options: Options<DeleteCollectionGroupData, ThrowOnError>): RequestResult<DeleteCollectionGroupResponses, DeleteCollectionGroupErrors, ThrowOnError> => (options.client ?? client).delete<DeleteCollectionGroupResponses, DeleteCollectionGroupErrors, ThrowOnError>({
+export const deleteCollectionGroup = <ThrowOnError extends boolean = true>(options: Options<DeleteCollectionGroupData, ThrowOnError>): RequestResult<DeleteCollectionGroupResponses, DeleteCollectionGroupErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<DeleteCollectionGroupResponses, DeleteCollectionGroupErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collection-groups/{name}',
     ...options,
     headers: {
@@ -443,14 +574,19 @@ export const deleteCollectionGroup = <ThrowOnError extends boolean = true>(optio
  *
  * Read a group's nullable overrides for the active media server.
  */
-export const getCollectionGroupPolicy = <ThrowOnError extends boolean = true>(options: Options<GetCollectionGroupPolicyData, ThrowOnError>): RequestResult<GetCollectionGroupPolicyResponses, GetCollectionGroupPolicyErrors, ThrowOnError> => (options.client ?? client).get<GetCollectionGroupPolicyResponses, GetCollectionGroupPolicyErrors, ThrowOnError>({ url: '/api/collection-groups/{name}', ...options });
+export const getCollectionGroupPolicy = <ThrowOnError extends boolean = true>(options: Options<GetCollectionGroupPolicyData, ThrowOnError>): RequestResult<GetCollectionGroupPolicyResponses, GetCollectionGroupPolicyErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCollectionGroupPolicyResponses, GetCollectionGroupPolicyErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collection-groups/{name}',
+    ...options
+});
 
 /**
  * Rename Collection Group
  *
  * Rename a group and all its collection assignments.
  */
-export const renameCollectionGroup = <ThrowOnError extends boolean = true>(options: Options<RenameCollectionGroupData, ThrowOnError>): RequestResult<RenameCollectionGroupResponses, RenameCollectionGroupErrors, ThrowOnError> => (options.client ?? client).patch<RenameCollectionGroupResponses, RenameCollectionGroupErrors, ThrowOnError>({
+export const renameCollectionGroup = <ThrowOnError extends boolean = true>(options: Options<RenameCollectionGroupData, ThrowOnError>): RequestResult<RenameCollectionGroupResponses, RenameCollectionGroupErrors, ThrowOnError, 'data'> => (options.client ?? client).patch<RenameCollectionGroupResponses, RenameCollectionGroupErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collection-groups/{name}',
     ...options,
     headers: {
@@ -464,7 +600,8 @@ export const renameCollectionGroup = <ThrowOnError extends boolean = true>(optio
  *
  * Save defaults inherited by collections assigned to this group.
  */
-export const saveCollectionGroupPolicy = <ThrowOnError extends boolean = true>(options: Options<SaveCollectionGroupPolicyData, ThrowOnError>): RequestResult<SaveCollectionGroupPolicyResponses, SaveCollectionGroupPolicyErrors, ThrowOnError> => (options.client ?? client).put<SaveCollectionGroupPolicyResponses, SaveCollectionGroupPolicyErrors, ThrowOnError>({
+export const saveCollectionGroupPolicy = <ThrowOnError extends boolean = true>(options: Options<SaveCollectionGroupPolicyData, ThrowOnError>): RequestResult<SaveCollectionGroupPolicyResponses, SaveCollectionGroupPolicyErrors, ThrowOnError, 'data'> => (options.client ?? client).put<SaveCollectionGroupPolicyResponses, SaveCollectionGroupPolicyErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collection-groups/{name}',
     ...options,
     headers: {
@@ -478,14 +615,19 @@ export const saveCollectionGroupPolicy = <ThrowOnError extends boolean = true>(o
  *
  * Return the collections the last sync listed.
  */
-export const listCollections = <ThrowOnError extends boolean = true>(options?: Options<ListCollectionsData, ThrowOnError>): RequestResult<ListCollectionsResponses, ListCollectionsErrors, ThrowOnError> => (options?.client ?? client).get<ListCollectionsResponses, ListCollectionsErrors, ThrowOnError>({ url: '/api/collections', ...options });
+export const listCollections = <ThrowOnError extends boolean = true>(options?: Options<ListCollectionsData, ThrowOnError>): RequestResult<ListCollectionsResponses, ListCollectionsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListCollectionsResponses, ListCollectionsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections',
+    ...options
+});
 
 /**
  * Create Collection
  *
  * Save a new collection; a sync puts it on the media server.
  */
-export const createCollection = <ThrowOnError extends boolean = true>(options: Options<CreateCollectionData, ThrowOnError>): RequestResult<CreateCollectionResponses, CreateCollectionErrors, ThrowOnError> => (options.client ?? client).post<CreateCollectionResponses, CreateCollectionErrors, ThrowOnError>({
+export const createCollection = <ThrowOnError extends boolean = true>(options: Options<CreateCollectionData, ThrowOnError>): RequestResult<CreateCollectionResponses, CreateCollectionErrors, ThrowOnError, 'data'> => (options.client ?? client).post<CreateCollectionResponses, CreateCollectionErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections',
     ...options,
     headers: {
@@ -499,14 +641,19 @@ export const createCollection = <ThrowOnError extends boolean = true>(options: O
  *
  * List the quality profiles Radarr or Sonarr offers for requested titles.
  */
-export const getCollectionArrOptions = <ThrowOnError extends boolean = true>(options: Options<GetCollectionArrOptionsData, ThrowOnError>): RequestResult<GetCollectionArrOptionsResponses, GetCollectionArrOptionsErrors, ThrowOnError> => (options.client ?? client).get<GetCollectionArrOptionsResponses, GetCollectionArrOptionsErrors, ThrowOnError>({ url: '/api/collections/arr-options', ...options });
+export const getCollectionArrOptions = <ThrowOnError extends boolean = true>(options: Options<GetCollectionArrOptionsData, ThrowOnError>): RequestResult<GetCollectionArrOptionsResponses, GetCollectionArrOptionsErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCollectionArrOptionsResponses, GetCollectionArrOptionsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/arr-options',
+    ...options
+});
 
 /**
  * Bulk Set Collection Monitored
  *
  * Set the monitored flag for multiple collections at once.
  */
-export const bulkSetCollectionMonitored = <ThrowOnError extends boolean = true>(options: Options<BulkSetCollectionMonitoredData, ThrowOnError>): RequestResult<BulkSetCollectionMonitoredResponses, BulkSetCollectionMonitoredErrors, ThrowOnError> => (options.client ?? client).patch<BulkSetCollectionMonitoredResponses, BulkSetCollectionMonitoredErrors, ThrowOnError>({
+export const bulkSetCollectionMonitored = <ThrowOnError extends boolean = true>(options: Options<BulkSetCollectionMonitoredData, ThrowOnError>): RequestResult<BulkSetCollectionMonitoredResponses, BulkSetCollectionMonitoredErrors, ThrowOnError, 'data'> => (options.client ?? client).patch<BulkSetCollectionMonitoredResponses, BulkSetCollectionMonitoredErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/bulk-monitored',
     ...options,
     headers: {
@@ -520,7 +667,8 @@ export const bulkSetCollectionMonitored = <ThrowOnError extends boolean = true>(
  *
  * Run one operation independently for every selected collection.
  */
-export const bulkOperateCollections = <ThrowOnError extends boolean = true>(options: Options<BulkOperateCollectionsData, ThrowOnError>): RequestResult<BulkOperateCollectionsResponses, BulkOperateCollectionsErrors, ThrowOnError> => (options.client ?? client).post<BulkOperateCollectionsResponses, BulkOperateCollectionsErrors, ThrowOnError>({
+export const bulkOperateCollections = <ThrowOnError extends boolean = true>(options: Options<BulkOperateCollectionsData, ThrowOnError>): RequestResult<BulkOperateCollectionsResponses, BulkOperateCollectionsErrors, ThrowOnError, 'data'> => (options.client ?? client).post<BulkOperateCollectionsResponses, BulkOperateCollectionsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/bulk-operation',
     ...options,
     headers: {
@@ -534,14 +682,22 @@ export const bulkOperateCollections = <ThrowOnError extends boolean = true>(opti
  *
  * Describe the fields, sources, orders and sets the servers support.
  */
-export const getCollectionCapabilities = <ThrowOnError extends boolean = true>(options: Options<GetCollectionCapabilitiesData, ThrowOnError>): RequestResult<GetCollectionCapabilitiesResponses, GetCollectionCapabilitiesErrors, ThrowOnError> => (options.client ?? client).get<GetCollectionCapabilitiesResponses, GetCollectionCapabilitiesErrors, ThrowOnError>({ url: '/api/collections/capabilities', ...options });
+export const getCollectionCapabilities = <ThrowOnError extends boolean = true>(options: Options<GetCollectionCapabilitiesData, ThrowOnError>): RequestResult<GetCollectionCapabilitiesResponses, GetCollectionCapabilitiesErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCollectionCapabilitiesResponses, GetCollectionCapabilitiesErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/capabilities',
+    ...options
+});
 
 /**
  * Get Collection Defaults
  *
  * Resolve inherited values for collection form placeholders.
  */
-export const getCollectionDefaults = <ThrowOnError extends boolean = true>(options?: Options<GetCollectionDefaultsData, ThrowOnError>): RequestResult<GetCollectionDefaultsResponses, GetCollectionDefaultsErrors, ThrowOnError> => (options?.client ?? client).get<GetCollectionDefaultsResponses, GetCollectionDefaultsErrors, ThrowOnError>({ url: '/api/collections/defaults', ...options });
+export const getCollectionDefaults = <ThrowOnError extends boolean = true>(options?: Options<GetCollectionDefaultsData, ThrowOnError>): RequestResult<GetCollectionDefaultsResponses, GetCollectionDefaultsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetCollectionDefaultsResponses, GetCollectionDefaultsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/defaults',
+    ...options
+});
 
 /**
  * List Collection Field Values
@@ -550,28 +706,41 @@ export const getCollectionDefaults = <ThrowOnError extends boolean = true>(optio
  *
  * The values are those of one library, or of every library of the media type.
  */
-export const listCollectionFieldValues = <ThrowOnError extends boolean = true>(options: Options<ListCollectionFieldValuesData, ThrowOnError>): RequestResult<ListCollectionFieldValuesResponses, ListCollectionFieldValuesErrors, ThrowOnError> => (options.client ?? client).get<ListCollectionFieldValuesResponses, ListCollectionFieldValuesErrors, ThrowOnError>({ url: '/api/collections/field-values', ...options });
+export const listCollectionFieldValues = <ThrowOnError extends boolean = true>(options: Options<ListCollectionFieldValuesData, ThrowOnError>): RequestResult<ListCollectionFieldValuesResponses, ListCollectionFieldValuesErrors, ThrowOnError, 'data'> => (options.client ?? client).get<ListCollectionFieldValuesResponses, ListCollectionFieldValuesErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/field-values',
+    ...options
+});
 
 /**
  * Search Mdblist Lists
  *
  * Search MDBList's public lists, for an MDBList source condition.
  */
-export const searchMdblistLists = <ThrowOnError extends boolean = true>(options: Options<SearchMdblistListsData, ThrowOnError>): RequestResult<SearchMdblistListsResponses, SearchMdblistListsErrors, ThrowOnError> => (options.client ?? client).get<SearchMdblistListsResponses, SearchMdblistListsErrors, ThrowOnError>({ url: '/api/collections/mdblist-lists', ...options });
+export const searchMdblistLists = <ThrowOnError extends boolean = true>(options: Options<SearchMdblistListsData, ThrowOnError>): RequestResult<SearchMdblistListsResponses, SearchMdblistListsErrors, ThrowOnError, 'data'> => (options.client ?? client).get<SearchMdblistListsResponses, SearchMdblistListsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/mdblist-lists',
+    ...options
+});
 
 /**
  * List Collection Presets
  *
  * Return the presets OvertureDB publishes, and what each needs here.
  */
-export const listCollectionPresets = <ThrowOnError extends boolean = true>(options?: Options<ListCollectionPresetsData, ThrowOnError>): RequestResult<ListCollectionPresetsResponses, ListCollectionPresetsErrors, ThrowOnError> => (options?.client ?? client).get<ListCollectionPresetsResponses, ListCollectionPresetsErrors, ThrowOnError>({ url: '/api/collections/presets', ...options });
+export const listCollectionPresets = <ThrowOnError extends boolean = true>(options?: Options<ListCollectionPresetsData, ThrowOnError>): RequestResult<ListCollectionPresetsResponses, ListCollectionPresetsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListCollectionPresetsResponses, ListCollectionPresetsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/presets',
+    ...options
+});
 
 /**
  * Export Collection Preset
  *
  * Return collections and groups as a file any install can add.
  */
-export const exportCollectionPreset = <ThrowOnError extends boolean = true>(options: Options<ExportCollectionPresetData, ThrowOnError>): RequestResult<ExportCollectionPresetResponses, ExportCollectionPresetErrors, ThrowOnError> => (options.client ?? client).post<ExportCollectionPresetResponses, ExportCollectionPresetErrors, ThrowOnError>({
+export const exportCollectionPreset = <ThrowOnError extends boolean = true>(options: Options<ExportCollectionPresetData, ThrowOnError>): RequestResult<ExportCollectionPresetResponses, ExportCollectionPresetErrors, ThrowOnError, 'data'> => (options.client ?? client).post<ExportCollectionPresetResponses, ExportCollectionPresetErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/presets/export',
     ...options,
     headers: {
@@ -585,7 +754,8 @@ export const exportCollectionPreset = <ThrowOnError extends boolean = true>(opti
  *
  * Return a collections file, checked, as the gallery lists a preset.
  */
-export const readCollectionPresetFile = <ThrowOnError extends boolean = true>(options: Options<ReadCollectionPresetFileData, ThrowOnError>): RequestResult<ReadCollectionPresetFileResponses, ReadCollectionPresetFileErrors, ThrowOnError> => (options.client ?? client).post<ReadCollectionPresetFileResponses, ReadCollectionPresetFileErrors, ThrowOnError>({
+export const readCollectionPresetFile = <ThrowOnError extends boolean = true>(options: Options<ReadCollectionPresetFileData, ThrowOnError>): RequestResult<ReadCollectionPresetFileResponses, ReadCollectionPresetFileErrors, ThrowOnError, 'data'> => (options.client ?? client).post<ReadCollectionPresetFileResponses, ReadCollectionPresetFileErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/presets/file',
     ...options,
     headers: {
@@ -599,21 +769,30 @@ export const readCollectionPresetFile = <ThrowOnError extends boolean = true>(op
  *
  * Return the OvertureDB issue contributing a collection or group as a preset.
  */
-export const getPresetIssue = <ThrowOnError extends boolean = true>(options?: Options<GetPresetIssueData, ThrowOnError>): RequestResult<GetPresetIssueResponses, GetPresetIssueErrors, ThrowOnError> => (options?.client ?? client).get<GetPresetIssueResponses, GetPresetIssueErrors, ThrowOnError>({ url: '/api/collections/presets/issue', ...options });
+export const getPresetIssue = <ThrowOnError extends boolean = true>(options?: Options<GetPresetIssueData, ThrowOnError>): RequestResult<GetPresetIssueResponses, GetPresetIssueErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetPresetIssueResponses, GetPresetIssueErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/presets/issue',
+    ...options
+});
 
 /**
  * List Preset Uses
  *
  * Return the collections and sets saved from presets, and OvertureDB's changes.
  */
-export const listPresetUses = <ThrowOnError extends boolean = true>(options?: Options<ListPresetUsesData, ThrowOnError>): RequestResult<ListPresetUsesResponses, ListPresetUsesErrors, ThrowOnError> => (options?.client ?? client).get<ListPresetUsesResponses, ListPresetUsesErrors, ThrowOnError>({ url: '/api/collections/presets/uses', ...options });
+export const listPresetUses = <ThrowOnError extends boolean = true>(options?: Options<ListPresetUsesData, ThrowOnError>): RequestResult<ListPresetUsesResponses, ListPresetUsesErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListPresetUsesResponses, ListPresetUsesErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/presets/uses',
+    ...options
+});
 
 /**
  * Record Preset Use
  *
  * Keep track of the preset item a collection or set was just saved from.
  */
-export const recordPresetUse = <ThrowOnError extends boolean = true>(options: Options<RecordPresetUseData, ThrowOnError>): RequestResult<RecordPresetUseResponses, RecordPresetUseErrors, ThrowOnError> => (options.client ?? client).post<RecordPresetUseResponses, RecordPresetUseErrors, ThrowOnError>({
+export const recordPresetUse = <ThrowOnError extends boolean = true>(options: Options<RecordPresetUseData, ThrowOnError>): RequestResult<RecordPresetUseResponses, RecordPresetUseErrors, ThrowOnError, 'data'> => (options.client ?? client).post<RecordPresetUseResponses, RecordPresetUseErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/presets/uses',
     ...options,
     headers: {
@@ -630,7 +809,8 @@ export const recordPresetUse = <ThrowOnError extends boolean = true>(options: Op
  * Returns null once OvertureDB no longer publishes the item, which then
  * stops being tracked.
  */
-export const reviewPresetUse = <ThrowOnError extends boolean = true>(options: Options<ReviewPresetUseData, ThrowOnError>): RequestResult<ReviewPresetUseResponses, ReviewPresetUseErrors, ThrowOnError> => (options.client ?? client).post<ReviewPresetUseResponses, ReviewPresetUseErrors, ThrowOnError>({
+export const reviewPresetUse = <ThrowOnError extends boolean = true>(options: Options<ReviewPresetUseData, ThrowOnError>): RequestResult<ReviewPresetUseResponses, ReviewPresetUseErrors, ThrowOnError, 'data'> => (options.client ?? client).post<ReviewPresetUseResponses, ReviewPresetUseErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/presets/uses/review',
     ...options,
     headers: {
@@ -644,7 +824,8 @@ export const reviewPresetUse = <ThrowOnError extends boolean = true>(options: Op
  *
  * Show what criteria select now, before the collection is saved.
  */
-export const previewCollection = <ThrowOnError extends boolean = true>(options: Options<PreviewCollectionData, ThrowOnError>): RequestResult<PreviewCollectionResponses, PreviewCollectionErrors, ThrowOnError> => (options.client ?? client).post<PreviewCollectionResponses, PreviewCollectionErrors, ThrowOnError>({
+export const previewCollection = <ThrowOnError extends boolean = true>(options: Options<PreviewCollectionData, ThrowOnError>): RequestResult<PreviewCollectionResponses, PreviewCollectionErrors, ThrowOnError, 'data'> => (options.client ?? client).post<PreviewCollectionResponses, PreviewCollectionErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/preview',
     ...options,
     headers: {
@@ -658,7 +839,8 @@ export const previewCollection = <ThrowOnError extends boolean = true>(options: 
  *
  * Recommend a smart or regular collection for a rule, changing nothing.
  */
-export const recommendCollectionKind = <ThrowOnError extends boolean = true>(options: Options<RecommendCollectionKindData, ThrowOnError>): RequestResult<RecommendCollectionKindResponses, RecommendCollectionKindErrors, ThrowOnError> => (options.client ?? client).post<RecommendCollectionKindResponses, RecommendCollectionKindErrors, ThrowOnError>({
+export const recommendCollectionKind = <ThrowOnError extends boolean = true>(options: Options<RecommendCollectionKindData, ThrowOnError>): RequestResult<RecommendCollectionKindResponses, RecommendCollectionKindErrors, ThrowOnError, 'data'> => (options.client ?? client).post<RecommendCollectionKindResponses, RecommendCollectionKindErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/recommend-kind',
     ...options,
     headers: {
@@ -672,7 +854,8 @@ export const recommendCollectionKind = <ThrowOnError extends boolean = true>(opt
  *
  * Preview the collections a set makes in its library.
  */
-export const previewCollectionSet = <ThrowOnError extends boolean = true>(options: Options<PreviewCollectionSetData, ThrowOnError>): RequestResult<PreviewCollectionSetResponses, PreviewCollectionSetErrors, ThrowOnError> => (options.client ?? client).post<PreviewCollectionSetResponses, PreviewCollectionSetErrors, ThrowOnError>({
+export const previewCollectionSet = <ThrowOnError extends boolean = true>(options: Options<PreviewCollectionSetData, ThrowOnError>): RequestResult<PreviewCollectionSetResponses, PreviewCollectionSetErrors, ThrowOnError, 'data'> => (options.client ?? client).post<PreviewCollectionSetResponses, PreviewCollectionSetErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/sets/preview',
     ...options,
     headers: {
@@ -686,35 +869,52 @@ export const previewCollectionSet = <ThrowOnError extends boolean = true>(option
  *
  * Return available Radarr tags when Radarr is configured.
  */
-export const listRadarrTags = <ThrowOnError extends boolean = true>(options?: Options<ListRadarrTagsData, ThrowOnError>): RequestResult<ListRadarrTagsResponses, ListRadarrTagsErrors, ThrowOnError> => (options?.client ?? client).get<ListRadarrTagsResponses, ListRadarrTagsErrors, ThrowOnError>({ url: '/api/collections/tags/radarr', ...options });
+export const listRadarrTags = <ThrowOnError extends boolean = true>(options?: Options<ListRadarrTagsData, ThrowOnError>): RequestResult<ListRadarrTagsResponses, ListRadarrTagsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListRadarrTagsResponses, ListRadarrTagsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/tags/radarr',
+    ...options
+});
 
 /**
  * List Sonarr Tags
  *
  * Return available Sonarr tags when Sonarr is configured.
  */
-export const listSonarrTags = <ThrowOnError extends boolean = true>(options?: Options<ListSonarrTagsData, ThrowOnError>): RequestResult<ListSonarrTagsResponses, ListSonarrTagsErrors, ThrowOnError> => (options?.client ?? client).get<ListSonarrTagsResponses, ListSonarrTagsErrors, ThrowOnError>({ url: '/api/collections/tags/sonarr', ...options });
+export const listSonarrTags = <ThrowOnError extends boolean = true>(options?: Options<ListSonarrTagsData, ThrowOnError>): RequestResult<ListSonarrTagsResponses, ListSonarrTagsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListSonarrTagsResponses, ListSonarrTagsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/tags/sonarr',
+    ...options
+});
 
 /**
  * Delete Collection
  *
  * Delete the collection while preserving its media.
  */
-export const deleteCollection = <ThrowOnError extends boolean = true>(options: Options<DeleteCollectionData, ThrowOnError>): RequestResult<DeleteCollectionResponses, DeleteCollectionErrors, ThrowOnError> => (options.client ?? client).delete<DeleteCollectionResponses, DeleteCollectionErrors, ThrowOnError>({ url: '/api/collections/{collection_id}', ...options });
+export const deleteCollection = <ThrowOnError extends boolean = true>(options: Options<DeleteCollectionData, ThrowOnError>): RequestResult<DeleteCollectionResponses, DeleteCollectionErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<DeleteCollectionResponses, DeleteCollectionErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/{collection_id}',
+    ...options
+});
 
 /**
  * Get Collection
  *
  * Return one collection with its members and catalog themes.
  */
-export const getCollection = <ThrowOnError extends boolean = true>(options: Options<GetCollectionData, ThrowOnError>): RequestResult<GetCollectionResponses, GetCollectionErrors, ThrowOnError> => (options.client ?? client).get<GetCollectionResponses, GetCollectionErrors, ThrowOnError>({ url: '/api/collections/{collection_id}', ...options });
+export const getCollection = <ThrowOnError extends boolean = true>(options: Options<GetCollectionData, ThrowOnError>): RequestResult<GetCollectionResponses, GetCollectionErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCollectionResponses, GetCollectionErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/{collection_id}',
+    ...options
+});
 
 /**
  * Update Collection
  *
  * Save the collection's options and criteria; a sync sends them.
  */
-export const updateCollection = <ThrowOnError extends boolean = true>(options: Options<UpdateCollectionData, ThrowOnError>): RequestResult<UpdateCollectionResponses, UpdateCollectionErrors, ThrowOnError> => (options.client ?? client).put<UpdateCollectionResponses, UpdateCollectionErrors, ThrowOnError>({
+export const updateCollection = <ThrowOnError extends boolean = true>(options: Options<UpdateCollectionData, ThrowOnError>): RequestResult<UpdateCollectionResponses, UpdateCollectionErrors, ThrowOnError, 'data'> => (options.client ?? client).put<UpdateCollectionResponses, UpdateCollectionErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/{collection_id}',
     ...options,
     headers: {
@@ -728,14 +928,19 @@ export const updateCollection = <ThrowOnError extends boolean = true>(options: O
  *
  * Show the rule adopting a collection would save, changing nothing.
  */
-export const planCollectionAdoption = <ThrowOnError extends boolean = true>(options: Options<PlanCollectionAdoptionData, ThrowOnError>): RequestResult<PlanCollectionAdoptionResponses, PlanCollectionAdoptionErrors, ThrowOnError> => (options.client ?? client).get<PlanCollectionAdoptionResponses, PlanCollectionAdoptionErrors, ThrowOnError>({ url: '/api/collections/{collection_id}/adopt', ...options });
+export const planCollectionAdoption = <ThrowOnError extends boolean = true>(options: Options<PlanCollectionAdoptionData, ThrowOnError>): RequestResult<PlanCollectionAdoptionResponses, PlanCollectionAdoptionErrors, ThrowOnError, 'data'> => (options.client ?? client).get<PlanCollectionAdoptionResponses, PlanCollectionAdoptionErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/{collection_id}/adopt',
+    ...options
+});
 
 /**
  * Adopt Collection
  *
  * Let Overture manage a collection made outside it, keeping what it holds.
  */
-export const adoptCollection = <ThrowOnError extends boolean = true>(options: Options<AdoptCollectionData, ThrowOnError>): RequestResult<AdoptCollectionResponses, AdoptCollectionErrors, ThrowOnError> => (options.client ?? client).post<AdoptCollectionResponses, AdoptCollectionErrors, ThrowOnError>({
+export const adoptCollection = <ThrowOnError extends boolean = true>(options: Options<AdoptCollectionData, ThrowOnError>): RequestResult<AdoptCollectionResponses, AdoptCollectionErrors, ThrowOnError, 'data'> => (options.client ?? client).post<AdoptCollectionResponses, AdoptCollectionErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/{collection_id}/adopt',
     ...options,
     headers: {
@@ -749,21 +954,30 @@ export const adoptCollection = <ThrowOnError extends boolean = true>(options: Op
  *
  * Forget both of a collection's art slots, or delete the server's images.
  */
-export const removeAllCollectionArt = <ThrowOnError extends boolean = true>(options: Options<RemoveAllCollectionArtData, ThrowOnError>): RequestResult<RemoveAllCollectionArtResponses, RemoveAllCollectionArtErrors, ThrowOnError> => (options.client ?? client).delete<RemoveAllCollectionArtResponses, RemoveAllCollectionArtErrors, ThrowOnError>({ url: '/api/collections/{collection_id}/art', ...options });
+export const removeAllCollectionArt = <ThrowOnError extends boolean = true>(options: Options<RemoveAllCollectionArtData, ThrowOnError>): RequestResult<RemoveAllCollectionArtResponses, RemoveAllCollectionArtErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<RemoveAllCollectionArtResponses, RemoveAllCollectionArtErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/{collection_id}/art',
+    ...options
+});
 
 /**
  * Remove Collection Art
  *
  * Forget a collection's art slot, or delete the server's image.
  */
-export const removeCollectionArt = <ThrowOnError extends boolean = true>(options: Options<RemoveCollectionArtData, ThrowOnError>): RequestResult<RemoveCollectionArtResponses, RemoveCollectionArtErrors, ThrowOnError> => (options.client ?? client).delete<RemoveCollectionArtResponses, RemoveCollectionArtErrors, ThrowOnError>({ url: '/api/collections/{collection_id}/art/{art_type}', ...options });
+export const removeCollectionArt = <ThrowOnError extends boolean = true>(options: Options<RemoveCollectionArtData, ThrowOnError>): RequestResult<RemoveCollectionArtResponses, RemoveCollectionArtErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<RemoveCollectionArtResponses, RemoveCollectionArtErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/{collection_id}/art/{art_type}',
+    ...options
+});
 
 /**
  * Save Collection Art
  *
  * Validate and upload artwork to a collection.
  */
-export const saveCollectionArt = <ThrowOnError extends boolean = true>(options: Options<SaveCollectionArtData, ThrowOnError>): RequestResult<SaveCollectionArtResponses, SaveCollectionArtErrors, ThrowOnError> => (options.client ?? client).put<SaveCollectionArtResponses, SaveCollectionArtErrors, ThrowOnError>({
+export const saveCollectionArt = <ThrowOnError extends boolean = true>(options: Options<SaveCollectionArtData, ThrowOnError>): RequestResult<SaveCollectionArtResponses, SaveCollectionArtErrors, ThrowOnError, 'data'> => (options.client ?? client).put<SaveCollectionArtResponses, SaveCollectionArtErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/{collection_id}/art/{art_type}',
     ...options,
     headers: {
@@ -777,42 +991,63 @@ export const saveCollectionArt = <ThrowOnError extends boolean = true>(options: 
  *
  * Return the art Overture would generate for the collection in *style*.
  */
-export const getGeneratedCollectionArt = <ThrowOnError extends boolean = true>(options: Options<GetGeneratedCollectionArtData, ThrowOnError>): RequestResult<GetGeneratedCollectionArtResponses, GetGeneratedCollectionArtErrors, ThrowOnError> => (options.client ?? client).get<GetGeneratedCollectionArtResponses, GetGeneratedCollectionArtErrors, ThrowOnError>({ url: '/api/collections/{collection_id}/art/{art_type}/generated/{style}', ...options });
+export const getGeneratedCollectionArt = <ThrowOnError extends boolean = true>(options: Options<GetGeneratedCollectionArtData, ThrowOnError>): RequestResult<GetGeneratedCollectionArtResponses, GetGeneratedCollectionArtErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetGeneratedCollectionArtResponses, GetGeneratedCollectionArtErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/{collection_id}/art/{art_type}/generated/{style}',
+    ...options
+});
 
 /**
  * Match Collection Art
  *
  * Rank collection art using the shared perceptual hash matcher.
  */
-export const matchCollectionArt = <ThrowOnError extends boolean = true>(options: Options<MatchCollectionArtData, ThrowOnError>): RequestResult<MatchCollectionArtResponses, MatchCollectionArtErrors, ThrowOnError> => (options.client ?? client).post<MatchCollectionArtResponses, MatchCollectionArtErrors, ThrowOnError>({ url: '/api/collections/{collection_id}/art/{art_type}/match', ...options });
+export const matchCollectionArt = <ThrowOnError extends boolean = true>(options: Options<MatchCollectionArtData, ThrowOnError>): RequestResult<MatchCollectionArtResponses, MatchCollectionArtErrors, ThrowOnError, 'data'> => (options.client ?? client).post<MatchCollectionArtResponses, MatchCollectionArtErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/{collection_id}/art/{art_type}/match',
+    ...options
+});
 
 /**
  * Get Collection Art Sources
  *
  * Browse shared collection artwork sources.
  */
-export const getCollectionArtSources = <ThrowOnError extends boolean = true>(options: Options<GetCollectionArtSourcesData, ThrowOnError>): RequestResult<GetCollectionArtSourcesResponses, GetCollectionArtSourcesErrors, ThrowOnError> => (options.client ?? client).get<GetCollectionArtSourcesResponses, GetCollectionArtSourcesErrors, ThrowOnError>({ url: '/api/collections/{collection_id}/art/{art_type}/sources', ...options });
+export const getCollectionArtSources = <ThrowOnError extends boolean = true>(options: Options<GetCollectionArtSourcesData, ThrowOnError>): RequestResult<GetCollectionArtSourcesResponses, GetCollectionArtSourcesErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCollectionArtSourcesResponses, GetCollectionArtSourcesErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/{collection_id}/art/{art_type}/sources',
+    ...options
+});
 
 /**
  * Proxy Collection Image
  *
  * Proxy a collection's poster or background from the media server.
  */
-export const proxyCollectionImage = <ThrowOnError extends boolean = true>(options: Options<ProxyCollectionImageData, ThrowOnError>): RequestResult<ProxyCollectionImageResponses, ProxyCollectionImageErrors, ThrowOnError> => (options.client ?? client).get<ProxyCollectionImageResponses, ProxyCollectionImageErrors, ThrowOnError>({ url: '/api/collections/{collection_id}/image/{art_type}', ...options });
+export const proxyCollectionImage = <ThrowOnError extends boolean = true>(options: Options<ProxyCollectionImageData, ThrowOnError>): RequestResult<ProxyCollectionImageResponses, ProxyCollectionImageErrors, ThrowOnError, 'data'> => (options.client ?? client).get<ProxyCollectionImageResponses, ProxyCollectionImageErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/{collection_id}/image/{art_type}',
+    ...options
+});
 
 /**
  * Serve Collection Local Image
  *
  * Serve the image Overture last uploaded to a collection, or its thumbnail.
  */
-export const serveCollectionLocalImage = <ThrowOnError extends boolean = true>(options: Options<ServeCollectionLocalImageData, ThrowOnError>): RequestResult<ServeCollectionLocalImageResponses, ServeCollectionLocalImageErrors, ThrowOnError> => (options.client ?? client).get<ServeCollectionLocalImageResponses, ServeCollectionLocalImageErrors, ThrowOnError>({ url: '/api/collections/{collection_id}/local-image/{art_type}', ...options });
+export const serveCollectionLocalImage = <ThrowOnError extends boolean = true>(options: Options<ServeCollectionLocalImageData, ThrowOnError>): RequestResult<ServeCollectionLocalImageResponses, ServeCollectionLocalImageErrors, ThrowOnError, 'data'> => (options.client ?? client).get<ServeCollectionLocalImageResponses, ServeCollectionLocalImageErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/{collection_id}/local-image/{art_type}',
+    ...options
+});
 
 /**
  * Set Collection Members
  *
  * Save collection membership and order; a sync sends them.
  */
-export const setCollectionMembers = <ThrowOnError extends boolean = true>(options: Options<SetCollectionMembersData, ThrowOnError>): RequestResult<SetCollectionMembersResponses, SetCollectionMembersErrors, ThrowOnError> => (options.client ?? client).put<SetCollectionMembersResponses, SetCollectionMembersErrors, ThrowOnError>({
+export const setCollectionMembers = <ThrowOnError extends boolean = true>(options: Options<SetCollectionMembersData, ThrowOnError>): RequestResult<SetCollectionMembersResponses, SetCollectionMembersErrors, ThrowOnError, 'data'> => (options.client ?? client).put<SetCollectionMembersResponses, SetCollectionMembersErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/{collection_id}/members',
     ...options,
     headers: {
@@ -826,14 +1061,19 @@ export const setCollectionMembers = <ThrowOnError extends boolean = true>(option
  *
  * List titles the collection's lists hold that the library lacks.
  */
-export const getCollectionMissing = <ThrowOnError extends boolean = true>(options: Options<GetCollectionMissingData, ThrowOnError>): RequestResult<GetCollectionMissingResponses, GetCollectionMissingErrors, ThrowOnError> => (options.client ?? client).get<GetCollectionMissingResponses, GetCollectionMissingErrors, ThrowOnError>({ url: '/api/collections/{collection_id}/missing', ...options });
+export const getCollectionMissing = <ThrowOnError extends boolean = true>(options: Options<GetCollectionMissingData, ThrowOnError>): RequestResult<GetCollectionMissingResponses, GetCollectionMissingErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCollectionMissingResponses, GetCollectionMissingErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/{collection_id}/missing',
+    ...options
+});
 
 /**
  * Request Collection Missing
  *
  * Ask Radarr or Sonarr for the collection's missing titles.
  */
-export const requestCollectionMissing = <ThrowOnError extends boolean = true>(options: Options<RequestCollectionMissingData, ThrowOnError>): RequestResult<RequestCollectionMissingResponses, RequestCollectionMissingErrors, ThrowOnError> => (options.client ?? client).post<RequestCollectionMissingResponses, RequestCollectionMissingErrors, ThrowOnError>({
+export const requestCollectionMissing = <ThrowOnError extends boolean = true>(options: Options<RequestCollectionMissingData, ThrowOnError>): RequestResult<RequestCollectionMissingResponses, RequestCollectionMissingErrors, ThrowOnError, 'data'> => (options.client ?? client).post<RequestCollectionMissingResponses, RequestCollectionMissingErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/{collection_id}/missing/request',
     ...options,
     headers: {
@@ -847,7 +1087,8 @@ export const requestCollectionMissing = <ThrowOnError extends boolean = true>(op
  *
  * Set whether a collection is monitored.
  */
-export const setCollectionMonitored = <ThrowOnError extends boolean = true>(options: Options<SetCollectionMonitoredData, ThrowOnError>): RequestResult<SetCollectionMonitoredResponses, SetCollectionMonitoredErrors, ThrowOnError> => (options.client ?? client).patch<SetCollectionMonitoredResponses, SetCollectionMonitoredErrors, ThrowOnError>({
+export const setCollectionMonitored = <ThrowOnError extends boolean = true>(options: Options<SetCollectionMonitoredData, ThrowOnError>): RequestResult<SetCollectionMonitoredResponses, SetCollectionMonitoredErrors, ThrowOnError, 'data'> => (options.client ?? client).patch<SetCollectionMonitoredResponses, SetCollectionMonitoredErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/{collection_id}/monitored',
     ...options,
     headers: {
@@ -861,35 +1102,52 @@ export const setCollectionMonitored = <ThrowOnError extends boolean = true>(opti
  *
  * Stop managing a collection; the server keeps it, listed as unmanaged.
  */
-export const orphanCollection = <ThrowOnError extends boolean = true>(options: Options<OrphanCollectionData, ThrowOnError>): RequestResult<OrphanCollectionResponses, OrphanCollectionErrors, ThrowOnError> => (options.client ?? client).post<OrphanCollectionResponses, OrphanCollectionErrors, ThrowOnError>({ url: '/api/collections/{collection_id}/orphan', ...options });
+export const orphanCollection = <ThrowOnError extends boolean = true>(options: Options<OrphanCollectionData, ThrowOnError>): RequestResult<OrphanCollectionResponses, OrphanCollectionErrors, ThrowOnError, 'data'> => (options.client ?? client).post<OrphanCollectionResponses, OrphanCollectionErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/{collection_id}/orphan',
+    ...options
+});
 
 /**
  * Get Collection Record
  *
  * Return the collection's stored rows and what the API derives from them.
  */
-export const getCollectionRecord = <ThrowOnError extends boolean = true>(options: Options<GetCollectionRecordData, ThrowOnError>): RequestResult<GetCollectionRecordResponses, GetCollectionRecordErrors, ThrowOnError> => (options.client ?? client).get<GetCollectionRecordResponses, GetCollectionRecordErrors, ThrowOnError>({ url: '/api/collections/{collection_id}/record', ...options });
+export const getCollectionRecord = <ThrowOnError extends boolean = true>(options: Options<GetCollectionRecordData, ThrowOnError>): RequestResult<GetCollectionRecordResponses, GetCollectionRecordErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCollectionRecordResponses, GetCollectionRecordErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/{collection_id}/record',
+    ...options
+});
 
 /**
  * Remove Collection Theme
  *
  * Forget a collection's theme, delete the server's copy or its file.
  */
-export const removeCollectionTheme = <ThrowOnError extends boolean = true>(options: Options<RemoveCollectionThemeData, ThrowOnError>): RequestResult<RemoveCollectionThemeResponses, RemoveCollectionThemeErrors, ThrowOnError> => (options.client ?? client).delete<RemoveCollectionThemeResponses, RemoveCollectionThemeErrors, ThrowOnError>({ url: '/api/collections/{collection_id}/theme', ...options });
+export const removeCollectionTheme = <ThrowOnError extends boolean = true>(options: Options<RemoveCollectionThemeData, ThrowOnError>): RequestResult<RemoveCollectionThemeResponses, RemoveCollectionThemeErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<RemoveCollectionThemeResponses, RemoveCollectionThemeErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/{collection_id}/theme',
+    ...options
+});
 
 /**
  * Get Collection Theme
  *
  * Return the current theme status for a collection.
  */
-export const getCollectionTheme = <ThrowOnError extends boolean = true>(options: Options<GetCollectionThemeData, ThrowOnError>): RequestResult<GetCollectionThemeResponses, GetCollectionThemeErrors, ThrowOnError> => (options.client ?? client).get<GetCollectionThemeResponses, GetCollectionThemeErrors, ThrowOnError>({ url: '/api/collections/{collection_id}/theme', ...options });
+export const getCollectionTheme = <ThrowOnError extends boolean = true>(options: Options<GetCollectionThemeData, ThrowOnError>): RequestResult<GetCollectionThemeResponses, GetCollectionThemeErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCollectionThemeResponses, GetCollectionThemeErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/collections/{collection_id}/theme',
+    ...options
+});
 
 /**
  * Set Collection Theme
  *
  * Queue a YouTube track to become the theme of a collection.
  */
-export const setCollectionTheme = <ThrowOnError extends boolean = true>(options: Options<SetCollectionThemeData, ThrowOnError>): RequestResult<SetCollectionThemeResponses, SetCollectionThemeErrors, ThrowOnError> => (options.client ?? client).put<SetCollectionThemeResponses, SetCollectionThemeErrors, ThrowOnError>({
+export const setCollectionTheme = <ThrowOnError extends boolean = true>(options: Options<SetCollectionThemeData, ThrowOnError>): RequestResult<SetCollectionThemeResponses, SetCollectionThemeErrors, ThrowOnError, 'data'> => (options.client ?? client).put<SetCollectionThemeResponses, SetCollectionThemeErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/collections/{collection_id}/theme',
     ...options,
     headers: {
@@ -903,42 +1161,63 @@ export const setCollectionTheme = <ThrowOnError extends boolean = true>(options:
  *
  * Unauthenticated liveness probe.
  */
-export const health = <ThrowOnError extends boolean = true>(options?: Options<HealthData, ThrowOnError>): RequestResult<HealthResponses, unknown, ThrowOnError> => (options?.client ?? client).get<HealthResponses, unknown, ThrowOnError>({ url: '/api/health', ...options });
+export const health = <ThrowOnError extends boolean = true>(options?: Options<HealthData, ThrowOnError>): RequestResult<HealthResponses, unknown, ThrowOnError, 'data'> => (options?.client ?? client).get<HealthResponses, unknown, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/health',
+    ...options
+});
 
 /**
  * Get Job Log
  *
  * Return an ordered, bounded page of a retained run's progress log.
  */
-export const getJobLog = <ThrowOnError extends boolean = true>(options: Options<GetJobLogData, ThrowOnError>): RequestResult<GetJobLogResponses, GetJobLogErrors, ThrowOnError> => (options.client ?? client).get<GetJobLogResponses, GetJobLogErrors, ThrowOnError>({ url: '/api/job-snapshots/log/{run_id}', ...options });
+export const getJobLog = <ThrowOnError extends boolean = true>(options: Options<GetJobLogData, ThrowOnError>): RequestResult<GetJobLogResponses, GetJobLogErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetJobLogResponses, GetJobLogErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/job-snapshots/log/{run_id}',
+    ...options
+});
 
 /**
  * Get Job Results
  *
  * Return every retained finding of a run, in the order found.
  */
-export const getJobResults = <ThrowOnError extends boolean = true>(options: Options<GetJobResultsData, ThrowOnError>): RequestResult<GetJobResultsResponses, GetJobResultsErrors, ThrowOnError> => (options.client ?? client).get<GetJobResultsResponses, GetJobResultsErrors, ThrowOnError>({ url: '/api/job-snapshots/results/{run_id}', ...options });
+export const getJobResults = <ThrowOnError extends boolean = true>(options: Options<GetJobResultsData, ThrowOnError>): RequestResult<GetJobResultsResponses, GetJobResultsErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetJobResultsResponses, GetJobResultsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/job-snapshots/results/{run_id}',
+    ...options
+});
 
 /**
  * Clear Job Snapshot
  *
  * Clear a terminal popup result only when the client token still matches.
  */
-export const clearJobSnapshot = <ThrowOnError extends boolean = true>(options: Options<ClearJobSnapshotData, ThrowOnError>): RequestResult<ClearJobSnapshotResponses, ClearJobSnapshotErrors, ThrowOnError> => (options.client ?? client).delete<ClearJobSnapshotResponses, ClearJobSnapshotErrors, ThrowOnError>({ url: '/api/job-snapshots/{kind}', ...options });
+export const clearJobSnapshot = <ThrowOnError extends boolean = true>(options: Options<ClearJobSnapshotData, ThrowOnError>): RequestResult<ClearJobSnapshotResponses, ClearJobSnapshotErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<ClearJobSnapshotResponses, ClearJobSnapshotErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/job-snapshots/{kind}',
+    ...options
+});
 
 /**
  * Get Library Filter Capabilities
  *
  * Describe the fields and sources custom filters of the media type test.
  */
-export const getLibraryFilterCapabilities = <ThrowOnError extends boolean = true>(options: Options<GetLibraryFilterCapabilitiesData, ThrowOnError>): RequestResult<GetLibraryFilterCapabilitiesResponses, GetLibraryFilterCapabilitiesErrors, ThrowOnError> => (options.client ?? client).get<GetLibraryFilterCapabilitiesResponses, GetLibraryFilterCapabilitiesErrors, ThrowOnError>({ url: '/api/library/filters/capabilities', ...options });
+export const getLibraryFilterCapabilities = <ThrowOnError extends boolean = true>(options: Options<GetLibraryFilterCapabilitiesData, ThrowOnError>): RequestResult<GetLibraryFilterCapabilitiesResponses, GetLibraryFilterCapabilitiesErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetLibraryFilterCapabilitiesResponses, GetLibraryFilterCapabilitiesErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/filters/capabilities',
+    ...options
+});
 
 /**
  * Match Library Filter
  *
  * Return the titles each of a custom filter's conditions selects.
  */
-export const matchLibraryFilter = <ThrowOnError extends boolean = true>(options: Options<MatchLibraryFilterData, ThrowOnError>): RequestResult<MatchLibraryFilterResponses, MatchLibraryFilterErrors, ThrowOnError> => (options.client ?? client).post<MatchLibraryFilterResponses, MatchLibraryFilterErrors, ThrowOnError>({
+export const matchLibraryFilter = <ThrowOnError extends boolean = true>(options: Options<MatchLibraryFilterData, ThrowOnError>): RequestResult<MatchLibraryFilterResponses, MatchLibraryFilterErrors, ThrowOnError, 'data'> => (options.client ?? client).post<MatchLibraryFilterResponses, MatchLibraryFilterErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/library/filters/match',
     ...options,
     headers: {
@@ -952,14 +1231,19 @@ export const matchLibraryFilter = <ThrowOnError extends boolean = true>(options:
  *
  * List every saved filter by name, with the media types it applies to.
  */
-export const listSavedFilters = <ThrowOnError extends boolean = true>(options?: Options<ListSavedFiltersData, ThrowOnError>): RequestResult<ListSavedFiltersResponses, ListSavedFiltersErrors, ThrowOnError> => (options?.client ?? client).get<ListSavedFiltersResponses, ListSavedFiltersErrors, ThrowOnError>({ url: '/api/library/filters/saved', ...options });
+export const listSavedFilters = <ThrowOnError extends boolean = true>(options?: Options<ListSavedFiltersData, ThrowOnError>): RequestResult<ListSavedFiltersResponses, ListSavedFiltersErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListSavedFiltersResponses, ListSavedFiltersErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/filters/saved',
+    ...options
+});
 
 /**
  * Create Saved Filter
  *
  * Save a custom filter under a name.
  */
-export const createSavedFilter = <ThrowOnError extends boolean = true>(options: Options<CreateSavedFilterData, ThrowOnError>): RequestResult<CreateSavedFilterResponses, CreateSavedFilterErrors, ThrowOnError> => (options.client ?? client).post<CreateSavedFilterResponses, CreateSavedFilterErrors, ThrowOnError>({
+export const createSavedFilter = <ThrowOnError extends boolean = true>(options: Options<CreateSavedFilterData, ThrowOnError>): RequestResult<CreateSavedFilterResponses, CreateSavedFilterErrors, ThrowOnError, 'data'> => (options.client ?? client).post<CreateSavedFilterResponses, CreateSavedFilterErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/library/filters/saved',
     ...options,
     headers: {
@@ -973,14 +1257,19 @@ export const createSavedFilter = <ThrowOnError extends boolean = true>(options: 
  *
  * Forget a saved filter.
  */
-export const deleteSavedFilter = <ThrowOnError extends boolean = true>(options: Options<DeleteSavedFilterData, ThrowOnError>): RequestResult<DeleteSavedFilterResponses, DeleteSavedFilterErrors, ThrowOnError> => (options.client ?? client).delete<DeleteSavedFilterResponses, DeleteSavedFilterErrors, ThrowOnError>({ url: '/api/library/filters/saved/{filter_id}', ...options });
+export const deleteSavedFilter = <ThrowOnError extends boolean = true>(options: Options<DeleteSavedFilterData, ThrowOnError>): RequestResult<DeleteSavedFilterResponses, DeleteSavedFilterErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<DeleteSavedFilterResponses, DeleteSavedFilterErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/filters/saved/{filter_id}',
+    ...options
+});
 
 /**
  * Update Saved Filter
  *
  * Rename a saved filter or change its conditions.
  */
-export const updateSavedFilter = <ThrowOnError extends boolean = true>(options: Options<UpdateSavedFilterData, ThrowOnError>): RequestResult<UpdateSavedFilterResponses, UpdateSavedFilterErrors, ThrowOnError> => (options.client ?? client).put<UpdateSavedFilterResponses, UpdateSavedFilterErrors, ThrowOnError>({
+export const updateSavedFilter = <ThrowOnError extends boolean = true>(options: Options<UpdateSavedFilterData, ThrowOnError>): RequestResult<UpdateSavedFilterResponses, UpdateSavedFilterErrors, ThrowOnError, 'data'> => (options.client ?? client).put<UpdateSavedFilterResponses, UpdateSavedFilterErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/library/filters/saved/{filter_id}',
     ...options,
     headers: {
@@ -994,21 +1283,30 @@ export const updateSavedFilter = <ThrowOnError extends boolean = true>(options: 
  *
  * Return unique root folder paths derived from media item folder values.
  */
-export const getFolderRoots = <ThrowOnError extends boolean = true>(options?: Options<GetFolderRootsData, ThrowOnError>): RequestResult<GetFolderRootsResponses, GetFolderRootsErrors, ThrowOnError> => (options?.client ?? client).get<GetFolderRootsResponses, GetFolderRootsErrors, ThrowOnError>({ url: '/api/library/folder-roots', ...options });
+export const getFolderRoots = <ThrowOnError extends boolean = true>(options?: Options<GetFolderRootsData, ThrowOnError>): RequestResult<GetFolderRootsResponses, GetFolderRootsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetFolderRootsResponses, GetFolderRootsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/folder-roots',
+    ...options
+});
 
 /**
  * List Items
  *
  * List all visible media items; the client filters, searches and sorts.
  */
-export const listItems = <ThrowOnError extends boolean = true>(options?: Options<ListItemsData, ThrowOnError>): RequestResult<ListItemsResponses, ListItemsErrors, ThrowOnError> => (options?.client ?? client).get<ListItemsResponses, ListItemsErrors, ThrowOnError>({ url: '/api/library/items', ...options });
+export const listItems = <ThrowOnError extends boolean = true>(options?: Options<ListItemsData, ThrowOnError>): RequestResult<ListItemsResponses, ListItemsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListItemsResponses, ListItemsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/items',
+    ...options
+});
 
 /**
  * Bulk Operate Items
  *
  * Change item records in bulk without changing local or media server files.
  */
-export const bulkOperateItems = <ThrowOnError extends boolean = true>(options: Options<BulkOperateItemsData, ThrowOnError>): RequestResult<BulkOperateItemsResponses, BulkOperateItemsErrors, ThrowOnError> => (options.client ?? client).post<BulkOperateItemsResponses, BulkOperateItemsErrors, ThrowOnError>({
+export const bulkOperateItems = <ThrowOnError extends boolean = true>(options: Options<BulkOperateItemsData, ThrowOnError>): RequestResult<BulkOperateItemsResponses, BulkOperateItemsErrors, ThrowOnError, 'data'> => (options.client ?? client).post<BulkOperateItemsResponses, BulkOperateItemsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/library/items/bulk-operation',
     ...options,
     headers: {
@@ -1022,28 +1320,44 @@ export const bulkOperateItems = <ThrowOnError extends boolean = true>(options: O
  *
  * Delete an item completely from the database.
  */
-export const deleteItem = <ThrowOnError extends boolean = true>(options: Options<DeleteItemData, ThrowOnError>): RequestResult<DeleteItemResponses, DeleteItemErrors, ThrowOnError> => (options.client ?? client).delete<DeleteItemResponses, DeleteItemErrors, ThrowOnError>({ url: '/api/library/items/{item_id}', ...options });
+export const deleteItem = <ThrowOnError extends boolean = true>(options: Options<DeleteItemData, ThrowOnError>): RequestResult<DeleteItemResponses, DeleteItemErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<DeleteItemResponses, DeleteItemErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/items/{item_id}',
+    ...options
+});
 
 /**
  * Get Item
  *
  * Get a single media item.
  */
-export const getItem = <ThrowOnError extends boolean = true>(options: Options<GetItemData, ThrowOnError>): RequestResult<GetItemResponses, GetItemErrors, ThrowOnError> => (options.client ?? client).get<GetItemResponses, GetItemErrors, ThrowOnError>({ url: '/api/library/items/{item_id}', ...options });
+export const getItem = <ThrowOnError extends boolean = true>(options: Options<GetItemData, ThrowOnError>): RequestResult<GetItemResponses, GetItemErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetItemResponses, GetItemErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/items/{item_id}',
+    ...options
+});
 
 /**
  * Remove All Art
  *
  * Remove every art slot of an item and its seasons.
  */
-export const removeAllArt = <ThrowOnError extends boolean = true>(options: Options<RemoveAllArtData, ThrowOnError>): RequestResult<RemoveAllArtResponses, RemoveAllArtErrors, ThrowOnError> => (options.client ?? client).delete<RemoveAllArtResponses, RemoveAllArtErrors, ThrowOnError>({ url: '/api/library/items/{item_id}/art', ...options });
+export const removeAllArt = <ThrowOnError extends boolean = true>(options: Options<RemoveAllArtData, ThrowOnError>): RequestResult<RemoveAllArtResponses, RemoveAllArtErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<RemoveAllArtResponses, RemoveAllArtErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/items/{item_id}/art',
+    ...options
+});
 
 /**
  * Remove Art
  *
  * Forget a slot's art, delete its local file or the server's copy.
  */
-export const removeArt = <ThrowOnError extends boolean = true>(options: Options<RemoveArtData, ThrowOnError>): RequestResult<RemoveArtResponses, RemoveArtErrors, ThrowOnError> => (options.client ?? client).delete<RemoveArtResponses, RemoveArtErrors, ThrowOnError>({ url: '/api/library/items/{item_id}/art/{art_type}', ...options });
+export const removeArt = <ThrowOnError extends boolean = true>(options: Options<RemoveArtData, ThrowOnError>): RequestResult<RemoveArtResponses, RemoveArtErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<RemoveArtResponses, RemoveArtErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/items/{item_id}/art/{art_type}',
+    ...options
+});
 
 /**
  * Save Art
@@ -1052,7 +1366,8 @@ export const removeArt = <ThrowOnError extends boolean = true>(options: Options<
  *
  * An item without a local folder only records the choice.
  */
-export const saveArt = <ThrowOnError extends boolean = true>(options: Options<SaveArtData, ThrowOnError>): RequestResult<SaveArtResponses, SaveArtErrors, ThrowOnError> => (options.client ?? client).put<SaveArtResponses, SaveArtErrors, ThrowOnError>({
+export const saveArt = <ThrowOnError extends boolean = true>(options: Options<SaveArtData, ThrowOnError>): RequestResult<SaveArtResponses, SaveArtErrors, ThrowOnError, 'data'> => (options.client ?? client).put<SaveArtResponses, SaveArtErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/library/items/{item_id}/art/{art_type}',
     ...options,
     headers: {
@@ -1066,28 +1381,41 @@ export const saveArt = <ThrowOnError extends boolean = true>(options: Options<Sa
  *
  * Run pHash match for one slot.
  */
-export const matchArt = <ThrowOnError extends boolean = true>(options: Options<MatchArtData, ThrowOnError>): RequestResult<MatchArtResponses, MatchArtErrors, ThrowOnError> => (options.client ?? client).post<MatchArtResponses, MatchArtErrors, ThrowOnError>({ url: '/api/library/items/{item_id}/art/{art_type}/match', ...options });
+export const matchArt = <ThrowOnError extends boolean = true>(options: Options<MatchArtData, ThrowOnError>): RequestResult<MatchArtResponses, MatchArtErrors, ThrowOnError, 'data'> => (options.client ?? client).post<MatchArtResponses, MatchArtErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/items/{item_id}/art/{art_type}/match',
+    ...options
+});
 
 /**
  * Get Art Sources
  *
  * Fetch art options from TMDB, OvertureDB and the media servers.
  */
-export const getArtSources = <ThrowOnError extends boolean = true>(options: Options<GetArtSourcesData, ThrowOnError>): RequestResult<GetArtSourcesResponses, GetArtSourcesErrors, ThrowOnError> => (options.client ?? client).get<GetArtSourcesResponses, GetArtSourcesErrors, ThrowOnError>({ url: '/api/library/items/{item_id}/art/{art_type}/sources', ...options });
+export const getArtSources = <ThrowOnError extends boolean = true>(options: Options<GetArtSourcesData, ThrowOnError>): RequestResult<GetArtSourcesResponses, GetArtSourcesErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetArtSourcesResponses, GetArtSourcesErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/items/{item_id}/art/{art_type}/sources',
+    ...options
+});
 
 /**
  * Serve Local Image
  *
  * Serve a locally stored poster or background for a movie or show.
  */
-export const serveLocalImage = <ThrowOnError extends boolean = true>(options: Options<ServeLocalImageData, ThrowOnError>): RequestResult<ServeLocalImageResponses, ServeLocalImageErrors, ThrowOnError> => (options.client ?? client).get<ServeLocalImageResponses, ServeLocalImageErrors, ThrowOnError>({ url: '/api/library/items/{item_id}/local-image/{art_type}', ...options });
+export const serveLocalImage = <ThrowOnError extends boolean = true>(options: Options<ServeLocalImageData, ThrowOnError>): RequestResult<ServeLocalImageResponses, ServeLocalImageErrors, ThrowOnError, 'data'> => (options.client ?? client).get<ServeLocalImageResponses, ServeLocalImageErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/items/{item_id}/local-image/{art_type}',
+    ...options
+});
 
 /**
  * Set Monitored
  *
  * Set whether an item is monitored.
  */
-export const setMonitored = <ThrowOnError extends boolean = true>(options: Options<SetMonitoredData, ThrowOnError>): RequestResult<SetMonitoredResponses, SetMonitoredErrors, ThrowOnError> => (options.client ?? client).patch<SetMonitoredResponses, SetMonitoredErrors, ThrowOnError>({
+export const setMonitored = <ThrowOnError extends boolean = true>(options: Options<SetMonitoredData, ThrowOnError>): RequestResult<SetMonitoredResponses, SetMonitoredErrors, ThrowOnError, 'data'> => (options.client ?? client).patch<SetMonitoredResponses, SetMonitoredErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/library/items/{item_id}/monitored',
     ...options,
     headers: {
@@ -1101,28 +1429,44 @@ export const setMonitored = <ThrowOnError extends boolean = true>(options: Optio
  *
  * Proxy the current poster or background from the media server for an item.
  */
-export const proxyItemProviderArt = <ThrowOnError extends boolean = true>(options: Options<ProxyItemProviderArtData, ThrowOnError>): RequestResult<ProxyItemProviderArtResponses, ProxyItemProviderArtErrors, ThrowOnError> => (options.client ?? client).get<ProxyItemProviderArtResponses, ProxyItemProviderArtErrors, ThrowOnError>({ url: '/api/library/items/{item_id}/provider-art', ...options });
+export const proxyItemProviderArt = <ThrowOnError extends boolean = true>(options: Options<ProxyItemProviderArtData, ThrowOnError>): RequestResult<ProxyItemProviderArtResponses, ProxyItemProviderArtErrors, ThrowOnError, 'data'> => (options.client ?? client).get<ProxyItemProviderArtResponses, ProxyItemProviderArtErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/items/{item_id}/provider-art',
+    ...options
+});
 
 /**
  * Get Item Record
  *
  * Return the item's stored rows and what the API derives from them.
  */
-export const getItemRecord = <ThrowOnError extends boolean = true>(options: Options<GetItemRecordData, ThrowOnError>): RequestResult<GetItemRecordResponses, GetItemRecordErrors, ThrowOnError> => (options.client ?? client).get<GetItemRecordResponses, GetItemRecordErrors, ThrowOnError>({ url: '/api/library/items/{item_id}/record', ...options });
+export const getItemRecord = <ThrowOnError extends boolean = true>(options: Options<GetItemRecordData, ThrowOnError>): RequestResult<GetItemRecordResponses, GetItemRecordErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetItemRecordResponses, GetItemRecordErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/items/{item_id}/record',
+    ...options
+});
 
 /**
  * Get Seasons
  *
  * Get season list for a show.
  */
-export const getSeasons = <ThrowOnError extends boolean = true>(options: Options<GetSeasonsData, ThrowOnError>): RequestResult<GetSeasonsResponses, GetSeasonsErrors, ThrowOnError> => (options.client ?? client).get<GetSeasonsResponses, GetSeasonsErrors, ThrowOnError>({ url: '/api/library/items/{item_id}/seasons', ...options });
+export const getSeasons = <ThrowOnError extends boolean = true>(options: Options<GetSeasonsData, ThrowOnError>): RequestResult<GetSeasonsResponses, GetSeasonsErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetSeasonsResponses, GetSeasonsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/items/{item_id}/seasons',
+    ...options
+});
 
 /**
  * Remove Theme
  *
  * Forget an item's theme, delete its local file or the server's copy.
  */
-export const removeTheme = <ThrowOnError extends boolean = true>(options: Options<RemoveThemeData, ThrowOnError>): RequestResult<RemoveThemeResponses, RemoveThemeErrors, ThrowOnError> => (options.client ?? client).delete<RemoveThemeResponses, RemoveThemeErrors, ThrowOnError>({ url: '/api/library/items/{item_id}/theme', ...options });
+export const removeTheme = <ThrowOnError extends boolean = true>(options: Options<RemoveThemeData, ThrowOnError>): RequestResult<RemoveThemeResponses, RemoveThemeErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<RemoveThemeResponses, RemoveThemeErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/items/{item_id}/theme',
+    ...options
+});
 
 /**
  * Select Theme
@@ -1131,7 +1475,8 @@ export const removeTheme = <ThrowOnError extends boolean = true>(options: Option
  *
  * An item without a local folder only records the choice.
  */
-export const selectTheme = <ThrowOnError extends boolean = true>(options: Options<SelectThemeData, ThrowOnError>): RequestResult<SelectThemeResponses, SelectThemeErrors, ThrowOnError> => (options.client ?? client).put<SelectThemeResponses, SelectThemeErrors, ThrowOnError>({
+export const selectTheme = <ThrowOnError extends boolean = true>(options: Options<SelectThemeData, ThrowOnError>): RequestResult<SelectThemeResponses, SelectThemeErrors, ThrowOnError, 'data'> => (options.client ?? client).put<SelectThemeResponses, SelectThemeErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/library/items/{item_id}/theme',
     ...options,
     headers: {
@@ -1145,49 +1490,74 @@ export const selectTheme = <ThrowOnError extends boolean = true>(options: Option
  *
  * Return all distinct libraries for a media type, with counts and titles.
  */
-export const getLibraries = <ThrowOnError extends boolean = true>(options?: Options<GetLibrariesData, ThrowOnError>): RequestResult<GetLibrariesResponses, GetLibrariesErrors, ThrowOnError> => (options?.client ?? client).get<GetLibrariesResponses, GetLibrariesErrors, ThrowOnError>({ url: '/api/library/libraries', ...options });
+export const getLibraries = <ThrowOnError extends boolean = true>(options?: Options<GetLibrariesData, ThrowOnError>): RequestResult<GetLibrariesResponses, GetLibrariesErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetLibrariesResponses, GetLibrariesErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/libraries',
+    ...options
+});
 
 /**
  * Serve Local Season Image
  *
  * Serve a show season poster from disk.
  */
-export const serveLocalSeasonImage = <ThrowOnError extends boolean = true>(options: Options<ServeLocalSeasonImageData, ThrowOnError>): RequestResult<ServeLocalSeasonImageResponses, ServeLocalSeasonImageErrors, ThrowOnError> => (options.client ?? client).get<ServeLocalSeasonImageResponses, ServeLocalSeasonImageErrors, ThrowOnError>({ url: '/api/library/seasons/{season_id}/local-image', ...options });
+export const serveLocalSeasonImage = <ThrowOnError extends boolean = true>(options: Options<ServeLocalSeasonImageData, ThrowOnError>): RequestResult<ServeLocalSeasonImageResponses, ServeLocalSeasonImageErrors, ThrowOnError, 'data'> => (options.client ?? client).get<ServeLocalSeasonImageResponses, ServeLocalSeasonImageErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/seasons/{season_id}/local-image',
+    ...options
+});
 
 /**
  * Proxy Season Provider Art
  *
  * Proxy the current poster from the media server for a season.
  */
-export const proxySeasonProviderArt = <ThrowOnError extends boolean = true>(options: Options<ProxySeasonProviderArtData, ThrowOnError>): RequestResult<ProxySeasonProviderArtResponses, ProxySeasonProviderArtErrors, ThrowOnError> => (options.client ?? client).get<ProxySeasonProviderArtResponses, ProxySeasonProviderArtErrors, ThrowOnError>({ url: '/api/library/seasons/{season_id}/provider-art', ...options });
+export const proxySeasonProviderArt = <ThrowOnError extends boolean = true>(options: Options<ProxySeasonProviderArtData, ThrowOnError>): RequestResult<ProxySeasonProviderArtResponses, ProxySeasonProviderArtErrors, ThrowOnError, 'data'> => (options.client ?? client).get<ProxySeasonProviderArtResponses, ProxySeasonProviderArtErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/library/seasons/{season_id}/provider-art',
+    ...options
+});
 
 /**
  * List Server Libraries
  *
  * List the servers' movie and show libraries, the lead server's first.
  */
-export const listServerLibraries = <ThrowOnError extends boolean = true>(options?: Options<ListServerLibrariesData, ThrowOnError>): RequestResult<ListServerLibrariesResponses, ListServerLibrariesErrors, ThrowOnError> => (options?.client ?? client).get<ListServerLibrariesResponses, ListServerLibrariesErrors, ThrowOnError>({ url: '/api/media-server/libraries', ...options });
+export const listServerLibraries = <ThrowOnError extends boolean = true>(options?: Options<ListServerLibrariesData, ThrowOnError>): RequestResult<ListServerLibrariesResponses, ListServerLibrariesErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListServerLibrariesResponses, ListServerLibrariesErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/media-server/libraries',
+    ...options
+});
 
 /**
  * Get Server Web Links
  *
  * Return where each server's web app opens items and collections.
  */
-export const getServerWebLinks = <ThrowOnError extends boolean = true>(options?: Options<GetServerWebLinksData, ThrowOnError>): RequestResult<GetServerWebLinksResponses, GetServerWebLinksErrors, ThrowOnError> => (options?.client ?? client).get<GetServerWebLinksResponses, GetServerWebLinksErrors, ThrowOnError>({ url: '/api/media-server/links', ...options });
+export const getServerWebLinks = <ThrowOnError extends boolean = true>(options?: Options<GetServerWebLinksData, ThrowOnError>): RequestResult<GetServerWebLinksResponses, GetServerWebLinksErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetServerWebLinksResponses, GetServerWebLinksErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/media-server/links',
+    ...options
+});
 
 /**
  * Get Notifications
  *
  * Return where notifications go and when each kind of run sends one.
  */
-export const getNotifications = <ThrowOnError extends boolean = true>(options?: Options<GetNotificationsData, ThrowOnError>): RequestResult<GetNotificationsResponses, GetNotificationsErrors, ThrowOnError> => (options?.client ?? client).get<GetNotificationsResponses, GetNotificationsErrors, ThrowOnError>({ url: '/api/notifications', ...options });
+export const getNotifications = <ThrowOnError extends boolean = true>(options?: Options<GetNotificationsData, ThrowOnError>): RequestResult<GetNotificationsResponses, GetNotificationsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetNotificationsResponses, GetNotificationsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/notifications',
+    ...options
+});
 
 /**
  * Update Notifications
  *
  * Save when each kind of run sends a notification.
  */
-export const updateNotifications = <ThrowOnError extends boolean = true>(options: Options<UpdateNotificationsData, ThrowOnError>): RequestResult<UpdateNotificationsResponses, UpdateNotificationsErrors, ThrowOnError> => (options.client ?? client).put<UpdateNotificationsResponses, UpdateNotificationsErrors, ThrowOnError>({
+export const updateNotifications = <ThrowOnError extends boolean = true>(options: Options<UpdateNotificationsData, ThrowOnError>): RequestResult<UpdateNotificationsResponses, UpdateNotificationsErrors, ThrowOnError, 'data'> => (options.client ?? client).put<UpdateNotificationsResponses, UpdateNotificationsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/notifications',
     ...options,
     headers: {
@@ -1201,28 +1571,41 @@ export const updateNotifications = <ThrowOnError extends boolean = true>(options
  *
  * Send a test notification to ``NOTIFY_URL``.
  */
-export const sendTestNotification = <ThrowOnError extends boolean = true>(options?: Options<SendTestNotificationData, ThrowOnError>): RequestResult<SendTestNotificationResponses, SendTestNotificationErrors, ThrowOnError> => (options?.client ?? client).post<SendTestNotificationResponses, SendTestNotificationErrors, ThrowOnError>({ url: '/api/notifications/test', ...options });
+export const sendTestNotification = <ThrowOnError extends boolean = true>(options?: Options<SendTestNotificationData, ThrowOnError>): RequestResult<SendTestNotificationResponses, SendTestNotificationErrors, ThrowOnError, 'data'> => (options?.client ?? client).post<SendTestNotificationResponses, SendTestNotificationErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/notifications/test',
+    ...options
+});
 
 /**
  * Ready
  *
  * Readiness probe for dependencies required to serve authenticated traffic.
  */
-export const ready = <ThrowOnError extends boolean = true>(options?: Options<ReadyData, ThrowOnError>): RequestResult<ReadyResponses, ReadyErrors, ThrowOnError> => (options?.client ?? client).get<ReadyResponses, ReadyErrors, ThrowOnError>({ url: '/api/ready', ...options });
+export const ready = <ThrowOnError extends boolean = true>(options?: Options<ReadyData, ThrowOnError>): RequestResult<ReadyResponses, ReadyErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ReadyResponses, ReadyErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/ready',
+    ...options
+});
 
 /**
  * Get Realtime Snapshot
  *
  * Return the current process-local realtime state.
  */
-export const getRealtimeSnapshot = <ThrowOnError extends boolean = true>(options?: Options<GetRealtimeSnapshotData, ThrowOnError>): RequestResult<GetRealtimeSnapshotResponses, GetRealtimeSnapshotErrors, ThrowOnError> => (options?.client ?? client).get<GetRealtimeSnapshotResponses, GetRealtimeSnapshotErrors, ThrowOnError>({ url: '/api/realtime/snapshot', ...options });
+export const getRealtimeSnapshot = <ThrowOnError extends boolean = true>(options?: Options<GetRealtimeSnapshotData, ThrowOnError>): RequestResult<GetRealtimeSnapshotResponses, GetRealtimeSnapshotErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetRealtimeSnapshotResponses, GetRealtimeSnapshotErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/realtime/snapshot',
+    ...options
+});
 
 /**
  * Delete Assets
  *
  * Delete files a scan listed: JPEG, PNG and MP3 files Overture does not read.
  */
-export const deleteAssets = <ThrowOnError extends boolean = true>(options: Options<DeleteAssetsData, ThrowOnError>): RequestResult<DeleteAssetsResponses, DeleteAssetsErrors, ThrowOnError> => (options.client ?? client).post<DeleteAssetsResponses, DeleteAssetsErrors, ThrowOnError>({
+export const deleteAssets = <ThrowOnError extends boolean = true>(options: Options<DeleteAssetsData, ThrowOnError>): RequestResult<DeleteAssetsResponses, DeleteAssetsErrors, ThrowOnError, 'data'> => (options.client ?? client).post<DeleteAssetsResponses, DeleteAssetsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/renamer/delete',
     ...options,
     headers: {
@@ -1236,7 +1619,8 @@ export const deleteAssets = <ThrowOnError extends boolean = true>(options: Optio
  *
  * Rename a list of files. Never overwrites existing targets.
  */
-export const renameAssets = <ThrowOnError extends boolean = true>(options: Options<RenameAssetsData, ThrowOnError>): RequestResult<RenameAssetsResponses, RenameAssetsErrors, ThrowOnError> => (options.client ?? client).post<RenameAssetsResponses, RenameAssetsErrors, ThrowOnError>({
+export const renameAssets = <ThrowOnError extends boolean = true>(options: Options<RenameAssetsData, ThrowOnError>): RequestResult<RenameAssetsResponses, RenameAssetsErrors, ThrowOnError, 'data'> => (options.client ?? client).post<RenameAssetsResponses, RenameAssetsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/renamer/rename',
     ...options,
     headers: {
@@ -1250,7 +1634,8 @@ export const renameAssets = <ThrowOnError extends boolean = true>(options: Optio
  *
  * Start an asset scan in the background.
  */
-export const startScan = <ThrowOnError extends boolean = true>(options: Options<StartScanData, ThrowOnError>): RequestResult<StartScanResponses, StartScanErrors, ThrowOnError> => (options.client ?? client).post<StartScanResponses, StartScanErrors, ThrowOnError>({
+export const startScan = <ThrowOnError extends boolean = true>(options: Options<StartScanData, ThrowOnError>): RequestResult<StartScanResponses, StartScanErrors, ThrowOnError, 'data'> => (options.client ?? client).post<StartScanResponses, StartScanErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/renamer/scan',
     ...options,
     headers: {
@@ -1264,21 +1649,30 @@ export const startScan = <ThrowOnError extends boolean = true>(options: Options<
  *
  * Stop a running asset scan.
  */
-export const stopScan = <ThrowOnError extends boolean = true>(options?: Options<StopScanData, ThrowOnError>): RequestResult<StopScanResponses, StopScanErrors, ThrowOnError> => (options?.client ?? client).post<StopScanResponses, StopScanErrors, ThrowOnError>({ url: '/api/renamer/scan/stop', ...options });
+export const stopScan = <ThrowOnError extends boolean = true>(options?: Options<StopScanData, ThrowOnError>): RequestResult<StopScanResponses, StopScanErrors, ThrowOnError, 'data'> => (options?.client ?? client).post<StopScanResponses, StopScanErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/renamer/scan/stop',
+    ...options
+});
 
 /**
  * Get Settings
  *
  * Return current settings.
  */
-export const getSettings = <ThrowOnError extends boolean = true>(options?: Options<GetSettingsData, ThrowOnError>): RequestResult<GetSettingsResponses, GetSettingsErrors, ThrowOnError> => (options?.client ?? client).get<GetSettingsResponses, GetSettingsErrors, ThrowOnError>({ url: '/api/settings', ...options });
+export const getSettings = <ThrowOnError extends boolean = true>(options?: Options<GetSettingsData, ThrowOnError>): RequestResult<GetSettingsResponses, GetSettingsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetSettingsResponses, GetSettingsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/settings',
+    ...options
+});
 
 /**
  * Update Settings
  *
  * Update settings.
  */
-export const updateSettings = <ThrowOnError extends boolean = true>(options: Options<UpdateSettingsData, ThrowOnError>): RequestResult<UpdateSettingsResponses, UpdateSettingsErrors, ThrowOnError> => (options.client ?? client).put<UpdateSettingsResponses, UpdateSettingsErrors, ThrowOnError>({
+export const updateSettings = <ThrowOnError extends boolean = true>(options: Options<UpdateSettingsData, ThrowOnError>): RequestResult<UpdateSettingsResponses, UpdateSettingsErrors, ThrowOnError, 'data'> => (options.client ?? client).put<UpdateSettingsResponses, UpdateSettingsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/settings',
     ...options,
     headers: {
@@ -1292,21 +1686,30 @@ export const updateSettings = <ThrowOnError extends boolean = true>(options: Opt
  *
  * Probe every external service and report which are reachable.
  */
-export const checkConnectivity = <ThrowOnError extends boolean = true>(options?: Options<CheckConnectivityData, ThrowOnError>): RequestResult<CheckConnectivityResponses, CheckConnectivityErrors, ThrowOnError> => (options?.client ?? client).get<CheckConnectivityResponses, CheckConnectivityErrors, ThrowOnError>({ url: '/api/settings/connectivity', ...options });
+export const checkConnectivity = <ThrowOnError extends boolean = true>(options?: Options<CheckConnectivityData, ThrowOnError>): RequestResult<CheckConnectivityResponses, CheckConnectivityErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<CheckConnectivityResponses, CheckConnectivityErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/settings/connectivity',
+    ...options
+});
 
 /**
  * Get Stats
  *
  * Return aggregated totals, percentages, sizes, and database statistics.
  */
-export const getStats = <ThrowOnError extends boolean = true>(options?: Options<GetStatsData, ThrowOnError>): RequestResult<GetStatsResponses, GetStatsErrors, ThrowOnError> => (options?.client ?? client).get<GetStatsResponses, GetStatsErrors, ThrowOnError>({ url: '/api/stats', ...options });
+export const getStats = <ThrowOnError extends boolean = true>(options?: Options<GetStatsData, ThrowOnError>): RequestResult<GetStatsResponses, GetStatsErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetStatsResponses, GetStatsErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/stats',
+    ...options
+});
 
 /**
  * Run Sync
  *
  * Trigger a full sync run.
  */
-export const runSync = <ThrowOnError extends boolean = true>(options: Options<RunSyncData, ThrowOnError>): RequestResult<RunSyncResponses, RunSyncErrors, ThrowOnError> => (options.client ?? client).post<RunSyncResponses, RunSyncErrors, ThrowOnError>({
+export const runSync = <ThrowOnError extends boolean = true>(options: Options<RunSyncData, ThrowOnError>): RequestResult<RunSyncResponses, RunSyncErrors, ThrowOnError, 'data'> => (options.client ?? client).post<RunSyncResponses, RunSyncErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/sync/run',
     ...options,
     headers: {
@@ -1320,14 +1723,19 @@ export const runSync = <ThrowOnError extends boolean = true>(options: Options<Ru
  *
  * List saved sync schedules.
  */
-export const listSyncSchedules = <ThrowOnError extends boolean = true>(options?: Options<ListSyncSchedulesData, ThrowOnError>): RequestResult<ListSyncSchedulesResponses, ListSyncSchedulesErrors, ThrowOnError> => (options?.client ?? client).get<ListSyncSchedulesResponses, ListSyncSchedulesErrors, ThrowOnError>({ url: '/api/sync/schedules', ...options });
+export const listSyncSchedules = <ThrowOnError extends boolean = true>(options?: Options<ListSyncSchedulesData, ThrowOnError>): RequestResult<ListSyncSchedulesResponses, ListSyncSchedulesErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<ListSyncSchedulesResponses, ListSyncSchedulesErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/sync/schedules',
+    ...options
+});
 
 /**
  * Create Sync Schedule
  *
  * Create a saved sync schedule.
  */
-export const createSyncSchedule = <ThrowOnError extends boolean = true>(options: Options<CreateSyncScheduleData, ThrowOnError>): RequestResult<CreateSyncScheduleResponses, CreateSyncScheduleErrors, ThrowOnError> => (options.client ?? client).post<CreateSyncScheduleResponses, CreateSyncScheduleErrors, ThrowOnError>({
+export const createSyncSchedule = <ThrowOnError extends boolean = true>(options: Options<CreateSyncScheduleData, ThrowOnError>): RequestResult<CreateSyncScheduleResponses, CreateSyncScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).post<CreateSyncScheduleResponses, CreateSyncScheduleErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/sync/schedules',
     ...options,
     headers: {
@@ -1341,14 +1749,19 @@ export const createSyncSchedule = <ThrowOnError extends boolean = true>(options:
  *
  * Delete a saved sync schedule.
  */
-export const deleteSyncSchedule = <ThrowOnError extends boolean = true>(options: Options<DeleteSyncScheduleData, ThrowOnError>): RequestResult<DeleteSyncScheduleResponses, DeleteSyncScheduleErrors, ThrowOnError> => (options.client ?? client).delete<DeleteSyncScheduleResponses, DeleteSyncScheduleErrors, ThrowOnError>({ url: '/api/sync/schedules/{schedule_id}', ...options });
+export const deleteSyncSchedule = <ThrowOnError extends boolean = true>(options: Options<DeleteSyncScheduleData, ThrowOnError>): RequestResult<DeleteSyncScheduleResponses, DeleteSyncScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).delete<DeleteSyncScheduleResponses, DeleteSyncScheduleErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/sync/schedules/{schedule_id}',
+    ...options
+});
 
 /**
  * Update Sync Schedule
  *
  * Update a saved sync schedule.
  */
-export const updateSyncSchedule = <ThrowOnError extends boolean = true>(options: Options<UpdateSyncScheduleData, ThrowOnError>): RequestResult<UpdateSyncScheduleResponses, UpdateSyncScheduleErrors, ThrowOnError> => (options.client ?? client).put<UpdateSyncScheduleResponses, UpdateSyncScheduleErrors, ThrowOnError>({
+export const updateSyncSchedule = <ThrowOnError extends boolean = true>(options: Options<UpdateSyncScheduleData, ThrowOnError>): RequestResult<UpdateSyncScheduleResponses, UpdateSyncScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).put<UpdateSyncScheduleResponses, UpdateSyncScheduleErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/sync/schedules/{schedule_id}',
     ...options,
     headers: {
@@ -1362,63 +1775,96 @@ export const updateSyncSchedule = <ThrowOnError extends boolean = true>(options:
  *
  * Queue a saved sync schedule for immediate execution.
  */
-export const runSyncSchedule = <ThrowOnError extends boolean = true>(options: Options<RunSyncScheduleData, ThrowOnError>): RequestResult<RunSyncScheduleResponses, RunSyncScheduleErrors, ThrowOnError> => (options.client ?? client).post<RunSyncScheduleResponses, RunSyncScheduleErrors, ThrowOnError>({ url: '/api/sync/schedules/{schedule_id}/run', ...options });
+export const runSyncSchedule = <ThrowOnError extends boolean = true>(options: Options<RunSyncScheduleData, ThrowOnError>): RequestResult<RunSyncScheduleResponses, RunSyncScheduleErrors, ThrowOnError, 'data'> => (options.client ?? client).post<RunSyncScheduleResponses, RunSyncScheduleErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/sync/schedules/{schedule_id}/run',
+    ...options
+});
 
 /**
  * Get Sync Status
  *
  * Get whether a sync is running.
  */
-export const getSyncStatus = <ThrowOnError extends boolean = true>(options?: Options<GetSyncStatusData, ThrowOnError>): RequestResult<GetSyncStatusResponses, GetSyncStatusErrors, ThrowOnError> => (options?.client ?? client).get<GetSyncStatusResponses, GetSyncStatusErrors, ThrowOnError>({ url: '/api/sync/status', ...options });
+export const getSyncStatus = <ThrowOnError extends boolean = true>(options?: Options<GetSyncStatusData, ThrowOnError>): RequestResult<GetSyncStatusResponses, GetSyncStatusErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<GetSyncStatusResponses, GetSyncStatusErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/sync/status',
+    ...options
+});
 
 /**
  * Stop Sync
  *
  * Request the running sync to stop gracefully.
  */
-export const stopSync = <ThrowOnError extends boolean = true>(options?: Options<StopSyncData, ThrowOnError>): RequestResult<StopSyncResponses, StopSyncErrors, ThrowOnError> => (options?.client ?? client).post<StopSyncResponses, StopSyncErrors, ThrowOnError>({ url: '/api/sync/stop', ...options });
+export const stopSync = <ThrowOnError extends boolean = true>(options?: Options<StopSyncData, ThrowOnError>): RequestResult<StopSyncResponses, StopSyncErrors, ThrowOnError, 'data'> => (options?.client ?? client).post<StopSyncResponses, StopSyncErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/sync/stop',
+    ...options
+});
 
 /**
  * Search Youtube
  *
  * Search YouTube for theme music, filtered by configured duration limits.
  */
-export const searchYoutube = <ThrowOnError extends boolean = true>(options?: Options<SearchYoutubeData, ThrowOnError>): RequestResult<SearchYoutubeResponses, SearchYoutubeErrors, ThrowOnError> => (options?.client ?? client).get<SearchYoutubeResponses, SearchYoutubeErrors, ThrowOnError>({ url: '/api/themes/search', ...options });
+export const searchYoutube = <ThrowOnError extends boolean = true>(options?: Options<SearchYoutubeData, ThrowOnError>): RequestResult<SearchYoutubeResponses, SearchYoutubeErrors, ThrowOnError, 'data'> => (options?.client ?? client).get<SearchYoutubeResponses, SearchYoutubeErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/themes/search',
+    ...options
+});
 
 /**
  * Get Tmdb Collection
  *
  * List the movies of a TMDB collection.
  */
-export const getTmdbCollection = <ThrowOnError extends boolean = true>(options: Options<GetTmdbCollectionData, ThrowOnError>): RequestResult<GetTmdbCollectionResponses, GetTmdbCollectionErrors, ThrowOnError> => (options.client ?? client).get<GetTmdbCollectionResponses, GetTmdbCollectionErrors, ThrowOnError>({ url: '/api/tmdb/collections/{collection_id}', ...options });
+export const getTmdbCollection = <ThrowOnError extends boolean = true>(options: Options<GetTmdbCollectionData, ThrowOnError>): RequestResult<GetTmdbCollectionResponses, GetTmdbCollectionErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetTmdbCollectionResponses, GetTmdbCollectionErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/tmdb/collections/{collection_id}',
+    ...options
+});
 
 /**
  * Search Tmdb People
  *
  * Search TMDB people by name or numeric person ID.
  */
-export const searchTmdbPeople = <ThrowOnError extends boolean = true>(options: Options<SearchTmdbPeopleData, ThrowOnError>): RequestResult<SearchTmdbPeopleResponses, SearchTmdbPeopleErrors, ThrowOnError> => (options.client ?? client).get<SearchTmdbPeopleResponses, SearchTmdbPeopleErrors, ThrowOnError>({ url: '/api/tmdb/people/search', ...options });
+export const searchTmdbPeople = <ThrowOnError extends boolean = true>(options: Options<SearchTmdbPeopleData, ThrowOnError>): RequestResult<SearchTmdbPeopleResponses, SearchTmdbPeopleErrors, ThrowOnError, 'data'> => (options.client ?? client).get<SearchTmdbPeopleResponses, SearchTmdbPeopleErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/tmdb/people/search',
+    ...options
+});
 
 /**
  * Search Tmdb
  *
  * Search TMDB by title, or for the titles of a person, company or list.
  */
-export const searchTmdb = <ThrowOnError extends boolean = true>(options: Options<SearchTmdbData, ThrowOnError>): RequestResult<SearchTmdbResponses, SearchTmdbErrors, ThrowOnError> => (options.client ?? client).get<SearchTmdbResponses, SearchTmdbErrors, ThrowOnError>({ url: '/api/tmdb/search', ...options });
+export const searchTmdb = <ThrowOnError extends boolean = true>(options: Options<SearchTmdbData, ThrowOnError>): RequestResult<SearchTmdbResponses, SearchTmdbErrors, ThrowOnError, 'data'> => (options.client ?? client).get<SearchTmdbResponses, SearchTmdbErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/tmdb/search',
+    ...options
+});
 
 /**
  * Get Tmdb Item
  *
  * Describe a TMDB movie or show, naming the stored item it matches.
  */
-export const getTmdbItem = <ThrowOnError extends boolean = true>(options: Options<GetTmdbItemData, ThrowOnError>): RequestResult<GetTmdbItemResponses, GetTmdbItemErrors, ThrowOnError> => (options.client ?? client).get<GetTmdbItemResponses, GetTmdbItemErrors, ThrowOnError>({ url: '/api/tmdb/{media_type}/{tmdb_id}', ...options });
+export const getTmdbItem = <ThrowOnError extends boolean = true>(options: Options<GetTmdbItemData, ThrowOnError>): RequestResult<GetTmdbItemResponses, GetTmdbItemErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetTmdbItemResponses, GetTmdbItemErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/tmdb/{media_type}/{tmdb_id}',
+    ...options
+});
 
 /**
  * Save Tmdb Art
  *
  * Record artwork for a TMDB item, storing the item if it is new.
  */
-export const saveTmdbArt = <ThrowOnError extends boolean = true>(options: Options<SaveTmdbArtData, ThrowOnError>): RequestResult<SaveTmdbArtResponses, SaveTmdbArtErrors, ThrowOnError> => (options.client ?? client).put<SaveTmdbArtResponses, SaveTmdbArtErrors, ThrowOnError>({
+export const saveTmdbArt = <ThrowOnError extends boolean = true>(options: Options<SaveTmdbArtData, ThrowOnError>): RequestResult<SaveTmdbArtResponses, SaveTmdbArtErrors, ThrowOnError, 'data'> => (options.client ?? client).put<SaveTmdbArtResponses, SaveTmdbArtErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/tmdb/{media_type}/{tmdb_id}/art/{art_type}',
     ...options,
     headers: {
@@ -1432,21 +1878,30 @@ export const saveTmdbArt = <ThrowOnError extends boolean = true>(options: Option
  *
  * Fetch artwork options for one slot of an unsaved item.
  */
-export const getTmdbArtSources = <ThrowOnError extends boolean = true>(options: Options<GetTmdbArtSourcesData, ThrowOnError>): RequestResult<GetTmdbArtSourcesResponses, GetTmdbArtSourcesErrors, ThrowOnError> => (options.client ?? client).get<GetTmdbArtSourcesResponses, GetTmdbArtSourcesErrors, ThrowOnError>({ url: '/api/tmdb/{media_type}/{tmdb_id}/art/{art_type}/sources', ...options });
+export const getTmdbArtSources = <ThrowOnError extends boolean = true>(options: Options<GetTmdbArtSourcesData, ThrowOnError>): RequestResult<GetTmdbArtSourcesResponses, GetTmdbArtSourcesErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetTmdbArtSourcesResponses, GetTmdbArtSourcesErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/tmdb/{media_type}/{tmdb_id}/art/{art_type}/sources',
+    ...options
+});
 
 /**
  * Get Tmdb Catalog Sources
  *
  * Look up what OvertureDB holds for an unsaved item.
  */
-export const getTmdbCatalogSources = <ThrowOnError extends boolean = true>(options: Options<GetTmdbCatalogSourcesData, ThrowOnError>): RequestResult<GetTmdbCatalogSourcesResponses, GetTmdbCatalogSourcesErrors, ThrowOnError> => (options.client ?? client).get<GetTmdbCatalogSourcesResponses, GetTmdbCatalogSourcesErrors, ThrowOnError>({ url: '/api/tmdb/{media_type}/{tmdb_id}/catalog', ...options });
+export const getTmdbCatalogSources = <ThrowOnError extends boolean = true>(options: Options<GetTmdbCatalogSourcesData, ThrowOnError>): RequestResult<GetTmdbCatalogSourcesResponses, GetTmdbCatalogSourcesErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetTmdbCatalogSourcesResponses, GetTmdbCatalogSourcesErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
+    url: '/api/tmdb/{media_type}/{tmdb_id}/catalog',
+    ...options
+});
 
 /**
  * Select Tmdb Theme
  *
  * Record a theme for a TMDB item, storing the item if it is new.
  */
-export const selectTmdbTheme = <ThrowOnError extends boolean = true>(options: Options<SelectTmdbThemeData, ThrowOnError>): RequestResult<SelectTmdbThemeResponses, SelectTmdbThemeErrors, ThrowOnError> => (options.client ?? client).put<SelectTmdbThemeResponses, SelectTmdbThemeErrors, ThrowOnError>({
+export const selectTmdbTheme = <ThrowOnError extends boolean = true>(options: Options<SelectTmdbThemeData, ThrowOnError>): RequestResult<SelectTmdbThemeResponses, SelectTmdbThemeErrors, ThrowOnError, 'data'> => (options.client ?? client).put<SelectTmdbThemeResponses, SelectTmdbThemeErrors, ThrowOnError, 'data'>({
+    responseStyle: 'data',
     url: '/api/tmdb/{media_type}/{tmdb_id}/theme',
     ...options,
     headers: {

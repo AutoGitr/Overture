@@ -22,7 +22,7 @@ import {
   inRange,
   isRangeActive,
   matchesTriState,
-  type ArtSource,
+  type SelectedArtSource,
   type CatalogPresence,
   type NumberRange,
   type Predicate,
@@ -55,7 +55,7 @@ export type FilterState = {
   /** The saved custom filter applied to the titles, if any. */
   customFilter: number | null;
   themeSources: ThemeIdSource[];
-  artSource: { sources: ArtSource[]; artType: ArtFilterSlot };
+  artSource: { sources: SelectedArtSource[]; artType: ArtFilterSlot };
   metadataIssues: { flags: MetadataIssue[]; mode: "all" | "any" };
   resolution: NumberRange & { artType: ArtFilterSlot };
   themeLength: NumberRange;

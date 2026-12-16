@@ -13,12 +13,12 @@ import { appSettings, assetsArtEvent, syncEvent } from "../../helpers/fixtures";
 import { renderWithQueryClient } from "../../helpers/render";
 
 vi.mock("../../../generated/rest/sdk.gen", () => ({
-  getFolderRoots: vi.fn(async () => ({ data: { movies: [], shows: [] } })),
-  getLibraries: vi.fn(async () => ({ data: [] })),
-  getCatalogStatus: vi.fn(async () => ({ data: { enabled: true } })),
-  listAssetsSchedules: vi.fn(async () => ({ data: [] })),
-  listServerLibraries: vi.fn(async () => ({ data: [] })),
-  listSyncSchedules: vi.fn(async () => ({ data: [] })),
+  getFolderRoots: vi.fn(async () => ({ movies: [], shows: [] })),
+  getLibraries: vi.fn(async () => []),
+  getCatalogStatus: vi.fn(async () => ({ enabled: true })),
+  listAssetsSchedules: vi.fn(async () => []),
+  listServerLibraries: vi.fn(async () => []),
+  listSyncSchedules: vi.fn(async () => []),
 }));
 
 describe("OperationsPopup tab navigation", () => {

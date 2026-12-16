@@ -109,7 +109,7 @@ describe("StatsPopup", () => {
   beforeEach(() => {
     queryClient.clear();
     uiState.openPopupByName("stats");
-    getStats.mockResolvedValue({ data: mockStats });
+    getStats.mockResolvedValue(mockStats);
   });
 
   it("renders statistics popup with overview tab by default", async () => {
@@ -149,11 +149,9 @@ describe("StatsPopup", () => {
 
   it("leaves collections out where no media server has them", async () => {
     getStats.mockResolvedValue({
-      data: {
-        ...mockStats,
-        library: { ...mockStats.library, total_collections: null, monitored_collections: null },
-        themes: { ...mockStats.themes, collections: null },
-      },
+      ...mockStats,
+      library: { ...mockStats.library, total_collections: null, monitored_collections: null },
+      themes: { ...mockStats.themes, collections: null },
     });
     settingsState.load(appSettings({ media_servers: [] }));
     renderWithQueryClient(StatsPopup);
@@ -186,7 +184,7 @@ describe("StatsPopup", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Stats unavailable");
 
-    getStats.mockResolvedValue({ data: mockStats });
+    getStats.mockResolvedValue(mockStats);
     await fireEvent.click(screen.getByRole("button", { name: "Retry statistics" }));
 
     expect(await screen.findByText("Total footprint")).toBeInTheDocument();

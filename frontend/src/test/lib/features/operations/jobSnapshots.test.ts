@@ -12,11 +12,10 @@ describe("jobSnapshots", () => {
     const state = JOB_STATES.audit;
     state.finished_at = "2026-01-01T00:00:00Z";
     vi.mocked(sdk.clearJobSnapshot).mockResolvedValueOnce({
-      data: { status: "cleared" },
-      error: undefined,
-      request: new Request("http://localhost"),
-      response: new Response(),
-    } as unknown as Awaited<ReturnType<typeof sdk.clearJobSnapshot>>);
+      finished_at: "2026-01-01T00:00:00Z",
+      kind: "audit",
+      status: "cleared",
+    });
 
     const cleared = await clearJobResult("audit");
     expect(cleared).toBe(true);
@@ -27,11 +26,10 @@ describe("jobSnapshots", () => {
     const state = JOB_STATES.audit;
     state.finished_at = "2026-01-01T00:00:00Z";
     vi.mocked(sdk.clearJobSnapshot).mockResolvedValueOnce({
-      data: { status: "stale" },
-      error: undefined,
-      request: new Request("http://localhost"),
-      response: new Response(),
-    } as unknown as Awaited<ReturnType<typeof sdk.clearJobSnapshot>>);
+      finished_at: "2026-01-01T00:00:00Z",
+      kind: "audit",
+      status: "stale",
+    });
 
     const cleared = await clearJobResult("audit");
     expect(cleared).toBe(false);

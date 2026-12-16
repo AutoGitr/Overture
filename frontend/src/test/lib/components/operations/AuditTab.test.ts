@@ -33,14 +33,14 @@ describe("AuditTab results", () => {
     auditState.reset();
     auditFixState.reset();
     uiState.openOperations("audit");
-    getFolderRoots.mockResolvedValue({ data: { movies: ["/movies"], shows: [] } });
+    getFolderRoots.mockResolvedValue({ movies: ["/movies"], shows: [] });
   });
 
   it("chooses collections in the scope, beside the folders", async () => {
     settingsState.load(
       appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
     );
-    startAudit.mockResolvedValue({ data: { status: "started" } });
+    startAudit.mockResolvedValue({ status: "started" });
     renderWithQueryClient(OperationsPopup);
     await screen.findByRole("checkbox", { name: "/movies" });
     await fireEvent.click(screen.getByRole("checkbox", { name: "Select all collections" }));
@@ -85,7 +85,7 @@ describe("AuditTab results", () => {
         ],
       }),
     );
-    fixAuditFindings.mockResolvedValue({ data: { status: "started" } });
+    fixAuditFindings.mockResolvedValue({ status: "started" });
     renderWithQueryClient(OperationsPopup);
 
     await fireEvent.click(await screen.findByRole("button", { name: "Refresh 2 Items" }));
@@ -165,7 +165,7 @@ describe("AuditTab results", () => {
         ],
       }),
     );
-    fixAuditFindings.mockResolvedValue({ data: { status: "started" } });
+    fixAuditFindings.mockResolvedValue({ status: "started" });
 
     await fireEvent.click(await screen.findByRole("button", { name: "Refresh 1 Item" }));
     expect(screen.queryByText(/Delete .* server theme/)).not.toBeInTheDocument();
@@ -194,7 +194,7 @@ describe("AuditTab results", () => {
   it.each([
     {
       name: "another fix is running",
-      answer: async () => ({ data: { status: "already_running" } }),
+      answer: async () => ({ status: "already_running" }),
       notice: "Wait for the current fix to finish.",
     },
     {

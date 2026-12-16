@@ -24,6 +24,7 @@ import { draftOf } from "../../utils/draft.svelte";
 import { errorMessage } from "../../utils/errors";
 import { CollectionOptions as Capabilities, spansPlex } from "../libraries.svelte";
 import { toggleSelectedValue } from "../../utils/popupSelection";
+import { MEDIA_TYPES } from "../../../generated/settings";
 
 /** A group's defaults, and the set it runs when it is one. */
 export type GroupDraft = SetPolicy & { generator: SetGenerator | null };
@@ -85,8 +86,8 @@ export class CollectionGroupForm {
     const held = this.generator
       ? this.chosenLibraries.map((library) => library.media_type)
       : this.heldTypes();
-    const types = (["movie", "show"] as const).filter((type) => held.includes(type));
-    return types.length > 0 ? types : ["movie", "show"];
+    const types = MEDIA_TYPES.filter((type) => held.includes(type));
+    return types.length > 0 ? types : [...MEDIA_TYPES];
   }
   /** What every library it covers can do. */
   get capabilities() {

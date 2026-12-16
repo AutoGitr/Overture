@@ -18,7 +18,7 @@ describe("Login", () => {
       auto_login: false,
     };
     window.history.replaceState(null, "", "/");
-    login.mockResolvedValue({ data: { authenticated: true } });
+    login.mockResolvedValue({ authenticated: true });
   });
 
   it("shows only the configured SSO button and preserves the deep link", () => {

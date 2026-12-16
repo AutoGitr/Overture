@@ -6,7 +6,6 @@ import {
   logout,
   updateBackupSchedule,
 } from "../../../generated/rest/sdk.gen";
-import { sdkData } from "../../../lib/rest/sdk";
 import {
   ApiError,
   overtureFetch,
@@ -147,7 +146,7 @@ describe("REST transport", () => {
       { status: 422 },
     );
 
-    await expect(sdkData(updateBackupSchedule({ body: {}, throwOnError: true }))).rejects.toThrow(
+    await expect(updateBackupSchedule({ body: {} })).rejects.toThrow(
       "body.cron_expression: Invalid cron expression; body.retention.latest: Input should be greater than 0",
     );
   });
@@ -155,20 +154,17 @@ describe("REST transport", () => {
   it("preserves 204 responses for generated parsing", async () => {
     mockFetch({}, { status: 204 });
 
-    await expect(sdkData(logout({ throwOnError: true }))).resolves.toBeNull();
+    await expect(logout()).resolves.toBeNull();
   });
 
   it("uses generated path and query encoding", async () => {
     client.setConfig({ baseUrl: location.origin });
     const { calls } = mockFetch({ status: "ok" });
 
-    await sdkData(
-      removeCollectionTheme({
-        path: { collection_id: 12 },
-        query: { forget: true, delete_from_server: true },
-        throwOnError: true,
-      }),
-    );
+    await removeCollectionTheme({
+      path: { collection_id: 12 },
+      query: { forget: true, delete_from_server: true },
+    });
 
     expect(calls[0]?.url).toBe("/api/collections/12/theme?forget=true&delete_from_server=true");
   });
@@ -177,7 +173,7 @@ describe("REST transport", () => {
     const { calls } = mockFetch({ workflow: "themes" });
     client.setConfig({ baseUrl: location.origin });
 
-    const settings = await sdkData(getSettings({ throwOnError: true }));
+    const settings = await getSettings();
 
     expect(settings).toMatchObject({ workflow: "themes" });
     expect(calls[0]?.url).toBe("/api/settings");

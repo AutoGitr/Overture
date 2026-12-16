@@ -31,16 +31,15 @@ const SAVED_SCHEDULE = assetsSchedule();
 const schedules = vi.hoisted(() => ({ value: [] as unknown[] }));
 
 const reads = vi.hoisted(() => ({
-  listAssetsSchedules: vi.fn(async () => ({ data: schedules.value })),
-  getLibraries: vi.fn(async (options: { query?: { media_type?: string } }) => ({
-    data:
-      options.query?.media_type === "movie"
-        ? [{ id: "1", title: "Movies", media_type: "movie", server_id: 1, count: 1 }]
-        : [],
-  })),
-  getCatalogStatus: vi.fn(async () => ({ data: { enabled: true } })),
-  clearJobSnapshot: vi.fn(async () => ({ data: { status: "cleared" } })),
-  listCollectionGroups: vi.fn(async () => ({ data: [{ name: "Sagas", set: null }] })),
+  listAssetsSchedules: vi.fn(async () => schedules.value),
+  getLibraries: vi.fn(async (options: { query?: { media_type?: string } }) =>
+    options.query?.media_type === "movie"
+      ? [{ id: "1", title: "Movies", media_type: "movie", server_id: 1, count: 1 }]
+      : [],
+  ),
+  getCatalogStatus: vi.fn(async () => ({ enabled: true })),
+  clearJobSnapshot: vi.fn(async () => ({ status: "cleared" })),
+  listCollectionGroups: vi.fn(async () => [{ name: "Sagas", set: null }]),
 }));
 
 vi.mock("../../../../generated/rest/sdk.gen", async (importOriginal) => ({

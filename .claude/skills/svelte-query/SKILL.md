@@ -138,7 +138,8 @@ const result = await saveArtRequest.mutateAsync({ path: { item_id, art_type }, b
 - Seed data with `queryClient.setQueryData(someOptions(args).queryKey, value)`.
   Answer requests with `mockFetchRoutes`, `mockFetchSequence` or `mockFetch` from
   `src/test/helpers/fetch.ts`, or mock the functions of `generated/rest/sdk.gen`
-  with `vi.mock` when a test is about one call.
+  with `vi.mock` when a test is about one call; each resolves with the
+  response's data and rejects on a failure.
 - Assert what the user sees, and that no redundant request is made, rather than
   how the cache is written.
 

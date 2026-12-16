@@ -2,7 +2,6 @@ import { createMutation } from "@tanstack/svelte-query";
 import { clearJobSnapshot } from "../../../generated/rest/sdk.gen";
 import type { ClearableJobKind } from "../../../generated/ws";
 import { JOB_STATES } from "../../realtime/jobs";
-import { sdkData } from "../../rest/sdk";
 import type { Notifier } from "../../stores/notificationState.svelte";
 import { errorMessage } from "../../utils/errors";
 
@@ -13,12 +12,10 @@ import { errorMessage } from "../../utils/errors";
 export async function clearJobResult(kind: ClearableJobKind): Promise<boolean> {
   const state = JOB_STATES[kind];
   if (state.finished_at) {
-    const response = await sdkData(
-      clearJobSnapshot({
-        path: { kind },
-        query: { finished_at: state.finished_at },
-      }),
-    );
+    const response = await clearJobSnapshot({
+      path: { kind },
+      query: { finished_at: state.finished_at },
+    });
     if (response.status === "stale") return false;
   }
   state.reset();

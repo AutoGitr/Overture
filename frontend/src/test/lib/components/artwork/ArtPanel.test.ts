@@ -132,25 +132,23 @@ describe("ArtPanel request ownership", () => {
     settingsState.load(appSettings({ auto_match_art: false }));
     routed.itemId = 1;
     route.pathname = "/movies/1-test/art/poster";
-    getArtSources.mockResolvedValue({ data: { sources: {} } });
-    getSeasons.mockResolvedValue({ data: [] });
-    saveArt.mockResolvedValue({ data: selected("art-job") });
+    getArtSources.mockResolvedValue({ sources: {} });
+    getSeasons.mockResolvedValue([]);
+    saveArt.mockResolvedValue(selected("art-job"));
     stubClipboard();
   });
 
   it("shows all source candidates with lazy images and highlights local matches", async () => {
     settingsState.load(appSettings({ auto_match_art: true }));
     getArtSources.mockResolvedValue({
-      data: {
-        sources: {
-          tmdb: Array.from({ length: 7 }, (_, n) =>
-            artCandidate({ url: `https://image.tmdb.org/t/p/original/${n}.jpg` }),
-          ),
-        },
+      sources: {
+        tmdb: Array.from({ length: 7 }, (_, n) =>
+          artCandidate({ url: `https://image.tmdb.org/t/p/original/${n}.jpg` }),
+        ),
       },
     });
     matchArt.mockResolvedValue({
-      data: { matches: [artCandidate({ url: "https://image.tmdb.org/t/p/original/matched.jpg" })] },
+      matches: [artCandidate({ url: "https://image.tmdb.org/t/p/original/matched.jpg" })],
     });
     const view = renderArtTab();
     await waitFor(() =>
@@ -166,14 +164,14 @@ describe("ArtPanel request ownership", () => {
 
   it("loads the media servers' art the settings leave out, keeping TMDB's shown", async () => {
     const tmdb = [artCandidate({ url: "https://image.tmdb.org/t/p/original/a.jpg" })];
-    getArtSources.mockImplementation(async ({ query }: { query: { media_servers: boolean } }) => ({
-      data: query.media_servers
+    getArtSources.mockImplementation(async ({ query }: { query: { media_servers: boolean } }) =>
+      query.media_servers
         ? {
             sources: { tmdb, Plex: [artCandidate({ url: "https://plex.test/b.jpg" })] },
             media_servers_left_out: false,
           }
         : { sources: { tmdb }, media_servers_left_out: true },
-    }));
+    );
     const view = renderArtTab();
 
     await fireEvent.click(await screen.findByRole("button", { name: "Load from media servers" }));
@@ -184,7 +182,7 @@ describe("ArtPanel request ownership", () => {
   });
 
   it("offers no media servers' art the settings did not leave out", async () => {
-    getArtSources.mockResolvedValue({ data: { sources: {}, media_servers_left_out: false } });
+    getArtSources.mockResolvedValue({ sources: {}, media_servers_left_out: false });
     renderArtTab();
     await screen.findByText("No art sources found.");
     expect(screen.queryByRole("button", { name: "Load from media servers" })).toBeNull();
@@ -213,12 +211,12 @@ describe("ArtPanel request ownership", () => {
         auto_advance: "slots_and_items",
       }),
     );
-    const pending = Promise.withResolvers<{ data: ReturnType<typeof selected> }>();
+    const pending = Promise.withResolvers<ReturnType<typeof selected>>();
     saveArt.mockReturnValueOnce(pending.promise);
     renderArtTab();
     await pasteUrl("https://images.test/poster.jpg");
     route.pathname = "/movies/1-test/themes";
-    pending.resolve({ data: selected("art-job") });
+    pending.resolve(selected("art-job"));
     await waitFor(() => expect(screen.getByRole("button", { name: /Paste URL/ })).toBeEnabled());
     expect(upsertLibraryItem).toHaveBeenCalledWith(saved);
     expect(goToItemArt).not.toHaveBeenCalled();
@@ -226,8 +224,8 @@ describe("ArtPanel request ownership", () => {
 
   it("matches the selected slot independently of a previous pending match", async () => {
     settingsState.current.auto_match_art = true;
-    const first = Promise.withResolvers<{ data: object }>();
-    const second = Promise.withResolvers<{ data: object }>();
+    const first = Promise.withResolvers<object>();
+    const second = Promise.withResolvers<object>();
     matchArt.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
     const { rerender, props } = renderArtTab();
     await waitFor(() => expect(matchArt).toHaveBeenCalledTimes(1));
@@ -238,15 +236,15 @@ describe("ArtPanel request ownership", () => {
       2,
       expect.objectContaining({ path: { item_id: 2, art_type: "poster" } }),
     );
-    second.resolve({ data: artMatchResponse({ total_compared: 1 }) });
+    second.resolve(artMatchResponse({ total_compared: 1 }));
     expect(await screen.findByText(/No match - nothing within distance/)).toBeInTheDocument();
 
-    first.resolve({
-      data: artMatchResponse({
+    first.resolve(
+      artMatchResponse({
         matches: [artCandidate({ url: "https://images.test/first.jpg", source: "tmdb" })],
         total_compared: 1,
       }),
-    });
+    );
     await first.promise;
     await tick();
     expect(screen.queryByText("MATCHED")).not.toBeInTheDocument();
@@ -254,14 +252,12 @@ describe("ArtPanel request ownership", () => {
   });
 
   it("keeps a queued download attached to the season that requested it", async () => {
-    const pending = Promise.withResolvers<{ data: ReturnType<typeof selected> }>();
+    const pending = Promise.withResolvers<ReturnType<typeof selected>>();
     saveArt.mockReturnValue(pending.promise);
-    getSeasons.mockResolvedValue({
-      data: [
-        season({ id: 11, media_item_id: 1, season_num: 1, title: "Season One" }),
-        season({ id: 12, media_item_id: 1, season_num: 2, title: "Season Two" }),
-      ],
-    });
+    getSeasons.mockResolvedValue([
+      season({ id: 11, media_item_id: 1, season_num: 1, title: "Season One" }),
+      season({ id: 12, media_item_id: 1, season_num: 2, title: "Season Two" }),
+    ]);
     const { rerender, props } = renderArtTab({
       item: mediaItem({ id: 1, media_type: "show" }),
       artType: "season_poster",
@@ -278,7 +274,7 @@ describe("ArtPanel request ownership", () => {
     await fireEvent.input(input, { target: { value: "https://images.test/two.jpg" } });
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
 
-    pending.resolve({ data: selected("download-1") });
+    pending.resolve(selected("download-1"));
     await waitFor(() => {
       expect(trackQueuedItemJob).toHaveBeenCalledWith({
         jobId: "download-1",
@@ -319,8 +315,8 @@ describe("ArtPanel request ownership", () => {
 
   it("uploads a chosen image file and saves it into the slot", async () => {
     const hash = "b".repeat(64);
-    uploadArt.mockResolvedValue({ data: { upload_hash: hash, width: 1000, height: 1500 } });
-    saveArt.mockResolvedValue({ data: selected("download-2") });
+    uploadArt.mockResolvedValue({ upload_hash: hash, width: 1000, height: 1500 });
+    saveArt.mockResolvedValue(selected("download-2"));
     const { container } = renderArtTab();
     const file = new File(["png"], "poster.png", { type: "image/png" });
 
@@ -341,8 +337,8 @@ describe("ArtPanel request ownership", () => {
   });
 
   it("uploads an image pasted on the art tab", async () => {
-    uploadArt.mockResolvedValue({ data: { upload_hash: "c".repeat(64), width: 10, height: 15 } });
-    saveArt.mockResolvedValue({ data: selected(null) });
+    uploadArt.mockResolvedValue({ upload_hash: "c".repeat(64), width: 10, height: 15 });
+    saveArt.mockResolvedValue(selected(null));
     renderArtTab();
     const file = new File(["jpg"], "poster.jpg", { type: "image/jpeg" });
 
@@ -358,8 +354,8 @@ describe("ArtPanel request ownership", () => {
   });
 
   it("uploads an image file dropped on the art tab", async () => {
-    uploadArt.mockResolvedValue({ data: { upload_hash: "d".repeat(64), width: 10, height: 15 } });
-    saveArt.mockResolvedValue({ data: selected(null) });
+    uploadArt.mockResolvedValue({ upload_hash: "d".repeat(64), width: 10, height: 15 });
+    saveArt.mockResolvedValue(selected(null));
     renderArtTab();
     const file = new File(["png"], "poster.png", { type: "image/png" });
     const dataTransfer = { types: ["Files"], files: [file], getData: () => "" };
@@ -427,10 +423,8 @@ describe("ArtPanel request ownership", () => {
 
   it("queues the selected source artwork and refreshes the item", async () => {
     getArtSources.mockResolvedValue({
-      data: {
-        sources: {
-          tmdb: [artCandidate({ preview_url: "https://images.test/preview.jpg" })],
-        },
+      sources: {
+        tmdb: [artCandidate({ preview_url: "https://images.test/preview.jpg" })],
       },
     });
     renderArtTab();
@@ -463,13 +457,11 @@ describe("ArtPanel request ownership", () => {
 
   it("shows the chosen candidate on the detail page only once the server accepts it", async () => {
     getArtSources.mockResolvedValue({
-      data: {
-        sources: {
-          tmdb: [artCandidate({ preview_url: "https://images.test/preview.jpg" })],
-        },
+      sources: {
+        tmdb: [artCandidate({ preview_url: "https://images.test/preview.jpg" })],
       },
     });
-    const accepted = Promise.withResolvers<{ data: ReturnType<typeof selected> }>();
+    const accepted = Promise.withResolvers<ReturnType<typeof selected>>();
     saveArt.mockReturnValueOnce(accepted.promise);
     const item = mediaItem({ id: 1 });
     renderArtTab({ item });
@@ -478,7 +470,7 @@ describe("ArtPanel request ownership", () => {
     await fireEvent.click(candidate);
     expect(artPreviewState.previewFor(item, "poster")).toBeNull();
 
-    accepted.resolve({ data: selected("art-job") });
+    accepted.resolve(selected("art-job"));
     await waitFor(() => {
       expect(artPreviewState.previewFor(item, "poster")).toBe("https://images.test/preview.jpg");
     });
@@ -497,7 +489,7 @@ describe("ArtPanel request ownership", () => {
   });
 
   it("renders Distance <= label, clamps threshold input within 0..10, and runs match with clamped threshold", async () => {
-    matchArt.mockResolvedValue({ data: { matches: [] } });
+    matchArt.mockResolvedValue({ matches: [] });
     renderArtTab();
 
     const label = await screen.findByText(/Distance/);
@@ -549,7 +541,7 @@ describe("ArtPanel for TMDB titles", () => {
     routed.itemId = null;
     route.pathname = "/shows/tmdb-1399-show/art/poster";
     getTmdbArtSources.mockResolvedValue({
-      data: { sources: { tmdb: [{ url: "https://images.test/tmdb.jpg", width: 2, height: 3 }] } },
+      sources: { tmdb: [{ url: "https://images.test/tmdb.jpg", width: 2, height: 3 }] },
     });
     stubClipboard();
   });
@@ -571,7 +563,8 @@ describe("ArtPanel for TMDB titles", () => {
   it("stores the title with its first season poster and opens the stored item", async () => {
     const stored = mediaItem({ id: 7, media_type: "show" });
     saveTmdbArt.mockResolvedValue({
-      data: { selection: { job_id: null, status: "selected" }, item: stored },
+      selection: { job_id: null, status: "selected" },
+      item: stored,
     });
     renderArtTab({ item: null, preview, artType: "season_poster", drillSeasonNum: 1 });
     await screen.findByText("Season 1");
@@ -620,12 +613,12 @@ describe("ArtPanel for items without a folder", () => {
     settingsState.load(appSettings({ auto_match_art: false }));
     routed.itemId = 1;
     route.pathname = "/movies/1-test/art/poster";
-    getArtSources.mockResolvedValue({ data: { sources: {} } });
+    getArtSources.mockResolvedValue({ sources: {} });
     stubClipboard();
   });
 
   it("tracks no download when only the choice was recorded", async () => {
-    saveArt.mockResolvedValue({ data: selected(null) });
+    saveArt.mockResolvedValue(selected(null));
     renderArtTab();
     await pasteUrl("https://images.test/poster.jpg");
 

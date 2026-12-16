@@ -398,17 +398,15 @@ describe("DetailPanel record actions", () => {
     askRemoval.mockResolvedValue(FORGET);
     refreshItem.mockResolvedValue(undefined);
     invalidateSeasons.mockResolvedValue(undefined);
-    getSeasons.mockResolvedValue({
-      data: [
-        season({ id: 1, season_num: 1, poster: { url: "https://x/1.jpg", source: "tmdb" } }),
-        season({ id: 2, season_num: 2, poster: { url: "https://x/2.jpg", source: "tmdb" } }),
-      ],
-    });
+    getSeasons.mockResolvedValue([
+      season({ id: 1, season_num: 1, poster: { url: "https://x/1.jpg", source: "tmdb" } }),
+      season({ id: 2, season_num: 2, poster: { url: "https://x/2.jpg", source: "tmdb" } }),
+    ]);
     await navigate("/movies", { replace: true });
   });
 
   it("forgets every season poster with one request", async () => {
-    clearArt.mockResolvedValue({ data: { status: "cleared" } });
+    clearArt.mockResolvedValue({ status: "cleared" });
     renderWithQueryClient(DetailPanel, {
       item: firefly,
       view: { mode: "art", artSubTab: "seasons", drillSeasonNum: null },
@@ -430,7 +428,7 @@ describe("DetailPanel record actions", () => {
   });
 
   it("forgets only the season being viewed", async () => {
-    clearArt.mockResolvedValue({ data: { status: "cleared" } });
+    clearArt.mockResolvedValue({ status: "cleared" });
     renderWithQueryClient(DetailPanel, {
       item: firefly,
       view: { mode: "art", artSubTab: "seasons", drillSeasonNum: 2 },
@@ -448,12 +446,10 @@ describe("DetailPanel record actions", () => {
   });
 
   it("offers no clearing on a season that has no poster of its own", async () => {
-    getSeasons.mockResolvedValue({
-      data: [
-        season({ id: 1, season_num: 1, poster: { url: "https://x/1.jpg", source: "tmdb" } }),
-        season({ id: 2, season_num: 2 }),
-      ],
-    });
+    getSeasons.mockResolvedValue([
+      season({ id: 1, season_num: 1, poster: { url: "https://x/1.jpg", source: "tmdb" } }),
+      season({ id: 2, season_num: 2 }),
+    ]);
     renderWithQueryClient(DetailPanel, {
       item: firefly,
       view: { mode: "art", artSubTab: "seasons", drillSeasonNum: 2 },
@@ -497,7 +493,7 @@ describe("DetailPanel record actions", () => {
   it("removes what was chosen and leaves the update to the live connection", async () => {
     const removal = { forget: false, delete_file: true, delete_from_server: true };
     askRemoval.mockResolvedValue(removal);
-    clearArt.mockResolvedValue({ data: { status: "cleared" } });
+    clearArt.mockResolvedValue({ status: "cleared" });
     renderWithQueryClient(DetailPanel, { item: alien });
 
     await fireEvent.click(screen.getByRole("button", { name: "Clear poster" }));
@@ -515,7 +511,7 @@ describe("DetailPanel record actions", () => {
   });
 
   it("forgets every artwork selection with one request", async () => {
-    clearAllArt.mockResolvedValue({ data: { status: "cleared" } });
+    clearAllArt.mockResolvedValue({ status: "cleared" });
     renderWithQueryClient(DetailPanel, { item: alien });
 
     await fireEvent.click(screen.getByRole("button", { name: "Clear all art" }));
@@ -553,7 +549,7 @@ describe("DetailPanel record actions", () => {
   });
 
   it("removes the theme as chosen", async () => {
-    clearTheme.mockResolvedValue({ data: { status: "cleared" } });
+    clearTheme.mockResolvedValue({ status: "cleared" });
     renderWithQueryClient(DetailPanel, {
       item: alien,
       view: { mode: "themes", artSubTab: "poster", drillSeasonNum: null },
@@ -588,7 +584,7 @@ describe("DetailPanel record actions", () => {
     setMonitored.mockImplementation(async () => {
       // A live update lands while the request runs.
       queryClient.setQueryData(key, newer);
-      return { data: { monitored: false } };
+      return { monitored: false };
     });
     renderWithQueryClient(DetailPanel, { item: alien });
 
@@ -603,7 +599,7 @@ describe("DetailPanel record actions", () => {
   });
 
   it("removes a show from Overture and returns to the shows library", async () => {
-    deleteItem.mockResolvedValue({ data: { status: "deleted" } });
+    deleteItem.mockResolvedValue({ status: "deleted" });
     renderWithQueryClient(DetailPanel, { item: firefly });
 
     await fireEvent.click(screen.getByTitle("Delete item from database"));

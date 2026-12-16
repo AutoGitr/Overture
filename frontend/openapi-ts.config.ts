@@ -36,6 +36,8 @@ export default defineConfig({
       // The browser signs in with its session cookie, which it sends itself,
       // so the calls carry no security schemes to apply.
       auth: false,
+      // A call answers with the response's data; failures reject instead.
+      responseStyle: "data",
     },
     {
       // Generates `<operation>Options` / `<operation>Mutation` helpers, plus

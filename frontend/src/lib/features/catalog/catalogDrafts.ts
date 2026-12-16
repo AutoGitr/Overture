@@ -1,10 +1,9 @@
 import { listCatalogEntriesOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import { discardCatalogDrafts } from "../../../generated/rest/sdk.gen";
-import type { CatalogEntryRow, CatalogMediaType } from "../../../generated/rest/types.gen";
+import type { CatalogEntryRow } from "../../../generated/rest/types.gen";
+import { CATALOG_MEDIA_TYPES } from "../../../generated/settings";
 import { invalidateTags } from "../../rest/cache";
 import { queryClient } from "../../rest/queryClient";
-
-const CATALOG_MEDIA_TYPES: readonly CatalogMediaType[] = ["movie", "show", "collection"];
 
 /**
  * Discard the drafts of *entries*, by media type; return how many were discarded.
@@ -22,11 +21,11 @@ export async function discardDrafts(
         .filter((entry) => entry.media_type === mediaType && entry.has_draft)
         .map((entry) => entry.entry_key);
       if (keys.length === 0) continue;
-      const { data } = await discardCatalogDrafts({
+      const result = await discardCatalogDrafts({
         path: { media_type: mediaType },
         body: { entry_keys: keys, exported_at: exportedAt },
       });
-      discarded += data.discarded;
+      discarded += result.discarded;
     }
   } finally {
     // A type that failed leaves the ones before it discarded.
