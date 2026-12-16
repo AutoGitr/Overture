@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-16
+
 ### 🚨 Breaking Changes
 
 - **Install:** The Linux archive installs on Ubuntu 22.04, Debian 12 or another system with glibc 2.35 or newer, the oldest it is tested on. On RHEL 8 or 9, run Overture in Docker.
