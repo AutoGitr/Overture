@@ -10,20 +10,16 @@
     children,
   }: {
     artType?: ArtType;
-    title?: string;
-    count?: number;
     matched?: boolean;
     children: Snippet;
-  } = $props();
+  } & ({ title: string; count: number } | { title?: never; count?: never }) = $props();
 </script>
 
 <div class="grid-section">
   {#if title}
     <div class="heading">
       <h3>{title}</h3>
-      {#if count !== undefined}<span class={["badge", matched ? "badge-success" : "badge-muted"]}
-          >{count}</span
-        >{/if}
+      <span class={["badge", matched ? "badge-success" : "badge-muted"]}>{count}</span>
     </div>
   {/if}
   <div class="image-grid aspect-{artType}">

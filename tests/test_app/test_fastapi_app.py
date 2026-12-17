@@ -1,9 +1,10 @@
 """FastAPI application coverage using TestClient."""
 
 lazy from collections import deque
-lazy from collections.abc import Iterator, Sequence
+lazy from collections.abc import Awaitable, Callable, Iterator, Sequence
 lazy from pathlib import Path
-lazy from typing import cast
+lazy from types import SimpleNamespace
+lazy from typing import Any, cast, override
 
 lazy import pytest
 lazy from fastapi import FastAPI, WebSocket
@@ -418,3 +419,106 @@ def test_image_routes_reject_an_unknown_size(
         "/api/collections/1/image/poster?size=huge",
     ):
         assert client.get(path).status_code == 422, path
+
+
+class ScriptedClient:
+    """A browser that sends what it is told to, then disconnects."""
+
+    def __init__(
+        self,
+        token: str,
+        *messages: object,
+        on_accept: Callable[[], Awaitable[object]] | None = None,
+    ) -> None:
+        self.cookies = {"overture_token": token}
+        self.headers = {"origin": "http://testserver", "host": "testserver"}
+        self.url = SimpleNamespace(scheme="ws")
+        self.messages = deque(messages)
+        self.closed: list[int] = []
+        self._on_accept = on_accept
+
+    async def accept(self) -> None:
+        if self._on_accept is not None:
+            await self._on_accept()
+
+    async def close(self, code: int = 1000, reason: str = "") -> None:
+        del reason
+        self.closed.append(code)
+
+    async def send_text(self, _text: str) -> None:
+        pass
+
+    async def receive_json(self) -> object:
+        message = self.messages.popleft() if self.messages else WebSocketDisconnect()
+        if isinstance(message, Exception):
+            raise message
+        return message
+
+
+async def test_a_browser_may_ask_for_the_state_again(
+    tmp_path: Path, *, app_config: Settings, session_token: str, database: Database
+) -> None:
+    sent: list[object] = []
+
+    class Hub(ConnectionManager):
+        @override
+        async def send_realtime_snapshot(self, websocket: Any, builder: Any) -> None:
+            sent.append(websocket)
+
+    client = ScriptedClient(session_token, {"event": "client.resync"})
+    runtime = make_runtime(
+        config_dir=tmp_path, websockets=Hub(), app_config=app_config, database=database
+    )
+
+    await websocket_endpoint(cast("WebSocket", client), runtime)
+
+    assert sent == [client]
+
+
+@pytest.mark.parametrize(
+    ("failure", "code"), [(TimeoutError(), 4001), (ValueError("not JSON"), None)]
+)
+async def test_an_expired_session_or_a_broken_message_ends_the_socket(
+    failure: Exception,
+    code: int | None,
+    tmp_path: Path,
+    *,
+    app_config: Settings,
+    session_token: str,
+    database: Database,
+) -> None:
+    client = ScriptedClient(session_token, failure)
+    manager = ConnectionManager()
+    runtime = make_runtime(
+        config_dir=tmp_path,
+        websockets=manager,
+        app_config=app_config,
+        database=database,
+    )
+
+    await websocket_endpoint(cast("WebSocket", client), runtime)
+
+    assert manager.active_connections == 0
+    assert (code in client.closed) is (code is not None)
+
+
+async def test_a_session_revoked_while_its_socket_connects_receives_nothing(
+    tmp_path: Path, *, app_config: Settings, session_token: str, database: Database
+) -> None:
+    manager = ConnectionManager()
+    runtime = make_runtime(
+        config_dir=tmp_path,
+        websockets=manager,
+        app_config=app_config,
+        database=database,
+    )
+    client = ScriptedClient(
+        session_token,
+        {"event": "never read"},
+        on_accept=lambda: runtime.auth.revoke(SecretStr(session_token)),
+    )
+
+    await websocket_endpoint(cast("WebSocket", client), runtime)
+
+    assert len(client.messages) == 1
+    assert manager.active_connections == 0

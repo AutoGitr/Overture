@@ -158,8 +158,6 @@ class ArtSelector:
                 collection has a title for; its service generates it and
                 chooses the upload.
         """
-        if body.generated is not None:
-            raise InvalidRequestError("Only collections have generated art")
         if body.upload_hash is not None:
             upload = await self._uploads.facts(body.upload_hash)
             async with self._database.read_session() as db:
@@ -167,8 +165,10 @@ class ArtSelector:
                     db, art_type, upload.width or 0, upload.height or 0
                 )
             return ArtSelection(source=upload)
+        # A request names a link, an upload or a style, so without the first two
+        # it asks for generated art.
         if body.url is None:
-            raise InvalidRequestError("Choose a link or an uploaded image")
+            raise InvalidRequestError("Only collections have generated art")
         try:
             target_url = canonical_art_url(remove_sensitive_url_params(body.url))
         except ValueError as exc:

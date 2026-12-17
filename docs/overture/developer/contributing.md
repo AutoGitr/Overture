@@ -11,8 +11,14 @@ Svelte frontend (`frontend/`); see [Architecture](architecture.md). To share
 artwork and theme selections, contribute to
 [OvertureDB](/overturedb/contributing) instead.
 
-Keep settings, the database and the API compatible within a major version,
-migrate stored data, and add tests for what you change.
+Always migrate stored data. Settings and the API follow
+[Semantic Versioning](https://semver.org/): before 1.0 a better design may
+break them when the changelog says what to do, and from 1.0 a break waits for a
+major version.
+
+Every statement and branch of the backend and the frontend is covered by a
+test, and the checks fail below 100%. Remove code that no input can reach
+instead of excluding it.
 
 ## Setup
 
@@ -52,7 +58,7 @@ bash scripts/pre-commit-check.sh
 ```
 
 It runs what CI runs on the changed files: lockfiles, generated files,
-formatting, lint, types, tests with coverage, builds and the documentation
+formatting, lint, types, tests with 100% coverage, builds and the documentation
 site, then audits every lockfile for known vulnerabilities. Where Docker is
 available, it also compares the API with the latest release, as CI does. It
 leaves out the end-to-end tests and the container and native builds. `--fix`
@@ -64,7 +70,7 @@ regenerates contracts. The Git hook runs the quick part on staged changes.
 | Lint and format Python                         | `uv run ruff check --fix` and `uv run ruff format`            |
 | Type-check Python                              | `uv run python -m pyright`                                    |
 | Declared Python dependencies                   | `uv run deptry src`                                           |
-| Backend tests                                  | `uv run python -m pytest`                                     |
+| Backend tests and coverage                     | `uv run python -m pytest`                                     |
 | Frontend checks, in `frontend/`                | `bun run format:fix`, `typecheck`, `lint`, `test:unit`        |
 | End-to-end tests, in `frontend/`               | `bun run test:e2e`, and `test:oidc` for sign-in               |
 | Import rules and bundle budget, in `frontend/` | `bun run lint:deps`, and `bun run check:bundle` after a build |
@@ -75,8 +81,8 @@ After changing endpoints, schemas, models, the catalog contract or the brand,
 regenerate what follows from them; [Generated files](generated-files.md) says
 how.
 
-Drift checks fail on a rule, mapping or component written twice; reuse the
-existing one they name. After an intended layout change, refresh screenshots
+Drift checks fail on a rule, mapping or component written twice: reuse the
+existing one they name, or say in the check why the two differ. After an intended layout change, refresh screenshots
 with `bun run test:e2e -- --update-snapshots`.
 
 ### Measuring speed and size
@@ -152,8 +158,8 @@ you changed:
 uv run mutmut run "overture.utils.cron*"     # then: uv run mutmut results
 ```
 
-A surviving change needs a test that catches it, unless it behaves exactly
-like the original.
+A surviving change needs a test that catches it, unless it behaves like the
+original or only rewords a message.
 
 ## Dependencies
 

@@ -4,6 +4,21 @@ type Draft<T> = {
 };
 
 /**
+ * A value of its owner's that the component it is passed to edits in place, but
+ * never replaces. A draft is one.
+ */
+export type InPlace<T> = { readonly current: T };
+
+/** Pass on what *owned* reads, such as a part of a draft, to be edited in place. */
+export function inPlace<T>(owned: () => T): InPlace<T> {
+  return {
+    get current() {
+      return owned();
+    },
+  };
+}
+
+/**
  * An editable, deeply reactive copy of saved data, taken the first time
  * *saved* returns some, and until then *initial*, or null without one.
  *
@@ -16,6 +31,7 @@ export function draftOf<T>(saved: () => T | null | undefined, initial: T | null 
   // Not state: holding the copy taken keeps the draft from reading *saved* again.
   let taken: { copy: T | null } | null = null;
   const editable = (value: T | null) => {
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- A snapshot of plain data, as a draft holds, has its type.
     const copy = $state($state.snapshot(value) as T | null);
     return copy;
   };

@@ -1,3 +1,4 @@
+import { hasKey } from "../guards";
 import type {
   CatalogEntryRow,
   CollectionRead,
@@ -8,7 +9,6 @@ import { countOf } from "../plural";
 import { keysOf } from "../records";
 import { extractYouTubeId } from "../themes/themeSearch";
 import {
-  hasKey,
   sortScope,
   type ListScope,
   type MenuEntry,

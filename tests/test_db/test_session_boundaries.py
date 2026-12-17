@@ -112,3 +112,28 @@ async def test_a_writer_that_reads_first_still_writes(
         session.add(_schedule("held"))
 
     assert await _schedule_names(isolated_session_factory) == ["held"]
+
+
+async def test_a_failed_rollback_is_logged_and_the_first_failure_raised(
+    database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    rollback = AsyncSession.rollback
+
+    async def broken(self: AsyncSession) -> None:
+        await rollback(self)
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(AsyncSession, "rollback", broken)
+
+    async def add_then_fail() -> None:
+        async with database.write_session() as session:
+            session.add(_schedule("demo"))
+            await session.flush()
+            raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        await add_then_fail()
+
+    assert "Rollback failed while handling transaction failure" in caplog.text

@@ -34,7 +34,8 @@
   onpointerleave={() => (hovered = false)}
   onfocusin={() => (focused = true)}
   onfocusout={(event) => {
-    focused = event.currentTarget.contains(event.relatedTarget as Node | null);
+    const next = event.relatedTarget;
+    focused = next instanceof Node && event.currentTarget.contains(next);
   }}
 >
   <Notice

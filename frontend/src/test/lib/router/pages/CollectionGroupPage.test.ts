@@ -6,7 +6,7 @@ import { navigate, route } from "../../../../lib/router/routes";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
 import { syncSelection } from "../../../../lib/stores/syncSelection.svelte";
-import { mockFetchRoutes, type FetchCall } from "../../../helpers/fetch";
+import { mockFetchRoutes, type FetchCall, mockOutage } from "../../../helpers/fetch";
 import {
   appSettings,
   collection,
@@ -14,7 +14,7 @@ import {
   mediaServers,
 } from "../../../helpers/fixtures";
 import { answerConfirmation } from "../../../helpers/notifications";
-import { chooseOption, renderWithQueryClient } from "../../../helpers/render";
+import { chooseOption, renderWithQueryClient, retryEach } from "../../../helpers/render";
 
 const LIBRARIES = [
   { id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 3 },
@@ -382,5 +382,154 @@ describe("collection group page", () => {
     await waitFor(() => expect(route.pathname).toBe("/collections"));
     const deleted = calls.find((call) => call.init.method === "DELETE");
     expect(JSON.parse(String(deleted?.init.body))).toEqual({});
+  });
+
+  it("offers to read the libraries again when they could not be", async () => {
+    const outage = mockOutage({
+      "/api/library/libraries": LIBRARIES,
+      "/api/collections": [],
+      "/api/collection-groups": [{ name: "Weekend", set: null }],
+      "/api/collections/defaults": {},
+      "/api/collections/capabilities": collectionCapabilities(),
+      "/api/collection-groups/Weekend": {},
+    });
+    await openGroup();
+    await screen.findByRole("button", { name: "Retry libraries" });
+    outage.restore();
+    await retryEach("libraries");
+  });
+
+  it("changes what a set splits by and which libraries it covers", async () => {
+    const { calls } = mockGroup({ policy: { generator: DECADES } });
+    await openGroup();
+    expect(await screen.findByText("Set: Decades")).toBeInTheDocument();
+    const libraries = within(await screen.findByRole("group", { name: "Libraries" }));
+    await fireEvent.click(await libraries.findByRole("checkbox", { name: "Shows" }));
+    await fireEvent.click(libraries.getByRole("checkbox", { name: "Movies" }));
+    await fireEvent.click(libraries.getByRole("checkbox", { name: "Select all libraries" }));
+    await chooseOption(screen.getByLabelText("Split by"), "Genres");
+    await fireEvent.input(screen.getByLabelText(/^Title template/), {
+      target: { value: "{value} films" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(saved(calls)).toMatchObject({
+        generator: {
+          dimension: "genre",
+          library_ids: expect.arrayContaining(["movies", "shows"]),
+          title_format: "{value} films",
+        },
+      }),
+    );
+  });
+
+  it("names a set's split by its key until the server has named it", async () => {
+    mockGroup({
+      policy: { generator: DECADES },
+      routes: {
+        "/api/collections/capabilities": () =>
+          Response.json({ detail: "Plex is away" }, { status: 400 }),
+      },
+    });
+    await openGroup();
+    expect(await screen.findByText("Set: decade")).toBeInTheDocument();
+  });
+
+  it("opens a section from its link, again when it is the one in the URL", async () => {
+    mockGroup();
+    await openGroup();
+    const settings = await screen.findByRole("link", { name: "Settings" });
+    await fireEvent.click(settings);
+    const toggle = await screen.findByRole("button", { name: "Settings", expanded: true });
+    await fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await fireEvent.click(settings);
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "true"));
+  });
+
+  it("reads a group that failed to load again", async () => {
+    let down = true;
+    mockGroup({
+      routes: {
+        "/api/collection-groups/Weekend": () =>
+          down ? Response.json({ detail: "Down" }, { status: 400 }) : Response.json({}),
+      },
+    });
+    await openGroup();
+    await screen.findByRole("button", { name: "Retry group" });
+    expect(screen.queryByRole("region", { name: "Group setup" })).toBeNull();
+    down = false;
+    await retryEach("group");
+    expect(await screen.findByRole("region", { name: "Group setup" })).toBeInTheDocument();
+  });
+
+  it("reads again what the group inherits and its servers can do", async () => {
+    let down = true;
+    const unlessDown = (body: unknown) => () =>
+      down ? Response.json({ detail: "Away" }, { status: 400 }) : Response.json(body);
+    mockGroup({
+      routes: {
+        "/api/collections/defaults": unlessDown({}),
+        "/api/collections/capabilities": unlessDown(collectionCapabilities()),
+      },
+    });
+    await openGroup();
+    await screen.findByRole("button", { name: "Retry collection defaults" });
+    await screen.findByRole("button", { name: "Retry collection options" });
+    down = false;
+    await retryEach("collection defaults", "collection options");
+  });
+
+  it("makes a custom set's collections smart, with criteria of their own", async () => {
+    const custom = {
+      ...DECADES,
+      dimension: "custom",
+      custom_values: [
+        {
+          name: "Epics",
+          criteria: {
+            movie: {
+              mode: "all",
+              conditions: [{ kind: "field", field: "year", operator: "gt", value: 1950 }],
+              groups: [],
+            },
+          },
+        },
+      ],
+    };
+    const { calls } = mockGroup({ policy: { generator: custom } });
+    await openGroup();
+    expect(await screen.findByDisplayValue("Epics")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("1950")).toBeInTheDocument();
+    await fireEvent.click(await screen.findByLabelText("Smart"));
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saved(calls)).toMatchObject({ generator: { smart: true } }));
+  });
+
+  it("loads the group again once its preset's changes are taken", async () => {
+    const use = {
+      preset_id: "decades",
+      preset_title: "Decades",
+      item: "Weekend",
+      collection_id: null,
+      group: "Weekend",
+      changes: ["what the set makes"],
+      gone: false,
+    };
+    const { calls } = mockGroup({
+      policy: { generator: DECADES },
+      routes: {
+        "/api/collections/presets/uses": { uses: [use], error: null },
+        "/api/collections/presets/uses/review": { ...use, changes: [] },
+      },
+    });
+    await openGroup();
+    const reads = () =>
+      calls.filter((call) => call.url.startsWith("/api/collection-groups/Weekend")).length;
+    const take = await screen.findByRole("button", { name: "Take changes" });
+    const before = reads();
+    await fireEvent.click(take);
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 });

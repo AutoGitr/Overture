@@ -6,12 +6,13 @@
   import SetDimensionField from "./SetDimensionField.svelte";
 
   let {
-    generator = $bindable(),
+    dimension,
+    titleFormat = $bindable(),
     dimensions,
     onchoose,
   }: {
-    /** The set being set up, edited in place. */
-    generator: SetGenerator;
+    dimension: SetGenerator["dimension"];
+    titleFormat: SetGenerator["title_format"];
     dimensions: CollectionDimensionRead[];
     onchoose: (dimension: CollectionDimensionRead) => void;
   } = $props();
@@ -20,7 +21,7 @@
 </script>
 
 <!-- What a set splits by, and how it titles each collection. -->
-<SetDimensionField value={generator.dimension} {dimensions} {onchoose} />
+<SetDimensionField value={dimension} {dimensions} {onchoose} />
 <FieldRow
   label="Title template"
   for="{id}-title"
@@ -30,7 +31,7 @@
     id="{id}-title"
     required
     maxlength={TEXT_LIMITS.setTitleFormat}
-    bind:value={generator.title_format}
+    bind:value={titleFormat}
     placeholder={"{value}"}
   />
 </FieldRow>

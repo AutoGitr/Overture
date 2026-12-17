@@ -76,6 +76,10 @@ def _sync_outcome(result: SyncItemResult) -> tuple[JobOutcome, str]:
     return JobOutcome.UNCHANGED, "matches the media server and the local files"
 
 
+#: The rows one server item may match that other items of the run have claimed.
+_MATCH_LIMIT = 500
+
+
 @dataclass(slots=True, frozen=True)
 class ServerTurn:
     """The server a sync reconciles, and the servers that lead before it."""
@@ -339,7 +343,7 @@ class LibraryReconciler:
         if kept is not None and kept.id is not None and not await claimed(kept.id):
             return set(), kept
         excluded: set[int] = set()
-        for _ in range(500):
+        for _ in range(_MATCH_LIMIT):
             async with self._database.read_session() as session:
                 candidate = await find_existing_item(
                     session,
@@ -402,10 +406,9 @@ class LibraryReconciler:
                     # Not one of the listed items the run counts through.
                     finished=False,
                 )
-                if item.id is not None:
-                    await emit_library_item_removed(
-                        item.id, item.media_type, "sync", self.publisher
-                    )
+                await emit_library_item_removed(
+                    stored_id(item), item.media_type, "sync", self.publisher
+                )
             if len(current) < PAGE_SIZE:
                 return
 

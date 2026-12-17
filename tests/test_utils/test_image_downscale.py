@@ -7,6 +7,7 @@ lazy import pytest
 lazy from PIL import ExifTags, Image
 
 lazy from overture.utils.image import UnsupportedImageFormatError, render_thumb
+lazy from tests.helpers.factories import png_header
 
 
 def _decode(data: bytes) -> Image.Image:
@@ -81,4 +82,12 @@ def test_rejects_a_file_that_is_not_an_image(tmp_path: Path) -> None:
     path.write_bytes(b"not an image")
 
     with pytest.raises(UnsupportedImageFormatError):
+        render_thumb(path, (92, 138))
+
+
+def test_rejects_an_image_over_the_pixel_limit(tmp_path: Path) -> None:
+    path = tmp_path / "poster.png"
+    path.write_bytes(png_header(8_000, 8_000))
+
+    with pytest.raises(UnsupportedImageFormatError, match="exceed safety limit"):
         render_thumb(path, (92, 138))

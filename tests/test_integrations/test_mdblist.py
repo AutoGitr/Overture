@@ -190,3 +190,26 @@ async def test_a_list_has_no_description_without_a_key(app_config: Settings) -> 
     client = MDBListClient(app_config=app_config)
     assert await client.description("42") is None
     await client.close()
+
+
+async def test_a_list_that_fails_or_never_ends_is_reported(
+    app_config: Settings,
+) -> None:
+    app_config.MDBLIST_API_KEY = SecretStr("private-key")
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        if not request.url.path.endswith("/items"):
+            return httpx2.Response(404)
+        offset = int(request.url.params["offset"])
+        page = [{"id": offset + index} for index in range(1, 1001)]
+        return httpx2.Response(200, json={"movies": page})
+
+    factory, _transport = mock_client_factory(handle)
+    client = MDBListClient(app_config=app_config, client_factory=factory)
+    try:
+        with pytest.raises(UpstreamError, match="could not describe the list"):
+            await client.description("user/list")
+        with pytest.raises(UpstreamError, match="exceeded the supported list size"):
+            await client.tmdb_ids("user/list", MediaType.MOVIE)
+    finally:
+        await client.close()

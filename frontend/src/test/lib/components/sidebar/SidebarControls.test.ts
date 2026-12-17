@@ -207,4 +207,48 @@ describe("SidebarControls menus", () => {
     await fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     expect(input).toHaveFocus();
   });
+
+  it("turns the order round when the field sorted by is chosen again", async () => {
+    const { onSetSort } = renderControls({ sortField: "year", sortDir: "asc" });
+    const button = screen.getByRole("button", { name: "Choose sort order" });
+    expect(button).toHaveTextContent("Year");
+    await fireEvent.click(button);
+    expect(screen.getByText("Asc")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("menuitemradio", { name: /Year/ }));
+    expect(onSetSort).toHaveBeenCalledWith("year", "desc");
+  });
+
+  it("sorts ascending again from descending", async () => {
+    const { onSetSort } = renderControls({ sortField: "year", sortDir: "desc" });
+    await fireEvent.click(screen.getByRole("button", { name: "Choose sort order" }));
+    await fireEvent.click(screen.getByRole("menuitemradio", { name: /Year/ }));
+    expect(onSetSort).toHaveBeenCalledWith("year", "asc");
+  });
+
+  it("offers no field menu for a single search field", () => {
+    renderControls({
+      searchGroups: [
+        { label: "Library", fields: [{ id: "title", label: "Title", shortLabel: "Title" }] },
+      ],
+    });
+
+    expect(screen.queryByRole("button", { name: "Choose search field" })).toBeNull();
+  });
+
+  it("leaves / to the field being typed in, and other keys to the page", async () => {
+    renderControls();
+    const input = screen.getByRole("textbox", { name: "Search sidebar" });
+    input.focus();
+
+    expect(await fireEvent.keyDown(input, { key: "/" })).toBe(true);
+    expect(await fireEvent.keyDown(document.body, { key: "x" })).toBe(true);
+  });
+
+  it("leaves the shortcut to the browser while the sidebar cannot take focus", async () => {
+    renderControls();
+    const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Search sidebar" });
+    vi.spyOn(input, "focus").mockImplementation(() => {});
+
+    expect(await fireEvent.keyDown(document.body, { key: "/" })).toBe(true);
+  });
 });

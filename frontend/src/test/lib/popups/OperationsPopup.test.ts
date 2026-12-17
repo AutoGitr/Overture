@@ -133,4 +133,21 @@ describe("OperationsPopup tab navigation", () => {
     expect(syncTab.querySelector(".tab-badge")).toBeInTheDocument();
     expect(renamerTab.querySelector(".tab-badge")).not.toBeInTheDocument();
   });
+
+  it("shows Assets in place of an operation that needs a media server", () => {
+    settingsState.load(appSettings({ media_servers: [] }));
+    uiState.openOperations("sync");
+    renderWithQueryClient(OperationsPopup);
+
+    expect(screen.getByRole("tab", { name: /Assets/ })).toHaveAttribute("aria-selected", "true");
+    settingsState.reset();
+  });
+
+  it("closes from its header", async () => {
+    renderWithQueryClient(OperationsPopup);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Close popup" }));
+
+    expect(uiState.openPopup).toBeNull();
+  });
 });

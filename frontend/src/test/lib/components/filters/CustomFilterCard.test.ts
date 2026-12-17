@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/svelte";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it } from "vitest";
 import type {
   CollectionFieldRead,
@@ -9,7 +9,7 @@ import CustomFilterCard from "../../../../lib/components/filters/CustomFilterCar
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { mockFetchRoutes } from "../../../helpers/fetch";
 import { answerConfirmation } from "../../../helpers/notifications";
-import { renderWithQueryClient } from "../../../helpers/render";
+import { renderWithQueryClient, chooseOption } from "../../../helpers/render";
 
 const unarted: CollectionFieldRead = {
   field: "art_status",
@@ -33,6 +33,15 @@ const unarted: CollectionFieldRead = {
 
 describe("CustomFilterCard", () => {
   beforeEach(() => queryClient.clear());
+
+  const blank = (id: number, name: string, media_types: MediaType[]): SavedFilterRead => ({
+    id,
+    name,
+    criteria: { mode: "all", conditions: [], groups: [] },
+    media_type: null,
+    media_types,
+    unavailable: {},
+  });
 
   it("saves a new filter of a status field and applies it", async () => {
     const stored: SavedFilterRead[] = [];
@@ -105,18 +114,10 @@ describe("CustomFilterCard", () => {
   });
 
   it("offers only the saved filters that suit the media type, and says where the rest are", async () => {
-    const filter = (id: number, name: string, media_types: MediaType[]): SavedFilterRead => ({
-      id,
-      name,
-      criteria: { mode: "all", conditions: [], groups: [] },
-      media_type: null,
-      media_types,
-      unavailable: {},
-    });
     mockFetchRoutes({
       "/api/library/filters/saved": [
-        filter(1, "Shared", ["movie", "show"]),
-        filter(2, "Seasons", ["show"]),
+        blank(1, "Shared", ["movie", "show"]),
+        blank(2, "Seasons", ["show"]),
       ],
     });
     renderWithQueryClient(CustomFilterCard, { filterId: null, mediaType: "movie" });
@@ -197,5 +198,74 @@ describe("CustomFilterCard", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await answerConfirmation(true);
     await waitFor(() => expect(calls.some((call) => call.init.method === "DELETE")).toBe(true));
+  });
+
+  it("points shows to the filters only movies can use", async () => {
+    mockFetchRoutes({
+      "/api/library/filters/saved": [blank(1, "Runtime", ["movie"]), blank(2, "Studio", ["movie"])],
+    });
+    renderWithQueryClient(CustomFilterCard, { filterId: null, mediaType: "show" });
+    expect(
+      await screen.findByText(
+        /2 saved filters test what\s+shows lack, so the Movies tab offers them/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("saves a copy of the chosen filter as a new one", async () => {
+    const shared = blank(1, "Unarted", ["movie"]);
+    const { calls } = mockFetchRoutes({
+      "/api/library/filters/capabilities": { fields: [unarted], sources: [] },
+      "/api/library/filters/saved": (call: { init: RequestInit }) =>
+        Response.json(call.init.method === "POST" ? { ...shared, id: 2 } : [shared]),
+    });
+    const props: { filterId: number | null; mediaType: MediaType } = {
+      filterId: null,
+      mediaType: "movie",
+    };
+    renderWithQueryClient(CustomFilterCard, props);
+    await screen.findByLabelText("Saved filter");
+    await chooseOption(screen.getByLabelText("Saved filter"), "Unarted");
+    expect(props.filterId).toBe(1);
+    cleanup();
+
+    renderWithQueryClient(CustomFilterCard, props);
+    await fireEvent.click(await screen.findByRole("button", { name: "Save as new" }));
+    await waitFor(() => expect(props.filterId).toBe(2));
+    expect(calls.some((call) => call.init.method === "PUT")).toBe(false);
+  });
+
+  it("names the media server the filter tests in messages about its fields", async () => {
+    const gone = blank(1, "Unarted", ["movie"]);
+    gone.criteria.conditions = [{ kind: "field", field: "year", operator: "is", value: 1 }];
+    mockFetchRoutes({
+      "/api/library/filters/capabilities": { fields: [unarted], sources: [] },
+      "/api/library/filters/saved": [gone, { ...gone, id: 2, media_types: ["show"] }],
+    });
+    for (const [filterId, mediaType, titles] of [
+      [1, "movie", "movies"],
+      [2, "show", "shows"],
+    ] as const) {
+      renderWithQueryClient(CustomFilterCard, { filterId, mediaType });
+      expect(
+        await screen.findByText(new RegExp(`Year cannot be tested for ${titles} on `)),
+      ).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it("says why the fields or a deletion failed", async () => {
+    mockFetchRoutes({
+      "/api/library/filters/capabilities": () =>
+        Response.json({ detail: "No fields today" }, { status: 400 }),
+      "/api/library/filters/saved": [blank(1, "Unarted", ["movie"])],
+      "/api/library/filters/saved/1": () =>
+        Response.json({ detail: "A collection uses it" }, { status: 409 }),
+    });
+    renderWithQueryClient(CustomFilterCard, { filterId: 1, mediaType: "movie" });
+    expect(await screen.findByText("No fields today")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await answerConfirmation(true);
+    expect(await screen.findByRole("alert")).toHaveTextContent("A collection uses it");
   });
 });

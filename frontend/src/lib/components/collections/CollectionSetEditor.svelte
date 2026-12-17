@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inPlace, type InPlace } from "../../utils/draft.svelte";
   import { MEDIA_TYPE_PLURALS, TEXT_LIMITS } from "../../../generated/settings";
   import { countOf } from "../../utils/plural";
   import { createMutation } from "@tanstack/svelte-query";
@@ -23,7 +24,7 @@
   import CollectionKindField from "./CollectionKindField.svelte";
 
   let {
-    generator = $bindable(),
+    generator: edited,
     libraryIds,
     libraries,
     capabilities,
@@ -33,7 +34,7 @@
     minimum,
     onkindchange,
   }: {
-    generator: SetGenerator;
+    generator: InPlace<SetGenerator>;
     /** The libraries the set creates its collections in. */
     libraryIds: string[];
     libraries: LibrarySectionRead[];
@@ -49,6 +50,7 @@
     /** Make the set's collections smart or regular, as its group's form does. */
     onkindchange: (smart: boolean) => void;
   } = $props();
+  let generator = $derived(edited.current);
 
   const id = $props.id();
   const preview = createMutation(() => previewCollectionSetMutation());
@@ -85,10 +87,6 @@
   /** The last preview answers the set as it is, not as it was before an edit. */
   let previewed = $derived(JSON.stringify(preview.variables?.body) === JSON.stringify(request));
   let entries = $derived(previewed ? (preview.data ?? null) : null);
-  let created = $derived(
-    entries?.filter((entry) => !entry.below_minimum && !entry.title_taken_by) ?? [],
-  );
-  let taken = $derived(entries?.filter((entry) => !!entry.title_taken_by) ?? []);
 
   function runPreview() {
     preview.mutate({ body: request });
@@ -184,11 +182,12 @@
         {#each mediaTypes as type (type)}
           {const titles = $derived(MEDIA_TYPE_PLURALS[type])}
           {const typeOptions = $derived(capabilitiesFor(type))}
+          {const criteria = $derived(value.criteria[type])}
           {const library = $derived(libraries.find((each) => each.id === firstLibrary(type)))}
           <label class="checkbox-group">
             <input
               type="checkbox"
-              checked={value.criteria[type] !== undefined}
+              checked={criteria !== undefined}
               onchange={(event) => {
                 if (event.currentTarget.checked) value.criteria[type] = emptyGroup();
                 else if (type === "movie") delete value.criteria.movie;
@@ -197,9 +196,9 @@
             />
             Makes a collection of {titles}
           </label>
-          {#if value.criteria[type] !== undefined}
+          {#if criteria}
             <CriteriaEditor
-              bind:group={value.criteria[type]}
+              group={inPlace(() => criteria)}
               fields={offered(typeOptions?.fields ?? [])}
               sources={typeOptions?.sources ?? []}
               mediaType={type}
@@ -256,7 +255,7 @@
 {/if}
 <div>
   <CriteriaEditor
-    bind:group={generator.criteria}
+    group={inPlace(() => generator.criteria)}
     {fields}
     sources={sharedSources}
     {mediaType}
@@ -279,6 +278,10 @@
   {#if previewed && preview.error}
     <p role="alert">{errorMessage(preview.error, "Could not preview the set")}</p>
   {:else if entries}
+    {const taken = $derived(entries.filter((entry) => !!entry.title_taken_by))}
+    {const created = $derived(
+      entries.filter((entry) => !entry.below_minimum && !entry.title_taken_by),
+    )}
     <p class="hint">
       {countOf(created.length, "collection")}, {entries.filter((entry) => entry.below_minimum)
         .length} below the minimum.

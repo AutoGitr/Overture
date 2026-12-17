@@ -12,6 +12,7 @@ lazy from overture.db.session import Database
 lazy from overture.schemas.auth import LoginRequest
 lazy from overture.services.auth.service import AuthService
 lazy from overture.utils.passwords import (
+    MAX_PASSWORD_BYTES,
     hash_password,
     validate_hash,
     verify_password,
@@ -128,3 +129,9 @@ def test_accepts_standard_external_argon2id_hash() -> None:
     ).hash("external-password")
     assert validate_hash(owasp_hash) == owasp_hash
     assert verify_password(b"external-password", owasp_hash.encode())
+
+
+def test_an_overlong_password_never_verifies() -> None:
+    encoded = hash_password("correct horse battery").encode()
+    overlong = b"x" * (MAX_PASSWORD_BYTES + 1)
+    assert verify_password(overlong, encoded) is False

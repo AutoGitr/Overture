@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hasKey } from "../../utils/guards";
   import { ASSET_LABELS } from "../../../generated/settings";
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import type { ServerAsset } from "../../../generated/rest/types.gen";
@@ -35,7 +36,7 @@
   let shown = $derived(rows.length > 0 || queue.waiting > 0);
 
   function isAsset(value: string | null): value is ServerAsset {
-    return value !== null && Object.hasOwn(ASSET_LABELS, value);
+    return value !== null && hasKey(ASSET_LABELS, value);
   }
 
   /** What a download fetches, so art and theme rows read apart at a glance. */
@@ -62,7 +63,7 @@
         {const stage = $derived(downloadStageLabel(job))}
         <div class="download-row" style:--download-progress="{job.percent}%">
           <LoaderCircle size={12} class="animate-spin download-spinner" />
-          <span class="download-title truncate" title={job.title ?? undefined}
+          <span class="download-title truncate" title={job.title}
             >{job.title || "Queued download"}</span
           >
           <span class="download-kind truncate"

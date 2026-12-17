@@ -144,15 +144,14 @@ async def _read(
 
 
 async def _report(
-    progress: asyncio.Queue[str], on_line: Callable[[str], Awaitable[None]] | None
+    progress: asyncio.Queue[str], on_line: Callable[[str], Awaitable[None]]
 ) -> None:
     while True:
         line = await progress.get()
-        if on_line is not None:
-            try:
-                await on_line(line)
-            except Exception:
-                logger.exception("Subprocess progress delivery failed")
+        try:
+            await on_line(line)
+        except Exception:
+            logger.exception("Subprocess progress delivery failed")
 
 
 async def _spawn_owned(
@@ -235,7 +234,8 @@ async def run_process(
             job = WindowsJob(proc.pid)
         if cancelled:
             raise asyncio.CancelledError  # ruff: ignore[raise-within-try] -- the cancellation the spawn held back, raised where the process is cleaned up
-        reporter = asyncio.create_task(_report(progress, on_line))
+        if on_line is not None:
+            reporter = asyncio.create_task(_report(progress, on_line))
         readers = [
             asyncio.create_task(
                 _read(

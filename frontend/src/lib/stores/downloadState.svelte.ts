@@ -93,11 +93,11 @@ export function downloadStageLabel(job: DownloadJob): string {
   return job.step === null || job.steps === null ? stage : `${stage} ${job.step}/${job.steps}`;
 }
 
-/** The item or collection a download belongs to, if any. */
-function ownerKey(job: DownloadJob): string | null {
-  if (job.media_item_id !== null) return `item:${job.media_item_id}`;
-  if (job.collection_id !== null) return `collection:${job.collection_id}`;
-  return null;
+/** The item or collection a download belongs to. */
+function ownerKey(job: DownloadJob): string {
+  return job.media_item_id === null
+    ? `collection:${job.collection_id}`
+    : `item:${job.media_item_id}`;
 }
 
 class DownloadState {
@@ -120,7 +120,6 @@ class DownloadState {
     }
     this.jobs.set(job.job_id, job);
     const key = ownerKey(job);
-    if (key === null) return;
     const ids = this.jobIdsByOwner.get(key);
     if (!ids?.has(job.job_id)) this.jobIdsByOwner.set(key, new Set([...(ids ?? []), job.job_id]));
   }
@@ -131,9 +130,7 @@ class DownloadState {
     if (!job) return;
     this.jobs.delete(jobId);
     const key = ownerKey(job);
-    const ids = key === null ? undefined : this.jobIdsByOwner.get(key);
-    if (key === null || !ids) return;
-    const rest = [...ids].filter((id) => id !== jobId);
+    const rest = this.jobsOf(key).map((other) => other.job_id);
     if (rest.length > 0) this.jobIdsByOwner.set(key, new Set(rest));
     else this.jobIdsByOwner.delete(key);
   }
@@ -147,7 +144,8 @@ class DownloadState {
   }
 
   private jobsOf(key: string): DownloadJob[] {
-    return [...(this.jobIdsByOwner.get(key) ?? [])].flatMap((id) => this.jobs.get(id) ?? []);
+    const ids = this.jobIdsByOwner.get(key) ?? [];
+    return [...ids].map((id) => this.jobs.get(id)).filter((job) => job !== undefined);
   }
 
   private cancelFailureTimer(jobId: string) {

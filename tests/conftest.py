@@ -584,7 +584,6 @@ class FakeWebSocket:
     def __init__(self, incoming: list[dict[str, Any]] | None = None) -> None:
         self.accepted = False
         self.closed: tuple[int | None, str | None] | None = None
-        self.sent: list[dict[str, Any]] = []
         self.sent_text: list[str] = []
         self._incoming = deque(incoming or [])
 
@@ -593,9 +592,6 @@ class FakeWebSocket:
 
     async def close(self, code: int | None = None, reason: str | None = None) -> None:
         self.closed = (code, reason)
-
-    async def send_json(self, payload: dict[str, Any]) -> None:
-        self.sent.append(payload)
 
     async def send_text(self, payload: str) -> None:
         self.sent_text.append(payload)

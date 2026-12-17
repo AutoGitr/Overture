@@ -12,7 +12,11 @@ lazy from overture.db.models.season import Season
 lazy from overture.domain import ArtType, MediaType, ServerAsset, ServerType
 lazy from overture.services.renamer import scan
 lazy from overture.services.storage import media_files
-lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.services.storage.assets import (
+    AssetStorage,
+    MissingLocalPathError,
+    require_folder_path,
+)
 lazy from overture.services.storage.media_files import (
     PathTraversalError,
     TargetDirectoryMissingError,
@@ -408,3 +412,34 @@ class TestRenamerHelper:
             (a_shows / "Atlanta", "show"),
             (z_shows / "Twin Peaks", "show"),
         ]
+
+
+def test_a_title_without_a_folder_has_no_local_files(storage: AssetStorage) -> None:
+    remote = MediaItem(id=1, title="Movie", media_type=MediaType.MOVIE)
+    show = MediaItem(
+        id=2, title="Show", media_type=MediaType.SHOW, folder_path="/media/Show"
+    )
+
+    assert storage.find_local_art_path(ArtType.POSTER, item=remote) is None
+    assert storage.local_theme_path(remote) is None
+    # A season poster is a season's, so without one there is none to find.
+    assert storage.find_local_art_path(ArtType.SEASON_POSTER, item=show) is None
+    with pytest.raises(MissingLocalPathError, match="no folder_path"):
+        require_folder_path(remote)
+    with pytest.raises(ValueError, match="valid season number"):
+        storage.resolve_art_paths("/media/Show", ArtType.SEASON_POSTER)
+
+
+def test_a_server_reading_only_season_folders_finds_no_poster_without_one(
+    app_config: Settings, tmp_path: Path
+) -> None:
+    configure(app_config, type=ServerType.JELLYFIN)
+    show = MediaItem(
+        id=1, title="Show", media_type=MediaType.SHOW, folder_path=str(tmp_path)
+    )
+
+    found = AssetStorage(app_config=app_config).find_local_art_path(
+        ArtType.SEASON_POSTER, item=show, season=Season(media_item_id=1, season_num=1)
+    )
+
+    assert found is None

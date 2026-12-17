@@ -11,6 +11,7 @@ lazy from overture.catalog_contract.contract import ART_HOSTS, art_source
 lazy from overture.config import Settings
 lazy from overture.domain import ArtSource, ArtType, ServerType
 lazy from overture.integrations.tmdb import extract_art
+lazy from overture.integrations.tmdb_wire import ImageRecord
 lazy from overture.schemas.art import ArtCandidate
 lazy from overture.services.catalog.lookup import build_candidate
 lazy from overture.utils.art_urls import (
@@ -150,6 +151,7 @@ def test_art_preview_url_uses_each_sources_smaller_rendition(
         ("https://m.media-amazon.com/images/M/a.jpg", "amazon"),
         ("https://cdn.example.org/a.jpg", "example"),
         ("not a url", "external"),
+        ("https://[malformed/a.jpg", "external"),
     ],
 )
 def test_art_source_label_names_known_sources_then_sites(url: str, label: str) -> None:
@@ -186,7 +188,11 @@ def test_selected_art_source_is_the_catalog_host(
 
 def test_tmdb_candidates_are_canonical_and_skip_unusable_files() -> None:
     art = extract_art(
-        {"posters": [{"file_path": "/a.jpg"}, {"file_path": "/logo.svg"}, {}]},
+        [
+            ImageRecord(file_path="/a.jpg"),
+            ImageRecord(file_path="/logo.svg"),
+            ImageRecord(),
+        ],
         ArtType.POSTER,
     )
 

@@ -9,7 +9,7 @@ lazy import asyncio
 lazy import logging
 lazy from collections.abc import Callable
 lazy from types import SimpleNamespace
-lazy from typing import Any
+lazy from typing import Any, override
 
 lazy import pytest
 lazy from _pytest.logging import LogCaptureFixture
@@ -120,13 +120,13 @@ async def test_a_named_run_logs_its_start_its_entries_and_one_summary(
     caplog.set_level(logging.DEBUG, logger="overture.jobs")
     started_at = "2026-01-01T00:00:00+00:00"
 
-    async def publish(status: LifecycleStatus, **payload: Any) -> None:
+    async def publish(status: LifecycleStatus, **payload: object) -> None:
         event = await publish_job_lifecycle(
             JobKind.ASSETS_ART,
             status,
             JobEnvelope,
             publisher=NullEventPublisher(),
-            **payload,
+            payload=payload,
         )
         log_job_event("Assets art run", status, event)
 
@@ -177,12 +177,14 @@ async def test_a_failed_run_is_one_error_line(caplog: LogCaptureFixture) -> None
         LifecycleStatus.FAILED,
         JobEnvelope,
         publisher=NullEventPublisher(),
-        started_at="2026-01-01T00:00:00+00:00",
-        finished_at="2026-01-01T00:00:03+00:00",
-        done=4,
-        total=10,
-        log_targets={JobOutcome.ERROR: 1},
-        error="Disk gone",
+        payload={
+            "started_at": "2026-01-01T00:00:00+00:00",
+            "finished_at": "2026-01-01T00:00:03+00:00",
+            "done": 4,
+            "total": 10,
+            "log_targets": {JobOutcome.ERROR: 1},
+            "error": "Disk gone",
+        },
     )
     log_job_event("library sync", LifecycleStatus.FAILED, event, exc=failure)
 
@@ -213,7 +215,7 @@ async def test_publishing_a_lifecycle_event_logs_nothing(
             publisher=NullEventPublisher(),
             event_job_id="1",
             target={"target_type": "item", "media_item_id": 1, "job_type": "art"},
-            error="x",
+            payload={"error": "x"},
         )
 
     assert caplog.records == []
@@ -261,7 +263,7 @@ def test_as_payload_merges_extras_over_counters() -> None:
     """Runners layer per-event fields (a log line, a batch) onto the counters."""
     tally = _tally()
 
-    payload = tally.as_payload(log="hello", done=99)
+    payload = tally.as_payload({"log": "hello", "done": 99})
 
     assert payload["log"] == "hello"
     assert payload["done"] == 99
@@ -601,3 +603,68 @@ async def test_progress_without_new_results_is_persisted_at_most_once_a_second(
         ("progress", 0),
         ("completed", 0),
     ]
+
+
+async def test_results_whose_event_failed_to_publish_are_published_with_the_next(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
+    persist = runner.job_results.persist
+    kept: list[list[StrictBaseModel]] = []
+
+    async def flaky(db: Database, **kwargs: Any) -> None:
+        if kwargs["results"] and not kept:
+            kept.append([])
+            raise OSError("disk full")
+        kept.append(list(kwargs["results"]))
+        await persist(db, **kwargs)
+
+    monkeypatch.setattr(runner.job_results, "persist", flaky)
+    async with run_managed_job(probe.context, AssetsTally(), database=database) as job:
+        await job.started()
+        kept.clear()
+        job.tally.collect(_Row(id=1))
+        with pytest.raises(OSError, match="disk full"):
+            await job.progress()
+        job.tally.collect(_Row(id=2))
+
+    assert kept[-1] == [_Row(id=1), _Row(id=2)]
+
+
+class _BrokenHub(NullEventPublisher):
+    """A hub that fails before or after it updates what new clients are shown."""
+
+    def __init__(self, *, projects: bool) -> None:
+        self._projects = projects
+
+    @override
+    async def broadcast(
+        self,
+        event: str,
+        payload: Any = None,
+        *,
+        before_publish: Callable[[str, Any], None] | None = None,
+    ) -> None:
+        if self._projects and before_publish is not None:
+            before_publish(event, payload)
+        raise RuntimeError("hub down")
+
+
+@pytest.mark.parametrize("projects", [True, False])
+async def test_an_undelivered_event_still_updates_the_snapshot_once(
+    caplog: LogCaptureFixture, *, projects: bool
+) -> None:
+    saved: list[str] = []
+
+    event = await publish_job_lifecycle(
+        JobKind.SYNC,
+        LifecycleStatus.COMPLETED,
+        JobEnvelope,
+        publisher=_BrokenHub(projects=projects),
+        save_snapshot=lambda name, _event: saved.append(name),
+        payload={},
+    )
+    log_job_event("library sync", LifecycleStatus.COMPLETED, event)
+
+    assert saved == ["sync.completed"]
+    assert "Could not deliver" in caplog.text

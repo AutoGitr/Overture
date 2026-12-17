@@ -161,10 +161,6 @@ class ProviderRegistry:
         """Whether any configured server has collections Overture can manage."""
         return any(_PROVIDERS[server.type].keeps_collections for server in self.servers)
 
-    def health(self, server_key: str) -> MediaServerHealth:
-        """Return what a configured server's last request found."""
-        return self._health[server_key].current
-
     def listen(
         self, listener: Callable[[MediaServerConfig, MediaServerHealth], None]
     ) -> None:

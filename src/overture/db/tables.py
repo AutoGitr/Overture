@@ -3,9 +3,13 @@
 lazy import importlib
 lazy import inspect
 lazy import pkgutil
+lazy from collections.abc import Iterable
 lazy from pathlib import Path
+lazy from typing import Any
 
+lazy from sqlalchemy.orm import QueryableAttribute
 lazy from sqlmodel import SQLModel, Table
+lazy from sqlmodel.sql.expression import Select
 
 #: The package the table models live in, named rather than imported: this
 #: module is what imports each of them.
@@ -44,3 +48,15 @@ table_models()
 #: ``SQLModel.metadata`` directly: reaching it through this module is what
 #: guarantees every model has been imported and registered its table.
 metadata = SQLModel.metadata
+
+
+def related(
+    relationship: Any,  # ruff: ignore[any-type] -- SQLModel types it as its value
+) -> QueryableAttribute[Any]:
+    """A relationship as the loader options take it."""
+    return relationship
+
+
+def select_columns(columns: Iterable[Any]) -> Select[*tuple[Any, ...]]:
+    """Select columns held in a list, whose number :func:`select` cannot type."""
+    return Select(*columns)

@@ -13,7 +13,13 @@ import FiltersPopup from "../../../lib/popups/FiltersPopup.svelte";
 import { queryClient } from "../../../lib/rest/queryClient";
 import { navigate, openSidebarGroup } from "../../../lib/router/routes";
 import { uiState } from "../../../lib/stores/uiState.svelte";
-import { mockFetch, mockFetchRoutes, mockFetchSequence } from "../../helpers/fetch";
+import {
+  mockFetch,
+  mockFetchRoutes,
+  mockFetchSequence,
+  heldRoute,
+  mockOutage,
+} from "../../helpers/fetch";
 import {
   appSettings,
   catalogRow,
@@ -24,7 +30,12 @@ import {
   mediaServers,
 } from "../../helpers/fixtures";
 import { answerConfirmation } from "../../helpers/notifications";
-import { chooseOption, renderWithQueryClient } from "../../helpers/render";
+import { chooseOption, renderWithQueryClient, retryEach } from "../../helpers/render";
+import {
+  ART_SOURCES,
+  THEME_SOURCES,
+  defaultTmdbFilters,
+} from "../../../lib/utils/sidebar/sidebarFilters";
 import { filterState, defaultFilters } from "../../../lib/stores/filterState.svelte";
 
 // sidebarTab/sidebarMode are derived from the URL, so the route sets them.
@@ -740,5 +751,192 @@ describe("FiltersPopup edits one draft of the filter set", () => {
     expect(
       JSON.parse(String(calls.find((call) => call.url.endsWith("/removal-options"))?.init.body)),
     ).toEqual({ asset: "theme", collection_ids: [1, 2] });
+  });
+
+  it("changes nothing when a bulk operation is declined, and says what one is doing", async () => {
+    queryClient.setQueryData(listItemsOptions({ query: { media_type: "movie" } }).queryKey, {
+      items: [mediaItem({ id: 1, title: "One", monitored: true })],
+      total: 1,
+    });
+    const held = heldRoute();
+    const { calls } = mockFetchRoutes({ "/api/library/items/bulk-operation": held.route });
+    const view = renderWithQueryClient(FiltersPopup);
+    const unmonitor = view.getByRole("button", { name: "Unmonitor 1" });
+    await fireEvent.click(unmonitor);
+    await answerConfirmation(false);
+    expect(calls.some((call) => call.init.method === "POST")).toBe(false);
+
+    await fireEvent.click(unmonitor);
+    await answerConfirmation(true);
+    expect(await view.findByText("Unmonitoring 1 movie...")).toBeInTheDocument();
+    held.answer({ item_ids: [1], operation: "unmonitor", errors: {} });
+    expect(await view.findByText("Unmonitored 1 movie.")).toBeInTheDocument();
+  });
+
+  it("monitors, adopts and deletes collections only once confirmed", async () => {
+    await navigate("/collections");
+    settingsState.load(
+      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
+    );
+    queryClient.setQueryData(listCollectionsOptions().queryKey, [
+      collection({ id: 1, title: "Saga", monitored: true, collection_group: "Weekend" }),
+      collection({ id: 2, title: "Imported", managed: false, monitored: true }),
+    ]);
+    const held = heldRoute();
+    let answer: () => Response | Promise<Response> = held.route;
+    const { calls } = mockFetchRoutes({
+      "/api/library/libraries": [],
+      "/api/collections/capabilities": collectionCapabilities({ smart: false }),
+      "/api/collection-groups": [{ name: "Weekend", set: null }],
+      "/api/collections/bulk-operation": async () => answer(),
+      "/api/art/removal-options": {
+        forget: { count: 1 },
+        delete_file: { count: 0 },
+        delete_from_server: { count: 0 },
+      },
+    });
+    const bodies = () =>
+      calls
+        .filter((call) => call.url.endsWith("/bulk-operation"))
+        .map((call) => JSON.parse(String(call.init.body)) as Record<string, unknown>);
+    const view = renderWithQueryClient(FiltersPopup);
+    await fireEvent.click(await view.findByRole("button", { name: "Unmonitor 1" }));
+    await answerConfirmation(true);
+    expect(await view.findByText("Updating 1 collection...")).toBeInTheDocument();
+    held.answer({ collection_ids: [1], errors: {} });
+    expect(await view.findByText("Unmonitored 1 collection.")).toBeInTheDocument();
+    expect(bodies()).toEqual([
+      { collection_ids: [1], operation: "set_monitored", monitored: false },
+    ]);
+    answer = () => Response.json({ collection_ids: [1], errors: {} });
+
+    await fireEvent.click(view.getByRole("button", { name: /^Remove art / }));
+    await answerConfirmation(true);
+    await waitFor(() => expect(bodies().at(-1)).toMatchObject({ operation: "remove_artwork" }));
+
+    const operation = view.getByLabelText("Operation");
+    await waitFor(() => expect(operation).toBeEnabled());
+    await chooseOption(operation, "Adopt unmanaged");
+    await fireEvent.input(view.getByLabelText("Target group"), { target: { value: "Imports" } });
+    const apply = view.getByRole("button", { name: "Apply to 1 collection" });
+    await fireEvent.click(apply);
+    await answerConfirmation(false);
+    expect(bodies()).toHaveLength(2);
+    await fireEvent.click(apply);
+    await answerConfirmation(true);
+    await waitFor(() =>
+      expect(bodies().at(-1)).toEqual({
+        collection_ids: [2],
+        operation: "adopt",
+        collection_group: "Imports",
+      }),
+    );
+
+    await waitFor(() => expect(operation).toBeEnabled());
+    await chooseOption(operation, "Delete collections");
+    await fireEvent.click(view.getByRole("button", { name: "Apply to 1 collection" }));
+    await answerConfirmation(false);
+    expect(bodies()).toHaveLength(3);
+    await chooseOption(operation, "Set sort");
+    expect(view.queryByText("Smart collections cannot use a custom order.")).toBeNull();
+  });
+
+  it("offers collection operations by what could be read, and reads the groups again", async () => {
+    await navigate("/collections");
+    settingsState.load(
+      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
+    );
+    const outage = mockOutage({ "/api/collection-groups": [], "/api/collections": [] });
+    const view = renderWithQueryClient(FiltersPopup);
+    expect(await view.findByRole("button", { name: "Apply to 0 collections" })).toBeDisabled();
+    await view.findAllByRole("button", { name: "Retry collection groups" });
+    outage.restore();
+    await retryEach("collection groups");
+    queryClient.setQueryData(listCollectionsOptions().queryKey, [collection({ id: 1 })]);
+    const operation = view.getByLabelText("Operation");
+    await waitFor(() => expect(operation).toBeEnabled());
+    await chooseOption(operation, "Set sort");
+    await fireEvent.click(view.getByLabelText("Sort"));
+    expect(
+      within(view.getByRole("listbox"))
+        .getAllByRole("option")
+        .map((option) => option.textContent.trim()),
+    ).toEqual(["Inherit group or global default"]);
+  });
+
+  it("chooses every option of a list at once, and bounds the width from below", async () => {
+    const view = renderWithQueryClient(FiltersPopup);
+    for (const name of [/all sources$/, /all theme source$/, /all issues$/i]) {
+      await fireEvent.click(view.getByRole("checkbox", { name }));
+    }
+    await fireEvent.click(view.getByRole("radio", { name: "Any selected" }));
+    await fireEvent.input(view.getByLabelText("Min width (px)"), { target: { value: "640" } });
+    await fireEvent.click(view.getByRole("button", { name: "Apply filters" }));
+
+    expect(filterState.movie.artSource.sources).toEqual(ART_SOURCES);
+    expect(filterState.movie.themeSources).toEqual(THEME_SOURCES);
+    expect(filterState.movie.metadataIssues.mode).toBe("any");
+    expect(filterState.movie.metadataIssues.flags).toContain("no_tmdb_id");
+    expect(filterState.movie.resolution.min).toBe(640);
+  });
+
+  it("chooses libraries one by one or all, and a saved filter", async () => {
+    mockFetchRoutes({
+      "/api/library/libraries": [
+        { id: "lib-1", title: "Films", count: 3, server_id: 1 },
+        { id: "lib-2", title: "Kids", count: 1, server_id: 1 },
+      ],
+    });
+    queryClient.setQueryData(listSavedFiltersOptions().queryKey, [
+      {
+        id: 5,
+        name: "Old films",
+        media_type: "movie",
+        media_types: ["movie"],
+        criteria: { mode: "all", conditions: [], groups: [] },
+      } as never,
+    ]);
+    const view = renderWithQueryClient(FiltersPopup);
+    expect(await view.findByText("All libraries")).toBeInTheDocument();
+    await fireEvent.click(view.getByRole("checkbox", { name: "Select all libraries" }));
+    expect(view.getByText("2 of 2 selected")).toBeInTheDocument();
+    await fireEvent.click(view.getByRole("checkbox", { name: /^Kids/ }));
+    expect(view.getByText("1 of 2 selected")).toBeInTheDocument();
+    await chooseOption(view.getByRole("combobox", { name: "Saved filter" }), "Old films");
+    await fireEvent.click(view.getByRole("button", { name: "Apply filters" }));
+
+    expect(filterState.movie.libraryIds).toEqual(["lib-1"]);
+    expect(filterState.movie.customFilter).toBe(5);
+  });
+
+  it("filters TMDB results by what is held, and keeps them when closed", async () => {
+    uiState.openPopupByName("filters");
+    uiState.searchField = "tmdb";
+    const view = renderWithQueryClient(FiltersPopup);
+    const library = within(view.getByRole("radiogroup", { name: "In library" }));
+    await fireEvent.click(library.getByRole("radio", { name: "Missing" }));
+    await fireEvent.click(view.getByRole("button", { name: "Cancel" }));
+    expect(uiState.openPopup).toBeNull();
+    expect(filterState.tmdb.library).toBe("all");
+
+    await fireEvent.click(view.getByRole("button", { name: "Apply filters" }));
+    expect(filterState.tmdb.library).toBe("missing");
+
+    uiState.openPopupByName("filters");
+    await fireEvent.click(view.getByRole("button", { name: "Close popup" }));
+    expect(uiState.openPopup).toBeNull();
+    filterState.tmdb = defaultTmdbFilters();
+  });
+
+  it("chooses the poster style the catalog's collections are listed by", async () => {
+    storeCatalogStatus(catalogStatus({ enabled: true }));
+    await navigate("/overturedb/collections");
+    mockFetchRoutes({});
+    const view = renderWithQueryClient(FiltersPopup);
+    const styles = within(view.getByRole("radiogroup", { name: "Poster style" }));
+    await fireEvent.click(styles.getByRole("radio", { name: "Matte" }));
+    await fireEvent.click(view.getByRole("button", { name: "Apply filters" }));
+    expect(uiState.catalogPosters).toBe("matte");
+    uiState.setCatalogPosters("individual");
   });
 });

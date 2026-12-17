@@ -28,11 +28,7 @@ def test_compute_phash_format_and_length() -> None:
 def test_compute_phash_resize_invariance() -> None:
     # A continuous tone image and its downsampled version should yield very close hashes
     img_large = Image.linear_gradient("L")
-    # Pillow's resize annotation includes an optional, untyped NumPy array alias.
-    # The tuple-based call does not require installing NumPy.
-    img_small = img_large.resize(  # pyright: ignore[reportUnknownMemberType]
-        (50, 50), Image.Resampling.LANCZOS
-    )
+    img_small = img_large.resize((50, 50), Image.Resampling.LANCZOS)
 
     h_large = compute_phash(img_large)
     h_small = compute_phash(img_small)
@@ -107,11 +103,7 @@ def test_compute_phash_tells_apart_posters_that_differ_only_in_detail() -> None:
         return image
 
     plain, detailed = compute_phash(poster(False)), compute_phash(poster(True))
-    resized = compute_phash(
-        poster(True).resize(  # pyright: ignore[reportUnknownMemberType] -- NumPy-typed overload
-            (267, 400), Image.Resampling.LANCZOS
-        )
-    )
+    resized = compute_phash(poster(True).resize((267, 400), Image.Resampling.LANCZOS))
 
     assert _hamming_distance(plain, detailed) > 8
     assert _hamming_distance(detailed, resized) <= 8

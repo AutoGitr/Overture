@@ -56,7 +56,7 @@ const SORT_KEYS: Record<SortScope, string> = {
 
 function loadSortPreferences(scope: SortScope): Record<SidebarTab, SidebarSortPreference> {
   const load = (tab: SidebarTab) =>
-    normalizeSortPreference(readJson<unknown>(`${SORT_KEYS[scope]}_${tab}`, null), scope);
+    readJson(`${SORT_KEYS[scope]}_${tab}`, (stored) => normalizeSortPreference(stored, scope));
   return { movie: load("movie"), show: load("show") };
 }
 

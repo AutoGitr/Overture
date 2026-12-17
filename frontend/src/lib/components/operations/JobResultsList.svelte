@@ -1,4 +1,4 @@
-<script lang="ts">
+<script lang="ts" generics="T">
   import type { Snippet } from "svelte";
   import CheckCheck from "@lucide/svelte/icons/check-check";
   import ListRoom from "../ui/ListRoom.svelte";
@@ -9,7 +9,7 @@
   import type { ResultGroup } from "../../utils/operations/resultGroups";
 
   let {
-    itemCount,
+    rows,
     total,
     itemSize,
     noun,
@@ -26,8 +26,8 @@
     onToggleGroup,
     row,
   }: {
-    /** Findings shown; `row` receives positions among them. */
-    itemCount: number;
+    /** The findings shown. */
+    rows: T[];
     /** Every finding of the run, shown or hidden. */
     total: number;
     itemSize: number;
@@ -51,9 +51,10 @@
     /** Choose each shown finding, or clear them all. */
     onSelectAll: (checked: boolean) => void;
     onToggleGroup: (key: string) => void;
-    row: Snippet<[number, string]>;
+    row: Snippet<[T, number, string]>;
   } = $props();
 
+  let itemCount = $derived(rows.length);
   let allSelected = $derived(actionableCount > 0 && selectedCount === actionableCount);
 </script>
 
@@ -87,7 +88,7 @@
 </div>
 <ListRoom rows={itemCount} rowHeight={itemSize} leastRows={2}>
   {#if itemCount > 0}
-    <VirtualList {itemCount} {itemSize} overscanCount={3} followEnd={running} {row} />
+    <VirtualList {rows} {itemSize} overscanCount={3} followEnd={running} {row} />
   {:else}
     <div class="findings-empty">
       {#if findings.loading}

@@ -14,8 +14,8 @@ import { sidebarState } from "../../../../lib/stores/sidebarState.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
 import { defaultCatalogFilters } from "../../../../lib/utils/sidebar/sidebarFilters";
 import { appSettings, catalogRow, mediaSummary, catalogStatus } from "../../../helpers/fixtures";
-import { mockFetchRoutes } from "../../../helpers/fetch";
-import { renderWithQueryClient } from "../../../helpers/render";
+import { mockFetchRoutes, mockOutage } from "../../../helpers/fetch";
+import { renderWithQueryClient, retryEach } from "../../../helpers/render";
 import { filterState } from "../../../../lib/stores/filterState.svelte";
 
 const alien = catalogRow({
@@ -147,5 +147,24 @@ describe("catalog sidebar", () => {
     // A title the catalog lacks opens in the library, where its choices become a contribution.
     await fireEvent.click(screen.getByRole("button", { name: "Select Alien 3" }));
     await waitFor(() => expect(route.pathname).toBe("/movies/tmdb-8077-alien-3"));
+  });
+
+  it("reads the catalog again after a failure, and fetches an entry before it opens", async () => {
+    queryClient.clear();
+    queryClient.setQueryData(getCatalogStatusOptions().queryKey, catalogStatus());
+    const outage = mockOutage({
+      "/api/catalog/catalog": Array.from({ length: 60 }, (_, index) =>
+        catalogRow({ entry_key: `tmdb-${index}`, tmdb_id: index, title: `Film ${index}` }),
+      ),
+    });
+    renderWithQueryClient(Sidebar);
+    await screen.findByRole("button", { name: "Retry catalog" });
+    outage.restore();
+    await retryEach("catalog");
+    const { calls } = mockFetchRoutes({});
+    await fireEvent.focusIn(await screen.findByRole("button", { name: "Select Film 0" }));
+    await waitFor(() =>
+      expect(calls.some((call) => call.url === "/api/catalog/catalog/movie/tmdb-0")).toBe(true),
+    );
   });
 });

@@ -28,6 +28,7 @@ lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     CURRENT_SELECTION_LABEL,
     ArtRunSource,
+    ArtType,
     CollectionPosterStyle,
     JobOutcome,
     MediaSortKey,
@@ -50,6 +51,7 @@ lazy from overture.services.catalog.index import (
     CatalogPick,
 )
 lazy from overture.services.downloads.queue import JobTarget
+lazy from overture.utils.present import present
 lazy from overture.utils.text import count_label
 lazy from overture.utils.time import utc_now
 
@@ -200,11 +202,16 @@ class Target:
         return self.owner if isinstance(self.owner, MediaCollection) else None
 
     @property
-    def title(self) -> MediaItem | None:
+    def title(self) -> MediaItem:
         """The title the asset belongs to, for a title's or a season's asset."""
         if isinstance(self.owner, MediaItem):
             return self.owner
-        return self.item
+        return present(self.item, "The title a season belongs to")
+
+    @property
+    def art_type(self) -> ArtType:
+        """The art the asset is, for an artwork run's target."""
+        return present(self.kind.art_type, "The theme's artwork slot")
 
     @property
     def asset(self) -> Asset:
@@ -217,26 +224,13 @@ class Target:
         owner = self.owner
         if isinstance(owner, MediaCollection):
             return asset_target(owner.title, self.kind.value, collection=True)
-        title = self.title
-        if title is None:
-            raise ValueError("A season's asset belongs to its title")
         season = owner if isinstance(owner, Season) else None
-        return asset_target(target_label(title, season=season), self.kind.value)
+        return asset_target(target_label(self.title, season=season), self.kind.value)
 
     @property
     def last_checked(self) -> datetime | None:
         """When an Assets run last finished with the asset's owner."""
         return self.owner.last_matched_at
-
-    def _title_id(self) -> int:
-        """The stored title's ID, which its downloads are queued under.
-
-        Raises:
-            ValueError: When the title is not stored.
-        """
-        if self.title is None:
-            raise ValueError("A download is queued under a title")
-        return stored_id(self.title)
 
     def job(
         self,
@@ -245,18 +239,13 @@ class Target:
         upload_hash: str | None = None,
         poster_style: CollectionPosterStyle | None = None,
     ) -> JobTarget:
-        """The download that makes the asset *value* (a link or video) or the upload.
-
-        Raises:
-            ValueError: When a theme names no video, or the title is not stored.
-        """
+        """The download that makes the asset *value* (a link or video) or the upload."""
         owner, art_type = self.owner, self.kind.art_type
         if art_type is None:
-            if value is None:
-                raise ValueError("A theme download names its video")
+            video = present(value, "The theme's video")
             if isinstance(owner, MediaCollection):
-                return JobTarget.collection_theme(stored_id(owner), owner.title, value)
-            return JobTarget.theme(self._title_id(), value)
+                return JobTarget.collection_theme(stored_id(owner), owner.title, video)
+            return JobTarget.theme(stored_id(self.title), video)
         if isinstance(owner, MediaCollection):
             return JobTarget.collection_art(
                 stored_id(owner),
@@ -267,7 +256,7 @@ class Target:
                 poster_style=poster_style,
             )
         return JobTarget.art(
-            self._title_id(),
+            stored_id(self.title),
             art_type,
             value,
             upload_hash=upload_hash,
@@ -338,23 +327,14 @@ def catalog_pick(
 ) -> CatalogPick:
     """What the catalogs among *sources* offer *target*, or why none does."""
     if target.kind is ServerAsset.THEME:
-        owner = target.collection or target.title
-        if owner is None:
-            raise ValueError("A theme belongs to a title or a collection")
         return index.theme(
-            owner,
+            target.collection or target.title,
             [source for source in sources if isinstance(source, ThemeRunSource)],
         )
-    art_type = target.kind.art_type
-    if art_type is None:
-        raise ValueError("Only artwork has an art type")
     if (row := target.collection) is not None:
-        return index.collection_art(row, art_type)
-    title = target.title
-    if title is None:
-        raise ValueError("Artwork belongs to a title, a season or a collection")
+        return index.collection_art(row, target.art_type)
     season = target.owner if isinstance(target.owner, Season) else None
-    return index.art(title, art_type, season=season)
+    return index.art(target.title, target.art_type, season=season)
 
 
 def planning_pick(
@@ -524,8 +504,6 @@ def _plan_targets(
     visits: dict[int, tuple[MediaItem | MediaCollection, list[Slot]]] = {}
     for target in targets:
         owner = target.collection or target.title
-        if owner is None:
-            raise ValueError("An asset belongs to a title or a collection")
         visits.setdefault(stored_id(owner), (owner, []))
         if reason := not_needed(target, index):
             plan.decide(target, (JobOutcome.SKIPPED, reason))

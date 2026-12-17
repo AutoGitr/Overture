@@ -94,7 +94,7 @@ class BackupService:
             async with self._database.read_session() as session:
                 schedule = await load_schedule(session, BACKUP_SCHEDULE)
             await context.publish_lifecycle(
-                LifecycleStatus.STARTED, scheduled=scheduled
+                LifecycleStatus.STARTED, {"scheduled": scheduled}
             )
             created = await self.store.create(
                 retention=schedule.payload.retention, reject_if_busy=not scheduled
@@ -103,25 +103,28 @@ class BackupService:
             context.shutdown_event.set()
             await context.publish_lifecycle(
                 LifecycleStatus.STOPPED,
-                scheduled=scheduled,
-                finished_at=utc_now(),
+                {"scheduled": scheduled, "finished_at": utc_now()},
                 snapshot=True,
             )
             raise
         except Exception as exc:
             await context.publish_lifecycle(
                 LifecycleStatus.FAILED,
-                scheduled=scheduled,
-                finished_at=utc_now(),
-                error=failure_reason(exc),
+                {
+                    "scheduled": scheduled,
+                    "finished_at": utc_now(),
+                    "error": failure_reason(exc),
+                },
                 snapshot=True,
             )
             raise
         await context.publish_lifecycle(
             LifecycleStatus.COMPLETED,
-            scheduled=scheduled,
-            finished_at=utc_now(),
-            filename=created.filename,
+            {
+                "scheduled": scheduled,
+                "finished_at": utc_now(),
+                "filename": created.filename,
+            },
             snapshot=True,
         )
         return created

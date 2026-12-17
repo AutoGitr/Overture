@@ -227,9 +227,9 @@ class SyncEngine:
             polled.append(await self._poll_new_media(config, state))
             await context.publish_lifecycle(
                 LifecycleStatus.COMPLETED,
+                {"finished_at": utc_now()},
                 snapshot=True,
                 quiet=True,
-                finished_at=utc_now(),
             )
 
         if self.job.running:

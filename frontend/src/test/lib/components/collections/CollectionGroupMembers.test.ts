@@ -82,4 +82,15 @@ describe("CollectionGroupMembers", () => {
 
     expect(screen.queryByRole("group", { name: "Add collections" })).not.toBeInTheDocument();
   });
+
+  it("lists collections in no group without a heading", () => {
+    renderWithQueryClient(CollectionGroupMembers, {
+      members: [],
+      set: false,
+      candidates: [collection({ id: 5, title: "Loose", collection_group: null })],
+      busy: false,
+      onadd: vi.fn(async () => []),
+    });
+    expect(screen.getByRole("checkbox", { name: "Loose" })).toBeInTheDocument();
+  });
 });

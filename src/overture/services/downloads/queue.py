@@ -180,20 +180,20 @@ def _apply_done(target: DownloadJob, *, now: datetime) -> None:
 async def complete_running_job(
     database: Database,
     job: DownloadJob,
-    write_assets: Callable[[AsyncSession, datetime], Awaitable[bool]] | None = None,
+    write_assets: Callable[[AsyncSession, datetime], Awaitable[None]] | None = None,
 ) -> bool:
     """Persist any asset updates and mark a running job done in one transaction.
 
-    Returns ``False`` without committing when the stored job already left the
-    ``RUNNING`` state or when *write_assets* declines the update.
+    Returns ``False``, writing nothing, when the job already left the
+    ``RUNNING`` state or is gone with what it was for.
     """
     now = utc_now()
     async with database.write_session() as session:
         stored = await DownloadJobRepository(session).get(job.id)
         if not stored or stored.status is not JobStatus.RUNNING:
             return False
-        if write_assets is not None and not await write_assets(session, now):
-            return False
+        if write_assets is not None:
+            await write_assets(session, now)
         _apply_done(stored, now=now)
         session.add(stored)
     _apply_done(job, now=now)

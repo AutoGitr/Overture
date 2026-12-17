@@ -6,12 +6,13 @@ Apprise API server takes, which reaches every service Apprise supports.
 """
 
 lazy import re
+lazy from collections.abc import Callable
 lazy from dataclasses import dataclass
 lazy from enum import StrEnum
-lazy from typing import Any
 lazy from urllib.parse import parse_qs, urlsplit
 
 lazy from overture.domain import NotifyService
+lazy from overture.integrations.http import RequestOptions
 
 #: A Discord webhook's path, with or without an API version.
 _DISCORD_WEBHOOK = re.compile(r"^/api(?:/v\d+)?/webhooks/")
@@ -57,55 +58,74 @@ def notify_service(url: str) -> NotifyService:
     return NotifyService.APPRISE
 
 
-def notify_request(service: NotifyService, message: NotifyMessage) -> dict[str, Any]:
+def _discord(message: NotifyMessage) -> RequestOptions:
+    # An error can quote "@everyone"; a notification pings no one.
+    return {
+        "json": {
+            "content": _fit(f"**{message.title}**", message.body, _DISCORD_LIMIT),
+            "allowed_mentions": {"parse": []},
+        }
+    }
+
+
+def _slack(message: NotifyMessage) -> RequestOptions:
+    # Slack reads <...> as links and mentions such as <!channel>.
+    title, body = _slack_text(message.title), _slack_text(message.body)
+    return {"json": {"text": f"*{title}*\n{body}"}}
+
+
+def _telegram(message: NotifyMessage) -> RequestOptions:
+    # The chat comes from the URL's chat_id parameter.
+    return {"json": {"text": _fit(message.title, message.body, _TELEGRAM_LIMIT)}}
+
+
+def _gotify(message: NotifyMessage) -> RequestOptions:
+    return {
+        "json": {
+            "title": message.title,
+            "message": message.body,
+            "priority": 8 if message.level is NotifyLevel.FAILURE else 5,
+        }
+    }
+
+
+def _ntfy(message: NotifyMessage) -> RequestOptions:
+    # ntfy publishes the request body to the URL's topic as is.
+    # Titles are Overture's own words, so they fit in a header.
+    return {
+        "content": message.body.encode(),
+        "headers": {"Title": message.title, "Tags": _NTFY_EMOJI[message.level]},
+    }
+
+
+def _apprise(message: NotifyMessage) -> RequestOptions:
+    return {
+        "json": {
+            "title": message.title,
+            "body": message.body,
+            "type": message.level.value,
+        }
+    }
+
+
+#: How each service is sent a message.
+_REQUESTS: frozendict[NotifyService, Callable[[NotifyMessage], RequestOptions]] = (
+    frozendict(
+        {
+            NotifyService.DISCORD: _discord,
+            NotifyService.SLACK: _slack,
+            NotifyService.TELEGRAM: _telegram,
+            NotifyService.GOTIFY: _gotify,
+            NotifyService.NTFY: _ntfy,
+            NotifyService.APPRISE: _apprise,
+        }
+    )
+)
+
+
+def notify_request(service: NotifyService, message: NotifyMessage) -> RequestOptions:
     """Return the keyword arguments of the ``POST`` sending *message* to *service*."""
-    match service:
-        case NotifyService.DISCORD:
-            # An error can quote "@everyone"; a notification pings no one.
-            return {
-                "json": {
-                    "content": _fit(
-                        f"**{message.title}**", message.body, _DISCORD_LIMIT
-                    ),
-                    "allowed_mentions": {"parse": []},
-                }
-            }
-        case NotifyService.SLACK:
-            # Slack reads <...> as links and mentions such as <!channel>.
-            title, body = _slack_text(message.title), _slack_text(message.body)
-            return {"json": {"text": f"*{title}*\n{body}"}}
-        case NotifyService.TELEGRAM:
-            # The chat comes from the URL's chat_id parameter.
-            return {
-                "json": {"text": _fit(message.title, message.body, _TELEGRAM_LIMIT)}
-            }
-        case NotifyService.GOTIFY:
-            priority = 8 if message.level is NotifyLevel.FAILURE else 5
-            return {
-                "json": {
-                    "title": message.title,
-                    "message": message.body,
-                    "priority": priority,
-                }
-            }
-        case NotifyService.NTFY:
-            # ntfy publishes the request body to the URL's topic as is.
-            # Titles are Overture's own words, so they fit in a header.
-            return {
-                "content": message.body.encode(),
-                "headers": {
-                    "Title": message.title,
-                    "Tags": _NTFY_EMOJI[message.level],
-                },
-            }
-        case NotifyService.APPRISE:
-            return {
-                "json": {
-                    "title": message.title,
-                    "body": message.body,
-                    "type": message.level.value,
-                }
-            }
+    return _REQUESTS[service](message)
 
 
 #: The emoji ntfy shows for each level, by the tag that names it.

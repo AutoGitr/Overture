@@ -15,13 +15,17 @@ import {
   goToItemView,
   goToLibrary,
   goToSeason,
-  goToSeasonsList,
+  seasonView,
   navigate,
   route,
   routedCollectionId,
   routedItem,
   routedItemId,
   routedItemView,
+  goToNewCollection,
+  routedGroup,
+  goToGroup,
+  routedNewCollectionForm,
 } from "../../../lib/router/routes";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
 import { appSettings } from "../../helpers/fixtures";
@@ -107,7 +111,7 @@ describe("route helpers", () => {
     goToSeason(show, { season_num: 0 });
     await expectPath("/shows/7-firefly/art/seasons/0");
 
-    goToSeasonsList(show);
+    goToItemView(show, seasonView(null));
     await expectPath("/shows/7-firefly/art/seasons");
 
     goToSeason(movie, { season_num: 2 });
@@ -176,6 +180,25 @@ describe("route helpers", () => {
     await expectPath("/collections/12-action");
     expect(routedCollectionId()).toBe(12);
     expect(routedItem()).toBeNull();
+  });
+
+  it("open a fresh form for each new collection, seeded with the franchise chosen", async () => {
+    goToNewCollection();
+    await expectPath("/collections/new");
+    expect(route.search).toEqual({});
+    const first = routedNewCollectionForm();
+
+    goToNewCollection(10);
+    await vi.waitFor(() => expect(route.search).toEqual({ tmdb_id: 10 }));
+    expect(routedNewCollectionForm()).not.toBe(first);
+  });
+
+  it("reads the group a URL opens, and none elsewhere", async () => {
+    expect(routedGroup()).toBeNull();
+    goToGroup("Films & more");
+    await vi.waitFor(() => expect(routedGroup()).toBe("Films & more"));
+    await navigate("/collections/groups/" as "/collections");
+    expect(routedGroup()).toBeNull();
   });
 });
 

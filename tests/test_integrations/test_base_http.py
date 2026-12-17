@@ -1,11 +1,19 @@
 """HTTP client retry and timeout contracts."""
 
+lazy import asyncio
+
 lazy import httpx2
 lazy import pytest
 
+lazy import overture.integrations.http as http_module
 lazy from overture.config import Settings
 lazy from overture.domain import MediaType
-lazy from overture.integrations.http import create_client, request_with_retry
+lazy from overture.integrations.http import (
+    RequestLimiter,
+    create_client,
+    request_with_retry,
+    retrying,
+)
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.media_servers.http_client import server_answer
@@ -134,3 +142,35 @@ def test_a_servers_answer_is_kept_short_readable_and_without_its_key() -> None:
     assert answer("<html><head><title>Not Found</title></head></html>") == ""
     assert answer("denied for sekret-key-1") == "denied for [REDACTED]"
     assert len(answer("x " * 500)) == 200
+
+
+async def test_requests_to_one_host_are_spaced_apart() -> None:
+    now = 10.0
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        nonlocal now
+        waits.append(seconds)
+        now += seconds
+
+    limiter = RequestLimiter(min_interval=0.5, clock=lambda: now, sleep=sleep)
+    for url in ("https://a.test/1", "https://a.test/2", "https://b.test/1", "/local"):
+        await limiter.wait(url)
+
+    assert waits == [0.5]
+
+
+async def test_retries_end_with_the_time_they_have_in_all(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def failing() -> None:
+        raise httpx2.ConnectTimeout("timed out")
+
+    async def hanging() -> None:
+        await asyncio.Event().wait()
+
+    with pytest.raises(httpx2.ReadTimeout, match="deadline exceeded"):
+        await retrying(failing, label="test", retry_delays=(3600,))
+    monkeypatch.setattr(http_module, "_RETRY_BUDGET_SECONDS", 0.01)
+    with pytest.raises(httpx2.ReadTimeout, match="deadline exceeded"):
+        await retrying(hanging, label="test", retry_delays=(0,))

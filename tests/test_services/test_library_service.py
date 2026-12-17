@@ -1575,3 +1575,66 @@ async def test_a_deleted_title_goes_with_its_downloads_and_its_files_stay(
     assert "library.item.removed" in publisher.names()
     with pytest.raises(NotFoundError):
         await runtime.library.delete_item(1)
+
+
+async def test_local_image_rejects_a_file_that_is_no_image(
+    tmp_path: Path, db_session: AsyncSession, *, app_config: Settings
+) -> None:
+    service = _library_service(
+        config_dir=tmp_path,
+        database=database_for(one_session(db_session)),
+        app_config=app_config,
+    )
+    folder = tmp_path / "Movie"
+    file_hash = await _poster_movie(db_session, folder)
+    (folder / "poster.jpg").write_bytes(b"not an image")
+
+    with pytest.raises(InvalidRequestError, match="Unreadable image file"):
+        await service.serve_local_image(
+            item_id=1, art_type=ArtType.POSTER, size=None, version=file_hash
+        )
+
+
+@pytest.mark.parametrize("gone", ["season", "file"])
+async def test_a_season_poster_that_went_while_it_was_read_is_not_found(
+    gone: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    folder = tmp_path / "Show"
+    poster = folder / "season01-poster.jpg"
+    _write_jpeg(poster, 600, 900)
+    async with database.write_session() as session:
+        session.add(
+            MediaItem(
+                id=1, media_type=MediaType.SHOW, title="Show", folder_path=str(folder)
+            )
+        )
+        season = Season(id=5, media_item_id=1, season_num=1)
+        file_hash = _record_file(season, ArtType.SEASON_POSTER, poster)
+        session.add(season)
+    service = _library_service(
+        config_dir=tmp_path, database=database, app_config=app_config
+    )
+    cached_image = library_module.cached_image
+
+    async def vanishing(*args: Any, **options: Any) -> Any:
+        if gone == "season":
+            async with database.write_session() as session:
+                await session.delete(await session.get_one(Season, 5))
+        return await cached_image(*args, **options)
+
+    async def unreadable(*_args: object) -> None:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(library_module, "cached_image", vanishing)
+    if gone == "file":
+        monkeypatch.setattr(ImageCache, "import_original", unreadable)
+
+    with pytest.raises(NotFoundError):
+        await service.serve_local_season_image(
+            season_id=5, size=None, version=file_hash
+        )

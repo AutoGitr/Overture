@@ -340,4 +340,67 @@ describe("downloadState", () => {
     expect(downloadState.getCollectionJob(1)?.job_id).toBe("new");
     expect(downloadState.isDownloadingCollection(1)).toBe(true);
   });
+
+  it("shows a failure's message as its stage", () => {
+    downloadState.handleFailed(
+      itemEvent("job-1", 10, "failed", { title: "", error: { message: "No space left" } }),
+    );
+    expect(downloadStageLabel(downloadState.getJobsForItem(10)[0]!)).toBe("No space left");
+    expect(notify.error).toHaveBeenCalledWith("No space left", {
+      title: "Couldn't download the poster",
+    });
+  });
+
+  it("forgets failures at sign-out, leaving the downloads under way", () => {
+    downloadState.handleStarted(itemEvent("running", 10, "started"));
+    downloadState.handleFailed(itemEvent("failed", 10, "failed"));
+    expect(downloadState.getJobsForItem(10)).toHaveLength(2);
+
+    downloadState.clearTransientFailures();
+
+    expect(downloadState.getJobsForItem(10).map((job) => job.job_id)).toEqual(["running"]);
+  });
+
+  it("says when a requested file was already in place, and names no title it lacks", () => {
+    notify.success.mockClear();
+    downloadState.trackQueuedItemJob({
+      jobId: "already-there",
+      mediaItemId: 10,
+      jobType: "art",
+      artType: "poster",
+    });
+    downloadState.handleFinished({
+      ...itemEvent("already-there", 10, "completed", { title: "" }),
+      unchanged: true,
+    });
+    expect(notify.success).toHaveBeenCalledExactlyOnceWith("The poster is already on disk.");
+  });
+
+  it("remembers only the latest downloads that ended before their request returned", () => {
+    notify.success.mockClear();
+    for (let index = 0; index <= 50; index++) {
+      downloadState.handleFinished(itemEvent(`job-${index}`, 10, "completed"));
+    }
+    const track = (jobId: string) =>
+      downloadState.trackQueuedItemJob({ jobId, mediaItemId: 10, jobType: "art" });
+
+    track("job-50");
+    expect(notify.success).toHaveBeenCalledOnce();
+    // The oldest is forgotten, so it is listed as queued.
+    track("job-0");
+    expect(downloadState.getJobsForItem(10).map((job) => job.job_id)).toEqual(["job-0"]);
+  });
+
+  it("announces a requested download still under way after a snapshot, not one that is gone", () => {
+    notify.success.mockClear();
+    for (const jobId of ["kept", "gone"]) {
+      downloadState.trackQueuedItemJob({ jobId, mediaItemId: 10, jobType: "art" });
+    }
+    downloadState.replaceSnapshot([itemEvent("kept", 10, "pending")]);
+    expect(downloadState.isDownloadingType(10, "art")).toBe(true);
+    for (const jobId of ["gone", "kept"]) {
+      downloadState.handleFinished(itemEvent(jobId, 10, "completed"));
+    }
+    expect(notify.success).toHaveBeenCalledExactlyOnceWith("Downloaded the poster for Alien.");
+  });
 });

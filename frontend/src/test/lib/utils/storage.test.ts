@@ -1,43 +1,56 @@
 import { describe, expect, it, vi } from "vitest";
-import { readJson, renameInStoredList, writeJson } from "../../../lib/utils/storage";
+import { isNumber, isString } from "../../../lib/utils/guards";
+import {
+  amount,
+  choice,
+  flag,
+  listOf,
+  readJson,
+  renameInStoredList,
+  text,
+  writeJson,
+  type Reader,
+} from "../../../lib/utils/storage";
 
 describe("JSON storage", () => {
   it("isolates local and session preferences", () => {
     writeJson("key", "local");
     writeJson("key", "session", "session");
-    expect(readJson("key", "")).toBe("local");
-    expect(readJson("key", "", "session")).toBe("session");
+    expect(readJson("key", text(""))).toBe("local");
+    expect(readJson("key", text(""), "session")).toBe("session");
   });
-
-  it.each([false, 42, "days", ["poster"], { libraryIds: ["1"] }])(
-    "round-trips %j as JSON",
-    (value) => {
-      writeJson("value", value);
-      expect(JSON.parse(localStorage.getItem("value")!)).toEqual(value);
-      expect(readJson("value", value)).toEqual(value);
-    },
-  );
 
   it.each([
-    ["{", { ok: true }],
-    ['"false"', true],
-    ["null", []],
-    ["{}", []],
-    ["[]", {}],
-    ["1e999", 12],
-    ["false", "dark"],
-  ])("falls back for malformed or incorrectly typed values", (raw, fallback) => {
+    ["a flag", flag(true), false],
+    ["a number", amount(0), 42],
+    ["a text", text(""), "days"],
+    ["a choice", choice(["hours", "days"], "hours"), "days"],
+    ["a list", listOf(isString, []), ["poster"]],
+  ])("round-trips %s as JSON", (_label, read: Reader<unknown>, value) => {
+    writeJson("value", value);
+    expect(readJson("value", read)).toEqual(value);
+  });
+
+  it.each([
+    ["text that is no JSON", "{", text("dark"), "dark"],
+    ["a text for a flag", '"false"', flag(true), true],
+    ["null for a list", "null", listOf(isString, ["a"]), ["a"]],
+    ["an object for a list", "{}", listOf(isString, []), []],
+    ["a number past every bound", "1e999", amount(12), 12],
+    ["a choice not offered", '"weeks"', choice(["hours", "days"], "hours"), "hours"],
+  ])("falls back for %s", (_label, raw, read: Reader<unknown>, fallback) => {
     localStorage.setItem("value", raw);
-    expect(readJson("value", fallback)).toEqual(fallback);
+    expect(readJson("value", read)).toEqual(fallback);
   });
 
-  it("returns the fallback for missing preferences", () => {
-    expect(readJson("missing", 12)).toBe(12);
+  it("keeps only a list's valid entries", () => {
+    writeJson("value", [1, "a", null]);
+    expect(readJson("value", listOf(isString, []))).toEqual(["a"]);
+    expect(readJson("value", listOf(isNumber, []))).toEqual([1]);
   });
 
-  it("leaves object validation to its consumer", () => {
-    writeJson("value", { libraryIds: ["1"] });
-    expect(readJson<unknown>("value", null)).toEqual({ libraryIds: ["1"] });
+  it("falls back for missing preferences", () => {
+    expect(readJson("missing", amount(12))).toBe(12);
   });
 
   it("degrades to fallbacks when storage access throws", () => {
@@ -47,7 +60,7 @@ describe("JSON storage", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("blocked");
     });
-    expect(readJson("key", "fallback")).toBe("fallback");
+    expect(readJson("key", text("fallback"))).toBe("fallback");
     expect(() => writeJson("key", "value")).not.toThrow();
   });
 
@@ -60,10 +73,10 @@ describe("JSON storage", () => {
   it("renames a stored name once, leaving lists without it alone", () => {
     writeJson("groups", ["Weekend", "Evenings", "Other"]);
     renameInStoredList("groups", "Weekend", "Evenings");
-    expect(readJson("groups", [])).toEqual(["Evenings", "Other"]);
+    expect(readJson("groups", listOf(isString, []))).toEqual(["Evenings", "Other"]);
 
     writeJson("others", ["Other"]);
     renameInStoredList("others", "Weekend", "Evenings");
-    expect(readJson("others", [])).toEqual(["Other"]);
+    expect(readJson("others", listOf(isString, []))).toEqual(["Other"]);
   });
 });

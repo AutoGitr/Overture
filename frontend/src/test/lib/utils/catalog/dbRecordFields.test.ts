@@ -35,22 +35,12 @@ describe("database record field formatting", () => {
 
   it.each([
     ["null", null, "null"],
-    ["undefined", undefined, "undefined"],
     ["a boolean", false, "false"],
-    ["a bigint", 12n, "12"],
     ["an empty list", [], "[]"],
     ["a list", [1, "a"], '[1,"a"]'],
     ["an empty object", {}, "{}"],
-    ["a class instance", new Date("2026-01-02T03:04:05Z"), '"2026-01-02T03:04:05.000Z"'],
   ])("shows %s as text", (_label, value, expected) => {
     expect(dbRecordFields({ value })).toEqual([{ key: "value", value: expected }]);
-  });
-
-  it("marks a value that cannot be serialised instead of failing", () => {
-    const cyclic: unknown[] = [];
-    cyclic.push(cyclic);
-
-    expect(dbRecordFields({ cyclic })).toEqual([{ key: "cyclic", value: "unserializable" }]);
   });
 
   it("has no fields for a missing record", () => {

@@ -129,7 +129,7 @@ export class CollectionGroupActions {
         description,
       })),
     });
-    return chosen === null ? null : (options[Number(chosen)]?.body ?? null);
+    return options.find((_, index) => String(index) === chosen)?.body ?? null;
   }
 }
 

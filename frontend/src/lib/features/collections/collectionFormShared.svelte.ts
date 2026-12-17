@@ -85,7 +85,7 @@ export type CollectionFormLike = {
   rule: CollectionRuleWriteOutput;
   title: string;
   collectionGroup: string;
-  tmdbCollectionId: number | undefined;
+  tmdbCollectionId: number | null;
   /** A chosen library is on Plex, so the collection can be smart. */
   readonly spansPlex: boolean;
   typeOf: (libraryId: string) => MediaType;
@@ -247,7 +247,7 @@ export function collectionBody(form: CollectionFormLike): CollectionCreate {
   return {
     title: form.title.trim(),
     collection_group: form.collectionGroup.trim(),
-    tmdb_collection_id: form.tmdbCollectionId ?? null,
+    tmdb_collection_id: form.tmdbCollectionId,
     rule: $state.snapshot(form.rule),
   };
 }

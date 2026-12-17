@@ -109,4 +109,33 @@ describe("renamerState", () => {
     expect(renamerState.items[1]).toMatchObject({ conflict: true });
     expect(renamerState.items[2]).toMatchObject({ rename_error: "Permission denied" });
   });
+
+  it("shows what became of each file a rename was asked for, leaving the others", () => {
+    const paths = ["/a.jpg", "/b.jpg", "/c.jpg", "/d.jpg"];
+    renamerState.handleCompleted(
+      renamerEvent({
+        issues: paths.map((current_path) =>
+          issue({ current_path, potential_false_positive: current_path === "/d.jpg" }),
+        ),
+      }),
+    );
+
+    renamerState.applyRenameResults([
+      { current_path: "/a.jpg", status: "error", reason: "Read-only" },
+      { current_path: "/b.jpg", status: "error", reason: null },
+    ] as Parameters<typeof renamerState.applyRenameResults>[0]);
+
+    expect(renamerState.items.map((item) => item.rename_error ?? null)).toEqual([
+      "Read-only",
+      "Failed",
+      null,
+      null,
+    ]);
+    const counts = Object.fromEntries(renamerState.groups.map((group) => [group.key, group.count]));
+    expect(counts).toMatchObject({
+      "status:failed": 2,
+      "status:ready": 1,
+      "status:false_positive": 1,
+    });
+  });
 });

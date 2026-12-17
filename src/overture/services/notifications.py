@@ -8,7 +8,6 @@ and sends one ``POST`` in the format of the service the URL names (see
 lazy import asyncio
 lazy import logging
 lazy from collections.abc import Callable, Mapping
-lazy from typing import Any
 
 lazy import httpx2
 lazy from sqlmodel import select
@@ -42,7 +41,7 @@ lazy from overture.schemas.notifications import (
 lazy from overture.utils.errors import ConflictError, UnavailableError, UpstreamError
 lazy from overture.utils.security import sanitise_error
 lazy from overture.utils.text import sentence_case
-lazy from overture.ws.events import EVENT_REGISTRY, EventPublisher
+lazy from overture.ws.events import EventPublisher, event_model
 
 logger = logging.getLogger(__name__)
 
@@ -131,7 +130,7 @@ class RunNotifier:
         self._client: httpx2.AsyncClient | None = None
         self._sending: set[asyncio.Task[None]] = set()
 
-    def observe(self, event: str, payload: Any) -> None:
+    def observe(self, event: str, payload: object) -> None:
         """Start announcing the run *event* ends, when its rule says to."""
         ending = _ENDINGS.get(event)
         if self.service is None or ending is None:
@@ -141,12 +140,9 @@ class RunNotifier:
         task.add_done_callback(self._sending.discard)
 
     async def _announce(
-        self, event: str, kind: JobKind, status: LifecycleStatus, payload: Any
+        self, event: str, kind: JobKind, status: LifecycleStatus, payload: object
     ) -> None:
-        model = EVENT_REGISTRY[event].payload_model
-        envelope = model.model_validate(payload) if model is not None else None
-        if not isinstance(envelope, JobEnvelope):
-            return
+        envelope = event_model(event, payload, JobEnvelope)
         async with self._database.read_session() as session:
             rule = (await notification_rules(session))[kind]
         message = message_for(rule, status, envelope, secrets=self._secrets)
@@ -254,21 +250,21 @@ class NotifyingPublisher:
     async def broadcast(
         self,
         event: str,
-        payload: Any = None,
+        payload: object = None,
         *,
-        before_publish: Callable[[str, Any], None] | None = None,
+        before_publish: Callable[[str, object], None] | None = None,
     ) -> None:
         """Publish *event*, then let the notifier announce the run it ends."""
         await self._inner.broadcast(event, payload, before_publish=before_publish)
         self._notifier.observe(event, payload)
 
     async def broadcast_built(
-        self, builder: Callable[[], tuple[str, Any] | None]
+        self, builder: Callable[[], tuple[str, object] | None]
     ) -> bool:
         """Publish what *builder* builds, then let the notifier see it."""
-        built: list[tuple[str, Any]] = []
+        built: list[tuple[str, object]] = []
 
-        def recording() -> tuple[str, Any] | None:
+        def recording() -> tuple[str, object] | None:
             event = builder()
             if event is not None:
                 built.append(event)

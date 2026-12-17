@@ -132,14 +132,15 @@ class JobContext:
     async def publish_lifecycle(
         self,
         status: LifecycleStatus,
+        fields: Mapping[str, object] = frozendict(),
         *,
         snapshot: bool = False,
         exc: BaseException | None = None,
         result_batch: list[StrictBaseModel] | None = None,
         quiet: bool = False,
-        **payload: Any,
     ) -> None:
-        """Publish a standard job lifecycle event with a stable job envelope."""
+        """Publish a standard job lifecycle event carrying *fields*."""
+        payload = dict(fields)
         # Matching and download settlement share one numbered, buffered log.
         async with self.publication_lock:
             payload.setdefault("started_at", self.started_at)
@@ -147,15 +148,15 @@ class JobContext:
                 payload.setdefault("schedule", self.schedule)
             name = self.lifecycle.kind.label
             if status is LifecycleStatus.STOPPED and self.shutdown_event.is_set():
-                if payload.get("error") is None:
-                    payload["error"] = INTERRUPTED_MESSAGE
+                payload["error"] = payload.get("error") or INTERRUPTED_MESSAGE
                 payload.setdefault(
                     "log", log_entry(JobOutcome.SKIPPED, name, INTERRUPTED_MESSAGE)
                 )
             if (
                 status is LifecycleStatus.FAILED
                 and not quiet
-                and (error := payload.get("error"))
+                and isinstance(error := payload.get("error"), str)
+                and error
             ):
                 # The error ends the run's log as well as its terminal event.
                 payload.setdefault(
@@ -185,7 +186,7 @@ class JobContext:
                 )
                 if self.persistence is not None
                 else None,
-                **payload,
+                payload=payload,
             )
             if not quiet:
                 log_job_event(name, status, event, exc=exc)
@@ -204,7 +205,7 @@ class ManagedJob[TallyT: JobTally]:
         context: JobContext,
         tally: TallyT,
         *,
-        terminal_extras: Callable[[TallyT], Mapping[str, Any]] | None = None,
+        terminal_extras: Callable[[TallyT], Mapping[str, object]] | None = None,
     ) -> None:
         """Bind one tally to one lifecycle event prefix."""
         self.context = context
@@ -214,7 +215,7 @@ class ManagedJob[TallyT: JobTally]:
     async def _publish(
         self,
         status: LifecycleStatus,
-        payload: dict[str, Any],
+        payload: dict[str, object],
         *,
         snapshot: bool = False,
         exc: BaseException | None = None,
@@ -225,7 +226,7 @@ class ManagedJob[TallyT: JobTally]:
         batch = self.tally.drain_results() if persistence is not None else []
         try:
             await self.context.publish_lifecycle(
-                status, snapshot=snapshot, exc=exc, result_batch=batch, **payload
+                status, payload, snapshot=snapshot, exc=exc, result_batch=batch
             )
         except BaseException:
             self.tally.restore_results(batch)
@@ -235,7 +236,7 @@ class ManagedJob[TallyT: JobTally]:
         """Return whether cancellation has been requested."""
         return self.context.stop_requested()
 
-    async def started(self, **payload: Any) -> None:
+    async def started(self, **payload: object) -> None:
         """Publish the ``started`` lifecycle event."""
         await self._publish(LifecycleStatus.STARTED, payload)
 
@@ -246,7 +247,7 @@ class ManagedJob[TallyT: JobTally]:
         self.tally.read += count
         await self.progress()
 
-    async def planned(self, total: int, **payload: Any) -> None:
+    async def planned(self, total: int, **payload: object) -> None:
         """Fix the run's total from its complete work list, and publish it.
 
         Every target the run will report on - visited, or decided while
@@ -266,7 +267,7 @@ class ManagedJob[TallyT: JobTally]:
         count: int = 1,
         finished: bool = True,
         server: LogServer | None = None,
-        **payload: Any,
+        **payload: object,
     ) -> None:
         """Write one outcome for *count* targets to the log, which counts it.
 
@@ -281,32 +282,29 @@ class ManagedJob[TallyT: JobTally]:
             **payload,
         )
 
-    async def progress(self, **payload: Any) -> None:
+    async def progress(self, **payload: object) -> None:
         """Publish a ``progress`` event carrying the current counters."""
-        payload = self.tally.as_payload(**payload)
-        await self._publish(LifecycleStatus.PROGRESS, payload)
+        await self._publish(LifecycleStatus.PROGRESS, self.tally.as_payload(payload))
 
     async def publish_terminal(
         self,
         status: LifecycleStatus,
         *,
         exc: BaseException | None = None,
-        **payload: Any,
+        **payload: object,
     ) -> None:
         """Publish a terminal event with counters, results, and a timestamp.
 
         *exc* is the failure a ``failed`` run logs with its traceback.
         """
-        extras = (
-            dict(self._terminal_extras(self.tally)) if self._terminal_extras else {}
-        )
-        extras.update(payload)
-        payload = self.tally.as_payload(
+        fields: dict[str, object] = {"finished_at": utc_now()}
+        if self._terminal_extras:
+            fields.update(self._terminal_extras(self.tally))
+        fields = self.tally.as_payload(
+            {**fields, **payload},
             include_collected=self.context.persistence is None,
-            finished_at=utc_now(),
-            **extras,
         )
-        await self._publish(status, payload, snapshot=True, exc=exc)
+        await self._publish(status, fields, snapshot=True, exc=exc)
 
 
 #: The body of one run of a managed job.
@@ -323,7 +321,7 @@ async def run_managed_job[TallyT: JobTally](
     context: JobContext,
     tally: TallyT,
     *,
-    terminal_extras: Callable[[TallyT], Mapping[str, Any]] | None = None,
+    terminal_extras: Callable[[TallyT], Mapping[str, object]] | None = None,
     database: Database | None = None,
 ) -> AsyncGenerator[ManagedJob[TallyT]]:
     """Run a background job body and publish its terminal event exactly once.

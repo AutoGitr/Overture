@@ -176,8 +176,7 @@ class CollectionSeparators:
             )
             session.add(row)
             await session.flush()
-            if created:
+            if created or row.rule is None:
                 row.rule = CollectionRule(collection_id=stored_id(row))
-            if row.rule is not None:
-                row.rule.sort_title_format = sort_title_format
+            row.rule.sort_title_format = sort_title_format
             return stored_id(row)

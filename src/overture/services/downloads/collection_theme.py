@@ -175,15 +175,9 @@ async def _deliver_collection_theme(
     for destination in collection_destinations(
         row, ServerAsset.THEME, provider_registry
     ):
-        if destination.channel is DeliveryChannel.UPLOAD:
-            server_id, copy_id = destination.server_copy
-            provider = provider_registry.get(server_id)
-            themes = theme_support(provider.collections)
-            # Only a server that stores uploaded themes is an upload destination.
-            if not isinstance(themes, UploadThemes):
-                raise MediaServerError(
-                    f"{provider.server.title} does not store uploaded collection themes"
-                )
+        server_id, copy_id = destination.server_copy
+        themes = theme_support(provider_registry.get(server_id).collections)
+        if isinstance(themes, UploadThemes):
             theme_id = await themes.upload(copy_id, audio_bytes)
             delivered.append(Delivered(destination, ref=theme_id))
     for folder in await theme_folders(row, provider_registry):
@@ -226,10 +220,8 @@ async def store_collection_theme(
     database: Database,
 ) -> None:
     """Send the collection's theme to every server copy, then record it."""
-    if job.collection_id is None:
-        raise DownloadError("The job names no collection")
     async with database.read_session() as session:
-        row = await CollectionRepository(session).get(job.collection_id)
+        row = await session.get(MediaCollection, job.collection_id)
     if row is None:
         raise DownloadError("Collection no longer exists")
     await _require_destination(row, provider_registry)
@@ -376,10 +368,8 @@ async def record_collection_theme(
 ) -> None:
     """Record a running download's collection theme and the copies it reached."""
 
-    async def _record(session: AsyncSession, now: datetime) -> bool:
-        row = await session.get(MediaCollection, job.collection_id)
-        if row is None:
-            return False
+    async def _record(session: AsyncSession, now: datetime) -> None:
+        row = await session.get_one(MediaCollection, job.collection_id)
         select_theme(
             row,
             downloaded.youtube_id,
@@ -392,7 +382,6 @@ async def record_collection_theme(
         _record_delivered(row, delivered, now=now)
         row.updated_at = now
         session.add(row)
-        return True
 
     if await complete_running_job(database, job, _record):
         await publisher.broadcast(

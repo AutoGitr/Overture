@@ -384,3 +384,27 @@ async def test_clearing_theme_results_survives_a_restart(
 
     assert cleared.status == "cleared"
     assert JobKind.ASSETS_THEMES not in await job_results.latest_runs(database)
+
+
+async def test_a_result_without_the_rows_acted_on_is_refused(
+    database: Database,
+) -> None:
+    slot = ManagedBackgroundJob(SCAN_LIFECYCLE, NullEventPublisher(), database=database)
+    slot.save_snapshot(
+        "renamer.completed", job_event("renamer.completed", {"finished_at": FINISHED})
+    )
+
+    async def require(finished_at: datetime) -> None:
+        await job_snapshots.require_snapshot_keys(
+            slot,
+            finished_at,
+            collection="issues",
+            database=database,
+            requested=["/media/cover.jpg"],
+            row_key=lambda row: row["current_path"],
+            stale_message="Scan again",
+        )
+
+    for finished_at in (FINISHED, EARLIER):
+        with pytest.raises(ConflictError, match="Scan again"):
+            await require(finished_at)

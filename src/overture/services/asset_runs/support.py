@@ -68,7 +68,6 @@ async def refresh_folder_themes(
     database: Database,
 ) -> MediaCollection:
     """Record the theme file each Jellyfin server's folder holds for *row*."""
-    changed = False
     async with asset_locks.acquire(f"collection:{row.id}"):
         async with database.read_session() as session:
             current = await CollectionRepository(session).get(stored_id(row))
@@ -89,33 +88,24 @@ async def refresh_folder_themes(
             )
             for folder in folders
         ]
-        if all(
-            file_facts(delivery(theme, destination)) == facts
+        changed = [
+            (destination, facts)
             for destination, facts in found
-        ):
+            if file_facts(delivery(theme, destination)) != facts
+        ]
+        if not changed:
             return current
         async with database.write_session() as session:
-            current = await CollectionRepository(session).get(stored_id(row))
-            if current is None:
-                raise NotFoundError("Collection no longer exists")
+            current = await session.get_one(MediaCollection, stored_id(row))
             now = utc_now()
-            latest_theme = read_asset(current, ServerAsset.THEME)
-            for destination, facts in found:
-                if file_facts(delivery(latest_theme, destination)) != facts:
-                    record_file(
-                        current,
-                        ServerAsset.THEME,
-                        facts,
-                        destination=destination,
-                        at=now,
-                    )
-                    changed = True
-            if changed:
-                session.add(current)
-    if changed:
-        await publisher.broadcast(
-            "collection.updated", {"collection_id": current.id, "titles": False}
-        )
+            for destination, facts in changed:
+                record_file(
+                    current, ServerAsset.THEME, facts, destination=destination, at=now
+                )
+            session.add(current)
+    await publisher.broadcast(
+        "collection.updated", {"collection_id": current.id, "titles": False}
+    )
     return current
 
 

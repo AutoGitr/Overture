@@ -5,7 +5,7 @@ import type {
 } from "../../../generated/rest/types.gen";
 import { ASSETS_MATCH_THRESHOLD_DEFAULT, CURRENT_SELECTION } from "../../../generated/settings";
 import { sidebarState } from "../../stores/sidebarState.svelte";
-import { assetsInScope } from "../../utils/artTypes";
+import { ART_TYPES, assetsInScope } from "../../utils/artTypes";
 import {
   DEFAULT_ART_SOURCE_ORDER,
   DEFAULT_THEME_SOURCE_ORDER,
@@ -26,7 +26,8 @@ import {
 } from "./assetsPopup";
 import { DEFAULT_CRON_EXPRESSION } from "../../utils/operations/cronPresets";
 import { persistedState } from "../../utils/persistedState.svelte";
-import { renameInStoredList } from "../../utils/storage";
+import { isNumber, isOneOf, isString } from "../../utils/guards";
+import { amount, choice, flag, listOf, renameInStoredList, text } from "../../utils/storage";
 import {
   availableChoice,
   choosesCollections,
@@ -62,41 +63,35 @@ export function renameAssetsGroup(name: string, replacement: string): void {
 
 export class AssetsForm {
   readonly config: AssetsConfig = persistedState(STORAGE_PREFIX, {
-    selectedLibraries: [] as string[],
-    useSidebarItems: false,
-    allCollections: false,
-    collectionGroups: [] as string[],
-    collectionIds: [] as number[],
-    includeUnmonitored: false,
-    enableArt: true,
-    enableThemes: true,
-    artTypes: [] as ArtType[],
-    artSourceOrder: {
-      default: DEFAULT_ART_SOURCE_ORDER,
-      revive: (value: ArtAssetSource[]) => normaliseSourceOrder(value, DEFAULT_ART_SOURCE_ORDER),
-    },
-    selectedArtSources: {
-      default: DEFAULT_ART_SOURCE_ORDER,
-      revive: (value: ArtAssetSource[]) =>
-        normaliseSelectedSources(value, DEFAULT_ART_SOURCE_ORDER, REQUIRED_SOURCES),
-    },
-    themeSourceOrder: {
-      default: DEFAULT_THEME_SOURCE_ORDER,
-      revive: (value: ThemeAssetSource[]) =>
-        normaliseSourceOrder(value, DEFAULT_THEME_SOURCE_ORDER),
-    },
-    selectedThemeSources: {
-      default: DEFAULT_THEME_SOURCE_ORDER,
-      revive: (value: ThemeAssetSource[]) =>
-        normaliseSelectedSources(value, DEFAULT_THEME_SOURCE_ORDER, REQUIRED_SOURCES),
-    },
-    threshold: {
-      default: ASSETS_MATCH_THRESHOLD_DEFAULT,
-      revive: clampThreshold,
-    },
-    skipRecentVal: 0,
-    skipRecentUnit: "hours",
-    scheduleCronExpression: DEFAULT_CRON_EXPRESSION,
+    selectedLibraries: listOf(isString, []),
+    useSidebarItems: flag(false),
+    allCollections: flag(false),
+    collectionGroups: listOf(isString, []),
+    collectionIds: listOf(isNumber, []),
+    includeUnmonitored: flag(false),
+    enableArt: flag(true),
+    enableThemes: flag(true),
+    artTypes: listOf(isOneOf(ART_TYPES), []),
+    artSourceOrder: (stored) =>
+      normaliseSourceOrder(listOf(isString, [])(stored), DEFAULT_ART_SOURCE_ORDER),
+    selectedArtSources: (stored) =>
+      normaliseSelectedSources(
+        listOf(isString, DEFAULT_ART_SOURCE_ORDER)(stored),
+        DEFAULT_ART_SOURCE_ORDER,
+        REQUIRED_SOURCES,
+      ),
+    themeSourceOrder: (stored) =>
+      normaliseSourceOrder(listOf(isString, [])(stored), DEFAULT_THEME_SOURCE_ORDER),
+    selectedThemeSources: (stored) =>
+      normaliseSelectedSources(
+        listOf(isString, DEFAULT_THEME_SOURCE_ORDER)(stored),
+        DEFAULT_THEME_SOURCE_ORDER,
+        REQUIRED_SOURCES,
+      ),
+    threshold: (stored) => clampThreshold(amount(ASSETS_MATCH_THRESHOLD_DEFAULT)(stored)),
+    skipRecentVal: amount(0),
+    skipRecentUnit: choice(["hours", "days"], "hours"),
+    scheduleCronExpression: text(DEFAULT_CRON_EXPRESSION),
   });
 
   private readonly source: AssetsFormSource;
@@ -253,11 +248,11 @@ export class AssetsForm {
   }
 
   /** Run the chosen collections beside any libraries, in place of the sidebar's selection. */
-  chooseCollections(choice: CollectionChoice): void {
+  chooseCollections(chosen: CollectionChoice): void {
     this.config.useSidebarItems = false;
-    this.config.allCollections = choice.all;
-    this.config.collectionGroups = choice.groups;
-    this.config.collectionIds = choice.ids;
+    this.config.allCollections = chosen.all;
+    this.config.collectionGroups = chosen.groups;
+    this.config.collectionIds = chosen.ids;
   }
 
   toggleArtType(type: ArtType): void {

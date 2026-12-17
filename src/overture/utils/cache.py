@@ -206,8 +206,9 @@ class TimedRegistry[KeyT: Hashable, ValueT]:
 
     def _evict(self, now: float) -> None:
         """Drop expired entries, then the oldest, until the size cap holds."""
-        while self._data:
-            _, (touched, _) = next(iter(self._data.items()))
-            if now - touched <= self._ttl and len(self._data) <= self._maxsize:
-                break
+        # The entry just touched is fresh, so one always stays.
+        while (
+            len(self._data) > self._maxsize
+            or now - next(iter(self._data.values()))[0] > self._ttl
+        ):
             self._data.popitem(last=False)

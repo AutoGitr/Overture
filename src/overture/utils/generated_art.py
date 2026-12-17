@@ -126,10 +126,8 @@ def _gradient(size: tuple[int, int], palette: _Palette) -> Image.Image:
         )
         stepped = ImageMath.lambda_eval(
             lambda image: image["whole"] + (image["fraction"] > image["threshold"]),
-            # Pillow's size annotation includes an optional, untyped NumPy array
-            # alias; these calls pass tuples only.
-            whole=whole.resize(size, Image.Resampling.NEAREST),  # pyright: ignore[reportUnknownMemberType]
-            fraction=fraction.resize(size, Image.Resampling.NEAREST),  # pyright: ignore[reportUnknownMemberType]
+            whole=whole.resize(size, Image.Resampling.NEAREST),
+            fraction=fraction.resize(size, Image.Resampling.NEAREST),
             threshold=thresholds,
         )
         channels.append(stepped.convert("L"))

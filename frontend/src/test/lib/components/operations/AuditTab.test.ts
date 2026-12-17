@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/svelte";
+import { fireEvent, screen, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import OperationsPopup from "../../../../lib/popups/OperationsPopup.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
@@ -16,12 +16,19 @@ import {
 import { answerConfirmation } from "../../../helpers/notifications";
 import { renderWithQueryClient } from "../../../helpers/render";
 
-const { fixAuditFindings, getFolderRoots, startAudit } = vi.hoisted(() => ({
-  fixAuditFindings: vi.fn(),
-  getFolderRoots: vi.fn(),
-  startAudit: vi.fn(),
-}));
+const { clearJobSnapshot, fixAuditFindings, getFolderRoots, startAudit, stopAudit, stopAuditFix } =
+  vi.hoisted(() => ({
+    clearJobSnapshot: vi.fn(),
+    stopAudit: vi.fn(),
+    stopAuditFix: vi.fn(),
+    fixAuditFindings: vi.fn(),
+    getFolderRoots: vi.fn(),
+    startAudit: vi.fn(),
+  }));
 vi.mock("../../../../generated/rest/sdk.gen", () => ({
+  clearJobSnapshot,
+  stopAudit,
+  stopAuditFix,
   fixAuditFindings,
   getFolderRoots,
   startAudit,
@@ -228,5 +235,144 @@ describe("AuditTab results", () => {
     expect(await screen.findByText(notice)).toBeInTheDocument();
     expect(auditFixState.pending.size).toBe(0);
     expect(screen.getByRole("button", { name: "Refresh 1 Item" })).toBeEnabled();
+  });
+
+  it("needs an art type or themes to check", async () => {
+    localStorage.clear();
+    settingsState.load(
+      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
+    );
+    renderWithQueryClient(OperationsPopup);
+    const start = await screen.findByRole("button", { name: "Audit server" });
+    await fireEvent.click(await screen.findByRole("checkbox", { name: "/movies" }));
+    for (const name of ["Poster", "Background", "Themes"]) {
+      await fireEvent.click(screen.getByRole("checkbox", { name }));
+    }
+    expect(start).toHaveAttribute("title", "Choose an art type or themes");
+
+    // Collections alone may have only their themes checked.
+    await fireEvent.click(screen.getByRole("checkbox", { name: "/movies" }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: /all collections$/ }));
+    expect(start).toHaveAttribute("title", "Choose an art type or themes");
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Themes" }));
+    expect(start).toBeEnabled();
+
+    await fireEvent.click(screen.getByRole("checkbox", { name: /all collections$/ }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "/movies" }));
+    startAudit.mockResolvedValue({ status: "started" });
+    await fireEvent.click(start);
+    await waitFor(() =>
+      expect(startAudit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          body: expect.objectContaining({ art_types: [], check_collections: false }),
+        }),
+      ),
+    );
+  });
+
+  it("stops the fix while one runs, else the audit, then clears the results", async () => {
+    stopAudit.mockResolvedValue({ status: "stopping" });
+    stopAuditFix.mockResolvedValue({ status: "stopping" });
+    clearJobSnapshot.mockResolvedValue({ cleared: true });
+    auditState.handleStarted(auditEvent());
+    renderWithQueryClient(OperationsPopup);
+    await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(auditState.stopping).toBe(true));
+
+    auditState.handleCompleted(auditEvent({ finished_at: "2026-09-05T12:00:00Z" }));
+    auditFixState.handleStarted(auditFixEvent({ total: 1 }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(auditFixState.stopping).toBe(true));
+    expect(stopAudit).toHaveBeenCalledOnce();
+
+    auditFixState.handleCompleted(auditFixEvent({ done: 1, total: 1 }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Clear results" }));
+    await waitFor(() => expect(clearJobSnapshot).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: /^Refresh/ })).toBeNull();
+  });
+
+  it("keeps a server's theme unless its deletion is confirmed", async () => {
+    auditState.handleCompleted(
+      auditEvent({
+        finished_at: "2026-09-05T12:00:00Z",
+        results: [
+          auditResult({
+            kind: "theme",
+            art_type: "theme",
+            status: "theme_mismatch",
+            server_item_id: "server-1",
+          }),
+        ],
+      }),
+    );
+    const fixing = Promise.withResolvers<{ status: string }>();
+    fixAuditFindings.mockReset().mockReturnValue(fixing.promise);
+    renderWithQueryClient(OperationsPopup);
+    const refresh = await screen.findByRole("button", { name: "Refresh 1 Item" });
+    await fireEvent.click(refresh);
+    await answerConfirmation(false);
+    expect(fixAuditFindings).not.toHaveBeenCalled();
+
+    await fireEvent.click(refresh);
+    await answerConfirmation(true);
+    await waitFor(() => expect(refresh).toBeDisabled());
+    fixing.resolve({ status: "started" });
+
+    await waitFor(() => expect(auditFixState.running).toBe(true));
+  });
+
+  it("says what differs in each row, and what its fix came to", async () => {
+    auditState.handleCompleted(
+      auditEvent({
+        finished_at: "2026-09-05T12:00:00Z",
+        results: [
+          auditResult({ title: "Fixed film", refreshed: true, local_path: "/movies/poster.jpg" }),
+          auditResult({ item_id: 2, title: "Gone", media_type: null, reason: "No such title" }),
+          auditResult({ item_id: 3, title: "Absent", server_id: null, status: "error" }),
+          auditResult({
+            item_id: 4,
+            title: "Song",
+            kind: "theme",
+            art_type: "theme",
+            status: "theme_mismatch",
+            server_item_id: "s4",
+            local_duration: 30.4,
+            server_duration: 59.6,
+          }),
+          auditResult({ item_id: 5, title: "Waiting", art_type: "background" }),
+        ],
+      }),
+    );
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(1000);
+    renderWithQueryClient(OperationsPopup);
+    expect(await screen.findByText("Fixed")).toBeInTheDocument();
+    expect(screen.getByText("/movies/poster.jpg")).toBeInTheDocument();
+    // What names no title has nothing to open.
+    expect(screen.queryByRole("link", { name: "Gone" })).toBeNull();
+    expect(screen.getByText("No such title")).toBeInTheDocument();
+    expect(screen.getByText("local 30s")).toBeInTheDocument();
+    expect(screen.getByText("server 60s")).toBeInTheDocument();
+
+    const all = screen.getByRole("checkbox", { name: /^(Select|Deselect) all/ });
+    await fireEvent.click(all);
+    expect(screen.getByRole("button", { name: "Refresh 0 Items" })).toHaveAttribute(
+      "title",
+      "Select the items to refresh",
+    );
+    await fireEvent.click(screen.getByRole("checkbox", { name: /Waiting/ }));
+    expect(screen.getByRole("button", { name: "Refresh 1 Item" })).toBeEnabled();
+
+    const kinds = within(screen.getByRole("group", { name: "Show results by kind" }));
+    const before = auditState.shown.length;
+    await fireEvent.click(kinds.getAllByRole("button")[0]!);
+    expect(auditState.shown.length).toBeLessThan(before);
+    await fireEvent.click(kinds.getAllByRole("button")[0]!);
+
+    // A link opened in another tab leaves the popup; one opened here closes it.
+    const link = screen.getByRole("link", { name: "Fixed film" });
+    await fireEvent.click(link, { ctrlKey: true });
+    expect(uiState.openPopup).toBe("operations");
+    await fireEvent.click(link);
+    expect(uiState.openPopup).toBeNull();
   });
 });

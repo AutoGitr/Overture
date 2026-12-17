@@ -122,3 +122,22 @@ async def test_an_entry_found_by_a_later_id_gives_no_art_to_another_title(
     }
     assert candidates == []
     assert not sources.found
+
+
+async def test_art_from_outside_the_catalog_is_no_local_copy_of_its_art(
+    db_session: AsyncSession, media_item_factory: MediaItemFactory
+) -> None:
+    link = "https://image.tmdb.org/t/p/original/a.jpg"
+    for identity, url in ((1, link), (2, "https://image.tmdb.org/t/p/original/a.svg")):
+        db_session.add(
+            media_item_factory(
+                id=identity, art={"poster": {"url": url, "file_hash": "held"}}
+            )
+        )
+    await db_session.commit()
+
+    found = await CatalogRepository(db_session).local_art(
+        collections=False, owner_ids=[1, 2]
+    )
+
+    assert found == {1: {link: "held"}}

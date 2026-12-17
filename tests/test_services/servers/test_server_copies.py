@@ -17,16 +17,24 @@ lazy from overture.db.ledger import (
 )
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.domain import DeliveryChannel, MediaType, ServerAsset
+lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.media_servers.adapters import ServerTheme
 lazy from overture.media_servers.errors import MediaServerError
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.servers import copies as server_copies
 lazy from overture.services.servers.copies import ServerCopies
+lazy from overture.services.storage.image_cache import ImageCache
+lazy from overture.services.storage.uploads import ArtUploads
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_helpers import stored_collection
 lazy from tests.helpers.http_mock import mock_client_factory
 lazy from tests.helpers.media_servers import TEST_SERVER_ID
-lazy from tests.helpers.runtime_helpers import StaticImageClients, make_server_copies
+lazy from tests.helpers.runtime_helpers import (
+    StaticImageClients,
+    make_server_copies,
+    unused,
+)
 
 PLEX_COPY = Destination(TEST_SERVER_ID, "c1", DeliveryChannel.UPLOAD)
 URL = "http://plex.local:32400/library/metadata/c1/theme/1"
@@ -125,3 +133,50 @@ async def test_an_image_overture_does_not_hold_has_no_fingerprint(
 
     with pytest.raises(ConflictError, match="holds no image"):
         await copies.held_fingerprint(row, ServerAsset.POSTER)
+
+
+async def test_an_image_that_cannot_be_judged_is_no_evidence(
+    copies: ServerCopies, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nor is a theme an image at all."""
+    row = _collection("held")
+    record_content(row, ServerAsset.POSTER, ContentFacts("hash", None))
+
+    async def undecodable(_self: ArtUploads, upload_hash: str) -> ContentFacts:
+        return ContentFacts(upload_hash, None)
+
+    monkeypatch.setattr(ArtUploads, "facts", undecodable)
+    judging = ServerCopies(
+        image_workers=unused(ImageWorkers),
+        image_clients=unused(ProxyClientManager),
+        uploads=ArtUploads(
+            image_cache=unused(ImageCache), image_workers=unused(ImageWorkers)
+        ),
+        config_dir=Path("/unused"),
+    )
+    provider = cast("Any", Themes(None))
+
+    assert (
+        await judging.image_evidence(
+            row, ServerAsset.POSTER, PLEX_COPY, provider, "/thumb/1"
+        )
+        is Evidence.UNKNOWN
+    )
+    with pytest.raises(ValueError, match="Only artwork is an image"):
+        await copies.image_evidence(row, ServerAsset.THEME, PLEX_COPY, provider, URL)
+
+
+async def test_served_audio_that_cannot_be_read_is_no_evidence(
+    copies: ServerCopies, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unreadable(_path: Path) -> None:
+        return None
+
+    monkeypatch.setattr(server_copies, "audio_hash", unreadable)
+    provider = cast("Any", Themes([ServerTheme(id="1", url=URL)]))
+
+    evidence = await copies.theme_evidence(
+        _collection("held"), PLEX_COPY, provider, "new"
+    )
+
+    assert evidence is Evidence.UNKNOWN

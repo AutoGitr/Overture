@@ -451,3 +451,19 @@ async def test_a_flush_refuses_a_delivery_deleted_outside_the_ledger(
 
     with pytest.raises(LedgerRefusalError, match="outside the ledger"):
         await db_session.flush()
+
+
+def test_choosing_the_same_link_again_keeps_the_file_complete() -> None:
+    item = _item()
+    select_art(item, ServerAsset.POSTER, URL)
+    record_written(item, ServerAsset.POSTER, _file())
+
+    select_art(item, ServerAsset.POSTER, URL)
+
+    assert _status(item, ServerAsset.POSTER) is AssetStatus.COMPLETE
+
+
+def test_the_local_folder_names_no_server() -> None:
+    assert COPY.server_copy == (1, "box")
+    with pytest.raises(ValueError, match="is no server copy"):
+        _ = LOCAL.server_copy

@@ -1,5 +1,6 @@
 """Criteria evaluation and member ordering against synced library metadata."""
 
+lazy import operator as compare
 lazy import random
 lazy import re
 lazy import unicodedata
@@ -166,44 +167,45 @@ def field_value(
     return getter(item) if getter else None
 
 
+def _lacks(text: str, part: str) -> bool:
+    return part not in text
+
+
+#: What each operator a text field takes tests.
+_TEXT_TESTS: frozendict[FilterOperator, Callable[[str, str], bool]] = frozendict(
+    {
+        FilterOperator.IS: compare.eq,
+        FilterOperator.IS_NOT: compare.ne,
+        FilterOperator.CONTAINS: compare.contains,
+        FilterOperator.DOES_NOT_CONTAIN: _lacks,
+        FilterOperator.STARTS_WITH: str.startswith,
+        FilterOperator.ENDS_WITH: str.endswith,
+    }
+)
+#: What each operator a number field takes tests.
+_NUMBER_TESTS: frozendict[FilterOperator, Callable[[float, float], bool]] = frozendict(
+    {
+        FilterOperator.IS: compare.eq,
+        FilterOperator.IS_NOT: compare.ne,
+        FilterOperator.GT: compare.gt,
+        FilterOperator.GTE: compare.ge,
+        FilterOperator.LT: compare.lt,
+        FilterOperator.LTE: compare.le,
+    }
+)
+
+
+#: What a condition compares a field with.
+type _Target = str | int | float | bool
+
+
 def _text(candidate: str, operator: FilterOperator, target: str) -> bool:
     """Compare text as ``FieldKind.ignores_case`` says: ignoring case."""
-    left, right = candidate.casefold(), target.casefold()
-    match operator:
-        case FilterOperator.IS:
-            return left == right
-        case FilterOperator.IS_NOT:
-            return left != right
-        case FilterOperator.CONTAINS:
-            return right in left
-        case FilterOperator.DOES_NOT_CONTAIN:
-            return right not in left
-        case FilterOperator.STARTS_WITH:
-            return left.startswith(right)
-        case FilterOperator.ENDS_WITH:
-            return left.endswith(right)
-        case _:
-            return False
+    return _TEXT_TESTS[operator](candidate.casefold(), target.casefold())
 
 
 def _number(candidate: float | None, operator: FilterOperator, target: float) -> bool:
-    if candidate is None:
-        return False
-    match operator:
-        case FilterOperator.IS:
-            return candidate == target
-        case FilterOperator.IS_NOT:
-            return candidate != target
-        case FilterOperator.GT:
-            return candidate > target
-        case FilterOperator.GTE:
-            return candidate >= target
-        case FilterOperator.LT:
-            return candidate < target
-        case FilterOperator.LTE:
-            return candidate <= target
-        case _:
-            return False
+    return candidate is not None and _NUMBER_TESTS[operator](candidate, target)
 
 
 def _date(
@@ -220,47 +222,71 @@ def _date(
         day = candidate.astimezone(now.tzinfo).date()
     else:
         day = candidate
-    match operator:
-        case FilterOperator.IN_LAST | FilterOperator.NOT_IN_LAST:
-            span = timedelta(days=float(target))
-            within = (
-                candidate >= now - span
-                if isinstance(candidate, datetime)
-                else day >= now.date() - span
-            )
-            return within is (operator is FilterOperator.IN_LAST)
-        case FilterOperator.BEFORE:
-            return day < date.fromisoformat(str(target))
-        case FilterOperator.AFTER:
-            return day > date.fromisoformat(str(target))
-        case _:
-            return False
+    if operator in {FilterOperator.IN_LAST, FilterOperator.NOT_IN_LAST}:
+        span = timedelta(days=float(target))
+        within = (
+            candidate >= now - span
+            if isinstance(candidate, datetime)
+            else day >= now.date() - span
+        )
+        return within is (operator is FilterOperator.IN_LAST)
+    bound = date.fromisoformat(str(target))
+    return day < bound if operator is FilterOperator.BEFORE else day > bound
+
+
+def _text_kind(
+    value: FieldValue, operator: FilterOperator, target: _Target, _now: datetime
+) -> bool:
+    return _text(str(value or ""), operator, str(target))
+
+
+def _tag_kind(
+    value: FieldValue, operator: FilterOperator, target: _Target, _now: datetime
+) -> bool:
+    values = value if isinstance(value, Sequence) else ()
+    found = any(_text(str(entry), FilterOperator.IS, str(target)) for entry in values)
+    return found is (operator is FilterOperator.IS)
+
+
+def _number_kind(
+    value: FieldValue, operator: FilterOperator, target: _Target, _now: datetime
+) -> bool:
+    number = value if isinstance(value, int | float) else None
+    return _number(number, operator, float(target))
+
+
+def _date_kind(
+    value: FieldValue, operator: FilterOperator, target: _Target, now: datetime
+) -> bool:
+    return _date(value if isinstance(value, date) else None, operator, target, now)
+
+
+def _boolean_kind(
+    value: FieldValue, operator: FilterOperator, target: _Target, _now: datetime
+) -> bool:
+    return (bool(value) == target) is (operator is FilterOperator.IS)
+
+
+#: How a field of each kind is tested.
+_KIND_TESTS: frozendict[
+    FieldKind, Callable[[FieldValue, FilterOperator, _Target, datetime], bool]
+] = frozendict(
+    {
+        FieldKind.TEXT: _text_kind,
+        FieldKind.TAG: _tag_kind,
+        FieldKind.NUMBER: _number_kind,
+        FieldKind.DATE: _date_kind,
+        FieldKind.BOOLEAN: _boolean_kind,
+    }
+)
 
 
 def _matches_field(
     item: CollectionItem, condition: FieldCondition, context: CriteriaContext
 ) -> bool:
     value = field_value(item, condition.field, context.collections.get(item.id, ()))
-    operator, target = condition.operator, condition.value
-    match FIELDS[condition.field].kind:
-        case FieldKind.TEXT:
-            return _text(str(value or ""), operator, str(target))
-        case FieldKind.TAG:
-            values = value if isinstance(value, Sequence) else ()
-            found = any(
-                _text(str(entry), FilterOperator.IS, str(target)) for entry in values
-            )
-            return found if operator is FilterOperator.IS else not found
-        case FieldKind.NUMBER:
-            number = value if isinstance(value, int | float) else None
-            return _number(number, operator, float(target))
-        case FieldKind.DATE:
-            day = value if isinstance(value, date) else None
-            if isinstance(target, bool):
-                return False
-            return _date(day, operator, target, context.now)
-        case FieldKind.BOOLEAN:
-            return (bool(value) == target) is (operator is FilterOperator.IS)
+    test = _KIND_TESTS[FIELDS[condition.field].kind]
+    return test(value, condition.operator, condition.value, context.now)
 
 
 def _matches_source(
@@ -343,13 +369,10 @@ def order_items(
     """
     if order is CollectionOrder.RANDOM:
         ordered = random.sample(list(items), len(items))
-    elif order is CollectionOrder.CUSTOM:
+    elif (field := order_field(order)) is None:
         rank = {item_id: index for index, item_id in enumerate(source_order)}
         ordered = sorted(items, key=lambda item: rank.get(item.id, len(rank)))
     else:
-        field = order_field(order)
-        if field is None:
-            raise ValueError(f"No sort field for {order}")
         descending = order.value.endswith(".desc")
         by_title = sorted(items, key=lambda item: (title_key(item), item.id))
         keyed = [(_sort_key(item, field), item) for item in by_title]

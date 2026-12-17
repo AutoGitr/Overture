@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import Main from "../Main.svelte";
 import { queryClient } from "../lib/rest/queryClient";
 import { navigate } from "../lib/router/routes";
+import { appUpdate } from "../lib/stores/appUpdate.svelte";
 import { mediaServerState } from "../lib/stores/mediaServerState.svelte";
 import { notificationState } from "../lib/stores/notificationState.svelte";
 import { realtimeConnectionState } from "../lib/stores/realtimeConnectionState.svelte";
@@ -11,13 +12,27 @@ import { type FetchCall, mockFetchRoutes } from "./helpers/fetch";
 import { appSettings, mediaItem, catalogStatus } from "./helpers/fixtures";
 import { renderWithQueryClient } from "./helpers/render";
 
-const { realtimeTransport } = vi.hoisted(() => ({
+const { realtimeTransport, registry } = vi.hoisted(() => ({
+  registry: { broken: false },
   realtimeTransport: { connect: vi.fn(), disconnect: vi.fn(), retry: vi.fn() },
 }));
 vi.mock("../lib/realtime/transport", () => ({ realtimeTransport }));
 vi.mock("../lib/popups/StatsPopup.svelte", async () => ({
   default: (await import("./helpers/FailingView.svelte")).default,
 }));
+
+vi.mock("../lib/router/pages/CollectionGroupPage.svelte", async () => ({
+  default: (await import("./helpers/FailingView.svelte")).default,
+}));
+vi.mock("../lib/popups/registry", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/popups/registry")>();
+  return {
+    get POPUP_COMPONENTS() {
+      if (registry.broken) throw new Error("Offline");
+      return actual.POPUP_COMPONENTS;
+    },
+  };
+});
 
 const alien = mediaItem({ id: 1, title: "Alien", media_type: "movie" });
 
@@ -218,6 +233,77 @@ describe("Main", () => {
     expect(
       await screen.findByRole("dialog", { name: "Filters & operations" }, { timeout: 3000 }),
     ).toBeVisible();
+    logged.mockRestore();
+  });
+
+  it("waits for the shows when the sidebar lists them, and keeps the list a failed refetch leaves", async () => {
+    await navigate("/shows", { replace: true });
+    let available = true;
+    backend({
+      "/api/library/items": (call: FetchCall) =>
+        available ? libraryItems(call) : Response.json({ detail: "Server down" }, { status: 404 }),
+    });
+    renderWithQueryClient(Main, { onLogout: vi.fn() });
+    await waitFor(() =>
+      expect(screen.queryByRole("status", { name: "Loading Overture" })).toBeNull(),
+    );
+    available = false;
+    await queryClient.refetchQueries();
+    expect(await screen.findByText("Couldn't load Shows")).toBeInTheDocument();
+    expect(notice("Couldn't load Shows")).toHaveTextContent(
+      "Server down Showing last loaded data.",
+    );
+  });
+
+  it("reveals a tab opened in the background, on a page that lists no titles", async () => {
+    await navigate("/collections", { replace: true });
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    backend({ "/api/collections": [] });
+    renderWithQueryClient(Main, { onLogout: vi.fn() });
+    await waitFor(() =>
+      expect(screen.queryByRole("status", { name: "Loading Overture" })).toBeNull(),
+    );
+    hidden.mockRestore();
+  });
+
+  it("offers a newer version of itself", async () => {
+    backend();
+    const apply = vi.spyOn(appUpdate, "apply").mockResolvedValue();
+    appUpdate.available = true;
+    renderWithQueryClient(Main, { onLogout: vi.fn() });
+    await fireEvent.click(await screen.findByRole("button", { name: "Reload" }));
+    expect(apply).toHaveBeenCalledOnce();
+    appUpdate.available = false;
+  });
+
+  it("contains a page that fails to draw, and draws again on request", async () => {
+    backend({ "/api/collections": [], "/api/collection-groups": [] });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    renderWithQueryClient(Main, { onLogout: vi.fn() });
+    await navigate("/collections/groups/:groupName", { params: { groupName: "Weekend" } });
+    expect(await screen.findByText("The view broke")).toBeInTheDocument();
+
+    await navigate("/movies");
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText("The view broke")).toBeNull());
+    logged.mockRestore();
+  });
+
+  it("offers to load a popup again once its code could not be fetched", async () => {
+    backend();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    registry.broken = true;
+    renderWithQueryClient(Main, { onLogout: vi.fn() });
+    await waitFor(() =>
+      expect(screen.queryByRole("status", { name: "Loading Overture" })).toBeNull(),
+    );
+    uiState.openPopupByName("filters");
+    const dialog = await screen.findByRole("dialog", { name: "This window stopped working" });
+    expect(within(dialog).getByText("Offline")).toBeInTheDocument();
+
+    registry.broken = false;
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("dialog", { name: "Filters & operations" })).toBeVisible();
     logged.mockRestore();
   });
 });

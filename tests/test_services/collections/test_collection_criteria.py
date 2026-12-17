@@ -905,3 +905,11 @@ def test_local_stream_metadata_criteria_evaluate_all_technical_fields() -> None:
     assert _matches(sdr, _field(FilterField.SUBTITLE_CODEC, FilterOperator.IS, "ass"))
     assert _matches(sdr, _field(FilterField.AUDIO_LAYOUT, FilterOperator.IS, "stereo"))
     assert not _matches(sdr, _field(FilterField.FILE_SIZE, FilterOperator.GTE, 0))
+
+
+def test_an_unknown_date_matches_no_date_condition() -> None:
+    item = _item(release_date=None)
+
+    assert not _matches(
+        item, _field(FilterField.RELEASED, FilterOperator.BEFORE, "2030-01-01")
+    )

@@ -9,6 +9,7 @@
   import type { NotifyCompleted } from "../../generated/rest/types.gen";
   import { createNotifier } from "../stores/notificationState.svelte";
   import { uiState } from "../stores/uiState.svelte";
+  import { present } from "../utils/present";
   import { errorMessage } from "../utils/errors";
   import DataStatus from "../components/ui/DataStatus.svelte";
   import PendingButton from "../components/ui/PendingButton.svelte";
@@ -38,11 +39,14 @@
   let busy = $derived(saveRequest.isPending || testRequest.isPending);
 
   async function save() {
-    if (!rules.current || busy) return;
     feedback.clear();
     try {
       const saved = await saveRequest.mutateAsync({
-        body: { rules: rules.current.map(({ label: _label, ...rule }) => rule) },
+        body: {
+          rules: present(rules.current, "The notification rules").map(
+            ({ label: _label, ...rule }) => rule,
+          ),
+        },
       });
       queryClient.setQueryData(getNotificationsOptions().queryKey, saved);
       uiState.closePopup();
@@ -53,7 +57,6 @@
   }
 
   async function sendTest() {
-    if (busy) return;
     feedback.clear();
     try {
       await testRequest.mutateAsync({});

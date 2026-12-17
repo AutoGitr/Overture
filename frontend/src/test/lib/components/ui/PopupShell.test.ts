@@ -40,4 +40,34 @@ describe("PopupShell", () => {
     await fireEvent.click(dialog);
     expect(onclose).toHaveBeenCalledOnce();
   });
+
+  it("explains itself only when asked, and shows its info always", async () => {
+    render(PopupShell, {
+      title: "Test dialog",
+      children,
+      onclose: vi.fn(),
+      info: createRawSnippet(() => ({ render: () => "<p>Always shown</p>" })),
+      about: createRawSnippet(() => ({ render: () => "<p>What it is for</p>" })),
+    });
+    expect(screen.getByText("Always shown")).toBeInTheDocument();
+    const help = screen.getByRole("button", { name: "What does this do?" });
+    expect(screen.queryByText("What it is for")).toBeNull();
+
+    await fireEvent.click(help);
+    expect(screen.getByText("What it is for")).toBeInTheDocument();
+    await fireEvent.click(help);
+    expect(screen.queryByText("What it is for")).toBeNull();
+  });
+
+  it("restores no focus to an opener that is gone", () => {
+    const opener = document.createElement("button");
+    document.body.append(opener);
+    opener.focus();
+    const view = render(PopupShell, { title: "Test dialog", children, onclose: vi.fn() });
+    opener.remove();
+
+    view.unmount();
+
+    expect(opener).not.toHaveFocus();
+  });
 });

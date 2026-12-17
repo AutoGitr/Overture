@@ -3,10 +3,11 @@
 lazy import copy
 lazy from collections.abc import Callable, Hashable, Iterable, Mapping
 lazy from datetime import datetime
-lazy from typing import Any, cast
+lazy from typing import Any
 
 lazy from sqlmodel import col, select
 
+lazy from overture.catalog_contract.contract import is_array, is_object
 lazy from overture.db.models.job_result import JobResult
 lazy from overture.db.session import PAGE_SIZE, Database
 lazy from overture.domain import JobKind, JobOutcome
@@ -41,12 +42,8 @@ async def require_snapshot_keys(
         missing.difference_update(row_key(row) for row in stored.items)
     else:
         rows = final.payload.model_dump(mode="json").get(collection)
-        if isinstance(rows, list):
-            missing.difference_update(
-                row_key(cast("dict[str, Any]", row))
-                for row in cast("list[object]", rows)
-                if isinstance(row, dict)
-            )
+        if is_array(rows):
+            missing.difference_update(row_key(row) for row in rows if is_object(row))
     if missing or not job.has_final_snapshot(finished_at):
         raise ConflictError(stale_message)
 

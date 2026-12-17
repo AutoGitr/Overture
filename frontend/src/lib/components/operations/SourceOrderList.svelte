@@ -1,4 +1,5 @@
 <script lang="ts" generics="T extends string">
+  import { present } from "../../utils/present";
   import GripVertical from "@lucide/svelte/icons/grip-vertical";
 
   let {
@@ -58,11 +59,10 @@
 
     const target = sourceOrder.find((candidate) => {
       if (candidate === pointerDragSource) return false;
-      const element = document.querySelector<HTMLElement>(
+      const row = document.querySelector(
         `[data-source-order="${CSS.escape(storageKey)}-${CSS.escape(candidate)}"]`,
       );
-      if (!element) return false;
-      const rect = element.getBoundingClientRect();
+      const rect = present(row, "The source's row").getBoundingClientRect();
       return event.clientY >= rect.top && event.clientY <= rect.bottom;
     });
     if (target && !sourceDisabled(target)) onmove(pointerDragSource, target);
@@ -124,7 +124,7 @@
       <button
         type="button"
         class="source-handle-button"
-        aria-label="Move {labels[source] ?? source}"
+        aria-label="Move {labels[source]}"
         title="Drag, or press the arrow keys, to move"
         {disabled}
         onkeydown={(event) => handleKeydown(source, event)}
@@ -136,7 +136,7 @@
         <GripVertical size={15} class="source-handle" />
       </button>
       {#if required.includes(source)}
-        <span class="source-marker">{labels[source] ?? source}</span>
+        <span class="source-marker">{labels[source]}</span>
       {:else}
         <label class="checkbox-group source-checkbox">
           <input
@@ -146,7 +146,7 @@
             onchange={() => ontoggle(source)}
           />
           <span>
-            {labels[source] ?? source}
+            {labels[source]}
             {#if disabled}
               <span class="hint">- enable OvertureDB first</span>
             {/if}

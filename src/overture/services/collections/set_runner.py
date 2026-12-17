@@ -350,7 +350,7 @@ class CollectionSets:
                     saved_identity(row).model_copy(update={"title": collection.title}),
                     push=False,
                 )
-            current = rule_read(saved, row)
+            current = rule_read(saved, row) if saved else None
             if (
                 current is None
                 or current.libraries != rule.libraries

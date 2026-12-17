@@ -8,6 +8,7 @@ lazy from overture.config import Settings
 lazy from overture.domain import ArtType, ImageSize, MediaType, ServerAsset, ServerType
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import extract_art
+lazy from overture.integrations.tmdb_wire import ImageRecord
 lazy from overture.media_servers.adapters import ServerItem, ServerTheme
 lazy from overture.media_servers.emby import EmbyClient, EmbyProvider
 lazy from overture.media_servers.jellyfin import JellyfinProvider
@@ -420,12 +421,10 @@ async def test_plex_secure_origin_rejects_a_machine_identity_mismatch(
 
 def test_tmdb_extract_art_sorts_by_area_and_builds_preview_urls() -> None:
     art = extract_art(
-        {
-            "posters": [
-                {"file_path": "/small.jpg", "width": 100, "height": 150},
-                {"file_path": "/large.jpg", "width": 1000, "height": 1500},
-            ]
-        },
+        [
+            ImageRecord(file_path="/small.jpg", width=100, height=150),
+            ImageRecord(file_path="/large.jpg", width=1000, height=1500),
+        ],
         ArtType.POSTER,
     )
 
@@ -934,3 +933,36 @@ async def test_media_browser_refresh_drops_downloaded_backdrops_for_a_new_backgr
         ("DELETE", "/Items/7/Images/Backdrop/0"),
         ("POST", "/Items/7/Refresh"),
     ]
+
+
+async def test_plex_without_a_secure_address_keeps_the_configured_one(
+    *, app_config: Settings
+) -> None:
+    configured = "http://plex.test:32400"
+    _use_plex(app_config, configured)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        if str(request.url) == _PLEX_RESOURCES:
+            return httpx2.Response(
+                200,
+                json=[
+                    {
+                        "provides": "server",
+                        "clientIdentifier": "machine-1",
+                        "owned": True,
+                        "connections": [
+                            {"address": "plex.test", "port": 32400, "uri": configured}
+                        ],
+                    }
+                ],
+            )
+        return _plex_identity("machine-1")
+
+    factory, _ = mock_client_factory(handler)
+    client = PlexClient(
+        server=server_of(app_config), app_config=app_config, client_factory=factory
+    )
+    try:
+        assert await client.base_url() == configured
+    finally:
+        await client.close()

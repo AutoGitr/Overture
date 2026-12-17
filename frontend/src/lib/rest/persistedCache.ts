@@ -1,4 +1,6 @@
-import { dehydrate, hydrate, type DehydratedState, type QueryKey } from "@tanstack/svelte-query";
+import { dehydrate, hydrate, type DehydratedState } from "@tanstack/svelte-query";
+import { isRecord } from "../utils/guards";
+import { present } from "../utils/present";
 import { queryClient, queryOperationId } from "./queryClient";
 
 /** The lists a reload draws before the server answers. */
@@ -18,6 +20,10 @@ const RESTORE_WAIT_MS = 1000;
 /** What a build saved; another build's shapes may differ, so it is not read. */
 type SavedCache = { version: string; state: DehydratedState };
 
+function isSavedCache(value: unknown): value is SavedCache {
+  return isRecord(value) && value.version === __APP_VERSION__;
+}
+
 let database: Promise<IDBDatabase> | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 let following = false;
@@ -25,7 +31,7 @@ let following = false;
 async function settled<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.addEventListener("success", () => resolve(request.result));
-    request.addEventListener("error", () => reject(request.error ?? new Error("IndexedDB failed")));
+    request.addEventListener("error", () => reject(present(request.error, "The request's error")));
   });
 }
 
@@ -42,13 +48,13 @@ async function store(mode: IDBTransactionMode): Promise<IDBObjectStore> {
   return (await database).transaction(STORE, mode).objectStore(STORE);
 }
 
-function kept(queryKey: QueryKey): boolean {
+function kept({ queryKey }: { queryKey: unknown }): boolean {
   return KEPT_OPERATIONS.has(queryOperationId(queryKey) ?? "");
 }
 
 async function save(): Promise<void> {
   const state = dehydrate(queryClient, {
-    shouldDehydrateQuery: (query) => query.state.status === "success" && kept(query.queryKey),
+    shouldDehydrateQuery: (query) => query.state.status === "success" && kept(query),
   });
   const saved: SavedCache = { version: __APP_VERSION__, state };
   await settled((await store("readwrite")).put(saved, ENTRY));
@@ -56,15 +62,13 @@ async function save(): Promise<void> {
 
 async function restore(): Promise<void> {
   try {
-    const saved = await settled(
-      (await store("readonly")).get(ENTRY) as IDBRequest<SavedCache | undefined>,
-    );
-    if (saved?.version !== __APP_VERSION__) return;
+    const saved: unknown = await settled((await store("readonly")).get(ENTRY));
+    if (!isSavedCache(saved)) return;
     hydrate(queryClient, saved.state);
     // Shown at once, but each view that reads one refetches it behind the
     // saved copy, as the realtime connection that would may never come up.
     void queryClient.invalidateQueries({
-      predicate: ({ queryKey }) => kept(queryKey),
+      predicate: kept,
       refetchType: "none",
     });
   } catch (error) {
@@ -76,11 +80,7 @@ function followChanges(): void {
   if (following) return;
   following = true;
   queryClient.getQueryCache().subscribe((event) => {
-    if (
-      event.type !== "updated" ||
-      event.action.type !== "success" ||
-      !kept(event.query.queryKey as QueryKey)
-    ) {
+    if (event.type !== "updated" || event.action.type !== "success" || !kept(event.query)) {
       return;
     }
     clearTimeout(saveTimer);

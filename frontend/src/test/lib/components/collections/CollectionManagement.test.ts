@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it } from "vitest";
 import CollectionPage from "../../../../lib/router/pages/CollectionPage.svelte";
+import { listCollectionsOptions } from "../../../../generated/rest/@tanstack/svelte-query.gen";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import {
   goToCollectionView,
@@ -13,7 +14,7 @@ import {
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { syncSelection } from "../../../../lib/stores/syncSelection.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
-import { mockFetchRoutes } from "../../../helpers/fetch";
+import { heldRoute, mockFetchRoutes } from "../../../helpers/fetch";
 import {
   appSettings,
   collectionCapabilities,
@@ -21,6 +22,7 @@ import {
   collectionRule,
   mediaSummary,
   artCandidate,
+  catalogStatus,
   mediaServers,
   withAsset,
 } from "../../../helpers/fixtures";
@@ -1002,5 +1004,123 @@ describe("collection management", () => {
       await missing.findByText("Set TMDB_READ_ACCESS_TOKEN to list the titles the library lacks."),
     ).toBeInTheDocument();
     expect(missing.queryByText("The library holds every title the lists do.")).toBeNull();
+  });
+
+  it("links the collection's copies and its OvertureDB entry, and exports it", async () => {
+    const copies = [
+      { server_id: 1, server_item_id: "a" },
+      { server_id: 2, server_item_id: "b" },
+    ];
+    settingsState.load(
+      appSettings({
+        media_servers: mediaServers("plex", "jellyfin"),
+        collections_supported: true,
+        overturedb_browse: true,
+      }),
+    );
+    const known = {
+      ...detail,
+      copies,
+      unsynced: true,
+      tmdb_collection_id: 10,
+      catalog_entry_key: "saga-10",
+    } as never;
+    const { calls } = mockFetchRoutes({
+      "/api/collections/defaults": {},
+      "/api/collections/capabilities": capabilities,
+      "/api/collection-groups": [],
+      "/api/collections/12": known,
+      "/api/collections/presets/export": { text: null, refused: [], warnings: [] },
+      "/api/catalog/status": catalogStatus({ enabled: true }),
+      "/api/catalog/collections/12/issue": { url: null },
+      "/api/media-server/links": [
+        { server_id: 1, item: "https://plex.test/{id}", collection: "https://plex.test/c/{id}" },
+        { server_id: 2, item: "https://jf.test/{id}", collection: "https://jf.test/c/{id}" },
+      ],
+      "/api/library/items": { items: [], total: 0 },
+      "/api/library/libraries": [movieLibrary],
+    });
+    goToCollectionView(detail, "themes");
+    renderWithQueryClient(CollectionPage);
+    expect(await screen.findByText("Unsynced")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Open in Plex" })).toHaveAttribute(
+      "href",
+      "https://plex.test/c/a",
+    );
+    expect(screen.getByRole("link", { name: "Open in Jellyfin" })).toHaveAttribute(
+      "href",
+      "https://jf.test/c/b",
+    );
+    await waitFor(() =>
+      expect(calls.some((call) => call.url === "/api/catalog/collections/12/issue")).toBe(true),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Export collection" }));
+    await waitFor(() => expect(calls.some((call) => call.url.includes("/export"))).toBe(true));
+    await fireEvent.click(await screen.findByRole("button", { name: "Open in OvertureDB" }));
+    await expect.poll(() => route.pathname).toContain("saga-10");
+  });
+
+  it("says where its art is not yet, opens each kind of it and clears all at once", async () => {
+    const undelivered = {
+      server_id: 1,
+      channel: "upload",
+      required: true,
+      delivered: false,
+      present: false,
+      checked_at: null,
+    } as const;
+    const art = withAsset(detail, "poster", {
+      url: "https://example.test/poster.jpg",
+      source: "tmdb",
+      status: "partial",
+      deliveries: [undelivered],
+    } as never);
+    const { calls } = mockFetchRoutes({
+      "/api/collections/defaults": {},
+      "/api/collections/capabilities": capabilities,
+      "/api/collection-groups": [],
+      "/api/collections/12": art,
+      "/api/collections/12/art": { status: "ok" },
+      "/api/art/removal-options": {
+        forget: { count: 1 },
+        delete_file: { count: 0 },
+        delete_from_server: { count: 0 },
+      },
+    });
+    goToCollectionView(detail, "art");
+    renderWithQueryClient(CollectionPage);
+    const poster = await screen.findByRole("tab", { name: "Poster" });
+    await waitFor(() =>
+      expect(poster.closest("[role=presentation]")).toHaveAttribute("title", "Not yet on Plex"),
+    );
+    await fireEvent.click(screen.getByRole("tab", { name: "Background" }));
+    await expect.poll(() => route.pathname).toContain("background");
+    await fireEvent.click(screen.getByRole("button", { name: /^Clear (all )?art/i }));
+    await answerConfirmation(true);
+    await waitFor(() => expect(calls.some((call) => call.init.method === "DELETE")).toBe(true));
+  });
+
+  it("shows no themes until the collection's details load", async () => {
+    const held = heldRoute();
+    mockFetchRoutes({ "/api/collections/12": held.route });
+    queryClient.setQueryData(listCollectionsOptions().queryKey, [detail]);
+    goToCollectionView(detail, "themes");
+    await expect.poll(() => route.pathname).toMatch(/themes$/);
+    renderWithQueryClient(CollectionPage);
+    expect(await screen.findByRole("heading", { name: "Saga" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    held.answer(detail);
+    expect(await screen.findByRole("textbox")).toBeInTheDocument();
+  });
+
+  it("shows no form until the collection's details load", async () => {
+    const held = heldRoute();
+    mockFetchRoutes({ "/api/collections/12": held.route });
+    queryClient.setQueryData(listCollectionsOptions().queryKey, [detail]);
+    goToCollectionView(detail, "configure");
+    renderWithQueryClient(CollectionPage);
+    expect(await screen.findByRole("heading", { name: "Saga" })).toBeInTheDocument();
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(document.querySelector("form")).toBeNull();
   });
 });

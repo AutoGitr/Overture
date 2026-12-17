@@ -1,10 +1,14 @@
 """The overture command checks, configures and hashes without starting the runtime."""
 
+lazy import getpass
 lazy import http.client
 lazy import io
 lazy import os
+lazy import runpy
 lazy import subprocess
+lazy import sys
 lazy import time
+lazy import warnings
 lazy from collections.abc import Iterator
 lazy from importlib.machinery import ModuleSpec
 lazy from ipaddress import ip_address
@@ -592,3 +596,52 @@ def test_check_requires_a_migration_head(
             cli.check(app_config)
     else:
         cli.check(app_config)
+
+
+def test_setup_switches_from_oidc_to_password(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "overture.env"
+    write_configuration(
+        path, {"OIDC_ISSUER_URL": "https://issuer.test", "OIDC_CLIENT_ID": "client"}
+    )
+    answers = iter(["plex", "http://127.0.0.1:32400", "password", "", "", "", ""])
+    monkeypatch.setattr("builtins.input", Mock(side_effect=answers))
+    secrets = Mock(side_effect=["server-key", "new password", "new password"])
+    monkeypatch.setattr(cli, "prompt_secret", secrets)
+
+    cli.main(["setup", "--config-file", str(path)])
+
+    saved = read_configuration(path)
+    assert not [key for key in saved if key.startswith("OIDC_")]
+    assert verify_password(b"new password", saved["APP_PASSWORD_HASH"].encode())
+
+
+def test_a_secret_is_never_asked_for_where_it_would_echo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def echoing(_label: str) -> str:
+        warnings.warn("Can not control echo", getpass.GetPassWarning, stacklevel=1)
+        return "shown"
+
+    monkeypatch.setattr(getpass, "getpass", echoing)
+    with pytest.raises(getpass.GetPassWarning):
+        cli.prompt_secret("Password: ")
+
+    def hiding(_label: str) -> str:
+        return "hidden"
+
+    monkeypatch.setattr(getpass, "getpass", hiding)
+    assert cli.prompt_secret("Password: ") == "hidden"
+
+
+def test_python_m_overture_runs_the_command(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr("sys.argv", ["overture", "--help"])
+    # Another test of this worker may have imported it.
+    monkeypatch.delitem(sys.modules, "overture.__main__", raising=False)
+    with pytest.raises(SystemExit) as stopped:
+        runpy.run_module("overture", run_name="__main__")
+    assert stopped.value.code == 0
+    assert "usage: overture" in capsys.readouterr().out

@@ -167,7 +167,7 @@ class Asset(SQLModel, table=True):
         sa_relationship_kwargs={"lazy": "joined", "order_by": "AssetDelivery.id"},
     )
 
-    def __init__(self, **data: Any) -> None:
+    def __init__(self, **data: object) -> None:
         super().__init__(**data)
         if "deliveries" not in data:
             self.deliveries = []

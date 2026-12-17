@@ -21,6 +21,10 @@ async def test_rejects_url_with_no_hostname() -> None:
     assert await module.is_private_url("http:///no-host") is True
 
 
+async def test_rejects_a_malformed_port() -> None:
+    assert await module.is_private_url("https://example.test:port/") is True
+
+
 async def test_rejects_explicit_loopback_literals() -> None:
     assert await module.is_private_url("http://localhost/") is True
     assert await module.is_private_url("http://127.0.0.1/") is True

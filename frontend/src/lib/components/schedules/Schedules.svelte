@@ -69,7 +69,7 @@
       .join(" · ");
   }
 
-  function runLabel(schedule: TSchedule): string {
+  function runLabel(schedule: TSchedule): string | null {
     switch (schedule.run_status) {
       case "queued": {
         return schedule.waiting_for ? `Queued behind ${schedule.waiting_for}` : "Queued";
@@ -81,7 +81,7 @@
         return "Running";
       }
       case "idle": {
-        return "";
+        return null;
       }
     }
   }
@@ -130,6 +130,7 @@
       <div class="schedule-list">
         {#each controller.schedules as schedule (schedule.id)}
           {const running = $derived(schedule.run_status === "running")}
+          {const runState = $derived(runLabel(schedule))}
           {const isEdited = $derived(controller.editingId === schedule.id)}
           <div class={["schedule-row", { edited: isEdited }]}>
             <div class="schedule-main">
@@ -152,16 +153,16 @@
                   {schedule.enabled ? "Enabled" : "Disabled"}
                 </span>
                 {@render badges(schedule)}
-                {#if schedule.run_status !== "idle"}
+                {#if runState}
                   <span
                     class={[
                       "badge",
                       {
-                        "badge-accent": schedule.run_status === "running",
-                        "badge-warning": schedule.run_status !== "running",
+                        "badge-accent": running,
+                        "badge-warning": !running,
                       },
                     ]}
-                    role="status">{runLabel(schedule)}</span
+                    role="status">{runState}</span
                   >
                 {/if}
               </div>

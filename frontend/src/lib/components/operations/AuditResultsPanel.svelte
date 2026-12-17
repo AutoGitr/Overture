@@ -58,7 +58,7 @@
   ]}
 >
   <JobResultsList
-    itemCount={auditState.shown.length}
+    rows={auditState.shown}
     total={auditState.items.length}
     itemSize={76}
     noun="results"
@@ -74,77 +74,73 @@
     onSelectAll={(checked) => auditState.setSelected(checked)}
     onToggleGroup={(key) => auditState.toggleGroup(key)}
   >
-    {#snippet row(idx: number, style: string)}
-      {const shown = $derived(auditState.shown[idx])}
-      {#if shown}
-        {const { index, item: result } = $derived(shown)}
-        <IssueRow
-          {style}
-          checked={result.selected && auditState.isActionable(result)}
-          disabled={locked || !auditState.isActionable(result)}
-          dimmed={result.refreshed}
-          flagged={result.status !== "phash_match"}
-          ontoggle={(range) => auditState.toggle(index, range)}
-        >
-          {#snippet title()}
-            {const href = $derived(auditResultHref(result))}
-            {#if href}
-              <a
-                class="issue-name truncate"
-                {href}
-                title="Open {result.title}"
-                onclick={closeWhenOpening}>{result.title}</a
-              >
-            {:else}
-              <span class="issue-name truncate" title={result.title}>{result.title}</span>
-            {/if}
-            <span class="badge {ASSET_BADGES[result.art_type]}"
-              >{ASSET_LABELS[result.art_type]}</span
+    {#snippet row(
+      { index, item: result }: (typeof auditState.shown)[number],
+      _position: number,
+      style: string,
+    )}
+      <IssueRow
+        {style}
+        checked={result.selected && auditState.isActionable(result)}
+        disabled={locked || !auditState.isActionable(result)}
+        dimmed={result.refreshed}
+        flagged={result.status !== "phash_match"}
+        ontoggle={(range) => auditState.toggle(index, range)}
+      >
+        {#snippet title()}
+          {const href = $derived(auditResultHref(result))}
+          {#if href}
+            <a
+              class="issue-name truncate"
+              {href}
+              title="Open {result.title}"
+              onclick={closeWhenOpening}>{result.title}</a
             >
-            <span class="badge {STATUS_BADGES[result.status] ?? 'badge-muted'}">
-              {AUDIT_STATUS_LABELS[result.status]}
+          {:else}
+            <span class="issue-name truncate" title={result.title}>{result.title}</span>
+          {/if}
+          <span class="badge {ASSET_BADGES[result.art_type]}">{ASSET_LABELS[result.art_type]}</span>
+          <span class="badge {STATUS_BADGES[result.status] ?? 'badge-muted'}">
+            {AUDIT_STATUS_LABELS[result.status]}
+          </span>
+          {#if result.server_id != null}
+            <ServerBadge serverId={result.server_id} name={result.server} />
+          {/if}
+          {#if result.hamming != null}
+            <span class="badge badge-accent">d={result.hamming}</span>
+          {/if}
+          {#if result.kind === "theme" && result.local_duration != null}
+            <span class="badge badge-muted">local {Math.round(result.local_duration)}s</span>
+          {/if}
+          {#if result.kind === "theme" && result.server_duration != null}
+            <span class="badge badge-muted">server {Math.round(result.server_duration)}s</span>
+          {/if}
+        {/snippet}
+        {#snippet meta()}
+          {#if result.reason}
+            <span class="truncate" title={result.reason}>{result.reason}</span>
+          {/if}
+          {#if result.local_path}
+            <span class="issue-folder truncate" title={result.local_path}>{result.local_path}</span>
+          {/if}
+          {#if result.refresh_error}
+            <span class="status-err truncate" title={result.refresh_error}
+              >{result.refresh_error}</span
+            >
+          {/if}
+        {/snippet}
+        {#snippet status()}
+          {#if result.refreshed}
+            <span class="status-ok" title="The media server now shows the local file">Fixed</span>
+          {:else if result.refresh_error}
+            <span class="status-err" title={result.refresh_error}>Not fixed</span>
+          {:else if awaitingServer(result)}
+            <span title="Waiting for the media server to show the local file">
+              <LoaderCircle size={14} class="animate-spin" />
             </span>
-            {#if result.server_id != null}
-              <ServerBadge serverId={result.server_id} name={result.server} />
-            {/if}
-            {#if result.hamming != null}
-              <span class="badge badge-accent">d={result.hamming}</span>
-            {/if}
-            {#if result.kind === "theme" && result.local_duration != null}
-              <span class="badge badge-muted">local {Math.round(result.local_duration)}s</span>
-            {/if}
-            {#if result.kind === "theme" && result.server_duration != null}
-              <span class="badge badge-muted">server {Math.round(result.server_duration)}s</span>
-            {/if}
-          {/snippet}
-          {#snippet meta()}
-            {#if result.reason}
-              <span class="truncate" title={result.reason}>{result.reason}</span>
-            {/if}
-            {#if result.local_path}
-              <span class="issue-folder truncate" title={result.local_path}
-                >{result.local_path}</span
-              >
-            {/if}
-            {#if result.refresh_error}
-              <span class="status-err truncate" title={result.refresh_error}
-                >{result.refresh_error}</span
-              >
-            {/if}
-          {/snippet}
-          {#snippet status()}
-            {#if result.refreshed}
-              <span class="status-ok" title="The media server now shows the local file">Fixed</span>
-            {:else if result.refresh_error}
-              <span class="status-err" title={result.refresh_error}>Not fixed</span>
-            {:else if awaitingServer(result)}
-              <span title="Waiting for the media server to show the local file">
-                <LoaderCircle size={14} class="animate-spin" />
-              </span>
-            {/if}
-          {/snippet}
-        </IssueRow>
-      {/if}
+          {/if}
+        {/snippet}
+      </IssueRow>
     {/snippet}
   </JobResultsList>
 </JobPanel>

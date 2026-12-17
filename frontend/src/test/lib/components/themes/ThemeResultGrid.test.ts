@@ -96,4 +96,10 @@ describe("ThemeResultGrid", () => {
     expect(themerrBadge).toBeInTheDocument();
     expect(themerrBadge).toHaveClass("badge", "badge-warning");
   });
+
+  it("shows nothing without results", () => {
+    const { container } = render(ThemeResultGrid, { results: [], onSelect: vi.fn() });
+
+    expect(container.querySelector(".theme-results")).toBeNull();
+  });
 });

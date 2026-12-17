@@ -39,17 +39,10 @@
     const timeout = setTimeout(() => (delayElapsed = true), loadDelayMs);
     return () => clearTimeout(timeout);
   });
-
-  function handleLoad() {
-    if (currentSrc) markImageLoaded(currentSrc);
-  }
-
-  function handleError() {
-    if (currentSrc) failedSources = [...failedSources, currentSrc];
-  }
 </script>
 
 {#if currentSrc}
+  {const shown = $derived(currentSrc)}
   <img
     {@attach (node) => () => {
       const requested = node.getAttribute("src");
@@ -59,10 +52,10 @@
     {loading}
     {fetchpriority}
     decoding="async"
-    src={currentSrc}
+    src={shown}
     referrerpolicy="no-referrer"
-    onload={handleLoad}
-    onerror={handleError}
+    onload={() => markImageLoaded(shown)}
+    onerror={() => (failedSources = [...failedSources, shown])}
   />
 {:else if !candidate}
   {@render placeholder()}

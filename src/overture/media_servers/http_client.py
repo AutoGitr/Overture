@@ -6,15 +6,18 @@ lazy from abc import ABC, abstractmethod
 lazy from collections import deque
 lazy from collections.abc import AsyncIterator, Callable, Collection, Hashable
 lazy from dataclasses import dataclass, field
-lazy from typing import Any, ClassVar, cast
+lazy from typing import ClassVar, Unpack
 
 lazy import httpx2
 
+lazy from overture.catalog_contract.contract import is_object
 lazy from overture.config import MediaServerConfig
 lazy from overture.domain import ArtType, MediaServerState
 lazy from overture.integrations.http import (
     ClientFactory,
     LazyClient,
+    QueryParams,
+    RequestOptions,
     create_client,
     request_with_retry,
 )
@@ -107,13 +110,9 @@ def server_answer(response: httpx2.Response, *, secrets: tuple[str, ...] = ()) -
         body: object = response.json()
     except ValueError:
         body = None
-    if isinstance(body, dict):
-        problem = cast("dict[str, object]", body)
+    if is_object(body):
         text = str(
-            problem.get("detail")
-            or problem.get("title")
-            or problem.get("Message")
-            or text
+            body.get("detail") or body.get("title") or body.get("Message") or text
         )
     return sanitise_error(" ".join(text.split()), secrets=secrets)[:_ANSWER_LENGTH]
 
@@ -184,12 +183,12 @@ class MediaServerHttpClient(ABC):
         await self._cache.close()
         await self._client.close()
 
-    async def _get(self, path: str, **kwargs: Any) -> Any:
+    async def _get(self, path: str, **options: Unpack[RequestOptions]) -> object:
         """Perform a retrying GET request and return the decoded JSON body."""
-        return self._json(await self._request("GET", path, **kwargs))
+        return self._json(await self._request("GET", path, **options))
 
     @staticmethod
-    def _json(response: httpx2.Response) -> Any:
+    def _json(response: httpx2.Response) -> object:
         try:
             return response.json()
         except ValueError as exc:
@@ -231,14 +230,17 @@ class MediaServerHttpClient(ABC):
         path: str,
         *,
         answered: Collection[int] = (),
-        **kwargs: Any,
+        idempotent: bool = False,
+        **options: Unpack[RequestOptions],
     ) -> httpx2.Response:
         """Send a request; a failure raises, except the *answered* statuses."""
         client = await self.get_client()
         try:
             # Mutations may queue work or upload files; request_with_retry
             # never repeats them.
-            response = await request_with_retry(client, method, path, **kwargs)
+            response = await request_with_retry(
+                client, method, path, idempotent=idempotent, **options
+            )
             if response.status_code in answered:
                 self.health.record(MediaServerState.REACHABLE)
                 return response
@@ -254,7 +256,7 @@ class MediaServerHttpClient(ABC):
         self,
         path: str,
         *,
-        params: dict[str, Any] | None,
+        params: QueryParams | None,
         parse: Callable[[object], Page[T]],
         identity: Callable[[T], str] | None,
     ) -> list[T]:
@@ -270,7 +272,7 @@ class MediaServerHttpClient(ABC):
         self,
         path: str,
         *,
-        params: dict[str, Any] | None,
+        params: QueryParams | None,
         parse: Callable[[object], Page[T]],
         identity: Callable[[T], str] | None,
         track_all_ids: bool = True,

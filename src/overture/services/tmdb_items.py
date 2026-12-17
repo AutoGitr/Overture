@@ -10,6 +10,7 @@ lazy import asyncio
 lazy import logging
 lazy from collections.abc import AsyncGenerator, Mapping
 lazy from contextlib import asynccontextmanager, nullcontext
+lazy from typing import Literal
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -30,6 +31,7 @@ lazy from overture.integrations.tmdb import (
     TMDBClient,
     TmdbCollection,
     TmdbDetails,
+    TmdbNamedKind,
     TmdbPerson,
     TmdbTitle,
 )
@@ -241,41 +243,38 @@ class TmdbItemsService:
         return details
 
     async def _titles_of(
-        self, media_type: MediaType, query: str, by: TmdbSearchBy
+        self,
+        media_type: MediaType,
+        query: str,
+        by: TmdbNamedKind | Literal[TmdbSearchBy.PERSON, TmdbSearchBy.LIST],
     ) -> tuple[str | None, tuple[TmdbTitle, ...]]:
         """The first match of a person, company, keyword or list, and its titles."""
         tmdb_id = tmdb_page_id(query)
-        match by:
-            case TmdbSearchBy.PERSON:
-                person = (
-                    await self._tmdb.get_person(tmdb_id)
-                    if tmdb_id
-                    else next(iter(await self._tmdb.search_people(query)), None)
-                )
-                if person is None:
-                    return None, ()
-                return person.name, await self._tmdb.person_titles(
-                    person.tmdb_id, media_type
-                )
-            case TmdbSearchBy.COMPANY | TmdbSearchBy.KEYWORD:
-                named = (
-                    await self._tmdb.get_named(by, tmdb_id)
-                    if tmdb_id
-                    else next(iter(await self._tmdb.search_named(by, query)), None)
-                )
-                if named is None:
-                    return None, ()
-                return named.name, await self._tmdb.discover(
-                    media_type, by, named.tmdb_id
-                )
-            case TmdbSearchBy.LIST:
-                if tmdb_id is None:
-                    return None, ()
-                return await self._tmdb.get_list_name(tmdb_id), (
-                    await self._tmdb.list_titles(tmdb_id, media_type)
-                )
-            case TmdbSearchBy.TITLE:
+        if by is TmdbSearchBy.LIST:
+            if tmdb_id is None:
                 return None, ()
+            return await self._tmdb.get_list_name(tmdb_id), (
+                await self._tmdb.list_titles(tmdb_id, media_type)
+            )
+        if by is TmdbSearchBy.PERSON:
+            person = (
+                await self._tmdb.get_person(tmdb_id)
+                if tmdb_id
+                else next(iter(await self._tmdb.search_people(query)), None)
+            )
+            if person is None:
+                return None, ()
+            return person.name, await self._tmdb.person_titles(
+                person.tmdb_id, media_type
+            )
+        named = (
+            await self._tmdb.get_named(by, tmdb_id)
+            if tmdb_id
+            else next(iter(await self._tmdb.search_named(by, query)), None)
+        )
+        if named is None:
+            return None, ()
+        return named.name, await self._tmdb.discover(media_type, by, named.tmdb_id)
 
     async def _title_search(
         self, media_type: MediaType, query: str
@@ -528,12 +527,8 @@ class TmdbItemsService:
         self, item: MediaItem, source: LibraryChangeSource, queued: QueuedJob | None
     ) -> ItemSelectionResponse:
         """Announce the item and return it with the selection's outcome."""
-        read = (
-            await emit_library_item_upserted(
-                item.id, source, self._publisher, database=self._database
-            )
-            if item.id is not None
-            else None
+        read = await emit_library_item_upserted(
+            stored_id(item), source, self._publisher, database=self._database
         )
         if read is None:
             raise NotFoundError("Item not found")

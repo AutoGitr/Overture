@@ -5,7 +5,7 @@ lazy from collections.abc import Collection, Iterable, Mapping, Sequence
 lazy from dataclasses import dataclass, field
 lazy from datetime import date, datetime
 lazy from itertools import batched
-lazy from typing import Any, NamedTuple, cast
+lazy from typing import Any, NamedTuple
 
 lazy from sqlalchemy import ColumnElement
 lazy from sqlmodel import and_, col, func, select
@@ -21,6 +21,7 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.models.term import MediaItemTerm, Term
 lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.db.tables import select_columns
 lazy from overture.domain import MediaType, TermKind
 
 
@@ -131,7 +132,7 @@ class TermSelection:
 
 
 def _select_items() -> Select[Any]:
-    return cast("Select[Any]", select(*_ITEM_COLUMNS)).join(
+    return select_columns(_ITEM_COLUMNS).join(
         MediaItemCopy, col(MediaItemCopy.media_item_id) == col(MediaItem.id)
     )
 
@@ -176,7 +177,7 @@ class CollectionItemRepository:
             ),
         )
         stmt = (
-            cast("Select[Any]", select(*_ITEM_COLUMNS))
+            select_columns(_ITEM_COLUMNS)
             .outerjoin(MediaItemCopy, in_collection)
             .join(
                 MediaCollectionMember,

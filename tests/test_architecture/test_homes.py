@@ -105,6 +105,12 @@ HOMES: dict[str, tuple[re.Pattern[str], frozenset[str]]] = {
         re.compile(r"Depends\(require_media_server\)"),
         frozenset({"routers/auth.py"}),
     ),
+    "type casts": (
+        # A cast is believed, never checked: check the value with a guard such
+        # as is_object, or annotate what a library returns untyped.
+        re.compile(r"\bcast\("),
+        frozenset(),
+    ),
     "SQLite files": (
         re.compile(r"\bsqlite3\.connect\("),
         frozenset(

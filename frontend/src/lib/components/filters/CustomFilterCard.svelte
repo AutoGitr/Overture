@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inPlace } from "../../utils/draft.svelte";
   import { TEXT_LIMITS } from "../../../generated/settings";
   import { createMutation, createQuery } from "@tanstack/svelte-query";
   import { untrack } from "svelte";
@@ -104,15 +105,14 @@
     draft = copyOf(selected);
   }
 
-  async function save(asNew: boolean) {
-    if (!draft) return;
-    const body = { name: draft.name, media_type: mediaType, criteria: draft.criteria };
+  async function save({ id, name, criteria }: Draft, asNew = false) {
+    const body = { name, media_type: mediaType, criteria };
     failure = "";
     try {
       const stored =
-        draft.id === null || asNew
+        id === null || asNew
           ? await create.mutateAsync({ body })
-          : await update.mutateAsync({ body, path: { filter_id: draft.id } });
+          : await update.mutateAsync({ body, path: { filter_id: id } });
       await invalidateTags(["library-filters"]);
       filterId = stored.id;
       // The same filter saved keeps its ID, so the draft is taken anew.
@@ -122,9 +122,7 @@
     }
   }
 
-  async function forget() {
-    if (!selected) return;
-    const target = selected;
+  async function forget(target: SavedFilterRead) {
     const confirmed = await confirmAction({
       title: `Delete the filter "${target.name}"?`,
       message: "Criteria it was inserted into keep their copy.",
@@ -152,8 +150,12 @@
       <Select id="custom-filter" disabled={busy} options={filterOptions} bind:value={filterId} />
       <button type="button" class="btn btn-secondary btn-sm" onclick={startNew}>New</button>
       {#if selected}
-        <button type="button" class="btn btn-secondary btn-sm" onclick={forget} disabled={busy}
-          >Delete</button
+        {const target = $derived(selected)}
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          onclick={async () => forget(target)}
+          disabled={busy}>Delete</button
         >
       {/if}
     </div>
@@ -168,6 +170,7 @@
   {/if}
 
   {#if draft}
+    {const edited = $derived(draft)}
     <div class="editor">
       <FieldRow label="Name" for="custom-filter-name">
         <input
@@ -178,7 +181,7 @@
       </FieldRow>
       {#if capabilities.data}
         <CriteriaEditor
-          bind:group={draft.criteria}
+          group={inPlace(() => edited.criteria)}
           fields={capabilities.data.fields}
           sources={capabilities.data.sources}
           {mediaType}
@@ -200,14 +203,14 @@
           <button
             type="button"
             class="btn btn-secondary btn-sm"
-            onclick={async () => save(true)}
+            onclick={async () => save(edited, true)}
             disabled={busy || !draft.name.trim()}>Save as new</button
           >
         {/if}
         <button
           type="button"
           class="btn btn-primary btn-sm"
-          onclick={async () => save(false)}
+          onclick={async () => save(edited)}
           disabled={busy || !changed || !draft.name.trim()}>Save filter</button
         >
       </div>

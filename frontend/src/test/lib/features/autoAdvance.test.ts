@@ -2,7 +2,13 @@ import { toLibrarySummary } from "../../../lib/rest/mediaItemSummary";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listItemsOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import { queryClient } from "../../../lib/rest/queryClient";
-import { goToItemArt, goToItemThemes, goToSeason, route } from "../../../lib/router/routes";
+import {
+  goToItemArt,
+  goToItemThemes,
+  goToSeason,
+  route,
+  goToItemView,
+} from "../../../lib/router/routes";
 import { settingsState } from "../../../lib/stores/settingsState.svelte";
 import { sidebarState } from "../../../lib/stores/sidebarState.svelte";
 import {
@@ -16,6 +22,7 @@ import {
   preloadNextItem,
   scheduleAutoAdvance,
   type AutoAdvanceSettings,
+  handleFirstSelectionAdvance,
 } from "../../../lib/features/autoAdvance";
 import { appSettings, assetFile, mediaItem, season, withAsset } from "../../helpers/fixtures";
 import { showInSidebar } from "../../helpers/sidebar";
@@ -30,10 +37,15 @@ vi.mock("../../../lib/router/routes", () => {
   return {
     goToItemArt: vi.fn(),
     goToItemThemes: vi.fn(),
+    goToItemView: vi.fn(),
     goToSeason: vi.fn(),
+    routedItemView: () => ({ mode: "art", artSubTab: "poster", drillSeasonNum: null }),
     route: shown,
     routeScope: () => ({ source: "library", tab: "movie", mode: "items" }),
-    routedItem: () => ({ kind: "item", id: Number(/^\/\w+\/(\d+)-/.exec(shown.pathname)?.[1]) }),
+    routedItem: () => {
+      const id = /^\/\w+\/(\d+)-/.exec(shown.pathname)?.[1];
+      return id ? { kind: "item", id: Number(id) } : null;
+    },
     routedItemId: () => Number(/^\/\w+\/(\d+)-/.exec(shown.pathname)?.[1]),
     routedCollectionId: () => null,
     routedCatalogEntry: () => null,
@@ -306,6 +318,33 @@ describe("next item navigation", () => {
     vi.advanceTimersByTime(300);
     expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 200 }));
   });
+
+  it("opens a show at its seasons once only they are left", () => {
+    const next = {
+      ...complete,
+      media_type: "show" as const,
+      season_posters_status: "missing" as const,
+      art_status: "partial" as const,
+    };
+    setLibrary([next]);
+    advanceToNextItem(current, { ...baseSettings, auto_advance_skip_completed: true });
+    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), {
+      subtab: "seasons",
+    });
+  });
+
+  it("opens art to improve at its poster when themes are not chosen", () => {
+    const next = { ...complete, art_status: "partial" as const };
+    setLibrary([next]);
+    advanceToNextItem(current, {
+      ...baseSettings,
+      workflow: "art",
+      auto_advance_skip_completed: true,
+    });
+    expect(goToItemArt).toHaveBeenCalledExactlyOnceWith(toLibrarySummary(next), {
+      subtab: "poster",
+    });
+  });
 });
 
 describe("the walk through the sidebar", () => {
@@ -357,6 +396,12 @@ describe("the walk through the sidebar", () => {
       { kind: "item", id: 200 },
       { kind: "item", id: 100 },
     ]);
+  });
+
+  it("starts on a page that opens no row of the sidebar", () => {
+    route.pathname = "/settings";
+    beginAutoAdvance();
+    expect(sidebarState.walk?.key).toBeNull();
   });
 });
 
@@ -467,6 +512,60 @@ describe("asynchronous navigation safety", () => {
     vi.advanceTimersByTime(300);
     expect(goToSeason).not.toHaveBeenCalled();
   });
+
+  it("runs only the last of two advances scheduled for one selection", () => {
+    vi.useFakeTimers();
+    const context = beginAutoAdvance();
+    const first = vi.fn<() => void>();
+    const last = vi.fn<() => void>();
+    scheduleAutoAdvance(first, context, 300);
+    scheduleAutoAdvance(last, context, 300);
+    vi.runAllTimers();
+    expect(first).not.toHaveBeenCalled();
+    expect(last).toHaveBeenCalledOnce();
+  });
+
+  it("goes from the last artwork to the theme", async () => {
+    vi.useFakeTimers();
+    await handleArtworkSelectionAdvance({
+      item: current,
+      artType: "background",
+      seasonId: null,
+      context: beginAutoAdvance(),
+    });
+    vi.runAllTimers();
+    expect(goToItemThemes).toHaveBeenCalledExactlyOnceWith(current);
+  });
+
+  it("stays after a selection, reading no seasons, while auto-advance is off", async () => {
+    vi.useFakeTimers();
+    settingsState.load(appSettings({ ...baseSettings, auto_advance: "off" }));
+    const query = vi.spyOn(queryClient, "query");
+    setLibrary([mediaItem({ id: 200 })]);
+    await handleArtworkSelectionAdvance({
+      item: mediaItem({ id: 100, media_type: "show" }),
+      artType: "poster",
+      seasonId: null,
+      context: beginAutoAdvance(),
+    });
+    handleThemeSelectionAdvance(current, beginAutoAdvance());
+    vi.runAllTimers();
+    expect(query).not.toHaveBeenCalled();
+    expect(goToItemArt).not.toHaveBeenCalled();
+    expect(goToItemThemes).not.toHaveBeenCalled();
+  });
+
+  it("opens a title's stored item though its seasons cannot be read", async () => {
+    const show = mediaItem({ id: 100, media_type: "show" });
+    vi.spyOn(queryClient, "query").mockRejectedValueOnce(new Error("Seasons failed"));
+    await handleFirstSelectionAdvance(
+      show,
+      { artType: "poster", seasonNum: null },
+      beginAutoAdvance(),
+    );
+    expect(goToItemView).toHaveBeenCalledOnce();
+    expect(goToItemArt).not.toHaveBeenCalled();
+  });
 });
 
 describe("next item preloading", () => {
@@ -513,5 +612,12 @@ describe("next item preloading", () => {
 
     expect(preloadImages).not.toHaveBeenCalled();
     expect(prefetchItemPage).not.toHaveBeenCalled();
+  });
+
+  it("prepares a listed item the app has not loaded, without its images", () => {
+    showInSidebar({ current: { type: "movie", itemIds: [100, 200] } });
+    preloadNextItem(current, { ...baseSettings, auto_advance_skip_completed: true });
+    expect(prefetchItemPage).toHaveBeenCalledExactlyOnceWith(200, "poster");
+    expect(preloadImages).not.toHaveBeenCalled();
   });
 });

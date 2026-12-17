@@ -50,8 +50,8 @@ class TestBackgroundJobState:
         async def job() -> None:
             await event.wait()
 
-        assert slot.start_with_context(lambda _: job()) is True
-        assert slot.start_with_context(lambda _: job()) is False
+        assert slot.start_with_context(lambda _: job())
+        assert slot.start_with_context(lambda _: job()) is None
         assert slot.running is True
 
         slot.request_stop()
@@ -70,7 +70,7 @@ class TestBackgroundJobState:
         async def job() -> None:
             await asyncio.Event().wait()
 
-        assert slot.start_with_context(lambda _: job()) is True
+        assert slot.start_with_context(lambda _: job())
         task = slot.task
         assert task is not None
         task.cancel()
@@ -86,7 +86,7 @@ class TestBackgroundJobState:
         async def job() -> None:
             await asyncio.Event().wait()
 
-        assert registry.art_match.start_with_context(lambda _: job()) is True
+        assert registry.art_match.start_with_context(lambda _: job())
         await asyncio.sleep(0)
         await registry.stop()
 
@@ -108,9 +108,11 @@ class TestBackgroundJobState:
         )
 
         async def job(context: JobContext) -> None:
-            await context.publish_lifecycle(LifecycleStatus.PROGRESS, done=1, total=2)
+            await context.publish_lifecycle(
+                LifecycleStatus.PROGRESS, {"done": 1, "total": 2}
+            )
 
-        assert slot.start_with_context(job) is True
+        assert slot.start_with_context(job)
         await slot.wait_idle()
         assert [event for event, _ in publisher.events] == [
             "sync.progress",

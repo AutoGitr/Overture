@@ -24,8 +24,8 @@
   let {
     label,
     initialQuery,
-    videoIds = [],
-    present = (results) => results.map((result) => ({ ...result, badges: [] })),
+    videoIds,
+    present,
     currentYoutubeId = null,
     busyVideoId = null,
     busy = false,
@@ -35,9 +35,9 @@
     label: string;
     initialQuery: string;
     /** Videos shown with their metadata whatever is searched for. */
-    videoIds?: string[];
+    videoIds: string[];
     /** Turn the fetched videos into the grid's results. */
-    present?: (results: ThemeSearchResult[]) => ThemeSearchResultItem[];
+    present: (results: ThemeSearchResult[]) => ThemeSearchResultItem[];
     currentYoutubeId?: string | null;
     busyVideoId?: string | null;
     /** A selection is under way, so no other can start. */

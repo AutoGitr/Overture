@@ -17,7 +17,11 @@
 
   const id = $props.id();
   let options = $derived(
-    dimensions.map((entry) => ({ value: entry.dimension, label: entry.label })),
+    dimensions.map((entry) => ({
+      value: entry.dimension,
+      label: entry.label,
+      choose: () => onchoose(entry),
+    })),
   );
 </script>
 
@@ -26,12 +30,6 @@
     id="{id}-dimension"
     {options}
     placeholder="{DIMENSION_LABELS[value]} (not offered for these libraries)"
-    bind:value={
-      () => value,
-      (dimension) => {
-        const chosen = dimensions.find((entry) => entry.dimension === dimension);
-        if (chosen) onchoose(chosen);
-      }
-    }
+    {value}
   />
 </FieldRow>

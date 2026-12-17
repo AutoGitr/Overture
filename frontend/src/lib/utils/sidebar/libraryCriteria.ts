@@ -124,7 +124,7 @@ export function criteriaPredicate(
       ...current.conditions.map((condition) =>
         isStatusCondition(condition)
           ? matchesStatus(STATUS_VALUES[condition.field](item), condition.operator, condition.value)
-          : (matched.get(condition)?.has(item.id) ?? false),
+          : matched.get(condition)?.has(item.id) === true,
       ),
       ...current.groups
         .filter((nested) => !isEmptyCriteria(nested))

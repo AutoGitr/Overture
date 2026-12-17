@@ -10,7 +10,7 @@ not list matches nothing, as it would in Plex itself.
 """
 
 lazy import urllib.parse
-lazy from collections.abc import Mapping
+lazy from collections.abc import Callable, Mapping
 lazy from contextlib import suppress
 lazy from dataclasses import dataclass
 lazy from datetime import UTC, date, datetime, timedelta
@@ -62,6 +62,8 @@ _NUMBER_OPERATORS: frozendict[FilterOperator, str] = frozendict(
 #: Keys by folded name and key, per Plex field; a name can stand for several keys.
 type PlexChoices = Mapping[str, Mapping[str, tuple[str, ...]]]
 type Pair = tuple[str, str]
+#: What a condition compares a field with.
+type _Value = str | int | float | bool
 
 
 def plex_field(field: FilterField) -> PlexField:
@@ -124,11 +126,6 @@ def _nested(terms: list[list[Pair]], joiner: str) -> list[Pair]:
     if len(terms) == 1:
         return terms[0]
     return [("push", "1"), *_group(terms, joiner), ("pop", "1")]
-
-
-def _number(value: float, plex: PlexField) -> str:
-    scaled = value * plex.scale
-    return str(int(scaled)) if plex.type == "integer" else f"{scaled:g}"
 
 
 def _epoch(day: date) -> str:
@@ -203,6 +200,55 @@ def _text(key: str, operator: FilterOperator, value: str) -> list[Pair]:
     return [_op(key, "!=", value)]
 
 
+def _number(key: str, operator: FilterOperator, value: _Value) -> list[Pair]:
+    return [_op(key, _NUMBER_OPERATORS[operator], f"{float(value):g}")]
+
+
+def _integer(key: str, operator: FilterOperator, value: _Value) -> list[Pair]:
+    return [_op(key, _NUMBER_OPERATORS[operator], int(float(value)))]
+
+
+def _string(key: str, operator: FilterOperator, value: _Value) -> list[Pair]:
+    return _text(key, operator, str(value))
+
+
+def _boolean(key: str, operator: FilterOperator, value: _Value) -> list[Pair]:
+    flag = bool(value) is (operator is FilterOperator.IS)
+    # A show matches "=0" by any one episode without it, and "!=1" only
+    # when no episode has it.
+    if not flag and key.startswith("episode."):
+        return [_op(key, "!=", 1)]
+    return [(key, "1" if flag else "0")]
+
+
+def _date(key: str, operator: FilterOperator, value: _Value) -> list[Pair]:
+    match operator:
+        case FilterOperator.IN_LAST:
+            return [_op(key, ">>=", f"-{value}d")]
+        case FilterOperator.NOT_IN_LAST:
+            return [_op(key, "<<=", f"-{value}d")]
+        case FilterOperator.BEFORE:
+            return [_op(key, "<<=", _epoch(date.fromisoformat(str(value))))]
+        case _:
+            after = date.fromisoformat(str(value)) + timedelta(days=1)
+            return [_op(key, ">>=", str(int(_epoch(after)) - 1))]
+
+
+#: How a condition on a field of each type is written, but for a tag, whose value
+#: stands for the keys Plex lists.
+_WRITERS: frozendict[
+    PlexFieldType, Callable[[str, FilterOperator, _Value], list[Pair]]
+] = frozendict(
+    {
+        "string": _string,
+        "boolean": _boolean,
+        "integer": _integer,
+        "float": _number,
+        "date": _date,
+    }
+)
+
+
 def _field_pairs(
     condition: FieldCondition, media_type: MediaType, choices: PlexChoices
 ) -> list[Pair]:
@@ -211,34 +257,12 @@ def _field_pairs(
     plex = plex_field(condition.field)
     key = plex.key_for(media_type)
     operator, value = condition.operator, condition.value
-    match plex.type:
-        case "string":
-            return _text(key, operator, str(value))
-        case "tag":
-            keys = choices.get(key, {}).get(str(value).casefold(), (_MISSING_TAG,))
-            return _tag(key, operator, keys)
-        case "boolean":
-            flag = bool(value) is (operator is FilterOperator.IS)
-            # A show matches "=0" by any one episode without it, and "!=1" only
-            # when no episode has it.
-            if not flag and key.startswith("episode."):
-                return [_op(key, "!=", 1)]
-            return [(key, "1" if flag else "0")]
-        case "integer" | "float" if plex.scale != 1:
-            return _whole_units(key, operator, float(value), plex.scale)
-        case "integer" | "float":
-            return [_op(key, _NUMBER_OPERATORS[operator], _number(float(value), plex))]
-        case "date":
-            match operator:
-                case FilterOperator.IN_LAST:
-                    return [_op(key, ">>=", f"-{value}d")]
-                case FilterOperator.NOT_IN_LAST:
-                    return [_op(key, "<<=", f"-{value}d")]
-                case FilterOperator.BEFORE:
-                    return [_op(key, "<<=", _epoch(date.fromisoformat(str(value))))]
-                case _:
-                    after = date.fromisoformat(str(value)) + timedelta(days=1)
-                    return [_op(key, ">>=", str(int(_epoch(after)) - 1))]
+    if plex.type == "tag":
+        keys = choices.get(key, {}).get(str(value).casefold(), (_MISSING_TAG,))
+        return _tag(key, operator, keys)
+    if plex.scale != 1:
+        return _whole_units(key, operator, float(value), plex.scale)
+    return _WRITERS[plex.type](key, operator, value)
 
 
 def _label_pairs(
@@ -285,21 +309,23 @@ def _group_pairs(
     return _group(terms, "and" if group.mode == "all" else "or")
 
 
-def plex_operators(plex_type: PlexFieldType) -> frozenset[str]:
-    """The Plex operators Overture writes for a field type.
+#: The operators written for each field type. A boolean's "is not" is written as
+#: "is" of the other value, so Plex's "!=" is covered as well.
+_OPERATORS: frozendict[PlexFieldType, frozenset[str]] = frozendict(
+    {
+        "string": frozenset(_STRING_OPERATORS.values()),
+        "integer": frozenset(_NUMBER_OPERATORS.values()),
+        "float": frozenset(_NUMBER_OPERATORS.values()),
+        "tag": frozenset({"=", "!="}),
+        "boolean": frozenset({"=", "!="}),
+        "date": frozenset({">>=", "<<="}),
+    }
+)
 
-    A boolean's *is not* is written as *is* of the other value, so Plex's
-    ``!=`` is covered as well.
-    """
-    match plex_type:
-        case "string":
-            return frozenset(_STRING_OPERATORS.values())
-        case "integer" | "float":
-            return frozenset(_NUMBER_OPERATORS.values())
-        case "tag" | "boolean":
-            return frozenset({"=", "!="})
-        case "date":
-            return frozenset({">>=", "<<="})
+
+def plex_operators(plex_type: PlexFieldType) -> frozenset[str]:
+    """The Plex operators Overture writes for a field type."""
+    return _OPERATORS[plex_type]
 
 
 def plex_sort(order: CollectionOrder) -> str:
@@ -357,6 +383,7 @@ class DecompiledQuery:
 #: Tag names by Plex field and tag key, as the section lists them.
 type PlexNames = Mapping[str, Mapping[str, str]]
 type _Term = FieldCondition | FilterGroup
+type _Operand = tuple[FilterOperator, _Value]
 
 _STRING_FROM_PLEX = {plex: ours for ours, plex in _STRING_OPERATORS.items()}
 _NUMBER_FROM_PLEX = {plex: ours for ours, plex in _NUMBER_OPERATORS.items()}
@@ -395,6 +422,47 @@ def _from_epoch(value: str, offset: int = 0) -> str:
     return moment.date().isoformat()
 
 
+def _read_string(operator: str, value: str, _scale: int) -> _Operand:
+    return _STRING_FROM_PLEX[operator], value
+
+
+def _read_boolean(operator: str, value: str, _scale: int) -> _Operand:
+    # Plex writes "is false" as "!=1", and reads "=0" as well.
+    return FilterOperator.IS, (value == "1") is (operator == "=")
+
+
+def _read_number(operator: str, value: str, scale: int) -> _Operand:
+    number = float(value) / scale
+    return (
+        _NUMBER_FROM_PLEX[operator],
+        int(number) if number.is_integer() else number,
+    )
+
+
+def _read_date(operator: str, value: str, _scale: int) -> _Operand:
+    if value.startswith("-") and value.endswith("d"):
+        days = int(value[1:-1])
+        if operator == ">>=":
+            return FilterOperator.IN_LAST, days
+        return FilterOperator.NOT_IN_LAST, days
+    if operator == "<<=":
+        return FilterOperator.BEFORE, _from_epoch(value)
+    after = date.fromisoformat(_from_epoch(value, 1)) - timedelta(days=1)
+    return FilterOperator.AFTER, after.isoformat()
+
+
+#: How a term on a field of each type is read back, but for a tag's.
+_READERS: frozendict[PlexFieldType, Callable[[str, str, int], _Operand]] = frozendict(
+    {
+        "string": _read_string,
+        "boolean": _read_boolean,
+        "integer": _read_number,
+        "float": _read_number,
+        "date": _read_date,
+    }
+)
+
+
 class _Decompiler:
     def __init__(self, media_type: MediaType, names: PlexNames) -> None:
         self._media_type = media_type
@@ -416,41 +484,18 @@ class _Decompiler:
 
     def _operand(
         self, plex: PlexField, key: str, operator: str, value: str
-    ) -> tuple[FilterOperator, str | int | float | bool]:
-        match plex.type:
-            case "string":
-                return _STRING_FROM_PLEX[operator], value
-            case "tag":
-                listed = self._names.get(key, {})
-                names = {
-                    tag if plex.keyed and tag in listed else listed[tag]
-                    for tag in value.split(",")
-                }
-                if len(names) != 1 or operator not in {"=", "!="}:
-                    raise ValueError
-                negated = operator == "!="
-                return (
-                    FilterOperator.IS_NOT if negated else FilterOperator.IS,
-                    names.pop(),
-                )
-            case "boolean":
-                # Plex writes "is false" as "!=1", and reads "=0" as well.
-                return FilterOperator.IS, (value == "1") is (operator == "=")
-            case "integer" | "float":
-                number = float(value) / plex.scale
-                return _NUMBER_FROM_PLEX[operator], int(
-                    number
-                ) if number.is_integer() else number
-            case "date":
-                if value.startswith("-") and value.endswith("d"):
-                    days = int(value[1:-1])
-                    if operator == ">>=":
-                        return FilterOperator.IN_LAST, days
-                    return FilterOperator.NOT_IN_LAST, days
-                if operator == "<<=":
-                    return FilterOperator.BEFORE, _from_epoch(value)
-                after = date.fromisoformat(_from_epoch(value, 1)) - timedelta(days=1)
-                return FilterOperator.AFTER, after.isoformat()
+    ) -> _Operand:
+        if plex.type != "tag":
+            return _READERS[plex.type](operator, value, plex.scale)
+        listed = self._names.get(key, {})
+        names = {
+            tag if plex.keyed and tag in listed else listed[tag]
+            for tag in value.split(",")
+        }
+        if len(names) != 1 or operator not in {"=", "!="}:
+            raise ValueError
+        negated = operator == "!="
+        return FilterOperator.IS_NOT if negated else FilterOperator.IS, names.pop()
 
     def group(self, pairs: list[Pair], start: int) -> tuple[FilterGroup, int]:
         """Read terms up to the matching ``pop``, returning the index after it."""

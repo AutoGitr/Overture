@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { hasKey } from "../utils/guards";
   import { CatalogBrowsing } from "../features/catalog/catalogBrowsing.svelte";
   import { createMutation, createQuery } from "@tanstack/svelte-query";
   import {
@@ -141,6 +142,8 @@
     ["all", "All selected"],
   ] as const;
 
+  type SectionKey = Exclude<FilterKey, "libraries">;
+
   /** The choices of each section that picks one value. */
   const CHOICES = {
     monitored: { options: MONITOR_OPTIONS },
@@ -195,21 +198,22 @@
   let metadataIssueOptions = $derived(
     metadataIssuesFor(uiState.sidebarTab, catalogEnabled, uiState.sidebarMode),
   );
+  /** Every section but the libraries, which have their own layout above the rest. */
   let groupedSections = $derived.by(() => {
     const shown = filterSections(uiState.sidebarMode, {
       tab: uiState.sidebarTab,
       catalogEnabled,
       smart: !!capabilities.data?.smart,
       collections: settingsState.current.collections_supported,
-    });
+    }).filter((key) => key !== "libraries");
     return keysOf(FILTER_GROUPS)
       .map((group) => [group, shown.filter((key) => FILTERS[key].group === group)] as const)
       .filter(([, keys]) => keys.length > 0);
   });
 
   /** Splits *keys* into runs of neighbours offering the same choices. */
-  function choiceRuns(keys: readonly FilterKey[]): FilterKey[][] {
-    const runs: FilterKey[][] = [];
+  function choiceRuns(keys: readonly SectionKey[]): SectionKey[][] {
+    const runs: SectionKey[][] = [];
     for (const key of keys) {
       const run = runs.at(-1);
       const previous = run?.at(-1);
@@ -219,8 +223,8 @@
     return runs;
   }
 
-  function choicesOf(key: FilterKey) {
-    return Object.hasOwn(CHOICES, key) ? CHOICES[key as keyof typeof CHOICES].options : key;
+  function choicesOf(key: SectionKey) {
+    return hasKey(CHOICES, key) ? CHOICES[key].options : key;
   }
 
   let filters = $derived<FilterState>({
@@ -301,7 +305,7 @@
   }
 </script>
 
-{#snippet filter(key: FilterKey)}
+{#snippet filter(key: SectionKey)}
   {const label = $derived(FILTERS[key].label)}
   {#if key === "resolution"}
     <FieldRow {label}>
@@ -408,7 +412,7 @@
       ontoggleall={(checked) =>
         (draft.metadataIssues.flags = selectedValuesForAll(checked, metadataIssueOptions))}
     />
-  {:else if key !== "libraries"}
+  {:else}
     <FieldRow {label}>
       <SegmentedControl
         {label}
@@ -469,6 +473,33 @@
       </PopupSection>
       <CatalogDraftsCard entries={catalogEntries} />
     {:else}
+      {#if librariesQuery.isError}
+        <PopupSection label={FILTERS.libraries.label}>
+          <p class="hint">{errorMessage(librariesQuery.error, "Failed to load libraries")}</p>
+        </PopupSection>
+      {:else if libraries.length > 1}
+        <PopupSection
+          label={FILTERS.libraries.label}
+          description={filters.libraryIds.length === 0
+            ? "All libraries"
+            : `${filters.libraryIds.length} of ${libraries.length} selected`}
+        >
+          <LibraryOptions
+            {libraries}
+            selected={filters.libraryIds}
+            ontoggle={(libraryId) =>
+              (draft.libraryIds = toggleSelectedValue(filters.libraryIds, libraryId))}
+            ontoggleall={(checked) =>
+              (draft.libraryIds = selectedValuesForAll(
+                checked,
+                libraries.map((library) => library.id),
+              ))}
+          />
+        </PopupSection>
+      {/if}
+      {#if uiState.sidebarMode === "items"}
+        <CustomFilterCard bind:filterId={draft.customFilter} mediaType={uiState.sidebarTab} />
+      {/if}
       {#each groupedSections as [group, keys] (group)}
         {const title = $derived(FILTER_GROUPS[group])}
         {#if title}
@@ -485,38 +516,10 @@
           </PopupSection>
         {:else}
           {#each keys as key (key)}
-            {#if key !== "libraries"}
-              <PopupSection label={FILTERS[key].label}>
-                {@render filter(key)}
-              </PopupSection>
-            {:else if librariesQuery.isError}
-              <PopupSection label={FILTERS.libraries.label}>
-                <p class="hint">{errorMessage(librariesQuery.error, "Failed to load libraries")}</p>
-              </PopupSection>
-            {:else if libraries.length > 1}
-              <PopupSection
-                label={FILTERS.libraries.label}
-                description={filters.libraryIds.length === 0
-                  ? "All libraries"
-                  : `${filters.libraryIds.length} of ${libraries.length} selected`}
-              >
-                <LibraryOptions
-                  {libraries}
-                  selected={filters.libraryIds}
-                  ontoggle={(libraryId) =>
-                    (draft.libraryIds = toggleSelectedValue(filters.libraryIds, libraryId))}
-                  ontoggleall={(checked) =>
-                    (draft.libraryIds = selectedValuesForAll(
-                      checked,
-                      libraries.map((library) => library.id),
-                    ))}
-                />
-              </PopupSection>
-            {/if}
+            <PopupSection label={FILTERS[key].label}>
+              {@render filter(key)}
+            </PopupSection>
           {/each}
-        {/if}
-        {#if group === "libraries" && uiState.sidebarMode === "items"}
-          <CustomFilterCard bind:filterId={draft.customFilter} mediaType={uiState.sidebarTab} />
         {/if}
       {/each}
 

@@ -2,6 +2,7 @@
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import type { CoverageOptions } from "vitest/node";
 import packageJson from "./package.json" with { type: "json" };
 
 /** The backend the dev server proxies to (its container port). */
@@ -9,6 +10,35 @@ const BACKEND_URL = "http://localhost:5885";
 
 /** Paths the backend owns; every other path is a frontend route. */
 const BACKEND_PATHS = "^/(?:api|ws)(?:[/?]|$)";
+
+/** A piece of compiled code coverage counts. */
+type Node = Parameters<NonNullable<CoverageOptions["ignoreNode"]>>[0];
+
+/**
+ * Svelte compiles `{value}` inside an attribute or text to `value ?? ''`. That
+ * fallback is in no source file: the formatter writes ours as `""`.
+ */
+function isBlankFallback(node: Node) {
+  return (
+    node.type === "LogicalExpression" &&
+    node.operator === "??" &&
+    node.right.type === "Literal" &&
+    node.right.raw === "''"
+  );
+}
+
+/** The check of `bind:` ownership Svelte adds outside production builds. */
+function isOwnershipCheck(node: Node) {
+  return (
+    node.type === "ExpressionStatement" &&
+    node.expression.type === "CallExpression" &&
+    node.expression.callee.type === "MemberExpression" &&
+    node.expression.callee.object.type === "Identifier" &&
+    node.expression.callee.object.name === "$$ownership_validator" &&
+    node.expression.callee.property.type === "Identifier" &&
+    node.expression.callee.property.name === "binding"
+  );
+}
 
 export default defineConfig(({ mode }) => ({
   // The release this build is, which the server's version is compared with.
@@ -136,12 +166,15 @@ export default defineConfig(({ mode }) => ({
       reporter: ["text", "html", "lcov"],
       reportsDirectory: "./coverage",
       include: ["src/**/*.{ts,svelte}"],
-      exclude: ["src/generated/**", "src/test/**", "src/main.ts", "**/*.d.ts"],
+      exclude: ["src/generated/**", "src/test/**", "**/*.d.ts"],
+      ignoreNode: (node, type) =>
+        (type === "branch" && isBlankFallback(node)) ||
+        (isOwnershipCheck(node) && "ignore-this-and-nested-nodes"),
       thresholds: {
-        lines: 94,
-        statements: 92,
-        functions: 91,
-        branches: 82,
+        lines: 100,
+        statements: 100,
+        functions: 100,
+        branches: 100,
       },
     },
   },

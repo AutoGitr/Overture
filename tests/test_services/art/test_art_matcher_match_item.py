@@ -18,6 +18,7 @@ lazy from overture.domain import ArtType, AspectRatioTolerance, MediaType, Serve
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.schemas.art import ArtCandidate, ArtMatchResponse
+lazy from overture.services.art import matcher as matcher_module
 lazy from overture.services.art.candidates import (
     ArtCandidates,
     CandidatePolicy,
@@ -34,7 +35,7 @@ lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.errors import UpstreamError
 lazy from overture.utils.hashing import compute_bytes_hash
-lazy from overture.utils.image_fetch import FetchedImage
+lazy from overture.utils.image_fetch import FetchedImage, RemoteImageError
 lazy from overture.utils.phash import PHASH_HEX_LENGTH
 lazy from tests.helpers.factories import file_hash_of, file_of, seed_asset
 lazy from tests.helpers.media_servers import served_item
@@ -393,3 +394,78 @@ async def test_one_image_is_compared_with_the_art_in_place(
             await comparing
     else:
         assert await comparing == ImageComparison(distance=expected, identical=False)
+
+
+async def test_a_reference_that_cannot_be_read_is_an_error(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    local, saved = (
+        MediaItem(id=1, title="L", media_type=MediaType.MOVIE, folder_path="/gone"),
+        MediaItem(id=2, title="S", media_type=MediaType.MOVIE),
+    )
+    seed_asset(local, ArtType.POSTER, file_hash="held")
+    seed_asset(saved, ArtType.POSTER, url="https://images.test/saved.jpg")
+    db_session.add_all([local, saved])
+    await db_session.commit()
+
+    async def unreadable(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(ArtMatcherCache, "cached_url_phash", unreadable)
+    matcher = _matcher(app_config=app_config, database=database)
+
+    errors = [
+        (
+            await matcher.match_item_art(
+                item_id, ArtType.POSTER, include_overturedb=False, refresh=False
+            )
+        ).response.errors
+        for item_id in (1, 2)
+    ]
+
+    assert errors == [
+        ["local artwork could not be decoded"],
+        ["Could not read remote artwork reference"],
+    ]
+
+
+async def test_a_candidate_is_kept_only_when_it_is_close_enough(
+    monkeypatch: pytest.MonkeyPatch, app_config: Settings, database: Database
+) -> None:
+    """A fingerprint of another length cannot be compared at all."""
+    reference = "0" * PHASH_HEX_LENGTH
+    found = {"same": reference, "far": "f" * PHASH_HEX_LENGTH, "broken": "0"}
+
+    async def cached(_self: object, url: str, **_kwargs: object) -> str:
+        return found[url.rpartition("/")[2]]
+
+    monkeypatch.setattr(ArtMatcherCache, "cached_url_phash", cached)
+
+    comparison = await _matcher(
+        app_config=app_config, database=database
+    ).match_candidates(
+        reference,
+        [ArtCandidate(url=f"https://images.test/{name}") for name in found],
+        5,
+    )
+
+    assert [match.url for match in comparison.matches] == ["https://images.test/same"]
+    assert comparison.compared == 2
+
+
+async def test_art_that_cannot_be_fetched_cannot_be_compared_with_the_art_in_place(
+    monkeypatch: pytest.MonkeyPatch, app_config: Settings, database: Database
+) -> None:
+    async def fail(*_args: object, **_kwargs: object) -> None:
+        raise RemoteImageError("HTTP 404")
+
+    monkeypatch.setattr(matcher_module, "remote_matches_file", fail)
+    with pytest.raises(UpstreamError, match="HTTP 404"):
+        await _matcher(app_config=app_config, database=database).compare(
+            "https://images.test/a.jpg",
+            fingerprint="0" * PHASH_HEX_LENGTH,
+            content_hash="held",
+        )

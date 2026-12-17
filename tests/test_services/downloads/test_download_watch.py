@@ -1,7 +1,7 @@
 """The download watch, and what an Assets run reports while it drains."""
 
 lazy import asyncio
-lazy from typing import Any, cast, override
+lazy from typing import cast, override
 
 lazy import pytest
 
@@ -36,7 +36,8 @@ class _Context:
     async def publish_lifecycle(
         self,
         _status: str,
-        **payload: Any,
+        payload: dict[str, object],
+        **_options: object,
     ) -> None:
         if "log" in payload:
             self.logs.append(JobLogEntry.model_validate(payload["log"]).format())
@@ -266,3 +267,13 @@ async def test_cancellation_failure_does_not_leave_reporter_waiting() -> None:
                 downloads=cast("DownloadQueue", FailingDownloads()),
             ):
                 context.stop_event.set()
+
+
+def test_a_closed_watch_takes_no_more_jobs() -> None:
+    watch = DownloadWatch()
+    track = watch.tracking("Alien (poster)")
+    watch.close()
+    watch.close()
+
+    with pytest.raises(RuntimeError, match="Download watch is closed"):
+        track("job-1")

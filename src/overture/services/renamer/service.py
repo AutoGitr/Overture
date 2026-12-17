@@ -230,7 +230,7 @@ class RenamerService:
             return owner, await owned_thread(change)
 
     async def _refresh_servers(
-        self, changed: Sequence[tuple[_Owner, FileOutcome]]
+        self, changed: Sequence[tuple[int, _Owner, FileOutcome]]
     ) -> None:
         """Ask every server holding an item whose files changed to reload it.
 
@@ -239,10 +239,8 @@ class RenamerService:
         the item. A refresh does not prove the server adopted the file.
         """
         assets: dict[int, set[ServerAsset]] = {}
-        for owner, outcome in changed:
-            if owner.item_id is None:
-                continue
-            unlock = assets.setdefault(owner.item_id, set())
+        for item_id, owner, outcome in changed:
+            unlock = assets.setdefault(item_id, set())
             if not owner.item_folder or not isinstance(outcome, AssetRenameResult):
                 continue
             if outcome.suggested_path is not None and (
@@ -317,13 +315,13 @@ class RenamerService:
     ) -> None:
         """Record the changed items' files and have their servers reload them."""
         changed = [
-            (owner, result)
+            (item_id, owner, result)
             for owner, result in outcomes
-            if result.status is done and owner.item_id is not None
+            if result.status is done and (item_id := owner.item_id) is not None
         ]
         if changed:
             await self._local_assets.reconcile(
-                item_ids={owner.item_id for owner, _ in changed if owner.item_id},
+                item_ids={item_id for item_id, _, _ in changed},
                 source=source,
             )
             await self._refresh_servers(changed)

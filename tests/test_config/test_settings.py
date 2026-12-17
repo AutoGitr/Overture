@@ -6,8 +6,9 @@ lazy from typing import Any
 
 lazy import pytest
 lazy from pydantic import ValidationError
+lazy from pydantic_settings import InitSettingsSource
 
-lazy from overture.config import Settings
+lazy from overture.config import MediaServerConfig, Settings, normalise_origin
 lazy from overture.domain import (
     ServerType,
 )
@@ -310,3 +311,62 @@ class TestSettingsValidation:
             "Plex",
             "Plex_4K",
         ]
+
+
+def _plex(**changes: Any) -> MediaServerConfig:
+    return MediaServerConfig.model_validate(
+        {
+            "name": "Plex",
+            "type": "plex",
+            "url": "http://plex.test:32400",
+            "api_key": "key",
+            **changes,
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"url": " "}, "URL is required"),
+        ({"url": "http://plex.test:99999"}, "URL is not a valid URL"),
+        ({"api_key": ""}, "API_KEY is required"),
+    ],
+)
+def test_a_media_server_needs_an_address_and_a_key(
+    change: dict[str, str], reason: str
+) -> None:
+    with pytest.raises(ValidationError, match=reason):
+        _plex(**change)
+
+
+def test_only_an_origin_the_server_is_trusted_at_skips_verification() -> None:
+    server = _plex(verify_tls=False)
+
+    assert not server.verify_tls_for("http://plex.test:32400/art")
+    assert server.verify_tls_for("https://images.test/art")
+    for invalid in ("https://abc.plex.direct:99999", "https://images.test"):
+        with pytest.raises(ValueError, match="invalid secure connection URL"):
+            server.trust_plex_secure_url(invalid)
+    assert normalise_origin("http://plex.test:99999") == ""
+
+
+def test_oidc_takes_plain_http_on_loopback_alone() -> None:
+    local = "http://127.0.0.1:9000/issuer"
+
+    assert Settings.validate_oidc_url(local) == local
+    with pytest.raises(ValueError, match="requires HTTPS"):
+        Settings.validate_oidc_url("http://idp.test/issuer")
+
+
+def test_the_server_variables_are_no_settings_fields() -> None:
+    """They are named after each server, so the source answers no field by name."""
+    source = Settings.settings_customise_sources(
+        Settings, *(InitSettingsSource(Settings, {}) for _ in range(4))
+    )[1]
+
+    assert source.get_field_value(Settings.model_fields["TZ"], "TZ") == (
+        None,
+        "TZ",
+        False,
+    )

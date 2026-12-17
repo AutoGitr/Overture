@@ -1,6 +1,10 @@
 import type { AuditResult } from "../../../generated/ws";
 import { collectionViewHref, itemViewHref } from "../../router/routes";
-import { fixableAuditResult, type SelectableAuditResult } from "../../stores/auditState.svelte";
+import {
+  fixableArtResult,
+  fixableThemeResult,
+  type SelectableAuditResult,
+} from "../../stores/auditState.svelte";
 
 /** A link to the art or theme an audit row is about; null when what it names is gone. */
 export function auditResultHref(result: AuditResult): string | null {
@@ -19,17 +23,11 @@ export function auditResultHref(result: AuditResult): string | null {
 }
 
 /** Fixable art results the user has checked. */
-export function selectedArtAuditResults(results: SelectableAuditResult[]): SelectableAuditResult[] {
-  return results.filter(
-    (result) => result.kind === "art" && result.selected && fixableAuditResult(result),
-  );
+export function selectedArtAuditResults(results: SelectableAuditResult[]) {
+  return results.filter(fixableArtResult).filter((result) => result.selected);
 }
 
 /** Fixable theme results the user has checked. */
-export function selectedThemeAuditResults(
-  results: SelectableAuditResult[],
-): SelectableAuditResult[] {
-  return results.filter(
-    (result) => result.kind === "theme" && result.selected && fixableAuditResult(result),
-  );
+export function selectedThemeAuditResults(results: SelectableAuditResult[]) {
+  return results.filter(fixableThemeResult).filter((result) => result.selected);
 }

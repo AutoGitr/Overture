@@ -4,7 +4,7 @@ lazy from typing import Any
 
 lazy import httpx2
 
-lazy from scripts.json_values import is_object
+lazy from overture.catalog_contract.contract import is_object
 lazy from scripts.verify.common import (
     ApiError,
     Case,

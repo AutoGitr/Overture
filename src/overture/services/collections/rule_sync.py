@@ -103,11 +103,10 @@ class RuleSync:
                 raise
             finally:
                 async with self._access.database.write_session() as session:
-                    saved = await CollectionRepository(session).rule(collection_id)
-                    if saved is not None:
-                        saved.last_synced_at = utc_now()
-                        saved.last_error = error
-                        session.add(saved)
+                    saved = await session.get_one(CollectionRule, rule.id)
+                    saved.last_synced_at = utc_now()
+                    saved.last_error = error
+                    session.add(saved)
                 await self._access.updated(collection_id, titles=True)
             # A skipped or refused server copy still lacks the changes; a
             # collection without one is withheld until it is active or large
@@ -368,10 +367,9 @@ class RuleSync:
             return
         rule.source_summary = summary
         async with self._access.database.write_session() as session:
-            saved = await CollectionRepository(session).rule(rule.collection_id)
-            if saved is not None:
-                saved.source_summary = summary
-                session.add(saved)
+            saved = await session.get_one(CollectionRule, rule.id)
+            saved.source_summary = summary
+            session.add(saved)
 
     async def _forget_gone_copies(self, row: MediaCollection) -> bool:
         """Forget the copies deleted on their server, so this sync makes them anew.
@@ -399,9 +397,8 @@ class RuleSync:
             saved = await CollectionRepository(session).clear_server_copies(
                 stored_id(row), utc_now(), gone
             )
-            if saved is not None:
-                place_collection(saved, self._access.provider_registry)
-                session.add(saved)
+            place_collection(saved, self._access.provider_registry)
+            session.add(saved)
         for part in row.libraries:
             if (part.server_id, part.server_item_id) in gone:
                 part.server_item_id = None

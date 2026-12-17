@@ -17,6 +17,7 @@ lazy from overture.db.ledger import (
     selection,
 )
 lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     CURRENT_SELECTION,
@@ -30,13 +31,19 @@ lazy from overture.domain import (
 lazy from overture.jobs.results import log_page
 lazy from overture.schemas.art import ArtCandidate, ArtMatchResponse, MatchReference
 lazy from overture.schemas.asset_runs import ArtRunRequest
+lazy from overture.services.art import selection as selection_module
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatchOutcome, ImageComparison
 lazy from overture.services.art.perfect_match import PERFECT_MATCH_MAX_DISTANCE
 lazy from overture.services.art.selection import adopt_art
 lazy from overture.services.asset_runs import run as asset_run
-lazy from overture.services.asset_runs.plan import SAVED_SELECTION
-lazy from overture.services.asset_runs.sources import Sources
+lazy from overture.services.asset_runs import sources as asset_sources
+lazy from overture.services.asset_runs.plan import SAVED_SELECTION, AssetPlan
+lazy from overture.services.asset_runs.sources import ArtSources
+lazy from overture.services.asset_runs.support import (
+    LEFT_LIBRARY,
+    SelectionChangedError,
+)
 lazy from overture.services.downloads.queue import JobTarget
 lazy from overture.services.storage import media_files
 lazy from overture.utils.art_urls import PublicArtUrl
@@ -146,7 +153,7 @@ async def test_assets_art_uses_source_order_and_skips_local_when_overturedb_matc
             public_index(1, poster_url="https://db.example/poster.jpg"),
         ),
     )
-    monkeypatch.setattr(Sources, "_match_title", unexpected_local)
+    monkeypatch.setattr(ArtSources, "_match_title", unexpected_local)
     monkeypatch.setattr(asset_run, "queue_download", fake_queue)
     bind_stamper(monkeypatch)
 
@@ -186,7 +193,7 @@ async def test_assets_art_overturedb_only_no_matches_when_source_unavailable(
         raise AssertionError("local source should not run when it is not enabled")
 
     use_art_work(monkeypatch, ArtRunWork([(item, ArtType.POSTER, None)]))
-    monkeypatch.setattr(Sources, "_match_title", unexpected_local)
+    monkeypatch.setattr(ArtSources, "_match_title", unexpected_local)
     bind_stamper(monkeypatch)
 
     context = Context()
@@ -235,7 +242,7 @@ async def test_assets_art_targets_without_catalog_art_are_counted_in_one_step(
     await enable_catalog(db_session)
     local_assets = make_local_assets(app_config=app_config, database=database)
     monkeypatch.setattr(local_assets, "reconcile", unexpected)
-    monkeypatch.setattr(Sources, "_match_title", unexpected)
+    monkeypatch.setattr(ArtSources, "_match_title", unexpected)
     bind_stamper(monkeypatch)
 
     context = Context()
@@ -277,7 +284,7 @@ async def test_assets_art_saved_incomplete_selection_queues_download_without_rem
         return True
 
     use_art_work(monkeypatch, ArtRunWork([(item, ArtType.POSTER, None)]))
-    monkeypatch.setattr(Sources, "_match_title", unexpected_source)
+    monkeypatch.setattr(ArtSources, "_match_title", unexpected_source)
     monkeypatch.setattr(asset_run, "queue_download", fake_queue)
     bind_stamper(monkeypatch)
 
@@ -326,7 +333,7 @@ async def test_assets_art_complete_targets_are_skipped_without_download(
         raise AssertionError("complete targets should not be matched or downloaded")
 
     use_art_work(monkeypatch, ArtRunWork([(item, ArtType.POSTER, None)]))
-    monkeypatch.setattr(Sources, "_match_title", unexpected_call)
+    monkeypatch.setattr(ArtSources, "_match_title", unexpected_call)
     monkeypatch.setattr(asset_run, "queue_download", unexpected_call)
 
     context = Context()
@@ -452,7 +459,7 @@ async def test_assets_art_says_a_recently_checked_target_was_skipped(
     await db_session.commit()
     local_assets = make_local_assets(app_config=app_config, database=database)
     monkeypatch.setattr(local_assets, "reconcile", unexpected)
-    monkeypatch.setattr(Sources, "_match_title", unexpected)
+    monkeypatch.setattr(ArtSources, "_match_title", unexpected)
     bind_stamper(monkeypatch)
 
     context = Context()
@@ -599,7 +606,7 @@ async def test_perfect_match_adoption_rechecks_the_file_before_saving_selection(
     adopt = AsyncMock(return_value=adopted)
     emit = AsyncMock()
     queue = AsyncMock()
-    monkeypatch.setattr(asset_run, "adopt_art", adopt)
+    monkeypatch.setattr(asset_sources, "adopt_art", adopt)
     monkeypatch.setattr(asset_run, "emit_library_item_upserted", emit)
     monkeypatch.setattr(asset_run, "queue_download", queue)
     use_art_work(monkeypatch, ArtRunWork([(item, ArtType.POSTER, None)]))
@@ -879,4 +886,122 @@ async def test_a_failed_source_beside_a_declined_one_leaves_the_target_unchecked
     [log] = progress_logs(context)
     assert log.startswith("Error Movie (poster) - ")
     assert "Local art matching: unavailable" in log
+    assert stamper.checked == []
+
+
+@pytest.mark.parametrize("gone", ["item", "file", "item meanwhile"])
+async def test_nothing_is_adopted_for_a_title_or_file_that_went(
+    gone: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    folder = tmp_path / "Movie"
+    folder.mkdir()
+    (folder / "poster.jpg").write_bytes(b"\xff\xd8\xff\xe0jpeg")
+    stored = media_files.stored_file(folder / "poster.jpg")
+    assert stored is not None
+    async with database.write_session() as session:
+        session.add(
+            served_item(
+                id=1, media_type=MediaType.MOVIE, title="Movie", folder_path=str(folder)
+            )
+        )
+    if gone == "file":
+        (folder / "poster.jpg").unlink()
+    elif gone == "item meanwhile":
+        resolve = selection_module.resolve_art_target
+        asked: list[int] = []
+
+        async def vanishing(*args: Any) -> Any:
+            asked.append(1)
+            return None if len(asked) > 1 else await resolve(*args)
+
+        monkeypatch.setattr(selection_module, "resolve_art_target", vanishing)
+
+    assert not await adopt_art(
+        2 if gone == "item" else 1,
+        ArtType.POSTER,
+        season_id=None,
+        url=PublicArtUrl("https://images.test/perfect.jpg"),
+        verified=FileFacts(stored.file_hash, stored.mtime_ns, stored.size),
+        planned=None,
+        asset_storage=make_local_assets(
+            app_config=app_config, database=database
+        ).asset_storage,
+        database=database,
+    )
+
+
+async def test_a_season_gone_since_planning_is_counted_as_left(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    async with database.write_session() as session:
+        show = served_item(
+            id=1,
+            media_type=MediaType.SHOW,
+            title="Show",
+            folder_path="/shows/Show",
+            server_item_id="s",
+        )
+        session.add(show)
+        await session.flush()
+        session.add(Season(id=5, media_item_id=1, season_num=1, episode_count=1))
+    plan_run = asset_run.plan_run
+
+    async def planned(*args: Any, **kwargs: Any) -> AssetPlan:
+        plan = await plan_run(*args, **kwargs)
+        async with database.write_session() as session:
+            await session.delete(await session.get_one(Season, 5))
+        return plan
+
+    monkeypatch.setattr(asset_run, "plan_run", planned)
+    context = Context()
+    await asset_run.run_art(
+        as_job_context(context),
+        ArtRunRequest(
+            art_types=[ArtType.SEASON_POSTER],
+            source_order=[CURRENT_SELECTION, ArtRunSource.LOCAL_ART_MATCHING],
+        ),
+        **make_run_downloads(app_config=app_config, database=database),
+        art_matcher=art_matcher(app_config=app_config, database=database),
+        art=unused(CollectionArtService),
+        local_assets=make_local_assets(app_config=app_config, database=database),
+        app_config=app_config,
+        database=database,
+    )
+
+    assert any(LEFT_LIBRARY in line for line in progress_logs(context))
+
+
+async def test_art_whose_slot_changed_meanwhile_is_left_unchecked(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    async def declined(*_args: object, **_kwargs: object) -> bool:
+        raise SelectionChangedError("The slot changed")
+
+    use_art_work(
+        monkeypatch,
+        ArtRunWork(
+            [(movie_item(), ArtType.POSTER, None)],
+            public_index(1, poster_url="https://db.example/poster.jpg"),
+        ),
+    )
+    monkeypatch.setattr(asset_run, "queue_download", declined)
+    stamper = bind_stamper(monkeypatch)
+    context = Context()
+
+    await asset_run.run_art(
+        as_job_context(context),
+        ArtRunRequest(source_order=[CURRENT_SELECTION, ArtRunSource.OVERTUREDB]),
+        **make_run_downloads(app_config=app_config, database=database),
+        art_matcher=art_matcher(app_config=app_config, database=database),
+        art=unused(CollectionArtService),
+        local_assets=make_local_assets(app_config=app_config, database=database),
+        app_config=app_config,
+        database=database,
+    )
+
+    assert "the selection changed during the run" in progress_logs(context)[0]
     assert stamper.checked == []

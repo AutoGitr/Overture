@@ -1,7 +1,9 @@
 """Sync engine workflow and scheduler tests."""
 
 lazy import asyncio
+lazy import sqlite3
 lazy import threading
+lazy from collections import Counter
 lazy from collections.abc import AsyncIterator, Callable, Sequence
 lazy from dataclasses import replace
 lazy from datetime import UTC, datetime, timedelta
@@ -14,6 +16,7 @@ lazy from sqlmodel import select
 
 lazy from overture.config import Settings
 lazy from overture.db.ledger import read_asset
+lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.models.saved_schedule import SavedSchedule
@@ -64,6 +67,7 @@ lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.schedules.scheduler import SchedulerService
 lazy from overture.services.servers.copies import ServerCopies
 lazy from overture.services.sync import engine as module
+lazy from overture.services.sync import reconciler as reconciler_module
 lazy from overture.services.sync import runner as sync_runner_module
 lazy from overture.services.sync.collection_sync import CollectionSync
 lazy from overture.services.sync.engine import SyncEngine
@@ -78,7 +82,7 @@ lazy from overture.services.sync.tmdb_enrichment import TmdbEnrichment
 lazy from overture.services.sync.tmdb_seasons import TmdbSeasonSync
 lazy from overture.utils.locks import KeyedLock
 lazy from tests.helpers.asset_run_helpers import enable_catalog
-lazy from tests.helpers.factories import CatalogItemFactory
+lazy from tests.helpers.factories import MP3, CatalogItemFactory, theme_file_hash
 lazy from tests.helpers.media_servers import (
     TEST_SERVER,
     TEST_SERVER_ID,
@@ -909,7 +913,9 @@ async def test_full_sync_stop_interrupts_collection_requests_and_frees_the_slot(
         await engine.stop()
 
 
-@pytest.mark.parametrize("failure", [None, "fetch", "reconcile", "partial", "cancel"])
+@pytest.mark.parametrize(
+    "failure", [None, "fetch", "server", "reconcile", "partial", "cancel"]
+)
 async def test_incremental_sync_forwards_items_and_preserves_failed_checkpoints(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -937,6 +943,8 @@ async def test_incremental_sync_forwards_items_and_preserves_failed_checkpoints(
                 raise asyncio.CancelledError
             if failure == "fetch":
                 raise OSError("provider enumeration failed")
+            if failure == "server":
+                raise MediaServerError("Plex stopped answering")
             yield items
 
     engine = make_engine(
@@ -992,10 +1000,16 @@ async def test_incremental_sync_forwards_items_and_preserves_failed_checkpoints(
     await asyncio.wait_for(engine.schedules.wait_for_pending_runs(), timeout=HANG_GUARD)
     await engine.job.wait_idle()
 
-    assert bool(reconciled) is (failure not in {"fetch", "cancel"})
+    assert bool(reconciled) is (failure not in {"fetch", "server", "cancel"})
     assert queued == ([[10, 12]] if failure in {None, "partial"} else [])
     # New titles get their TMDB facts in the poll that found them.
-    assert read == ([[10, 12]] if failure in {None, "partial"} else [])
+    # An unreachable server added nothing, and leaves the other servers' polls alone.
+    expected: dict[str | None, list[list[int]]] = {
+        None: [[10, 12]],
+        "partial": [[10, 12]],
+        "server": [[]],
+    }
+    assert read == expected.get(failure, [])
     [saved] = await engine.schedules.all()
     assert saved.state.checkpoints.get(1) == (now if failure is None else checkpoint)
     if failure is None:
@@ -1630,3 +1644,277 @@ async def test_run_sync_leaves_out_a_server_that_fails_while_it_is_listed(
     terminal = probe.terminal()
     assert terminal.event == "sync.completed"
     assert terminal.payload.model_dump(mode="json")["log_targets"]["Error"] == 1
+
+
+async def test_staged_listing_takes_empty_pages_and_refuses_nameless_items(
+    tmp_path: Path,
+) -> None:
+    async with StagedListing(tmp_path / "provider.sqlite") as listing:
+        await listing.append([])
+        with pytest.raises(MediaServerError, match="missing item IDs"):
+            await listing.append([replace(normalized_items()[0], id="")])
+        assert await listing.count() == 0
+
+
+async def test_staged_listing_that_cannot_open_has_nothing_to_close(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(sqlite3.OperationalError):
+        async with StagedListing(tmp_path / "missing" / "provider.sqlite"):
+            raise AssertionError("A listing that failed to open is never entered")
+
+
+class Sagas(NoGroups):
+    """One server's two groups, each sync recorded and then *ending* as a test says."""
+
+    def __init__(self, ending: Callable[[], None] = lambda: None) -> None:
+        self.synced: list[str] = []
+        self._ending = ending
+
+    @override
+    async def names(self) -> list[str]:
+        return ["First", "Second"]
+
+    @override
+    async def sync(
+        self, name: str, report: Report, *, library_ids: list[str] | None = None
+    ) -> None:
+        self.synced.append(name)
+        self._ending()
+
+
+async def _run(
+    probe: JobProbe,
+    config_dir: Path,
+    *,
+    provider: FakeProvider | None = None,
+    reconciler: LibraryReconciler | None = None,
+    groups: CollectionGroupRunner | None = None,
+    items: bool = True,
+    collections: bool = True,
+) -> None:
+    await sync_runner_module.run_sync(
+        probe.context,
+        items=items,
+        provider_registry=NoopProviderRegistry(
+            provider or QuietProvider(), collections=collections
+        ),
+        reconciler=reconciler or QuietReconciler(),
+        config_dir=config_dir,
+        tmdb_seasons=NoTmdbShows(),
+        enrichment=NoTmdbFacts(),
+        collections=NoCollections(),
+        groups=groups or NoGroups(),
+    )
+
+
+async def test_a_group_that_fails_leaves_the_next_to_sync(tmp_path: Path) -> None:
+    def broken() -> None:
+        raise MediaServerError("Plex refused")
+
+    groups = Sagas(broken)
+    probe = JobProbe(lifecycle=LIFECYCLE)
+
+    await _run(probe, tmp_path, groups=groups, items=False)
+
+    assert groups.synced == ["First", "Second"]
+    terminal = probe.terminal()
+    assert terminal.event == "sync.completed"
+    assert terminal.payload.model_dump(mode="json")["log_targets"]["Error"] == 2
+
+
+async def test_a_stop_between_groups_leaves_the_rest(tmp_path: Path) -> None:
+    probe = JobProbe(lifecycle=LIFECYCLE)
+    groups = Sagas(probe.request_stop)
+
+    await _run(probe, tmp_path, groups=groups, items=False)
+
+    assert groups.synced == ["First"]
+    assert probe.names()[-1] == "sync.stopped"
+
+
+async def test_no_group_is_synced_where_no_server_has_collections(
+    tmp_path: Path,
+) -> None:
+    groups = Sagas()
+    probe = JobProbe(lifecycle=LIFECYCLE)
+
+    await _run(probe, tmp_path, groups=groups, collections=False)
+
+    assert groups.synced == []
+    assert probe.names()[-1] == "sync.completed"
+
+
+async def test_a_stop_while_listing_reconciles_nothing(tmp_path: Path) -> None:
+    probe = JobProbe(lifecycle=LIFECYCLE)
+
+    class Stopping(FakeProvider):
+        @override
+        async def iter_items(
+            self, library_ids: list[str] | None = None
+        ) -> AsyncIterator[list[ServerItem]]:
+            probe.request_stop()
+            yield self.items
+
+    # A reconciler that fails the test if it is handed the listing.
+    await _run(probe, tmp_path, provider=Stopping(), reconciler=FakeReconciler())
+
+    assert probe.names()[-1] == "sync.stopped"
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+async def test_libraries_are_followed_only_once_every_item_was_seen(
+    tmp_path: Path, *, stopped: bool
+) -> None:
+    probe = JobProbe(lifecycle=LIFECYCLE)
+    followed: list[int] = []
+
+    class Moving(QuietReconciler):
+        @override
+        async def sync_staged(
+            self,
+            listing: Any,
+            turn: ServerTurn,
+            *,
+            library_ids: list[str] | None,
+            report: Report,
+            stop_check: SyncStopCheck | None,
+        ) -> SyncResult:
+            if stopped:
+                probe.request_stop()
+            return SyncResult()
+
+        @override
+        async def follow_moved_libraries(
+            self, moves: Counter[tuple[str, MediaType, str]]
+        ) -> list[tuple[str, str]]:
+            followed.append(len(moves))
+            return [("1:old", "1:new")]
+
+    await _run(probe, tmp_path, reconciler=Moving())
+
+    assert followed == ([] if stopped else [0])
+    assert probe.names()[-1] == ("sync.stopped" if stopped else "sync.completed")
+
+
+async def test_a_sync_cancelled_without_a_stop_stays_cancelled(
+    tmp_path: Path,
+) -> None:
+    listing = asyncio.Event()
+
+    class Waiting(FakeProvider):
+        @override
+        async def iter_items(
+            self, library_ids: list[str] | None = None
+        ) -> AsyncIterator[list[ServerItem]]:
+            listing.set()
+            await asyncio.Event().wait()
+            yield []
+
+    probe = JobProbe(lifecycle=LIFECYCLE)
+    run = asyncio.create_task(_run(probe, tmp_path, provider=Waiting()))
+    async with asyncio.timeout(HANG_GUARD):
+        await listing.wait()
+        run.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await run
+
+
+def _reconciler(app_config: Settings, database: Database) -> LibraryReconciler:
+    return LibraryReconciler(
+        publisher=NullEventPublisher(),
+        local_assets=make_local_assets(app_config=app_config, database=database),
+        downloads=NoopDownloads(),
+        app_config=app_config,
+        database=database,
+    )
+
+
+async def test_an_item_matching_too_many_claimed_titles_is_left_out(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    monkeypatch.setattr(reconciler_module, "_MATCH_LIMIT", 1)
+    first = normalized_items()[0]
+
+    _, report = await sync_full(
+        _reconciler(app_config, database), [first, replace(first, id="server-43")]
+    )
+
+    assert (report[JobOutcome.ADDED], report[JobOutcome.ERROR]) == (1, 1)
+
+
+async def test_a_title_deleted_while_its_item_is_read_is_left_to_the_next_sync(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    async with database.write_session() as session:
+        session.add(
+            served_item(
+                id=1,
+                media_type=MediaType.MOVIE,
+                title="Movie",
+                server_item_id="server-42",
+            )
+        )
+
+    async def deleted(*_args: object, **_kwargs: object) -> dict[str, str]:
+        async with database.write_session() as session:
+            await session.delete(await session.get_one(MediaItem, 1))
+        return {}
+
+    monkeypatch.setattr(reconciler_module, "resolve_provider_art_urls", deleted)
+
+    _, report = await sync_full(_reconciler(app_config, database), normalized_items())
+
+    assert report[JobOutcome.ERROR] == 1
+    assert "changed during reconciliation" in report.lines[0]
+
+
+async def test_a_new_titles_folder_is_read_as_it_is_added(
+    tmp_path: Path, *, app_config: Settings, database: Database
+) -> None:
+    (tmp_path / "theme.mp3").write_bytes(MP3)
+    item = replace(normalized_items()[0], folder_path=str(tmp_path))
+
+    _, report = await sync_full(_reconciler(app_config, database), [item])
+
+    assert report[JobOutcome.ADDED] == 1
+    async with database.read_session() as session:
+        [row] = (await session.exec(select(MediaItem))).all()
+    assert theme_file_hash(row) is not None
+
+
+async def test_an_earlier_server_holding_a_title_leads_it(
+    database: Database,
+) -> None:
+    async with database.write_session() as session:
+        session.add(
+            served_item(
+                id=1, media_type=MediaType.MOVIE, title="Movie", server_item_id="m"
+            )
+        )
+    turn = ServerTurn(TEST_SERVER_ID + 1, frozenset({TEST_SERVER_ID}))
+
+    async with database.read_session() as session:
+        assert not (await turn.place(session, 1)).lead
+        assert (await turn.place(session, None)).lead
+
+
+async def test_collections_stay_in_a_library_no_one_replaces(
+    *, app_config: Settings, database: Database
+) -> None:
+    reconciler = _reconciler(app_config, database)
+    moves = Counter(
+        {
+            # A library the server still lists, and one moved to an unknown one.
+            ("1:movies", MediaType.MOVIE, "1:extra"): 1,
+            ("1:gone", MediaType.MOVIE, "1:unknown"): 1,
+        }
+    )
+    async with database.write_session() as session:
+        await session.merge(
+            Library(
+                id="1:movies", media_type=MediaType.MOVIE, server_id=1, title="Movies"
+            )
+        )
+
+    assert await reconciler.follow_moved_libraries(moves) == []

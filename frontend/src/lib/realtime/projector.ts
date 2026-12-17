@@ -1,9 +1,8 @@
 import {
-  isWebSocketEventName,
+  isServerWebSocketMessage,
   routeServerWebSocketMessage,
   type RealtimeSnapshot,
   type ServerWebSocketDataMessage,
-  type WebSocketDataEventName,
   type WebSocketHandlerMap,
 } from "../../generated/ws";
 import { artPreviewState } from "../stores/artPreviewState.svelte";
@@ -81,23 +80,16 @@ export function projectRealtimeSnapshot(snapshot: RealtimeSnapshot, continuing: 
   downloadState.replaceSnapshot(snapshot.downloads);
 
   for (const job of snapshot.jobs) {
-    if (
-      !isWebSocketEventName(job.event) ||
-      job.event === "ping" ||
-      job.event === "realtime.snapshot"
-    ) {
-      continue;
-    }
     // A snapshot's job entry pairs an event name with that event's payload,
     // as the server recorded it, but types the two apart.
-    routeServerWebSocketMessage(
-      {
-        epoch: snapshot.epoch,
-        sequence: snapshot.sequence,
-        event: job.event,
-        data: job.data,
-      } as ServerWebSocketDataMessage & { event: WebSocketDataEventName },
-      PROJECTION_HANDLERS,
-    );
+    const message: unknown = {
+      epoch: snapshot.epoch,
+      sequence: snapshot.sequence,
+      event: job.event,
+      data: job.data,
+    };
+    if (isServerWebSocketMessage(message) && message.event !== "ping") {
+      routeServerWebSocketMessage(message, PROJECTION_HANDLERS);
+    }
   }
 }

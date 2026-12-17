@@ -39,7 +39,6 @@ lazy from overture.jobs.runner import JobContext
 lazy from overture.jobs.slot import JobSnapshot, ManagedBackgroundJob
 lazy from overture.media_servers.adapters import ServerItem, ServerSection
 lazy from overture.media_servers.health import (
-    MediaServerHealth,
     MediaServerHealthTracker,
 )
 lazy from overture.media_servers.registry import ProviderRegistry
@@ -333,10 +332,6 @@ class NoopProviderRegistry(ProviderRegistry):
     @override
     def collections_supported(self) -> bool:
         return self._collections and self._provider is not None
-
-    @override
-    def health(self, server_key: str) -> MediaServerHealth:
-        return self._health_tracker.current
 
 
 class StaticImageClients(ProxyClientManager):

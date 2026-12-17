@@ -9,7 +9,7 @@ rather than only by the code that writes it.
 lazy import types
 lazy from collections.abc import Sequence
 lazy from enum import StrEnum
-lazy from typing import Any, cast, get_args, get_origin
+lazy from typing import Any, get_args, get_origin
 
 # SQLModel re-exports no ``event``; the listeners coerce enum values.
 lazy from sqlalchemy import event
@@ -23,23 +23,22 @@ def _enum_values(enum_type: type[StrEnum]) -> list[str]:
     return [member.value for member in enum_type]
 
 
-def enum_type(enum_cls: type[StrEnum]) -> type[Any]:
+def enum_type(
+    enum_cls: type[StrEnum],
+) -> Any:  # ruff: ignore[any-type] -- SQLModel types ``sa_type`` as a class, and takes an instance
     """Return an SAEnum type storing *enum_cls* members by value.
 
     The database constraint comes from :func:`typed_columns`, which names it.
     """
-    return cast(
-        "type[Any]",
-        SAEnum(
-            enum_cls,
-            native_enum=False,
-            create_constraint=False,
-            values_callable=_enum_values,
-        ),
+    return SAEnum(
+        enum_cls,
+        native_enum=False,
+        create_constraint=False,
+        values_callable=_enum_values,
     )
 
 
-def _enum_annotation(annotation: Any) -> type[StrEnum] | None:
+def _enum_annotation(annotation: object) -> type[StrEnum] | None:
     """Return the :class:`StrEnum` an annotation resolves to, if any."""
     if isinstance(annotation, type) and issubclass(annotation, StrEnum):
         return annotation
@@ -50,7 +49,7 @@ def _enum_annotation(annotation: Any) -> type[StrEnum] | None:
     return None
 
 
-def _enum_list_annotation(annotation: Any) -> type[StrEnum] | None:
+def _enum_list_annotation(annotation: object) -> type[StrEnum] | None:
     """Return the :class:`StrEnum` a ``list[...]`` annotation holds, if any."""
     for candidate in (annotation, *get_args(annotation)):
         if get_origin(candidate) is list:

@@ -123,11 +123,9 @@ class MediaCollection(SQLModel, table=True):
         },
     )
 
-    def __init__(self, **data: Any) -> None:
-        super().__init__(**data)
+    def __init__(self, **data: object) -> None:
         # A new row holds no assets, so reading them never loads from the database.
-        if "assets" not in data:
-            self.assets = []
+        super().__init__(**{"assets": [], **data})
 
     @property
     def group_name(self) -> str | None:

@@ -24,7 +24,7 @@
   }: {
     kind: "person" | "franchise" | "title" | "mdblist";
     label: string;
-    id?: number;
+    id?: number | null;
     mediaType?: MediaType;
     onpick: (id: number, name: string | null) => void;
     onclear?: () => void;
@@ -32,7 +32,7 @@
 
   const ID = /^\s*[1-9]\d*\s*$/;
   let chooses = $derived(kind === "person" || kind === "franchise");
-  let text = $derived(chooses && id !== undefined ? String(id) : "");
+  let text = $derived(chooses ? String(id ?? "") : "");
   let submitted = $state("");
   let picked = $state<string | null>(null);
   const people = createQuery(() => ({

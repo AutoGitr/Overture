@@ -202,6 +202,23 @@ describe("DetailPanel", () => {
     expect(screen.getAllByTitle(/^Open in /)).toHaveLength(2);
   });
 
+  it("opens a copy on a server the settings no longer name", () => {
+    settingsState.load(appSettings({ media_servers: [] }));
+    queryClient.setQueryData(getServerWebLinksQueryKey(), [
+      { server_id: 9, item: "https://gone.test/{id}", collection: "https://gone.test/c/{id}" },
+    ]);
+    renderWithQueryClient(DetailPanel, {
+      item: mediaItem({
+        id: 7,
+        copies: [{ server_id: 9, server_item_id: "p1", library_id: "9:movies" }],
+      }),
+    });
+    expect(screen.getByTitle("Open in the media server")).toHaveAttribute(
+      "href",
+      "https://gone.test/p1",
+    );
+  });
+
   it("offers the record controls once the item is stored", () => {
     renderWithQueryClient(DetailPanel, { item: mediaItem({ id: 7, title: "The Matrix" }) });
 
@@ -251,6 +268,45 @@ describe("DetailPanel", () => {
     expect(screen.queryByRole("button", { name: /^Paste URL/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Search YouTube" })).toBeNull();
     expect(screen.getByRole("group", { name: "Record actions" })).toBeInTheDocument();
+  });
+
+  it("links the title's collection, and says where its art is not yet", async () => {
+    settingsState.load(appSettings({ media_servers: mediaServers("plex") }));
+    const item = withAsset(
+      mediaItem({ id: 1, title: "Alien", tmdb_collection_id: 8091, library_collection_id: 12 }),
+      "poster",
+      {
+        status: "partial",
+        url: "https://image.test/alien.jpg",
+        deliveries: [
+          {
+            server_id: 1,
+            channel: "upload",
+            required: true,
+            delivered: false,
+            present: false,
+            checked_at: null,
+          },
+        ],
+      },
+    );
+    renderWithQueryClient(DetailPanel, { item });
+    expect(
+      screen.getByRole("tab", { name: "Poster" }).closest("[role=presentation]"),
+    ).toHaveAttribute("title", "Not yet on Plex");
+    await fireEvent.click(screen.getByRole("button", { name: "Open its collection" }));
+    await expect.poll(() => route.pathname).toBe("/collections/12-collection");
+  });
+
+  it("opens the tabs of a TMDB title", async () => {
+    renderWithQueryClient(DetailPanel, {
+      preview,
+      view: { mode: "themes", artSubTab: "poster", drillSeasonNum: null },
+    });
+    await fireEvent.click(screen.getByRole("tab", { name: "Background" }));
+    await expect.poll(() => route.pathname).toBe("/movies/tmdb-603-the-matrix/art/background");
+    await fireEvent.click(screen.getByRole("tab", { name: "Art" }));
+    await expect.poll(() => route.pathname).toBe("/movies/tmdb-603-the-matrix/art/poster");
   });
 });
 

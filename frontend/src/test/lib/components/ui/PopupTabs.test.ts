@@ -24,4 +24,13 @@ describe("PopupTabs", () => {
 
     expect(onselect.mock.calls).toEqual([["themes"], ["sync"], ["sync"]]);
   });
+
+  it("goes to the first tab on Home and stays for any other key", async () => {
+    const onselect = vi.fn();
+    render(PopupTabs, { tabs, active: "sync", label: "Operations", idPrefix: "ops", onselect });
+    const sync = screen.getByRole("tab", { name: "Sync" });
+    await fireEvent.keyDown(sync, { key: "Home" });
+    await fireEvent.keyDown(sync, { key: "a" });
+    expect(onselect.mock.calls).toEqual([["art"]]);
+  });
 });

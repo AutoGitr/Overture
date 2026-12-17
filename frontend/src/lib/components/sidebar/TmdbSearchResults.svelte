@@ -49,7 +49,7 @@
     tab,
     libraryItems,
     libraryRow,
-    collections = [],
+    collections,
     catalogEntries,
     catalogRow,
     collectionsOnly = false,
@@ -65,10 +65,11 @@
     /** The tab's stored items; a result that is one of them shows as it. */
     libraryItems: MediaItemSummary[];
     libraryRow: Snippet<[MediaItemSummary, number, string]>;
-    collections?: CollectionRead[];
+    /** The library's collections; none in the OvertureDB view. */
+    collections: CollectionRead[];
     /** In the OvertureDB view: a result the catalog holds shows and opens as its entry. */
-    catalogEntries?: CatalogEntryRow[];
-    catalogRow?: Snippet<[CatalogEntryRow, number, string]>;
+    catalogEntries: CatalogEntryRow[];
+    catalogRow: Snippet<[CatalogEntryRow, number, string]>;
     collectionsOnly?: boolean;
     filters: TmdbFilters;
     filterKeys: readonly TmdbFilterKey[];
@@ -164,13 +165,13 @@
     ),
   );
 
-  function storedItem(result: Result): MediaItemSummary | undefined {
-    return result.kind === "item" ? libraryByTmdbId.get(result.tmdb_id) : undefined;
+  function storedItem(result: TmdbItemResult): MediaItemSummary | undefined {
+    return libraryByTmdbId.get(result.tmdb_id);
   }
 
   let catalogByTmdbId = $derived(
     new Map(
-      (catalogEntries ?? []).flatMap((entry) =>
+      catalogEntries.flatMap((entry) =>
         entry.tmdb_id === null ? [] : [[`${entry.media_type}:${entry.tmdb_id}`, entry] as const],
       ),
     ),
@@ -227,11 +228,6 @@
     if (result.kind === "collection") {
       searchParams.set("tmdb_query", search.current, { replace: true });
       searchParams.set("tmdb_collection", result.tmdb_id);
-      return;
-    }
-    const entry = catalogEntry(result);
-    if (entry) {
-      onOpen(() => goToCatalogEntry(entry));
       return;
     }
     onOpen(() => void goToItem(titleOf(result)));
@@ -306,17 +302,13 @@
   {@render resultRow(result, index, style)}
 {/snippet}
 {#snippet itemRow(result: TmdbItemResult, index: number, style: string)}
-  {const entry = $derived(catalogRow && catalogEntry(result))}
+  {const entry = $derived(catalogEntry(result))}
   {const stored = $derived(storedItem(result))}
-  {#if catalogRow && entry}{@render catalogRow(
-      entry,
+  {#if entry}{@render catalogRow(entry, index, style)}{:else if stored}{@render libraryRow(
+      stored,
       index,
       style,
-    )}{:else if stored}{@render libraryRow(stored, index, style)}{:else}{@render resultRow(
-      result,
-      index,
-      style,
-    )}{/if}
+    )}{:else}{@render resultRow(result, index, style)}{/if}
 {/snippet}
 {#snippet resultRow(result: Result, index: number, style: string)}
   {const stored = $derived(result.kind === "collection" ? storedCollection(result) : undefined)}

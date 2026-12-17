@@ -4,19 +4,21 @@
 </script>
 
 <script lang="ts">
+  import type { InPlace } from "../../utils/draft.svelte";
   import FieldRow from "../ui/FieldRow.svelte";
   import InheritedSelect from "./InheritedSelect.svelte";
   import { REMOVE_KEEP, type PolicyLevel } from "./CollectionPolicyFields.svelte";
 
   let {
-    policy = $bindable(),
+    policy: edited,
     level,
     defaults,
   }: {
-    policy: ScheduleData;
+    policy: InPlace<ScheduleData>;
     level: PolicyLevel;
     defaults?: ScheduleData;
   } = $props();
+  let policy = $derived(edited.current);
 
   const id = $props.id();
   let inherits = $derived(level !== "global");

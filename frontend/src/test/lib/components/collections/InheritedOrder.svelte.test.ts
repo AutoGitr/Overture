@@ -57,4 +57,23 @@ describe("InheritedOrder", () => {
     expect(props.value).toEqual(["overturedb"]);
     expect(screen.queryByRole("checkbox", { name: /^Default/ })).toBeNull();
   });
+
+  it("keeps the order moved to, and inherits again when asked to", async () => {
+    const props = $state({
+      label: "Automatic art",
+      inherits: true,
+      value: ["overturedb", "tmdb"] as string[] | null,
+      onchange: (value: string[] | null) => {
+        props.value = value;
+      },
+      inherited: ["tmdb"],
+      labels: LABELS,
+      none: "Off",
+    });
+    render(InheritedOrder, props);
+    await fireEvent.keyDown(screen.getByRole("button", { name: "Move TMDB" }), { key: "ArrowUp" });
+    expect(props.value).toEqual(["tmdb", "overturedb"]);
+    await fireEvent.click(screen.getByRole("checkbox", { name: /^Default/ }));
+    expect(props.value).toBeNull();
+  });
 });

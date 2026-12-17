@@ -128,7 +128,7 @@ async def test_broadcast_updates_projection_before_assigning_sequence(
     projection_updates: list[tuple[int, str, object]] = []
     await manager.connect(websocket)
 
-    def update_projection(event: str, data: dict[str, Any]) -> None:
+    def update_projection(event: str, data: object) -> None:
         projection_updates.append((manager.sequence, event, data))
 
     await manager.broadcast(
@@ -383,3 +383,82 @@ async def test_a_stopping_service_refuses_new_sockets(
 
     with pytest.raises(RuntimeError, match="stopping"):
         await manager.connect(fake_websocket_factory())
+
+
+async def test_a_snapshot_that_fails_to_build_is_logged(
+    fake_websocket_factory: type[FakeWebSocket], caplog: pytest.LogCaptureFixture
+) -> None:
+    class Broken(FakeSnapshotBuilder):
+        @override
+        async def gather(self) -> Any:
+            raise OSError("database unavailable")
+
+    await resync.send_client_resync(
+        fake_websocket_factory(), ConnectionManager(), Broken()
+    )
+
+    assert "Could not send a realtime snapshot" in caplog.text
+
+
+class BreakingWebSocket(FakeWebSocket):
+    """A socket whose send, and optionally whose close, fails."""
+
+    def __init__(self, sending: Exception, closing: Exception) -> None:
+        super().__init__()
+        self.sending = sending
+        self.closing = closing
+
+    @override
+    async def send_text(self, payload: str) -> None:
+        raise self.sending
+
+    @override
+    async def close(self, code: int | None = None, reason: str | None = None) -> None:
+        raise self.closing
+
+
+@pytest.mark.parametrize(
+    ("closing", "logged"),
+    [
+        (RuntimeError("gone"), "WebSocket writer failed"),
+        (ValueError("broken"), "WebSocket cleanup failed"),
+    ],
+)
+async def test_a_socket_that_breaks_while_sending_is_dropped(
+    caplog: pytest.LogCaptureFixture, closing: Exception, logged: str
+) -> None:
+    manager = ConnectionManager()
+    await manager.connect(BreakingWebSocket(ValueError("broken"), closing))
+
+    await manager.broadcast("schedules.changed", {"kind": "sync"})
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    assert manager.active_connections == 0
+    assert logged in caplog.text
+    await manager.close()
+
+
+async def test_a_socket_that_fails_to_close_does_not_stop_the_shutdown(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    manager = ConnectionManager()
+    broken = BreakingWebSocket(RuntimeError("gone"), ValueError("broken"))
+    await manager.connect(broken)
+    await asyncio.sleep(0)
+
+    await manager.close()
+
+    assert manager.active_connections == 0
+    assert "WebSocket shutdown failed" in caplog.text
+
+
+async def test_a_socket_closed_while_its_snapshot_was_built_gets_none(
+    fake_websocket_factory: type[FakeWebSocket],
+) -> None:
+    manager = ConnectionManager()
+    websocket = fake_websocket_factory()
+
+    await manager.send_realtime_snapshot(websocket, FakeSnapshotBuilder())
+
+    assert websocket.sent_text == []

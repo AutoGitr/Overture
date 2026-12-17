@@ -37,7 +37,7 @@ export type ConfirmChoice<T extends string = string> = {
   label: string;
   description?: string;
   /** Why the choice is unavailable, shown instead of offering it. */
-  unavailable?: string;
+  unavailable?: string | null;
 };
 
 export type ChooseOptions<T extends string> = {
@@ -247,14 +247,23 @@ export async function confirmAction(options: ConfirmOptions): Promise<boolean> {
   return (await notificationState.confirm(options)) !== null;
 }
 
+async function confirmed<T extends string>(
+  options: ChooseOptions<T> | (SelectOptions<T> & { multiple: true }),
+): Promise<T[] | null> {
+  const chosen = await notificationState.confirm(options);
+  return (
+    chosen && options.choices.map(({ value }) => value).filter((value) => chosen.includes(value))
+  );
+}
+
 /** Ask how to carry out an action; resolves the confirmed choice, or `null` on cancel. */
 export async function chooseAction<T extends string>(options: ChooseOptions<T>): Promise<T | null> {
-  return ((await notificationState.confirm(options))?.[0] as T | undefined) ?? null;
+  return (await confirmed(options))?.[0] ?? null;
 }
 
 /** Ask which parts of an action to carry out; resolves the ticked choices, or `null` on cancel. */
 export async function selectActions<T extends string>(
   options: SelectOptions<T>,
 ): Promise<T[] | null> {
-  return (await notificationState.confirm({ ...options, multiple: true })) as T[] | null;
+  return confirmed({ ...options, multiple: true });
 }

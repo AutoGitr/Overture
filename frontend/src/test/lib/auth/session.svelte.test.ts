@@ -1,3 +1,4 @@
+import { NamedError } from "../../helpers/errors";
 import { getCatalogStatusOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { session } from "../../../lib/auth/session.svelte";
@@ -167,4 +168,84 @@ describe("session", () => {
       expect(session.phase).toBe(authenticated ? "authenticated" : "anonymous");
     },
   );
+
+  it("keeps the newest of two overlapping checks", async () => {
+    const answers = [Promise.withResolvers<Response>(), Promise.withResolvers<Response>()];
+    const signedOut = { authenticated: false, auth_mode: "password" };
+    let asked = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => (await answers[asked++ < 2 ? 0 : 1]!.promise).clone()),
+    );
+    stop = session.start();
+    const newest = session.check();
+    answers[1]!.resolve(Response.json({ ...signedOut, authenticated: true }));
+    await newest;
+    expect(session.phase).toBe("authenticated");
+
+    answers[0]!.resolve(Response.json(signedOut));
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(session.phase).toBe("authenticated");
+  });
+
+  it("says the server did not respond when the check times out", async () => {
+    const late = new NamedError("Timed out", "TimeoutError");
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort(late));
+    stop = session.start();
+
+    await vi.waitFor(() => expect(session.phase).toBe("unavailable"));
+    expect(session.error).toBe("Overture did not respond. Please try again.");
+  });
+
+  async function signIn() {
+    mockFetch({ authenticated: true });
+    stop = session.start();
+    await vi.waitFor(() => expect(session.phase).toBe("authenticated"));
+  }
+
+  it("opens the provider's sign-out page when the server names one", async () => {
+    await signIn();
+    const replace = vi.fn<(url: string) => void>();
+    vi.stubGlobal("location", { origin: location.origin, replace });
+    mockFetch({ status: "ok", redirect_url: "https://sso.example.test/logout" });
+
+    await session.logout();
+
+    expect(replace).toHaveBeenCalledExactlyOnceWith("https://sso.example.test/logout");
+    expect(session.phase).toBe("logging-out");
+  });
+
+  it("sends no sign-out once the app stopped before its page left", async () => {
+    await signIn();
+    const { fetchMock } = mockFetch({});
+    const loggingOut = session.logout();
+    stop?.();
+    await loggingOut;
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(session.phase).toBe("checking");
+  });
+
+  it.each([
+    ["answer", Response.json({ redirect_url: "/login?autologin=0" })],
+    ["failure", new Response(null, { status: 503 })],
+  ])("ignores a sign-out's late %s after a new check", async (_case, answer) => {
+    await signIn();
+    const late = Promise.withResolvers<Response>();
+    const fetchMock = vi.fn(async () => late.promise);
+    vi.stubGlobal("fetch", fetchMock);
+    const loggingOut = session.logout();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    mockFetch({ authenticated: true });
+    await session.check();
+
+    late.resolve(answer);
+    await loggingOut;
+
+    expect(session.phase).toBe("authenticated");
+    expect(session.error).toBe("");
+  });
 });

@@ -1,3 +1,4 @@
+import { NamedError } from "../../helpers/errors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MediaItemRead } from "../../../generated/rest/types.gen";
@@ -554,5 +555,118 @@ describe("realtimeTransport", () => {
     second.close();
     await vi.advanceTimersByTimeAsync(2000);
     expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  it("uses a secure socket on an https page", async () => {
+    vi.stubGlobal("location", { protocol: "https:", host: "overture.test" });
+    const transport = await loadTransport();
+    transport.connect();
+
+    expect(FakeWebSocket.instances[0]?.url).toBe("wss://overture.test/ws");
+  });
+
+  it("retries when the browser refuses to create a socket", async () => {
+    vi.useFakeTimers();
+    const transport = await loadTransport();
+    vi.stubGlobal(
+      "WebSocket",
+      vi.fn(
+        class extends EventTarget {
+          constructor() {
+            super();
+            throw new DOMException("Blocked", "SecurityError");
+          }
+        },
+      ),
+    );
+    transport.connect();
+    expect(realtimeConnectionState.phase).toBe("disconnected");
+
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(FakeWebSocket.instances).toHaveLength(1);
+  });
+
+  it.each([
+    ["an unreadable message", (socket: FakeWebSocket) => socket.receive("not json")],
+    ["a socket error", (socket: FakeWebSocket) => socket.fail()],
+  ])("starts the connection over after %s", async (_case, break_) => {
+    vi.useFakeTimers();
+    const transport = await loadTransport();
+    transport.connect();
+    const socket = FakeWebSocket.instances[0]!;
+    openAndSync(socket);
+
+    break_(socket);
+    expect(socket.closed).toBe(true);
+    expect(realtimeConnectionState.phase).toBe("disconnected");
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(FakeWebSocket.instances).toHaveLength(2);
+  });
+
+  it("plans one reconnect however often the connection drops before it", async () => {
+    vi.useFakeTimers();
+    const transport = await loadTransport();
+    transport.connect();
+    FakeWebSocket.instances[0]!.close();
+    transport.connect();
+    FakeWebSocket.instances[1]!.close();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeWebSocket.instances).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(FakeWebSocket.instances).toHaveLength(3);
+  });
+
+  it("says live data did not respond when its snapshot times out", async () => {
+    vi.useFakeTimers();
+    bootstrap.loadRealtimeSnapshot.mockRejectedValueOnce(
+      new NamedError("Timed out", "TimeoutError"),
+    );
+    const transport = await loadTransport();
+    transport.connect();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(realtimeConnectionState.error).toBe(
+      "Live data did not respond. Retrying automatically.",
+    );
+  });
+
+  it("syncs again when an event of another epoch arrives", async () => {
+    vi.useFakeTimers();
+    const transport = await loadTransport();
+    transport.connect();
+    const socket = FakeWebSocket.instances[0]!;
+    openAndSync(socket);
+    await vi.advanceTimersByTimeAsync(20_000);
+    socket.receive({ event: "ping" });
+
+    socket.receive(serverEvent(2, "sync.progress", { done: 2, total: 3 }, "epoch-2"));
+    socket.receive(serverEvent(1, "sync.progress", { done: 1, total: 3 }, "epoch-2"));
+    expect(realtimeConnectionState.phase).toBe("syncing");
+    // The new snapshot gets its own time to arrive.
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(socket.closed).toBe(false);
+
+    socket.receive(snapshot(0, "epoch-2"));
+    expect(syncState.done).toBe(2);
+  });
+
+  it("keeps quiet about a refresh that fails after the connection is gone", async () => {
+    vi.useFakeTimers();
+    const refresh = Promise.withResolvers<undefined>();
+    const transport = await loadTransport();
+    transport.connect();
+    await vi.advanceTimersByTimeAsync(0);
+    cache.invalidateReconnectData.mockReturnValueOnce(refresh.promise);
+    openAndSync(FakeWebSocket.instances[0]!);
+    transport.disconnect();
+
+    refresh.reject(new ApiError("Library unavailable", 503));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(realtimeConnectionState.error).toBe("");
   });
 });

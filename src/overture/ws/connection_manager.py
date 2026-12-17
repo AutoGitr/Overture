@@ -12,7 +12,7 @@ lazy import json
 lazy import logging
 lazy from collections.abc import Callable
 lazy from dataclasses import dataclass, field
-lazy from typing import Any, Protocol
+lazy from typing import Protocol
 lazy from uuid import uuid4
 
 lazy from fastapi import WebSocketDisconnect
@@ -47,10 +47,6 @@ class ClientConnection(Protocol):
         """Send *data* as a text frame."""
         ...
 
-    async def send_json(self, data: Any, /) -> None:
-        """Send *data* as JSON."""
-        ...
-
 
 @dataclass(slots=True)
 class _Connection:
@@ -64,7 +60,7 @@ class _Connection:
     writer: asyncio.Task[None] | None = None
 
 
-type ProjectionUpdater = Callable[[str, Any], None]
+type ProjectionUpdater = Callable[[str, object], None]
 type EventBuilder = Callable[[], tuple[str, JsonValue] | None]
 
 

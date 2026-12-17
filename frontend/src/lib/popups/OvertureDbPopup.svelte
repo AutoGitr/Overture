@@ -91,7 +91,6 @@
   }
 
   async function syncCatalogNow() {
-    if (catalogBusy) return;
     feedback.clear();
     try {
       const result = await syncRequest.mutateAsync({});

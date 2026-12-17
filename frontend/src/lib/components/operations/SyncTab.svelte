@@ -177,7 +177,6 @@
         ? "Choose a library or collections"
         : "Choose a library",
   );
-  let canSaveSchedule = $derived(scheduleBlocker === null);
 
   function saveSelection() {
     syncSelection.save(selectedLibraryIds);
@@ -229,7 +228,6 @@
   }
 
   async function saveSchedule() {
-    if (!canSaveSchedule) return;
     saveSelection();
     await scheduleController.save(scheduleCronExpression, scheduleConfig());
   }
@@ -427,7 +425,7 @@
       <PendingButton
         class="btn btn-primary"
         onclick={runNow}
-        title={run.blocked ?? undefined}
+        title={run.blocked}
         disabled={!!run.blocked}
         pending={run.starting}
         pendingLabel="Starting..."

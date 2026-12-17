@@ -6,18 +6,22 @@ lazy import re
 lazy from pathlib import Path
 
 lazy import pytest
+lazy from pydantic import SecretStr
 lazy from sqlalchemy.ext.asyncio import AsyncEngine
 
 lazy from overture import runtime as runtime_module
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import MediaServerState, ServerType
+lazy from overture.domain import JobKind, LifecycleStatus, MediaServerState, ServerType
 lazy from overture.integrations.tmdb import TMDBClient
+lazy from overture.jobs.lifecycle import ManagedJobLifecycle
+lazy from overture.jobs.slot import JobContext, ManagedBackgroundJob
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.runtime import build_runtime
 lazy from overture.schemas.settings import ConnectivityStatusResponse
 lazy from overture.version import APP_VERSION
 lazy from tests.helpers.media_servers import configure
+lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import make_runtime
 lazy from tests.helpers.waits import HANG_GUARD
 
@@ -352,3 +356,148 @@ def test_build_runtime_uses_the_supplied_database_hooks(
     assert runtime.database is database
     assert runtime.database.engine is database.engine
     assert runtime.app_settings is app_config
+
+
+async def test_startup_restores_each_jobs_last_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    before = ManagedBackgroundJob(
+        ManagedJobLifecycle(JobKind.SYNC), NullEventPublisher(), database=database
+    )
+    running = asyncio.Event()
+
+    async def body(context: JobContext) -> None:
+        await context.publish_lifecycle(
+            LifecycleStatus.STARTED, {"done": 0, "total": 2}
+        )
+        running.set()
+        await asyncio.Event().wait()
+
+    assert before.start_with_context(body)
+    await running.wait()
+    await before.shutdown()
+    runtime = build_runtime(
+        app_settings=app_config, database=database, config_dir=tmp_path / "config"
+    )
+    _stub_startup(runtime, monkeypatch, [], asyncio.Event())
+
+    await runtime.start()
+    await runtime.stop()
+
+    restored = runtime.job_slots[JobKind.SYNC].final_snapshot
+    assert restored is not None
+    assert restored.event == "sync.stopped"
+
+
+async def test_startup_names_each_service_that_answers(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("token")
+    runtime = build_runtime(
+        app_settings=app_config, database=database, config_dir=tmp_path / "config"
+    )
+    done = asyncio.Event()
+    _stub_startup(runtime, monkeypatch, [], done)
+
+    with caplog.at_level(logging.INFO, logger="overture.runtime"):
+        await runtime.start()
+        await asyncio.wait_for(done.wait(), timeout=HANG_GUARD)
+        await asyncio.sleep(0)
+    await runtime.stop()
+
+    assert "Connected to TMDB" in caplog.messages
+
+
+async def test_an_announcement_that_fails_is_logged_and_a_late_one_is_dropped(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    runtime = build_runtime(
+        app_settings=app_config, database=database, config_dir=tmp_path / "config"
+    )
+    _stub_startup(runtime, monkeypatch, [], asyncio.Event())
+    sending = asyncio.Event()
+
+    async def broadcast(_event: str, payload: dict[str, object]) -> None:
+        if payload["state"] == "unreachable":
+            raise OSError("no socket")
+        sending.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(runtime.events, "broadcast", broadcast)
+    await runtime.start()
+    health = runtime.provider_registry.providers()[0].health
+    health.record(MediaServerState.UNREACHABLE, "unreachable")
+    health.record(MediaServerState.REACHABLE)
+    await asyncio.wait_for(sending.wait(), timeout=HANG_GUARD)
+    await asyncio.wait_for(runtime.stop(), timeout=HANG_GUARD)
+
+    assert "Runtime task failed" in caplog.text
+    assert "Overture stopped, but" not in caplog.text
+
+
+async def test_a_shutdown_whose_steps_fail_runs_the_rest_and_names_them(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    events: list[str] = []
+    runtime = build_runtime(
+        app_settings=app_config, database=database, config_dir=tmp_path / "config"
+    )
+    _stub_startup(runtime, monkeypatch, events, asyncio.Event())
+
+    async def ping() -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            raise OSError("socket closed")
+
+    def fail() -> None:
+        raise OSError("library is busy")
+
+    monkeypatch.setattr(runtime.websockets, "start_ping_loop", ping)
+    monkeypatch.setattr(runtime.library, "close", fail)
+    await runtime.start()
+    await asyncio.sleep(0)
+
+    with pytest.raises(RuntimeError, match="Application teardown failed"):
+        await runtime.stop()
+
+    assert "failed to stop: websocket ping, library" in caplog.text
+    assert events[-1] == "engine.dispose"
+
+
+async def test_runtime_rejects_a_config_folder_it_cannot_write(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    def read_only(*_args: object) -> bool:
+        return False
+
+    monkeypatch.setattr(runtime_module.os, "access", read_only)
+    runtime = make_runtime(
+        config_dir=tmp_path, app_config=app_config, database=database
+    )
+
+    with pytest.raises(RuntimeError, match="is not writable"):
+        await runtime.start()

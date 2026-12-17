@@ -68,6 +68,7 @@
 </script>
 
 <script lang="ts">
+  import type { InPlace } from "../../utils/draft.svelte";
   import type { Snippet } from "svelte";
   import { sortedOrders } from "../../utils/collections/collectionCriteria";
   import FieldRow from "../ui/FieldRow.svelte";
@@ -75,7 +76,7 @@
   import InheritedSelect from "./InheritedSelect.svelte";
 
   let {
-    policy = $bindable(),
+    policy: edited,
     level,
     defaults,
     plex = false,
@@ -88,7 +89,7 @@
     children,
     requests,
   }: {
-    policy: PolicyData;
+    policy: InPlace<PolicyData>;
     level: PolicyLevel;
     /** What Default resolves to here, named in each Default option. */
     defaults?: PolicyData;
@@ -110,6 +111,7 @@
     /** Fields placed last in the Radarr and Sonarr section. */
     requests?: Snippet;
   } = $props();
+  let policy = $derived(edited.current);
 
   const id = $props.id();
   let inherits = $derived(level !== "global");

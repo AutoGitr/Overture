@@ -94,3 +94,36 @@ export function mockFetchRoutes(routes: Record<string, unknown>): {
   vi.stubGlobal("fetch", fetchMock);
   return { calls, fetchMock };
 }
+
+/** Refuse every request to *routes* until `restore`, which answers them as `mockFetchRoutes` does. */
+export function mockOutage(routes: Record<string, unknown>) {
+  let down = true;
+  const answers = Object.fromEntries(
+    Object.entries(routes).map(([path, route]) => [
+      path,
+      (call: FetchCall) => {
+        if (down) return Response.json({ detail: "Unavailable" }, { status: 400 });
+        return typeof route === "function"
+          ? (route as (call: FetchCall) => Response)(call)
+          : Response.json(route);
+      },
+    ]),
+  );
+  return {
+    ...mockFetchRoutes(answers),
+    restore() {
+      down = false;
+    },
+  };
+}
+
+/** A route that answers only once `answer` is called, so a test can look at the request under way. */
+export function heldRoute() {
+  const { promise, resolve } = Promise.withResolvers<Response>();
+  return {
+    route: async () => promise,
+    answer(body: unknown, { status }: { status?: number } = {}) {
+      resolve(Response.json(body, { status }));
+    },
+  };
+}

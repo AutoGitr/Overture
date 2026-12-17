@@ -1,6 +1,7 @@
 """Security, HTTP hardening, image, and time helper coverage."""
 
 lazy import ipaddress
+lazy import math
 lazy from datetime import UTC
 
 lazy import pytest
@@ -28,7 +29,11 @@ lazy from overture.utils.security import (
     sanitise_error,
 )
 lazy from overture.utils.ssrf import is_blocked_ip
-lazy from overture.utils.time import format_duration, parse_utc_datetime
+lazy from overture.utils.time import (
+    format_duration,
+    parse_calendar_date,
+    parse_utc_datetime,
+)
 lazy from overture.web.security import validate_mutating_request
 
 
@@ -193,3 +198,16 @@ class TestTimeHelper:
         assert parsed is not None
         assert parsed.tzinfo is UTC
         assert parsed.isoformat() == "1970-01-01T00:00:00+00:00"
+
+    def test_a_time_without_a_zone_is_utc(self) -> None:
+        parsed = parse_utc_datetime("2026-01-02T03:04:05")
+
+        assert parsed is not None
+        assert parsed.isoformat() == "2026-01-02T03:04:05+00:00"
+
+    @pytest.mark.parametrize("value", [None, math.inf, 1e20, "yesterday"])
+    def test_an_unreadable_time_is_none(self, value: str | float | None) -> None:
+        assert parse_utc_datetime(value) is None
+
+    def test_an_unreadable_date_is_none(self) -> None:
+        assert parse_calendar_date("someday") is None

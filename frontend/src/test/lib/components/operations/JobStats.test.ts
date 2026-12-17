@@ -87,4 +87,21 @@ describe("JobStats", () => {
     expect(screen.getByText("10s")).toBeInTheDocument();
     expect(screen.queryByText("8s")).not.toBeInTheDocument();
   });
+
+  it("shows no time for a run that has not started", () => {
+    const job: JobProgressView = {
+      planning: false,
+      read: 0,
+      done: 0,
+      total: null,
+      started_at: null,
+      finished_at: null,
+      schedule: null,
+    };
+
+    render(JobStats, { job, unit: "items", stats: [] });
+
+    expect(screen.getByText("time").nextElementSibling).toHaveTextContent("-");
+    expect(screen.getByText("/0")).toBeInTheDocument();
+  });
 });

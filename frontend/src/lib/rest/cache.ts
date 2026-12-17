@@ -296,7 +296,7 @@ export function applyBulkItemOperation({ item_ids, operation }: BulkItemOperatio
     void invalidateTags(["library"]);
     return;
   }
-  const ids = new Set(item_ids);
+  const ids = new Set<number | undefined>(item_ids);
   patchLibraryQueries((response) => {
     if (operation === "delete") {
       const items = response.items.filter((item) => !ids.has(item.id));
@@ -311,7 +311,7 @@ export function applyBulkItemOperation({ item_ids, operation }: BulkItemOperatio
   });
 
   const targets = (queryKey: readonly unknown[], id: string) =>
-    isTaggedQuery(queryKey, id) && ids.has(queryKey[0].path?.item_id ?? -1);
+    isTaggedQuery(queryKey, id) && ids.has(queryKey[0].path?.item_id);
   if (operation === "delete") {
     observer?.itemsRemoved((openId) => ids.has(openId));
     outdateTmdbMatches();

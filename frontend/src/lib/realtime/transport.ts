@@ -95,11 +95,11 @@ class RealtimeTransport {
         reportUnauthorized();
         return;
       }
-      if (this.running) this.scheduleReconnect();
+      this.scheduleReconnect();
     });
 
     socket.addEventListener("error", () => {
-      if (this.socket === socket) socket.close();
+      socket.close();
     });
   }
 
@@ -227,10 +227,10 @@ class RealtimeTransport {
   }
 
   private scheduleReconnect(): void {
-    if (!this.running || this.reconnectId) return;
+    if (this.reconnectId) return;
     this.reconnectId = setTimeout(() => {
       this.reconnectId = null;
-      if (this.running) this.connect();
+      this.connect();
     }, this.reconnectDelay);
     this.reconnectDelay = Math.min(this.reconnectDelay * 2, this.maxDelay);
   }

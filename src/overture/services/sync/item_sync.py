@@ -71,8 +71,6 @@ def visible_item_fields(item: MediaItem) -> tuple[object, ...]:
 
 def visible_item_snapshot(item: MediaItem) -> tuple[object, ...]:
     """Return sidebar-relevant item and asset fields for change detection."""
-    if item.id is None:
-        return (visible_item_fields(item), (), (), ())
     return (
         visible_item_fields(item),
         *(_asset_fingerprint(item, kind) for kind in ITEM_ASSETS),

@@ -12,8 +12,9 @@ lazy from collections.abc import AsyncGenerator, Sequence
 lazy from contextlib import asynccontextmanager
 lazy from dataclasses import dataclass
 lazy from pathlib import Path
-lazy from typing import Any, cast
+lazy from typing import Any
 
+lazy from overture.catalog_contract.contract import is_object
 lazy from overture.schemas.themes import ThemeSearchResult
 lazy from overture.utils.audio import (
     MAX_REMOTE_AUDIO_BYTES,
@@ -150,12 +151,11 @@ def _parse_search_output(stdout: bytes) -> list[ThemeSearchResult]:
         if not line.strip():
             continue
         try:
-            raw = json.loads(line)
+            data = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if not isinstance(raw, dict):
+        if not is_object(data):
             continue
-        data = cast("dict[str, Any]", raw)
         video_id = data.get("id")
         if not video_id or video_id in seen_ids:
             continue
@@ -343,7 +343,7 @@ class YouTubeResolver:
                     duration,
                     progress,
                     youtube_id=youtube_id,
-                    title=title or None,
+                    title=title,
                     normalize_loudness=normalize_loudness,
                 )
                 if (await owned_thread(mp3_path.stat)).st_size > MAX_REMOTE_AUDIO_BYTES:
@@ -454,8 +454,8 @@ class YouTubeResolver:
         duration: int,
         progress: StepProgress,
         *,
-        youtube_id: str | None = None,
-        title: str | None = None,
+        youtube_id: str,
+        title: str,
         normalize_loudness: bool,
     ) -> Path:
         """Transcode to VBR MP3, reporting the progress ffmpeg prints.
@@ -505,8 +505,7 @@ class YouTubeResolver:
         ]
         if title:
             cmd.extend(["-metadata", f"title={title}"])
-        if youtube_id:
-            cmd.extend(["-metadata", f"comment=overture:youtube_id={youtube_id}"])
+        cmd.extend(["-metadata", f"comment=overture:youtube_id={youtube_id}"])
         cmd.append(str(mp3_path))
 
         try:
@@ -565,7 +564,7 @@ def _loudnorm_measurement(output: str) -> str:
     blocks = _LOUDNORM_JSON_RE.findall(output)
     if not blocks:
         raise TranscodeError("Loudness measurement printed no result")
-    measured = cast("dict[str, str]", json.loads(blocks[-1]))
+    measured: dict[str, str] = json.loads(blocks[-1])
     options = {
         "measured_I": measured.get("input_i"),
         "measured_TP": measured.get("input_tp"),

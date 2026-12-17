@@ -5,7 +5,9 @@ lazy from urllib.parse import parse_qs, urlsplit
 lazy import pytest
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
+lazy from overture.catalog_contract.contract import Entry, SeasonEntry
 lazy from overture.db.ledger import select_art
+lazy from overture.db.models.catalog import CatalogItem, CatalogItemSeason
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
@@ -14,11 +16,13 @@ lazy from overture.domain import (
     MediaType,
     ServerAsset,
 )
+lazy from overture.schemas.collection_presets import PresetExport, PresetRefusal
 lazy from overture.services.catalog.issue import (
     MAX_ISSUE_URL_LENGTH,
     collection_issue,
     contribution_issue,
     item_issue,
+    preset_issue,
 )
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.errors import NotFoundError
@@ -152,7 +156,7 @@ def test_a_no_theme_draft_asks_for_the_checkbox_a_link_cannot_tick() -> None:
 
 
 def test_a_replacement_names_what_it_replaces_for_its_reason() -> None:
-    held = {
+    held: Entry = {
         "media_type": "show",
         "title": "Show",
         "year": 2001,
@@ -167,7 +171,7 @@ def test_a_replacement_names_what_it_replaces_for_its_reason() -> None:
             {"season_num": 1, "poster_url": "https://image.tmdb.org/t/p/original/s.jpg"}
         ],
     }
-    proposed = {
+    proposed: Entry = {
         **held,
         "poster_url": POSTER,
         "background_url": None,
@@ -189,7 +193,7 @@ def test_a_replacement_names_what_it_replaces_for_its_reason() -> None:
 
 
 def test_a_collection_replacement_names_consistent_poster_before_background() -> None:
-    held = {
+    held: Entry = {
         "media_type": "collection",
         "title": "Saga",
         "tmdb_id": 10,
@@ -200,7 +204,7 @@ def test_a_collection_replacement_names_consistent_poster_before_background() ->
         "youtube_id_overturedb": None,
         "youtube_id_themerrdb": None,
     }
-    proposed = {
+    proposed: Entry = {
         **held,
         "poster_url_matte": "https://theposterdb.com/api/assets/668235",
         "poster_url_overlay": "https://theposterdb.com/api/assets/2503",
@@ -219,7 +223,7 @@ def test_a_collection_replacement_names_consistent_poster_before_background() ->
 
 
 def test_a_link_too_long_for_github_leaves_the_season_posters_to_paste() -> None:
-    seasons = [
+    seasons: list[SeasonEntry] = [
         {
             "season_num": number,
             "poster_url": f"https://image.tmdb.org/t/p/original/s{number:03d}"
@@ -249,3 +253,55 @@ def test_a_link_too_long_for_github_leaves_the_season_posters_to_paste() -> None
     assert "season_posters" not in _query(issue.url)
     assert _query(issue.url)["poster_url"] == POSTER
     assert any("Season posters" in note for note in issue.notes)
+
+
+async def test_an_item_in_the_catalog_names_what_its_issue_replaces(
+    db_session: AsyncSession, database: Database
+) -> None:
+    show = seed_theme(
+        MediaItem(id=1, media_type=MediaType.SHOW, title="Show", tmdb_id=99),
+        "abcdefghijk",
+    )
+    db_session.add(show)
+    db_session.add(
+        CatalogItem(
+            id=5,
+            media_type=MediaType.SHOW,
+            tmdb_id=99,
+            title="Show",
+            youtube_id_overturedb="oldoldoldol",
+        )
+    )
+    await db_session.flush()
+    db_session.add_all(
+        CatalogItemSeason(catalog_item_id=5, season_num=number, poster_url=url)
+        for number, url in ((1, POSTER), (2, None))
+    )
+    await db_session.commit()
+
+    issue = await item_issue(1, database=database)
+
+    assert issue.url is not None
+    assert any("oldoldoldol" in note or "theme" in note for note in issue.notes)
+
+
+def test_what_the_contract_refuses_gets_no_issue() -> None:
+    nameless: Entry = {
+        "media_type": "movie",
+        "title": "Nameless",
+        "tmdb_id": None,
+        "background_url": None,
+        "youtube_id_overturedb": None,
+        "youtube_id_themerrdb": None,
+    }
+    issue = contribution_issue(nameless, [], current=None)
+    assert issue.url is None
+    assert issue.reason
+
+
+def test_a_preset_nothing_can_be_exported_from_has_no_issue() -> None:
+    exported = PresetExport(
+        text=None, refused=[PresetRefusal(title="Mine", reason="it is fixed")]
+    )
+    issue = preset_issue(exported, title="Mine", source=None)
+    assert (issue.url, issue.reason) == (None, "Mine: it is fixed")

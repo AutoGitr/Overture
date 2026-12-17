@@ -42,15 +42,12 @@ async def auto_unmonitor_completed(
             item_art_status(item.media_type, item, seasons).art is AssetStatus.COMPLETE
         )
 
-    match policy:
-        case AutoUnmonitor.ART:
-            complete = art_complete
-        case AutoUnmonitor.THEME:
-            complete = theme_complete
-        case AutoUnmonitor.ART_OR_THEME:
-            complete = art_complete or theme_complete
-        case AutoUnmonitor.ART_AND_THEME:
-            complete = art_complete and theme_complete
+    complete = {
+        AutoUnmonitor.ART: art_complete,
+        AutoUnmonitor.THEME: theme_complete,
+        AutoUnmonitor.ART_OR_THEME: art_complete or theme_complete,
+        AutoUnmonitor.ART_AND_THEME: art_complete and theme_complete,
+    }[policy]
 
     if complete:
         item.monitored = False

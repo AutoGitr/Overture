@@ -96,8 +96,6 @@
       feedback.warning("Clipboard access is unavailable. Select and copy the value manually.");
     }
   }
-
-  let catalogSeasons = $derived(catalogRecord?.seasons ?? []);
 </script>
 
 {#snippet rows(key: string, title: string, fields: DisplayField[])}
@@ -195,10 +193,10 @@
           {@render fieldTable(dbRecordFields(catalogRecord.item))}
         </section>
 
-        {#if catalogSeasons.length > 0}
+        {#if catalogRecord.seasons.length > 0}
           <section class="option-card">
             <h3 class="form-label">OvertureDB Seasons</h3>
-            {#each catalogSeasons as season (season.season_num)}
+            {#each catalogRecord.seasons as season (season.season_num)}
               {@render rows(
                 `od-${season.season_num}`,
                 `Season ${season.season_num}`,

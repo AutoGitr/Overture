@@ -7,10 +7,10 @@ import { storeCatalogStatus } from "../../../lib/realtime/cache";
 import { serverClock } from "../../../lib/stores/serverClock";
 import { catalogSyncState } from "../../../lib/stores/jobStates.svelte";
 import { uiState } from "../../../lib/stores/uiState.svelte";
-import { mockFetchRoutes } from "../../helpers/fetch";
+import { mockFetchRoutes, mockOutage } from "../../helpers/fetch";
 import { catalogRow, catalogStatus } from "../../helpers/fixtures";
 import { answerConfirmation } from "../../helpers/notifications";
-import { renderWithQueryClient } from "../../helpers/render";
+import { renderWithQueryClient, retryEach } from "../../helpers/render";
 
 const failure = (detail: string) => () => Response.json({ detail }, { status: 404 });
 
@@ -223,5 +223,87 @@ describe("OvertureDbPopup export", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Export selections" }));
 
     expect(await screen.findByText("Nothing to export")).toBeInTheDocument();
+  });
+
+  it("keeps the exported drafts when asked to, and says why they could not be discarded", async () => {
+    storeCatalogStatus(catalogStatus({ enabled: true }));
+    queryClient.setQueryData(getCatalogCountsOptions().queryKey, {
+      movies: 1,
+      shows: 0,
+      collections: 0,
+      drafts: 1,
+    });
+    const { calls } = mockFetchRoutes({
+      "/api/catalog/export": () =>
+        new Response("zip", { headers: { "Content-Type": "application/zip" } }),
+      "/api/catalog/catalog": failure("The catalog is locked"),
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    renderWithQueryClient(OvertureDbPopup);
+    const exporting = screen.getByRole("button", { name: "Export selections" });
+
+    await fireEvent.click(exporting);
+    await answerConfirmation(false);
+    expect(calls.some((call) => call.init.method === "DELETE")).toBe(false);
+    await waitFor(() => expect(exporting).toBeEnabled());
+    await fireEvent.click(exporting);
+    await answerConfirmation(true);
+    expect(await screen.findByText("The catalog is locked")).toBeInTheDocument();
+  });
+});
+
+describe("OvertureDbPopup reads", () => {
+  beforeEach(() => {
+    catalogSyncState.reset();
+    queryClient.clear();
+  });
+
+  it("reads its status and counts again after a failure", async () => {
+    const outage = mockOutage({
+      "/api/catalog/status": catalogStatus({
+        enabled: true,
+        catalog_url: "",
+        last_synced_at: "2026-09-09T12:00:00Z",
+        last_stats: { movies: 1, shows: 1, collections: 1, seasons: 1, errors: 0 } as never,
+      }),
+      "/api/catalog/catalog/counts": { movies: 0, shows: 0, collections: 2, drafts: 0 },
+    });
+    renderWithQueryClient(OvertureDbPopup);
+    expect(screen.queryByText("Last sync")).toBeNull();
+    await screen.findByRole("button", { name: "Retry OvertureDB status" });
+    outage.restore();
+    await retryEach("OvertureDB status");
+
+    expect(await screen.findByText("Not configured")).toBeInTheDocument();
+    expect(screen.getByText("Last sync").nextElementSibling).not.toHaveTextContent("Never");
+    expect(screen.getByText("Schema").nextElementSibling).toHaveTextContent("Unknown");
+    expect(await screen.findByText("2 catalog collections")).toBeInTheDocument();
+  });
+
+  it("reads the counts again on their own", async () => {
+    storeCatalogStatus(catalogStatus({ enabled: true }));
+    const outage = mockOutage({
+      "/api/catalog/catalog/counts": { movies: 0, shows: 0, collections: 0, drafts: 4 },
+    });
+    renderWithQueryClient(OvertureDbPopup);
+    await screen.findByRole("button", { name: "Retry draft count" });
+    outage.restore();
+    await retryEach("draft count");
+    expect(await screen.findByText("4 local drafts")).toBeInTheDocument();
+  });
+
+  it("shows why the last sync failed", () => {
+    storeCatalogStatus(catalogStatus({ enabled: true }));
+    catalogSyncState.error = "Bad gateway";
+    renderWithQueryClient(OvertureDbPopup);
+    expect(screen.getByRole("alert")).toHaveTextContent("Bad gateway");
+  });
+
+  it.each(["Close popup", "Close"])("closes with %s", async (name) => {
+    uiState.openPopupByName("overturedb");
+    storeCatalogStatus(catalogStatus());
+    renderWithQueryClient(OvertureDbPopup);
+    await fireEvent.click(screen.getByRole("button", { name }));
+    expect(uiState.openPopup).toBeNull();
   });
 });

@@ -85,6 +85,22 @@ describe("toasts", () => {
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Scan failed.");
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
+
+  it("holds a toast open while focus is inside it", async () => {
+    vi.useFakeTimers();
+    notify.error("Rename failed.");
+    await tick();
+    const dismiss = screen.getByRole("button", { name: "Dismiss notification" });
+    await fireEvent.focusIn(dismiss);
+    vi.advanceTimersByTime(60_000);
+    await tick();
+    expect(dismiss).toBeInTheDocument();
+
+    await fireEvent.focusOut(dismiss, { relatedTarget: document.body });
+    vi.advanceTimersByTime(TOAST_DURATION_MS);
+    await tick();
+    expect(dismiss).not.toBeInTheDocument();
+  });
 });
 
 describe("confirmation dialog", () => {

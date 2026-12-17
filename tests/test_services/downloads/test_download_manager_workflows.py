@@ -4,13 +4,15 @@ lazy import asyncio
 lazy from datetime import UTC, datetime
 lazy from io import BytesIO
 lazy from pathlib import Path
-lazy from typing import Any, cast
+lazy from typing import Any
+lazy from unittest.mock import AsyncMock
 
 lazy import pytest
 lazy from PIL import Image
 lazy from sqlmodel import select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
+lazy from overture.catalog_contract.contract import is_object
 lazy from overture.config import Settings
 lazy from overture.db.ledger import FileFacts, read_asset, record_file
 lazy from overture.db.models.download_job import DownloadJob
@@ -27,12 +29,18 @@ lazy from overture.domain import (
     JobType,
     MediaType,
     ServerAsset,
+    ServerType,
 )
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.jobs.lifecycle import INTERRUPTED_MESSAGE
+lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.schemas.library import BulkItemOperation
 lazy from overture.services.downloads.events import DownloadEventPublisher, job_target
-lazy from overture.services.downloads.queue import JobTarget
+lazy from overture.services.downloads.queue import (
+    DownloadQueue,
+    JobTarget,
+    complete_running_job,
+)
 lazy from overture.services.downloads.results import (
     DownloadedArt,
     DownloadedTheme,
@@ -45,12 +53,14 @@ lazy from overture.services.storage import media_files
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.media_files import StoredFile
 lazy from overture.utils.art_urls import PublicArtUrl
+lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.image import (
     UnsupportedImageFormatError,
     inspect_saved_image,
 )
 lazy from tests.helpers.collection_helpers import stored_collection
 lazy from tests.helpers.factories import file_hash_of, theme_file_hash
+lazy from tests.helpers.media_servers import served_item
 lazy from tests.helpers.runtime_helpers import (
     Downloads,
     NoopProviderRegistry,
@@ -241,12 +251,10 @@ async def test_progress_events_carry_the_job_and_its_stage() -> None:
     )
 
     assert publisher.events[0][0] == "download.progress"
-    raw_payload = publisher.events[0][1]
-    assert isinstance(raw_payload, dict)
-    payload = cast("dict[str, Any]", raw_payload)
-    raw_job = payload["job"]
-    assert isinstance(raw_job, dict)
-    job_payload = cast("dict[str, Any]", raw_job)
+    payload = publisher.events[0][1]
+    assert is_object(payload)
+    job_payload = payload["job"]
+    assert is_object(job_payload)
     assert job_payload["id"] == "job-1"
     assert payload["stage"] == "writing"
 
@@ -805,8 +813,8 @@ async def test_identical_file_completes_unchanged_unless_cancelled(
         assert completed_events == []
     else:
         (raw_payload,) = completed_events
-        assert isinstance(raw_payload, dict)
-        assert cast("dict[str, Any]", raw_payload)["unchanged"] is True
+        assert is_object(raw_payload)
+        assert raw_payload["unchanged"] is True
 
 
 async def test_shutdown_during_local_commit_preserves_completion(
@@ -909,9 +917,10 @@ async def test_shutdown_during_local_commit_preserves_completion(
     assert not outcomes["poster"].cancelled
     assert outcomes["background"].cancelled
     terminal = {
-        cast("dict[str, Any]", payload)["job"]["id"]: event
+        payload["job"]["id"]: event
         for event, payload in publisher.events
         if event in {"download.completed", "download.cancelled", "download.failed"}
+        and is_object(payload)
     }
     assert terminal == {
         job_id_committing: "download.completed",
@@ -1085,3 +1094,242 @@ async def test_a_new_collection_theme_supersedes_the_pending_upload(
         job_ids[1]: JobStatus.PENDING,
     }
     assert [event for event, _ in publisher.events] == ["download.cancelled"]
+
+
+def test_a_job_names_one_source_and_a_season_for_season_art() -> None:
+    with pytest.raises(ValueError, match="requires a season"):
+        JobTarget.art(1, ArtType.SEASON_POSTER, "https://images.test/a.jpg")
+    with pytest.raises(ValueError, match="a link or an upload"):
+        JobTarget.art(1, ArtType.POSTER, None)
+    with pytest.raises(ValueError, match="a link or an upload"):
+        JobTarget.collection_art(
+            1, "Saga", ArtType.POSTER, "https://images.test/a.jpg", upload_hash="a"
+        )
+
+
+async def test_a_closed_queue_takes_and_hands_out_nothing(
+    *, app_config: Settings, database: Database
+) -> None:
+    queue = _download_service(
+        RecordingPublisher(), app_config=app_config, database=database
+    ).queue
+    queue.open()
+    async with database.write_session() as session:
+        session.add(MediaItem(id=1, media_type=MediaType.MOVIE, title="Movie"))
+    target = JobTarget.art(1, ArtType.POSTER, "https://images.test/a.jpg")
+    claiming = asyncio.create_task(queue.claim(JobType.ART))
+    await asyncio.sleep(0)
+    async with database.write_session() as session:
+        await queue.queue_job(session, target)
+    await queue.committed(session)
+    # It closes after the lane was woken, before it claimed the job.
+    queue.close()
+
+    async with asyncio.timeout(HANG_GUARD):
+        assert await claiming is None
+        assert await queue.claim(JobType.ART) is None
+    async with database.write_session() as session:
+        with pytest.raises(ConflictError, match="are stopping"):
+            await queue.queue_job(session, target)
+    await queue.cancel_jobs([])
+
+
+async def test_a_job_is_done_only_while_running(*, database: Database) -> None:
+    job = DownloadJob(
+        id="job",
+        media_item_id=1,
+        job_type=JobType.THEME,
+        status=JobStatus.RUNNING,
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    async with database.write_session() as session:
+        session.add(MediaItem(id=1, media_type=MediaType.MOVIE, title="Movie"))
+        await session.flush()
+        await session.merge(job)
+
+    assert await complete_running_job(database, job)
+    assert not await complete_running_job(database, job)
+
+
+def _poster() -> PreparedDownload:
+    return PreparedDownload(
+        data=_image_bytes("JPEG"),
+        extension=".jpg",
+        result=DownloadedArt(
+            ArtType.POSTER,
+            None,
+            PublicArtUrl("https://images.test/poster.jpg"),
+            None,
+            2,
+            2,
+        ),
+    )
+
+
+async def _queued_poster(
+    queue: DownloadQueue, database: Database, folder: Path, *, on_server: bool = False
+) -> str:
+    """Queue a poster for a title that keeps its files in *folder*."""
+    await asyncio.to_thread(folder.mkdir)
+    async with database.write_session() as session:
+        item = served_item(
+            id=1,
+            media_type=MediaType.MOVIE,
+            title="Movie",
+            folder_path=str(folder),
+            server_item_id="m1",
+        )
+        if not on_server:
+            item.copies = []
+        session.add(item)
+        await session.flush()
+        return (
+            await queue.queue_job(
+                session,
+                JobTarget.art(1, ArtType.POSTER, "https://images.test/poster.jpg"),
+            )
+        ).job_id
+
+
+async def _delete_title(database: Database) -> None:
+    async with database.write_session() as session:
+        await session.delete(await session.get_one(MediaItem, 1))
+
+
+async def test_a_title_deleted_while_its_poster_downloads_fails_the_download(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
+    tmp_path: Path,
+) -> None:
+    publisher = RecordingPublisher()
+    queue, runner = _download_service(
+        publisher, app_config=app_config, database=database
+    )
+    job_id = await _queued_poster(queue, database, tmp_path / "Movie")
+
+    async def download(*_args: object) -> PreparedDownload:
+        await _delete_title(database)
+        return _poster()
+
+    monkeypatch.setattr(runner.art_handler, "download", download)
+    await runner.process_job(job_id)
+
+    assert publisher.names() == ["download.started", "download.failed"]
+    assert not (tmp_path / "Movie" / "poster.jpg").exists()
+
+
+async def test_a_title_deleted_while_its_poster_is_written_reports_nothing_done(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
+    tmp_path: Path,
+) -> None:
+    publisher = RecordingPublisher()
+    queue, runner = _download_service(
+        publisher, app_config=app_config, database=database
+    )
+    job_id = await _queued_poster(queue, database, tmp_path / "Movie")
+
+    async def written(*_args: object, **_options: object) -> StoredFile:
+        await _delete_title(database)
+        return StoredFile("hash", 1, 5)
+
+    monkeypatch.setattr(
+        runner.art_handler, "download", AsyncMock(return_value=_poster())
+    )
+    monkeypatch.setattr(media_files, "write_file_async", written)
+    await runner.process_job(job_id)
+
+    assert publisher.names() == ["download.started"]
+
+
+async def test_a_server_that_will_not_refresh_keeps_the_download_done(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    app_config: Settings,
+    database: Database,
+    tmp_path: Path,
+) -> None:
+    class Provider:
+        server_type = ServerType.PLEX
+
+        async def refresh_item(self, _item_id: str, **_options: object) -> None:
+            raise MediaServerError("Plex is not answering")
+
+    queue, runner = make_downloads(
+        RecordingPublisher(),
+        provider_registry=NoopProviderRegistry(Provider()),
+        asset_storage=AssetStorage(app_config=app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
+        image_clients=unused(ProxyClientManager),
+        youtube_resolver=unused(YouTubeResolver),
+        app_config=app_config,
+        database=database,
+    )
+    job_id = await _queued_poster(queue, database, tmp_path / "Movie", on_server=True)
+    monkeypatch.setattr(
+        runner.art_handler, "download", AsyncMock(return_value=_poster())
+    )
+
+    await runner.process_job(job_id)
+
+    assert (tmp_path / "Movie" / "poster.jpg").is_file()
+    assert "Could not refresh Movie" in caplog.text
+    async with database.read_session() as session:
+        assert (await session.get_one(DownloadJob, job_id)).status is JobStatus.DONE
+
+
+async def test_stopping_while_starting_leaves_no_worker(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    queue, runner = _download_service(
+        RecordingPublisher(), app_config=app_config, database=database
+    )
+    interrupt = queue.interrupt_active
+
+    async def stopped_meanwhile() -> None:
+        monkeypatch.setattr(queue, "interrupt_active", interrupt)
+        await runner.stop()
+
+    monkeypatch.setattr(queue, "interrupt_active", stopped_meanwhile)
+    await runner.start()
+
+    assert not runner.healthy
+    assert queue.closed
+
+
+async def test_a_lane_ends_with_the_queue_and_logs_what_stopped_it_early(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    queue, runner = _download_service(
+        RecordingPublisher(), app_config=app_config, database=database
+    )
+    claims = iter(["job", None])
+    ended = asyncio.Event()
+
+    async def claim(lane: JobType) -> str | None:
+        if lane is JobType.THEME:
+            raise OSError("database failed")
+        claimed = next(claims, None)
+        if claimed is None:
+            ended.set()
+        return claimed
+
+    processed = AsyncMock()
+    monkeypatch.setattr(queue, "claim", claim)
+    monkeypatch.setattr(runner, "process_job", processed)
+    await runner.start()
+    async with asyncio.timeout(HANG_GUARD):
+        await ended.wait()
+    await runner.stop()
+
+    processed.assert_awaited_once_with("job")
+    assert "A download lane stopped" in caplog.text

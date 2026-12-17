@@ -1,3 +1,4 @@
+import { isRecord, isString } from "../utils/guards";
 import { createRouter, searchParams } from "sv-router";
 import type { ArtType } from "../../generated/rest/types.gen";
 import type { CatalogTarget } from "../rest/cache";
@@ -304,21 +305,18 @@ export function closeCollection(): void {
   void navigate("/collections", { search: sidebarSearch() });
 }
 
-/** The form a navigation to a new collection opens, kept in its history entry. */
-type NewCollectionState = { form: string };
-
 /** Open a new collection's form, empty or seeded with a TMDB franchise. */
 export function goToNewCollection(tmdbId?: number): void {
-  const state: NewCollectionState = { form: crypto.randomUUID() };
   void navigate("/collections/new", {
     search: tmdbId === undefined ? {} : { tmdb_id: tmdbId },
-    state,
+    // The form it opens, kept in its history entry.
+    state: { form: crypto.randomUUID() },
   });
 }
 
 /** Which new collection's form the URL opens: each navigation to one opens a fresh form. */
 export function routedNewCollectionForm(): string {
-  return (route.state as NewCollectionState | null)?.form ?? "";
+  return isRecord(route.state) && isString(route.state.form) ? route.state.form : "";
 }
 
 /** The group the URL opens, by name. */
@@ -435,19 +433,18 @@ export function goToItemThemes(item: SelectableItem, options?: NavigateOptions):
   goToItemView(item, { mode: "themes", artSubTab: "poster", drillSeasonNum: null }, options);
 }
 
+/** The view of one season's art, or with no season of a show's seasons. */
+export function seasonView(seasonNum: number | null): ItemView {
+  return { mode: "art", artSubTab: "seasons", drillSeasonNum: seasonNum };
+}
+
 /** Drill into a specific season's art for a show. */
 export function goToSeason(
   item: SelectableItem,
   season: SelectableSeason,
   options?: NavigateOptions,
 ): void {
-  const view = { mode: "art", artSubTab: "seasons", drillSeasonNum: season.season_num } as const;
-  goToItemView(item, view, options);
-}
-
-/** Back out of a season drill-in to the season grid. */
-export function goToSeasonsList(item: SelectableItem): void {
-  goToItemArt(item, { subtab: "seasons" });
+  goToItemView(item, seasonView(season.season_num), options);
 }
 
 export { searchParams } from "sv-router";

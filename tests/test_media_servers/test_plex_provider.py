@@ -490,3 +490,42 @@ async def test_plex_extracts_movie_and_show_stream_metadata(
         True,
         False,
     )
+
+
+async def test_streams_that_say_little_are_read_from_their_versions(
+    app_config: Settings,
+) -> None:
+    """Plex names codecs and profiles on a version as well as on its streams."""
+    media = [
+        {
+            "videoCodec": "hevc",
+            "videoProfile": "DoVi P8",
+            "audioProfile": "Dolby Atmos",
+            "Part": [
+                {
+                    "file": "/movies/Dune/Dune.mkv",
+                    "Stream": [
+                        {"streamType": 1, "displayTitle": "HDR10+"},
+                        {"streamType": 1, "displayTitle": "SDR"},
+                        {"streamType": 2},
+                        {"streamType": 3},
+                        {"streamType": 4},
+                    ],
+                }
+            ],
+        }
+    ]
+    client = FakePlexClient(
+        pages={"1": [{"ratingKey": "10", "title": "Dune", "Media": media}]}
+    )
+
+    [dune] = await _items(_provider(app_config, client))
+
+    assert dune.video_codecs == ("HEVC",)
+    assert (dune.audio_codecs, dune.subtitle_codecs) == ((), ())
+    assert (dune.hdr, dune.dolby_vision, dune.hdr10_plus, dune.atmos) == (
+        True,
+        True,
+        True,
+        True,
+    )

@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
 import ArtCard from "../../../../lib/components/artwork/ArtCard.svelte";
 import { artCandidate } from "../../../helpers/fixtures";
 
@@ -7,6 +7,7 @@ describe("ArtCard", () => {
   it("names a candidate's source and the OvertureDB poster style it is", () => {
     render(ArtCard, {
       art: artCandidate({ source: "tpdb", poster_style: "matte", width: 2000, height: 3000 }),
+      onSelect: vi.fn(),
     });
 
     expect(
@@ -15,10 +16,27 @@ describe("ArtCard", () => {
   });
 
   it("leaves the source to a grid titled by it", () => {
-    render(ArtCard, { art: artCandidate(), showSource: false });
+    render(ArtCard, { art: artCandidate(), showSource: false, onSelect: vi.fn() });
 
     expect(
       screen.getByRole("button", { name: "Use artwork 1000x1500 from TMDB" }),
     ).toHaveTextContent(/^1000x1500$/);
+  });
+
+  it("chooses the artwork, naming no size it does not know", async () => {
+    const onSelect = vi.fn();
+    const art = artCandidate({ width: null, height: null, perfect_match: true });
+    render(ArtCard, { art, showSource: false, onSelect });
+
+    await fireEvent.click(screen.getByRole("button", { name: "Use artwork from TMDB" }));
+
+    expect(onSelect).toHaveBeenCalledWith(art);
+    expect(screen.getByText("Perfect match")).toBeInTheDocument();
+  });
+
+  it("shows how far an artwork is from the local file", () => {
+    render(ArtCard, { art: artCandidate({ hamming: 4 }), onSelect: vi.fn() });
+
+    expect(screen.getByText("d=4")).toHaveClass("badge");
   });
 });

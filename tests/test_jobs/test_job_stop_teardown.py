@@ -7,11 +7,14 @@ event when it cooperates, and the slot publishes one when it does not.
 """
 
 lazy import asyncio
-lazy from typing import Any, cast
+lazy from collections.abc import Callable
+lazy from typing import Any, override
+lazy from unittest.mock import AsyncMock
 
 lazy import pytest
 lazy from sqlmodel import select
 
+lazy from overture.catalog_contract.contract import is_object
 lazy from overture.db.models.job_result import JobRun
 lazy from overture.db.session import Database
 lazy from overture.domain import JobKind, LifecycleStatus
@@ -21,8 +24,11 @@ lazy from overture.jobs.lifecycle import INTERRUPTED_MESSAGE, ManagedJobLifecycl
 lazy from overture.jobs.runner import JobContext, run_managed_job
 lazy from overture.jobs.slot import ManagedBackgroundJob
 lazy from overture.jobs.tally import JobTally
+lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import validate_event_payload
 lazy from tests.helpers.runtime_helpers import RecordingPublisher
+lazy from tests.helpers.waits import HANG_GUARD
 
 SYNC = ManagedJobLifecycle(JobKind.SYNC)
 
@@ -47,8 +53,8 @@ async def test_all_operation_kinds_recover_one_durable_terminal_summary(
     )
 
     async def body(context: JobContext) -> None:
-        await context.publish_lifecycle(LifecycleStatus.STARTED, **details)
-        await context.publish_lifecycle(LifecycleStatus.PROGRESS, **details)
+        await context.publish_lifecycle(LifecycleStatus.STARTED, details)
+        await context.publish_lifecycle(LifecycleStatus.PROGRESS, details)
         running.set()
         await asyncio.Event().wait()
 
@@ -69,9 +75,8 @@ async def test_all_operation_kinds_recover_one_durable_terminal_summary(
     # Stored as the event schema serialises it, so a model gains its defaults.
     for key, value in details.items():
         stored = payload[key]
-        if isinstance(value, dict):
-            sent = cast("dict[str, Any]", value)
-            assert {name: stored[name] for name in sent} == sent
+        if is_object(value):
+            assert {name: stored[name] for name in value} == value
         else:
             assert stored == value
     async with database.read_session() as session:
@@ -101,7 +106,7 @@ async def test_a_cooperative_body_publishes_one_stopped_event() -> None:
             running.set()
             await context.stop_event.wait()
 
-    assert slot.start_with_context(body) is True
+    assert slot.start_with_context(body)
     task = slot.task
     assert task is not None
     await running.wait()
@@ -135,7 +140,7 @@ async def test_a_body_that_ignores_the_stop_flag_is_cancelled_and_still_reports(
             running.set()
             await asyncio.Event().wait()
 
-    assert slot.start_with_context(body) is True
+    assert slot.start_with_context(body)
     task = slot.task
     assert task is not None
     await running.wait()
@@ -161,7 +166,7 @@ async def test_a_body_that_raises_past_its_guard_reports_failed_once() -> None:
     async def body(_context: JobContext) -> None:
         raise TypeError("bad wiring")
 
-    assert slot.start_with_context(body) is True
+    assert slot.start_with_context(body)
     task = slot.task
     assert task is not None
     await slot.wait_idle()
@@ -180,7 +185,7 @@ async def test_a_run_that_ended_on_its_own_is_not_reported_twice() -> None:
         async with run_managed_job(context, JobTally()) as job:
             await job.started(total=0)
 
-    assert slot.start_with_context(body) is True
+    assert slot.start_with_context(body)
     task = slot.task
     assert task is not None
     await slot.wait_idle()
@@ -210,3 +215,87 @@ async def test_shutdown_returns_once_a_cancelled_run_has_reported() -> None:
 
     assert slot.running is False
     assert publisher.names() == ["sync.stopped"]
+
+
+class SlowPublisher(RecordingPublisher):
+    @override
+    async def broadcast(
+        self,
+        event: str,
+        payload: Any = None,
+        *,
+        before_publish: Callable[[str, Any], None] | None = None,
+    ) -> None:
+        for _ in range(5):
+            await asyncio.sleep(0)
+        await super().broadcast(event, payload, before_publish=before_publish)
+
+
+async def test_a_body_that_ends_in_time_is_not_cancelled_as_well(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The slot is still publishing the run's end when its watchdog looks."""
+    slot = _slot(SlowPublisher())
+
+    async def body(context: JobContext) -> None:
+        await context.stop_event.wait()
+        raise TypeError("stopped halfway")
+
+    slot.start_with_context(body)
+    assert slot.request_stop() is True
+    async with asyncio.timeout(HANG_GUARD):
+        await slot.wait_idle()
+
+    assert "did not stop within" not in caplog.text
+    assert slot.running is False
+
+
+async def test_a_slot_frees_when_the_end_of_its_run_cannot_be_published(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slot = _slot(RecordingPublisher())
+    monkeypatch.setattr(
+        JobContext,
+        "publish_lifecycle",
+        AsyncMock(side_effect=OSError("disk full")),
+    )
+
+    async def body(_context: JobContext) -> None:
+        raise TypeError("bad wiring")
+
+    slot.start_with_context(body)
+    async with asyncio.timeout(HANG_GUARD):
+        await slot.wait_idle()
+
+    assert "Could not publish the" in caplog.text
+
+
+async def test_a_body_that_fails_after_its_result_keeps_the_result(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    publisher = RecordingPublisher()
+    slot = _slot(publisher)
+
+    async def body(context: JobContext) -> None:
+        async with run_managed_job(context, JobTally()) as job:
+            await job.started(total=0)
+        raise TypeError("too late")
+
+    slot.start_with_context(body)
+    await slot.wait_idle()
+
+    assert publisher.names() == ["sync.started", "sync.completed"]
+    assert "failed after publishing its result" in caplog.text
+
+
+async def test_a_stopping_slot_starts_no_run_and_an_empty_one_has_no_result() -> None:
+    slot = _slot(RecordingPublisher())
+
+    assert slot.patch_final_snapshot(utc_now(), dict[str, Any]) is None
+    await slot.shutdown()
+    with pytest.raises(ConflictError, match="is stopping"):
+        slot.start_with_context(unused_body)
+
+
+async def unused_body(_context: JobContext) -> None:
+    raise AssertionError("A stopping slot runs nothing")

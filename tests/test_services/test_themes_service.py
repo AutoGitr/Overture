@@ -2,11 +2,12 @@
 
 lazy from collections.abc import Callable, Sequence
 lazy from pathlib import Path
-lazy from typing import Any, cast, override
+lazy from typing import Any, override
 
 lazy import pytest
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
+lazy from overture.catalog_contract.contract import is_object
 lazy from overture.config import Settings
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.settings import AppSettings
@@ -22,10 +23,11 @@ lazy from overture.schemas.themes import (
 lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.assets import AssetStorage
-lazy from overture.utils.errors import NotFoundError
+lazy from overture.utils.errors import NotFoundError, UpstreamError
 lazy from tests.helpers.factories import seed_theme, theme_file_hash, theme_of
 lazy from tests.helpers.media_servers import served_item
 lazy from tests.helpers.runtime_helpers import (
+    NoopDownloads,
     NoopProviderRegistry,
     NoopYoutube,
     database_for,
@@ -275,12 +277,10 @@ async def test_theme_clear_forgets_the_selection_keeps_the_file_and_broadcasts(
     assert refreshed == []
     assert len(events) == 1
     assert events[0][0] == "library.item.upserted"
-    raw_payload = events[0][1]
-    assert isinstance(raw_payload, dict)
-    payload = cast("dict[str, Any]", raw_payload)
-    raw_item = payload["item"]
-    assert isinstance(raw_item, dict)
-    item_payload = cast("dict[str, Any]", raw_item)
+    payload = events[0][1]
+    assert is_object(payload)
+    item_payload = payload["item"]
+    assert is_object(item_payload)
     assert item_payload["id"] == 1
     assert payload["source"] == "themes.remove"
 
@@ -297,3 +297,40 @@ async def test_theme_download_missing_item_returns_404(
     )
     with pytest.raises(NotFoundError):
         await runtime.themes.select(404, "abcDEF123_4")
+
+
+async def test_a_video_youtube_cannot_describe_is_still_selectable(
+    tmp_path: Path, app_config: Settings, database: Database
+) -> None:
+    class Paused(NoopYoutube):
+        @override
+        async def search(self, *_args: object, **_kwargs: object) -> Any:
+            raise UpstreamError("YouTube is rate limiting requests")
+
+    runtime = make_runtime(
+        config_dir=tmp_path, youtube=Paused(), app_config=app_config, database=database
+    )
+
+    assert await runtime.themes.video_metadata("abcdefghijk") is None
+
+
+async def test_a_title_deleted_while_its_theme_is_chosen_is_not_found(
+    tmp_path: Path, app_config: Settings, database: Database
+) -> None:
+    class Deleting(NoopDownloads):
+        @override
+        async def committed(self, session: AsyncSession) -> None:
+            async with database.write_session() as db:
+                await db.delete(await db.get_one(MediaItem, 1))
+
+    async with database.write_session() as session:
+        session.add(MediaItem(id=1, media_type=MediaType.MOVIE, title="Movie"))
+    runtime = make_runtime(
+        config_dir=tmp_path,
+        downloads=Deleting(),
+        app_config=app_config,
+        database=database,
+    )
+
+    with pytest.raises(NotFoundError, match="Item not found"):
+        await runtime.themes.select(1, "abcdefghijk")

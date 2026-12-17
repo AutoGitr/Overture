@@ -164,11 +164,8 @@ class _SharedRunFields(StrictBaseModel):
             raise ValueError("Select some collections or every collection")
         if self.item_ids is not None and (self.library_ids or self.collection_scope):
             raise ValueError("Select collections, items, or libraries")
-        if self.item_ids is not None:
-            if self.library_ids:
-                raise ValueError("Select either library_ids or item_ids")
-            if not self.item_ids:
-                raise ValueError("item_ids must include at least one item")
+        if self.item_ids is not None and not self.item_ids:
+            raise ValueError("item_ids must include at least one item")
         return self
 
     def shared_fields(self) -> dict[str, Any]:

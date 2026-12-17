@@ -55,7 +55,8 @@
     </FieldRow>
     {#if creatingSet && form.set.generator}
       <SetSetupFields
-        bind:generator={form.set.generator}
+        dimension={form.set.generator.dimension}
+        bind:titleFormat={form.set.generator.title_format}
         dimensions={form.set.dimensions}
         onchoose={(dimension) => form.chooseDimension(dimension)}
       />

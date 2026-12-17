@@ -159,8 +159,6 @@ class ImageWorkers:
 
     async def _compute[T](self, function: Callable[..., T], *args: object) -> T:
         try:
-            if not self.healthy:
-                raise OvertureError("Image workers are unavailable")
             return await self._run(function, *args)
         finally:
             self._slots.release()
@@ -173,8 +171,6 @@ class ImageWorkers:
         by :func:`~overture.utils.waiting.someone_waits`, takes a free slot
         before background work.
         """
-        if not self.healthy:
-            raise OvertureError("Image workers are unavailable")
         await self._slots.acquire(waited_on=someone_waits())
         task = asyncio.create_task(self._compute(function, *args))
         self._work.add(task)
@@ -229,10 +225,5 @@ class ImageWorkers:
         tasks = tuple(self._work)
         for task in tasks:
             task.cancel()
-        for task in tasks:
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
-            except Exception:
-                logger.exception("Image work failed during shutdown")
+        # Whoever asked for the work is told how it ended.
+        await asyncio.gather(*tasks, return_exceptions=True)

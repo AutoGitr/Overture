@@ -20,7 +20,7 @@
   type="button"
   class="btn btn-secondary"
   onclick={onsave}
-  title={blocker ?? undefined}
+  title={blocker}
   disabled={blocker !== null || controller.saving}
 >
   {controller.isEditing ? "Update schedule" : "Save schedule"}

@@ -148,7 +148,7 @@ class CollectionGroups:
                 result.collection_ids.extend(stored_id(row) for row in held)
             if not result.errors:
                 await self._separators.discard(rows)
-                await self._drop(name, body.group)
+                await self._drop(stored_id(group), body.group)
         await self._access.changed()
         return result
 
@@ -189,13 +189,11 @@ class CollectionGroups:
             row.updated_at = utc_now()
             session.add(row)
 
-    async def _drop(self, name: str, move_to: str | None) -> None:
+    async def _drop(self, group_id: int, move_to: str | None) -> None:
         """Delete the group, first moving what it still holds into *move_to*."""
         async with self._access.database.write_session() as session:
             repo = CollectionRepository(session)
-            group = await repo.group(name)
-            if group is None:
-                return
+            group = await session.get_one(CollectionGroup, group_id)
             members = await repo.group_members(group)
             if move_to is not None:
                 moved_to = await repo.ensure_group(move_to)

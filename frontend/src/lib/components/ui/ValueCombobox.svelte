@@ -107,7 +107,7 @@
         break;
       }
       case "Enter": {
-        if (open && active >= 0 && shown[active] !== undefined) {
+        if (open && active >= 0) {
           event.preventDefault();
           choose(active);
         }

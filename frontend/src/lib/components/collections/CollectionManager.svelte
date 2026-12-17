@@ -29,6 +29,7 @@
     routedCollectionView,
     routedCollectionArtType,
   } from "../../router/routes";
+  import { present } from "../../utils/present";
   import { statusTone } from "../../utils/sidebar/sidebarShared";
   import { deliveryNote, holdsSomething } from "../../utils/artwork/assetDeliveries";
   import CollectionThemePanel from "./CollectionThemePanel.svelte";
@@ -37,7 +38,7 @@
   import CollectionSaveBar from "./CollectionSaveBar.svelte";
   import CollectionAdopt from "./CollectionAdopt.svelte";
   import ArtSlotPanel from "../artwork/ArtSlotPanel.svelte";
-  import ArtCategoryTabs from "../artwork/ArtCategoryTabs.svelte";
+  import ArtCategoryTabs, { ART_TABS } from "../artwork/ArtCategoryTabs.svelte";
   import PasteArtButton from "../artwork/PasteArtButton.svelte";
   import UploadArtButton from "../artwork/UploadArtButton.svelte";
   import DetailPanelBase from "../detail/DetailPanelBase.svelte";
@@ -72,20 +73,18 @@
     libraries: LibrarySectionRead[];
   } = $props();
   setSectionView(configureSections());
+  /** What every part shown only for a saved collection reads. */
+  let saved = $derived(present(collection, "The saved collection"));
   // Copies come lead first; a withheld collection has none to open.
-  const serverLinks = createServerLinks("collection", () => collection?.copies ?? []);
+  const serverLinks = createServerLinks("collection", () => saved.copies);
 
-  function current(): CollectionRead {
-    if (!collection) throw new Error("The saved collection must remain mounted");
-    return collection;
-  }
   // The page remounts this when adopting or orphaning changes whether Overture manages it.
   const unmanaged = untrack(() => !!collection && !collection.managed);
   const editor = unmanaged
     ? null
     : untrack(() => collection)
       ? new CollectionEditor(
-          current,
+          () => saved,
           () => detail,
           () => libraries,
         )
@@ -93,7 +92,12 @@
           () => libraries,
           () => seed,
         );
-  const actions = editor instanceof CollectionEditor ? new CollectionActions(current) : null;
+  const managed =
+    editor instanceof CollectionEditor
+      ? { editor, actions: new CollectionActions(() => saved) }
+      : null;
+  /** What edits and acts on a managed collection, for the parts shown only for one. */
+  const manager = () => present(managed, "The managed collection");
   const exporter = new CollectionExport();
   let view = $derived(routedCollectionView());
   let artType = $derived(routedCollectionArtType());
@@ -119,9 +123,7 @@
 </script>
 
 <DetailPanelBase
-  emptyMessage="Select a collection from the sidebar"
-  isEmpty={false}
-  subjectKey={collection ? `collection:${collection.id}` : "new-collection"}
+  subjectKey="collection:{collection?.id}"
   title={collection?.title ?? "New collection"}
   summary={collection?.summary}
   posterUrl={collectionArtDisplayUrl(collection, "poster")}
@@ -129,10 +131,9 @@
   backgroundUrl={collectionArtDisplayUrl(collection, "background")}
   posterHref={serverLinks.lead?.href ?? null}
   posterLinkTitle={serverLinks.lead ? serverLinkTitle(serverLinks.lead.serverId) : null}
-  tabs={collection && actions ? tabs : undefined}
+  tabs={collection && managed ? tabs : undefined}
   footer={configuring ? saveBar : undefined}
 >
-  {#snippet emptyIcon()}<MEDIA_ICONS.collection size={64} />{/snippet}
   {#snippet posterIcon()}<MEDIA_ICONS.collection size={48} />{/snippet}
   {#snippet meta()}
     {#if collection}
@@ -175,18 +176,12 @@
         season={null}
       />
       {#if detail?.catalog_entry_key && catalog.browsable}
+        {const entry_key = $derived(detail.catalog_entry_key)}
         <IdBadge
           title="Open in OvertureDB"
           icon="/brand/overturedb-logo.svg"
           alt="OvertureDB"
-          onselect={() => {
-            if (detail.catalog_entry_key) {
-              goToCatalogEntry({
-                media_type: "collection",
-                entry_key: detail.catalog_entry_key,
-              });
-            }
-          }}
+          onselect={() => goToCatalogEntry({ media_type: "collection", entry_key })}
         />
       {/if}
       {#if view === "configure"}
@@ -200,78 +195,71 @@
     {/if}
   {/snippet}
   {#snippet recordActions()}
-    {#if collection && actions && editor instanceof CollectionEditor}
-      <DetailRecordActions
-        monitored={collection.monitored}
-        monitoring={actions.monitoring}
-        deleting={editor.busy || actions.uploading}
-        deleteLabel="Delete collection"
-        deleteBlocker={editor.deleteBlocker}
-        ontoggle={() => void actions.toggleMonitored()}
-        ondelete={() => void editor.delete()}
-      >
-        {#snippet beforeDelete()}
-          <button
-            type="button"
-            class="tab-item"
-            title="Export the collection as a file"
-            aria-label="Export collection"
-            disabled={exporter.busy}
-            onclick={() => void exporter.run({ collection_ids: [collection.id] }, collection.title)}
-          >
-            <Download size={16} />
-          </button>
-          <button
-            type="button"
-            class="tab-item"
-            title={editor.orphanBlocker ??
-              "Orphan collection: stop managing it, keeping it on the server"}
-            aria-label="Orphan collection"
-            disabled={editor.busy || !!editor.orphanBlocker}
-            onclick={() => void editor.orphan()}
-          >
-            <Unlink size={16} />
-          </button>
-        {/snippet}
-      </DetailRecordActions>
-    {/if}
+    {const { editor: held, actions: does } = manager()}
+    <DetailRecordActions
+      monitored={saved.monitored}
+      monitoring={does.monitoring}
+      deleting={held.busy || does.uploading}
+      deleteLabel="Delete collection"
+      deleteBlocker={held.deleteBlocker}
+      ontoggle={() => void does.toggleMonitored()}
+      ondelete={() => void held.delete()}
+    >
+      {#snippet beforeDelete()}
+        <button
+          type="button"
+          class="tab-item"
+          title="Export the collection as a file"
+          aria-label="Export collection"
+          disabled={exporter.busy}
+          onclick={() => void exporter.run({ collection_ids: [saved.id] }, saved.title)}
+        >
+          <Download size={16} />
+        </button>
+        <button
+          type="button"
+          class="tab-item"
+          title={held.orphanBlocker ??
+            "Orphan collection: stop managing it, keeping it on the server"}
+          aria-label="Orphan collection"
+          disabled={held.busy || !!held.orphanBlocker}
+          onclick={() => void held.orphan()}
+        >
+          <Unlink size={16} />
+        </button>
+      {/snippet}
+    </DetailRecordActions>
   {/snippet}
   {#snippet subtabs()}
-    {#if collection && actions}
-      <ArtCategoryTabs
-        active={view === "art" ? artType : null}
-        statuses={{
-          poster: statusTone(collection.assets.poster.status, actions.clearingArt),
-          background: statusTone(collection.assets.background.status, actions.clearingArt),
-        }}
-        notes={{
-          poster: deliveryNote(collection.assets.poster, serverTitle),
-          background: deliveryNote(collection.assets.background, serverTitle),
-        }}
-        clearable={{
-          poster: !!(collection.assets.poster.source || collection.server_poster_version),
-          background: !!(
-            collection.assets.background.source || collection.server_background_version
-          ),
-        }}
-        clearDisabled={actions.clearingArt}
-        onclear={(tab) => {
-          if (tab !== "seasons") void actions.clearArt(tab);
-        }}
-        onselect={(tab) => {
-          if (tab === "poster" || tab === "background") goToCollectionView(collection, "art", tab);
-        }}
-      />
-    {/if}
+    {const { actions } = manager()}
+    <ArtCategoryTabs
+      tabs={ART_TABS}
+      active={view === "art" ? artType : null}
+      statuses={{
+        poster: statusTone(saved.assets.poster.status, actions.clearingArt),
+        background: statusTone(saved.assets.background.status, actions.clearingArt),
+      }}
+      notes={{
+        poster: deliveryNote(saved.assets.poster, serverTitle),
+        background: deliveryNote(saved.assets.background, serverTitle),
+      }}
+      clearable={{
+        poster: !!(saved.assets.poster.source || saved.server_poster_version),
+        background: !!(saved.assets.background.source || saved.server_background_version),
+      }}
+      clearDisabled={actions.clearingArt}
+      onclear={(tab) => void actions.clearArt(tab)}
+      onselect={(tab) => goToCollectionView(saved, "art", tab)}
+    />
   {/snippet}
   {#snippet sectionLinks()}
-    {#if detail && actions}<ConfigureNavigation
+    {#if detail && managed}<ConfigureNavigation
         {formId}
         configuring={managing}
         onopen={(target) => goToCollectionView(detail, "configure", "poster", target)}
       />{/if}
   {/snippet}
-  {#snippet subtabActions()}{#if actions && view === "art"}<PasteArtButton /><UploadArtButton
+  {#snippet subtabActions()}{#if managed && view === "art"}<PasteArtButton /><UploadArtButton
       />{/if}{/snippet}
   {#snippet content()}
     {#if collection && !editor}
@@ -279,7 +267,7 @@
     {:else if managing && editor}
       {#if configuring}
         <CollectionConfigure
-          collection={detail ?? undefined}
+          collection={detail}
           {editor}
           {libraryItems}
           {groups}
@@ -287,18 +275,18 @@
           {libraries}
         />
       {/if}
-    {:else if detail && actions && view === "themes"}
-      <CollectionThemePanel collection={detail} {actions} />
+    {:else if detail && managed && view === "themes"}
+      <CollectionThemePanel collection={detail} actions={managed.actions} />
     {:else if collection && view === "art"}
       {#key `${collection.id}-${artType}`}
         <ArtSlotPanel
           slot={{
             kind: "collection",
+            artType,
             collectionId: collection.id,
             tmdbId: collection.tmdb_collection_id,
             contributedStyle: collection.contributed_style,
           }}
-          {artType}
           item={null}
         />
       {/key}
@@ -307,38 +295,35 @@
 </DetailPanelBase>
 
 {#snippet saveBar()}
-  {#if editor}<CollectionSaveBar {editor} {formId} />{/if}
+  <CollectionSaveBar editor={present(editor, "The collection's editor")} {formId} />
 {/snippet}
 
 {#snippet tabs()}
+  {const { actions } = manager()}
   <StatusTab
     icon={Settings}
     label="Configure"
     active={managing}
-    onselect={() => {
-      if (collection) goToCollectionView(collection, "configure");
-    }}
+    onselect={() => goToCollectionView(saved, "configure")}
   />
-  {#if collection && actions}<AssetModeTabs
-      mode={view}
-      artStatus={statusTone(collection.art_status, actions.clearingArt)}
-      themeStatus={themeUnavailable
-        ? null
-        : statusTone(collection.assets.theme.status, actions.themeBusy)}
-      onart={() => goToCollectionView(collection, "art", artType)}
-      onthemes={() => goToCollectionView(collection, "themes")}
-      onclearart={collection.assets.poster.source ||
-      collection.assets.background.source ||
-      collection.server_poster_version ||
-      collection.server_background_version
-        ? () => void actions.clearArt("all")
-        : null}
-      oncleartheme={!themeUnavailable && holdsSomething(collection.assets.theme)
-        ? () => void actions.clearTheme()
-        : null}
-      artBusy={actions.clearingArt}
-      themeBusy={actions.uploading}
-    />{/if}
+  <AssetModeTabs
+    mode={view}
+    artStatus={statusTone(saved.art_status, actions.clearingArt)}
+    themeStatus={themeUnavailable ? null : statusTone(saved.assets.theme.status, actions.themeBusy)}
+    onart={() => goToCollectionView(saved, "art", artType)}
+    onthemes={() => goToCollectionView(saved, "themes")}
+    onclearart={saved.assets.poster.source ||
+    saved.assets.background.source ||
+    saved.server_poster_version ||
+    saved.server_background_version
+      ? () => void actions.clearArt("all")
+      : null}
+    oncleartheme={!themeUnavailable && holdsSomething(saved.assets.theme)
+      ? () => void actions.clearTheme()
+      : null}
+    artBusy={actions.clearingArt}
+    themeBusy={actions.uploading}
+  />
 {/snippet}
 
 <style>

@@ -1,3 +1,5 @@
+import { flag, listOf } from "../../utils/storage";
+import { isString } from "../../utils/guards";
 import { createQuery } from "@tanstack/svelte-query";
 import { SvelteSet } from "svelte/reactivity";
 import { getFolderRootsOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
@@ -19,9 +21,9 @@ type FolderScopeRequest = Pick<ScanRequest, "item_ids" | "movie_folders" | "show
  */
 export function createFolderScope(prefix: string, isActive: () => boolean) {
   const stored = persistedState(prefix, {
-    selectedMovieFolders: [] as string[],
-    selectedShowFolders: [] as string[],
-    useSidebarItems: false,
+    selectedMovieFolders: listOf(isString, []),
+    selectedShowFolders: listOf(isString, []),
+    useSidebarItems: flag(false),
   });
   const query = createQuery(() => ({ ...getFolderRootsOptions(), enabled: isActive() }));
   const folders = $derived(query.data ?? { movies: [], shows: [] });
@@ -34,7 +36,7 @@ export function createFolderScope(prefix: string, isActive: () => boolean) {
   const showFolders = $derived(
     stored.selectedShowFolders.filter((folder) => showRoots.has(folder)),
   );
-  const sidebarItems = $derived(stored.useSidebarItems ? sidebarState.current : null);
+  const sidebarItems = $derived(sidebarState.current);
 
   return {
     query,

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inPlace } from "../../utils/draft.svelte";
   import type { LibrarySectionRead } from "../../../generated/rest/types.gen";
   import { countOf } from "../../utils/plural";
   import type { CollectionDraft } from "../../features/collections/collectionDraft.svelte";
@@ -20,7 +21,6 @@
   }: { editor: CollectionEditor | CollectionDraft; libraries: LibrarySectionRead[] } = $props();
 
   let capabilities = $derived(editor.capabilities.data);
-  // The editor owns its rule, so its criteria are bound here rather than through `editor`.
   let rule = $derived(editor.rule);
 
   function scopeOf(id: string) {
@@ -96,7 +96,7 @@
         {#if library}<LibraryName {library} />{:else}{name}{/if}
       </legend>
       <CriteriaEditor
-        bind:group={entry.criteria}
+        group={inPlace(() => entry.criteria)}
         fields={editor.fieldsFor(entry.library_id)}
         sources={editor.options.forLibrary(entry.library_id, mediaType)?.sources ?? []}
         {mediaType}

@@ -46,12 +46,14 @@
   let backdropPressed = false;
 
   onMount(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const opener = document.activeElement;
     dialog.showModal();
     closeButton.focus({ preventScroll: true });
     return () => {
       dialog.close();
-      if (opener?.isConnected) opener.focus({ preventScroll: true });
+      if (opener instanceof HTMLElement && opener.isConnected) {
+        opener.focus({ preventScroll: true });
+      }
     };
   });
 </script>

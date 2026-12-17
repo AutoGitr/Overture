@@ -2,14 +2,14 @@
 
 lazy from collections.abc import Collection
 lazy from itertools import batched
-lazy from typing import Any, NamedTuple, cast
+lazy from typing import NamedTuple
 
-lazy from sqlmodel import and_, col, select
+lazy from sqlmodel import and_, col
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
-lazy from sqlmodel.sql.expression import Select
 
 lazy from overture.db.models.asset import Asset, AssetDelivery
 lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.db.tables import select_columns
 lazy from overture.domain import (
     ArtStyle,
     AssetStatus,
@@ -74,11 +74,9 @@ class AssetRepository:
         """Return each title's assets, by title; a title without any holds none."""
         found = {item_id: TitleAssetRows([]) for item_id in item_ids}
         for batch in batched(item_ids, CHUNK_SIZE, strict=False):
+            columns = [Asset.media_item_id, *_ASSET_COLUMNS, *_DELIVERY_COLUMNS]
             rows = await self.session.exec(
-                cast(
-                    "Select[Any]",
-                    select(Asset.media_item_id, *_ASSET_COLUMNS, *_DELIVERY_COLUMNS),
-                )
+                select_columns(columns)
                 .outerjoin(
                     AssetDelivery,
                     and_(

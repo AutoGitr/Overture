@@ -159,9 +159,6 @@ class _Client:
             raise RuntimeError("connection closed")
         self.messages.append(data)
 
-    async def send_json(self, data: Any) -> None:
-        await self.send_text(str(data))
-
 
 class _Snapshot:
     def capture(self) -> Mapping[str, Any]:

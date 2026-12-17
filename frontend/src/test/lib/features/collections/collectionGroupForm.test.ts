@@ -1,3 +1,4 @@
+import { toastMessages } from "../../../helpers/notifications";
 import { waitFor } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FilterGroupOutput, LibrarySectionRead } from "../../../../generated/rest/types.gen";
@@ -5,10 +6,9 @@ import { queryClient } from "../../../../lib/rest/queryClient";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { CollectionGroupForm } from "../../../../lib/features/collections/collectionGroupForm.svelte";
 import type { SetGenerator } from "../../../../lib/features/collections/collectionFormShared.svelte";
-import Construct from "../../../helpers/Construct.svelte";
-import { mockFetchRoutes } from "../../../helpers/fetch";
+import { mockFetchRoutes, heldRoute } from "../../../helpers/fetch";
 import { appSettings, collectionCapabilities, mediaServers } from "../../../helpers/fixtures";
-import { renderWithQueryClient } from "../../../helpers/render";
+import { construct } from "../../../helpers/render";
 
 const libraries: LibrarySectionRead[] = [
   { id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 1 },
@@ -37,15 +37,13 @@ function generator(overrides: Partial<SetGenerator> = {}): SetGenerator {
 
 /** A form for a set over *set*, once the capabilities its libraries offer have loaded. */
 async function setForm(set: SetGenerator, orderType: "custom" | "title.asc" | null = null) {
-  let form!: CollectionGroupForm;
-  renderWithQueryClient(Construct<CollectionGroupForm>, {
-    make: () =>
+  const form = construct(
+    () =>
       new CollectionGroupForm(
         () => libraries,
         () => [],
       ),
-    onmade: (made: CollectionGroupForm) => (form = made),
-  });
+  );
   form.reset({ generator: set, order_type: orderType });
   await waitFor(() => expect(form.capabilities).toBeDefined());
   return form;
@@ -114,4 +112,54 @@ describe("CollectionGroupForm", () => {
 
     expect(form.mediaTypes).toEqual(["show"]);
   });
+});
+
+describe("a group without a set", () => {
+  it("has nothing to switch, split or span", async () => {
+    const form = await setForm(generator());
+    form.reset({ generator: null });
+    form.switchKind(true);
+    form.setLibrary("movies", true);
+    form.chooseDimension(form.dimensions[0]!);
+    form.dropUnoffered();
+    expect(form.generator).toBeNull();
+    expect(form.libraryIds).toEqual([]);
+  });
+
+  it("is saved once at a time, saying why it could not be", async () => {
+    const form = await setForm(generator());
+    const saving = heldRoute();
+    mockFetchRoutes({ "/api/collection-groups/Films": saving.route });
+    const saved = form.save("Films");
+    await expect.poll(() => form.busy).toBe(true);
+    await expect(form.save("Films")).resolves.toBe(false);
+    saving.answer({ detail: "Refused" }, { status: 400 });
+    await expect(saved).resolves.toBe(false);
+    expect(toastMessages()).toEqual(["Refused"]);
+  });
+});
+
+it("drops a custom value's movie criteria from a set of shows, which nothing requests", async () => {
+  mockFetchRoutes({
+    "/api/collections/defaults": {},
+    "/api/collections/capabilities": collectionCapabilities({ arr: false }),
+  });
+  const value = { name: "Heroes", criteria: { movie: anything, show: anything } };
+  const form = await setForm(generator({ library_ids: ["shows"], custom_values: [value] }));
+  form.dropUnoffered();
+  expect(form.generator?.custom_values[0]?.criteria).toEqual({ show: anything });
+  expect(form.arr).toBeNull();
+});
+
+it("offers nothing to split by until its libraries' capabilities load", () => {
+  mockFetchRoutes({});
+  expect(
+    construct(
+      () =>
+        new CollectionGroupForm(
+          () => libraries,
+          () => [],
+        ),
+    ).dimensions,
+  ).toEqual([]);
 });

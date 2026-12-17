@@ -665,10 +665,8 @@ def record_written(
 ) -> Asset:
     """Record a file Overture wrote for the selection: its content, delivered."""
     record_content(owner, kind, facts.content())
-    asset = record_file(owner, kind, facts, destination=destination, at=at)
-    if asset is None:
-        raise ValueError("A written file is always recorded")
-    return asset
+    record_file(owner, kind, facts, destination=destination, at=at)
+    return read_asset(owner, kind)
 
 
 def confirm_delivery(
@@ -735,13 +733,6 @@ def _add(asset: Asset, destination: Destination) -> AssetDelivery:
     )
     asset.deliveries.append(row)
     return row
-
-
-def statuses(
-    owner: Owner, kinds: Collection[ServerAsset]
-) -> dict[ServerAsset, AssetStatus]:
-    """Return the stored status of each of the owner's *kinds*."""
-    return {kind: read_asset(owner, kind).status for kind in kinds}
 
 
 def combined_status(parts: Iterable[AssetStatus]) -> AssetStatus:

@@ -17,10 +17,12 @@ import { chooseOption, renderWithQueryClient } from "../../helpers/render";
 const updateSettings = vi.hoisted(() => vi.fn());
 const getSettings = vi.hoisted(() => vi.fn());
 const getCatalogStatus = vi.hoisted(() => vi.fn());
+const setCatalogEnabled = vi.hoisted(() => vi.fn());
 vi.mock("../../../generated/rest/sdk.gen", () => ({
   updateSettings,
   getSettings,
   getCatalogStatus,
+  setCatalogEnabled,
 }));
 
 function storedSettings() {
@@ -299,5 +301,89 @@ describe("SettingsPopup", () => {
       aspect_ratio_tolerance: DEFAULT_APP_SETTINGS.aspect_ratio_tolerance,
       workflow: DEFAULT_APP_SETTINGS.workflow,
     });
+  });
+
+  it("saves every field of the form, once", async () => {
+    settingsState.load({ ...settingsState.current, tmdb_configured: true, auto_advance: "slots" });
+    const saving = Promise.withResolvers<ReturnType<typeof storedSettings>>();
+    updateSettings.mockReset().mockReturnValue(saving.promise);
+    renderWithQueryClient(SettingsPopup);
+    const before = settingsState.toUpdatePayload();
+    const toggles = {
+      "Auto-match art on load": "auto_match_art",
+      "Auto-search themes on load": "auto_search_themes",
+      "Skip completed slots and items": "auto_advance_skip_completed",
+      "Skip TMDB images from Plex": "skip_media_server_tmdb_urls",
+      "Disable fetching art from Plex": "disable_media_server_art",
+    } as const;
+    for (const label of Object.keys(toggles)) await fireEvent.click(screen.getByLabelText(label));
+    await chooseOption(screen.getByLabelText("TMDB image languages"), "All languages");
+    await fireEvent.input(screen.getByLabelText("Theme search query"), {
+      target: { value: "{title} ost" },
+    });
+    await fireEvent.input(screen.getByLabelText("Shortest theme (seconds)"), {
+      target: { value: "15" },
+    });
+    await fireEvent.input(screen.getByLabelText("Longest theme (seconds)"), {
+      target: { value: "90" },
+    });
+    const contrast = screen.getByLabelText("Increase contrast");
+    await fireEvent.click(contrast);
+    await fireEvent.click(contrast);
+    await fireEvent.click(screen.getByLabelText("Show background image"));
+
+    const save = screen.getByRole("button", { name: "Save" });
+    void fireEvent.click(save);
+    void fireEvent.click(save);
+    expect(await screen.findByRole("button", { name: "Saving..." })).toBeDisabled();
+    expect(updateSettings).toHaveBeenCalledOnce();
+    expect(updateSettings.mock.calls[0]?.[0].body).toMatchObject({
+      ...Object.fromEntries(Object.values(toggles).map((field) => [field, !before[field]])),
+      tmdb_language_filter: "all",
+      theme_search_format: "{title} ost",
+      min_duration_seconds: 15,
+      max_duration_seconds: 90,
+    });
+    saving.resolve(storedSettings());
+    await waitFor(() => expect(uiState.openPopup).toBeNull());
+  });
+
+  it("saves without OvertureDB's switch while its status is unknown", async () => {
+    getCatalogStatus.mockRejectedValue(new ApiError("Catalog away", 400));
+    updateSettings.mockReset().mockResolvedValue(storedSettings());
+    renderWithQueryClient(SettingsPopup);
+    const retry = await screen.findByRole("button", { name: "Retry OvertureDB status" });
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(uiState.openPopup).toBeNull());
+    expect(setCatalogEnabled).not.toHaveBeenCalled();
+
+    getCatalogStatus.mockResolvedValue(catalogStatus({ enabled: true }));
+    await fireEvent.click(retry);
+    const enabled = await screen.findByLabelText("Enable OvertureDB");
+    setCatalogEnabled.mockRejectedValue(new Error("Sync is running"));
+    await fireEvent.click(enabled);
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText(
+        "Settings saved, but OvertureDB could not be turned off: Sync is running",
+      ),
+    ).toBeInTheDocument();
+    getCatalogStatus.mockResolvedValue(catalogStatus({ enabled: false }));
+    await queryClient.refetchQueries();
+    await fireEvent.click(enabled);
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText(
+        "Settings saved, but OvertureDB could not be turned on: Sync is running",
+      ),
+    ).toBeInTheDocument();
+    setCatalogEnabled.mockResolvedValue(catalogStatus({ enabled: true }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(uiState.openPopup).toBeNull());
+
+    uiState.openPopupByName("settings");
+    await fireEvent.click(screen.getByRole("button", { name: "Close popup" }));
+    expect(uiState.openPopup).toBeNull();
   });
 });

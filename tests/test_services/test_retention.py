@@ -242,3 +242,31 @@ async def test_image_cache_usage_counts_originals_and_thumbnails(
         path.stat().st_size for path in (tmp_path / "cache" / "originals").rglob("*.*")
     )
     assert (usage.thumbs.files, usage.thumbs.size_bytes) == (1, thumb.stat().st_size)
+
+
+async def test_a_pass_that_removes_rows_says_how_many(
+    tmp_path: Path, database: Database, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO")
+    image_cache = ImageCache(
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
+    async with database.write_session() as session:
+        session.add(
+            MediaItem(
+                id=1,
+                media_type=MediaType.MOVIE,
+                title="Gone",
+                server_removed_at=NOW
+                - retention.REMOVED_ITEM_RETENTION
+                - timedelta(days=1),
+            )
+        )
+
+    result = await retention.run_retention_pass(
+        database=database, image_cache=image_cache
+    )
+
+    assert result.total == 1
+    assert "0 finished downloads, 1 removed media items" in caplog.text
+    assert "cached image files" not in caplog.text

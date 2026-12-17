@@ -16,6 +16,7 @@ lazy from overture.db.models.catalog import (
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import CHUNK_SIZE
 lazy from overture.domain import AssetStatus, IdAgreement, MediaType
+lazy from overture.utils.present import present
 
 #: One external identifier: media type, ID field name, and its value.
 type _ExternalId = tuple[str, str, int | str]
@@ -216,8 +217,10 @@ class CatalogRepository:
                 )
             )
             for public_item_id, season_num, poster_url in result.all():
-                if public_item_id is not None and poster_url is not None:
-                    posters.setdefault(public_item_id, {})[season_num] = poster_url
+                owner = present(public_item_id, "The season's catalog item")
+                posters.setdefault(owner, {})[season_num] = present(
+                    poster_url, "The season's poster"
+                )
         return posters
 
     async def local_art(
@@ -252,11 +255,11 @@ class CatalogRepository:
                 )
             )
             for owner_id, url, file_hash in result.all():
-                if owner_id is None or url is None or file_hash is None:
-                    continue
                 try:
-                    canonical = catalog_art_url(url)
+                    canonical = catalog_art_url(present(url, "The art's link"))
                 except ValueError:
                     continue
-                found.setdefault(owner_id, {})[canonical] = file_hash
+                found.setdefault(present(owner_id, "The art's owner"), {})[
+                    canonical
+                ] = present(file_hash, "The art's content")
         return found

@@ -28,8 +28,6 @@ class CatalogDraftRepository:
         clauses = [
             col(getattr(CatalogDraft, field)) == value for field, value in identities
         ]
-        if not clauses:
-            return None
         stmt = select(CatalogDraft).where(
             col(CatalogDraft.media_type) == media_type, or_(*clauses)
         )

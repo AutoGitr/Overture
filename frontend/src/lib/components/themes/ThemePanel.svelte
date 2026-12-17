@@ -93,9 +93,7 @@
       ? `catalog-${catalog.detail.entry.media_type}-${catalog.detail.entry_key}`
       : item
         ? `item-${item.id}`
-        : preview
-          ? `tmdb-${preview.media_type}-${preview.tmdb_id}`
-          : null,
+        : `tmdb-${preview?.media_type}-${preview?.tmdb_id}`,
   );
 
   /** The subject's current and catalog themes first, then the videos found. */
@@ -133,16 +131,38 @@
     return saved;
   }
 
-  async function selectTheme(youtubeId: string): Promise<boolean> {
-    if (catalog) return saveCatalogTheme(catalog, { youtube_id_overturedb: youtubeId });
+  /** Chooses a theme for what the panel shows; null until that is known. */
+  let selectTheme = $derived.by(() => {
+    if (catalog) {
+      return async (id: string) => saveCatalogTheme(catalog, { youtube_id_overturedb: id });
+    }
+    if (preview) return async (id: string) => selectTmdbTheme(preview, id);
+    return item && (async (id: string) => selectItemTheme(item, id));
+  });
+
+  /** Run *save*, which chooses *youtubeId*, unless a theme is already being chosen. */
+  async function choose(
+    youtubeId: string,
+    failure: string,
+    save: (advance: ReturnType<typeof beginAutoAdvance>) => Promise<void>,
+  ): Promise<boolean> {
     if (themeBusy) return false;
-    if (preview) return selectTmdbTheme(preview.media_type, preview.tmdb_id, youtubeId);
-    if (!item) return false;
-    const targetItem = item;
     const advanceContext = beginAutoAdvance();
     downloadingId = youtubeId;
     feedback.clear();
     try {
+      await save(advanceContext);
+      return true;
+    } catch (error) {
+      feedback.error(errorMessage(error, failure));
+      return false;
+    } finally {
+      downloadingId = null;
+    }
+  }
+
+  async function selectItemTheme(targetItem: MediaItemRead, youtubeId: string) {
+    return choose(youtubeId, "Download failed", async (advance) => {
       const result = await selectThemeRequest.mutateAsync({
         path: { item_id: targetItem.id },
         body: { youtube_id: youtubeId },
@@ -156,44 +176,25 @@
         });
       }
       upsertLibraryItem(result.item);
-      handleThemeSelectionAdvance(result.item, advanceContext);
-      return true;
-    } catch (error) {
-      feedback.error(errorMessage(error, "Download failed"));
-      return false;
-    } finally {
-      downloadingId = null;
-    }
+      handleThemeSelectionAdvance(result.item, advance);
+    });
+  }
+
+  /** Store a TMDB title with its first theme, then show the item it became. */
+  async function selectTmdbTheme(title: TmdbItemPreview, youtubeId: string) {
+    return choose(youtubeId, "Selection failed", async (advance) => {
+      const result = await selectTmdbThemeRequest.mutateAsync({
+        body: { youtube_id: youtubeId },
+        path: { media_type: title.media_type, tmdb_id: title.tmdb_id },
+      });
+      await openPersistedItem(result.item, { theme: true }, advance);
+    });
   }
 
   // OvertureDB says the title has no theme music; a library item then needs none.
   let flaggedNoTheme = $derived(
     catalog ? catalog.entry.no_theme : item !== null && !item.assets.theme.needed,
   );
-
-  /** Store a TMDB title with its first theme, then show the item it became. */
-  async function selectTmdbTheme(
-    mediaType: "movie" | "show",
-    tmdbId: number,
-    youtubeId: string,
-  ): Promise<boolean> {
-    const advanceContext = beginAutoAdvance();
-    downloadingId = youtubeId;
-    feedback.clear();
-    try {
-      const result = await selectTmdbThemeRequest.mutateAsync({
-        body: { youtube_id: youtubeId },
-        path: { media_type: mediaType, tmdb_id: tmdbId },
-      });
-      await openPersistedItem(result.item, { theme: true }, advanceContext);
-      return true;
-    } catch (error) {
-      feedback.error(errorMessage(error, "Selection failed"));
-      return false;
-    } finally {
-      downloadingId = null;
-    }
-  }
 </script>
 
 <div class="theme-panel">
@@ -235,7 +236,7 @@
     >
   {/if}
 
-  {#if subject}
+  {#if subject && selectTheme}
     {#key subjectKey}
       <ThemeSearch
         label="Search themes"

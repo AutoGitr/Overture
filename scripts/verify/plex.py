@@ -5,6 +5,7 @@ lazy from urllib.parse import unquote
 
 lazy import httpx2
 
+lazy from overture.catalog_contract.contract import is_array
 lazy from overture.collection_rules.fields import FIELDS, PlexFieldType
 lazy from overture.domain import (
     CollectionOrder,
@@ -19,7 +20,6 @@ lazy from overture.media_servers.plex.query import (
 )
 lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.utils.errors import InvalidRequestError
-lazy from scripts.json_values import is_array
 lazy from scripts.verify.common import (
     ApiError,
     Case,

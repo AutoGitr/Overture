@@ -1,11 +1,13 @@
+import { UNMANAGED_GROUP } from "../../../../generated/settings";
 import { describe, expect, it } from "vitest";
 import {
   catalogStatus,
   inCollectionGroup,
-  preloadRowIndexes,
+  rowsToPreload,
   statusTone,
+  sidebarGroupNames,
 } from "../../../../lib/utils/sidebar/sidebarShared";
-import { catalogRow } from "../../../helpers/fixtures";
+import { catalogRow, collection } from "../../../helpers/fixtures";
 
 describe("catalog badge status", () => {
   it("uses the same selections for detail and sidebar tones", () => {
@@ -35,16 +37,18 @@ describe("status tones", () => {
 });
 
 describe("sidebar thumbnail preloading", () => {
+  const rows = (count: number) => Array.from({ length: count }, (_, position) => position);
+
   it("covers two screens past the mounted rows, below first, nearest first", () => {
     // Rows 100-104 on screen, so rows 80-124 are mounted (20 overscan each way).
-    expect(preloadRowIndexes(100, 105, 1000)).toEqual([
+    expect(rowsToPreload(rows(1000), 100, 105)).toEqual([
       125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 79, 78, 77, 76, 75, 74, 73, 72, 71, 70,
     ]);
   });
 
   it("stays inside the list", () => {
-    expect(preloadRowIndexes(0, 10, 35)).toEqual([30, 31, 32, 33, 34]);
-    expect(preloadRowIndexes(0, 0, 0)).toEqual([]);
+    expect(rowsToPreload(rows(35), 0, 10)).toEqual([30, 31, 32, 33, 34]);
+    expect(rowsToPreload([], 0, 0)).toEqual([]);
   });
 });
 
@@ -56,5 +60,22 @@ describe("inCollectionGroup", () => {
     expect(inCollectionGroup(managed, "Unmanaged")).toBe(false);
     expect(inCollectionGroup(imported, "Weekend")).toBe(false);
     expect(inCollectionGroup(managed, "Weekend")).toBe(true);
+  });
+});
+
+describe("sidebarGroupNames", () => {
+  it("lists saved groups and those collections name, and the unmanaged last", () => {
+    const saved = [{ name: "Weekend", set: null }] as unknown as Parameters<
+      typeof sidebarGroupNames
+    >[0];
+    const managed = [
+      collection({ managed: true, collection_group: "Sagas" }),
+      collection({ managed: true, collection_group: "" }),
+    ];
+    const names = sidebarGroupNames(saved, managed);
+    expect(new Set(names)).toEqual(new Set(["Weekend", "Sagas"]));
+    expect(sidebarGroupNames(saved, [...managed, collection({ managed: false })]).at(-1)).toBe(
+      UNMANAGED_GROUP,
+    );
   });
 });

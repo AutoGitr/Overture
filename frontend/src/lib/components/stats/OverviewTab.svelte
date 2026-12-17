@@ -23,10 +23,6 @@
       { label: "Backups", bytes: stats.storage.backups_size_bytes, tone: "seg-backup" },
     ].map((segment) => ({ ...segment, percent: ((segment.bytes / total) * 100).toFixed(1) }));
   });
-
-  let collectionsKnown = $derived(
-    stats.library.total_collections != null && stats.library.monitored_collections != null,
-  );
 </script>
 
 {#snippet kpi(
@@ -74,7 +70,7 @@
 {#snippet libraryStat(
   Icon: Component<{ size?: number }>,
   name: string,
-  count: number | null,
+  count: number | null | undefined,
   details: Snippet,
 )}
   <div class="library-stat-card">
@@ -83,7 +79,7 @@
       <span>{name}</span>
     </div>
     <div class="lib-stat-count">
-      {#if count === null}&ndash;{:else}{count.toLocaleString()}{/if}
+      {#if count == null}&ndash;{:else}{count.toLocaleString()}{/if}
     </div>
     <div class="lib-stat-details">{@render details()}</div>
   </div>
@@ -110,9 +106,8 @@
 {/snippet}
 
 {#snippet collectionDetails()}
-  {#if collectionsKnown}
-    <span class="text-accent"
-      >{(stats.library.monitored_collections ?? 0).toLocaleString()} monitored</span
+  {#if stats.library.monitored_collections != null}
+    <span class="text-accent">{stats.library.monitored_collections.toLocaleString()} monitored</span
     >
   {:else}
     <span class="text-muted">No media server with collections</span>
@@ -173,7 +168,7 @@
     {@render libraryStat(
       MEDIA_ICONS.collection,
       "Collections",
-      collectionsKnown ? (stats.library.total_collections ?? null) : null,
+      stats.library.total_collections,
       collectionDetails,
     )}
   </div>

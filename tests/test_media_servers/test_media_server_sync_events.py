@@ -4,7 +4,7 @@ lazy import os
 lazy from collections.abc import AsyncIterator, Callable, Collection
 lazy from datetime import UTC, datetime
 lazy from pathlib import Path
-lazy from typing import Any, cast, override
+lazy from typing import Any, override
 
 lazy import pytest
 lazy from PIL import Image
@@ -12,6 +12,7 @@ lazy from sqlalchemy.ext.asyncio import async_sessionmaker
 lazy from sqlmodel import select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
+lazy from overture.catalog_contract.contract import is_object
 lazy from overture.config import Settings
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
@@ -576,13 +577,11 @@ async def test_sync_emits_targeted_upserts_and_removals(
     assert event_names.count("library.item.removed") == 1
     upserted_titles: list[str] = []
     removed_ids: list[int] = []
-    for event, raw_payload in events:
-        assert isinstance(raw_payload, dict)
-        payload = cast("dict[str, Any]", raw_payload)
+    for event, payload in events:
+        assert is_object(payload)
         if event == "library.item.upserted":
-            raw_item = payload["item"]
-            assert isinstance(raw_item, dict)
-            item_payload = cast("dict[str, Any]", raw_item)
+            item_payload = payload["item"]
+            assert is_object(item_payload)
             upserted_titles.append(str(item_payload["title"]))
         if event == "library.item.removed":
             removed_ids.append(int(payload["media_item_id"]))
@@ -669,9 +668,8 @@ async def test_sync_emits_upsert_when_only_asset_state_changes(
         if event == "library.item.upserted" and isinstance(payload, dict)
     ]
     assert len(upserts) == 1
-    raw_item = upserts[0]["item"]
-    assert isinstance(raw_item, dict)
-    item_payload = cast("dict[str, Any]", raw_item)
+    item_payload = upserts[0]["item"]
+    assert is_object(item_payload)
     # Local files without a recorded link or video are only partly complete.
     assets = item_payload["assets"]
     assert item_payload["art_status"] == "partial"
@@ -689,8 +687,8 @@ async def test_sync_emits_upsert_when_only_asset_state_changes(
     replacements = [
         payload for event, payload in events if event == "library.item.upserted"
     ]
-    assert len(replacements) == 1
-    replacement = cast("dict[str, Any]", replacements[0])
+    [replacement] = replacements
+    assert is_object(replacement)
     replaced_hash = replacement["item"]["assets"]["theme"]["file"]["hash"]
     assert replaced_hash != original_hash
 

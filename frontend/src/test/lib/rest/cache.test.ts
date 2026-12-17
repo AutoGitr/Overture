@@ -10,6 +10,7 @@ import {
   listCollectionsOptions,
   listItemsOptions,
   listCatalogEntriesOptions,
+  listSyncSchedulesOptions,
 } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import { client } from "../../../generated/rest/client.gen";
 import type {
@@ -29,6 +30,9 @@ import {
   refreshItem,
   removeLibraryItem,
   upsertLibraryItem,
+  invalidateCollectionLinks,
+  invalidateReconnectData,
+  invalidateSchedules,
 } from "../../../lib/rest/cache";
 import { toLibrarySummary } from "../../../lib/rest/mediaItemSummary";
 import { queryClient } from "../../../lib/rest/queryClient";
@@ -472,5 +476,85 @@ describe("catalog draft cache", () => {
       updated,
     );
     expect(queryClient.getQueryData(otherMovieKey)).toEqual(otherMovie);
+  });
+});
+
+describe("what the server says changed", () => {
+  const itemKey = getItemOptions({ path: { item_id: 1 } }).queryKey;
+  const collectionsKey = listCollectionsOptions().queryKey;
+  const invalidated = (key: readonly unknown[]) => queryClient.getQueryState(key)?.isInvalidated;
+
+  beforeEach(() => {
+    queryClient.clear();
+    queryClient.setQueryData(movieKey, { items: [], total: 0 });
+    queryClient.setQueryData(itemKey, movie);
+    queryClient.setQueryData(collectionsKey, []);
+    queryClient.setQueryData(["a key of no operation"], 1);
+  });
+
+  it("re-reads the titles' details, not their lists, when collections hold others", async () => {
+    await invalidateCollectionLinks();
+
+    expect(invalidated(itemKey)).toBe(true);
+    expect(invalidated(movieKey)).toBe(false);
+    expect(invalidated(collectionsKey)).toBe(false);
+  });
+
+  it("re-reads everything realtime patches after a reconnect", async () => {
+    await invalidateReconnectData();
+
+    for (const key of [itemKey, movieKey, collectionsKey]) expect(invalidated(key)).toBe(true);
+    expect(invalidated(["a key of no operation"])).toBe(false);
+  });
+
+  it("re-reads only the changed kind's schedules", async () => {
+    const syncKey = listSyncSchedulesOptions().queryKey;
+    queryClient.setQueryData(syncKey, []);
+
+    await invalidateSchedules("assets");
+    expect(invalidated(syncKey)).toBe(false);
+    await invalidateSchedules("sync");
+    expect(invalidated(syncKey)).toBe(true);
+  });
+
+  it("patches lists that are still loading once they arrive, not before", () => {
+    queryClient.clear();
+    const entriesKey = listCatalogEntriesOptions({ query: { media_type: "movie" } }).queryKey;
+    const cache = queryClient.getQueryCache();
+    for (const queryKey of [movieKey, entriesKey, itemKey]) cache.build(queryClient, { queryKey });
+
+    removeLibraryItem(5);
+    applyBulkItemOperation({ item_ids: [1], operation: "monitor" });
+    storeCatalogDetail({ media_type: "movie", entry_key: "tmdb-348" }, catalogDetail());
+
+    expect(queryClient.getQueryData(movieKey)).toBeUndefined();
+    expect(queryClient.getQueryData(entriesKey)).toBeUndefined();
+    expect(queryClient.getQueryData(itemKey)).toBeUndefined();
+  });
+
+  it("patches only the collection named", () => {
+    const other = fixtureCollection({ id: 2, title: "Other" });
+    queryClient.setQueryData(collectionsKey, [fixtureCollection({ id: 1 }), other]);
+
+    patchCollection(1, { title: "Renamed" });
+
+    expect(queryClient.getQueryData(collectionsKey)).toMatchObject([{ title: "Renamed" }, other]);
+  });
+
+  it("shows a collection row its individual poster unless its list asked for a style", () => {
+    const listKey = listCatalogEntriesOptions({ query: { media_type: "collection" } }).queryKey;
+    const target = { media_type: "collection", entry_key: "tmdb-10" } as const;
+    queryClient.setQueryData(listKey, [catalogRow({ ...target, poster_url: null })]);
+    const individual = "https://image.test/individual.jpg";
+
+    storeCatalogDetail(
+      target,
+      catalogDetail({
+        ...target,
+        entry: catalogEntry({ media_type: "collection", poster_url_individual: individual }),
+      }),
+    );
+
+    expect(queryClient.getQueryData(listKey)).toMatchObject([{ poster_url: individual }]);
   });
 });

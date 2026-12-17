@@ -2,17 +2,21 @@
 
 lazy from dataclasses import dataclass
 lazy from pathlib import Path
-lazy from typing import Any, cast
+lazy from typing import Any
 
 lazy from sqlmodel import and_, case, col, func, or_, select, text
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
-lazy from sqlmodel.sql.expression import Select
 
 lazy from overture.db.models.asset import Asset, AssetDelivery
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
-lazy from overture.db.tables import table_description, table_models, table_of
+lazy from overture.db.tables import (
+    select_columns,
+    table_description,
+    table_models,
+    table_of,
+)
 lazy from overture.domain import AssetStatus, DeliveryChannel, MediaType, ServerAsset
 lazy from overture.repositories.seasons import TRACKED_SEASON
 lazy from overture.schemas.collections import CollectionRead
@@ -95,7 +99,7 @@ async def _asset_counts(
         func.sum(size),
     ]
     stmt = (
-        cast("Select[Any]", select(*columns))
+        select_columns(columns)
         .outerjoin(Season, col(Season.id) == col(Asset.season_id))
         .outerjoin(
             MediaItem,
@@ -321,7 +325,7 @@ class StatsService:
             for model in models
         ]
         counts: tuple[int, ...] = tuple(
-            (await session.exec(cast("Select[Any]", select(*columns)))).one()
+            (await session.exec(select_columns(columns))).one()
         )
         db_bytes, wal_bytes = files
         return DatabaseStats(

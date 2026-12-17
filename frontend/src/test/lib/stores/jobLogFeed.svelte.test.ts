@@ -1,7 +1,8 @@
+import { settingsState } from "../../../lib/stores/settingsState.svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { JobLogFeed } from "../../../lib/stores/jobLogFeed.svelte";
 import { JobLifecycleState } from "../../../lib/stores/jobLifecycleState.svelte";
-import { jobEvent, logEntry, mediaServers } from "../../helpers/fixtures";
+import { jobEvent, logEntry, mediaServers, appSettings } from "../../helpers/fixtures";
 import { type FetchCall, mockFetchRoutes } from "../../helpers/fetch";
 import type { MediaServerRead } from "../../../generated/rest/types.gen";
 import type { JobOutcome } from "../../../generated/ws";
@@ -275,5 +276,128 @@ describe("JobLogFeed", () => {
     // Both filters together count only the lines each leaves.
     feed.toggleOutcome("Started");
     expect(feed.total).toBe(1);
+  });
+
+  it("lists its servers in the order they are configured, and none without a run", () => {
+    settingsState.load(appSettings({ media_servers: mediaServers("plex", "emby") }));
+    const feed = new JobLogFeed();
+    expect(feed.serverGroups).toEqual([]);
+    expect(feed.groups).toEqual([]);
+
+    feed.apply(
+      jobEvent({ run_id: "run", log_total: 3, log_servers: { 2: { Added: 2 }, 1: { Added: 1 } } }),
+    );
+
+    expect(feed.serverGroups.map((group) => [group.label, group.count])).toEqual([
+      ["Plex", 1],
+      ["Emby", 2],
+    ]);
+  });
+
+  it("takes live lines about the servers still shown", async () => {
+    storedServers([["Added", plex!]]);
+    const feed = new JobLogFeed();
+    feed.apply(
+      jobEvent({
+        run_id: "run",
+        log_total: 1,
+        log_outcomes: { Added: 1 },
+        log_servers: { 1: { Added: 1 } },
+      }),
+    );
+    feed.toggleServer(1);
+    feed.apply(
+      jobEvent({
+        run_id: "run",
+        log_total: 2,
+        log_outcomes: { Added: 2 },
+        log_servers: { 1: { Added: 1 }, 2: { Added: 1 } },
+        log: logEntry("Added", "On Emby", "new", undefined, emby),
+      }),
+    );
+    expect(feed.lines.get(0)?.target).toBe("On Emby");
+
+    feed.toggleServer(1);
+    expect(feed.total).toBe(2);
+    feed.toggleOutcome("Added");
+    feed.toggleOutcome("Added");
+    expect(feed.total).toBe(2);
+  });
+
+  it("holds a long live run's lines only near those shown", () => {
+    const feed = new JobLogFeed();
+    for (let line = 1; line <= 3001; line++) {
+      feed.apply(jobEvent({ log: logEntry("Added", `Line ${line}`, "new") }));
+    }
+    expect(feed.total).toBe(3001);
+    expect(feed.lines.size).toBe(1000);
+  });
+
+  it("ends with the stored counts, dropping lines that were never saved", async () => {
+    storedOutcomes(["Added"]);
+    const feed = new JobLogFeed();
+    for (const log_total of [1, 2]) {
+      feed.apply(
+        jobEvent({
+          run_id: "run",
+          log_total,
+          log_outcomes: { Added: log_total },
+          log: logEntry("Added", `Live ${log_total}`, "new"),
+        }),
+      );
+    }
+    const ending = jobEvent({
+      run_id: "run",
+      log_total: 1,
+      log_outcomes: { Added: 1 },
+      log_servers: { 1: { Added: 1 } },
+    });
+
+    feed.finish(ending);
+
+    expect(feed.total).toBe(1);
+    expect([...feed.lines.keys()]).toEqual([0]);
+
+    feed.toggleOutcome("Added");
+    feed.finish(ending);
+    expect(feed.total).toBe(0);
+  });
+
+  it("keeps a line that arrived live over the stored one fetched with it", async () => {
+    storedLog(2);
+    const feed = new JobLogFeed();
+    feed.apply(jobEvent({ run_id: "run", log_total: 1 }));
+    feed.show(0, 2);
+    feed.apply(jobEvent({ run_id: "run", log_total: 2, log: logEntry("Added", "Live", "new") }));
+
+    await vi.waitFor(() => expect(feed.lines.get(0)?.target).toBe("Line 0"));
+    expect(feed.lines.get(1)?.target).toBe("Live");
+  });
+
+  it("drops a page whose filters changed while its body arrived", async () => {
+    const body = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = body.writable.getWriter();
+    const fetchMock = vi.fn(
+      async () => new Response(body.readable, { headers: { "Content-Type": "application/json" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const feed = new JobLogFeed();
+    feed.apply(jobEvent({ run_id: "run", log_total: 1 }));
+    feed.show(0, 1);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    feed.reset();
+    const page = { run_id: "run", total: 1, offset: 0, items: [logEntry("Added", "Old", "new")] };
+    await writer.write(new TextEncoder().encode(JSON.stringify(page)));
+    await writer.close();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(feed.lines.size).toBe(0);
+    expect(feed.error).toBe("");
   });
 });

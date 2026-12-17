@@ -2,7 +2,7 @@
 
 lazy from collections.abc import Iterable, Sequence
 lazy from dataclasses import dataclass
-lazy from typing import Any, Literal
+lazy from typing import Any, Literal, Unpack
 
 lazy import httpx2
 lazy from pydantic import (
@@ -19,6 +19,7 @@ lazy from overture.integrations.http import (
     ClientFactory,
     LazyClient,
     RequestLimiter,
+    RequestOptions,
     create_client,
     request_with_retry,
 )
@@ -161,7 +162,9 @@ class ArrClient:
         """Close the owned HTTP client."""
         await self._client.close()
 
-    async def _request(self, method: str, path: str, **kwargs: Any) -> Any:
+    async def _request(
+        self, method: str, path: str, **options: Unpack[RequestOptions]
+    ) -> object:
         """Send one request and return the JSON it answers, ``None`` for no body.
 
         Raises:
@@ -176,7 +179,7 @@ class ArrClient:
             )
         try:
             response = await request_with_retry(
-                await self._client.get(), method, path, limiter=self._limiter, **kwargs
+                await self._client.get(), method, path, limiter=self._limiter, **options
             )
             response.raise_for_status()
             return response.json() if response.content else None
@@ -191,9 +194,11 @@ class ArrClient:
         except ValueError as exc:
             raise UpstreamError(f"{self._label} returned an unreadable answer") from exc
 
-    async def _read[T](self, answer: TypeAdapter[T], path: str, **kwargs: Any) -> T:
+    async def _read[T](
+        self, answer: TypeAdapter[T], path: str, **options: Unpack[RequestOptions]
+    ) -> T:
         """Return what the server holds at *path*, checked to be an *answer*."""
-        data = await self._request("GET", path, **kwargs)
+        data = await self._request("GET", path, **options)
         try:
             return answer.validate_python(data)
         except ValidationError as exc:

@@ -819,8 +819,6 @@ class BulkCollectionOperation(StrictBaseModel):
     @model_validator(mode="after")
     def validate_operation(self) -> Self:
         """Reject missing operation arguments before any server writes."""
-        if len(set(self.collection_ids)) != len(self.collection_ids):
-            raise ValueError("Select distinct collections")
         required = {
             "set_monitored": self.monitored,
             "apply_sort_title_format": self.sort_title_format,

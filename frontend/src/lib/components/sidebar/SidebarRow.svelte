@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { present } from "../../utils/present";
+  import { onDestroy } from "svelte";
   import { settingsState } from "../../stores/settingsState.svelte";
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import Sparkles from "@lucide/svelte/icons/sparkles";
@@ -34,12 +36,12 @@
     collection = null,
     tmdbResult = null,
     hideTheme = false,
-    artStatus = null,
-    themeStatus = null,
+    artStatus = "danger",
+    themeStatus = "danger",
     onSelect,
-    onOpenArt = () => {},
-    onOpenThemes = () => {},
-    onPrefetch = () => {},
+    onOpenArt,
+    onOpenThemes,
+    onPrefetch,
   }: {
     style: string;
     index: number;
@@ -50,16 +52,18 @@
     /** A TMDB search result, not yet stored. */
     tmdbResult?: TmdbItemResult | TmdbCollectionResult | null;
     hideTheme?: boolean;
-    artStatus?: StatusTone | null;
-    themeStatus?: StatusTone | null;
+    artStatus?: StatusTone;
+    themeStatus?: StatusTone;
     onSelect: () => void | Promise<void>;
-    onOpenArt?: () => void | Promise<void>;
-    onOpenThemes?: () => void | Promise<void>;
+    onOpenArt: () => void | Promise<void>;
+    onOpenThemes: () => void | Promise<void>;
     /** Fetch what the row's page shows, as the pointer or focus suggests it opens next. */
     onPrefetch?: () => void;
   } = $props();
 
   let hoverIntent: ReturnType<typeof setTimeout> | undefined;
+  // A row filtered or scrolled away under the pointer has nothing left to fetch.
+  onDestroy(() => clearTimeout(hoverIntent));
 
   let catalogTones = $derived(catalogEntry ? catalogStatus(catalogEntry) : null);
 
@@ -82,7 +86,7 @@
   }
 
   /** What every kind of row shows, so one layout renders them all. */
-  let row = $derived.by((): Row | null => {
+  let row = $derived.by((): Row => {
     if (catalogEntry) {
       return {
         title: catalogEntry.title,
@@ -121,94 +125,91 @@
         link: null,
       };
     }
-    if (collection) {
-      return {
-        title: collection.title,
-        selectLabel: `Select collection ${collection.title}`,
-        meta:
-          collection.media_types.length > 1
-            ? `${collection.child_count} items, movies and shows`
-            : `${collection.child_count} items`,
-        unmonitored: !collection.monitored,
-        icon: MEDIA_ICONS.collection,
-        src: collectionArtDisplayUrl(collection, "poster"),
-        link: posterLink(collection.title, collectionPosterOriginalUrl(collection)),
-      };
-    }
-    return null;
+    // A row shows one record, so what is none of the others is a collection.
+    const shown = present(collection, "The row's record");
+    return {
+      title: shown.title,
+      selectLabel: `Select collection ${shown.title}`,
+      meta:
+        shown.media_types.length > 1
+          ? `${shown.child_count} items, movies and shows`
+          : `${shown.child_count} items`,
+      unmonitored: !shown.monitored,
+      icon: MEDIA_ICONS.collection,
+      src: collectionArtDisplayUrl(shown, "poster"),
+      link: posterLink(shown.title, collectionPosterOriginalUrl(shown)),
+    };
   });
 </script>
 
-{#if row}
-  <div
-    {style}
-    class={["sidebar-item", { active, alt: index % 2 !== 0 }]}
-    role="presentation"
-    onpointerenter={() => (hoverIntent = setTimeout(onPrefetch, HOVER_INTENT_MS))}
-    onpointerleave={() => clearTimeout(hoverIntent)}
-    onfocusin={onPrefetch}
-  >
-    {#snippet placeholder()}
-      <div class="item-poster-placeholder">
-        <row.icon size={16} />
-      </div>
-    {/snippet}
+<div
+  {style}
+  class={["sidebar-item", { active, alt: index % 2 !== 0 }]}
+  role="presentation"
+  onpointerenter={() => (hoverIntent = setTimeout(() => onPrefetch?.(), HOVER_INTENT_MS))}
+  onpointerleave={() => clearTimeout(hoverIntent)}
+  onfocusin={onPrefetch}
+>
+  {#snippet placeholder()}
+    <div class="item-poster-placeholder">
+      <row.icon size={16} />
+    </div>
+  {/snippet}
 
-    <!-- The virtual list mounts only rows near the viewport, so a row's image
+  <!-- The virtual list mounts only rows near the viewport, so a row's image
          is wanted now: lazy loading would only add another visibility check. -->
-    {#snippet poster()}
-      <FallbackImage src={row.src} alt="" loading="eager" loadDelayMs={100} {placeholder} />
-    {/snippet}
+  {#snippet poster()}
+    <FallbackImage src={row.src} alt="" loading="eager" loadDelayMs={100} {placeholder} />
+  {/snippet}
 
-    {#if row.link}
-      <a
-        href={row.link.href}
-        target="_blank"
-        rel="noopener noreferrer"
-        class="item-poster"
-        aria-label={row.link.label}
-        title={row.link.title}
-      >
-        {@render poster()}
-      </a>
-    {:else}
-      <div class="item-poster">
-        {@render poster()}
+  {#if row.link}
+    <a
+      href={row.link.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      class="item-poster"
+      aria-label={row.link.label}
+      title={row.link.title}
+    >
+      {@render poster()}
+    </a>
+  {:else}
+    <div class="item-poster">
+      {@render poster()}
+    </div>
+  {/if}
+
+  <button type="button" class="sidebar-item-main" aria-label={row.selectLabel} onclick={onSelect}>
+    <div class="item-info">
+      <span class="item-title truncate">{row.title}</span>
+      <div class="item-meta">
+        {#if row.meta}
+          <span>{row.meta}</span>
+        {/if}
+        {#if catalogEntry?.has_draft}<span class="badge badge-warning">Draft</span>{/if}
+        {#if collection?.kind === "smart"}
+          <span class="smart" title="Smart collection"
+            ><Sparkles size={12} aria-hidden="true" /><span class="sr-only">Smart collection</span
+            ></span
+          >
+        {/if}
+        {#if row.unmonitored}
+          <EyeOff size={12} class="item-unmonitored" />
+        {/if}
       </div>
-    {/if}
+    </div>
+  </button>
 
-    <button type="button" class="sidebar-item-main" aria-label={row.selectLabel} onclick={onSelect}>
-      <div class="item-info">
-        <span class="item-title truncate">{row.title}</span>
-        <div class="item-meta">
-          {#if row.meta}
-            <span>{row.meta}</span>
-          {/if}
-          {#if catalogEntry?.has_draft}<span class="badge badge-warning">Draft</span>{/if}
-          {#if collection?.kind === "smart"}
-            <span class="smart" title="Smart collection"
-              ><Sparkles size={12} aria-hidden="true" /><span class="sr-only">Smart collection</span
-              ></span
-            >
-          {/if}
-          {#if row.unmonitored}
-            <EyeOff size={12} class="item-unmonitored" />
-          {/if}
-        </div>
-      </div>
-    </button>
-
-    <SidebarAssetBadges
-      title={row.title}
-      artStatus={catalogTones?.art ?? artStatus}
-      themeStatus={catalogTones?.theme ?? themeStatus}
-      hideTheme={hideTheme ||
-        (!!collection && settingsState.current.collection_themes_unavailable !== null)}
-      onart={onOpenArt}
-      onthemes={onOpenThemes}
-    />
-  </div>
-{/if}
+  <SidebarAssetBadges
+    title={row.title}
+    artStatus={catalogTones?.art ?? artStatus}
+    themeStatus={catalogTones?.theme ?? themeStatus}
+    hideTheme={hideTheme ||
+      (!!collection && settingsState.current.collection_themes_unavailable !== null)}
+    onart={onOpenArt}
+    onthemes={onOpenThemes}
+  />
+</div>
 
 <style>
   .sidebar-item {

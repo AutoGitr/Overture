@@ -27,4 +27,9 @@ describe("catalogLocalArtUrl", () => {
     expect(catalogLocalArtUrl(catalogRow({ library_item_id: 4 }), POSTER, "poster")).toBeNull();
     expect(catalogLocalArtUrl(catalogRow({ library_item_id: 4 }), null, "background")).toBeNull();
   });
+
+  it("shows no local file for an entry linked to nothing in the library", () => {
+    const unlinked = catalogRow({ local_art: { [POSTER]: HASH } });
+    expect(catalogLocalArtUrl(unlinked, POSTER, "poster")).toBeNull();
+  });
 });

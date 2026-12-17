@@ -62,7 +62,7 @@ export class CollectionEditor extends CollectionRuleForm {
   // Only a collection Overture manages has an editor, and every one names a group.
   collectionGroup = $derived(this.savedGroup ?? "");
   private readonly savedTmdbId = $derived.by(() => this.current().tmdb_collection_id);
-  tmdbCollectionId = $derived(this.savedTmdbId ?? undefined);
+  tmdbCollectionId = $derived(this.savedTmdbId);
   /** The saved rule's editable part, taken once its details load. */
   readonly #rule = draftOf(() => editableRule(this.saved()), defaultRule());
   get rule() {

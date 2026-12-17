@@ -109,4 +109,35 @@ describe("library criteria", () => {
     expect(matches("background_width", "lt", 5000)).toBe(false);
     expect(matches("monitored", "is_not", !item.monitored)).toBe(true);
   });
+
+  it.each<[Partial<ConditionOutput>, Parameters<typeof mediaSummary>[0]]>([
+    [
+      { field: "background_status", value: "partial" },
+      { assets: { background: { status: "partial" } } },
+    ],
+    [{ field: "season_posters_status", value: "partial" }, { season_posters_status: "partial" }],
+    [{ field: "background_source", value: "tmdb" }, { assets: { background: { source: "tmdb" } } }],
+    [{ field: "season_posters_source", value: "tmdb" }, { season_posters_sources: ["tmdb"] }],
+    [{ field: "season_posters_width", value: 500 }, { season_posters_width: 500 }],
+    [{ field: "incorrect_aspect_ratio", value: true }, { has_incorrect_aspect_ratio: true }],
+    [{ field: "overturedb_complete", value: true }, { catalog_complete: true }],
+    [{ field: "themerrdb_theme", value: true }, { catalog_themerrdb: true }],
+    [
+      { field: "overturedb_poster", value: "same" },
+      {
+        catalog_selections: { poster: "same", background: null, season_posters: null, theme: null },
+      },
+    ],
+  ] as never)("tells %j from a title without it", (condition, matching) => {
+    const test = criteriaPredicate(
+      {
+        mode: "all",
+        conditions: [{ kind: "field", operator: "is", ...condition } as ConditionOutput],
+        groups: [],
+      },
+      [],
+    );
+    expect(test(mediaSummary(matching))).toBe(true);
+    expect(test(mediaSummary({}))).toBe(false);
+  });
 });

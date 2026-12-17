@@ -8,12 +8,12 @@
     art,
     disabled = false,
     showSource = true,
-    onSelect = () => {},
+    onSelect,
   }: {
     art: ArtCandidate;
     disabled?: boolean;
     showSource?: boolean;
-    onSelect?: (art: ArtCandidate) => void;
+    onSelect: (art: ArtCandidate) => void;
   } = $props();
 
   function formatResolution(w: number | null | undefined, h: number | null | undefined) {

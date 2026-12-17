@@ -1,15 +1,13 @@
 """Read the presets bundle OvertureDB publishes."""
 
-lazy from typing import Any
-
-lazy from overture.catalog_contract.contract import read_presets
+lazy from overture.catalog_contract.contract import BundleHeader, read_presets
 lazy from overture.integrations.http import create_client
 lazy from overture.services.catalog import remote
 lazy from overture.utils.errors import UpstreamError
 lazy from overture.utils.hashing import sha256_digest
 
 
-async def fetch_presets() -> tuple[dict[str, Any], list[object]]:
+async def fetch_presets() -> tuple[BundleHeader, list[object]]:
     """Return the bundle's header and its presets, verified against ``SHA256SUMS``.
 
     Raises:

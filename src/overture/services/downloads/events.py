@@ -1,7 +1,6 @@
 """Download lifecycle event publishing."""
 
 lazy import logging
-lazy from typing import Any
 
 lazy from overture.catalog_contract.contract import ART_SOURCE_LABELS
 lazy from overture.db.models.download_job import DownloadJob
@@ -83,7 +82,7 @@ def _log_outcome(
     job: DownloadJob,
     status: DownloadStatus,
     title: str | None,
-    payload: dict[str, Any],
+    payload: dict[str, object],
 ) -> None:
     """Write a finished download's outcome to the container log as one line.
 
@@ -126,9 +125,11 @@ class DownloadEventPublisher:
                     _STATUSES[job.status],
                     event_job_id=job.id,
                     target=job_target(job, title),
-                    percent=job.progress_percent,
-                    stage=job.status,
-                    error=job.error_message,
+                    payload={
+                        "percent": job.progress_percent,
+                        "stage": job.status,
+                        "error": job.error_message,
+                    },
                 )
             )
             for job, title in jobs
@@ -148,7 +149,7 @@ class DownloadEventPublisher:
         status: DownloadStatus,
         *,
         title: str | None,
-        **payload: Any,
+        **payload: object,
     ) -> None:
         """Publish a typed download lifecycle event.
 
@@ -165,7 +166,7 @@ class DownloadEventPublisher:
             target=job_target(job, title),
             before_publish=self.remember_job_event,
             publisher=self._publisher,
-            **payload,
+            payload=payload,
         )
 
     def remember_job_event(self, job_event: DownloadJobEvent) -> None:

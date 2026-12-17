@@ -101,3 +101,17 @@ async def test_proxy_provider_image_refuses_a_paused_host_at_once(
         )
 
     assert "plex.example is rate limiting requests" in str(exc_info.value)
+
+
+async def test_a_provider_image_that_times_out_is_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def slow(*_args: Any, **_kwargs: Any) -> Never:
+        raise httpx2.ReadTimeout("too slow")
+
+    monkeypatch.setattr(module, "fetch_image", slow)
+    with pytest.raises(UnavailableError, match="temporarily unreachable"):
+        await module.proxy_provider_image(
+            ProviderImageRequest(url="https://plex.example/img", headers={}),
+            proxy_clients=cast("Any", FakeProxyClients(None)),
+        )

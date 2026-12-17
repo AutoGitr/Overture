@@ -1,7 +1,6 @@
 """Read a row and every row that refers to it, from the table metadata alone."""
 
 lazy from collections.abc import Sequence
-lazy from typing import cast
 
 lazy from sqlalchemy import ColumnElement
 lazy from sqlmodel import SQLModel, Table, col, select
@@ -11,7 +10,7 @@ lazy from overture.db.models.download_job import DownloadJob
 lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_server import MediaServer
 lazy from overture.db.tables import table_models, table_of
-lazy from overture.utils.types import JsonValue, as_json
+lazy from overture.utils.types import JsonValue, as_json_object
 
 #: One stored row: its table's name and its values.
 type StoredValues = tuple[str, dict[str, JsonValue]]
@@ -45,18 +44,16 @@ class RecordRepository:
         for row in (
             await connection.execute(table.select().where(condition))
         ).mappings():
-            found.append((table.name, cast("dict[str, JsonValue]", as_json(dict(row)))))
-            primary = list(table.primary_key.columns)
-            if len(primary) != 1:
-                continue
-            key = row[primary[0].name]
+            found.append((table.name, as_json_object(dict(row))))
+            (primary,) = table.primary_key.columns
+            key = row[primary.name]
             for child in SQLModel.metadata.sorted_tables:
                 # A link table only pairs two records; each record's own view
                 # shows the pairing, so its rows add nothing here.
                 if len(child.primary_key.columns) > 1 or child.name in _WORK_TABLES:
                     continue
                 for foreign in child.foreign_keys:
-                    if foreign.column is primary[0]:
+                    if foreign.column is primary:
                         found.extend(await self._rows(child, foreign.parent == key))
         return found
 

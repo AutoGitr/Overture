@@ -46,7 +46,6 @@ USED_UNSEEN = {
     "preset_repo_path": "OvertureDB's scripts/catalog.py",
     "preset_image_url": "OvertureDB's scripts/preset_contribution.py",
     # A structural interface's member, which the WebSocket implements.
-    "send_json": "ws.connection_manager.ClientConnection",
     # Seams that let tests run a scheduled job, or wait for one, at once.
     "trigger_job": "tests of scheduled jobs",
     "wait_for_pending_runs": "tests of saved schedules",

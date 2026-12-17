@@ -135,18 +135,6 @@ class CollectionRepository:
         """Return every collection row, listed or not."""
         return list((await self.session.exec(select(MediaCollection))).all())
 
-    async def member_ids(self, collection_id: int) -> list[int]:
-        """Return the IDs of the stored items a collection holds."""
-        stmt = (
-            select(col(MediaCollectionMember.media_item_id))
-            .where(col(MediaCollectionMember.collection_id) == collection_id)
-            .order_by(
-                col(MediaCollectionMember.position),
-                col(MediaCollectionMember.media_item_id),
-            )
-        )
-        return list((await self.session.exec(stmt)).all())
-
     async def mark_matched(self, collection_ids: set[int], when: datetime) -> None:
         """Stamp ``last_matched_at`` on many collections with one statement."""
         if not collection_ids:
@@ -209,7 +197,7 @@ class CollectionRepository:
             stmt = (
                 select(
                     col(MediaCollectionMember.media_item_id),
-                    MediaCollection.id,
+                    col(MediaCollectionMember.collection_id),
                 )
                 .join(
                     MediaCollection,
@@ -228,8 +216,7 @@ class CollectionRepository:
                 .order_by(col(MediaCollection.id))
             )
             for item_id, collection_id in await self.session.exec(stmt):
-                if collection_id is not None:
-                    found.setdefault(item_id, []).append(collection_id)
+                found.setdefault(item_id, []).append(collection_id)
         return found
 
     async def replace_members(
@@ -253,15 +240,14 @@ class CollectionRepository:
         collection_id: int,
         timestamp: datetime,
         copies: Collection[tuple[int, str]] | None = None,
-    ) -> MediaCollection | None:
+    ) -> MediaCollection:
         """Record that servers no longer hold these copies, or any of them.
 
         *copies* names each by ``(server, server collection ID)``. The
-        collection keeps its row and the members of the copies that remain.
+        collection keeps its row and the members of the copies that remain;
+        the caller holds its lock, so it is there.
         """
-        row = await self.get(collection_id)
-        if row is None:
-            return None
+        row = await self.session.get_one(MediaCollection, collection_id)
         gone = {
             part.library_id
             for part in row.libraries
@@ -414,8 +400,6 @@ class CollectionRepository:
     async def titles_of(self, collection_ids: Iterable[int]) -> dict[int, str]:
         """The titles of the collections *collection_ids* names that exist."""
         ids = set(collection_ids)
-        if not ids:
-            return {}
         rows = await self.session.exec(
             select(col(MediaCollection.id), col(MediaCollection.title)).where(
                 col(MediaCollection.id).in_(ids)

@@ -60,5 +60,5 @@ def catalog_payload() -> dict[str, Any]:
 
 def catalog_jsonl(payload: dict[str, Any]) -> bytes:
     """Publish a fixture the way OvertureDB does: a header line, then entries."""
-    header = {key: value for key, value in payload.items() if key != "entries"}
+    header: Any = {key: value for key, value in payload.items() if key != "entries"}
     return dump_catalog(header, payload["entries"])

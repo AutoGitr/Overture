@@ -1,3 +1,4 @@
+import { isRecord } from "../guards";
 import { SvelteSet } from "svelte/reactivity";
 
 /**
@@ -27,11 +28,14 @@ export function markImageLoaded(src: string): void {
   loadedSources.add(src);
 }
 
-type SaveDataNavigator = Navigator & { connection?: { saveData?: boolean } };
-
 /** Whether the browser asks to save data, in which case nothing is fetched ahead. */
 function savingData(): boolean {
-  return (navigator as SaveDataNavigator).connection?.saveData === true;
+  // The Network Information API, which only some browsers have.
+  return (
+    "connection" in navigator &&
+    isRecord(navigator.connection) &&
+    navigator.connection.saveData === true
+  );
 }
 
 function pump(): void {

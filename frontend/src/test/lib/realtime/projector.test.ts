@@ -1,3 +1,5 @@
+import { renamerState } from "../../../lib/stores/renamerState.svelte";
+import type { ServerWebSocketDataMessage } from "../../../generated/ws";
 import { queryClient } from "../../../lib/rest/queryClient";
 import { getCatalogStatusOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -124,6 +126,67 @@ describe("realtime projection", () => {
     expect(syncState.done).toBe(2);
     expect(catalogSyncState.status).toBe("idle");
     expect(downloadState.activeCount).toBe(1);
+  });
+
+  it("says when a run was stopped", () => {
+    const info = vi.spyOn(notify, "info");
+
+    projectRealtimeMessage(
+      event("sync.stopped", syncEvent({ finished_at: "2026-01-01T00:00:00Z" })),
+    );
+
+    expect(info).toHaveBeenCalledWith("Library sync stopped.");
+  });
+
+  it("keeps every result when the server cleared a job no popup follows", () => {
+    syncState.handleCompleted(syncEvent({ finished_at: "2026-01-01T00:00:00Z" }));
+
+    projectRealtimeMessage(
+      event("job.snapshot.cleared", { kind: "download", finished_at: "2026-01-01T00:00:00Z" }),
+    );
+
+    expect(syncState.status).toBe("completed");
+  });
+
+  it.each([
+    "collections.changed",
+    "collection.updated",
+    "collection.monitored",
+    "library.item.upserted",
+    "library.item.removed",
+    "library.items.changed",
+    "item.updated",
+    "realtime.snapshot",
+  ] as const)("leaves %s to the query cache", (name) => {
+    syncState.handleStarted(syncEvent({ total: 5 }));
+
+    projectRealtimeMessage({
+      epoch: "epoch",
+      sequence: 1,
+      event: name,
+      data: {},
+    } as ServerWebSocketDataMessage);
+
+    expect(syncState.running).toBe(true);
+    expect(downloadState.activeCount).toBe(0);
+  });
+
+  it("skips what a newer server's snapshot names that this client does not know", () => {
+    syncState.handleStarted(syncEvent({ total: 5 }));
+
+    projectRealtimeSnapshot(
+      realtimeSnapshot({
+        jobs: [
+          { event: "sync.paused", data: {} },
+          { event: "ping", data: {} },
+          { event: "renamer.progress", data: { done: 1, total: 2 } },
+        ] as never,
+      }),
+      true,
+    );
+
+    expect(syncState.status).toBe("idle");
+    expect(renamerState.running).toBe(true);
   });
 });
 

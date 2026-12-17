@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inPlace, type InPlace } from "../../utils/draft.svelte";
   import ClipboardPaste from "@lucide/svelte/icons/clipboard-paste";
   import Copy from "@lucide/svelte/icons/copy";
   import CopyPlus from "@lucide/svelte/icons/copy-plus";
@@ -12,7 +13,7 @@
     FilterGroupOutput,
     MediaType,
   } from "../../../generated/rest/types.gen";
-  import { criteriaClipboard } from "../../stores/criteriaClipboard.svelte";
+  import { criteriaClipboard, type Copied } from "../../stores/criteriaClipboard.svelte";
   import {
     emptyGroup,
     fieldCondition,
@@ -24,7 +25,7 @@
   import { toOptions } from "../../utils/selectOptions";
 
   let {
-    group = $bindable(),
+    group: edited,
     fields,
     sources,
     mediaType,
@@ -35,7 +36,7 @@
     onremove = null,
     onduplicate = null,
   }: {
-    group: FilterGroupOutput;
+    group: InPlace<FilterGroupOutput>;
     fields: CollectionFieldRead[];
     sources: CollectionSourceRead[];
     mediaType: MediaType;
@@ -50,6 +51,7 @@
     onremove?: (() => void) | null;
     onduplicate?: (() => void) | null;
   } = $props();
+  let group = $derived(edited.current);
 
   /** Nesting stops here, as adding a group does. */
   const MAX_DEPTH = 3;
@@ -79,24 +81,21 @@
       : [],
   );
 
-  let insertOptions = $derived(insertable.map((entry) => ({ value: entry.id, label: entry.name })));
+  /** Each adds its filter; the list then shows its placeholder again. */
+  let insertOptions = $derived(
+    insertable.map(({ id, name, criteria }) => ({
+      value: id,
+      label: name,
+      choose: () => {
+        group.groups.push(structuredClone(criteria));
+      },
+    })),
+  );
   const MODE_OPTIONS = toOptions(["all", "any"] as const);
 
-  /** Adds the saved filter chosen; the list then shows its placeholder again. */
-  function insertSaved(filterId: number | undefined) {
-    const entry = insertable.find((candidate) => candidate.id === filterId);
-    if (entry) group.groups.push(structuredClone(entry.criteria));
-  }
-
-  function paste() {
-    if (copied?.kind === "condition") {
-      group.conditions.push(structuredClone(copied.condition));
-    } else if (copied?.kind === "group") group.groups.push(structuredClone(copied.group));
-  }
-
-  function addCondition() {
-    const first = fields[0];
-    if (first) group.conditions.push(fieldCondition(first));
+  function paste(from: Copied) {
+    if (from.kind === "condition") group.conditions.push(structuredClone(from.condition));
+    else group.groups.push(structuredClone(from.group));
   }
 </script>
 
@@ -143,16 +142,14 @@
       {libraryId}
       {scope}
       label="{label} condition {index + 1}"
-      onchange={(replacement) => (group.conditions[index] = replacement)}
       onduplicate={() => group.conditions.splice(index + 1, 0, $state.snapshot(condition))}
       oncopy={() => criteriaClipboard.copyCondition(mediaType, condition)}
       onremove={() => group.conditions.splice(index, 1)}
     />
   {/each}
   {#each group.groups as nested, index (nested)}
-    <!-- eslint-disable @typescript-eslint/no-non-null-assertion -- the each block's own index; `bind:group` is Svelte's radio-group directive, which takes no function binding -->
     <CriteriaEditor
-      bind:group={group.groups[index]!}
+      group={inPlace(() => nested)}
       {fields}
       {sources}
       {mediaType}
@@ -163,17 +160,20 @@
       onremove={() => group.groups.splice(index, 1)}
       onduplicate={() => group.groups.splice(index + 1, 0, $state.snapshot(nested))}
     />
-    <!-- eslint-enable @typescript-eslint/no-non-null-assertion -->
   {/each}
   {#if group.conditions.length === 0 && group.groups.length === 0}
     <p class="hint">No conditions yet.</p>
   {/if}
   <div class="actions">
+    {const [first] = $derived(fields)}
     <button
       type="button"
       class="btn btn-ghost btn-sm"
-      disabled={fields.length === 0}
-      onclick={addCondition}><Plus size={14} /> Condition</button
+      disabled={!first}
+      onclick={first &&
+        (() => {
+          group.conditions.push(fieldCondition(first));
+        })}><Plus size={14} /> Condition</button
     >
     {#if depth < MAX_DEPTH}
       <button
@@ -190,7 +190,7 @@
         label="Add a saved filter to {label}"
         placeholder="Add saved filter..."
         options={insertOptions}
-        bind:value={() => undefined, insertSaved}
+        value={null}
       />
     {/if}
     {#if copied}
@@ -199,8 +199,8 @@
         class="btn btn-ghost btn-sm"
         aria-label="Paste copied {copied.kind} into {label}"
         disabled={!!pasteBlocker}
-        title={pasteBlocker ?? undefined}
-        onclick={paste}><ClipboardPaste size={14} /> Paste {copied.kind}</button
+        title={pasteBlocker}
+        onclick={() => paste(copied)}><ClipboardPaste size={14} /> Paste {copied.kind}</button
       >
     {/if}
   </div>

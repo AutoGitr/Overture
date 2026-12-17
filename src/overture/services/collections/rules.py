@@ -33,6 +33,7 @@ lazy from overture.schemas.criteria import (
 )
 lazy from overture.schemas.validators import check_group_name
 lazy from overture.utils.errors import InvalidRequestError
+lazy from overture.utils.present import present
 
 
 def title_taken(title: str) -> str:
@@ -99,12 +100,13 @@ def apply_libraries(
     )
 
 
-def rule_read(
-    rule: CollectionRule | None, row: MediaCollection
-) -> CollectionRuleRead | None:
+def managed_rule(row: MediaCollection) -> CollectionRule:
+    """Return the rule of a collection Overture manages, which every one has."""
+    return present(row.rule, f"The rule of {row.title}")
+
+
+def rule_read(rule: CollectionRule, row: MediaCollection) -> CollectionRuleRead:
     """Return *rule* as the API reads it, with *row*'s libraries."""
-    if rule is None:
-        return None
     return CollectionRuleRead(
         **rule.model_dump(exclude={"id", "collection_id", "smart", "item_limit"}),
         libraries=library_criteria(row),

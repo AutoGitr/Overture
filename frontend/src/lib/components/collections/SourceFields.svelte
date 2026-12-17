@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { InPlace } from "../../utils/draft.svelte";
   import { alphabetical } from "../../utils/sidebar/alphabetical";
   import { createQuery } from "@tanstack/svelte-query";
   import {
@@ -7,6 +8,7 @@
     listSonarrTagsOptions,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import type {
+    ArrTagRead,
     CollectionSourceOutput,
     MediaType,
     TmdbPersonRole,
@@ -21,15 +23,16 @@
   import SourcePicker from "./SourcePicker.svelte";
 
   let {
-    source = $bindable(),
+    source: edited,
     mediaType,
     label,
   }: {
-    source: CollectionSourceOutput;
+    source: InPlace<CollectionSourceOutput>;
     mediaType: MediaType;
     /** Names the condition the inputs belong to, for assistive technology. */
     label: string;
   } = $props();
+  let source = $derived(edited.current);
 
   const capabilities = createQuery(() => ({
     ...getCollectionCapabilitiesOptions({ query: { media_type: mediaType } }),
@@ -50,19 +53,13 @@
     ...listSonarrTagsOptions(),
     enabled: source.type === "sonarr_tag",
   }));
-  let tags = $derived(
-    source.type === "radarr_tag"
-      ? radarrTags.data
-      : source.type === "sonarr_tag"
-        ? sonarrTags.data
-        : undefined,
-  );
-  /** Every tag the app knows, and those the condition names even if it lacks them. */
-  let tagLabels = $derived.by(() => {
-    const known = (tags ?? []).map((tag) => tag.label);
-    const named = source.type === "radarr_tag" || source.type === "sonarr_tag" ? source.tags : [];
-    return alphabetical([...known, ...named.filter((tag) => !known.includes(tag))], (tag) => tag);
-  });
+  /** The tags Radarr or Sonarr has, for a source that names its tags. */
+  let tags = $derived((source.type === "radarr_tag" ? radarrTags : sonarrTags).data);
+  /** Every tag in *known*, and those *named* by the condition even if the app lacks them. */
+  function tagLabels(known: ArrTagRead[], named: string[]) {
+    const labels = new Set([...known.map((tag) => tag.label), ...named]);
+    return alphabetical([...labels], (tag) => tag);
+  }
 
   const ROLES: readonly (readonly [TmdbPersonRole, string])[] = [
     ["actor", "Actor"],
@@ -188,7 +185,7 @@
     {const selected = $derived(source.tags)}
     {#if tags?.length}
       <div role="group" aria-label="{label} tags">
-        {#each tagLabels as tag (tag)}
+        {#each tagLabels(tags, selected) as tag (tag)}
           <button
             type="button"
             class={["btn btn-sm", selected.includes(tag) ? "btn-secondary" : "btn-ghost"]}

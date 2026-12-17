@@ -222,3 +222,53 @@ async def test_unconfigured_tmdb_and_show_linked_after_planning_are_skipped(
         .startswith("Skipped Show - ")
     )
     assert client.calls == []
+
+
+async def test_a_show_tmdb_lost_or_changed_while_read_keeps_its_seasons(
+    app_config: Settings, database: Database
+) -> None:
+    class Changing(TmdbStub):
+        @override
+        async def get_details(
+            self, media_type: MediaType, tmdb_id: int
+        ) -> TmdbDetails | None:
+            if tmdb_id == 1:
+                return None
+            async with database.write_session() as session:
+                show = await session.get_one(MediaItem, tmdb_id)
+                show.tmdb_id = 99
+                session.add(show)
+            return await super().get_details(media_type, tmdb_id)
+
+    app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("tmdb-test")
+    service = TmdbSeasonSync(
+        app_config=app_config,
+        database=database,
+        tmdb_client=Changing(),
+        publisher=NullEventPublisher(),
+    )
+    async with database.write_session() as session:
+        session.add_all(
+            [
+                MediaItem(id=n, title=str(n), media_type=MediaType.SHOW, tmdb_id=n)
+                for n in (1, 2)
+            ]
+        )
+    probe = JobProbe(lifecycle=LIFECYCLE)
+    async with run_managed_job(probe.context, JobTally()) as job:
+        await service.run(await service.targets(), job)
+        probe.request_stop()
+        await service.run(await service.targets(), job)
+
+    lines = sorted(
+        JobLogEntry.model_validate(payload["log"]).format()
+        for _, payload in probe.events
+        if payload.get("log")
+    )
+    assert lines == [
+        "Error 1 - Show was not found on TMDB",
+        "Skipped 2 - show changed while reading TMDB",
+    ]
+    async with database.read_session() as session:
+        for number in (1, 2):
+            assert not await SeasonRepository(session).map_by_number_for_item(number)

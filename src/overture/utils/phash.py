@@ -39,11 +39,7 @@ def compute_phash(image: Image.Image) -> str:
     if width <= 0 or height <= 0 or width * height > MAX_PHASH_PIXELS:
         raise UnsupportedImageFormatError("Image dimensions exceed safety limit")
 
-    # Pillow's size annotation includes an optional, untyped NumPy array alias.
-    # This call uses only a tuple; NumPy is deliberately not a dependency.
-    img = image.convert("L").resize(  # pyright: ignore[reportUnknownMemberType]
-        (IMG_SIZE, IMG_SIZE), Image.Resampling.LANCZOS
-    )
+    img = image.convert("L").resize((IMG_SIZE, IMG_SIZE), Image.Resampling.LANCZOS)
     raw = img.tobytes()
 
     columns = tuple(raw[column::IMG_SIZE] for column in range(IMG_SIZE))

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inPlace } from "../../utils/draft.svelte";
   import type { CollectionDraft } from "../../features/collections/collectionDraft.svelte";
   import type { CollectionEditor } from "../../features/collections/collectionEditor.svelte";
   import CollectionPolicyFields from "./CollectionPolicyFields.svelte";
@@ -10,7 +11,6 @@
 
   const identityId = $props.id();
   let capabilities = $derived(editor.capabilities.data);
-  let policy = $derived(editor.rule);
 </script>
 
 <DetailForm
@@ -21,7 +21,7 @@
   disabled={editor.libraryIds.length === 0}
 >
   <CollectionPolicyFields
-    bind:policy
+    policy={inPlace(() => editor.rule)}
     level="collection"
     defaults={editor.defaults.data}
     plex={capabilities?.visibility ?? false}
@@ -64,7 +64,7 @@
         label="Collection"
         id={editor.tmdbCollectionId}
         onpick={(id) => (editor.tmdbCollectionId = id)}
-        onclear={() => (editor.tmdbCollectionId = undefined)}
+        onclear={() => (editor.tmdbCollectionId = null)}
       />
     </FieldRow>
   {/if}

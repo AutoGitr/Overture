@@ -12,14 +12,19 @@ lazy from unittest.mock import AsyncMock, patch
 lazy from urllib.parse import parse_qs, urlsplit
 
 lazy import pytest
+lazy from sqlmodel import select
 
 lazy from overture.collection_rules.formats import literal_template
+lazy from overture.db.models.collection_group import CollectionGroup
+lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.preset_use import PresetUse
 lazy from overture.domain import (
     FilterField,
     FilterOperator,
     Integration,
     MediaType,
     PresetCategory,
+    ServerAsset,
     SetDimension,
     SourceType,
 )
@@ -47,13 +52,15 @@ lazy from overture.schemas.collections import (
 lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.services.catalog import issue as catalog_issue
 lazy from overture.services.collections.sources import source_integration
-lazy from overture.utils.errors import NotFoundError, UpstreamError
+lazy from overture.utils.errors import InvalidRequestError, NotFoundError, UpstreamError
+lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_fakes import (
     Manager,
     save_choices,
     where,
 )
-lazy from tests.helpers.collection_helpers import library_rule
+lazy from tests.helpers.collection_helpers import library_rule, stored_collection
+lazy from tests.helpers.factories import seed_asset
 lazy from tests.helpers.sync_helpers import RecordedReport
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -583,3 +590,215 @@ async def test_only_a_preset_item_overturedb_publishes_is_tracked(
         await manager.service.preset_uses.review(
             PresetUseReview(collection_id=collection.id, take=True)
         )
+
+
+async def test_an_export_names_what_cannot_travel(manager: Manager) -> None:
+    service = manager.service
+    local = where(FilterField.FOLDER, FilterOperator.CONTAINS, "/media")
+    async with manager.database.write_session() as session:
+        session.add(
+            CollectionGroup(
+                name="Folders",
+                generator=CollectionGenerator(
+                    dimension=SetDimension.DECADE,
+                    library_ids=["1:movies"],
+                    criteria=local,
+                ).model_dump(mode="json"),
+            )
+        )
+        unmanaged = stored_collection(
+            title="Unmanaged", server_item_id="u", last_synced_at=utc_now()
+        )
+        session.add(unmanaged)
+        await session.flush()
+    split = await service.editor.create(
+        CollectionCreate(
+            title="Split",
+            collection_group="Films",
+            rule=CollectionRuleWrite(
+                libraries=[
+                    CollectionLibraryCriteria(library_id="1:movies", criteria=ACTION),
+                    CollectionLibraryCriteria(
+                        library_id="1:extra",
+                        criteria=where(FilterField.YEAR, FilterOperator.GTE, 2000),
+                    ),
+                ]
+            ),
+        )
+    )
+    uploaded = await service.editor.create(
+        CollectionCreate(
+            title="Uploaded",
+            collection_group="Films",
+            rule=library_rule(criteria=ACTION),
+        )
+    )
+    async with manager.database.write_session() as session:
+        row = await session.get_one(MediaCollection, uploaded.id)
+        session.add(seed_asset(row, ServerAsset.POSTER, upload_hash="kept"))
+
+    exported = await service.presets.export(
+        PresetExportRequest(
+            groups=["Folders", "Films"],
+            collection_ids=[split.id, uploaded.id, unmanaged.id or 0],
+        )
+    )
+
+    assert {(refusal.title, refusal.reason) for refusal in exported.refused} == {
+        ("Folders", "It tests folder, which only this install has"),
+        ("Split", "Its movie libraries select different titles"),
+        ("Unmanaged", "Overture does not manage it"),
+    }
+    assert exported.warnings == [
+        "Uploaded: uploaded and generated art stays on this install"
+    ]
+    assert exported.text is not None
+    file = CollectionPresetFile.model_validate_json(exported.text)
+    assert [(group.name, group.generator) for group in file.groups] == [("Films", None)]
+    assert [collection.title for collection in file.collections] == ["Uploaded"]
+
+
+async def test_collections_sharing_a_title_cannot_share_a_file(
+    manager: Manager,
+) -> None:
+    ids = [
+        (
+            await manager.service.editor.create(
+                CollectionCreate(
+                    title="Saga",
+                    collection_group="Films",
+                    rule=library_rule(criteria=ACTION, library_id=library),
+                )
+            )
+        ).id
+        for library in ("1:movies", "1:shows")
+    ]
+
+    with pytest.raises(InvalidRequestError, match="its own title"):
+        await manager.service.presets.export(PresetExportRequest(collection_ids=ids))
+    alone = await manager.service.presets.export(
+        PresetExportRequest(collection_ids=ids[:1])
+    )
+    assert alone.count == 1
+
+
+async def test_a_group_is_contributed_as_the_set_it_runs(manager: Manager) -> None:
+    service = manager.service
+    [(name, policy, new_set)], _ = _form_bodies(holidays(collections=[]))
+    await service.groups.save_policy(name, policy, new_set=new_set)
+
+    issue = await service.preset_uses.issue(PresetSubject(group="Decades"))
+
+    assert issue.url is not None
+    query = parse_qs(urlsplit(issue.url).query)
+    assert query["preset_title"] == ["Decades"]
+    file = json.loads(query["preset_file"][0])
+    assert [group["name"] for group in file["groups"]] == ["Decades"]
+
+
+async def test_a_collection_saved_from_another_item_tracks_that_one(
+    manager: Manager,
+) -> None:
+    service = manager.service
+    _, [body] = _form_bodies(holidays(groups=[]))
+    collection = await service.editor.create(body)
+    [item] = holidays().collections
+    both = holidays(
+        collections=[item, item.model_copy(update={"title": "Comedy Night"})]
+    )
+    with _gallery(both):
+        for title in ("Action Night", "Comedy Night"):
+            await service.preset_uses.record(
+                PresetUseCreate(
+                    preset_id="holidays", item=title, collection_id=collection.id
+                )
+            )
+        [use] = (await service.preset_uses.list()).uses
+    assert use.item == "Comedy Night"
+
+    # A preset OvertureDB withdraws whole leaves its items gone as well.
+    with _gallery():
+        [use] = (await service.preset_uses.list()).uses
+    assert use.gone
+
+
+async def test_a_collection_takes_a_changed_franchise_and_sort_title(
+    manager: Manager,
+) -> None:
+    service = manager.service
+    _, [body] = _form_bodies(holidays(groups=[]))
+    collection = await service.editor.create(body)
+    with _gallery(holidays()):
+        await service.preset_uses.record(
+            PresetUseCreate(
+                preset_id="holidays", item="Action Night", collection_id=collection.id
+            )
+        )
+    [item] = holidays().collections
+    newer = holidays(
+        collections=[
+            item.model_copy(
+                update={"tmdb_collection_id": 10, "sort_title_format": "!{title}"}
+            )
+        ]
+    )
+    with _gallery(newer):
+        await service.preset_uses.review(
+            PresetUseReview(collection_id=collection.id, take=True)
+        )
+
+    detail = await service.reader.get(collection.id)
+    assert detail.tmdb_collection_id == 10
+    assert detail.sort_title_format == "!{title}"
+    assert (detail.active_start_mmdd, detail.active_end_mmdd) == ("12-01", "12-26")
+
+
+async def test_a_group_takes_a_changed_default_and_keeps_a_set_overturedb_drops(
+    manager: Manager,
+) -> None:
+    service = manager.service
+    [(name, policy, new_set)], _ = _form_bodies(holidays(collections=[]))
+    await service.groups.save_policy(name, policy, new_set=new_set)
+    with _gallery(holidays()):
+        await service.preset_uses.record(
+            PresetUseCreate(preset_id="holidays", item="Decades", group="Decades")
+        )
+    [group] = holidays().groups
+    for changes in ({"minimum_items": 4}, {"minimum_items": 4, "generator": None}):
+        with _gallery(holidays(groups=[group.model_copy(update=changes)])):
+            await service.preset_uses.review(
+                PresetUseReview(group="Decades", take=True)
+            )
+
+    saved = await service.groups.policy("Decades")
+    assert saved.minimum_items == 4
+    assert saved.generator is not None
+
+
+@pytest.mark.parametrize("published", [True, False])
+async def test_a_collection_deleted_while_its_preset_is_read_leaves_no_use(
+    manager: Manager, *, published: bool
+) -> None:
+    service = manager.service
+    _, [body] = _form_bodies(holidays(groups=[]))
+    collection = await service.editor.create(body)
+    with _gallery(holidays()):
+        await service.preset_uses.record(
+            PresetUseCreate(
+                preset_id="holidays", item="Action Night", collection_id=collection.id
+            )
+        )
+
+    async def fetch() -> tuple[dict[str, Any], list[object]]:
+        async with manager.database.write_session() as session:
+            await session.delete(await session.get_one(MediaCollection, collection.id))
+        return _bundle(*([holidays()] if published else []))
+
+    with patch("overture.services.collections.presets.fetch_presets", fetch):
+        kept = await service.preset_uses.review(
+            PresetUseReview(collection_id=collection.id, take=False)
+        )
+
+    assert (kept is not None) is published
+    async with manager.database.read_session() as session:
+        assert (await session.exec(select(PresetUse))).all() == []

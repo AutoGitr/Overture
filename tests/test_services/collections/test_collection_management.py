@@ -2,23 +2,28 @@
 
 lazy import asyncio
 lazy from collections import Counter
+lazy from pathlib import Path
 lazy from typing import Any, ClassVar, override
 lazy from unittest.mock import AsyncMock
 
 lazy import pytest
-lazy from pydantic import ValidationError
+lazy from pydantic import SecretStr, ValidationError
 lazy from sqlmodel import select
+lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.collection_rules import fields as collection_fields
 lazy from overture.collection_rules.fields import FIELDS
 lazy from overture.collection_rules.formats import InvalidFormatError
 lazy from overture.config import Settings
 lazy from overture.db.ledger import (
+    Destination,
     clear_selection,
     read_asset,
     select_art,
+    select_upload,
 )
 lazy from overture.db.models.catalog import CatalogCollection
+lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
 lazy from overture.db.models.media_item import MediaItem
@@ -27,6 +32,8 @@ lazy from overture.db.models.media_server import MediaServer
 lazy from overture.db.models.saved_schedule import SavedSchedule
 lazy from overture.db.session import Database
 lazy from overture.domain import (
+    SMART_CUSTOM_ORDER,
+    ArtGeneration,
     ArtStyle,
     ArtType,
     AssetStatus,
@@ -36,6 +43,7 @@ lazy from overture.domain import (
     CollectionMode,
     CollectionOrder,
     CollectionPosterStyle,
+    DeliveryChannel,
     FilterField,
     FilterOperator,
     JobOutcome,
@@ -51,10 +59,12 @@ lazy from overture.domain import (
     TmdbPersonRole,
 )
 lazy from overture.integrations.proxy import ProxyClientManager
+lazy from overture.integrations.tmdb import TmdbCollection
 lazy from overture.media_servers.adapters import (
     ServerCollection,
     ServerSection,
 )
+lazy from overture.media_servers.collections import FolderThemes
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.repositories.collection_items import (
@@ -69,6 +79,7 @@ lazy from overture.schemas.art import (
     ArtCandidate,
 )
 lazy from overture.schemas.collections import (
+    ArrTagRead,
     BulkCollectionOperation,
     CollectionAdoptionRequest,
     CollectionCreate,
@@ -90,6 +101,7 @@ lazy from overture.schemas.collections import (
     CollectionUpdate,
     CustomSetValue,
     MdblistListRead,
+    SetCollectionThemeRequest,
     SetValueAlias,
 )
 lazy from overture.schemas.criteria import (
@@ -112,14 +124,26 @@ lazy from overture.schemas.library_filters import (
     SavedFilterWrite,
 )
 lazy from overture.schemas.removal import AssetRemoval
+lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.criteria import CriteriaContext, evaluate
 lazy from overture.services.collections.display import saved_identity
+lazy from overture.services.collections.post_sync import (
+    PostSync,
+    PostSyncStep,
+    SyncedCollection,
+)
 lazy from overture.services.collections.recommend import recommend_kind
-lazy from overture.services.collections.rules import member_criteria
+lazy from overture.services.collections.rules import criteria_of, member_criteria
 lazy from overture.services.collections.service import CollectionsService
-lazy from overture.services.collections.sources import condition_label, source_label
+lazy from overture.services.collections.sources import (
+    SourceResolver,
+    condition_label,
+    source_label,
+)
+lazy from overture.services.collections.validation import CollectionValidator
 lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.needs import AssetNeeds
+lazy from overture.services.removal import AssetRemover
 lazy from overture.services.servers.roster import MediaServerRoster
 lazy from overture.services.sync.reconciler import LibraryReconciler
 lazy from overture.utils.art_urls import PublicArtUrl
@@ -133,6 +157,7 @@ lazy from overture.utils.time import utc_now
 lazy from tests.helpers.asset_run_helpers import enable_catalog
 lazy from tests.helpers.collection_fakes import (
     FakeArrClient,
+    FakeCollections,
     Manager,
     Provider,
     save_choices,
@@ -155,6 +180,7 @@ lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
     make_local_assets,
     make_remover,
+    row_id,
     unused,
 )
 lazy from tests.helpers.sync_helpers import RecordedReport
@@ -3637,6 +3663,25 @@ def test_assigning_or_adopting_into_a_group_names_one() -> None:
             CollectionOrder.TITLE_ASC,
             (CollectionKind.SMART, "Only Plex can test Minimum age is at least."),
         ),
+        # Neither kind can test both, so the rule itself has to change.
+        (
+            FilterGroup(
+                conditions=[
+                    FieldCondition(
+                        field=FilterField.AGE_RATING,
+                        operator=FilterOperator.GTE,
+                        value=16,
+                    ),
+                    FieldCondition(
+                        field=FilterField.RESOLUTION,
+                        operator=FilterOperator.IS_NOT,
+                        value="4k",
+                    ),
+                ]
+            ),
+            CollectionOrder.TITLE_ASC,
+            None,
+        ),
         (
             where(FilterField.STUDIO, FilterOperator.IS, "Studio"),
             CollectionOrder.CUSTOM,
@@ -5320,3 +5365,914 @@ def test_a_library_filter_asks_no_more_than_one_group_of_conditions_holds() -> N
             media_type=MediaType.SHOW,
             conditions=[condition] * (GROUP_CONDITIONS_MAX + 1),
         )
+
+
+async def test_a_group_that_does_not_exist_has_no_separator(manager: Manager) -> None:
+    report, rows = await group_sync(manager, "Nowhere")
+    assert (errors(report), rows) == ([], [])
+
+
+async def test_a_smart_collection_without_a_server_copy_cannot_be_adopted(
+    manager: Manager, database: Database
+) -> None:
+    async with database.write_session() as session:
+        row = stored_collection(
+            title="Plex filter",
+            kind=CollectionKind.SMART,
+            library_id="1:movies",
+            last_synced_at=utc_now(),
+        )
+        session.add(row)
+        await session.flush()
+        identity = row_id(row)
+
+    with pytest.raises(ConflictError, match="has no server copy"):
+        await manager.service.adoption.adoption_plan(identity)
+
+
+async def test_a_collection_stays_on_a_server_that_lost_its_collections(
+    manager: Manager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    identity = await create(manager)
+    monkeypatch.setattr(manager.provider, "collections", None)
+    with pytest.raises(ConflictError, match="does not support collections"):
+        await manager.service.editor.delete(identity, target="server")
+
+
+async def test_a_library_taken_out_before_its_first_sync_leaves_the_collection(
+    manager: Manager,
+) -> None:
+    both = [
+        CollectionLibraryCriteria(
+            library_id=library, criteria=sources(TmdbItemSource(tmdb_ids=[11]))
+        )
+        for library in ("1:movies", "1:extra")
+    ]
+    detail = await manager.service.editor.create(
+        CollectionCreate(
+            title="Two",
+            collection_group="Films",
+            rule=CollectionRuleWrite.model_validate({"libraries": both}),
+        )
+    )
+    await save_rule(
+        manager.service,
+        manager.database,
+        detail.id,
+        CollectionRuleWrite.model_validate({"libraries": both[:1]}),
+    )
+    async with manager.database.read_session() as session:
+        row = await session.get(MediaCollection, detail.id)
+    assert row is not None
+    assert row.library_ids == ["1:movies"]
+    row.libraries[0].criteria = None
+    with pytest.raises(RuntimeError, match="has no criteria"):
+        criteria_of(row.libraries[0])
+
+
+async def test_deleting_only_the_servers_theme_keeps_the_choice(
+    manager: Manager, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    identity = await create(manager)
+    async with database.write_session() as session:
+        row = await session.get(MediaCollection, identity)
+        assert row is not None
+        session.add(seed_theme(row, "abcdefghijk"))
+    monkeypatch.setattr(AssetRemover, "delete_collection_theme", AsyncMock())
+
+    await manager.service.themes.remove(
+        identity, AssetRemoval(forget=False, delete_from_server=True)
+    )
+
+    detail = await manager.service.reader.get(identity)
+    assert detail.assets.theme.youtube_id == "abcdefghijk"
+
+
+DECADES = CollectionGenerator(
+    dimension=SetDimension.DECADE, library_ids=["1:movies"], title_format="{value}s"
+)
+
+
+async def test_a_set_changes_the_rules_of_the_collections_it_made(
+    manager: Manager,
+) -> None:
+    policy = CollectionGroupPolicy(minimum_items=1, generator=DECADES)
+    await manager.service.groups.save_policy("Decades", policy)
+    _, [first, *_] = await group_sync(manager, "Decades")
+
+    await manager.service.groups.save_policy(
+        "Decades",
+        policy.model_copy(
+            update={"generator": DECADES.model_copy(update={"smart": True})}
+        ),
+    )
+
+    rule = (await manager.service.reader.get(first)).rule
+    assert rule is not None
+    assert rule.smart
+
+
+async def test_a_set_says_which_title_was_taken_while_it_ran(
+    manager: Manager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    franchises = CollectionGenerator(
+        dimension=SetDimension.FRANCHISE, library_ids=["1:movies"]
+    )
+    named = manager.tmdb.get_collection
+
+    async def taken_meanwhile(collection_id: int) -> TmdbCollection | None:
+        found = await named(collection_id)
+        assert found is not None
+        if not await manager.service.reader.listed():
+            await manager.service.editor.create(
+                CollectionCreate(
+                    title=found.title, collection_group="Films", rule=chosen(manager)
+                )
+            )
+        return found
+
+    async with manager.database.write_session() as session:
+        session.add(
+            CollectionGroup(
+                name="Franchises", generator=franchises.model_dump(mode="json")
+            )
+        )
+    monkeypatch.setattr(manager.tmdb, "get_collection", taken_meanwhile)
+
+    report, _ = await group_sync(manager, "Franchises")
+
+    [line] = errors(report)
+    assert "Saga - its group's set could not save it" in line
+
+
+async def test_a_set_deleted_while_it_runs_records_nothing(
+    manager: Manager, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await manager.service.groups.save_policy(
+        "Franchises",
+        CollectionGroupPolicy(
+            generator=CollectionGenerator(
+                dimension=SetDimension.FRANCHISE, library_ids=["1:movies"]
+            )
+        ),
+    )
+    _, [made] = await group_sync(manager, "Franchises")
+    async with database.write_session() as session:
+        row = await session.get_one(MediaCollection, made)
+        row.deselected = True
+        session.add(row)
+    named = manager.tmdb.get_collection
+
+    async def deleted_meanwhile(collection_id: int) -> TmdbCollection | None:
+        async with database.write_session() as session:
+            row = await session.get_one(MediaCollection, made)
+            group = row.group
+            await session.delete(row)
+            await session.flush()
+            await session.delete(group)
+        return await named(collection_id)
+
+    monkeypatch.setattr(manager.tmdb, "get_collection", deleted_meanwhile)
+
+    _, held = await group_sync(manager, "Franchises")
+
+    assert held == []
+
+
+async def test_removing_a_set_leaves_the_collections_chosen_beside_it(
+    manager: Manager,
+) -> None:
+    policy = CollectionGroupPolicy(minimum_items=1, generator=DECADES)
+    await manager.service.groups.save_policy("Decades", policy)
+    added = await manager.service.editor.create(
+        CollectionCreate(title="Own", collection_group="Decades", rule=chosen(manager))
+    )
+    before = await manager.service.reader.get(added.id)
+
+    await manager.service.groups.save_policy(
+        "Decades", CollectionGroupPolicy(minimum_items=1)
+    )
+
+    assert await manager.service.reader.get(added.id) == before
+
+
+async def test_a_separator_a_sync_cannot_title_is_reported(manager: Manager) -> None:
+    await create(manager)
+    await manager.service.groups.save_policy(
+        "Films", CollectionGroupPolicy(separator=True)
+    )
+    async with manager.database.write_session() as session:
+        for row in await CollectionRepository(session).list_all():
+            if row.kind is CollectionKind.SEPARATOR:
+                await session.delete(row)
+        row = await session.get_one(MediaCollection, 1)
+        row.title = "Films"
+        session.add(row)
+
+    report, _ = await group_sync(manager, "Films")
+
+    [line] = errors(report)
+    assert "Films separator" in line
+
+
+async def test_a_plex_value_no_title_holds_is_left_to_plex(manager: Manager) -> None:
+    preview = await manager.service.discovery.preview(
+        CollectionPreviewRequest(
+            rule=library_rule(
+                criteria=where(FilterField.GENRE, FilterOperator.IS, "Unheard"),
+                smart=True,
+            ),
+        )
+    )
+    assert preview is not None
+
+
+async def test_deleting_jellyfins_theme_marks_no_upload(
+    manager: Manager,
+    database: Database,
+    keyed_config: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    configure(keyed_config, type=ServerType.JELLYFIN, collections_path=tmp_path)
+    provider = JellyfinProvider(keyed_config)
+    collections = FakeCollections(provider)
+    collections.themes = FolderThemes()
+    provider.collections = collections
+    jellyfin = make_jellyfin_service(manager, keyed_config, database, provider)
+    identity = (
+        await created(
+            jellyfin,
+            CollectionCreate(
+                collection_group="Films", title="Box set", rule=chosen(manager)
+            ),
+        )
+    ).id
+    with pytest.raises(ConflictError, match="folder"):
+        await jellyfin.themes.queue(
+            identity, SetCollectionThemeRequest(youtube_id="abcdefghijk")
+        )
+    monkeypatch.setattr(AssetRemover, "delete_collection_theme", AsyncMock())
+
+    result = await jellyfin.themes.remove(
+        identity, AssetRemoval(forget=False, delete_from_server=True)
+    )
+
+    assert result.theme.youtube_id is None
+
+
+async def test_choices_no_server_can_keep_are_refused(
+    manager: Manager, keyed_config: Settings
+) -> None:
+    registry = NoopProviderRegistry(manager.provider)
+    access = CollectionAccess(
+        database=manager.database,
+        provider_registry=registry,
+        publisher=manager.publisher,
+        asset_locks=manager.asset_locks,
+        app_config=keyed_config,
+        needs=AssetNeeds(database=manager.database, provider_registry=registry),
+    )
+    validator = CollectionValidator(
+        access=access,
+        sources=SourceResolver(
+            tmdb=manager.tmdb,
+            mdblist=manager.lists,
+            radarr=manager.radarr,
+            sonarr=FakeArrClient(2, "anime"),
+            app_config=keyed_config,
+        ),
+    )
+    negated = where(FilterField.RESOLUTION, FilterOperator.IS_NOT, "1080")
+    with pytest.raises(InvalidRequestError, match="in Plex smart collections"):
+        validator.criteria("1:movies", MediaType.MOVIE, negated, smart=True)
+    with pytest.raises(InvalidRequestError, match="TMDB has no now playing chart"):
+        validator.criteria(
+            "1:shows",
+            MediaType.SHOW,
+            sources(TmdbChartSource(chart=TmdbChart.NOW_PLAYING)),
+            smart=False,
+        )
+    with pytest.raises(InvalidRequestError, match=SMART_CUSTOM_ORDER):
+        validator.display(
+            CollectionGroupPolicy(order_type=CollectionOrder.CUSTOM),
+            [MediaType.MOVIE],
+            smart=True,
+            servers=[ServerType.PLEX],
+        )
+    with pytest.raises(InvalidRequestError, match="of the collection's media type"):
+        await access.libraries.library_items("1:shows", MediaType.MOVIE)
+    manager.provider.collections = None
+    with pytest.raises(ConflictError, match="does not support collections"):
+        access.servers.provider(TEST_SERVER_ID)
+
+
+async def _second_server(session: AsyncSession) -> None:
+    """Record another server's movie library, beside the fixture's."""
+    session.add(MediaServer(id=2, key="second", title="Second", identity="plex:second"))
+    await session.flush()
+    session.add(
+        Library(id="2:movies", media_type=MediaType.MOVIE, server_id=2, title="Movies")
+    )
+    await session.flush()
+
+
+async def test_a_library_moved_to_another_server_waits_for_its_copy_there(
+    manager: Manager, database: Database
+) -> None:
+    """A collection already holding the new library keeps that part alone."""
+    moved = await create(manager)
+    both = await manager.service.editor.create(
+        CollectionCreate(
+            title="Both",
+            collection_group="Films",
+            rule=chosen(manager),
+        )
+    )
+    async with database.write_session() as session:
+        await _second_server(session)
+        row = await session.get_one(MediaCollection, both.id)
+        session.add(
+            CollectionLibrary(
+                collection_id=both.id,
+                server_id=2,
+                library_id="2:movies",
+                media_type=MediaType.MOVIE,
+                criteria=row.libraries[0].criteria,
+            )
+        )
+    async with database.write_session() as session:
+        await CollectionRepository(session).move_library(
+            "1:movies", MediaType.MOVIE, "2:movies"
+        )
+
+    async with database.read_session() as session:
+        for identity in (moved, both.id):
+            row = await session.get_one(MediaCollection, identity)
+            assert [
+                (part.server_id, part.library_id, part.server_item_id)
+                for part in row.libraries
+            ] == [(2, "2:movies", None)]
+
+
+async def test_a_title_two_libraries_hold_counts_once_for_each_value(
+    manager: Manager, database: Database
+) -> None:
+    async with database.write_session() as session:
+        await _second_server(session)
+        session.add(
+            MediaItemCopy(
+                media_item_id=manager.ids[0],
+                server_id=2,
+                media_type=MediaType.MOVIE,
+                server_item_id="again",
+                library_id="2:movies",
+            )
+        )
+        unknown = await session.get_one(MediaItem, manager.ids[1])
+        unknown.studio = None
+        session.add(unknown)
+
+    studios = await manager.service.discovery.field_values(
+        MediaType.MOVIE, None, FilterField.STUDIO
+    )
+
+    assert [(entry.value, entry.count) for entry in studios] == [("Studio", 2)]
+
+
+async def test_fields_only_plex_tests_are_neither_listed_nor_advised_on_elsewhere(
+    manager: Manager, keyed_config: Settings, database: Database
+) -> None:
+    jellyfin = make_jellyfin_service(manager, keyed_config, database)
+    rule = library_rule(criteria=where(FilterField.GENRE, FilterOperator.IS, "Action"))
+
+    with pytest.raises(InvalidRequestError, match="cannot list the"):
+        await jellyfin.discovery.field_values(
+            MediaType.MOVIE, "1:movies", FilterField.AGE_RATING
+        )
+    assert await jellyfin.discovery.recommend(CollectionKindRequest(rule=rule)) is None
+
+
+async def test_a_smart_preview_cannot_join_a_list_with_a_field_only_plex_has(
+    manager: Manager,
+) -> None:
+    criteria = FilterGroup(
+        conditions=[
+            SourceCondition(source=TmdbItemSource(tmdb_ids=[11])),
+            FieldCondition(
+                field=FilterField.AGE_RATING, operator=FilterOperator.GTE, value=16
+            ),
+        ]
+    )
+    with pytest.raises(InvalidRequestError, match="Save the collection to preview"):
+        await manager.service.discovery.preview(
+            CollectionPreviewRequest(rule=library_rule(criteria=criteria, smart=True))
+        )
+
+
+async def test_a_separators_copy_made_on_the_server_before_is_taken_and_kept(
+    manager: Manager,
+) -> None:
+    await create(manager)
+    manager.provider.titled["films"] = ServerCollection(
+        "77", "Films", (), media_type=MediaType.MOVIE
+    )
+    manager.provider.members["77"] = []
+    await manager.service.groups.save_policy(
+        "Films", CollectionGroupPolicy(separator=True)
+    )
+
+    for _ in range(2):
+        report, _ = await group_sync(manager, "Films")
+        assert not errors(report)
+
+    assert manager.provider.created == ["Saga"]
+
+
+async def test_an_append_counts_no_copy_on_a_server_no_longer_configured(
+    manager: Manager, database: Database
+) -> None:
+    identity = (
+        await created(
+            manager.service,
+            CollectionCreate(
+                collection_group="Films",
+                title="Saga",
+                rule=library_rule(
+                    criteria=sources(TmdbItemSource(tmdb_ids=[11])),
+                    sync_mode=SyncMode.APPEND,
+                    minimum_items=1,
+                ),
+            ),
+        )
+    ).id
+    manager.provider.members["1"] = ["m0", "m1"]
+    async with database.write_session() as session:
+        await _second_server(session)
+        row = await session.get_one(MediaCollection, identity)
+        assert row.rule is not None
+        row.rule.minimum_items = 3
+        session.add(row)
+        session.add(
+            CollectionLibrary(
+                collection_id=identity,
+                server_id=2,
+                library_id="2:movies",
+                media_type=MediaType.MOVIE,
+                server_item_id="away",
+                criteria=row.libraries[0].criteria,
+            )
+        )
+
+    outcome = await manager.service.rules.sync(identity)
+
+    assert outcome.held_back is not None
+    assert outcome.held_back.startswith("2 of the 3 titles")
+
+
+async def test_only_the_copy_gone_from_the_server_is_made_again(
+    manager: Manager, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One whose server cannot say stays, as does the one taken over."""
+    async with database.write_session() as session:
+        session.add(
+            served_item(
+                media_type=MediaType.MOVIE,
+                title="Spare",
+                tmdb_id=40,
+                server_item_id="x0",
+                library_id="1:extra",
+            )
+        )
+    detail = await created(
+        manager.service,
+        CollectionCreate(
+            collection_group="Films",
+            title="Esses",
+            rule=CollectionRuleWrite(
+                libraries=[
+                    CollectionLibraryCriteria(
+                        library_id=library,
+                        criteria=where(
+                            FilterField.TITLE, FilterOperator.STARTS_WITH, "S"
+                        ),
+                    )
+                    for library in ("1:movies", "1:extra")
+                ],
+                minimum_items=1,
+            ),
+        ),
+    )
+    assert manager.provider.created == ["Esses", "Esses"]
+    manager.provider.gone = {"2"}
+    async with database.write_session() as session:
+        session.add(
+            stored_collection(
+                server_item_id="9",
+                library_id="1:extra",
+                title="Esses",
+                last_synced_at=utc_now(),
+            )
+        )
+    manager.provider.members["9"] = []
+
+    again = await synced(manager.service, detail.id)
+
+    assert sorted(copy.server_item_id for copy in again.copies) == ["1", "9"]
+    assert manager.provider.created == ["Esses", "Esses"]
+
+    async def unanswered(_identity: str) -> bool:
+        raise MediaServerError("No answer")
+
+    assert manager.provider.collections is not None
+    monkeypatch.setattr(manager.provider.collections, "exists", unanswered)
+    kept = await synced(manager.service, detail.id)
+    assert sorted(copy.server_item_id for copy in kept.copies) == ["1", "9"]
+
+
+async def test_requests_pass_over_what_an_unset_app_or_a_leaving_library_would_need(
+    manager: Manager, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    detail = await created(
+        manager.service,
+        CollectionCreate(
+            collection_group="Films",
+            title="Popular",
+            rule=CollectionRuleWrite(
+                libraries=[
+                    CollectionLibraryCriteria(library_id=library, criteria=_chart())
+                    for library in ("1:movies", "1:shows")
+                ]
+            ),
+        ),
+    )
+    await _set_requests(database)
+    assert (await manager.service.arr.options(MediaType.MOVIE)).quality_profiles == [
+        ArrTagRead(id=4, label="HD")
+    ]
+    # The shows leave the rule, while their copy waits for the next sync.
+    await save_rule(
+        manager.service, database, detail.id, library_rule(criteria=_chart())
+    )
+    async with database.write_session() as session:
+        session.add(
+            CollectionLibrary(
+                collection_id=detail.id,
+                server_id=1,
+                library_id="1:shows",
+                media_type=MediaType.SHOW,
+                server_item_id="shows-copy",
+            )
+        )
+    missing = await manager.service.arr.missing(detail.id)
+    assert {title.media_type for title in missing.titles} == {MediaType.MOVIE}
+    shows = CollectionRequest(
+        titles=[CollectionRequestTitle(media_type=MediaType.SHOW, tmdb_id=99)]
+    )
+    passed_over = await manager.service.arr.request_missing(detail.id, shows)
+    assert (passed_over.requested, passed_over.present) == (0, 0)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(
+            manager.radarr,
+            "add",
+            AsyncMock(side_effect=UpstreamError("Radarr refused the request")),
+        )
+        with pytest.raises(UpstreamError, match="Radarr refused"):
+            await manager.service.arr.request_missing(detail.id, CollectionRequest())
+    monkeypatch.setattr(FakeArrClient, "configured", False)
+    nothing = await manager.service.arr.request_missing(detail.id, CollectionRequest())
+    assert (nothing.requested, nothing.present) == (0, 0)
+    with pytest.raises(InvalidRequestError, match="Set up Radarr"):
+        await manager.service.arr.request_missing(
+            detail.id,
+            CollectionRequest(
+                titles=[CollectionRequestTitle(media_type=MediaType.MOVIE, tmdb_id=99)]
+            ),
+        )
+
+
+async def test_a_franchise_names_a_collection_of_movies_only(manager: Manager) -> None:
+    with pytest.raises(InvalidRequestError, match="movies only"):
+        await manager.service.editor.create(
+            CollectionCreate(
+                title="Shows",
+                collection_group="Films",
+                tmdb_collection_id=10,
+                rule=library_rule(
+                    criteria=sources(TmdbItemSource(tmdb_ids=[11])),
+                    library_id="1:shows",
+                ),
+            )
+        )
+
+
+async def test_a_collection_of_another_is_not_taken_for_its_own(
+    manager: Manager,
+) -> None:
+    """A copy is made beside one of the same title that Overture holds elsewhere."""
+    held = await create(manager)
+    [copy] = (await manager.service.reader.get(held)).copies
+    manager.provider.titled["twin"] = ServerCollection(
+        copy.server_item_id, "Twin", (), media_type=MediaType.MOVIE
+    )
+
+    twin = await created(
+        manager.service,
+        CollectionCreate(title="Twin", collection_group="Films", rule=chosen(manager)),
+    )
+
+    assert manager.provider.created == ["Saga", "Twin"]
+    assert [part.server_item_id for part in twin.copies] == ["2"]
+
+
+async def test_a_library_left_without_a_title_loses_its_copy(
+    manager: Manager, database: Database
+) -> None:
+    async with database.write_session() as session:
+        session.add(
+            served_item(
+                id=40,
+                media_type=MediaType.MOVIE,
+                title="Spare",
+                tmdb_id=40,
+                server_item_id="x0",
+                library_id="1:extra",
+            )
+        )
+    starts = where(FilterField.TITLE, FilterOperator.STARTS_WITH, "S")
+    detail = await created(
+        manager.service,
+        CollectionCreate(
+            collection_group="Films",
+            title="Esses",
+            rule=CollectionRuleWrite(
+                libraries=[
+                    CollectionLibraryCriteria(library_id=library, criteria=starts)
+                    for library in ("1:movies", "1:extra")
+                ],
+                minimum_items=1,
+            ),
+        ),
+    )
+    assert len(detail.copies) == 2
+    async with database.write_session() as session:
+        spare = await session.get_one(MediaItem, 40)
+        spare.title = "Other"
+        session.add(spare)
+
+    report = RecordedReport()
+    await manager.service.groups.sync_collections([detail.id], report)
+
+    assert any("no title there meets its rule any more" in row for row in report.lines)
+    assert len((await manager.service.reader.get(detail.id)).copies) == 1
+
+
+async def test_the_summary_is_the_first_list_the_criteria_include(
+    manager: Manager, keyed_config: Settings
+) -> None:
+    resolver = SourceResolver(
+        tmdb=manager.tmdb,
+        mdblist=manager.lists,
+        radarr=manager.radarr,
+        sonarr=FakeArrClient(2, "anime"),
+        app_config=keyed_config,
+    )
+    criteria = FilterGroup(
+        conditions=[
+            SourceCondition(
+                source=TmdbCollectionSource(collection_id=10),
+                operator=FilterOperator.IS_NOT,
+            ),
+            SourceCondition(source=TmdbListSource(list_ids=[3])),
+        ]
+    )
+
+    summary = await resolver.summary(
+        [CollectionLibraryCriteria(library_id="1:movies", criteria=criteria)]
+    )
+
+    assert summary == "List 3"
+    keyed_config.TMDB_READ_ACCESS_TOKEN = SecretStr("")
+    assert await resolver.tmdb_keywords("christmas") == ()
+
+
+def test_labels_name_a_source_of_one_thing_by_it() -> None:
+    labels = [
+        source_label(SourceCondition(source=source))
+        for source in (
+            TmdbCollectionSource(collection_id=10),
+            TmdbListSource(list_ids=[3]),
+            TmdbChartSource(chart=TmdbChart.POPULAR, limit=5),
+            RadarrTagSource(tags=["4k"]),
+            SonarrTagSource(tags=["anime"]),
+        )
+    ]
+    assert [label.rpartition(":")[2] for label in labels] == [
+        "10",
+        "3",
+        "5",
+        "4k",
+        "anime",
+    ]
+
+
+async def test_what_follows_a_sync_passes_over_what_cannot_take_it(
+    manager: Manager, database: Database
+) -> None:
+    """A server that is gone, and another library's collection."""
+    await created(
+        manager.service,
+        CollectionCreate(
+            title="Elsewhere",
+            collection_group="Charts",
+            rule=library_rule(
+                criteria=sources(TmdbItemSource(tmdb_ids=[11])), library_id="1:shows"
+            ),
+        ),
+    )
+    popular = await manager.service.editor.create(
+        CollectionCreate(
+            title="Popular",
+            collection_group="Charts",
+            rule=CollectionRuleWrite(
+                libraries=[
+                    CollectionLibraryCriteria(library_id=library, criteria=_chart())
+                    for library in ("1:movies", "1:shows")
+                ],
+                member_label="{title}",
+                home_order=1,
+                visible_home=True,
+            ),
+        )
+    )
+    async with database.write_session() as session:
+        await _second_server(session)
+        row = await session.get_one(MediaCollection, popular.id)
+        session.add(
+            CollectionLibrary(
+                collection_id=popular.id,
+                server_id=2,
+                library_id="2:movies",
+                media_type=MediaType.MOVIE,
+                server_item_id="away",
+                criteria=row.libraries[0].criteria,
+            )
+        )
+    await manager.service.rules.sync(popular.id)
+
+    assert [label for label, _, _ in manager.provider.synced_labels] == ["Popular"]
+
+
+async def test_shows_are_neither_tagged_nor_requested_without_sonarr(
+    manager: Manager, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _set_requests(database)
+
+    def is_radarr(client: FakeArrClient) -> bool:
+        return client is manager.radarr
+
+    monkeypatch.setattr(FakeArrClient, "configured", property(is_radarr))
+
+    await created(
+        manager.service,
+        CollectionCreate(
+            title="Popular",
+            collection_group="Charts",
+            rule=CollectionRuleWrite(
+                libraries=[
+                    CollectionLibraryCriteria(library_id=library, criteria=_chart())
+                    for library in ("1:movies", "1:shows")
+                ],
+                arr_tag="{group}",
+                request_missing=True,
+            ),
+        ),
+    )
+
+    assert [tmdb_id for tmdb_id, _ in manager.radarr.added] == [99]
+    assert manager.radarr.tag_labels == ["charts", "overture"]
+
+
+@pytest.mark.parametrize("delivered", [True, False])
+async def test_a_sync_sends_the_chosen_theme_to_a_copy_without_it(
+    manager: Manager, database: Database, *, delivered: bool
+) -> None:
+    identity = await create(manager)
+    async with database.write_session() as session:
+        row = await session.get_one(MediaCollection, identity)
+        seed_theme(
+            row,
+            "abcDEF123_4",
+            file_hash="held" if delivered else None,
+            destination=Destination(TEST_SERVER_ID, "1", DeliveryChannel.UPLOAD),
+            uploaded_as="theme" if delivered else None,
+        )
+        session.add(row)
+
+    await manager.service.rules.sync(identity)
+
+    assert len(manager.downloads.targets) == (0 if delivered else 1)
+
+
+async def test_a_sync_regenerates_the_art_overture_drew(
+    manager: Manager, database: Database
+) -> None:
+    identity = await create(manager)
+    async with database.write_session() as session:
+        row = await session.get_one(MediaCollection, identity)
+        select_upload(
+            row,
+            ServerAsset.POSTER,
+            "kept",
+            generated=ArtGeneration(ArtStyle.DARK, title_only=False),
+        )
+        session.add(row)
+    regenerate = AsyncMock()
+    manager.art.regenerate = regenerate
+
+    await manager.service.rules.sync(identity)
+
+    regenerate.assert_awaited_once()
+
+
+async def test_a_franchise_without_a_catalog_theme_queues_none(
+    manager: Manager, database: Database
+) -> None:
+    identity = await create(manager)
+    async with database.write_session() as session:
+        await session.merge(settings_row(collection_auto_match_theme=True))
+        session.add(CatalogCollection(tmdb_id=10, title="Saga"))
+        await enable_catalog(session)
+        row = await session.get_one(MediaCollection, identity)
+        row.tmdb_collection_id = 10
+        session.add(row)
+
+    await manager.service.rules.sync(identity)
+
+    assert manager.downloads.targets == []
+
+
+async def test_a_collection_deleted_while_its_art_is_fetched_keeps_no_error(
+    manager: Manager, keyed_config: Settings
+) -> None:
+    identity = await create(manager)
+    registry = NoopProviderRegistry(manager.provider)
+    access = CollectionAccess(
+        database=manager.database,
+        provider_registry=registry,
+        publisher=manager.publisher,
+        asset_locks=manager.asset_locks,
+        app_config=keyed_config,
+        needs=AssetNeeds(database=manager.database, provider_registry=registry),
+    )
+
+    class Deleted(PostSyncStep):
+        name = "Assets"
+
+        @override
+        def applies(self, synced: SyncedCollection) -> bool:
+            return True
+
+        @override
+        async def run(self, synced: SyncedCollection) -> None:
+            await manager.service.editor.delete(synced.collection_id)
+            raise NotFoundError("The collection is gone")
+
+    with pytest.raises(UpstreamError, match="Assets failed"):
+        await PostSync(access=access, steps=[Deleted()]).run(identity)
+
+
+async def test_labels_bind_a_smart_collection_to_overture_on_plex_alone(
+    manager: Manager, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Jellyfin keeps no smart collections, so a list there leaves no label."""
+    identity = await create(manager)
+    listed = sources(TmdbItemSource(tmdb_ids=[11]))
+    async with database.write_session() as session:
+        await _second_server(session)
+        row = await session.get_one(MediaCollection, identity)
+        assert row.rule is not None
+        row.rule.smart = True
+        row.libraries[0].criteria = where(
+            FilterField.YEAR, FilterOperator.GTE, 2000
+        ).model_dump(mode="json")
+        session.add(
+            CollectionLibrary(
+                collection_id=identity,
+                server_id=2,
+                library_id="2:movies",
+                media_type=MediaType.MOVIE,
+                criteria=listed.model_dump(mode="json"),
+            )
+        )
+    types = {1: ServerType.PLEX, 2: ServerType.JELLYFIN}
+
+    def type_of(_registry: NoopProviderRegistry, server_id: int) -> ServerType:
+        return types[server_id]
+
+    monkeypatch.setattr(NoopProviderRegistry, "type_of", type_of)
+
+    detail = await manager.service.adoption.orphan(identity)
+
+    assert detail.rule is None

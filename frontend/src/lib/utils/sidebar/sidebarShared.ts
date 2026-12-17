@@ -64,10 +64,6 @@ export function timestamp(value: string | null): number | null {
   return value ? Date.parse(value) : null;
 }
 
-export function hasKey<K extends string>(record: Record<K, unknown>, key: string): key is K {
-  return Object.hasOwn(record, key);
-}
-
 /** The list a sidebar source and mode show. */
 export function sortScope(source: SidebarSource, mode: SidebarMode): ListScope {
   if (source === "overturedb") return "overturedb";
@@ -139,16 +135,14 @@ const PRELOAD_SCREENS = 2;
  * rows on screen (`first` up to `end`): up to a screen past the mounted
  * rows, below first (the usual way on), each side nearest first.
  */
-export function preloadRowIndexes(first: number, end: number, count: number): number[] {
+export function rowsToPreload<T>(rows: readonly T[], first: number, end: number): T[] {
+  const count = rows.length;
   const span = Math.max(1, end - first) * PRELOAD_SCREENS;
   const belowStart = Math.min(count, end + SIDEBAR_OVERSCAN_ROWS);
   const belowEnd = Math.min(count, belowStart + span);
-  const aboveEnd = Math.max(0, first - SIDEBAR_OVERSCAN_ROWS);
+  const aboveEnd = Math.min(count, Math.max(0, first - SIDEBAR_OVERSCAN_ROWS));
   const aboveStart = Math.max(0, aboveEnd - span);
-  return [
-    ...Array.from({ length: belowEnd - belowStart }, (_, offset) => belowStart + offset),
-    ...Array.from({ length: aboveEnd - aboveStart }, (_, offset) => aboveEnd - 1 - offset),
-  ];
+  return [...rows.slice(belowStart, belowEnd), ...rows.slice(aboveStart, aboveEnd).toReversed()];
 }
 
 /**

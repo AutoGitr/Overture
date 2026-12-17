@@ -59,6 +59,7 @@ lazy from overture.services.collections.reader import CollectionReader
 lazy from overture.services.collections.rules import (
     ORDERED_SOURCES,
     apply_libraries,
+    managed_rule,
     outdates_server,
     rule_read,
     rule_row,
@@ -107,10 +108,9 @@ def _kept_group(row: MediaCollection, body: CollectionIdentity) -> str:
 def _keeps_criteria(row: MediaCollection, body: CollectionRuleWrite) -> bool:
     """Whether *body* selects what *row*'s saved rule does."""
     criteria = {"libraries", "smart", "limit"}
-    saved = rule_read(row.rule, row)
-    return saved is not None and saved.model_dump(include=criteria) == body.model_dump(
+    return row.rule is not None and rule_read(row.rule, row).model_dump(
         include=criteria
-    )
+    ) == body.model_dump(include=criteria)
 
 
 def _require_movies(
@@ -168,9 +168,8 @@ async def store_placement(
         released = await repository.clear_server_copies(
             stored_id(other), utc_now(), placed
         )
-        if released is not None:
-            place_collection(released, registry)
-            session.add(released)
+        place_collection(released, registry)
+        session.add(released)
 
 
 def save_placement(saved: MediaCollection, row: MediaCollection) -> None:
@@ -354,9 +353,9 @@ class CollectionEditor:
             )
         changes = choices.model_dump(exclude_unset=True) if choices else {}
         group = _kept_group(row, body)
-        if row.rule is not None:
-            row.rule.sqlmodel_update(changes)
-        shown = await self._display.shown(row, body, row.rule)
+        rule = managed_rule(row)
+        rule.sqlmodel_update(changes)
+        shown = await self._display.shown(row, body, rule)
         refused = await self._display.push(row, shown) if push else []
         async with self._access.database.write_session() as session:
             saved = await self._access.require_managed(session, stored_id(row))
@@ -437,9 +436,8 @@ class CollectionEditor:
             saved = await CollectionRepository(session).clear_server_copies(
                 collection_id, utc_now(), gone
             )
-            if saved is not None:
-                place_collection(saved, self._access.provider_registry)
-                session.add(saved)
+            place_collection(saved, self._access.provider_registry)
+            session.add(saved)
         for part in row.libraries:
             if (part.server_id, part.server_item_id) in gone:
                 part.server_item_id = None
@@ -822,8 +820,6 @@ class CollectionEditor:
             session.add(saved_row)
             await session.flush()
             result = rule_read(rule, saved_row)
-        if result is None:
-            raise RuntimeError("A saved rule must exist")
         return result, franchise is not None and franchise != row.tmdb_collection_id
 
     async def replace_kind(self, row: MediaCollection, *, smart: bool) -> None:

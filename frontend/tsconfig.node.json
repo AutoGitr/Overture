@@ -34,6 +34,8 @@
     "playwright.oidc.config.ts",
     "openapi-ts.config.ts",
     "package.json",
-    "scripts/**/*"
+    "scripts/**/*",
+    "src/lib/utils/guards.ts",
+    "src/lib/utils/records.ts"
   ]
 }

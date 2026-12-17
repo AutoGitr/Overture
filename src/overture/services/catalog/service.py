@@ -176,12 +176,14 @@ class CatalogService:
     ) -> None:
         await context.publish_lifecycle(
             status,
-            finished_at=utc_now()
-            if status in {LifecycleStatus.COMPLETED, LifecycleStatus.FAILED}
-            else None,
-            stats=stats.model_dump(),
-            log=log,
-            error=error,
+            {
+                "finished_at": utc_now()
+                if status in {LifecycleStatus.COMPLETED, LifecycleStatus.FAILED}
+                else None,
+                "stats": stats.model_dump(),
+                "log": log,
+                "error": error,
+            },
             snapshot=snapshot,
         )
 
@@ -322,7 +324,8 @@ class CatalogService:
 
     def start_background_sync(self, *, scheduled: bool = False) -> bool:
         """Kick off a background sync task; returns False if already running."""
-        return self.job.start_with_context(partial(self.run_sync, scheduled=scheduled))
+        run = partial(self.run_sync, scheduled=scheduled)
+        return self.job.start_with_context(run) is not None
 
     async def export_selections(self) -> ServedFile:
         """Export saved selections as an archive for an OvertureDB contribution."""

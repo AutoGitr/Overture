@@ -32,10 +32,11 @@ lazy from overture.schemas.common import Status, StatusResponse
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher, ImageComparison
 lazy from overture.services.art.perfect_match import PERFECT_MATCH_MAX_DISTANCE
+lazy from overture.services.asset_runs import plan as plan_module
 lazy from overture.services.asset_runs import run as asset_run
 lazy from overture.services.asset_runs.plan import AssetPlan, plan_run
 lazy from overture.utils.art_urls import PublicArtUrl
-lazy from overture.utils.errors import InvalidRequestError
+lazy from overture.utils.errors import InvalidRequestError, UpstreamError
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.asset_run_helpers import (
     Context,
@@ -506,3 +507,141 @@ async def test_a_run_names_collection_slots_and_skips_those_that_left(
         "Downloaded Collection 1 (collection poster) - uploaded to the media server",
     ]
     assert (tally[JobOutcome.SKIPPED], tally[JobOutcome.ERROR]) == (1, 0)
+
+
+async def _comparable(database: Database, *collection_ids: int) -> None:
+    """Give the collections a franchise, and a poster their server shows."""
+    async with database.write_session() as session:
+        for number in collection_ids:
+            row = await session.get_one(MediaCollection, number)
+            row.tmdb_collection_id = number * 10
+            shown_on_server(row, poster=f"https://plex.test/{number}.jpg")
+            session.add(row)
+
+
+def _matching(*collection_ids: int) -> ArtRunRequest:
+    return ArtRunRequest(
+        collection_ids=list(collection_ids),
+        art_types=[ArtType.POSTER],
+        source_order=[CURRENT_SELECTION, ArtRunSource.LOCAL_ART_MATCHING],
+    )
+
+
+class Changed(RecordingArt):
+    """Art whose selection is saved elsewhere while it is compared."""
+
+    @override
+    async def adopt(self, *_args: object, **_kwargs: object) -> bool:
+        return False
+
+
+class Broken(RecordingArt):
+    @override
+    async def adopt(self, *_args: object, **_kwargs: object) -> bool:
+        raise UpstreamError("Plex refused")
+
+
+@pytest.mark.parametrize(
+    ("art", "outcome"),
+    [
+        (RecordingArt(), JobOutcome.NO_MATCH),
+        (
+            RecordingArt(
+                [ArtCandidate(url="http://127.0.0.1/a.jpg", perfect_match=True)]
+            ),
+            JobOutcome.SKIPPED,
+        ),
+        (
+            Changed([ArtCandidate(url=CATALOG_URL, perfect_match=True)]),
+            JobOutcome.SKIPPED,
+        ),
+        (Broken([ArtCandidate(url=CATALOG_URL, perfect_match=True)]), JobOutcome.ERROR),
+    ],
+    ids=["nothing found", "not public", "changed meanwhile", "refused"],
+)
+async def test_a_collection_keeps_its_image_when_no_match_is_saved(
+    art: RecordingArt,
+    outcome: JobOutcome,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    await _seed(database)
+    await _comparable(database, 1)
+
+    tally = await _run(
+        _matching(1), art, monkeypatch, app_config=app_config, database=database
+    )
+
+    assert tally == {outcome: 1}
+    assert art.adopted == []
+
+
+async def test_a_stopped_run_visits_no_further_collection(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    await _seed(database)
+    await _comparable(database, 1, 2)
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
+
+    class Stopping(RecordingArt):
+        @override
+        async def match(
+            self, collection_id: int, art_type: ArtType, threshold: int
+        ) -> ArtMatchResponse:
+            probe.request_stop()
+            return await super().match(collection_id, art_type, threshold)
+
+    art = Stopping()
+    params = _matching(1, 2)
+    monkeypatch.setattr(plan_module, "PAGE_SIZE", 1)
+
+    await _run(
+        params,
+        art,
+        monkeypatch,
+        app_config=app_config,
+        database=database,
+        probe=probe,
+    )
+
+    assert len(art.thresholds) == 1
+    assert probe.terminal().event == "assets.art.stopped"
+
+
+async def test_a_source_that_cannot_serve_a_collection_is_passed_over(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    """Without an image to compare, OvertureDB is asked next."""
+    await _seed(database)
+    async with database.write_session() as session:
+        row = await session.get_one(MediaCollection, 1)
+        row.tmdb_collection_id = 10
+        session.add(row)
+        session.add(
+            CatalogCollection(
+                tmdb_id=10, title="Saga", poster_url_individual=CATALOG_URL
+            )
+        )
+        await enable_catalog(session)
+    art = RecordingArt()
+
+    await _run(
+        ArtRunRequest(
+            collection_ids=[1],
+            art_types=[ArtType.POSTER],
+            source_order=[
+                CURRENT_SELECTION,
+                ArtRunSource.LOCAL_ART_MATCHING,
+                ArtRunSource.OVERTUREDB,
+            ],
+        ),
+        art,
+        monkeypatch,
+        app_config=app_config,
+        database=database,
+    )
+
+    assert [url for _, _, url, _ in art.saved] == [CATALOG_URL]
+    assert art.thresholds == []

@@ -9,7 +9,10 @@ lazy from sqlalchemy.exc import InvalidRequestError
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.db.ledger import find_asset, place_local, select_art
+lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.media_item_copy import MediaItemCopy
+lazy from overture.db.models.media_server import MediaServer
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.domain import (
@@ -17,13 +20,22 @@ lazy from overture.domain import (
     ArtType,
     MediaType,
     ServerAsset,
+    ServerType,
     TermKind,
 )
 lazy from overture.repositories.copies import CopyRepository
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.utils.art_urls import PublicArtUrl
-lazy from tests.helpers.factories import file_hash_of, seed_asset, seed_theme
+lazy from overture.utils.time import utc_now
+lazy from tests.helpers.factories import (
+    MediaItemFactory,
+    SeasonFactory,
+    file_hash_of,
+    seed_asset,
+    seed_theme,
+)
 lazy from tests.helpers.media_servers import TEST_SERVER_ID, served_item
+lazy from tests.helpers.runtime_helpers import row_id
 lazy from tests.helpers.term_helpers import assign
 
 
@@ -390,3 +402,73 @@ async def test_run_targets_keeping_files_hold_a_saved_selection_or_theme_on_disk
     assert await keeping(ServerAsset.POSTER) == [1]
     assert await keeping(ServerAsset.SEASON_POSTER) == [4]
     assert await keeping(ServerAsset.THEME) == [5, 7]
+
+
+async def test_a_title_another_copy_still_holds_is_not_marked_removed(
+    populated_repository: MediaItemRepository,
+) -> None:
+    session = populated_repository.session
+    copies = CopyRepository(session)
+    [kept] = await copies.of_item(1)
+    session.add(
+        MediaServer(
+            id=2,
+            title="Den",
+            server_type=ServerType.JELLYFIN,
+            identity="den",
+            position=1,
+        )
+    )
+    await session.flush()
+    session.add(
+        Library(id="2:m", media_type=MediaType.MOVIE, server_id=2, title="Movies")
+    )
+    await session.flush()
+    gone = MediaItemCopy(
+        media_item_id=1,
+        server_id=2,
+        media_type=MediaType.MOVIE,
+        server_item_id="again",
+        library_id="2:m",
+    )
+    session.add(gone)
+    await session.flush()
+
+    assert await copies.mark_removed([row_id(gone)], datetime.now(UTC)) == []
+    assert await copies.mark_removed([row_id(kept)], datetime.now(UTC)) == [1]
+
+
+async def test_a_season_the_server_dropped_loses_its_copy(
+    db_session: AsyncSession,
+    media_item_factory: MediaItemFactory,
+    season_factory: SeasonFactory,
+) -> None:
+    db_session.add(media_item_factory(id=1, media_type=MediaType.SHOW))
+    db_session.add(season_factory(id=10))
+    await db_session.flush()
+    copies = CopyRepository(db_session)
+
+    await copies.set_season_copy(10, TEST_SERVER_ID, "s1", "v1")
+    await copies.set_season_copy(10, TEST_SERVER_ID, "s2", "v2")
+    assert await copies.season_copies(10) == {TEST_SERVER_ID: "s2"}
+    await copies.set_season_copy(10, TEST_SERVER_ID, None, None)
+    assert await copies.season_copies(10) == {}
+
+
+async def test_no_identities_and_no_ids_select_nothing(
+    db_session: AsyncSession,
+) -> None:
+    db_session.add_all(
+        [
+            MediaItem(id=n, title=str(n), media_type=MediaType.MOVIE, tmdb_id=n)
+            for n in (1, 2)
+        ]
+    )
+    await db_session.flush()
+    repo = MediaItemRepository(db_session)
+
+    assert await repo.visible_ids_by_identity(MediaType.MOVIE, []) == {}
+    needing = await repo.titles_needing_tmdb_facts(
+        checked_before=utc_now(), library_ids=None, item_ids=[2]
+    )
+    assert [target.item_id for target in needing] == [2]

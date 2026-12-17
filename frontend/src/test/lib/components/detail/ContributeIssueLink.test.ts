@@ -21,3 +21,8 @@ it("shows nothing when there is nothing to contribute", () => {
   });
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
 });
+
+it("shows nothing while the issue is unknown", () => {
+  render(ContributeIssueLink, { issue: null });
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+});

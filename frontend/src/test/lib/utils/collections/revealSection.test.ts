@@ -50,4 +50,38 @@ describe("revealSection", () => {
     expect(observe).toHaveBeenCalledWith(second);
     expect(observe).not.toHaveBeenCalledWith(first);
   });
+
+  it("does nothing for a section the page does not show", async () => {
+    const observe = vi.spyOn(ResizeObserver.prototype, "observe");
+    await revealSection("missing");
+    expect(observe).not.toHaveBeenCalled();
+  });
+
+  it("scrolls the area around it, adding the space a late section lacks below", async () => {
+    const scroller = document.createElement("div");
+    scroller.style.overflowY = "auto";
+    const container = document.createElement("div");
+    const section = document.createElement("section");
+    section.id = "late";
+    const open = collapsedPart("open");
+    open.toggle.setAttribute("aria-expanded", "true");
+    section.append(open.toggle, open.body);
+    container.append(section);
+    scroller.append(container);
+    document.body.append(scroller);
+    const clicked = vi.spyOn(open.toggle, "click");
+    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({ top: 50 } as DOMRect);
+    vi.spyOn(section, "getBoundingClientRect").mockReturnValue({ top: 450 } as DOMRect);
+    Object.defineProperties(scroller, {
+      scrollHeight: { value: 900 },
+      clientHeight: { value: 600 },
+    });
+
+    await revealSection("late");
+
+    expect(clicked).not.toHaveBeenCalled();
+    expect(scroller.scrollTop).toBe(400);
+    // 400px to scroll, of which the page has 300.
+    expect(container.style.paddingBlockEnd).toBe("100px");
+  });
 });

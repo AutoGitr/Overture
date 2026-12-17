@@ -5,7 +5,7 @@ lazy import sqlite3
 lazy import zlib
 lazy from datetime import datetime
 lazy from pathlib import Path
-lazy from typing import Any, cast
+lazy from typing import Any
 
 lazy import httpx2
 lazy from sqlmodel import insert
@@ -13,6 +13,7 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.catalog_contract.contract import (
     SCHEMA_VERSION,
+    Entry,
     entry_identities,
     read_catalog,
 )
@@ -23,7 +24,6 @@ lazy from overture.db.models.catalog import (
     CatalogItemSeason,
 )
 lazy from overture.db.session import PAGE_SIZE
-lazy from overture.domain import CatalogMediaType
 lazy from overture.integrations.http import create_client
 lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.schemas.catalog import CatalogSyncStats
@@ -123,10 +123,10 @@ def _stage(path: Path, database: Path) -> int:
     return count
 
 
-def _batch(database: Path, after: int) -> list[tuple[int, dict[str, Any]]]:
+def _batch(database: Path, after: int) -> list[tuple[int, Entry]]:
     with scratch_database(database) as stage:
         return [
-            (int(key), cast("dict[str, Any]", json.loads(value)))
+            (int(key), json.loads(value))
             for key, value in stage.execute(
                 "SELECT id, data FROM entries WHERE id > ? ORDER BY id LIMIT ?",
                 (after, PAGE_SIZE),
@@ -168,7 +168,7 @@ async def replace(
                 "id": key,
                 "catalog_synced_at": synced_at,
             }
-            if entry["media_type"] == CatalogMediaType.COLLECTION:
+            if entry["media_type"] == "collection":
                 del row["media_type"]
                 collections.append(row)
                 stats.collections += 1
@@ -179,7 +179,7 @@ async def replace(
                 for season in entry.get("seasons", [])
             )
             stats.items += 1
-            if entry["media_type"] == CatalogMediaType.MOVIE:
+            if entry["media_type"] == "movie":
                 stats.movies += 1
             else:
                 stats.shows += 1

@@ -7,6 +7,7 @@ import {
   selectedValuesForAll,
   toggleCollectionGroup,
   toggleSelectedValue,
+  chosenTitles,
 } from "../../../lib/utils/popupSelection";
 
 const collections = [
@@ -67,5 +68,10 @@ describe("popup selection helpers", () => {
     expect(availableChoice({ all: true, groups: [], ids: [2] }, [], collections)).toEqual(
       chooseEveryCollection(true),
     );
+  });
+
+  it("names the chosen collections that still exist", () => {
+    expect(chosenTitles([2, 9], collections)).toEqual(["Pixar"]);
+    expect(chosenTitles(null, collections)).toEqual([]);
   });
 });

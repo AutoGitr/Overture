@@ -84,6 +84,13 @@ export class JobLogFeed {
     );
   }
 
+  /** The lines listed, by position; one not held yet is undefined. */
+  readonly rows = $derived({
+    length: this.total,
+    slice: (start: number, end: number) =>
+      Array.from({ length: end - start }, (_, offset) => this.lines.get(start + offset)),
+  });
+
   /** Whether any filter hides lines. */
   get filtered(): boolean {
     return this.hidden.size > 0 || this.hiddenServers.size > 0;

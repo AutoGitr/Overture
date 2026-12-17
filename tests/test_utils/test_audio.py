@@ -10,6 +10,7 @@ lazy import httpx2
 lazy import pytest
 
 lazy from overture.utils import audio
+lazy from overture.utils.errors import UpstreamError
 lazy from overture.utils.process import ProcessResult
 
 
@@ -228,3 +229,20 @@ async def test_audio_hash_reads_ffmpeg_packet_hash(
     assert await audio.audio_hash(tmp_path / "theme.mp3") == expected
     assert calls[0][calls[0].index("-c") + 1] == "copy"
     assert calls[0][calls[0].index("-map") + 1] == "0:a"
+
+
+async def test_audio_over_the_size_limit_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(audio, "MAX_REMOTE_AUDIO_BYTES", 4)
+
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, content=b"audio")
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+        with pytest.raises(UpstreamError, match="exceeds 50 MiB"):
+            async with audio.downloaded_audio(
+                client, "https://example.test/a.mp3", {}, config_dir=tmp_path
+            ):
+                pass
+    assert await asyncio.to_thread(lambda: list(tmp_path.rglob("*.mp3"))) == []

@@ -5,6 +5,7 @@ lazy from typing import Any, ClassVar, Optional
 
 lazy from sqlmodel import JSON, CheckConstraint, Field, Index, Relationship, SQLModel
 
+lazy from overture.catalog_contract.contract import Entry
 lazy from overture.db.columns import enum_type, typed_columns
 lazy from overture.domain import CatalogMediaType, MediaType
 
@@ -119,7 +120,7 @@ class CatalogDraft(SQLModel, table=True):
     tmdb_id: int | None = Field(default=None, index=True)
     tvdb_id: int | None = Field(default=None, index=True)
     imdb_id: str | None = Field(default=None, index=True)
-    entry: dict[str, Any] = Field(sa_type=JSON)
+    entry: Entry = Field(sa_type=JSON)
     updated_at: datetime
 
 

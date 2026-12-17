@@ -5,6 +5,7 @@ import {
   itemArtDisplayUrl,
   itemPosterOriginalUrl,
   seasonPosterUrls,
+  itemDetailImageUrls,
 } from "../../../lib/rest/artDisplay";
 import {
   assetFile,
@@ -163,5 +164,12 @@ describe("art display URLs", () => {
       ).src,
     ).toBe("/api/library/seasons/9/local-image?t=season-hash&size=display");
     expect(collectionArtDisplayUrl(null, "poster")).toBeNull();
+  });
+
+  it("lists a detail page's images, its background only when it is shown", () => {
+    const poster = "/api/library/items/1/local-image/poster?t=old-hash&size=display";
+    const background = "/api/library/items/1/local-image/background?t=bg-hash&size=display";
+    expect(itemDetailImageUrls(movie, true)).toEqual([poster, background]);
+    expect(itemDetailImageUrls(movie, false)).toEqual([poster]);
   });
 });

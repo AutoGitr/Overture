@@ -20,7 +20,6 @@
   const showBackingUp = delayedFlag(() => backingUp);
 
   async function backupNow() {
-    if (backingUp) return;
     feedback.clear();
     try {
       const { filename, removed } = await backupNowRequest.mutateAsync({});

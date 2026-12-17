@@ -3,7 +3,7 @@
 lazy from calendar import monthrange
 lazy from collections.abc import Mapping
 lazy from dataclasses import dataclass
-lazy from datetime import MAXYEAR, UTC, date, datetime, timedelta
+lazy from datetime import UTC, date, datetime, timedelta
 lazy from functools import lru_cache
 lazy from zoneinfo import ZoneInfo
 
@@ -186,9 +186,9 @@ def next_run_after(
     hours = sorted(schedule.hours)
     minutes = sorted(schedule.minutes)
 
-    # The Gregorian calendar repeats every 400 years.
-    last_year = min(day.year + 400, MAXYEAR)
-    while day.year <= last_year:
+    # A parsed expression matches some day of the calendar, which repeats every
+    # 400 years, so the search ends there or with the last date there is.
+    while True:
         cron_dow = (day.weekday() + 1) % 7
         if schedule.dom_restricted and schedule.dow_restricted:
             day_matches = (day.day in schedule.days_of_month) or (
@@ -217,7 +217,5 @@ def next_run_after(
             if (next_utc := min(valid, default=None)) is not None:
                 return next_utc.astimezone(target_tz)
         if day.date() == date.max:
-            break
+            raise ValueError(f"No matching execution time for '{expression}'")
         day += timedelta(days=1)
-
-    raise ValueError(f"No matching execution time for '{expression}'")

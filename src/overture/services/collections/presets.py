@@ -5,9 +5,10 @@ in one fills the create form, so what it creates is ordinary.
 """
 
 lazy from collections.abc import Iterable
-lazy from typing import Any, cast
+lazy from datetime import datetime
 
 lazy from overture.catalog_contract.contract import (
+    is_object,
     preset_requires,
     preset_text,
     validate_preset,
@@ -132,7 +133,7 @@ class CollectionPresets:
             return PresetGallery(error=str(exc))
         categories = list(PresetCategory)
         return PresetGallery(
-            generated_at=header["generated_at"],
+            generated_at=datetime.fromisoformat(header["generated_at"]),
             presets=sorted(
                 (self._listing(value) for value in presets),
                 key=lambda listing: (
@@ -155,12 +156,10 @@ class CollectionPresets:
 
     def _listing(self, value: object) -> PresetListing:
         """Read one preset; one this Overture cannot read is listed as such."""
-        record = cast("dict[str, Any]", value) if isinstance(value, dict) else {}
-        metadata: object = record.get("preset")
+        record = value if is_object(value) else {}
+        metadata = record.get("preset")
         identifier = (
-            str(cast("dict[str, Any]", metadata).get("id", "unknown"))
-            if isinstance(metadata, dict)
-            else "unknown"
+            str(metadata.get("id", "unknown")) if is_object(metadata) else "unknown"
         )
         try:
             file = CollectionPresetFile.model_validate(

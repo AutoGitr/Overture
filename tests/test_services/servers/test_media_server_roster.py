@@ -136,3 +136,17 @@ async def test_a_server_that_leaves_hides_what_only_it_held_until_it_returns(
         session.add(library)
     await _start(app_config, database, TEST_SERVER, JELLYFIN)
     assert await _visible(database, 2)
+
+
+async def test_a_server_that_takes_anothers_name_gets_a_row_of_its_own(
+    app_config: Settings, database: Database
+) -> None:
+    _, first = await _start(app_config, database, TEST_SERVER, JELLYFIN)
+    moved = JELLYFIN.model_copy(update={"url": "http://other.test:8096"})
+
+    _, second = await _start(app_config, database, TEST_SERVER, moved)
+
+    assert second != first
+    rows = await _rows(database)
+    assert (rows[first].key, rows[first].position) == (None, None)
+    assert rows[second].key == JELLYFIN.key

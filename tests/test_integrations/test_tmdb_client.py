@@ -13,6 +13,7 @@ lazy from overture.domain import (
     CatalogMediaType,
     MediaType,
     TmdbChart,
+    TmdbLanguageFilter,
     TmdbPersonRole,
     TmdbSearchBy,
 )
@@ -315,6 +316,57 @@ async def test_public_lists_read_all_pages_filter_media_and_preserve_order(
         await client.close()
 
 
+@pytest.mark.parametrize("answer", [{"results": []}, {"total_pages": 1}])
+async def test_a_list_without_its_titles_or_length_is_unreadable_not_empty(
+    app_config: Settings, answer: dict[str, object]
+) -> None:
+    client, _transport = _client(
+        app_config, {"/4/list/123": httpx2.Response(200, json=answer)}
+    )
+    with pytest.raises(UpstreamError, match="unreadable"):
+        await client.get_list_ids(123, MediaType.MOVIE)
+    await client.close()
+
+
+async def test_what_tmdb_leaves_empty_is_unknown(app_config: Settings) -> None:
+    client, _transport = _client(
+        app_config,
+        {
+            "/3/configuration/languages": httpx2.Response(200, json=[]),
+            "/3/configuration/countries": httpx2.Response(
+                200, json=[{"iso_3166_1": "SE", "english_name": "Sweden"}, {}]
+            ),
+            "/3/movie/1": httpx2.Response(
+                200,
+                json={
+                    "id": 1,
+                    "belongs_to_collection": None,
+                    "external_ids": {"imdb_id": "", "tvdb_id": 0},
+                    "networks": None,
+                    "origin_country": ["SE"],
+                    "original_language": "",
+                    "vote_average": 0,
+                    "vote_count": 0,
+                },
+            ),
+        },
+    )
+
+    facts = await client.get_facts(MediaType.MOVIE, 1, "US")
+    await client.close()
+
+    assert facts is not None
+    assert facts.origin_countries == ("Sweden",)
+    assert (facts.rating, facts.votes, facts.networks, facts.streaming) == (
+        None,
+        0,
+        (),
+        (),
+    )
+    assert (facts.original_language, facts.collection_id) == (None, None)
+    assert (facts.imdb_id, facts.tvdb_id) == (None, None)
+
+
 async def test_missing_list_is_an_error_not_an_empty_membership(
     app_config: Settings,
 ) -> None:
@@ -519,3 +571,73 @@ async def test_a_failure_says_whether_tmdb_refused_or_never_answered(
     assert await reachable.test_connection()
     for client in (garbled, silent, reachable):
         await client.close()
+
+
+async def test_a_person_has_portraits_unless_tmdb_lacks_them(
+    app_config: Settings,
+) -> None:
+    client, _transport = _client(
+        app_config,
+        {
+            "/3/person/5/images": httpx2.Response(
+                200,
+                json={
+                    "profiles": [
+                        {"file_path": "/face.jpg", "width": 1000, "height": 1500}
+                    ]
+                },
+            )
+        },
+    )
+
+    assert [art.url for art in await client.person_portraits(5)] == [
+        f"{IMAGE}/face.jpg"
+    ]
+    assert await client.person_portraits(6) == []
+    assert await client.get_facts(MediaType.MOVIE, 6, "US") is None
+    await client.close()
+
+
+async def test_art_in_every_language_is_asked_for_without_a_filter(
+    app_config: Settings,
+) -> None:
+    client, transport = _client(
+        app_config, {"/3/movie/1/images": httpx2.Response(200, json={"posters": []})}
+    )
+
+    for language in TmdbLanguageFilter:
+        await client.art_candidates(
+            MediaType.MOVIE, 1, ArtType.POSTER, language_filter=language
+        )
+    await client.close()
+
+    asked = {
+        request.url.params.get("include_image_language")
+        for request in transport.requests
+    }
+    assert asked == {None, "en,null"}
+
+
+async def test_an_unnamed_role_is_still_a_credit(app_config: Settings) -> None:
+    client, _transport = _client(
+        app_config,
+        {
+            "/3/person/5/movie_credits": httpx2.Response(
+                200,
+                json={
+                    "cast": [
+                        {"id": 1, "release_date": "2001-01-01"},
+                        {"id": 2, "character": "Self", "release_date": "2002-01-01"},
+                    ],
+                    "crew": [],
+                },
+            )
+        },
+    )
+
+    found = await client.get_person_credits(
+        5, MediaType.MOVIE, frozenset({TmdbPersonRole.ACTOR})
+    )
+    await client.close()
+
+    assert found == (1,)

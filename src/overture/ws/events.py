@@ -2,7 +2,7 @@
 
 lazy from collections.abc import Callable
 lazy from dataclasses import dataclass
-lazy from typing import Any, Protocol, cast
+lazy from typing import Protocol
 
 lazy from pydantic import BaseModel
 
@@ -37,16 +37,16 @@ class EventPublisher(Protocol):
     async def broadcast(
         self,
         event: str,
-        payload: Any = None,
+        payload: object = None,
         *,
-        before_publish: Callable[[str, Any], None] | None = None,
+        before_publish: Callable[[str, object], None] | None = None,
     ) -> None:
         """Publish *event* with *payload*, calling *before_publish* just before."""
         ...
 
     async def broadcast_built(
         self,
-        builder: Callable[[], tuple[str, Any] | None],
+        builder: Callable[[], tuple[str, object] | None],
     ) -> bool:
         """Publish the event *builder* returns, if any, and return whether it did."""
         ...
@@ -142,7 +142,7 @@ EVENT_REGISTRY: frozendict[str, WebSocketEventDefinition] = frozendict(
 
 
 def event_model[ModelT: BaseModel](
-    event: str, payload: Any, expected: type[ModelT]
+    event: str, payload: object, expected: type[ModelT]
 ) -> ModelT:
     """Return *payload* as the registered schema of *event*, which is an *expected*.
 
@@ -157,7 +157,7 @@ def event_model[ModelT: BaseModel](
     return model.model_validate(payload)
 
 
-def validate_event_payload(event: str, payload: Any) -> dict[str, JsonValue] | None:
+def validate_event_payload(event: str, payload: object) -> dict[str, JsonValue] | None:
     """Validate a WebSocket payload against the registered schema."""
     definition = EVENT_REGISTRY.get(event)
     if definition is None:
@@ -169,4 +169,4 @@ def validate_event_payload(event: str, payload: Any) -> dict[str, JsonValue] | N
     else:
         model = definition.payload_model.model_validate(payload)
     # Every field is sent, null or not: the generated types name them all.
-    return cast("dict[str, JsonValue]", model.model_dump(mode="json"))
+    return model.model_dump(mode="json")

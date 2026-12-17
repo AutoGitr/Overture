@@ -462,9 +462,8 @@ class CollectionSync:
                     saved = await repo.clear_server_copies(
                         collection_id, utc_now(), missing
                     )
-                    if saved is not None:
-                        place_collection(saved, self._provider_registry)
-                        session.add(saved)
+                    place_collection(saved, self._provider_registry)
+                    session.add(saved)
                 else:
                     await self._downloads.cancel_assets(
                         session, AssetScope(collection_id=collection_id)

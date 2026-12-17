@@ -1,5 +1,6 @@
 /** State for the audit job. */
 import { ASSET_LABELS, AUDIT_STATUS_LABELS } from "../../generated/settings";
+import type { ArtType } from "../../generated/rest/types.gen";
 import type { AuditProgressEvent, AuditResult } from "../../generated/ws";
 
 import { CollectingJobState, type Selectable } from "./collectingJobState.svelte";
@@ -8,14 +9,29 @@ import { settingsState } from "./settingsState.svelte";
 export type SelectableAuditResult = Selectable<AuditResult>;
 
 /**
- * Whether a fix can act on an audit row: one not yet fixed that names the
- * server copy to fix. A row naming no server, such as a missing local file,
- * or a theme the server cannot say it holds, has nothing there to fix.
+ * Whether a fix can act on an art row: one not yet fixed that names the server
+ * copy to fix. A row naming no server, such as a missing local file, has
+ * nothing there to fix.
  */
-export function fixableAuditResult(result: AuditResult): boolean {
-  if (result.refreshed || result.server_id == null) return false;
-  if (result.kind === "art") return result.art_type !== "theme";
+export function fixableArtResult<T extends AuditResult>(
+  result: T,
+): result is T & { art_type: ArtType; server_id: number } {
   return (
+    result.kind === "art" &&
+    !result.refreshed &&
+    result.server_id != null &&
+    result.art_type !== "theme"
+  );
+}
+
+/** The same for a theme row, whose server must also be able to say it holds one. */
+export function fixableThemeResult<T extends AuditResult>(
+  result: T,
+): result is T & { server_id: number; server_item_id: string } {
+  return (
+    result.kind === "theme" &&
+    !result.refreshed &&
+    result.server_id != null &&
     !!result.server_item_id &&
     result.status !== "theme_unknown" &&
     (result.item_id != null || result.collection_id != null)
@@ -67,7 +83,7 @@ class AuditState extends CollectingJobState<AuditProgressEvent, AuditResult> {
         ...Object.keys(AUDIT_STATUS_LABELS).map((status) => `status:${status}`),
       ],
       failureMessage: "Audit failed",
-      actionable: fixableAuditResult,
+      actionable: (result) => fixableArtResult(result) || fixableThemeResult(result),
     });
   }
 

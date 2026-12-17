@@ -12,10 +12,10 @@
     /** What the issue contributes, before its notes. */
     label?: string;
   } = $props();
-  let title = $derived([label, ...(issue?.notes ?? [])].join("\n"));
 </script>
 
 {#if issue?.url}
+  {const title = $derived([label, ...issue.notes].join("\n"))}
   <IdBadge
     href={issue.url}
     {title}

@@ -6,7 +6,7 @@ lazy from typing import Any
 
 lazy import httpx2
 
-lazy from scripts.json_values import is_array, is_object
+lazy from overture.catalog_contract.contract import is_array, is_object
 lazy from scripts.verify.common import (
     ORDER_DEPTH,
     ApiError,
@@ -67,7 +67,7 @@ async def probe(service: Server, case: Case, path: str, **params: Any) -> Any:
     return None
 
 
-def shape(value: Any) -> str:
+def shape(value: object) -> str:
     """The keys a response holds, which show what an API offers."""
     if is_array(value):
         value = value[0] if value else {}

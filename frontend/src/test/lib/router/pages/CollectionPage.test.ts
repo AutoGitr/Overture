@@ -1,16 +1,16 @@
-import { fireEvent, screen } from "@testing-library/svelte";
+import { fireEvent, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it } from "vitest";
 import { listCollectionsOptions } from "../../../../generated/rest/@tanstack/svelte-query.gen";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import CollectionPage from "../../../../lib/router/pages/CollectionPage.svelte";
 import { navigate } from "../../../../lib/router/routes";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
-import { mockFetchRoutes } from "../../../helpers/fetch";
+import { mockFetchRoutes, mockOutage } from "../../../helpers/fetch";
 import {
   collection as collectionRow,
   collectionDetail as collection,
 } from "../../../helpers/fixtures";
-import { renderWithQueryClient } from "../../../helpers/render";
+import { renderWithQueryClient, retryEach } from "../../../helpers/render";
 
 const action = collection({ id: 12, title: "Action" });
 
@@ -155,5 +155,23 @@ describe("CollectionPage", () => {
 
     expect(await screen.findByRole("heading", { name: "Action" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("offers to read again each thing a new collection's form is missing", async () => {
+    const outage = mockOutage({
+      "/api/collections/defaults": {},
+      "/api/collection-groups": [],
+      "/api/library/libraries": [],
+      "/api/library/items": { items: [], total: 0 },
+      "/api/tmdb/collections/10": { tmdb_id: 10, title: "Alien Collection", items: [] },
+    });
+    await navigate("/collections/new", { search: { tmdb_id: 10 } });
+    renderWithQueryClient(CollectionPage);
+    await screen.findByRole("button", { name: "Retry TMDB collection" });
+
+    outage.restore();
+    await retryEach("libraries", "library items", "TMDB collection", "collection groups");
+
+    await waitFor(() => expect(screen.getByDisplayValue("Alien Collection")).toBeInTheDocument());
   });
 });

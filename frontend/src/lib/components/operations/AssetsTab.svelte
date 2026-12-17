@@ -124,7 +124,6 @@
               : "Choose when it runs"
             : "Name the schedule")),
   );
-  let canSaveSchedule = $derived(scheduleBlocker === null);
 
   $effect(() => {
     if (!librariesLoaded) return;
@@ -136,7 +135,6 @@
   });
 
   async function saveSchedule() {
-    if (!canSaveSchedule) return;
     config.save();
     feedback.clear();
     await scheduleController.save(config.scheduleCronExpression, form.request());
@@ -164,7 +162,6 @@
 
   async function stopJob() {
     const body = buildAssetsStopRequest(assetsArtState.running, assetsThemesState.running);
-    if (!body.art && !body.themes) return;
     return run.stop(async () => {
       await stopJobRequest.mutateAsync({ body });
       if (body.art) assetsArtState.markStopRequested();
@@ -212,7 +209,7 @@
       <PendingButton
         class="btn btn-primary"
         onclick={startJob}
-        title={run.blocked ?? undefined}
+        title={run.blocked}
         disabled={!!run.blocked}
         pending={run.starting}
         pendingLabel="Starting..."

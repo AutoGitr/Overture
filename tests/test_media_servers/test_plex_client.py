@@ -1,5 +1,6 @@
 """The Plex client against a scripted Plex server."""
 
+lazy import asyncio
 lazy from collections.abc import AsyncIterator, Callable
 lazy from functools import partial
 lazy from typing import Any
@@ -9,12 +10,20 @@ lazy import pytest
 
 lazy from overture.config import Settings
 lazy from overture.db.models.media_item import MediaItem
-lazy from overture.domain import MediaType, ServerType
+lazy from overture.domain import (
+    ArtType,
+    CollectionFiltering,
+    CollectionMode,
+    CollectionOrder,
+    MediaType,
+    ServerType,
+)
 lazy from overture.integrations.http import request_with_retry
-lazy from overture.media_servers.adapters import ServerTheme
+lazy from overture.media_servers.adapters import CollectionDetails, ServerTheme
+lazy from overture.media_servers.collections import UploadThemes
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.plex.client import PlexClient
-lazy from overture.media_servers.plex.provider import PlexProvider
+lazy from overture.media_servers.plex.provider import PlexCollections, PlexProvider
 lazy from tests.helpers.http_mock import (
     RecordingMockTransport,
     keep_configured_plex_url,
@@ -334,3 +343,309 @@ async def test_only_home_rows_out_of_their_place_move(
     writes = len(transport.requests)
     await client.order_collection_hubs("1", [])
     assert len(transport.requests) == writes
+
+
+@pytest.fixture
+def provider(
+    plex: tuple[PlexClient, RecordingMockTransport], app_config: Settings
+) -> PlexProvider:
+    return PlexProvider(
+        server=server_of(app_config),
+        server_id=TEST_SERVER_ID,
+        app_config=app_config,
+        client=plex[0],
+    )
+
+
+@pytest.fixture
+def collections(provider: PlexProvider) -> PlexCollections:
+    return PlexCollections(provider)
+
+
+def _answer(status: int = 200) -> Route:
+    return lambda _request: httpx2.Response(status)
+
+
+def _writes(transport: RecordingMockTransport) -> list[tuple[str, str]]:
+    return [
+        (request.method, request.url.path)
+        for request in transport.requests
+        if request.method != "GET"
+    ]
+
+
+async def test_plex_collections_are_made_found_and_deleted_on_the_server(
+    plex: tuple[PlexClient, RecordingMockTransport],
+    routes: dict[str, Route],
+    collections: PlexCollections,
+) -> None:
+    _, transport = plex
+    saga = {"ratingKey": "40", "title": "Saga", "childCount": 1}
+    routes |= {
+        "/library/collections": lambda _r: _metadata(saga),
+        "/library/sections/1/collections": lambda _r: _metadata(saga),
+        "/library/collections/40/children": lambda _r: _metadata({"ratingKey": "10"}),
+        "/library/metadata/40": _answer(),
+    }
+
+    made = await collections.create("1:1", "Saga", MediaType.MOVIE, ["10"])
+    found = await collections.find("1:1", "SAGA", MediaType.MOVIE)
+
+    assert made == found
+    assert (made.id, made.library_id, made.member_ids) == ("40", "1:1", ("10",))
+    assert await collections.find("1:1", "Other", MediaType.MOVIE) is None
+    assert await collections.member_ids("40") == ["10"]
+    assert await collections.exists("40")
+    assert not await collections.exists("41")
+    await collections.delete("40")
+    assert _writes(transport) == [
+        ("POST", "/library/collections"),
+        ("DELETE", "/library/metadata/40"),
+    ]
+
+
+async def test_members_already_in_order_are_left_as_they_are(
+    plex: tuple[PlexClient, RecordingMockTransport],
+    routes: dict[str, Route],
+    collections: PlexCollections,
+) -> None:
+    _, transport = plex
+    routes["/library/collections/40/children"] = lambda _r: _metadata(
+        {"ratingKey": "10"}, {"ratingKey": "11"}
+    )
+
+    await collections.set_members("40", ["10", "11"], order=CollectionOrder.CUSTOM)
+
+    assert _writes(transport) == []
+
+
+async def test_a_plex_smart_collection_is_kept_by_its_filter(
+    plex: tuple[PlexClient, RecordingMockTransport],
+    routes: dict[str, Route],
+    collections: PlexCollections,
+) -> None:
+    _, transport = plex
+    assert collections.smart is not None
+    routes |= {
+        "/library/collections": lambda _r: _metadata(
+            {"ratingKey": "40", "title": "Recent", "smart": "1"}
+        ),
+        "/library/collections/40/children": lambda _r: _metadata(),
+        "/library/collections/40/items": _answer(),
+        "/library/metadata/40": lambda _r: _metadata({"ratingKey": "40"}),
+        "/library/sections/1/genre": lambda _r: _container(
+            "Directory", [{"key": "5", "title": "Drama"}]
+        ),
+        "/library/sections/1/all": lambda _r: _metadata({"ratingKey": "10"}),
+    }
+
+    made = await collections.smart.create("1:1", "Recent", MediaType.MOVIE, "year=2000")
+    await collections.smart.update_filter("40", "1:1", MediaType.MOVIE, "")
+    await collections.smart.sync_labels(
+        "1:1", MediaType.MOVIE, "x", add={}, remove_ids=[]
+    )
+    await collections.smart.order_hubs("1:1", [])
+
+    assert (made.id, made.smart) == ("40", True)
+    section = "server://machine-1/com.plexapp.plugins.library/library/sections/1/all"
+    assert [
+        request.url.params["uri"]
+        for request in transport.requests
+        if request.method != "GET"
+    ] == [f"{section}?type=1&year=2000", f"{section}?type=1"]
+    assert await collections.smart.filter_choices("1:1", MediaType.MOVIE, "genre") == [
+        ("5", "Drama")
+    ]
+    assert await collections.smart.item_filter_choices("10", "genre") == []
+    assert await collections.smart.find_matching("1:1", MediaType.MOVIE, "", 5) == (
+        1,
+        ["10"],
+    )
+    with pytest.raises(MediaServerError, match="returned no filter"):
+        await collections.smart.filter_of("40")
+
+
+async def test_a_server_that_does_not_name_itself_or_what_it_made_is_an_error(
+    plex: tuple[PlexClient, RecordingMockTransport],
+    routes: dict[str, Route],
+    collections: PlexCollections,
+) -> None:
+    client, _ = plex
+    assert collections.smart is not None
+    making = (
+        partial(collections.create, "1:1", "Saga", MediaType.MOVIE, ["10"]),
+        partial(collections.smart.create, "1:1", "Saga", MediaType.MOVIE, ""),
+    )
+    routes["/library/collections"] = lambda _r: _metadata()
+    for make in making:
+        with pytest.raises(MediaServerError, match="did not return the new"):
+            await make()
+    routes |= {
+        "/library/metadata/11/themes": _answer(),
+    }
+    with pytest.raises(MediaServerError, match="did not return the uploaded"):
+        await client.upload_collection_theme("11", THEME)
+
+
+async def test_nothing_is_made_on_a_server_without_an_identity(
+    monkeypatch: pytest.MonkeyPatch, collections: PlexCollections
+) -> None:
+    async def unknown(_client: PlexClient) -> None:
+        return None
+
+    monkeypatch.setattr(PlexClient, "get_machine_identifier", unknown)
+    assert collections.smart is not None
+
+    for make in (
+        partial(collections.create, "1:1", "Saga", MediaType.MOVIE, ["10"]),
+        partial(collections.smart.create, "1:1", "Saga", MediaType.MOVIE, ""),
+    ):
+        with pytest.raises(MediaServerError, match="no server identity"):
+            await make()
+
+
+async def test_collection_assets_are_uploaded_and_deleted(
+    plex: tuple[PlexClient, RecordingMockTransport],
+    routes: dict[str, Route],
+    provider: PlexProvider,
+    collections: PlexCollections,
+) -> None:
+    _, transport = plex
+    routes |= {
+        f"/library/metadata/10/{part}": _answer()
+        for part in ("themes", "theme", "posters", "thumb")
+    }
+    routes["/library/metadata/10"] = lambda _r: _metadata(
+        {"ratingKey": "10", "theme": "/t/1", "thumb": "https://plex.test/poster"}
+    )
+
+    themes = collections.themes
+    assert isinstance(themes, UploadThemes)
+    assert await themes.upload("10", THEME) == "/t/1"
+    await themes.delete("10")
+    await collections.upload_art("10", ArtType.POSTER, b"image", "image/png")
+    await provider.delete_art("10", ArtType.POSTER)
+    await provider.delete_theme("10", "/t/1")
+
+    unlock = ("PUT", "/library/metadata/10")
+    assert _writes(transport) == [
+        ("POST", "/library/metadata/10/themes"),
+        unlock,
+        ("DELETE", "/library/metadata/10/theme"),
+        unlock,
+        ("POST", "/library/metadata/10/posters"),
+        ("DELETE", "/library/metadata/10/thumb"),
+        unlock,
+        ("DELETE", "/library/metadata/10/theme"),
+    ]
+    assert (
+        await provider.get_collection_image_url("10", ArtType.POSTER)
+        == "https://plex.test/poster"
+    )
+    assert await provider.get_credits(["10"]) == {}
+
+
+@pytest.mark.parametrize(
+    ("filtering", "shown"), [(None, True), (CollectionFiltering.USER, False)]
+)
+async def test_a_smart_collection_is_shown_where_its_details_say(
+    plex: tuple[PlexClient, RecordingMockTransport],
+    routes: dict[str, Route],
+    collections: PlexCollections,
+    filtering: CollectionFiltering | None,
+    *,
+    shown: bool,
+) -> None:
+    _, transport = plex
+    hub = "custom.collection.1.40"
+    routes |= {
+        "/library/sections/1/all": _answer(),
+        "/library/metadata/40/prefs": _answer(),
+        "/hubs/sections/1/manage": lambda _r: httpx2.Response(
+            200,
+            json={
+                "MediaContainer": {
+                    "Hub": [
+                        {
+                            "identifier": hub,
+                            "promotedToSharedHome": not shown,
+                            "promotedToRecommended": not shown,
+                        }
+                    ]
+                }
+            },
+        ),
+        f"/hubs/sections/1/manage/{hub}": _answer(),
+    }
+
+    await collections.update_details(
+        "40",
+        "1:1",
+        CollectionDetails(
+            title="Recent",
+            summary="",
+            sort_title="",
+            mode=CollectionMode.DEFAULT,
+            order=CollectionOrder.TITLE_ASC,
+            smart=True,
+            visible_home=False,
+            visible_shared=shown,
+            visible_library=shown,
+            filtering=filtering,
+        ),
+    )
+
+    prefs, visibility = transport.requests[-3], transport.requests[-1]
+    assert ("collectionFilterBasedOnUser" in prefs.url.params) is bool(filtering)
+    assert dict(visibility.url.params) == {
+        "promotedToOwnHome": "0",
+        "promotedToSharedHome": str(int(shown)),
+        "promotedToRecommended": str(int(shown)),
+    }
+
+
+async def test_artwork_listed_with_its_size_is_not_measured(
+    plex: tuple[PlexClient, RecordingMockTransport],
+    routes: dict[str, Route],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _ = plex
+
+    async def resolve(*_args: Any, **_options: Any) -> list[Any]:
+        return [(2, 1, 6, "", ("93.184.216.34", 0))]
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
+    poster = {"key": "https://public.test/a.jpg", "width": 1000, "height": 1500}
+    routes["/library/metadata/10/posters"] = lambda _r: _metadata(
+        {"width": 1, "height": 1}, poster
+    )
+
+    candidates = await client.get_art_candidates("10", ArtType.POSTER)
+
+    assert [(entry.url, entry.width, entry.height) for entry in candidates] == [
+        ("https://public.test/a.jpg", 1000, 1500)
+    ]
+
+
+async def test_a_show_with_atmos_alone_is_not_taken_for_hdr(
+    plex: tuple[PlexClient, RecordingMockTransport], routes: dict[str, Route]
+) -> None:
+    client, _ = plex
+    for name in (
+        "audioLanguage",
+        "subtitleLanguage",
+        "videoCodec",
+        "audioCodec",
+        "subtitleCodec",
+        "audioLayout",
+    ):
+        routes[f"/library/sections/2/{name}"] = lambda _r: _container("Directory", [])
+    routes["/library/sections/2/all"] = lambda request: (
+        _metadata({"ratingKey": "20"})
+        if any("atmos" in key.casefold() for key in request.url.params)
+        else _metadata()
+    )
+
+    shows = await client.get_show_stream_metadata("2")
+
+    assert (shows["20"].atmos, shows["20"].hdr) == (True, False)

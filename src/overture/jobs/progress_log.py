@@ -9,7 +9,7 @@ is the bug this module exists to prevent. The entry itself is
 
 lazy from collections import Counter, defaultdict
 lazy from dataclasses import dataclass, field
-lazy from typing import Any, Protocol
+lazy from typing import Protocol
 
 lazy from overture.domain import JobOutcome
 lazy from overture.schemas.job_log import JobLogEntry, LogServer
@@ -115,7 +115,7 @@ class OutcomeCounts:
         """
         self.add(log_entry(outcome, target, reason, server=server, count=count))
 
-    def payload(self) -> dict[str, Any]:
+    def payload(self) -> dict[str, object]:
         """Return the counts as the ``log_*`` fields of a job event."""
         return {
             "log_total": self.lines,

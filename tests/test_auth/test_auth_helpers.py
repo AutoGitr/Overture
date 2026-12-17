@@ -61,6 +61,8 @@ async def test_session_storage_hashes_cookie_and_enforces_expiry(
             "198.51.100.20",
         ),
         (("10.0.0.0/8",), "198.51.100.20, bad-ip", "10.0.0.10"),
+        # Every hop is a trusted proxy, so the farthest one is the client.
+        (("10.0.0.0/8",), "10.0.0.2, 10.0.0.1", "10.0.0.2"),
         # What the client claims left of the proxies' entries is never read.
         (("10.0.0.0/8",), "bad-ip, 198.51.100.20", "198.51.100.20"),
         (("10.0.0.0/8",), "10.0.0.1, 198.51.100.20", "198.51.100.20"),

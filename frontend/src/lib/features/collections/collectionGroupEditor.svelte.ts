@@ -72,7 +72,7 @@ export class CollectionGroupEditor {
     return this.form.defaults;
   }
   get capabilities() {
-    return this.form.options.for(this.form.mediaTypes[0] ?? "movie");
+    return this.form.options.for(this.form.mediaTypes.includes("movie") ? "movie" : "show");
   }
   get busy() {
     return this.form.busy || this.actions.busy || this.exporter.busy || this.assign.isPending;

@@ -5,7 +5,7 @@ lazy import secrets
 lazy import time
 lazy from collections.abc import Callable, Mapping
 lazy from dataclasses import dataclass, field
-lazy from typing import Any, Literal, cast
+lazy from typing import Any, Literal
 lazy from urllib.parse import unquote, urlencode, urlsplit
 
 lazy import httpx2
@@ -188,16 +188,13 @@ class OIDCService:
             binding = secrets.token_urlsafe(32)
             nonce = secrets.token_urlsafe(32)
             verifier = secrets.token_urlsafe(48)
-            authorization = cast(
-                "dict[str, Any]",
-                await self._client.create_authorization_url(
-                    self.callback_url,
-                    state=secrets.token_urlsafe(32),
-                    nonce=nonce,
-                    code_verifier=verifier,
-                    response_type="code",
-                    response_mode="query",
-                ),
+            authorization: dict[str, Any] = await self._client.create_authorization_url(
+                self.callback_url,
+                state=secrets.token_urlsafe(32),
+                nonce=nonce,
+                code_verifier=verifier,
+                response_type="code",
+                response_mode="query",
             )
             url, state = str(authorization["url"]), str(authorization["state"])
             # The cookie handle and state must both match, even if one is disclosed.
@@ -240,25 +237,19 @@ class OIDCService:
         transaction = self._consume(params, binding)
         try:
             provider = await self._provider()
-            token = cast(
-                "dict[str, Any]",
-                await self._client.fetch_access_token(
-                    redirect_uri=self.callback_url,
-                    code=params["code"],
-                    code_verifier=transaction.verifier,
-                ),
+            token: dict[str, Any] = await self._client.fetch_access_token(
+                redirect_uri=self.callback_url,
+                code=params["code"],
+                code_verifier=transaction.verifier,
             )
-            claims = cast(
-                "dict[str, Any]",
-                await self._client.parse_id_token(
-                    token,
-                    nonce=transaction.nonce,
-                    claims_options={
-                        "iss": {"essential": True, "value": provider.issuer},
-                        "nonce": {"essential": True, "value": transaction.nonce},
-                    },
-                    leeway=30,
-                ),
+            claims: dict[str, Any] = await self._client.parse_id_token(
+                token,
+                nonce=transaction.nonce,
+                claims_options={
+                    "iss": {"essential": True, "value": provider.issuer},
+                    "nonce": {"essential": True, "value": transaction.nonce},
+                },
+                leeway=30,
             )
             id_token = token["id_token"]
         except httpx2.HTTPError as exc:

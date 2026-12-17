@@ -2,7 +2,7 @@
 
 lazy import pytest
 
-lazy from overture.collection_rules.fields import FIELDS
+lazy from overture.collection_rules.fields import FIELDS, PlexFieldType
 lazy from overture.domain import (
     CollectionOrder,
     FieldKind,
@@ -16,8 +16,10 @@ lazy from overture.media_servers.plex.query import (
     compile_plex_query,
     decompile_plex_query,
     plex_field,
+    plex_operators,
 )
 lazy from overture.schemas.criteria import FieldCondition, FilterGroup
+lazy from overture.utils.errors import InvalidRequestError
 
 _VALUES: dict[FieldKind, tuple[FilterOperator, str | int | bool]] = {
     FieldKind.TEXT: (FilterOperator.STARTS_WITH, "Alien"),
@@ -301,3 +303,54 @@ def test_a_year_range_that_is_no_decade_stays_a_range() -> None:
             ]
         )
     ]
+
+
+def test_fields_plex_cannot_filter_by_are_refused() -> None:
+    with pytest.raises(InvalidRequestError, match="cannot test"):
+        plex_field(FilterField.FOLDER)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        # Half an hour and an hour, not one unit apart.
+        "push=1&duration%3E%3E=1800000&duration%3C%3C=3600000&pop=1",
+        # A group of one, and one holding another.
+        "push=1&push=1&duration%3E%3E=1800000&pop=1&pop=1",
+    ],
+)
+def test_groups_the_compiler_never_writes_stay_groups(query: str) -> None:
+    read = decompile_plex_query(query, media_type=MediaType.MOVIE, names={})
+
+    assert len(read.criteria.groups) == 1
+
+
+def test_one_negated_tag_under_two_keys_reads_back_as_one_condition() -> None:
+    """Two people of a name are two tags, so *is not* excludes both."""
+    read = decompile_plex_query(
+        "push=1&actor%21=7&and=1&actor%21=8&pop=1",
+        media_type=MediaType.MOVIE,
+        names={"actor": {"7": "Ann", "8": "Ann"}},
+    )
+
+    assert read.criteria.conditions == [
+        FieldCondition(
+            field=FilterField.ACTOR, operator=FilterOperator.IS_NOT, value="Ann"
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("plex_type", "operators"),
+    [
+        ("string", {"=", "!=", "==", "!==", "<=", ">="}),
+        ("integer", {"=", "!=", "<=", ">=", ">>=", "<<="}),
+        ("tag", {"=", "!="}),
+        ("boolean", {"=", "!="}),
+        ("date", {">>=", "<<="}),
+    ],
+)
+def test_the_operators_written_for_a_type_are_the_ones_plex_must_take(
+    plex_type: PlexFieldType, operators: set[str]
+) -> None:
+    assert plex_operators(plex_type) <= operators

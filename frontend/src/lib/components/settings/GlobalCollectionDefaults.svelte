@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { InPlace } from "../../utils/draft.svelte";
   import { createQuery } from "@tanstack/svelte-query";
   import {
     getCollectionArrOptionsOptions,
@@ -18,7 +19,8 @@
   import Select from "../ui/Select.svelte";
   import { ARR_NAMES } from "../../features/collections/collectionFormShared.svelte";
 
-  let { draft = $bindable() }: { draft: SettingsDraft } = $props();
+  let { draft: edited }: { draft: InPlace<SettingsDraft> } = $props();
+  let draft = $derived(edited.current);
   const id = $props.id();
 
   const TEXT = new Set(["sort_title_format", "summary_format"]);
@@ -95,7 +97,7 @@
 <p class="hint">Groups and collections can override every default below.</p>
 <div class="options-col">
   <CollectionPolicyFields
-    {policy}
+    policy={{ current: policy }}
     level="global"
     {plex}
     orders={capabilities.data?.orders ?? []}
@@ -144,7 +146,7 @@
 <h4 class="caps-label">Active dates</h4>
 <p class="hint">Collections sync on the Sync schedules under Operations, or with Sync.</p>
 <div class="options-col">
-  <CollectionScheduleFields {policy} level="global" />
+  <CollectionScheduleFields policy={{ current: policy }} level="global" />
 </div>
 
 <style>

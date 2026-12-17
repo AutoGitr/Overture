@@ -323,3 +323,39 @@ async def test_a_first_start_syncs_the_catalog_overturedb_starts_enabled_with(
     await service.start()
 
     assert bool(started) is starts
+
+
+async def test_a_scheduled_sync_is_skipped_while_one_runs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    caplog.set_level("INFO")
+    scheduler = SchedulerService(app_config=app_config)
+    service = CatalogService(
+        app_version="1.0.0",
+        config_dir=tmp_path,
+        scheduler=scheduler,
+        publisher=NullEventPublisher(),
+        app_config=app_config,
+        database=database,
+        needs=AssetNeeds(database=database, provider_registry=NoopProviderRegistry()),
+    )
+    release = asyncio.Event()
+
+    async def held(*_args: object, **_kwargs: object) -> None:
+        await release.wait()
+
+    monkeypatch.setattr(service, "run_sync", held)
+
+    await service.set_enabled(enabled=True)
+    await scheduler.trigger_job("catalog_sync")
+    assert "already running" not in caplog.text
+    await scheduler.trigger_job("catalog_sync")
+    assert "already running" in caplog.text
+
+    release.set()
+    await service.job.wait_idle()

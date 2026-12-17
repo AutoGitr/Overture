@@ -1,7 +1,9 @@
+import { appSettings } from "../../helpers/fixtures";
+import { getSettingsOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import { createQuery, onlineManager } from "@tanstack/svelte-query";
 import { flushSync } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { queryClient } from "../../../lib/rest/queryClient";
+import { queryClient, followQuery, queryOperationId } from "../../../lib/rest/queryClient";
 import { ApiError } from "../../../lib/rest/transport";
 
 afterEach(() => {
@@ -65,5 +67,34 @@ describe("query retry policy", () => {
       setTimeout(resolve, 0);
     });
     expect(mutationFn).toHaveBeenCalledOnce();
+  });
+});
+
+describe("queryOperationId", () => {
+  it.each([
+    [[{ _id: "listItems" }], "listItems"],
+    [[{ _id: 4 }], null],
+    [[{ tags: [] }], null],
+    [["private"], null],
+    [[], null],
+  ])("reads %j as %s", (key, expected) => {
+    expect(queryOperationId(key)).toBe(expected);
+  });
+});
+
+describe("followQuery", () => {
+  it("starts with what the cache already holds, then follows it", () => {
+    const { queryKey } = getSettingsOptions();
+    queryClient.setQueryData(queryKey, appSettings({ workflow: "themes" }));
+    const seen: string[] = [];
+
+    const stop = followQuery(queryKey, (settings) => {
+      seen.push(settings.workflow);
+    });
+    queryClient.setQueryData(queryKey, appSettings({ workflow: "art" }));
+    stop();
+    queryClient.setQueryData(queryKey, appSettings({ workflow: "themes" }));
+
+    expect(seen).toEqual(["themes", "art"]);
   });
 });

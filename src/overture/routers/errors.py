@@ -2,7 +2,6 @@
 
 lazy from collections.abc import Mapping
 lazy from http import HTTPStatus
-lazy from typing import Any, cast
 
 lazy from fastapi import FastAPI, Request
 lazy from fastapi.exceptions import RequestValidationError
@@ -92,15 +91,7 @@ async def validation_exception_handler(
 
 
 def register_error_handlers(app: FastAPI) -> None:
-    """Answer every expected failure; ``RequestLogging`` answers the others.
-
-    Starlette types a handler as taking any Exception; each of these takes
-    only the type it is registered for, which Starlette guarantees.
-    """
-    app.add_exception_handler(
-        StarletteHTTPException, cast("Any", http_exception_handler)
-    )
-    app.add_exception_handler(OvertureError, cast("Any", overture_error_handler))
-    app.add_exception_handler(
-        RequestValidationError, cast("Any", validation_exception_handler)
-    )
+    """Answer every expected failure; ``RequestLogging`` answers the others."""
+    app.exception_handler(StarletteHTTPException)(http_exception_handler)
+    app.exception_handler(OvertureError)(overture_error_handler)
+    app.exception_handler(RequestValidationError)(validation_exception_handler)

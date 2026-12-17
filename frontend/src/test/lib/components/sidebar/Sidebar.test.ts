@@ -21,6 +21,9 @@ import {
   mediaItem,
   mediaServers,
 } from "../../../helpers/fixtures";
+import { mockFetchRoutes, mockOutage } from "../../../helpers/fetch";
+import { renderWithQueryClient, retryEach } from "../../../helpers/render";
+import Sidebar from "../../../../lib/components/sidebar/Sidebar.svelte";
 import SidebarHarness from "../../../helpers/SidebarHarness.svelte";
 import { filterState } from "../../../../lib/stores/filterState.svelte";
 
@@ -356,6 +359,22 @@ describe("Sidebar", () => {
     }
   });
 
+  it("fetches nothing for a row that leaves the list while the pointer rests on it", async () => {
+    const view = render(SidebarHarness, { props: { client, movies: [movie], totalMovies: 1 } });
+    const button = await screen.findByRole("button", { name: "Select Alien" });
+    const query = vi.spyOn(queryClient, "query").mockResolvedValue(movie);
+    vi.useFakeTimers();
+    try {
+      await fireEvent.pointerEnter(button.closest(".sidebar-item") as HTMLElement);
+      await view.rerender({ client, movies: [], totalMovies: 0 });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(query).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      query.mockRestore();
+    }
+  });
+
   it("opens art when clicking the art badge", async () => {
     render(SidebarHarness, {
       props: { client, movies: [movie], totalMovies: 1, totalShows: 1, shows: [show] },
@@ -498,6 +517,106 @@ describe("Sidebar", () => {
 
     expect(movie2Img).toBe(initialImgs[1]);
     expect(movie3Img).toBe(initialImgs[2]);
+  });
+
+  it("opens a title's themes, whose sources it fetches first in a themes workflow", async () => {
+    settingsState.load(appSettings({ workflow: "themes" }));
+    render(SidebarHarness, { props: { client, movies: [movie], totalMovies: 1 } });
+    const query = vi.spyOn(queryClient, "query").mockResolvedValue(movie);
+    const themes = await screen.findByRole("button", { name: "Open themes for Alien" });
+    await fireEvent.focusIn(themes);
+    expect(query).not.toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: artSourcesOptions(1, "poster", null).queryKey }),
+    );
+    query.mockRestore();
+    await fireEvent.click(themes);
+    await waitFor(() => expect(route.pathname).toBe("/movies/1-alien/themes"));
+  });
+
+  it("opens a collection, its themes and a new one, each row's details fetched first", async () => {
+    settingsState.load(
+      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
+    );
+    const { calls } = mockFetchRoutes({});
+    const many = Array.from({ length: 60 }, (_, index) =>
+      collection({ id: index + 1, title: `Saga ${String(index).padStart(2, "0")}` }),
+    );
+    client.setQueryData(listCollectionsOptions().queryKey, many);
+    client.setQueryData(listCollectionGroupsOptions().queryKey, []);
+    uiState.setCollectionListing("collections");
+    await navigate("/collections");
+    render(SidebarHarness, { props: { client } });
+    const select = await screen.findByRole("button", { name: "Select collection Saga 00" });
+    await fireEvent.focusIn(select);
+    await waitFor(() => expect(calls.some((call) => call.url === "/api/collections/1")).toBe(true));
+    await fireEvent.click(select);
+    await waitFor(() => expect(route.pathname).toBe("/collections/1-saga-00"));
+    await fireEvent.click(screen.getByRole("button", { name: "Open themes for Saga 00" }));
+    await waitFor(() => expect(route.pathname).toBe("/collections/1-saga-00/themes"));
+    await fireEvent.click(screen.getByRole("button", { name: "Create collection" }));
+    await waitFor(() => expect(route.pathname).toBe("/collections/new"));
+  });
+
+  it("reads the collections again after a failure, then counts their groups", async () => {
+    settingsState.load(
+      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
+    );
+    const outage = mockOutage({
+      "/api/collections": [collection({ id: 1, title: "Saga", collection_group: "Weekend" })],
+      "/api/collection-groups": [{ name: "Weekend", set: null }],
+    });
+    queryClient.clear();
+    for (const listing of ["collections", "groups"] as const) {
+      uiState.setCollectionListing(listing);
+      await navigate("/collections");
+      const view = renderWithQueryClient(Sidebar);
+      expect(await screen.findByText("Collections unavailable")).toBeInTheDocument();
+      view.unmount();
+    }
+    renderWithQueryClient(Sidebar);
+    await screen.findByRole("button", { name: "Retry collections" });
+    outage.restore();
+    await retryEach("collections");
+    expect(await screen.findByRole("button", { name: "Open group Weekend" })).toBeVisible();
+  });
+
+  it("returns from a group's own page to every group", async () => {
+    client.setQueryData(listCollectionGroupsOptions().queryKey, [{ name: "Weekend", set: null }]);
+    client.setQueryData(listCollectionsOptions().queryKey, [
+      collection({ id: 1, title: "Saga", collection_group: "Weekend" }),
+    ]);
+    await navigate("/collections/groups/:groupName", { params: { groupName: "Weekend" } });
+    render(SidebarHarness, { props: { client } });
+    await fireEvent.click(await screen.findByRole("button", { name: "Back to results" }));
+    await waitFor(() => expect(route.pathname).toBe("/collections"));
+  });
+
+  it("waits for titles that are still loading", () => {
+    const view = render(SidebarHarness, { props: { client, loading: true } });
+    expect(view.container.querySelector(":scope .sidebar-list .animate-spin")).toBeInTheDocument();
+  });
+
+  it("sorts the list, and puts the filters of the list shown back", async () => {
+    filterState.current.art = "complete";
+    render(SidebarHarness, { props: { client, movies: [movie], totalMovies: 1 } });
+    await fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(filterState.current.art).toBe("all");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Choose sort order" }));
+    await fireEvent.click(screen.getByRole("menuitemradio", { name: /^Year/ }));
+    expect(localStorage.getItem("overture_sidebar_sort_movie")).toContain("year");
+
+    uiState.searchField = "tmdb";
+    filterState.tmdb.library = "present";
+    await fireEvent.click(await screen.findByRole("button", { name: "Reset filters" }));
+    expect(filterState.tmdb.library).toBe("all");
+    uiState.searchField = "title";
+
+    await navigate("/overturedb/movies");
+    filterState.catalog.draft = "present";
+    await fireEvent.click(await screen.findByRole("button", { name: "Reset filters" }));
+    expect(filterState.catalog.draft).toBe("all");
+    localStorage.clear();
   });
 });
 
@@ -680,5 +799,41 @@ describe("Sidebar TMDB search", () => {
     expect(
       screen.getByRole("link", { name: "Open poster for The Matrix Reloaded in new tab" }),
     ).toHaveAttribute("href", "https://image.tmdb.org/t/p/original/chosen.jpg");
+  });
+
+  it("opens the group's own page from its heading, in a list longer than its window", async () => {
+    const many = Array.from({ length: 30 }, (_, index) =>
+      collection({
+        id: index + 1,
+        title: `Saga ${index}`,
+        collection_group: index < 25 ? "Weekend" : `Group ${index}`,
+      }),
+    );
+    client.setQueryData(
+      listCollectionGroupsOptions().queryKey,
+      Array.from({ length: 30 }, (_, index) => ({ name: `Empty ${index}`, set: null })),
+    );
+    client.setQueryData(listCollectionsOptions().queryKey, many);
+    await navigate("/collections");
+    render(SidebarHarness, { props: { client } });
+    await navigate("/collections", { search: { group: "Weekend" } });
+    await fireEvent.click(await screen.findByRole("button", { name: "Configure group Weekend" }));
+    await waitFor(() => expect(route.pathname).toBe("/collections/groups/Weekend"));
+  });
+
+  it("opens the group of collections Overture does not manage, one of movies and shows", async () => {
+    client.setQueryData(listCollectionsOptions().queryKey, [
+      collection({
+        id: 1,
+        title: "Imported",
+        managed: false,
+        child_count: 3,
+        media_types: ["movie", "show"],
+      }),
+    ]);
+    await navigate("/collections");
+    render(SidebarHarness, { props: { client } });
+    await fireEvent.click(await screen.findByRole("button", { name: "Open group Unmanaged" }));
+    expect(await screen.findByText("3 items, movies and shows")).toBeInTheDocument();
   });
 });

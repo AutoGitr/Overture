@@ -166,13 +166,13 @@ export class CollectingJobState<
   override handleStarted(data: TEvent) {
     super.handleStarted(data);
     this.clearFindings();
-    this.follow(data, undefined);
+    this.follow(data, null);
   }
 
   override handleProgress(data: TEvent) {
     super.handleProgress(data);
-    this.found = this.eventFound(data) ?? this.found;
-    this.follow(data, this.eventItems(data));
+    this.found = this.collecting.found(data) ?? this.found;
+    this.follow(data, this.collecting.items(data));
   }
 
   override handleCompleted(data: TEvent) {
@@ -201,17 +201,17 @@ export class CollectingJobState<
   }
 
   private replaceFinalItems(data: TEvent) {
-    const batch = this.eventItems(data);
+    const batch = this.collecting.items(data);
     if (batch && !data.run_id) this.items = this.selectable(batch);
-    this.follow(data, undefined, true);
-    this.found = this.eventFound(data) ?? (this.found || this.items.length);
+    this.follow(data, null, true);
+    this.found = this.collecting.found(data) ?? (this.found || this.items.length);
   }
 
   /**
    * Take a live batch, or fetch the whole run: when the batch does not follow
    * on from the findings held, or *settled* says the stored ones are final.
    */
-  private follow(data: TEvent, batch: TItem[] | undefined, settled = false) {
+  private follow(data: TEvent, batch: TItem[] | null | undefined, settled = false) {
     if (data.run_id && data.run_id !== this.runId) {
       this.clearFindings();
       this.runId = data.run_id;
@@ -241,7 +241,7 @@ export class CollectingJobState<
     try {
       const result = await getJobResults({ path: { run_id: runId }, signal: request.signal });
       if (request !== this.request) return;
-      // Rows are serialized by the same backend models as the typed WS events.
+      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- The server stores each kind of run's rows as the models its typed events carry, in one untyped list.
       this.items = this.selectable(result.items as TItem[], this.items);
     } catch (error) {
       if (request === this.request && !request.signal.aborted) {
@@ -287,13 +287,5 @@ export class CollectingJobState<
       ...item,
       selected: this.isActionable(item) && (held[index]?.selected ?? preselect(item)),
     }));
-  }
-
-  private eventItems(data: TEvent): TItem[] | undefined {
-    return this.collecting.items(data) ?? undefined;
-  }
-
-  private eventFound(data: TEvent): number | undefined {
-    return this.collecting.found(data) ?? undefined;
   }
 }

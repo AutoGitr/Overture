@@ -21,7 +21,7 @@ import {
   filterSections,
   metadataIssuesFor,
 } from "../../../../lib/utils/sidebar/sidebarFilters";
-import { searchFieldGroups } from "../../../../lib/utils/sidebar/sidebarSearches";
+import { searchFieldGroups, searchDef } from "../../../../lib/utils/sidebar/sidebarSearches";
 import {
   aspectDeviation,
   defaultSortDir,
@@ -70,6 +70,39 @@ describe("sidebar domain helpers", () => {
     ];
 
     expect(filterItems(items)).toEqual(["Heat", "The Matrix", "A Quiet Place"]);
+  });
+
+  it("keeps the titles a saved custom filter matches", () => {
+    const items = [mediaItem({ id: 1, title: "Alien" }), mediaItem({ id: 2, title: "Heat" })];
+    expect(filterItems(items, { customFilter: (item) => item.id === 2 })).toEqual(["Heat"]);
+    expect(activeFilterCount(withFilters({ customFilter: 4 }), false, "items")).toBe(1);
+  });
+
+  it("searches titles by studio and by the start of their year", () => {
+    const items = [
+      mediaItem({ id: 1, title: "Alien", studio: "Brandywine", year: 1979 }),
+      mediaItem({ id: 2, title: "Heat", studio: null, year: null }),
+    ];
+    expect(filterItems(items, { searchField: "studio", searchQuery: "brandy" })).toEqual(["Alien"]);
+    expect(filterItems(items, { searchField: "year", searchQuery: "197" })).toEqual(["Alien"]);
+  });
+
+  it("searches collections and catalog entries by the video their theme is", () => {
+    const saga = collection({
+      title: "Saga",
+      assets: { theme: { youtube_id: "abcDEF123_4", youtube_title: "Main Title" } },
+    });
+    expect(
+      ["main", "nothing"].map((query) => searchDef("youtube")?.collections?.(query)(saga)),
+    ).toEqual([true, false]);
+    const entry = catalogRow({ youtube_id_overturedb: "abcDEF123_4", year: 1979 });
+    // The catalog holds a theme's ID alone, so its title finds nothing.
+    expect(
+      ["abcDEF123_4", "main"].map((query) => searchDef("youtube")?.overturedb?.(query)(entry)),
+    ).toEqual([true, false]);
+    expect(searchDef("year")?.overturedb?.("19")(entry)).toBe(true);
+    expect(searchDef("year")?.overturedb?.("19")({ ...entry, year: null })).toBe(false);
+    expect(searchDef("a field since removed")).toBeUndefined();
   });
 });
 

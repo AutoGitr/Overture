@@ -1,3 +1,4 @@
+import { goToCatalogEntry, goToCollectionView, route } from "../../../lib/router/routes";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { listCollectionsOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import { queryClient } from "../../../lib/rest/queryClient";
@@ -17,9 +18,16 @@ import {
   nextRecordTarget,
   openNextRecord,
   preloadNextCollection,
+  catalogRowRecord,
 } from "../../../lib/features/recordAdvance";
 import type { AdvanceRecord, RecordSlot } from "../../../lib/stores/sidebarState.svelte";
-import { appSettings, catalogDetail, catalogEntry, collection } from "../../helpers/fixtures";
+import {
+  appSettings,
+  catalogDetail,
+  catalogEntry,
+  collection,
+  catalogRow,
+} from "../../helpers/fixtures";
 import { searchInSidebar, showInSidebar } from "../../helpers/sidebar";
 
 vi.mock("../../../lib/router/routes", () => ({
@@ -112,6 +120,10 @@ describe("next row", () => {
     expect(rows[2]!.open).toHaveBeenCalledWith("poster");
     expect(openNextRecord("c", rows, skip)).toBe(false);
   });
+
+  it("opens nothing after a row the list does not hold", () => {
+    expect(openNextRecord("gone", [record("a")], settings)).toBe(false);
+  });
 });
 
 describe("after a save", () => {
@@ -153,6 +165,20 @@ describe("after a save", () => {
     vi.runAllTimers();
     expect(found.open).toHaveBeenCalledWith("poster");
     expect(listed.open).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("stays where the user went meanwhile", () => {
+    vi.useFakeTimers();
+    const row = record("a");
+    showInSidebar({ records: [row] });
+    const context = beginAutoAdvance();
+    const shown = route.pathname;
+    Object.assign(route, { pathname: "/movies" });
+    handleRecordSelectionAdvance("a", "poster", context);
+    Object.assign(route, { pathname: shown });
+    vi.runAllTimers();
+    expect(row.open).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
 });
@@ -214,5 +240,52 @@ describe("next collection preloading", () => {
     );
     queryClient.clear();
     spy.mockRestore();
+  });
+
+  it("fetches nothing for a row that is no collection or is not loaded", () => {
+    const spy = vi.spyOn(imagePreload, "preloadImages").mockImplementation(() => {});
+    const first = collectionRecord(collection({ id: 1 }));
+    showInSidebar({ records: [first, record("catalog:movie:tmdb-1")] });
+    preloadNextCollection(1, settings);
+    showInSidebar({ records: [first, collectionRecord(collection({ id: 2 }))] });
+    preloadNextCollection(1, settings);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+});
+
+describe("opening a slot", () => {
+  it("shows a collection's art or theme, which it has only where a server keeps themes", () => {
+    const row = collection({ id: 1 });
+    const opened = collectionRecord(row);
+    for (const { slot } of opened.slots) opened.open(slot);
+    expect(vi.mocked(goToCollectionView).mock.calls).toEqual([
+      [row, "art", "poster"],
+      [row, "art", "background"],
+      [row, "themes", "poster"],
+    ]);
+    settingsState.load(appSettings({ ...settings, collection_themes_unavailable: "No folder" }));
+    expect(collectionRecord(row).slots.map(({ slot }) => slot)).toEqual(["poster", "background"]);
+  });
+
+  it("shows a catalog entry's art, seasons or theme", () => {
+    const show = catalogRow({ media_type: "show", season_posters: 2 });
+    const opened = catalogRowRecord(show);
+    expect(opened.slots.map(({ slot, complete }) => [slot, complete])).toEqual([
+      ["poster", false],
+      ["background", false],
+      ["seasons", true],
+      ["theme", false],
+    ]);
+    for (const { slot } of opened.slots) opened.open(slot);
+    opened.open("season:3");
+    expect(vi.mocked(goToCatalogEntry).mock.calls.map((call) => call[1])).toEqual([
+      { mode: "art", artSubTab: "poster", drillSeasonNum: null },
+      { mode: "art", artSubTab: "background", drillSeasonNum: null },
+      { mode: "art", artSubTab: "seasons", drillSeasonNum: null },
+      { mode: "themes", artSubTab: "poster", drillSeasonNum: null },
+      { mode: "art", artSubTab: "seasons", drillSeasonNum: 3 },
+    ]);
+    expect(catalogRowRecord(catalogRow()).slots.map(({ slot }) => slot)).not.toContain("seasons");
   });
 });

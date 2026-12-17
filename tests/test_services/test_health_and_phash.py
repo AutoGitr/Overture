@@ -3,8 +3,10 @@
 lazy import asyncio
 lazy import io
 lazy import threading
-lazy from concurrent.futures import ThreadPoolExecutor
+lazy from concurrent.futures import Executor, Future, ThreadPoolExecutor
+lazy from concurrent.futures.process import BrokenProcessPool
 lazy from pathlib import Path
+lazy from typing import Any, override
 
 lazy import pytest
 lazy from PIL import Image, ImageDraw
@@ -222,3 +224,115 @@ async def test_cancelled_image_work_leaves_its_slot_to_the_next(
 
     assert dropped.cancelled()
     assert hashed == [b"first", b"kept", b"after"]
+
+
+async def test_a_slot_handed_to_work_just_cancelled_goes_to_the_next(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = ImageWorkers(1, executor=ThreadPoolExecutor(max_workers=1))
+    release = asyncio.Event()
+    ran: list[bytes] = []
+
+    async def run(_function: object, image: bytes) -> str:
+        ran.append(image)
+        await release.wait()
+        if image == b"first":
+            # Before the next in line wakes with the slot this frees.
+            asyncio.get_running_loop().call_soon(dropped.cancel)
+        return "hash"
+
+    monkeypatch.setattr(service, "_run", run)
+    first = asyncio.create_task(service.compute_from_bytes(b"first"))
+    await asyncio.sleep(0)
+    dropped = asyncio.create_task(service.compute_from_bytes(b"dropped"))
+    kept = asyncio.create_task(service.compute_from_bytes(b"kept"))
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.wait_for(asyncio.gather(first, kept), 5)
+    service.shutdown()
+
+    assert dropped.cancelled()
+    assert ran == [b"first", b"kept"]
+
+
+class BrokenPool(Executor):
+    """A pool whose processes all died, whose cleanup can fail as well."""
+
+    def __init__(self, size: int, cleanup: Exception | None = None) -> None:
+        self._size = size
+        self._cleanup = cleanup
+        self.full = asyncio.Event()
+        self.lost: list[Future[Any]] = []
+        self.shutdowns = 0
+
+    @override
+    def submit(self, fn: Any, /, *args: Any, **kwargs: Any) -> Future[Any]:
+        self.lost.append(Future())
+        if len(self.lost) == self._size:
+            self.full.set()
+        return self.lost[-1]
+
+    def die(self) -> None:
+        for work in self.lost:
+            work.set_exception(BrokenProcessPool("A process died"))
+
+    @override
+    def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
+        self.shutdowns += 1
+        cleanup, self._cleanup = self._cleanup, None
+        if cleanup is not None:
+            raise cleanup
+
+
+async def test_a_broken_pool_is_retired_once_for_all_the_work_it_lost() -> None:
+    pool = BrokenPool(2)
+    service = ImageWorkers(2, executor=pool)
+
+    work = asyncio.gather(
+        service.compute_from_bytes(b"one"),
+        service.compute_from_bytes(b"two"),
+        return_exceptions=True,
+    )
+    await pool.full.wait()
+    pool.die()
+    lost = await work
+
+    assert [str(error) for error in lost] == ["Image worker failed"] * 2
+    assert pool.shutdowns == 1
+    assert service.healthy
+
+
+async def test_a_pool_that_cannot_be_cleaned_up_ends_image_work() -> None:
+    pool = BrokenPool(1, OSError("cannot kill"))
+    service = ImageWorkers(1, executor=pool)
+    work = asyncio.create_task(service.compute_from_bytes(b"image"))
+    await pool.full.wait()
+    pool.die()
+
+    with pytest.raises(OSError, match="cannot kill"):
+        await work
+
+    assert not service.healthy
+    with pytest.raises(OvertureError, match="unavailable"):
+        await service.compute_from_bytes(b"image")
+
+
+async def test_closing_cancels_the_work_still_running(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = ImageWorkers(1, executor=ThreadPoolExecutor(max_workers=1))
+    started = asyncio.Event()
+
+    async def run(*_args: object) -> str:
+        started.set()
+        await asyncio.Event().wait()
+        return "never"
+
+    monkeypatch.setattr(service, "_run", run)
+    work = asyncio.create_task(service.compute_from_bytes(b"image"))
+    await started.wait()
+
+    await asyncio.wait_for(service.close(), 5)
+
+    with pytest.raises(asyncio.CancelledError):
+        await work

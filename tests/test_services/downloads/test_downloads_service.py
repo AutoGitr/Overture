@@ -17,6 +17,7 @@ lazy from sqlalchemy.ext.asyncio import async_sessionmaker
 lazy from sqlmodel import select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
+lazy from overture.catalog_contract.contract import is_object
 lazy from overture.config import Settings
 lazy from overture.db.ledger import read_asset
 lazy from overture.db.models.download_job import DownloadJob
@@ -43,7 +44,13 @@ lazy from overture.services.downloads import art as art_module
 lazy from overture.services.downloads.art import DownloadArtHandler
 lazy from overture.services.downloads.events import DownloadEventPublisher, job_target
 lazy from overture.services.downloads.queue import DownloadQueue, JobTarget
-lazy from overture.services.downloads.results import DownloadedTheme
+lazy from overture.services.downloads.results import (
+    DownloadedArt,
+    DownloadedTheme,
+    PreparedDownload,
+)
+lazy from overture.services.downloads.selections import queue_saved_selection_downloads
+lazy from overture.services.downloads.theme import DownloadThemeHandler
 lazy from overture.services.downloads.watch import DownloadOutcome
 lazy from overture.services.downloads.youtube import (
     DownloadError,
@@ -610,9 +617,9 @@ async def test_art_job_writes_only_when_the_bytes_differ(
     assert (after.st_ino == before.st_ino) is identical
     assert provider.refreshed == ([] if identical else [("plex-1", ("poster",))])
     [completed] = [
-        cast("dict[str, Any]", payload)
+        payload
         for event, payload in publisher.events
-        if event == "download.completed"
+        if event == "download.completed" and is_object(payload)
     ]
     assert completed["unchanged"] is identical
 
@@ -1654,3 +1661,82 @@ def test_download_targets_name_their_source() -> None:
     )
     assert job_target(art, "Alien")["source"] == "TMDB"
     assert job_target(theme, "Alien")["source"] == "YouTube"
+
+
+def _art_job(**fields: Any) -> DownloadJob:
+    return DownloadJob(
+        id="job",
+        media_item_id=1,
+        job_type=JobType.ART,
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+        **fields,
+    )
+
+
+async def test_an_art_job_that_cannot_run_says_why(
+    tmp_path: Path, app_config: Settings, database: Database
+) -> None:
+    show = MediaItem(
+        id=1, media_type=MediaType.SHOW, title="Show", folder_path=str(tmp_path)
+    )
+    async with database.write_session() as session:
+        session.add(show)
+    handler = DownloadArtHandler(
+        provider_registry=NoopProviderRegistry(RefreshingProvider()),
+        asset_storage=AssetStorage(app_config=app_config),
+        image_cache=make_image_cache(app_config),
+        image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
+        image_clients=cast("Any", StaticImageClients()),
+        app_config=app_config,
+        database=database,
+    )
+
+    for job, reason in (
+        (_art_job(), "No art type specified"),
+        (_art_job(art_type=ArtType.POSTER), "No artwork source specified"),
+        (_art_job(art_type=ArtType.POSTER, upload_hash="gone"), "no longer kept"),
+        (_art_job(art_type=ArtType.SEASON_POSTER, season_id=5), "Season not found"),
+    ):
+        with pytest.raises(DownloadError, match=reason):
+            await handler.download(job, show, _noop_progress)
+    image = PreparedDownload(
+        data=b"",
+        file_hash="hash",
+        extension=".jpg",
+        result=DownloadedArt(
+            art_type=ArtType.SEASON_POSTER,
+            season_id=5,
+            url=None,
+            fingerprint=None,
+            width=None,
+            height=None,
+        ),
+    )
+    with pytest.raises(DownloadError, match="No art type specified"):
+        await handler.target(_art_job(), show, image, ())
+    async with database.read_session() as session:
+        with pytest.raises(DownloadError, match="Season not found"):
+            await image.result.record(session, show, StoredFile("hash", 1, 1))
+
+
+async def test_a_theme_job_needs_a_video(
+    app_config: Settings, database: Database
+) -> None:
+    handler = DownloadThemeHandler(
+        asset_storage=AssetStorage(app_config=app_config),
+        youtube_resolver=unused(YouTubeResolver),
+        database=database,
+    )
+
+    with pytest.raises(DownloadError, match="No YouTube ID specified"):
+        await handler.download_youtube(None)
+
+
+async def test_a_title_gone_before_its_choices_are_fetched_queues_nothing(
+    database: Database,
+) -> None:
+    queued = await queue_saved_selection_downloads(
+        5, youtube_id=None, downloads=unused(DownloadQueue), database=database
+    )
+
+    assert queued == 0

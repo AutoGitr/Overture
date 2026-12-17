@@ -6,14 +6,17 @@
   import type { ArtSubTab } from "../../router/routes";
   import { MEDIA_ICONS } from "../../utils/mediaIcons";
 
-  export const ART_TABS: readonly {
-    key: ArtSubTab;
+  type ArtTab<K extends ArtSubTab = ArtSubTab> = {
+    key: K;
     label: string;
     icon: typeof Image;
     artType: ArtType;
     /** Null where the item has no such art, as a movie has no seasons. */
     status: (item: MediaItemLike) => AssetStatus | null;
-  }[] = [
+  };
+
+  /** What a movie or a collection has. */
+  export const ART_TABS: readonly ArtTab<Exclude<ArtSubTab, "seasons">>[] = [
     {
       key: "poster",
       label: "Poster",
@@ -28,6 +31,10 @@
       artType: "background",
       status: (item) => item.assets.background.status,
     },
+  ];
+
+  export const SHOW_ART_TABS: readonly ArtTab[] = [
+    ...ART_TABS,
     {
       key: "seasons",
       label: "Seasons",
@@ -38,36 +45,36 @@
   ];
 </script>
 
-<script lang="ts">
+<script lang="ts" generics="K extends ArtSubTab">
   import type { StatusTone } from "../../utils/sidebar/sidebarShared";
   import StatusTab from "../ui/StatusTab.svelte";
 
   let {
+    tabs,
     active,
-    seasons = false,
-    statuses = {},
-    notes = {},
-    clearable = {},
+    statuses,
+    notes,
+    clearable,
     clearDisabled = false,
     clearSeason = false,
     onselect,
     onclear,
   }: {
+    tabs: readonly ArtTab<K>[];
     /** Null outside the art mode, where the tabs only open it. */
     active: ArtSubTab | null;
-    seasons?: boolean;
-    statuses?: Partial<Record<ArtSubTab, StatusTone | null>>;
+    statuses: Partial<Record<ArtSubTab, StatusTone | null>>;
     /** Why a tab's status is what it is, shown on hover. */
-    notes?: Partial<Record<ArtSubTab, string | null>>;
-    clearable?: Partial<Record<ArtSubTab, boolean>>;
+    notes: Partial<Record<ArtSubTab, string | null>>;
+    clearable: Partial<Record<ArtSubTab, boolean>>;
     clearDisabled?: boolean;
     clearSeason?: boolean;
-    onselect: (tab: ArtSubTab) => void;
-    onclear?: (tab: ArtSubTab) => void;
+    onselect: (tab: K) => void;
+    onclear?: (tab: K) => void;
   } = $props();
 </script>
 
-{#each ART_TABS.filter((tab) => tab.key !== "seasons" || seasons) as tab, index (tab.key)}
+{#each tabs as tab, index (tab.key)}
   <StatusTab
     icon={tab.icon}
     label={tab.label}

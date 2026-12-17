@@ -4,7 +4,7 @@ lazy import asyncio
 lazy import base64
 lazy import io
 lazy import threading
-lazy from collections.abc import Iterator
+lazy from collections.abc import AsyncIterator, Iterator
 lazy from http.server import BaseHTTPRequestHandler, HTTPServer
 lazy from io import BytesIO
 lazy from typing import Any, override
@@ -28,6 +28,7 @@ lazy from overture.utils.image_fetch import (
     raise_if_rate_limited,
     sniff_image_size,
 )
+lazy from tests.helpers.factories import png_header
 lazy from tests.helpers.pause_clock import PauseClock
 lazy from tests.helpers.waits import HANG_GUARD
 
@@ -553,3 +554,66 @@ async def test_background_fetches_wait_out_rate_limits_then_ask_again(
         ).data == PNG_DATA
     # Each limit doubles the pause from the first minute.
     assert pause_clock.waits == [60, 120, 240]
+
+
+async def test_behind_a_proxy_the_connections_address_is_not_the_hosts(
+    monkeypatch: pytest.MonkeyPatch, loopback_png: int
+) -> None:
+    monkeypatch.setattr(image_mod, "getproxies", lambda: {"http": "http://proxy"})
+    url = f"http://127.0.0.1:{loopback_png}/one.png"
+    async with httpx2.AsyncClient() as client:
+        assert (await fetch_image(url, client)).data == PNG_DATA
+
+
+@pytest.mark.parametrize("location", [None, "https://[malformed/one.png"])
+async def test_a_redirect_must_name_where_it_leads(location: str | None) -> None:
+    headers = {} if location is None else {"location": location}
+
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(302, headers=headers)
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+        with pytest.raises(RemoteImageError):
+            await fetch_image("https://images.test/one.png", client)
+
+
+async def test_a_malformed_port_is_no_image_link() -> None:
+    async with httpx2.AsyncClient() as client:
+        with pytest.raises(RemoteImageError):
+            await fetch_image(
+                "https://images.test:port/one.png", client, allow_private=True
+            )
+
+
+async def test_an_image_of_unstated_length_is_fetched() -> None:
+    async def body() -> AsyncIterator[bytes]:
+        yield PNG_DATA
+
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200, headers={"content-type": "image/png"}, content=body()
+        )
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+        fetched = await fetch_image("https://images.test/one.png", client)
+    assert fetched.data == PNG_DATA
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        (png_header(20_000, 20_000), "cannot be read"),
+        (PNG_DATA[:12], "no image whose size can be read"),
+    ],
+)
+async def test_sniffing_refuses_an_image_without_a_usable_size(
+    monkeypatch: pytest.MonkeyPatch, data: bytes, message: str
+) -> None:
+    monkeypatch.setattr(image_mod, "MAX_SNIFF_BYTES", 12)
+
+    def handler(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, headers={"content-type": "image/png"}, content=data)
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(handler)) as client:
+        with pytest.raises(RemoteImageError, match=message):
+            await sniff_image_size("https://images.test/one.png", client)

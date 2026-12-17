@@ -1,4 +1,4 @@
-import { readJson, writeJson } from "./storage";
+import { readJson, text, writeJson } from "./storage";
 
 /** Where a tab notes the build it reloaded from, so it reloads once per build. */
 const RELOADED_FROM = "staleBuild_reloadedFrom";
@@ -17,7 +17,7 @@ export function reloadOnStaleBuild(target: Window, build: string) {
   // Vite reports a failed dynamic import on the window; this runs before any
   // component, and lives as long as the page.
   target.addEventListener("vite:preloadError", (event) => {
-    if (readJson<string | null>(RELOADED_FROM, null, "session") === build) return;
+    if (readJson(RELOADED_FROM, text(""), "session") === build) return;
     writeJson(RELOADED_FROM, build, "session");
     event.preventDefault();
     target.location.reload();

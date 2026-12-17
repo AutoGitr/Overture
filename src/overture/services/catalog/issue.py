@@ -1,9 +1,8 @@
 """Prefilled OvertureDB issues that contribute one entry each."""
 
-lazy from typing import Any, cast
 lazy from urllib.parse import urlencode
 
-lazy from sqlalchemy.orm import QueryableAttribute, selectinload
+lazy from sqlalchemy.orm import selectinload
 lazy from sqlmodel import col, select
 
 lazy from overture.catalog_contract.contract import (
@@ -11,13 +10,14 @@ lazy from overture.catalog_contract.contract import (
     ISSUE_FORMS,
     PRESET_ISSUE_FORM,
     PRESET_ISSUE_FORM_FIELDS,
+    Entry,
     validate_entry,
 )
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
-lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.db.stored import stored_id
+lazy from overture.db.tables import related
 lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.schemas.catalog import ContributionIssue
 lazy from overture.schemas.collection_presets import PresetExport
@@ -64,27 +64,24 @@ _REPLACED = frozendict(
 )
 
 
-def _value(field: str, value: Any) -> str | None:
-    if value is None or value is False:
-        return None
+def _season_posters(entry: Entry) -> dict[int, str]:
+    return {
+        season["season_num"]: season["poster_url"]
+        for season in entry.get("seasons", [])
+    }
+
+
+def _form_value(field: str, entry: Entry) -> str:
+    """What the form's field for *field* is filled with; empty for nothing."""
     if field == "seasons":
-        return (
-            "\n".join(
-                f"{season['season_num']}={season['poster_url']}" for season in value
-            )
-            or None
+        return "\n".join(
+            f"{number}={url}" for number, url in _season_posters(entry).items()
         )
-    return str(value)
+    value = entry.get(field)
+    return "" if value is None else str(value)
 
 
-def _season_posters(entry: dict[str, Any]) -> dict[int, str]:
-    seasons: list[dict[str, Any]] = entry.get("seasons") or []
-    return {int(season["season_num"]): str(season["poster_url"]) for season in seasons}
-
-
-def _replacement(
-    field: str, label: str, entry: dict[str, Any], current: dict[str, Any]
-) -> str | None:
+def _replacement(field: str, label: str, entry: Entry, current: Entry) -> str | None:
     """How the reason names *field* when *entry* replaces what *current* holds."""
     if field == "seasons":
         held = _season_posters(current)
@@ -98,7 +95,7 @@ def _replacement(
     return label if None not in {old, new} and old != new else None
 
 
-def _replaced(entry: dict[str, Any], current: dict[str, Any]) -> list[str]:
+def _replaced(entry: Entry, current: Entry) -> list[str]:
     """What *entry* changes that OvertureDB already holds, in form order."""
     return [
         text
@@ -108,10 +105,10 @@ def _replaced(entry: dict[str, Any], current: dict[str, Any]) -> list[str]:
 
 
 def contribution_issue(
-    entry: dict[str, Any] | None,
+    entry: Entry | None,
     left_out: list[str],
     *,
-    current: dict[str, Any] | None = None,
+    current: Entry | None = None,
 ) -> ContributionIssue:
     """Return the issue that contributes *entry*, or why there is none.
 
@@ -129,16 +126,16 @@ def contribution_issue(
     except ValueError as exc:
         return ContributionIssue(reason=str(exc))
     media_type = entry["media_type"]
-    title = entry["title"] + (f" ({entry['year']})" if entry.get("year") else "")
+    title = entry["title"] + (f" ({year})" if (year := entry.get("year")) else "")
     query = {
         "template": ISSUE_FORMS[media_type],
         "title": f"[{_TITLE_KINDS[media_type]}]: {title}",
     }
     for field, form_field in ISSUE_FORM_FIELDS.items():
-        if field != "no_theme" and (value := _value(field, entry.get(field))):
+        if field != "no_theme" and (value := _form_value(field, entry)):
             query[form_field] = value
     notes = list(left_out)
-    if replaced := _replaced(entry, current or {}):
+    if current and (replaced := _replaced(entry, current)):
         notes.append(
             f"Explain under Reason for modification why it replaces the "
             f"{', '.join(replaced)} OvertureDB holds"
@@ -164,11 +161,7 @@ async def item_issue(item_id: int, *, database: Database) -> ContributionIssue:
             await session.exec(
                 select(MediaItem)
                 .where(col(MediaItem.id) == item_id)
-                .options(
-                    selectinload(
-                        cast("QueryableAttribute[list[Season]]", MediaItem.seasons)
-                    )
-                )
+                .options(selectinload(related(MediaItem.seasons)))
             )
         ).first()
         if item is None:

@@ -2,7 +2,7 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import type { ArtType, MediaItemRead, TmdbItemPreview } from "../../../generated/rest/types.gen";
   import { createTitleSeasons } from "../../rest/queries";
-  import { goToCatalogEntry, goToSeason, goToSeasonsList } from "../../router/routes";
+  import { seasonView, type ItemView } from "../../router/routes";
   import type { CatalogContext } from "../../features/catalogDraft";
   import type { ArtSlotTarget } from "../../features/tmdbItems";
   import ArtSlotPanel from "./ArtSlotPanel.svelte";
@@ -14,12 +14,15 @@
     artType,
     drillSeasonNum,
     catalog = null,
+    onview,
   }: {
     item: MediaItemRead | null;
     preview: TmdbItemPreview | null;
     artType: ArtType;
     drillSeasonNum: number | null;
     catalog?: CatalogContext | null;
+    /** Open a season's art, or the list of seasons. */
+    onview: (view: ItemView) => void;
   } = $props();
 
   let subject = $derived(item ?? preview ?? catalog?.entry);
@@ -41,15 +44,17 @@
     if (catalog) {
       return {
         kind: "catalog",
+        artType,
         catalog,
         seasonNum: drillSeasonNum,
       };
     }
     if (artType === "season_poster" && !drillSeason) return null;
-    if (item) return { kind: "item", itemId: item.id, seasonId };
+    if (item) return { kind: "item", artType, itemId: item.id, seasonId };
     if (!preview) return null;
     return {
       kind: "tmdb",
+      artType,
       mediaType: preview.media_type,
       tmdbId: preview.tmdb_id,
       seasonNum: drillSeason?.season_num ?? null,
@@ -65,38 +70,21 @@
 
   $effect(() => {
     if (catalog || artType !== "season_poster") return;
-    const title = item ?? preview;
-    if (title && seasonsLoaded && !drillSeason) goToSeasonsList(title);
+    if (subject && seasonsLoaded && !drillSeason) onview(seasonView(null));
   });
 
   let seasonIndex = $derived(
-    drillSeason && artType === "season_poster"
-      ? seasons.findIndex((season) => season.season_num === drillSeason.season_num)
-      : -1,
+    seasons.findIndex((season) => season.season_num === drillSeason?.season_num),
   );
 
-  let canGoPrev = $derived(seasonIndex > 0);
-  let canGoNext = $derived(seasonIndex !== -1 && seasonIndex < seasons.length - 1);
+  /** The listed seasons before and after the one shown. */
+  let neighbours = $derived({
+    Prev: opens(seasons[seasonIndex - 1]),
+    Next: opens(seasonIndex === -1 ? undefined : seasons[seasonIndex + 1]),
+  });
 
-  function goToOffset(offset: number) {
-    const next = seasons[seasonIndex + offset];
-    if (next) openSeasons(next);
-  }
-
-  function openSeasons(season: { season_num: number } | null = null) {
-    if (catalog) {
-      goToCatalogEntry(catalog.target, {
-        mode: "art",
-        artSubTab: "seasons",
-        drillSeasonNum: season?.season_num ?? null,
-      });
-    } else {
-      const title = item ?? preview;
-      if (title) {
-        if (season) goToSeason(title, season);
-        else goToSeasonsList(title);
-      }
-    }
+  function opens(season: { season_num: number } | undefined) {
+    return season && (() => onview(seasonView(season.season_num)));
   }
 </script>
 
@@ -113,7 +101,7 @@
   {#if subject && drillSeason}
     <div class="header-row">
       <nav class="breadcrumbs">
-        <button type="button" class="breadcrumb-link" onclick={() => openSeasons()}
+        <button type="button" class="breadcrumb-link" onclick={() => onview(seasonView(null))}
           >{subject.title}</button
         >
         <ChevronRight size={12} />
@@ -121,29 +109,20 @@
           >{drillSeason.title || `Season ${drillSeason.season_num}`}</span
         >
       </nav>
-      {#if artType === "season_poster"}
-        <div class="nav-buttons">
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            disabled={!canGoPrev}
-            onclick={() => goToOffset(-1)}>Prev</button
+      <div class="nav-buttons">
+        {#each Object.entries(neighbours) as [label, open] (label)}
+          <button type="button" class="btn btn-secondary btn-sm" disabled={!open} onclick={open}
+            >{label}</button
           >
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            disabled={!canGoNext}
-            onclick={() => goToOffset(1)}>Next</button
-          >
-        </div>
-      {/if}
+        {/each}
+      </div>
     </div>
   {/if}
 
   {#if slot}
     <!-- Each slot owns its in-flight requests and transient UI state. -->
     {#key slotKey}
-      <ArtSlotPanel {slot} {artType} {item} />
+      <ArtSlotPanel {slot} {item} />
     {/key}
   {/if}
 </div>

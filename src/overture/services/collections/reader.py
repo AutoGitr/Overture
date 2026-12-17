@@ -273,7 +273,7 @@ class CollectionReader:
                 if part.criteria is not None
             ),
             member_ids=[member.id for member in members],
-            rule=rule_read(row.rule, row),
+            rule=rule_read(row.rule, row) if row.rule else None,
             theme_unavailable=reason,
             theme_writable=reason is None,
             catalog_entry_key=entry_file_stem({"tmdb_id": entry.tmdb_id})

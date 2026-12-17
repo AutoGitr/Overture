@@ -4,15 +4,15 @@
   import type { StatusTone } from "../../utils/sidebar/sidebarShared";
   let {
     title,
-    artStatus = "danger",
-    themeStatus = "danger",
+    artStatus,
+    themeStatus,
     hideTheme = false,
     onart,
     onthemes,
   }: {
     title: string;
-    artStatus?: StatusTone | null;
-    themeStatus?: StatusTone | null;
+    artStatus: StatusTone;
+    themeStatus: StatusTone;
     hideTheme?: boolean;
     onart: () => void | Promise<void>;
     onthemes: () => void | Promise<void>;
@@ -25,7 +25,7 @@
     class="item-badge"
     aria-label="Open art for {title}"
     title="Art"
-    data-status={artStatus ?? "danger"}
+    data-status={artStatus}
     onclick={onart}><Image size={18} /></button
   >
   {#if !hideTheme}
@@ -34,7 +34,7 @@
       class="item-badge"
       aria-label="Open themes for {title}"
       title="Theme music"
-      data-status={themeStatus ?? "danger"}
+      data-status={themeStatus}
       onclick={onthemes}><Music size={18} /></button
     >
   {/if}

@@ -32,8 +32,8 @@ lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.schemas.art import ArtCandidate
 lazy from overture.schemas.criteria import FilterGroup, TmdbPersonSource
 lazy from overture.services.catalog.entries import (
+    COLLECTION_POSTER_FIELD,
     catalog_collection_entry,
-    collection_poster_field,
 )
 lazy from overture.services.catalog.lookup import build_candidate, get_art_candidates
 lazy from overture.services.collection_policy.effective import resolve_policy
@@ -433,7 +433,6 @@ def _catalog_collection_candidates(
     return [
         candidate.model_copy(update={"poster_style": style})
         for style in styles
-        if (
-            candidate := build_candidate(held[collection_poster_field(style)], art_type)
-        )
+        if (url := held.get(COLLECTION_POSTER_FIELD[style]))
+        and (candidate := build_candidate(url, art_type))
     ]

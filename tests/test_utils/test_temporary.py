@@ -57,6 +57,8 @@ def test_clean_abandoned_operations_removes_only_owned_temp_dirs(
     unrelated_file.write_text("keep me")
     unrelated_dir = tmp_root / "other-dir"
     unrelated_dir.mkdir()
+    link = tmp_root / "overture-operation-link"
+    link.symlink_to(backup_dir)
 
     clean_abandoned_operations(tmp_path)
 
@@ -67,11 +69,13 @@ def test_clean_abandoned_operations_removes_only_owned_temp_dirs(
     assert unrelated_file.exists()
     assert unrelated_dir.exists()
     assert db_file.exists()
-    assert backup_dir.exists()
+    assert (backup_dir / "backup.db").exists()
+    assert link.is_symlink()
     # .tmp is preserved because it still contains unrelated items
     assert tmp_root.exists()
 
     # Once unrelated items are removed, clean_abandoned_operations cleans the empty root
+    link.unlink()
     unrelated_file.unlink()
     unrelated_dir.rmdir()
     clean_abandoned_operations(tmp_path)

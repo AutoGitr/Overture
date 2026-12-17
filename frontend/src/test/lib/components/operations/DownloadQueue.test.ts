@@ -90,4 +90,12 @@ describe("DownloadQueue", () => {
     expect(screen.getByRole("status")).toHaveTextContent("1000 queued");
     expect(rows()).toEqual(["Alien"]);
   });
+
+  it("calls a download that names no kind of art just art", () => {
+    const event = download("art", "Alien");
+    const target = { ...event.job.target, art_type: null, source: null };
+    downloadState.replaceSnapshot([{ ...event, job: { ...event.job, target } }]);
+    render(DownloadQueue, { lane: "art", label: "Downloads" });
+    expect(screen.getByText("Art")).toHaveClass("badge-muted");
+  });
 });

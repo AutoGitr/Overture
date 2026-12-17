@@ -98,8 +98,10 @@
       return;
     }
     open = false;
+    if (option.value === value) return;
     // A function binding may decline the value, so the shown one is re-read.
-    if (option.value !== value) value = option.value;
+    if (option.choose) option.choose();
+    else value = option.value;
   }
 
   function move(step: 1 | -1) {

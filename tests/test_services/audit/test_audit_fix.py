@@ -43,6 +43,7 @@ lazy from overture.services.downloads.youtube import ThemeAudio, YouTubeResolver
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.servers.identity import ServerCopy
 lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import validate_event_payload
 lazy from tests.helpers.collection_helpers import stored_collection
@@ -823,3 +824,71 @@ async def test_a_jellyfin_collection_theme_is_written_to_folder_then_verified(
     row_key = ("collection", 4, None, "theme", 1)
     assert refreshed == ["box"]
     assert marks == [{row_key: PENDING}, {row_key: VERIFIED}]
+
+
+async def test_a_fix_keeps_checking_until_the_server_takes_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    """A failed check, or a server that shows nothing yet, is not the end of it."""
+    await _add_items(database, "Movie")
+    server = ServerView({(1, "theme"): [None]})
+    answers: deque[object] = deque([ConflictError("busy"), []])
+
+    async def audit_target(target: AuditTarget, **options: object) -> Any:
+        if not answers:
+            return await server.audit_target(target, **options)
+        answer = answers.popleft()
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(module, "audit_target", audit_target)
+    provider = FakeProvider()
+    probe = JobProbe(lifecycle=LIFECYCLE)
+
+    marks = await _run(
+        probe,
+        themes=[AuditThemeDeleteTarget(server_id=1, item_id=1, server_item_id="jf-1")],
+        provider=provider,
+        context=_context(tmp_path, app_config=app_config, database=database),
+    )
+
+    # The server has no theme to delete, so it is only refreshed.
+    assert provider.calls == [("refresh", "jf-1", ["theme"])]
+    assert marks[-1] == {("theme", 1, "jf-1", None, 1): VERIFIED}
+
+
+async def test_a_fix_of_what_is_gone_fails_at_once(
+    tmp_path: Path, *, app_config: Settings, database: Database
+) -> None:
+    await _add_items(database, "Movie")
+    probe = JobProbe(lifecycle=LIFECYCLE)
+
+    marks = await _run(
+        probe,
+        art=[
+            AuditRefreshTarget(server_id=9, item_id=1, art_type=ArtType.POSTER),
+            AuditRefreshTarget(server_id=1, collection_id=7, art_type=ArtType.POSTER),
+        ],
+        provider=FakeProvider(),
+        context=_context(tmp_path, app_config=app_config, database=database),
+    )
+
+    assert marks[-1] == {
+        ("art", 1, None, "poster", 9): RowFix(
+            error="That media server is no longer configured"
+        ),
+        ("collection", 7, None, "poster", 1): RowFix(error="Collection not found"),
+    }
+
+
+def test_a_collections_result_row_has_its_fixs_key() -> None:
+    target = AuditRefreshTarget(
+        server_id=1, collection_id=7, art_type=ArtType.BACKGROUND
+    )
+    row = {"collection_id": 7, "art_type": "background", "server_id": 1}
+    assert module.audit_row_key(row) == module.audit_row_key(target)

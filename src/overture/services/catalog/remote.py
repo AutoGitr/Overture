@@ -4,11 +4,14 @@ lazy import asyncio
 lazy import re
 lazy from collections.abc import AsyncGenerator, AsyncIterator
 lazy from contextlib import asynccontextmanager
-lazy from typing import Any
 
 lazy import httpx2
 
-lazy from overture.catalog_contract.contract import SCHEMA_VERSION, entry_art_urls
+lazy from overture.catalog_contract.contract import (
+    SCHEMA_VERSION,
+    Entry,
+    entry_art_urls,
+)
 lazy from overture.config import Settings
 lazy from overture.utils.art_urls import public_art_url
 lazy from overture.utils.errors import UnavailableError, UpstreamError
@@ -89,9 +92,7 @@ async def fetch_expected_sha256(client: httpx2.AsyncClient, artifact_url: str) -
     raise UpstreamError(f"SHA256SUMS does not list {artifact}")
 
 
-async def check_catalog_urls(
-    entries: list[dict[str, Any]], *, app_config: Settings
-) -> None:
+async def check_catalog_urls(entries: list[Entry], *, app_config: Settings) -> None:
     """Require every artwork link of *entries* to be safe to store publicly.
 
     Hosts are resolved before the write transaction, so network delays

@@ -1,3 +1,4 @@
+import { hasKey } from "../guards";
 import type {
   CatalogSelections,
   CollectionRead,
@@ -561,8 +562,8 @@ export function withoutCatalogFilters(filters: FilterState, defaults: FilterStat
   const reset = { ...filters };
   for (const key of keysOf(FILTERS)) {
     const def: FilterDef = FILTERS[key];
-    if (def.needsCatalog && Object.hasOwn(defaults, key)) {
-      Object.assign(reset, { [key]: defaults[key as keyof FilterState] });
+    if (def.needsCatalog && hasKey(defaults, key)) {
+      Object.assign(reset, { [key]: defaults[key] });
     }
   }
   return reset;

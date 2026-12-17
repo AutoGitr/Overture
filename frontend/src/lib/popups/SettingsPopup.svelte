@@ -34,7 +34,6 @@
   import SegmentedControl from "../components/ui/SegmentedControl.svelte";
   import Select from "../components/ui/Select.svelte";
   import type { SelectOption } from "../utils/selectOptions";
-  import { keysOf } from "../utils/records";
 
   const THEMES: readonly (readonly [ThemeMode, string])[] = [
     ["system", "System"],
@@ -114,7 +113,7 @@
   }
 
   async function save() {
-    if (saving || !canEdit) return;
+    if (saving) return;
     saving = true;
     feedback.clear();
     try {
@@ -149,11 +148,7 @@
 
   /** Put every setting back to its default in the form; only Save keeps it. */
   function resetToDefaults() {
-    for (const key of keysOf(draft.current)) {
-      if (Object.hasOwn(DEFAULT_APP_SETTINGS, key)) {
-        Object.assign(draft.current, { [key]: DEFAULT_APP_SETTINGS[key] });
-      }
-    }
+    Object.assign(draft.current, DEFAULT_APP_SETTINGS);
     appearance = { ...DEFAULT_APPEARANCE };
   }
 
@@ -313,7 +308,7 @@
       </PopupSection>
 
       <PopupSection label="Collections">
-        <GlobalCollectionDefaults bind:draft={draft.current} />
+        <GlobalCollectionDefaults {draft} />
       </PopupSection>
 
       <PopupSection label="OvertureDB">
@@ -326,7 +321,7 @@
         />
         {#if catalogQuery.data}
           <OvertureDbSettings
-            bind:draft={draft.current}
+            {draft}
             bind:enabled={catalogDraft.current.enabled}
             disabled={catalogSyncState.running}
           />

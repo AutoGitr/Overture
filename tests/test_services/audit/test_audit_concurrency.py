@@ -5,7 +5,7 @@ lazy from dataclasses import replace
 lazy from datetime import date
 lazy from pathlib import Path
 lazy from types import SimpleNamespace
-lazy from typing import Any, cast
+lazy from typing import Any
 
 lazy import pytest
 
@@ -118,12 +118,12 @@ async def test_audit_reports_overlapping_targets_in_plan_order(
         today=date(2026, 1, 1),
     )
 
-    reported = [
-        result["item_id"]
+    batches: list[list[dict[str, Any]]] = [
+        payload.get("results") or []
         for event, payload in probe.events
         if event.endswith(".progress")
-        for result in cast("list[dict[str, Any]]", payload.get("results") or [])
     ]
+    reported = [result["item_id"] for batch in batches for result in batch]
     assert reported == [1, 2, 3, 4, 5]
     assert peak > 1
 

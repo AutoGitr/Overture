@@ -4,7 +4,7 @@ lazy from collections.abc import Mapping
 lazy from typing import Any
 
 lazy import pytest
-lazy from sqlmodel import select
+lazy from sqlmodel import col, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.db.ledger import select_art
@@ -273,3 +273,37 @@ async def test_seasons_missing_from_new_data_are_zeroed_out(
 
     await db_session.refresh(stale)
     assert stale.episode_count == 0
+
+
+async def test_another_server_adds_seasons_without_describing_the_leads(
+    db_session: AsyncSession,
+    media_item_factory: MediaItemFactory,
+    season_factory: SeasonFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_session.add(media_item_factory(id=1, media_type=MediaType.SHOW))
+    db_session.add(season_factory(title="The First", episode_count=5))
+    await db_session.commit()
+    item = await db_session.get_one(MediaItem, 1)
+    art_url_calls = _patch_apply_provider_art_url(monkeypatch)
+
+    await module.upsert_seasons(
+        db_session,
+        item,
+        [
+            ServerSeason(num=1, title="Season One", episode_count=3),
+            ServerSeason(num=2, title="Season Two", episode_count=4),
+        ],
+        {},
+        server_id=1,
+        lead=False,
+        only_missing_art=False,
+    )
+    await db_session.commit()
+
+    seasons = await db_session.exec(select(Season).order_by(col(Season.season_num)))
+    assert [(row.title, row.episode_count) for row in seasons.all()] == [
+        ("The First", 5),
+        ("Season Two", 4),
+    ]
+    assert art_url_calls == []

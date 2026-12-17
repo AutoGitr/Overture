@@ -4,21 +4,21 @@ lazy import json
 lazy import re
 lazy from functools import cache
 lazy from pathlib import Path
-lazy from typing import Any, cast
+lazy from typing import Any
 
 lazy import httpx2
 lazy import pytest
 lazy from jsonschema import Draft202012Validator, ValidationError
 
+lazy from overture.catalog_contract.contract import is_array, is_object
+
 
 def _nullable(value: Any) -> Any:
-    if isinstance(value, list):
-        return [_nullable(item) for item in cast("list[Any]", value)]
-    if not isinstance(value, dict):
+    if is_array(value):
+        return [_nullable(item) for item in value]
+    if not is_object(value):
         return value
-    result = {
-        key: _nullable(item) for key, item in cast("dict[str, Any]", value).items()
-    }
+    result = {key: _nullable(item) for key, item in value.items()}
     if result.pop("nullable", False):
         return {"anyOf": [result, {"type": "null"}]}
     return result

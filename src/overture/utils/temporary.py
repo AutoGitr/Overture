@@ -49,7 +49,6 @@ def clean_abandoned_operations(config_dir: Path) -> None:
     for candidate in root.glob(f"{_OPERATION_PREFIX}*"):
         if candidate.is_symlink() or not candidate.is_dir():
             continue
-        if candidate.resolve().parent == root:
-            shutil.rmtree(candidate, ignore_errors=True)
+        shutil.rmtree(candidate, ignore_errors=True)
     with suppress(OSError):
         root.rmdir()

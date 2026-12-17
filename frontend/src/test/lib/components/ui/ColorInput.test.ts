@@ -141,4 +141,14 @@ describe("ColorInput", () => {
     expect(screen.getByLabelText("Accent color hex value")).toBeDisabled();
     expect(screen.getByLabelText("Accent color picker")).toBeDisabled();
   });
+
+  it("names itself generically without a label, and picks from black while it holds no colour", async () => {
+    render(ColorInput, { value: "" });
+    const text = screen.getByLabelText("Color hex value");
+    expect(screen.getByLabelText("Color picker")).toHaveValue("#000000");
+    await fireEvent.focus(text);
+    await fireEvent.input(text, { target: { value: "#12" } });
+    await fireEvent.keyDown(text, { key: "3" });
+    expect(text).toHaveValue("#12");
+  });
 });

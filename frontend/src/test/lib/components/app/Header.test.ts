@@ -6,9 +6,18 @@ import { assetsArtState, assetsThemesState } from "../../../../lib/stores/assets
 import { getCatalogStatusOptions } from "../../../../generated/rest/@tanstack/svelte-query.gen";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { navigate, route } from "../../../../lib/router/routes";
+import { auditState } from "../../../../lib/stores/auditState.svelte";
+import { OPERATIONS } from "../../../../lib/stores/operations";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
-import { appSettings, realtimeSnapshot, mediaServers } from "../../../helpers/fixtures";
+import { mockFetchRoutes } from "../../../helpers/fetch";
+import {
+  appSettings,
+  realtimeSnapshot,
+  mediaServers,
+  assetsArtEvent,
+  auditEvent,
+} from "../../../helpers/fixtures";
 import { renderWithQueryClient } from "../../../helpers/render";
 
 function browseCatalog(enabled: boolean) {
@@ -203,5 +212,74 @@ describe("Header", () => {
     await fireEvent.click(browse);
     await vi.waitFor(() => expect(route.pathname).toBe("/collections"));
     expect(screen.getByRole("link", { name: "Overture" })).toBeInTheDocument();
+  });
+
+  it("spins the button of an operation that runs", async () => {
+    renderWithQueryClient(Header, { onLogout: vi.fn() });
+    const assets = screen.getByRole("button", { name: "Assets" });
+    expect(assets.querySelector(".animate-spin")).toBeNull();
+
+    assetsArtState.handleStarted(assetsArtEvent());
+
+    await vi.waitFor(() => expect(assets.querySelector(".animate-spin")).not.toBeNull());
+    assetsArtState.reset();
+  });
+
+  it("opens each tool from the menu, its data already asked for", async () => {
+    session.config = { ...session.config, auth_mode: "none" };
+    browseCatalog(true);
+    const { calls } = mockFetchRoutes({});
+    renderWithQueryClient(Header, { onLogout: vi.fn() });
+    const menu = screen.getByLabelText("Open menu");
+    for (const [label, popup, asks] of [
+      ["Backup", "backup", "/api/backups"],
+      ["OvertureDB", "overturedb", null],
+      ["Statistics", "stats", "/api/stats"],
+      ["API keys", "api-keys", "/api/auth/api-keys"],
+      ["Notifications", "notifications", null],
+    ] as const) {
+      await fireEvent.click(menu);
+      const option = screen.getByRole("button", { name: label });
+      await fireEvent.pointerEnter(option);
+      if (asks) {
+        await vi.waitFor(() => expect(calls.some((call) => call.url.startsWith(asks))).toBe(true));
+      }
+      await fireEvent.click(option);
+      expect(uiState.openPopup).toBe(popup);
+      expect(menu).toHaveAttribute("aria-expanded", "false");
+    }
+  });
+
+  it("opens an operation from the menu, spinning while it runs", async () => {
+    renderWithQueryClient(Header, { onLogout: vi.fn() });
+    await fireEvent.click(screen.getByLabelText("Open menu"));
+    const audit = screen.getByTitle(OPERATIONS.audit.label);
+    expect(audit.querySelector(".animate-spin")).toBeNull();
+    auditState.handleStarted(auditEvent());
+    await vi.waitFor(() => expect(audit.querySelector(".animate-spin")).not.toBeNull());
+    auditState.reset();
+
+    await fireEvent.click(audit);
+    expect(uiState.openPopup).toBe("operations");
+    expect(uiState.operationsTab).toBe("audit");
+  });
+
+  it("closes the menu once focus leaves it or the window changes size", async () => {
+    renderWithQueryClient(Header, { onLogout: vi.fn() });
+    const menu = screen.getByLabelText("Open menu");
+    await fireEvent(window, new Event("resize"));
+    await fireEvent.keyDown(document, { key: "Escape" });
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+
+    await fireEvent.click(menu);
+    await fireEvent.keyDown(document, { key: "ArrowDown" });
+    await fireEvent.focusOut(menu, { relatedTarget: screen.getByText("Settings") });
+    expect(menu).toHaveAttribute("aria-expanded", "true");
+    await fireEvent.focusOut(menu, { relatedTarget: document.body });
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+
+    await fireEvent.click(menu);
+    await fireEvent(window, new Event("resize"));
+    expect(menu).toHaveAttribute("aria-expanded", "false");
   });
 });

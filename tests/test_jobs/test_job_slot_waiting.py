@@ -24,7 +24,7 @@ async def test_start_when_idle_waits_for_the_running_job_then_starts() -> None:
     release = asyncio.Event()
     started: list[str] = []
 
-    assert slot.start_with_context(lambda context: _hold(context, release)) is True
+    assert slot.start_with_context(lambda context: _hold(context, release))
 
     async def second(_context: JobContext) -> None:
         started.append("second")
@@ -98,7 +98,7 @@ async def test_a_run_a_request_starts_is_background_work() -> None:
         waited.append(someone_waits())
 
     with waited_on():
-        assert slot.start_with_context(run) is True
+        assert slot.start_with_context(run)
     if slot.task is not None:
         await slot.task
 

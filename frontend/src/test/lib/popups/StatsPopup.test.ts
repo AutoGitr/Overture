@@ -197,4 +197,36 @@ describe("StatsPopup", () => {
 
     expect(uiState.openPopup).toBeNull();
   });
+
+  it("reads the statistics again when asked, then closes from its header", async () => {
+    renderWithQueryClient(StatsPopup);
+    await screen.findByText("Total footprint");
+    getStats.mockClear();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(getStats).toHaveBeenCalledOnce();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Close popup" }));
+    expect(uiState.openPopup).toBeNull();
+  });
+
+  it("describes an install that holds nothing yet", async () => {
+    getStats.mockResolvedValue({
+      ...mockStats,
+      library: { ...mockStats.library, unmonitored_movies: 0, unmonitored_shows: 0 },
+      art: { ...mockStats.art, collections: null },
+      database: { ...mockStats.database, wal_size_bytes: 0 },
+      backups: { total_backups: 0, total_size_bytes: 0, latest_backup_at: null },
+      storage: Object.fromEntries(Object.keys(mockStats.storage).map((key) => [key, 0])),
+    });
+    renderWithQueryClient(StatsPopup);
+
+    expect(await screen.findByText("Artwork (0.0%)")).toBeInTheDocument();
+    expect(screen.queryByText(/unmonitored/)).toBeNull();
+    await fireEvent.click(screen.getByRole("tab", { name: "Artwork" }));
+    expect(screen.queryByRole("heading", { name: "Collection artwork" })).toBeNull();
+    await fireEvent.click(screen.getByRole("tab", { name: "Database" }));
+    expect(screen.queryByText("WAL File")).toBeNull();
+    expect(screen.getByText("None")).toBeInTheDocument();
+  });
 });

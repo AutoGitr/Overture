@@ -47,7 +47,12 @@ lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import run_managed_job
 lazy from overture.jobs.tally import JobTally
 lazy from overture.media_servers.adapters import ServerCollection
-lazy from overture.media_servers.collections import FolderThemes, UploadThemes
+lazy from overture.media_servers.collections import (
+    FolderThemes,
+    NoCollectionThemes,
+    UploadThemes,
+)
+lazy from overture.media_servers.emby import EmbyProvider
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.jellyfin import JellyfinProvider
 lazy from overture.media_servers.jellyfin.client import JellyfinClient
@@ -71,7 +76,7 @@ lazy from overture.services.sync.collection_sync import (
     by_row,
 )
 lazy from overture.services.sync.tmdb_enrichment import REFRESH_AFTER, TmdbEnrichment
-lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.errors import ConflictError, UpstreamError
 lazy from overture.utils.phash import PHASH_HEX_LENGTH
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.asset_run_helpers import make_run_downloads
@@ -1055,3 +1060,150 @@ async def test_a_sync_of_one_server_keeps_the_members_another_servers_copy_holds
         )
     assert members == [ids["m0"], ids["m1"], only_there.id]
     assert (await _rows(database))["saga"].child_count == 3
+
+
+async def test_new_titles_are_described_at_once_and_a_failure_is_only_logged(
+    caplog: pytest.LogCaptureFixture, *, app_config: Settings, database: Database
+) -> None:
+    """A title rematched while TMDB answers keeps none of the old title's facts."""
+    asked: list[int] = []
+
+    class Tmdb(TMDBClient):
+        def __init__(self) -> None:
+            pass
+
+        @override
+        async def get_facts(
+            self, media_type: MediaType, tmdb_id: int, region: str
+        ) -> TmdbFacts | None:
+            asked.append(tmdb_id)
+            if tmdb_id == 1:
+                raise UpstreamError("TMDB is away")
+            if tmdb_id == 2:
+                async with database.write_session() as session:
+                    item = await session.get_one(MediaItem, 2)
+                    item.tmdb_id = 20
+                    session.add(item)
+            return None
+
+    async with database.write_session() as session:
+        session.add_all(
+            MediaItem(id=n, media_type=MediaType.MOVIE, title=str(n), tmdb_id=n)
+            for n in range(1, 5)
+        )
+    enrichment = TmdbEnrichment(
+        app_config=app_config, database=database, tmdb_client=Tmdb()
+    )
+    assert await enrichment.read_new([1]) == 0
+    app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("key")
+
+    assert await enrichment.read_new([1, 2, 3]) == 1
+
+    assert sorted(asked) == [1, 2, 3]
+    assert "could not read 1 of 3 titles" in caplog.text
+    async with database.read_session() as session:
+        assert (await session.get_one(MediaItem, 2)).tmdb_checked_id is None
+
+
+async def test_a_stopped_enrichment_asks_no_more_titles(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    monkeypatch.setattr(tmdb_enrichment, "_CONCURRENCY", 1)
+    app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("key")
+    probe = JobProbe(lifecycle=LIFECYCLE)
+    asked: list[int] = []
+
+    class Tmdb(TMDBClient):
+        def __init__(self) -> None:
+            pass
+
+        @override
+        async def get_facts(
+            self, media_type: MediaType, tmdb_id: int, region: str
+        ) -> TmdbFacts | None:
+            asked.append(tmdb_id)
+            probe.request_stop()
+            return None
+
+    async with database.write_session() as session:
+        session.add_all(
+            MediaItem(id=n, media_type=MediaType.MOVIE, title=str(n), tmdb_id=n)
+            for n in (1, 2)
+        )
+    enrichment = TmdbEnrichment(
+        app_config=app_config, database=database, tmdb_client=Tmdb()
+    )
+
+    async with run_managed_job(probe.context, JobTally()) as job:
+        assert await enrichment.run(job) == 1
+
+    assert len(asked) == 1
+
+
+async def test_a_stopped_sync_reads_no_collection(
+    app_config: Settings, database: Database
+) -> None:
+    server = Server(_collection("saga"))
+    registry = NoopProviderRegistry(server)
+    sync = CollectionSync(
+        **make_run_downloads(app_config=app_config, database=database, provider=server),
+        publisher=NullEventPublisher(),
+        database=database,
+        checks=ServedImages({}, app_config=app_config),
+    )
+    probe = JobProbe(lifecycle=LIFECYCLE, stop_requested=True)
+    async with run_managed_job(probe.context, JobTally()) as job:
+        await sync.run(job, registry.providers(), library_ids=None)
+
+    assert await _rows(database) == {}
+
+
+async def test_a_sync_stopped_while_listing_stores_no_collection(
+    app_config: Settings, database: Database
+) -> None:
+    await _seed_movies(database)
+    probe = JobProbe(lifecycle=LIFECYCLE)
+
+    class Stopping(Server):
+        def __init__(self) -> None:
+            super().__init__()
+            self.collections = StoppedListing(self)
+
+    class StoppedListing(Listed):
+        @override
+        async def list_all(self) -> list[ServerCollection]:
+            probe.request_stop()
+            return [_collection("saga", "m0")]
+
+    server = Stopping()
+    registry = NoopProviderRegistry(server)
+    sync = CollectionSync(
+        **make_run_downloads(app_config=app_config, database=database, provider=server),
+        publisher=NullEventPublisher(),
+        database=database,
+        checks=ServedImages({}, app_config=app_config),
+    )
+    async with run_managed_job(probe.context, JobTally()) as job:
+        await sync.run(job, registry.providers(), library_ids=None)
+
+    assert await _rows(database) == {}
+
+
+async def test_emby_collections_are_stored_without_a_theme(
+    app_config: Settings, database: Database
+) -> None:
+    await _seed_movies(database)
+
+    configure(app_config, type=ServerType.EMBY)
+    provider = EmbyProvider(
+        server=server_of(app_config, ServerType.EMBY),
+        server_id=TEST_SERVER_ID,
+        app_config=app_config,
+    )
+    boxsets = BoxSets(provider.client, [_collection("saga", "m0")])
+    boxsets.themes = NoCollectionThemes()
+    provider.collections = boxsets
+
+    await _run(provider, database, app_config)
+
+    assert theme_of((await _rows(database))["saga"]).deliveries == []

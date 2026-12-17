@@ -15,9 +15,9 @@ lazy from overture.domain import (
 )
 lazy from overture.schemas.catalog import CatalogSelections
 lazy from overture.services.catalog.entries import (
+    COLLECTION_POSTER_FIELD,
     catalog_collection_entry,
     catalog_collection_poster,
-    collection_poster_field,
 )
 
 #: A local selection beside OvertureDB's, either of them ``None`` when absent.
@@ -97,9 +97,9 @@ def collection_agreement(
         return None
     poster = read_asset(row, ServerAsset.POSTER)
     if poster.poster_style:
-        held = catalog_collection_entry(entry)[
-            collection_poster_field(poster.poster_style)
-        ]
+        held = catalog_collection_entry(entry).get(
+            COLLECTION_POSTER_FIELD[poster.poster_style]
+        )
     else:
         taken = catalog_collection_poster(entry, posters)
         held = taken.url if taken else None

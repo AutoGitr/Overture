@@ -6,6 +6,7 @@ import {
   type QueryKey,
 } from "@tanstack/svelte-query";
 import { listItemsOptions } from "../../generated/rest/@tanstack/svelte-query.gen";
+import { isRecord, isString } from "../utils/guards";
 import { isApiError } from "./transport";
 
 const STATUS_STALE_TIME = 5000;
@@ -54,11 +55,9 @@ const STALE_TIME_BY_OPERATION: Readonly<Record<string, number>> = {
 };
 
 /** Read the operation id out of a generated tagged query key. */
-export function queryOperationId(queryKey: readonly unknown[]): string | null {
-  const first = queryKey[0];
-  if (!first || typeof first !== "object" || !("_id" in first)) return null;
-  const id = (first as { _id?: unknown })._id;
-  return typeof id === "string" ? id : null;
+export function queryOperationId(queryKey: unknown): string | null {
+  const first: unknown = Array.isArray(queryKey) && queryKey[0];
+  return isRecord(first) && isString(first._id) ? first._id : null;
 }
 
 function staleTimeFor(query: Query): number {
@@ -103,16 +102,17 @@ export function followQuery<T>(
   onError: (error: unknown) => void = () => {},
 ): () => void {
   const hash = hashKey(queryKey);
-  const current = queryClient.getQueryData(queryKey);
-  if (current !== undefined) onData(current);
+  const report = () => {
+    const data = queryClient.getQueryData(queryKey);
+    if (data !== undefined) onData(data);
+  };
+  report();
   return queryClient.getQueryCache().subscribe((event) => {
     if (event.query.queryHash !== hash) return;
     // A query restored from the saved cache arrives with its data.
-    if (event.type === "added" && event.query.state.data !== undefined) {
-      onData(event.query.state.data as T);
-    }
+    if (event.type === "added") report();
     if (event.type !== "updated") return;
-    if (event.action.type === "success") onData(event.query.state.data as T);
+    if (event.action.type === "success") report();
     else if (event.action.type === "error") onError(event.action.error);
   });
 }

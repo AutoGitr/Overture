@@ -704,9 +704,40 @@ async def test_catalog_collection_art_uses_saved_candidate_policy(
 
 
 class FakeTmdbFinder(FakeTmdb):
+    def __init__(self, *, found: bool = True) -> None:
+        super().__init__()
+        self._found = found
+
+    @override
+    async def get_person(self, person_id: int) -> TmdbPerson | None:
+        return TmdbPerson(
+            tmdb_id=person_id,
+            name="Tom Hanks",
+            known_for_department="Acting",
+            profile_url=None,
+        )
+
+    @override
+    async def search_named(
+        self, kind: TmdbNamedKind, query: str
+    ) -> tuple[TmdbNamed, ...]:
+        return ()
+
+    @override
+    async def get_list_name(self, list_id: int) -> str | None:
+        return "Best of the year"
+
+    @override
+    async def list_titles(
+        self, list_id: int, media_type: MediaType
+    ) -> tuple[TmdbTitle, ...]:
+        return (MATRIX.summary,)
+
     @override
     async def search_people(self, query: str) -> tuple[TmdbPerson, ...]:
         self._check("search_people", query)
+        if not self._found:
+            return ()
         return (
             TmdbPerson(
                 tmdb_id=6384,
@@ -757,6 +788,36 @@ async def test_a_search_lists_the_titles_of_a_person_company_or_list(
     assert ("discover_company", 79) in tmdb.calls
     # A list is found by its ID or link only: TMDB cannot search lists.
     assert (by_list.matched, by_list.results) == (None, [])
+    listed = await service.search(MediaType.MOVIE, "28", TmdbSearchBy.LIST)
+    assert listed.matched == "Best of the year"
+    assert [result.title for result in listed.results] == ["The Matrix"]
+
+
+async def test_a_search_that_names_nobody_lists_nothing(
+    tmdb_config: Settings, database: Database
+) -> None:
+    service = _service(
+        app_config=tmdb_config, database=database, tmdb=FakeTmdbFinder(found=False)
+    )
+
+    for by in (TmdbSearchBy.PERSON, TmdbSearchBy.KEYWORD):
+        response = await service.search(MediaType.MOVIE, "nobody", by)
+        assert (response.matched, response.results) == (None, [])
+    assert (await service.search(MediaType.MOVIE, " ")).results == []
+    assert (await service.search_people(" ")).results == []
+
+
+async def test_a_number_finds_the_person_with_that_id_first(
+    tmdb_config: Settings, database: Database
+) -> None:
+    service = _service(app_config=tmdb_config, database=database, tmdb=FakeTmdbFinder())
+
+    people = await service.search_people("31")
+
+    assert [(entry.tmdb_id, entry.name) for entry in people.results] == [
+        (31, "Tom Hanks"),
+        (6384, "Keanu Reeves"),
+    ]
 
 
 async def test_a_digit_that_is_no_number_is_searched_only_as_text(
@@ -795,3 +856,43 @@ async def test_saving_art_for_a_new_tmdb_item_applies_catalog_theme_need(
     assert response.item.assets.theme.status is AssetStatus.COMPLETE
     (item,) = await _items(db_session)
     assert read_asset(item, ServerAsset.THEME).needed is False
+
+
+async def test_a_collection_tmdb_lacks_is_not_found(
+    tmdb_config: Settings, database: Database
+) -> None:
+    service = _service(app_config=tmdb_config, database=database)
+
+    with pytest.raises(NotFoundError, match="no collection 1"):
+        await service.collection(1)
+
+
+async def test_a_season_the_stored_show_lacks_takes_no_poster(
+    db_session: AsyncSession,
+    media_item_factory: MediaItemFactory,
+    *,
+    tmdb_config: Settings,
+    database: Database,
+) -> None:
+    db_session.add(media_item_factory(id=7, media_type=MediaType.SHOW, tmdb_id=1399))
+    await db_session.commit()
+    service = _service(app_config=tmdb_config, database=database)
+
+    with pytest.raises(InvalidRequestError, match="has no season 1"):
+        await service.save_art(MediaType.SHOW, 1399, ArtType.SEASON_POSTER, 1, POSTER)
+
+
+async def test_an_item_deleted_once_its_choice_is_stored_is_not_found(
+    tmdb_config: Settings, database: Database
+) -> None:
+    class Deleting(RecordingDownloads):
+        @override
+        async def committed(self, session: AsyncSession) -> None:
+            async with database.write_session() as deleting:
+                [item] = (await deleting.exec(select(MediaItem))).all()
+                await deleting.delete(item)
+
+    service = _service(app_config=tmdb_config, database=database, downloads=Deleting())
+
+    with pytest.raises(NotFoundError, match="Item not found"):
+        await service.save_art(MediaType.MOVIE, 603, ArtType.POSTER, None, POSTER)

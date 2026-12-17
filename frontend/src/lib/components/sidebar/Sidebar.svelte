@@ -54,7 +54,7 @@
     type CollectionGroupRow,
   } from "../../utils/sidebar/sidebarShared";
   import { UNMANAGED_GROUP } from "../../../generated/settings";
-  import { readJson, writeJson } from "../../utils/storage";
+  import { amount, readJson, writeJson } from "../../utils/storage";
   import DataStatus from "../ui/DataStatus.svelte";
   import SidebarControls from "./SidebarControls.svelte";
   import SidebarGroupBrowser from "./SidebarGroupBrowser.svelte";
@@ -149,14 +149,14 @@
    * to where the tab was first opened.
    */
   function savedScroll(): number {
-    return readJson(scrollKey, 0, "session");
+    return readJson(scrollKey, amount(0), "session");
   }
   /** The pending write of the offset; scrolling writes at most every 200 ms. */
   let scrollSave: ReturnType<typeof setTimeout> | undefined;
 
-  function rememberScroll(target: HTMLElement) {
+  function rememberScroll({ target }: Event) {
     // TMDB results are not the list the key keeps a place in.
-    if (searchingTmdb) return;
+    if (searchingTmdb || !(target instanceof Element)) return;
     clearTimeout(scrollSave);
     const key = scrollKey;
     scrollSave = setTimeout(() => writeJson(key, target.scrollTop, "session"), 200);
@@ -328,64 +328,42 @@
     />
   {/if}
 
-  <div
-    class="sidebar-list"
-    onscrollcapture={(event) => {
-      if (event.target instanceof HTMLElement) rememberScroll(event.target);
-    }}
-  >
+  <div class="sidebar-list" onscrollcapture={rememberScroll}>
     {#key scrollKey}
-      {#if uiState.sidebarSource === "overturedb"}
-        {#if searchingTmdb}
-          <TmdbSearchResults
-            query={uiState.searchQuery}
-            tab={uiState.sidebarTab}
-            libraryItems={[]}
-            {libraryRow}
-            {catalogEntries}
-            {catalogRow}
-            collectionsOnly={uiState.sidebarMode === "collections"}
-            filters={filterState.tmdb}
-            filterKeys={tmdbFilterKeys}
-            by={uiState.tmdbSearchBy ?? "title"}
-            sortField={sort.field}
-            sortDir={sort.dir}
-            onOpen={openDetail}
-          />
-        {:else}
-          <DataStatus
-            label="catalog"
-            error={catalogQuery.error}
-            loading={catalogQuery.isFetching}
-            hasData={catalogQuery.data !== undefined}
-            onretry={async () => catalogQuery.refetch()}
-          />
-          <SidebarList
-            rows={catalogRows}
-            loading={catalogQuery.isPending}
-            message={catalogQuery.data && catalogRows.length === 0
-              ? "No catalog entries found"
-              : ""}
-            scrollOffset={savedScroll()}
-            getKey={(entry) => entry.entry_key}
-            posterUrl={remotePosterUrl}
-            entry={catalogRow}
-          />
-        {/if}
-      {:else if searchingTmdb}
+      {#if uiState.tmdbSearchBy}
+        {const inCatalog = $derived(uiState.sidebarSource === "overturedb")}
         <TmdbSearchResults
           query={uiState.searchQuery}
           tab={uiState.sidebarTab}
-          {libraryItems}
+          libraryItems={inCatalog ? [] : libraryItems}
           {libraryRow}
-          {collections}
+          collections={inCatalog ? [] : collections}
+          catalogEntries={inCatalog ? catalogEntries : []}
+          {catalogRow}
           collectionsOnly={uiState.sidebarMode === "collections"}
           filters={filterState.tmdb}
           filterKeys={tmdbFilterKeys}
-          by={uiState.tmdbSearchBy ?? "title"}
+          by={uiState.tmdbSearchBy}
           sortField={sort.field}
           sortDir={sort.dir}
           onOpen={openDetail}
+        />
+      {:else if uiState.sidebarSource === "overturedb"}
+        <DataStatus
+          label="catalog"
+          error={catalogQuery.error}
+          loading={catalogQuery.isFetching}
+          hasData={catalogQuery.data !== undefined}
+          onretry={async () => catalogQuery.refetch()}
+        />
+        <SidebarList
+          rows={catalogRows}
+          loading={catalogQuery.isPending}
+          message={catalogQuery.data && catalogRows.length === 0 ? "No catalog entries found" : ""}
+          scrollOffset={savedScroll()}
+          getKey={(entry) => entry.entry_key}
+          posterUrl={remotePosterUrl}
+          entry={catalogRow}
         />
       {:else if uiState.sidebarMode === "items"}
         <SidebarList

@@ -2,7 +2,7 @@
   import LibraryOptions from "../ui/LibraryOptions.svelte";
 
   let {
-    libraries = [],
+    libraries,
     selectedIds,
     loading = false,
     error = "",
@@ -11,7 +11,7 @@
     ontoggle,
     ontoggleall,
   }: {
-    libraries?: readonly { id: string; title: string; server_id: number; count?: number | null }[];
+    libraries: readonly { id: string; title: string; server_id: number; count?: number | null }[];
     selectedIds: string[];
     loading?: boolean;
     error?: string;

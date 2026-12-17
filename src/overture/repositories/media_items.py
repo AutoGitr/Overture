@@ -4,14 +4,14 @@ lazy from collections.abc import Collection
 lazy from datetime import datetime
 lazy from itertools import batched
 lazy from pathlib import Path
-lazy from typing import Any, NamedTuple, cast
+lazy from typing import Any, NamedTuple
 
 lazy from sqlalchemy import ColumnElement
-lazy from sqlalchemy.orm import QueryableAttribute, raiseload
+lazy from sqlalchemy.orm import raiseload
 lazy from sqlalchemy.sql.base import ExecutableOption
 lazy from sqlmodel import and_, case, col, delete, exists, or_, select, update
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
-lazy from sqlmodel.sql.expression import Select, SelectOfScalar
+lazy from sqlmodel.sql.expression import SelectOfScalar
 
 lazy from overture.catalog_contract.contract import IDENTITY_FIELDS
 lazy from overture.db.models.asset import Asset, AssetDelivery
@@ -19,6 +19,7 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import CHUNK_SIZE, id_in
+lazy from overture.db.tables import related, select_columns
 lazy from overture.domain import (
     ItemRecordOperation,
     MediaType,
@@ -29,6 +30,7 @@ lazy from overture.domain import (
     text_sort_key,
 )
 lazy from overture.repositories.copies import in_libraries, on_server
+lazy from overture.utils.present import present
 
 
 def _matching(*, for_update: bool) -> SelectOfScalar[MediaItem]:
@@ -43,7 +45,7 @@ def _matching(*, for_update: bool) -> SelectOfScalar[MediaItem]:
 
 def _without_assets() -> ExecutableOption:
     """Leave a title's assets unloaded: reading them raises rather than finds none."""
-    return raiseload(cast("QueryableAttribute[list[Asset]]", MediaItem.assets))
+    return raiseload(related(MediaItem.assets))
 
 
 def _folder_key(path: str) -> str:
@@ -263,8 +265,8 @@ class MediaItemRepository:
         )
         found: dict[str, MediaItem] = {}
         for item in rows.all():
-            if item.folder_path is not None:
-                found.setdefault(wanted[_folder_key(item.folder_path)], item)
+            folder = present(item.folder_path, "The item's folder")
+            found.setdefault(wanted[_folder_key(folder)], item)
         return found
 
     async def list_run_targets(
@@ -410,7 +412,7 @@ class MediaItemRepository:
         Each is its ID and every external ID it carries, by field.
         """
         columns = [col(getattr(MediaItem, field)) for field in IDENTITY_FIELDS]
-        stmt = cast("Select[Any]", select(col(MediaItem.id), *columns)).where(
+        stmt = select_columns([col(MediaItem.id), *columns]).where(
             col(MediaItem.media_type) == media_type,
             col(MediaItem.server_removed_at).is_(None),
         )
@@ -505,20 +507,12 @@ class MediaItemRepository:
         )
         result = await self.session.exec(stmt)
 
-        roots: dict[str, set[str]] = {"movies": set(), "shows": set()}
-        keys: dict[MediaType | str, str] = {
-            MediaType.MOVIE: "movies",
-            MediaType.SHOW: "shows",
+        roots: dict[str, set[str]] = {
+            media_type.plural: set() for media_type in MediaType
         }
-
         for folder_path, media_type in result.all():
-            key = keys.get(media_type)
-            if not folder_path or key is None:
-                continue
-            parent = str(Path(folder_path.rstrip("/")).parent)
-            if not parent or parent == folder_path:
-                continue
-            roots[key].add(parent)
+            folder = present(folder_path, "The item's folder")
+            roots[MediaType(media_type).plural].add(str(Path(folder).parent))
 
         return {
             name: sorted(values, key=text_sort_key) for name, values in roots.items()

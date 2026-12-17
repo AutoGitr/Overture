@@ -1,3 +1,4 @@
+import { isRecord, isString } from "../utils/guards";
 import type { CreateClientConfig } from "../../generated/rest/client.gen";
 import { CSRF_COOKIE, CSRF_HEADER, MUTATING_METHODS } from "../../generated/settings";
 
@@ -53,11 +54,8 @@ function validationDetailToMessage(detail: unknown): string {
 
   return detail
     .map((entry) => {
-      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return "";
-      const record = entry as Record<string, unknown>;
-      const msg = record.msg;
-      if (typeof msg !== "string") return "";
-      const loc = record.loc;
+      if (!isRecord(entry) || !isString(entry.msg)) return "";
+      const { loc, msg } = entry;
       const path = Array.isArray(loc)
         ? loc.filter((part) => typeof part === "string" || typeof part === "number").join(".")
         : "";
@@ -72,9 +70,7 @@ function responseErrorMessage(payload: unknown, status: number): string {
     status >= 500
       ? "Overture is unavailable. Please try again."
       : `Request failed (HTTP ${status}).`;
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return fallback;
-  const detail = (payload as { detail?: unknown }).detail;
-  return validationDetailToMessage(detail) || fallback;
+  return (isRecord(payload) && validationDetailToMessage(payload.detail)) || fallback;
 }
 
 /** Why the server refused a request, as an error to throw; *signal* ends reading it. */
@@ -119,6 +115,6 @@ export async function overtureFetch(input: RequestInfo | URL, init?: RequestInit
 
 export const createClientConfig: CreateClientConfig = (config) => ({
   ...config,
-  baseUrl: config?.baseUrl || (typeof location === "undefined" ? "" : location.origin),
+  baseUrl: config?.baseUrl || location.origin,
   fetch: overtureFetch,
 });

@@ -50,7 +50,12 @@ lazy from tests.helpers.asset_run_helpers import (
 lazy from tests.helpers.collection_helpers import managing_rule, stored_collection
 lazy from tests.helpers.factories import seed_asset, seed_theme, theme_of
 lazy from tests.helpers.media_servers import TEST_SERVER_ID, configure, server_of
-lazy from tests.helpers.runtime_helpers import JobProbe, make_local_assets, unused
+lazy from tests.helpers.runtime_helpers import (
+    JobProbe,
+    NoopProviderRegistry,
+    make_local_assets,
+    unused,
+)
 
 
 async def _seed(database: Database, *, saved: str | None = None) -> None:
@@ -361,6 +366,24 @@ async def test_a_run_leaves_generated_art_missing_from_a_copy_to_the_sync(
         art_matcher=unused(ArtMatcher),
         art=unused(CollectionArtService),
         local_assets=make_local_assets(app_config=app_config, database=database),
+        app_config=app_config,
+        database=database,
+    )
+
+    assert queued == []
+
+
+async def test_no_theme_is_queued_where_no_server_can_store_it(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    await _seed(database)
+    downloads = make_run_downloads(app_config=app_config, database=database)
+    downloads["provider_registry"] = NoopProviderRegistry(collections=False)
+
+    queued = await _queued(
+        ThemeRunRequest(all_collections=True),
+        downloads,
+        monkeypatch,
         app_config=app_config,
         database=database,
     )

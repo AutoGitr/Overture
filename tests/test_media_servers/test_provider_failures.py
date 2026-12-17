@@ -3,6 +3,7 @@
 lazy from collections.abc import Callable
 lazy from functools import partial
 lazy from typing import Any
+lazy from unittest.mock import AsyncMock, patch
 
 lazy import httpx2
 lazy import pytest
@@ -11,6 +12,7 @@ lazy from pydantic import SecretStr
 lazy from overture.config import Settings
 lazy from overture.domain import ArtType, MediaServerState, ServerType
 lazy from overture.integrations.http import request_with_retry
+lazy from overture.media_servers.adapters import ServerWebLinks
 lazy from overture.media_servers.emby.client import EmbyClient
 lazy from overture.media_servers.errors import (
     MediaServerError,
@@ -19,8 +21,16 @@ lazy from overture.media_servers.errors import (
 lazy from overture.media_servers.health import MediaServerHealth
 lazy from overture.media_servers.jellyfin.client import JellyfinClient
 lazy from overture.media_servers.plex.client import PlexClient
+lazy from overture.media_servers.registry import ProviderRegistry
+lazy from overture.utils.errors import ConflictError
 lazy from tests.helpers.http_mock import keep_configured_plex_url, mock_client_factory
-lazy from tests.helpers.media_servers import configure, server_of
+lazy from tests.helpers.media_servers import (
+    attached_registry,
+    configure,
+    media_client,
+    server_of,
+)
+lazy from tests.helpers.runtime_helpers import NoopProviderRegistry
 
 
 @pytest.fixture(params=[PlexClient, JellyfinClient, EmbyClient])
@@ -365,3 +375,32 @@ async def test_each_request_records_whether_the_server_answers(
         assert changes == [client.health.current]
     finally:
         await client.close()
+
+
+async def test_emby_must_return_the_item_asked_for(app_config: Settings) -> None:
+    configure(app_config, type=ServerType.EMBY)
+    client = media_client(EmbyClient, app_config)
+
+    with (
+        patch.object(client, "_items", AsyncMock(return_value=[])),
+        pytest.raises(MediaServerError, match="did not return the requested"),
+    ):
+        await client.get_item("7")
+
+
+async def test_web_links_need_one_server_that_answers() -> None:
+    class Silent:
+        async def web_links(self) -> ServerWebLinks:
+            raise MediaServerError("Plex is not answering")
+
+    with pytest.raises(MediaServerError, match="not answering"):
+        await NoopProviderRegistry(Silent()).web_links()
+
+
+def test_servers_are_known_once_attached_and_while_configured(
+    app_config: Settings,
+) -> None:
+    with pytest.raises(RuntimeError, match="not attached"):
+        ProviderRegistry(app_config=app_config).server_ids()
+    with pytest.raises(ConflictError, match="no longer configured"):
+        attached_registry(app_config).type_of(99)

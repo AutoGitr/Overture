@@ -1,3 +1,4 @@
+import { mockOutage } from "../../../helpers/fetch";
 import { screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -12,7 +13,7 @@ import ItemPage from "../../../../lib/router/pages/ItemPage.svelte";
 import { navigate, route } from "../../../../lib/router/routes";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { appSettings, mediaItem } from "../../../helpers/fixtures";
-import { renderWithQueryClient } from "../../../helpers/render";
+import { renderWithQueryClient, retryEach } from "../../../helpers/render";
 
 describe("TMDB item routes", () => {
   beforeEach(async () => {
@@ -130,5 +131,36 @@ describe("stored item routes", () => {
 
     upsertLibraryItem({ ...item, monitored: false });
     expect(await screen.findByTitle("Unmonitored - click to monitor")).toBeInTheDocument();
+  });
+});
+
+describe("a detail page whose title could not be read", () => {
+  it.each([
+    ["item", "9-alien", "/api/library/items/9", mediaItem({ id: 9, title: "Alien" })],
+    [
+      "TMDB title",
+      "tmdb-348-alien",
+      "/api/tmdb/movie/348",
+      {
+        media_type: "movie",
+        tmdb_id: 348,
+        title: "Alien",
+        year: 1979,
+        existing_item_id: null,
+        seasons: [],
+      },
+    ],
+  ])("offers to read the %s again", async (label, itemSlug, path, answer) => {
+    queryClient.clear();
+    settingsState.load(appSettings({ workflow: "art", auto_match_art: false }));
+    const outage = mockOutage({ [path]: answer });
+    await navigate("/movies/:itemSlug", { params: { itemSlug } });
+    renderWithQueryClient(ItemPage);
+    await screen.findByText(`${label}: Unavailable Data is unavailable.`);
+
+    outage.restore();
+    await retryEach(label);
+
+    expect(await screen.findByRole("heading", { name: "Alien" })).toBeInTheDocument();
   });
 });

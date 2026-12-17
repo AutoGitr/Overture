@@ -8,7 +8,9 @@ import { assetsArtState, assetsThemesState } from "../../../../lib/stores/assets
 import { downloadState } from "../../../../lib/stores/downloadState.svelte";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
-import { renderWithQueryClient } from "../../../helpers/render";
+import { renderWithQueryClient, retryEach } from "../../../helpers/render";
+import { answerConfirmation } from "../../../helpers/notifications";
+import { PERFECT_MATCH_ONLY } from "../../../../generated/settings";
 import {
   appSettings,
   assetsArtEvent,
@@ -593,5 +595,172 @@ describe("AssetsPopup", () => {
     view.unmount();
     expect(opener).toHaveFocus();
     opener.remove();
+  });
+
+  it("describes a saved schedule's themes, and its art matched perfectly", async () => {
+    const { config } = SAVED_SCHEDULE;
+    schedules.value = [
+      assetsSchedule({
+        config: {
+          ...config,
+          include_unmonitored: false,
+          art: { ...config.art!, threshold: PERFECT_MATCH_ONLY },
+        },
+      }),
+      assetsSchedule({
+        id: 6,
+        name: "Music",
+        enabled: false,
+        config: { ...config, art: null, themes: { source_order: ["themerrdb"] } },
+      }),
+    ];
+    renderWithQueryClient(OperationsPopup);
+    const rows = await assetsPanel().findAllByRole("button", { name: / · Next: / });
+    for (const row of rows) {
+      await fireEvent.click(row);
+    }
+    expect(assetsPanel().getByText("Include unmonitored: No")).toBeInTheDocument();
+    expect(assetsPanel().getByText("Threshold: Perfect match")).toBeInTheDocument();
+    expect(assetsPanel().getByText("Theme sources: ThemerrDB")).toBeInTheDocument();
+    expect(assetsPanel().getAllByText(/^Art sources/)).toHaveLength(1);
+    expect(assetsPanel().getByText("Disabled")).toBeInTheDocument();
+  });
+
+  it("changes which sources art and themes use and their order", async () => {
+    renderWithQueryClient(OperationsPopup);
+    await screen.findByRole("checkbox", { name: /Movies/ });
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Select all libraries" }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Poster" }));
+    const art = within(screen.getByRole("region", { name: "Art" }));
+    const themes = within(screen.getByRole("region", { name: "Themes" }));
+    await fireEvent.input(art.getByRole("slider"), { target: { value: "9" } });
+    await fireEvent.click(art.getByRole("checkbox", { name: "Local art matching" }));
+    await fireEvent.keyDown(art.getByRole("button", { name: "Move OvertureDB" }), {
+      key: "ArrowUp",
+    });
+    await fireEvent.click(themes.getByRole("checkbox", { name: "YouTube search" }));
+    await fireEvent.keyDown(themes.getByRole("button", { name: "Move ThemerrDB" }), {
+      key: "ArrowUp",
+    });
+    await fireEvent.input(screen.getByRole("spinbutton"), { target: { value: "" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
+
+    await waitFor(() =>
+      expect(startAssets).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skip_recent_val: 0,
+          art: expect.objectContaining({ source_order: ["overturedb", "current_selection"] }),
+          themes: { source_order: ["current_selection", "themerrdb", "overturedb"] },
+        }),
+      ),
+    );
+  });
+
+  it("runs art alone with themes turned off, and says a workflow already runs", async () => {
+    startAssets.mockResolvedValue({ art: "already_running", themes: "not_requested" });
+    renderWithQueryClient(OperationsPopup);
+    await screen.findByRole("checkbox", { name: /Movies/ });
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Select all libraries" }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Poster" }));
+    await fireEvent.click(
+      within(screen.getByRole("region", { name: "Themes" })).getByRole("checkbox", {
+        name: "Enabled",
+      }),
+    );
+    await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
+    expect(await screen.findByText("Art is already running.")).toBeInTheDocument();
+    expect(assetsThemesState.running).toBe(false);
+  });
+
+  it("says themes already run, and clears art's results alone", async () => {
+    startAssets.mockResolvedValue({ art: "not_requested", themes: "already_running" });
+    renderWithQueryClient(OperationsPopup);
+    await screen.findByRole("checkbox", { name: /Movies/ });
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Select all libraries" }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Poster" }));
+    await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
+    expect(await screen.findByText("Themes are already running.")).toBeInTheDocument();
+
+    assetsThemesState.reset();
+    assetsArtState.handleCompleted(assetsArtEvent({ finished_at: "2026-09-09T12:00:00Z" }));
+    reads.clearJobSnapshot.mockClear();
+    await fireEvent.click(await screen.findByRole("button", { name: "Clear results" }));
+    await waitFor(() => expect(reads.clearJobSnapshot).toHaveBeenCalledTimes(1));
+  });
+
+  it("stops themes alone, then clears both workflows' results", async () => {
+    startAssets.mockResolvedValue({ art: "not_requested", themes: "already_running" });
+    assetsArtState.handleCompleted(assetsArtEvent({ finished_at: "2026-09-09T12:00:00Z" }));
+    assetsThemesState.handleStarted(assetsThemesEvent());
+    renderWithQueryClient(OperationsPopup);
+    await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await waitFor(() =>
+      expect(stopAssets).toHaveBeenCalledWith({ body: { art: false, themes: true } }),
+    );
+    expect(assetsArtState.stopping).toBe(false);
+    assetsThemesState.handleCompleted(assetsThemesEvent({ finished_at: "2026-09-09T12:00:00Z" }));
+    reads.clearJobSnapshot.mockClear();
+    await fireEvent.click(await screen.findByRole("button", { name: "Clear results" }));
+    await waitFor(() => expect(reads.clearJobSnapshot).toHaveBeenCalledTimes(2));
+  });
+
+  it("says when a schedule lacks a name or a time", async () => {
+    renderWithQueryClient(OperationsPopup);
+    await screen.findByRole("checkbox", { name: /Movies/ });
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Select all libraries" }));
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Poster" }));
+    const save = screen.getByRole("button", { name: "Save schedule" });
+    expect(save).toHaveAttribute("title", "Name the schedule");
+    await fireEvent.input(screen.getByPlaceholderText("Nightly assets"), {
+      target: { value: "Nightly" },
+    });
+    await fireEvent.input(assetsPanel().getByLabelText("Cron expression"), {
+      target: { value: " " },
+    });
+    expect(save).toHaveAttribute("title", "Choose when it runs");
+    expect(save).toBeDisabled();
+  });
+
+  it("shows what a queued or waiting schedule waits for, and removes one", async () => {
+    schedules.value = [
+      assetsSchedule({ id: 1, name: "One", run_status: "queued", waiting_for: "Sync" }),
+      assetsSchedule({ id: 2, name: "Two", run_status: "queued" }),
+      assetsSchedule({ id: 3, name: "Three", run_status: "waiting" }),
+    ];
+    renderWithQueryClient(OperationsPopup);
+    expect(await assetsPanel().findByText("Queued behind Sync")).toBeInTheDocument();
+    expect(assetsPanel().getByText("Queued")).toBeInTheDocument();
+    expect(assetsPanel().getByText("Waiting for a busy job")).toBeInTheDocument();
+
+    await fireEvent.click(assetsPanel().getAllByRole("button", { name: "Remove schedule" })[1]!);
+    await answerConfirmation(true);
+    await waitFor(() => expect(deleteAssetsSchedule).toHaveBeenCalledWith(2));
+  });
+
+  it("turns a schedule off, and reads the schedules again after a failure", async () => {
+    schedules.value = [SAVED_SCHEDULE];
+    reads.listAssetsSchedules.mockRejectedValueOnce(new ApiError("Schedules unavailable", 403));
+    renderWithQueryClient(OperationsPopup);
+    await retryEach("Schedules");
+    await fireEvent.click(await assetsPanel().findByRole("checkbox", { name: "Nightly" }));
+    await waitFor(() =>
+      expect(updateAssetsSchedule).toHaveBeenCalledWith(
+        5,
+        expect.objectContaining({ enabled: false }),
+      ),
+    );
+  });
+
+  it("leaves the collections chosen aside while the sidebar's items are", async () => {
+    settingsState.load(
+      appSettings({ media_servers: mediaServers("plex"), collections_supported: true }),
+    );
+    showInSidebar({ current: { type: "movie", itemIds: [7] } });
+    renderWithQueryClient(OperationsPopup);
+    const sagas = await assetsPanel().findByRole("checkbox", { name: "Sagas" });
+    await fireEvent.click(sagas);
+    expect(sagas).toBeChecked();
+    await fireEvent.click(screen.getByRole("checkbox", { name: /Current sidebar items/ }));
+    expect(assetsPanel().getByRole("checkbox", { name: "Sagas" })).not.toBeChecked();
   });
 });

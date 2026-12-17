@@ -273,3 +273,42 @@ async def test_file_inspection_releases_writer_lock_and_preserves_concurrent_cha
         )
         assert theme_of(item).provenance_cleared == concurrent_clear
         assert theme_file_hash(item) == (None if concurrent_clear else "new-download")
+
+
+@pytest.mark.parametrize("change", ["unreadable", "gone", "rewritten"])
+async def test_a_theme_file_changing_as_it_is_read_is_left_for_the_next_refresh(
+    db_session: AsyncSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    theme = tmp_path / "theme.mp3"
+    theme.write_bytes(b"theme")
+    db_session.add(
+        MediaItem(
+            id=1, media_type=MediaType.MOVIE, title="M", folder_path=str(tmp_path)
+        )
+    )
+    await db_session.commit()
+
+    async def read(path: Path) -> str | None:
+        if change == "gone":
+            await asyncio.to_thread(path.unlink)
+        elif change == "rewritten":
+            await asyncio.to_thread(path.write_bytes, b"another theme")
+        return None if change == "unreadable" else "hash"
+
+    storage = AssetStorage(app_config=app_config)
+    monkeypatch.setattr(storage, "file_hash_async", read)
+    monkeypatch.setattr(
+        "overture.services.local_assets.theme.ffprobe_theme_metadata",
+        AsyncMock(return_value=None),
+    )
+
+    assert not await _refresh(1, storage, database)
+
+    async with database.read_session() as session:
+        assert theme_file_hash(await session.get_one(MediaItem, 1)) is None

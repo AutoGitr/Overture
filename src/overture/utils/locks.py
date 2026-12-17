@@ -23,7 +23,7 @@ class KeyedLock[KeyT: Hashable]:
         """Initialize an empty lock registry."""
         self._locks: dict[KeyT, asyncio.Lock] = {}
         self._waiters: dict[KeyT, int] = {}
-        self._holders: dict[KeyT, asyncio.Task[object]] = {}
+        self._holders: dict[KeyT, asyncio.Task[object] | None] = {}
 
     @property
     def tracked_keys(self) -> int:
@@ -47,8 +47,7 @@ class KeyedLock[KeyT: Hashable]:
         self._waiters[key] = self._waiters.get(key, 0) + 1
         try:
             async with lock:
-                if task is not None:
-                    self._holders[key] = task
+                self._holders[key] = task
                 try:
                     yield
                 finally:

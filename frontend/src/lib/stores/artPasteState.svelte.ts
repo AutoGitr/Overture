@@ -2,7 +2,7 @@
  * What the art slot on screen offers the header's paste and upload buttons,
  * published by the slot while it is shown.
  */
-export type ArtPasteTarget = {
+type ArtPasteTarget = {
   /** Slot name for the button label, e.g. "poster" or "season poster". */
   readonly label: string;
   readonly busy: boolean;

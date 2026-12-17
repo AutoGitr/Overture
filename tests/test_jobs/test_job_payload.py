@@ -11,8 +11,7 @@ class TestJobPayload:
             LifecycleStatus.PROGRESS,
             event_job_id="job-1",
             target={"item_id": 7},
-            done=1,
-            total=10,
+            payload={"done": 1, "total": 10},
         )
 
         assert payload["done"] == 1
@@ -28,7 +27,7 @@ class TestJobPayload:
         payload = build_job_payload(
             JobKind.ASSETS_ART,
             LifecycleStatus.FAILED,
-            error="failed with token=secret",
+            payload={"error": "failed with token=secret"},
         )
 
         assert payload["job"] == {

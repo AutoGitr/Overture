@@ -61,10 +61,8 @@ class Season(SQLModel, table=True):
         sa_relationship_kwargs={"lazy": "raise"},
     )
 
-    def __init__(self, **data: Any) -> None:
-        super().__init__(**data)
-        if "assets" not in data:
-            self.assets = []
+    def __init__(self, **data: object) -> None:
+        super().__init__(**{"assets": [], **data})
 
 
 typed_columns(Season)

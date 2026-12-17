@@ -333,3 +333,16 @@ async def test_stats_count_what_the_library_lists(
     assert stats.art.poster_movies.local_files == 0
     assert stats.art.season_poster.total == 1
     assert stats.art.season_poster.local_files == 1
+
+
+async def test_a_database_without_a_write_ahead_log_counts_none(
+    authenticated_client: TestClient, database: Database
+) -> None:
+    async with database.engine.connect() as connection:
+        await connection.exec_driver_sql("PRAGMA journal_mode=DELETE")
+    response = authenticated_client.get("/api/stats")
+    stored = _stats(response.json()).database
+    assert (stored.wal_size_bytes, stored.total_size_bytes) == (
+        0,
+        stored.file_size_bytes,
+    )

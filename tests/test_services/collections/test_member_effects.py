@@ -1,7 +1,7 @@
 """Requesting the titles a collection's lists hold and the library lacks."""
 
 lazy from types import SimpleNamespace
-lazy from typing import Any, cast
+lazy from typing import Any, cast, override
 
 lazy import pytest
 
@@ -9,6 +9,7 @@ lazy from overture.db.models.settings import AppSettings
 lazy from overture.domain import MediaType
 lazy from overture.integrations.arr import ArrRequest, ArrTitle
 lazy from overture.repositories.collection_items import CollectionItem
+lazy from overture.schemas.criteria import FilterGroup, SourceCondition, TmdbItemSource
 lazy from overture.services.collections.member_effects import MemberEffects
 lazy from overture.utils.errors import InvalidRequestError, UpstreamError
 
@@ -21,6 +22,7 @@ class Sonarr:
 
     def __init__(self) -> None:
         self.added: list[tuple[int, ArrRequest]] = []
+        self.configured = True
 
     async def titles(self) -> list[ArrTitle]:
         return [
@@ -99,3 +101,29 @@ async def test_a_request_needs_a_quality_profile_only_to_add_a_show() -> None:
     assert (await _request(Sonarr(), [1], profile=None)).present == 1
     with pytest.raises(InvalidRequestError, match="Sonarr quality profile"):
         await _request(Sonarr(), [2], profile=None)
+
+
+async def test_a_title_tmdb_no_longer_knows_is_not_listed_as_missing() -> None:
+    class Forgotten(Tmdb):
+        @override
+        async def get_details(self, _media_type: MediaType, tmdb_id: int) -> Any:
+            return None
+
+    class Listed(Sources):
+        async def tmdb_ids(self, *_args: object, **_kwargs: object) -> list[int]:
+            return [2]
+
+    sonarr = Sonarr()
+    sonarr.configured = False
+    effects = MemberEffects(
+        sources=cast("Any", Listed(sonarr)), tmdb=cast("Any", Forgotten())
+    )
+
+    missing = await effects.missing(
+        FilterGroup(conditions=[SourceCondition(source=TmdbItemSource(tmdb_ids=[2]))]),
+        MediaType.SHOW,
+        [],
+        region="US",
+    )
+
+    assert missing.titles == []

@@ -175,4 +175,30 @@ describe("Login", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Sign In" }));
     await waitFor(() => expect(onLogin).toHaveBeenCalledOnce());
   });
+
+  it.each([
+    [429, "Slow down", "Too many attempts. Please wait a moment and try again."],
+    [500, "", "Login failed"],
+  ])("says what a %i answer means", async (status, message, shown) => {
+    login.mockRejectedValue(new ApiError(message, status));
+    renderWithQueryClient(Login, { onLogin: vi.fn() });
+    await fireEvent.input(screen.getByLabelText("Password"), { target: { value: "password" } });
+    await fireEvent.click(screen.getByRole("button", { name: "Sign In" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(shown);
+  });
+
+  it("sends one sign-in at a time", async () => {
+    login.mockClear();
+    const answer = Promise.withResolvers<{ authenticated: boolean }>();
+    login.mockReturnValue(answer.promise);
+    const onLogin = vi.fn();
+    renderWithQueryClient(Login, { onLogin });
+    await fireEvent.input(screen.getByLabelText("Password"), { target: { value: "password" } });
+    const form = screen.getByLabelText("Password").closest("form")!;
+    await fireEvent.submit(form);
+    await fireEvent.submit(form);
+    answer.resolve({ authenticated: true });
+    await waitFor(() => expect(onLogin).toHaveBeenCalled());
+    expect(login).toHaveBeenCalledOnce();
+  });
 });

@@ -1,5 +1,6 @@
 import { chooseEveryCollection, type CollectionChoice } from "../utils/popupSelection";
-import { readJson, renameInStoredList, writeJson } from "../utils/storage";
+import { isNumber, isString } from "../utils/guards";
+import { flag, listOf, readJson, renameInStoredList, writeJson } from "../utils/storage";
 
 /** The groups and collections a shortcut opens the Sync tab with. */
 export type SyncFocus = {
@@ -20,13 +21,13 @@ class SyncSelection {
       this.#focused = false;
       return;
     }
-    this.libraries = readJson<string[] | null>("syncPopup_selectedLibraries", null);
+    this.libraries = readJson("syncPopup_selectedLibraries", (stored) =>
+      Array.isArray(stored) ? stored.filter(isString) : null,
+    );
     this.collections = {
-      all: readJson<boolean>("syncPopup_includeCollections", true),
-      groups: readJson<string[]>("syncPopup_collectionGroups", []),
-      ids: readJson<unknown[]>("syncPopup_collectionIds", []).filter(
-        (id): id is number => typeof id === "number",
-      ),
+      all: readJson("syncPopup_includeCollections", flag(true)),
+      groups: readJson("syncPopup_collectionGroups", listOf(isString, [])),
+      ids: readJson("syncPopup_collectionIds", listOf(isNumber, [])),
     };
   }
 

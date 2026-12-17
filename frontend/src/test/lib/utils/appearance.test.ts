@@ -107,4 +107,13 @@ describe("appearance preferences", () => {
       expect(normalizeHexColor("#gg0000")).toBeNull();
     });
   });
+
+  it("keeps the default accent in place of a colour that is none", () => {
+    const broken = { ...DEFAULT_APPEARANCE, accentColor: "blue-ish" };
+    saveAppearancePreferences(broken);
+    applyAppearancePreferences(broken);
+
+    expect(loadAppearancePreferences().accentColor).toBe(DEFAULT_ACCENT);
+    expect(document.documentElement.style.getPropertyValue("--accent-color")).toBe("");
+  });
 });

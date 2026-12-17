@@ -1,5 +1,6 @@
 """Asset rename validation, filesystem outcomes, and snapshot updates."""
 
+lazy import asyncio
 lazy import errno
 lazy from collections.abc import Collection
 lazy from pathlib import Path
@@ -12,22 +13,33 @@ lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.domain import MediaType, ServerAsset
 lazy from overture.jobs.registry import BackgroundJobRegistry
-lazy from overture.schemas.renamer import DeleteRequest, RenameItem, RenameRequest
+lazy from overture.schemas.common import Status
+lazy from overture.schemas.renamer import (
+    AssetDeleteResult,
+    DeleteRequest,
+    DeleteStatus,
+    RenameItem,
+    RenameRequest,
+    ScanRequest,
+)
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.renamer import service
-lazy from overture.services.renamer.service import RenamerService
+lazy from overture.services.renamer.service import RenamerService, patch_rename_snapshot
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.errors import ConflictError
+lazy from overture.utils.time import utc_now
 lazy from tests.helpers.factories import JPEG, MP3
 lazy from tests.helpers.media_servers import served_item
 lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
     FINISHED,
     NoopProviderRegistry,
+    RecordingPublisher,
     job_event,
     make_local_assets,
     scan_issue,
 )
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 def _asset_service(
@@ -619,3 +631,130 @@ async def test_delete_refuses_files_the_last_scan_did_not_list(
             DeleteRequest(snapshot_finished_at=FINISHED, paths=[str(other)])
         )
     assert other.exists()
+
+
+async def test_delete_says_which_files_it_could_not_remove(
+    tmp_path: Path,
+    database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+) -> None:
+    (tmp_path / "media").mkdir()
+
+    outcomes, issues = await _delete(
+        tmp_path,
+        monkeypatch,
+        tmp_path / "media" / "gone.jpg",
+        tmp_path / "elsewhere" / "cover.jpg",
+        app_config=app_config,
+        database=database,
+    )
+
+    assert outcomes == [
+        ("error", "Source not found"),
+        ("error", "Unauthorized current path"),
+    ]
+    assert [issue["rename_error"] for issue in issues] == [
+        "Source not found",
+        "Unauthorized current path",
+    ]
+
+
+def test_a_scan_keeps_the_rows_no_outcome_is_for() -> None:
+    payload = {"issues": [{"current_path": "/a.jpg"}, {"current_path": "/b.jpg"}]}
+
+    patched = patch_rename_snapshot(
+        payload, [AssetDeleteResult(current_path="/b.jpg", status=DeleteStatus.DELETED)]
+    )
+
+    assert patched["issues"] == [
+        {"current_path": "/a.jpg"},
+        {"current_path": "/b.jpg", "deleted": True},
+    ]
+
+
+async def test_a_server_that_dropped_the_title_is_not_asked_to_reload_it(
+    tmp_path: Path,
+    database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+) -> None:
+    """A season poster renamed in the show's folder unlocks no art of the show."""
+
+    async def roots(_session: AsyncSession) -> list[Path]:
+        return [tmp_path]
+
+    monkeypatch.setattr(service, "require_trusted_media_roots", roots)
+    folders = {name: tmp_path / name for name in ("Held", "Dropped")}
+    for folder in folders.values():
+        folder.mkdir()
+        (folder / "one.jpg").write_bytes(JPEG + b"one")
+    async with database.write_session() as session:
+        for number, (name, folder) in enumerate(folders.items(), start=1):
+            item = served_item(
+                id=number,
+                media_type=MediaType.SHOW,
+                title=name,
+                folder_path=str(folder),
+                server_item_id=name,
+            )
+            if name == "Dropped":
+                item.copies[0].removed_at = utc_now()
+            session.add(item)
+    provider = RefreshingProvider()
+    jobs = BackgroundJobRegistry(NullEventPublisher())
+    asset_service = _asset_service(
+        jobs,
+        NullEventPublisher(),
+        app_config=app_config,
+        database=database,
+        config_dir=tmp_path,
+        provider=provider,
+    )
+
+    statuses = await _rename(
+        asset_service,
+        jobs,
+        *((folder / "one.jpg", folder / "Season01.jpg") for folder in folders.values()),
+    )
+
+    assert statuses == ["renamed", "renamed"]
+    assert provider.refreshed == [("Held", [])]
+
+
+async def test_a_scan_runs_in_the_background_over_trusted_folders(
+    tmp_path: Path, database: Database, *, app_config: Settings
+) -> None:
+    folder = tmp_path / "movies" / "Movie"
+    folder.mkdir(parents=True)
+    (folder / "cover.jpg").write_bytes(JPEG + b"cover")
+    async with database.write_session() as session:
+        session.add(
+            served_item(
+                media_type=MediaType.MOVIE, title="Movie", folder_path=str(folder)
+            )
+        )
+    publisher = RecordingPublisher()
+    jobs = BackgroundJobRegistry(publisher)
+    asset_service = _asset_service(
+        jobs,
+        publisher,
+        app_config=app_config,
+        database=database,
+        config_dir=tmp_path,
+    )
+
+    started = await asset_service.start_scan(
+        ScanRequest(movie_folders=[str(folder.parent)], show_folders=[])
+    )
+
+    async def finished() -> bool:
+        return jobs.renamer.final_snapshot is not None
+
+    await asyncio.wait_for(publisher.wait_until(finished), HANG_GUARD)
+    assert started.status is Status.STARTED
+    snapshot = jobs.renamer.final_snapshot
+    assert snapshot is not None
+    assert snapshot.event == "renamer.completed"

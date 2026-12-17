@@ -3,12 +3,13 @@
 lazy from collections import Counter
 lazy from collections.abc import AsyncIterator, Callable
 lazy from datetime import UTC, datetime
-lazy from typing import Any, cast
+lazy from typing import Any
 
 lazy import httpx2
 lazy import pytest
 lazy from pydantic import SecretStr
 
+lazy from overture.catalog_contract.contract import is_array, is_object
 lazy from overture.config import Settings
 lazy from overture.domain import CREDIT_KINDS, ServerType, TermKind
 lazy from overture.media_servers.emby import EmbyProvider
@@ -31,17 +32,15 @@ def _complete_listing(response: httpx2.Response) -> httpx2.Response:
     """Give mocked item pages the total required for safe reconciliation."""
     if response.status_code != 200:
         return response
-    raw: object = response.json()
-    if not isinstance(raw, dict):
+    payload: object = response.json()
+    if not is_object(payload):
         return response
-    payload = cast("dict[str, Any]", raw)
     container = payload.get("MediaContainer")
-    if isinstance(container, dict):
-        complete = cast("dict[str, Any]", container)
-        metadata = complete.get("Metadata")
-        if not isinstance(metadata, list):
+    if is_object(container):
+        metadata = container.get("Metadata")
+        if not is_array(metadata):
             return response
-        complete.setdefault("totalSize", len(cast("list[object]", metadata)))
+        container.setdefault("totalSize", len(metadata))
     elif isinstance(payload.get("Items"), list):
         payload.setdefault("TotalRecordCount", len(payload["Items"]))
     else:

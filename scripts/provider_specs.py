@@ -6,10 +6,10 @@ lazy import json
 lazy import urllib.request
 lazy from dataclasses import dataclass
 lazy from pathlib import Path
-lazy from typing import Any, cast
+lazy from typing import Any
 lazy from urllib.parse import urlsplit
 
-lazy from scripts.json_values import is_object
+lazy from overture.catalog_contract.contract import is_object
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = ROOT / "openapi"
@@ -95,7 +95,7 @@ def _parse(source: ProviderSource, body: bytes) -> dict[str, Any]:
         except ValueError as exc:
             raise RuntimeError(f"{source.name}: Redoc state was not found") from exc
         state, _ = json.JSONDecoder().raw_decode(text[start:])
-        document = cast("dict[str, Any]", state)["spec"]["data"]
+        document = state["spec"]["data"]
     else:
         document = json.loads(text)
     if not is_object(document):
@@ -133,7 +133,7 @@ def prepare(source: ProviderSource, output: Path) -> None:
     target = output / f"{source.name}-openapi.json"
     if target.is_file():
         try:
-            document = cast("dict[str, Any]", json.loads(target.read_text()))
+            document = json.loads(target.read_text())
             _validate(source, document)
         except json.JSONDecodeError, OSError, RuntimeError:
             pass

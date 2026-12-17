@@ -1,10 +1,10 @@
-<script lang="ts">
+<script lang="ts" generics="T">
   import type { Snippet } from "svelte";
   import { onMount, tick, untrack } from "svelte";
 
   let {
     width = "100%",
-    itemCount,
+    rows,
     itemSize,
     scrollOffset = 0,
     overscanCount = 4,
@@ -14,15 +14,16 @@
     row,
   }: {
     width?: string | number;
-    itemCount: number;
+    /** Every row, or what reads them: only the mounted ones are. */
+    rows: { length: number; slice: (start: number, end: number) => T[] };
     itemSize: number;
     scrollOffset?: number;
     overscanCount?: number;
     followEnd?: boolean;
-    getKey?: (index: number) => string | number;
+    getKey?: (row: T) => string | number;
     /** The rows on screen, without overscan: `first` up to but not including `end`. */
     onVisibleRangeChange?: (first: number, end: number) => void;
-    row: Snippet<[number, string]>;
+    row: Snippet<[T, number, string]>;
   } = $props();
 
   let viewport = $state<HTMLDivElement | null>(null);
@@ -35,21 +36,17 @@
    */
   let viewportHeight = $state(0);
 
+  let itemCount = $derived(rows.length);
   let widthStyle = $derived(typeof width === "number" ? `${width}px` : width);
-  let safeItemSize = $derived(Math.max(1, itemSize || 1));
-  let innerHeight = $derived(itemCount * safeItemSize);
-  let visibleCount = $derived(Math.ceil(viewportHeight / safeItemSize));
+  let innerHeight = $derived(itemCount * itemSize);
+  let visibleCount = $derived(Math.ceil(viewportHeight / itemSize));
   let maxOffset = $derived(Math.max(0, innerHeight - viewportHeight));
   let effectiveOffset = $derived(Math.min(Math.max(0, currentOffset), maxOffset));
-  let startIndex = $derived(
-    Math.max(0, Math.floor(effectiveOffset / safeItemSize) - overscanCount),
-  );
+  let startIndex = $derived(Math.max(0, Math.floor(effectiveOffset / itemSize) - overscanCount));
   let endIndex = $derived(Math.min(itemCount, startIndex + visibleCount + overscanCount * 2 + 1));
-  let firstVisible = $derived(Math.floor(effectiveOffset / safeItemSize));
+  let firstVisible = $derived(Math.floor(effectiveOffset / itemSize));
   let endVisible = $derived(Math.min(itemCount, firstVisible + visibleCount));
-  let visibleIndexes = $derived(
-    Array.from({ length: Math.max(0, endIndex - startIndex) }, (_, index) => startIndex + index),
-  );
+  let mountedRows = $derived(rows.slice(startIndex, endIndex));
 
   $effect(() => {
     const first = firstVisible;
@@ -66,11 +63,9 @@
     });
   });
 
-  function handleScroll() {
-    if (!viewport) return;
-    currentOffset = viewport.scrollTop;
-    followingEnd =
-      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= safeItemSize * 2;
+  function handleScroll({ currentTarget: list }: { currentTarget: HTMLDivElement }) {
+    currentOffset = list.scrollTop;
+    followingEnd = list.scrollHeight - list.scrollTop - list.clientHeight <= itemSize * 2;
   }
 
   function scrollToEnd() {
@@ -107,10 +102,12 @@
   onscroll={handleScroll}
 >
   <div class="virtual-list-inner" style:height={`${innerHeight}px`}>
-    {#each visibleIndexes as index (getKey ? getKey(index) : index)}
+    {#each mountedRows as mounted, offset (getKey ? getKey(mounted) : startIndex + offset)}
+      {const index = $derived(startIndex + offset)}
       {@render row(
+        mounted,
         index,
-        `position:absolute;top:${index * safeItemSize}px;left:0;width:100%;height:${safeItemSize}px;`,
+        `position:absolute;top:${index * itemSize}px;left:0;width:100%;height:${itemSize}px;`,
       )}
     {/each}
   </div>

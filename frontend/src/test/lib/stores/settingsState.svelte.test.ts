@@ -59,4 +59,11 @@ describe("settingsState", () => {
     expect(payload).not.toHaveProperty("art_download_workers");
     expect(payload).not.toHaveProperty("theme_download_workers");
   });
+
+  it("names the chosen servers in a sentence", () => {
+    settingsState.load(appSettings({ media_servers: mediaServers("plex", "jellyfin", "emby") }));
+    expect(settingsState.serverNames([1, 2, 3])).toBe("Plex, Jellyfin and Emby");
+    expect(settingsState.serverNames([2])).toBe("Jellyfin");
+    expect(settingsState.serverNames([])).toBe("media server");
+  });
 });

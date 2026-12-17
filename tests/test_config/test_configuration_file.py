@@ -2,6 +2,7 @@
 
 lazy import os
 lazy from pathlib import Path
+lazy from types import SimpleNamespace
 
 lazy import pytest
 lazy from pydantic import ValidationError
@@ -111,3 +112,27 @@ def test_a_media_server_secret_linked_from_outside_the_folder_is_left_out(
     ):
         load_configuration(Settings, tmp_path / "absent.env")
     assert "MEDIA_SERVER_PLEX_API_KEY" not in str(refused.value)
+
+
+def test_a_secret_folder_entry_that_is_no_file_holds_no_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "media_server_plex_api_key").mkdir()
+    monkeypatch.setattr(config, "SECRETS_DIR", tmp_path)
+    monkeypatch.setenv("MEDIA_SERVERS", "Plex")
+    monkeypatch.setenv("MEDIA_SERVER_PLEX_TYPE", "plex")
+    monkeypatch.setenv("MEDIA_SERVER_PLEX_URL", "http://127.0.0.1:1")
+    monkeypatch.setenv("AUTH_MODE", "none")
+
+    with pytest.raises(ValidationError, match="MEDIA_SERVER_PLEX_API_KEY"):
+        load_configuration(Settings, tmp_path / "absent.env")
+
+
+def test_a_file_is_written_where_files_have_no_owner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(config, "os", SimpleNamespace(name="nt"))
+
+    write_configuration(tmp_path / "overture.env", {"KEY": "value"})
+
+    assert (tmp_path / "overture.env").read_text() == "KEY='value'\n"

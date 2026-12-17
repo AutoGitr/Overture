@@ -30,8 +30,8 @@ class ScheduledJob:
     job_id: str
     func: Callable[[], Coroutine[Any, Any, None]]
     next_run_time: datetime
-    cron_expression: str | None = None
-    interval_minutes: int | None = None
+    #: The cron expression it runs on, or the time between two runs.
+    repeat: str | timedelta
 
 
 class SchedulerService:
@@ -114,7 +114,7 @@ class SchedulerService:
         self._jobs[job_id] = ScheduledJob(
             job_id=job_id,
             func=func,
-            cron_expression=normalized,
+            repeat=normalized,
             next_run_time=next_run,
         )
         self._wake_event.set()
@@ -137,14 +137,12 @@ class SchedulerService:
             self.remove_job(job_id)
             return False
 
-        now = utc_now()
-        next_run = now + timedelta(minutes=minutes)
-
+        interval = timedelta(minutes=minutes)
         self._jobs[job_id] = ScheduledJob(
             job_id=job_id,
             func=func,
-            interval_minutes=minutes,
-            next_run_time=next_run,
+            repeat=interval,
+            next_run_time=utc_now() + interval,
         )
         self._wake_event.set()
         return True
@@ -183,7 +181,9 @@ class SchedulerService:
         return ScheduledJobInfo(
             enabled=True,
             next_run=job.next_run_time,
-            cron_expression=job.cron_expression if include_trigger else None,
+            cron_expression=job.repeat
+            if include_trigger and isinstance(job.repeat, str)
+            else None,
         )
 
     def _dispatch(self, job: ScheduledJob) -> asyncio.Task[None]:
@@ -211,29 +211,29 @@ class SchedulerService:
         return task
 
     async def _run_loop(self) -> None:
-        while not self._closed:
+        while True:
             self._wake_event.clear()
             now = utc_now()
             for job in self._jobs.values():
                 if job.next_run_time > now:
                     continue
                 due = job.next_run_time
-                if job.interval_minutes is not None:
-                    interval = timedelta(minutes=job.interval_minutes)
+                repeat = job.repeat
+                if isinstance(repeat, timedelta):
                     # Coalesce missed runs without shifting the interval's phase.
                     job.next_run_time += (
-                        (now - job.next_run_time) // interval + 1
-                    ) * interval
-                    due = job.next_run_time - interval
-                elif job.cron_expression is not None:
+                        (now - job.next_run_time) // repeat + 1
+                    ) * repeat
+                    due = job.next_run_time - repeat
+                else:
                     if now - due > timedelta(minutes=5):
                         due = next_run_after(
-                            job.cron_expression,
+                            repeat,
                             now - timedelta(minutes=5, microseconds=1),
                             tz=self._app_config.tzinfo,
                         ).astimezone(UTC)
                     job.next_run_time = next_run_after(
-                        job.cron_expression, now, tz=self._app_config.tzinfo
+                        repeat, now, tz=self._app_config.tzinfo
                     ).astimezone(UTC)
                 # Preserve the five-minute grace period for delayed executions.
                 if timedelta(0) <= now - due <= timedelta(minutes=5):

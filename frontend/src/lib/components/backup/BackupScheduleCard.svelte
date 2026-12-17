@@ -9,6 +9,7 @@
   import { invalidateTags } from "../../rest/cache";
   import { createNotifier } from "../../stores/notificationState.svelte";
   import { draftOf } from "../../utils/draft.svelte";
+  import { present } from "../../utils/present";
   import { errorMessage } from "../../utils/errors";
   import { formatInstant } from "../../utils/popupFormat";
   import CronScheduleField from "../schedules/CronScheduleField.svelte";
@@ -45,11 +46,10 @@
   );
 
   async function saveSchedule() {
-    if (!canEdit || !draft.current) return;
     feedback.clear();
     try {
       const updated = await saveScheduleRequest.mutateAsync({
-        body: $state.snapshot(draft.current),
+        body: $state.snapshot(present(draft.current, "The backup schedule")),
       });
       queryClient.setQueryData(getBackupScheduleOptions().queryKey, updated);
       draft.current = editable(updated);

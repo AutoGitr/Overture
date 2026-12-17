@@ -1,3 +1,4 @@
+import { uiState } from "../../../lib/stores/uiState.svelte";
 import { fireEvent, screen, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getItemOptions } from "../../../generated/rest/@tanstack/svelte-query.gen";
@@ -5,7 +6,7 @@ import type { DatabaseRecord, MediaItemRead } from "../../../generated/rest/type
 import DbRecordPopup from "../../../lib/popups/DbRecordPopup.svelte";
 import { queryClient } from "../../../lib/rest/queryClient";
 import { goToCatalogEntry, goToItem, navigate, route } from "../../../lib/router/routes";
-import { mockFetchRoutes } from "../../helpers/fetch";
+import { mockFetchRoutes, mockOutage } from "../../helpers/fetch";
 import {
   catalogDetail,
   catalogEntry,
@@ -14,7 +15,7 @@ import {
   catalogRecordItem,
   catalogRecordSeason,
 } from "../../helpers/fixtures";
-import { renderWithQueryClient } from "../../helpers/render";
+import { renderWithQueryClient, retryEach } from "../../helpers/render";
 
 const alien = mediaItem({ id: 7, title: "Alien", tmdb_id: 348 });
 const notFound = { found: false, item: null, seasons: [] };
@@ -215,5 +216,43 @@ describe("DbRecordPopup", () => {
     // A local draft is inspectable beside the synced catalog row.
     const draft = await screen.findByRole("heading", { name: "Local draft" });
     expect(draft.closest("section")).toHaveTextContent("https://image.test/draft.jpg");
+  });
+
+  it("marks a copied field only for a moment", async () => {
+    mockFetchRoutes({
+      "/api/library/items/7/record": alienRecord,
+      "/api/catalog/items/7/record": notFound,
+    });
+    stubClipboard(vi.fn().mockResolvedValue(undefined));
+    await renderPopup();
+    const title = await screen.findByRole("button", { name: /^title / });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await fireEvent.click(title);
+    await vi.waitFor(() => expect(title.querySelector(".text-success")).not.toBeNull());
+    vi.advanceTimersByTime(1500);
+    await vi.waitFor(() => expect(title.querySelector(".text-success")).toBeNull());
+  });
+
+  it("retries an OvertureDB record that cannot be read beside a stored one", async () => {
+    const outage = mockOutage({ "/api/catalog/items/7/record": notFound });
+    const down = fetch;
+    mockFetchRoutes({
+      "/api/library/items/7/record": { stored: [], values: {}, derived: { art_status: "missing" } },
+      "/api/catalog/items/7/record": async () => down("/api/catalog/items/7/record"),
+    });
+    await renderPopup();
+    expect(await screen.findByRole("heading", { name: "Derived by the API" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /^Stored in/ })).toBeNull();
+    outage.restore();
+    await retryEach("OvertureDB record");
+    expect(await screen.findByText("OvertureDB has no entry for this.")).toBeInTheDocument();
+  });
+
+  it.each(["Close popup", "Close"])("closes with %s", async (name) => {
+    mockFetchRoutes({});
+    uiState.openPopupByName("database");
+    await renderPopup();
+    await fireEvent.click(screen.getByRole("button", { name }));
+    expect(uiState.openPopup).toBeNull();
   });
 });

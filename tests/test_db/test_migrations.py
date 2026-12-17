@@ -36,6 +36,7 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database, alembic_config, run_migrations
 lazy from overture.domain import MediaType
 lazy from overture.migrations.head import versions_at_head
+lazy from overture.runtime_paths import database_path
 lazy from overture.schemas.sync import SyncScheduleConfig
 
 
@@ -450,6 +451,12 @@ def test_collections_move_to_their_libraries_and_groups_are_shared() -> None:
         _seed_group(conn, "show", "Same", 3)
         _seed_group(conn, "movie", "Differ", 1)
         _seed_group(conn, "show", "Differ", 2)
+        # The name the shows' half would take is a group's already.
+        _seed_group(conn, "movie", "Clash", 1)
+        _seed_group(conn, "show", "Clash", 2)
+        _seed_group(conn, "movie", "Clash (Shows)", None)
+        _seed_group(conn, "movie", "Alike", 4)
+        _seed_group(conn, "show", "Alike", 4)
         conn.execute(
             text(
                 "INSERT INTO saved_schedules (kind, name, enabled, "
@@ -458,6 +465,11 @@ def test_collections_move_to_their_libraries_and_groups_are_shared() -> None:
                 "'{}', '2026-01-01', '2026-01-01')"
             ),
             {"payload": '{"collection_groups": ["Differ"]}'},
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO saved_schedules (kind, name, enabled, cron_expression, "
+            "payload_json, state_json, created_at, updated_at) VALUES ('sync', "
+            "'Titles', 1, '0 3 * * *', '{}', '{}', '2026-01-01', '2026-01-01')"
         )
 
         command.upgrade(config, "e1f4a7c92b3d")
@@ -476,7 +488,15 @@ def test_collections_move_to_their_libraries_and_groups_are_shared() -> None:
         # Groups that agree merge; ones that differ keep every setting.
         assert conn.exec_driver_sql(
             "SELECT name, minimum_items FROM collection_groups ORDER BY name"
-        ).all() == [("Differ", 1), ("Differ (Shows)", 2), ("Same", 3)]
+        ).all() == [
+            ("Alike", 4),
+            ("Clash", 1),
+            ("Clash (Shows)", None),
+            ("Clash (Shows)+", 2),
+            ("Differ", 1),
+            ("Differ (Shows)", 2),
+            ("Same", 3),
+        ]
         assert conn.exec_driver_sql(
             "SELECT id, collection_group FROM media_collections ORDER BY id"
         ).all() == [
@@ -488,7 +508,7 @@ def test_collections_move_to_their_libraries_and_groups_are_shared() -> None:
         ]
         assert (
             conn.exec_driver_sql(
-                "SELECT payload_json FROM saved_schedules"
+                "SELECT payload_json FROM saved_schedules WHERE name = 'Nightly'"
             ).scalar_one()
             == '{"collection_groups": ["Differ", "Differ (Shows)"]}'
         )
@@ -529,6 +549,10 @@ def test_collections_move_to_their_libraries_and_groups_are_shared() -> None:
         assert conn.exec_driver_sql(
             "SELECT name, media_type FROM collection_groups ORDER BY name, media_type"
         ).all() == [
+            ("Alike", "movie"),
+            ("Clash", "movie"),
+            ("Clash (Shows)", "movie"),
+            ("Clash (Shows)+", "movie"),
             ("Differ", "movie"),
             ("Differ (Shows)", "show"),
             ("Same", "movie"),
@@ -1236,6 +1260,16 @@ def test_collection_poster_styles_split_into_individual_matte_and_overlay() -> N
             "VALUES ('collection', 10, "
             "'" + json.dumps(_V3_COLLECTION_DRAFT) + "', '2026-08-26T12:00:00Z')"
         )
+        plain = {
+            key: value
+            for key, value in _V3_COLLECTION_DRAFT.items()
+            if key != "consistent_poster_url"
+        }
+        conn.exec_driver_sql(
+            "INSERT INTO catalog_drafts (media_type, tmdb_id, entry, updated_at) "
+            "VALUES ('collection', 11, ?, '2026-08-26T12:00:00Z')",
+            (json.dumps({**plain, "tmdb_id": 11}),),
+        )
 
         command.upgrade(config, "a4e9c2b8f517")
 
@@ -1255,7 +1289,9 @@ def test_collection_poster_styles_split_into_individual_matte_and_overlay() -> N
                 "https://theposterdb.com/api/assets/2503",
             )
         ]
-        (draft_json,) = conn.exec_driver_sql("SELECT entry FROM catalog_drafts").one()
+        (draft_json,) = conn.exec_driver_sql(
+            "SELECT entry FROM catalog_drafts WHERE tmdb_id = 10"
+        ).one()
         assert json.loads(draft_json) == {
             "media_type": "collection",
             "title": "Saga",
@@ -1280,8 +1316,12 @@ def test_collection_poster_styles_split_into_individual_matte_and_overlay() -> N
                 "https://theposterdb.com/api/assets/2503",
             )
         ]
-        (draft_json,) = conn.exec_driver_sql("SELECT entry FROM catalog_drafts").one()
-        assert json.loads(draft_json) == _V3_COLLECTION_DRAFT
+        assert [
+            json.loads(entry)
+            for entry in conn.exec_driver_sql(
+                "SELECT entry FROM catalog_drafts ORDER BY tmdb_id"
+            ).scalars()
+        ] == [_V3_COLLECTION_DRAFT, {**plain, "tmdb_id": 11}]
 
 
 def test_collection_poster_links_take_the_style_overturedb_holds_them_as() -> None:
@@ -1306,12 +1346,24 @@ def test_collection_poster_links_take_the_style_overturedb_holds_them_as() -> No
             "(2, 2, 'poster', 'https://image.tmdb.org/t/p/original/o.jpg', 0), "
             "(3, 1, 'background', 'https://image.tmdb.org/t/p/original/b.jpg', 0)"
         )
+        # A poster from a site OvertureDB takes no links of is its own choice.
+        conn.exec_driver_sql(
+            "INSERT INTO media_collections (id, title, tmdb_collection_id, kind, "
+            "order_type, child_count, visible_home, visible_shared, "
+            "visible_library, monitored, deselected, unsynced) VALUES "
+            "(3, 'Third', 10, 'regular', 'release.asc', 0, 0, 0, 0, 1, 0, 0)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO art_slots (id, collection_id, art_type, url, "
+            "generated_title_only) VALUES "
+            "(4, 3, 'poster', 'https://example.com/poster.jpg', 0)"
+        )
 
         command.upgrade(config, "b6f1d3a8e524")
 
         assert conn.exec_driver_sql(
             "SELECT id, poster_style FROM art_slots ORDER BY id"
-        ).all() == [(1, "matte"), (2, "individual"), (3, None)]
+        ).all() == [(1, "matte"), (2, "individual"), (3, None), (4, "individual")]
         with pytest.raises(IntegrityError):
             conn.exec_driver_sql(
                 "UPDATE art_slots SET poster_style = NULL WHERE id = 1"
@@ -1384,6 +1436,14 @@ def test_one_servers_titles_become_copies_of_server_one_and_back() -> None:
                 "'{\"checkpoint\": \"2026-01-01T00:00:00Z\"}', '2026-01-01', "
                 "'2026-01-01')"
             ),
+            (
+                "INSERT INTO saved_schedules (id, kind, name, cron_expression, "
+                "enabled, payload, state, created_at, updated_at) VALUES "
+                "(2, 'sync', 'Plain', '* * * * *', 1, '{}', '{}', "
+                "'2026-01-01', '2026-01-01'), "
+                "(3, 'sync', 'Null', '* * * * *', 1, "
+                "'{\"library_id\": \"7\"}', 'null', '2026-01-01', '2026-01-01')"
+            ),
         ):
             conn.exec_driver_sql(statement)
 
@@ -1409,7 +1469,9 @@ def test_one_servers_titles_become_copies_of_server_one_and_back() -> None:
             (
                 '{"library_ids": ["1:7"]}',
                 '{"checkpoints": {"1": "2026-01-01T00:00:00Z"}}',
-            )
+            ),
+            ("{}", "{}"),
+            ('{"library_id": "1:7"}', "null"),
         ]
         assert not conn.exec_driver_sql(
             "SELECT 1 FROM task_schedule WHERE task_name = 'sync_server'"
@@ -1434,7 +1496,9 @@ def test_one_servers_titles_become_copies_of_server_one_and_back() -> None:
             (
                 '{"library_ids": ["7"]}',
                 '{"checkpoint": "2026-01-01T00:00:00Z"}',
-            )
+            ),
+            ("{}", "{}"),
+            ('{"library_id": "7"}', "null"),
         ]
 
 
@@ -1522,6 +1586,10 @@ def test_saved_filters_become_one_per_name_for_movies_and_shows() -> None:
             (4, "show", "New", '{"mode": "any"}'),
             (5, "movie", "Picks", ids),
             (6, "show", "Picks", ids),
+            (7, "movie", "Old", '{"mode": "all"}'),
+            (8, "show", "Old", '{"mode": "any"}'),
+            (9, "movie", "Old (shows)", '{"mode": "all"}'),
+            (10, "movie", "Old (shows 2)", '{"mode": "all"}'),
         ):
             conn.exec_driver_sql(
                 "INSERT INTO saved_filters (id, media_type, name, criteria, "
@@ -1541,6 +1609,10 @@ def test_saved_filters_become_one_per_name_for_movies_and_shows() -> None:
             (4, "New (shows)", None),
             (5, "Picks", "movie"),
             (6, "Picks (shows)", "show"),
+            (7, "Old", None),
+            (8, "Old (shows 3)", None),
+            (9, "Old (shows)", None),
+            (10, "Old (shows 2)", None),
         ]
         with pytest.raises(IntegrityError):
             conn.exec_driver_sql(
@@ -1557,6 +1629,10 @@ def test_saved_filters_become_one_per_name_for_movies_and_shows() -> None:
             (4, "movie"),
             (5, "movie"),
             (6, "show"),
+            (7, "movie"),
+            (8, "movie"),
+            (9, "movie"),
+            (10, "movie"),
         ]
 
 
@@ -1643,6 +1719,7 @@ def test_collection_conditions_name_collections_by_id_and_by_title_again() -> No
                 _collection_condition("top"),
                 _collection_condition("Saga", "is_not"),
                 _collection_condition("Gone"),
+                {"kind": "field", "field": "year", "operator": "is", "value": 1977},
             ],
             "groups": [],
         }
@@ -1680,6 +1757,7 @@ def test_collection_conditions_name_collections_by_id_and_by_title_again() -> No
                 _collection_condition("3"),
                 _collection_condition("4", "is_not"),
                 _collection_condition("0"),
+                {"kind": "field", "field": "year", "operator": "is", "value": 1977},
             ],
             "groups": [],
         }
@@ -1712,6 +1790,7 @@ def test_collection_conditions_name_collections_by_id_and_by_title_again() -> No
             "Top",
             "Saga",
             "0",
+            1977,
         ]
 
 
@@ -2457,16 +2536,39 @@ def test_a_collection_naming_several_franchises_is_none_of_them() -> None:
             "media_type, server_id, criteria) VALUES (?, ?, '1:1', 'movie', 1, ?)",
             (3, 3, _franchise_criteria(10, 1241)),
         )
+        # The franchise is named in a nested group, beside another source.
+        nested = {
+            "mode": "all",
+            "conditions": [
+                {
+                    "kind": "source",
+                    "operator": "is",
+                    "source": {"type": "tmdb_list", "list_id": 5},
+                }
+            ],
+            "groups": [json.loads(_franchise_criteria(8091, 399))],
+        }
+        conn.exec_driver_sql(
+            "INSERT INTO media_collections (id, title, kind, order_type, "
+            "visible_home, visible_shared, visible_library, child_count, monitored, "
+            "deselected, unsynced, tmdb_collection_id) VALUES "
+            "(4, 'Nested', 'regular', 'release.asc', 0, 0, 0, 0, 1, 0, 0, 399)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO collection_libraries (id, collection_id, library_id, "
+            "media_type, server_id, criteria) VALUES (?, ?, '1:1', 'movie', 1, ?)",
+            (4, 4, json.dumps(nested)),
+        )
 
         command.upgrade(config, "a7e3c5f9b241")
         assert conn.exec_driver_sql(
             "SELECT id, tmdb_collection_id FROM media_collections ORDER BY id"
-        ).all() == [(1, None), (2, 8091), (3, 1241)]
+        ).all() == [(1, None), (2, 8091), (3, 1241), (4, None)]
 
         command.downgrade(config, "d2f8a4c6e913")
         assert conn.exec_driver_sql(
             "SELECT id, tmdb_collection_id FROM media_collections ORDER BY id"
-        ).all() == [(1, None), (2, 8091), (3, 1241)]
+        ).all() == [(1, None), (2, 8091), (3, 1241), (4, None)]
 
 
 def test_a_collection_or_set_keeps_the_preset_item_it_was_saved_from() -> None:
@@ -2801,6 +2903,12 @@ def test_jobs_take_the_names_of_their_operations() -> None:
                 "log_total, cleared) VALUES (?, ?, '2026-01-01', ?, ?, 0, 0, 0)",
                 (run_id, kind, event, summary(kind, event.rsplit(".", 1)[1])),
             )
+        # A summary that names no job has no name to take.
+        conn.exec_driver_sql(
+            "INSERT INTO job_runs (id, kind, started_at, event, summary, total, "
+            "log_total, cleared) VALUES ('bare', 'bulk_art', '2026-01-01', "
+            "'match.failed', '{}', 0, 0, 0)"
+        )
         conn.exec_driver_sql(
             "INSERT INTO notification_rules (kind, failed, stopped, completed, "
             "scheduled_only) VALUES ('server_audit', 1, 0, 'never', 0), "
@@ -2811,7 +2919,8 @@ def test_jobs_take_the_names_of_their_operations() -> None:
             return [
                 (kind, event, json.loads(data)["job"]["kind"])
                 for kind, event, data in conn.exec_driver_sql(
-                    "SELECT kind, event, summary FROM job_runs ORDER BY id"
+                    "SELECT kind, event, summary FROM job_runs "
+                    "WHERE id != 'bare' ORDER BY id"
                 )
             ]
 
@@ -2821,6 +2930,9 @@ def test_jobs_take_the_names_of_their_operations() -> None:
 
         command.upgrade(config, "b8d4f2a6c193")
         assert stored() == expected(3)
+        assert conn.exec_driver_sql(
+            "SELECT kind, event, summary FROM job_runs WHERE id = 'bare'"
+        ).all() == [("assets_art", "assets.art.failed", "{}")]
         assert conn.exec_driver_sql(
             "SELECT kind FROM notification_rules ORDER BY kind"
         ).scalars().all() == ["audit", "backup"]
@@ -2844,12 +2956,13 @@ def test_a_backup_schedule_keeps_the_backups_of_recent_upgrades() -> None:
         for schedule_id, kind, stored in (
             (1, "backup", {"retention": retention}),
             (2, "catalog", {"last_status": "never_synced"}),
+            (3, "backup", {"retention": retention}),
         ):
             conn.exec_driver_sql(
                 "INSERT INTO saved_schedules (id, kind, name, cron_expression, "
                 "enabled, payload, state, created_at, updated_at) VALUES "
                 "(?, ?, ?, '0 3 * * *', 1, ?, '{}', '2026-01-01', '2026-01-01')",
-                (schedule_id, kind, kind, json.dumps(stored)),
+                (schedule_id, kind, f"{kind} {schedule_id}", json.dumps(stored)),
             )
 
         def payloads() -> list[object]:
@@ -2865,6 +2978,7 @@ def test_a_backup_schedule_keeps_the_backups_of_recent_upgrades() -> None:
         assert payloads() == [
             {"retention": retention},
             {"last_status": "never_synced"},
+            {"retention": retention},
         ]
         conn.exec_driver_sql(
             "UPDATE saved_schedules SET payload = ? WHERE id = 1",
@@ -2875,6 +2989,7 @@ def test_a_backup_schedule_keeps_the_backups_of_recent_upgrades() -> None:
         assert payloads() == [
             {"retention": retention},
             {"last_status": "never_synced"},
+            {"retention": retention},
         ]
 
 
@@ -3149,3 +3264,95 @@ def test_owners_and_creation_dates_are_required() -> None:
 
         command.downgrade(config, "b3d9f6a2c471")
         conn.exec_driver_sql("UPDATE download_jobs SET media_item_id = NULL")
+
+
+def test_a_group_out_of_the_sync_gets_no_schedule_and_names_never_clash() -> None:
+    with _at_revision("c9e4f1b7a2d3") as (conn, config):
+        _seed_settings(conn)
+        conn.exec_driver_sql(
+            "INSERT INTO collection_groups (id, server_type, name, separator, "
+            "sync_enabled, sync_schedule) VALUES "
+            "(1, 'plex', 'Ungrouped', 0, 0, NULL), "
+            "(2, 'plex', 'Sagas', 0, 1, '0 4 * * *')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO saved_schedules (kind, name, enabled, cron_expression, "
+            "payload, state, created_at, updated_at) VALUES ('sync', "
+            "'Collections (0 4 * * *)', 1, '0 5 * * *', '{}', '{}', "
+            "'2026-01-01', '2026-01-01')"
+        )
+
+        command.upgrade(config, "b4d7e2a9c815")
+
+        assert conn.exec_driver_sql(
+            "SELECT name, cron_expression FROM saved_schedules ORDER BY id"
+        ).all() == [
+            ("Collections (0 4 * * *)", "0 5 * * *"),
+            ("Collections (0 4 * * *) (collections)", "0 4 * * *"),
+        ]
+
+
+def test_a_group_takes_back_the_separator_it_lost() -> None:
+    with _at_revision("c9e4f1b7a2d3") as (conn, config):
+        _seed_settings(conn)
+        command.upgrade(config, "b4d7e2a9c815")
+        conn.exec_driver_sql(
+            "INSERT INTO collection_groups (id, server_type, name, separator) "
+            "VALUES (1, 'plex', 'Sagas', 1), (2, 'plex', 'Studios', 1)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO libraries (id, media_type, title) "
+            "VALUES ('7', 'movie', 'Movies')"
+        )
+        for collection_id, title, group_id, criteria in (
+            (1, "SAGAS", 1, '{"conditions": [], "groups": [], "mode": "all"}'),
+            (2, "Studios", 2, '{"conditions": [{"kind": "field"}], "mode": "all"}'),
+        ):
+            conn.exec_driver_sql(
+                "INSERT INTO media_collections (id, server_type, kind, title, "
+                "order_type, visible_home, visible_shared, visible_library, "
+                "child_count, monitored, unsynced, deselected, group_id) VALUES "
+                "(?, 'plex', 'regular', ?, 'release.asc', 0, 0, 0, 0, 1, 0, 0, ?)",
+                (collection_id, title, group_id),
+            )
+            conn.exec_driver_sql(
+                "INSERT INTO collection_rules (collection_id, smart) VALUES (?, 0)",
+                (collection_id,),
+            )
+            conn.exec_driver_sql(
+                "INSERT INTO collection_libraries (collection_id, library_id, "
+                "media_type, criteria) VALUES (?, '7', 'movie', ?)",
+                (collection_id, criteria),
+            )
+
+        command.upgrade(config, "e8a3c5d1f702")
+
+        # A collection that selects titles is no separator, whatever its title.
+        assert conn.exec_driver_sql(
+            "SELECT id, kind FROM media_collections ORDER BY id"
+        ).all() == [(1, "separator"), (2, "regular")]
+
+
+def test_the_alembic_command_migrates_the_configured_database(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("OVERTURE_CONFIG_DIR", str(tmp_path))
+    alembic_logger = logging.getLogger("alembic")
+    monkeypatch.setattr(alembic_logger, "level", alembic_logger.level)
+    first = min(
+        ScriptDirectory.from_config(alembic_config()).walk_revisions(),
+        key=lambda revision: revision.down_revision is not None,
+    ).revision
+
+    command.upgrade(alembic_config(), first)
+
+    with sqlite3.connect(database_path(tmp_path)) as conn:
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchall() == [
+            (first,)
+        ]
+    conn.close()
+    # Offline, it prints the statements instead of running them.
+    command.upgrade(alembic_config(), first, sql=True)
+    assert "CREATE TABLE media_items" in capsys.readouterr().out

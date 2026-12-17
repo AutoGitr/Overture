@@ -2,19 +2,21 @@
 
 lazy import sqlite3
 lazy import zoneinfo
+lazy from contextlib import closing
 lazy from datetime import UTC, datetime, timedelta
 lazy from pathlib import Path
 lazy from typing import override
 
 lazy import pytest
 
-lazy from overture.schemas.backup import BackupRetention
+lazy from overture.schemas.backup import BackupCreatedResponse, BackupRetention
+lazy from overture.services.backup import files
 lazy from overture.services.backup.files import (
     BackupStore,
     DatedBackup,
     retained_backups,
 )
-lazy from overture.utils.errors import OvertureError
+lazy from overture.utils.errors import ConflictError, OvertureError
 
 _LATEST_TWO = BackupRetention(latest=2, daily=0, weekly=0, monthly=0)
 
@@ -253,3 +255,58 @@ def test_retention_keeps_the_backups_of_the_most_recent_upgrades() -> None:
     assert retained_backups(backups, only.model_copy(update={"upgrades": 0})) == {
         Path("9")
     }
+
+
+async def test_a_stopping_store_takes_no_more_backups(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    await store.close()
+
+    with pytest.raises(ConflictError, match="stopping"):
+        await store.create(retention=None)
+
+
+async def test_a_database_that_is_damaged_is_not_kept_as_a_backup(
+    tmp_path: Path,
+) -> None:
+    store = _store(tmp_path)
+    _create_database(store)
+    with closing(sqlite3.connect(store.database_path)) as connection:
+        connection.execute("CREATE TABLE checked (n INTEGER CHECK (n > 0))")
+        connection.execute("PRAGMA ignore_check_constraints=ON")
+        connection.execute("INSERT INTO checked VALUES (-1)")
+        connection.commit()
+
+    with pytest.raises(OvertureError, match="integrity check failed"):
+        await store.create(retention=None)
+    assert store.list_backups() == []
+
+    store.database_path.write_bytes(b"no database at all" * 100)
+    with pytest.raises(OvertureError, match="Could not write the backup"):
+        await store.create(retention=None)
+
+
+def test_backups_that_cannot_be_read_are_not_listed(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    store.directory.mkdir()
+    (store.directory / "overture_20260101_030000.db").symlink_to(tmp_path / "gone")
+
+    assert store.list_backups() == []
+
+
+async def test_a_second_backup_is_refused_while_one_is_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store(tmp_path)
+    refused: list[str] = []
+
+    async def writing(*_args: object) -> BackupCreatedResponse:
+        with pytest.raises(ConflictError, match="already in progress"):
+            await store.create(retention=None, reject_if_busy=True)
+        refused.append("second")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(files, "owned_thread", writing)
+
+    with pytest.raises(OvertureError, match="disk full"):
+        await store.create(retention=None, reject_if_busy=True)
+    assert refused == ["second"]

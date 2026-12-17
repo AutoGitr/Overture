@@ -6,7 +6,7 @@ import type {
   SidebarSource,
   SidebarTab,
 } from "../utils/sidebar/sidebarShared";
-import { readJson, stringOption, writeJson } from "../utils/storage";
+import { choice, readJson, writeJson } from "../utils/storage";
 import type { CollectionPosterStyle } from "../../generated/rest/types.gen";
 import { COLLECTION_POSTER_STYLES } from "../utils/collections/collectionPosters";
 import { settingsState } from "./settingsState.svelte";
@@ -31,19 +31,13 @@ class UiState {
   /** The sidebar section the search belongs to. */
   #searchSection = "";
   collectionListing = $state<CollectionListing>(
-    readJson<unknown>("overture_collection_view", "groups") === "collections"
-      ? "collections"
-      : "groups",
+    readJson("overture_collection_view", choice(["groups", "collections"], "groups")),
   );
   mobileShowDetail = $state(false);
 
   /** Which OvertureDB poster the catalog's collections show and edit. */
   catalogPosters = $state<CollectionPosterStyle>(
-    stringOption(
-      readJson<unknown>("overture_catalog_posters", null),
-      COLLECTION_POSTER_STYLES,
-      "individual",
-    ),
+    readJson("overture_catalog_posters", choice(COLLECTION_POSTER_STYLES, "individual")),
   );
 
   setCatalogPosters(posters: CollectionPosterStyle) {
@@ -139,7 +133,7 @@ class UiState {
 
   /** Start the search over after back, forward or a link changed the section. */
   followSection() {
-    if (this.sidebarSection !== this.#searchSection) this.#startSearch(this.sidebarSection);
+    this.#startSearch(this.sidebarSection);
   }
 }
 

@@ -289,7 +289,7 @@ async def test_collection_rows_show_the_poster_style_asked_for(
     assert saved.draft is not None
     assert saved.draft.poster_url_matte == matte
     (draft,) = (await db_session.exec(select(CatalogDraft))).all()
-    assert draft.entry["poster_url_matte"] == matte
+    assert draft.entry.get("poster_url_matte") == matte
     rows = {
         style: await browser.list_entries(CatalogMediaType.COLLECTION, posters=style)
         for style in CollectionPosterStyle
@@ -654,3 +654,109 @@ def test_a_collection_names_the_image_its_lead_copy_shows() -> None:
 
     assert led.server_poster_version == text_digest("/lead.jpg", 16)
     assert unheld.server_poster_version is None
+
+
+async def test_a_catalog_of_collections_alone_replaces_the_stored_titles(
+    browser: CatalogBrowser,
+    db_session: AsyncSession,
+    tmp_path: Path,
+    app_config: Settings,
+) -> None:
+    payload = {**catalog_payload(), "entries": [COLLECTION]}
+    path, stage = tmp_path / "next.jsonl", tmp_path / "next.sqlite"
+    path.write_bytes(catalog_jsonl(payload))
+    await staging.prepare(path, stage, app_config=app_config)
+
+    stats = CatalogSyncStats()
+    await staging.replace(db_session, stage, utc_now(), stats)
+    await db_session.commit()
+
+    assert (stats.movies, stats.shows, stats.seasons) == (0, 0, 0)
+    detail = await browser.get_entry(CatalogMediaType.COLLECTION, "tmdb-10")
+    assert detail.entry.title == COLLECTION["title"]
+    with pytest.raises(NotFoundError):
+        await browser.get_entry(CatalogMediaType.SHOW, "tmdb-1396")
+
+
+async def test_a_movie_the_catalog_gives_no_theme_shows_it(
+    browser: CatalogBrowser, db_session: AsyncSession
+) -> None:
+    db_session.add(
+        CatalogItem(
+            media_type=MediaType.MOVIE, tmdb_id=77, title="Silent", no_theme=True
+        )
+    )
+    movie = MediaItem(id=77, media_type=MediaType.MOVIE, title="Silent", tmdb_id=77)
+    db_session.add(movie)
+    await db_session.commit()
+
+    detail = await browser.get_entry(CatalogMediaType.MOVIE, "tmdb-77")
+    assert detail.entry.no_theme is True
+
+    # The flag counts only while the catalog's No theme entries are trusted.
+    for trusted in (True, False):
+        db_session.add(
+            await db_session.merge(AppSettings(id=1, overturedb_no_theme=trusted))
+        )
+        await apply_needs(db_session, items=[movie])
+        assert read_asset(movie, ServerAsset.THEME).needed is not trusted
+
+
+async def test_a_draft_takes_only_links_overturedb_accepts(
+    browser: CatalogBrowser,
+) -> None:
+    for change, reason in (
+        (
+            CatalogDraftUpdate(poster_url="https://art.example.test/poster.jpg"),
+            "won't accept art from art.example.test",
+        ),
+        (
+            CatalogDraftUpdate(
+                seasons=[
+                    CatalogSeason(
+                        season_num=1, poster_url="https://art.example.test/one.jpg"
+                    )
+                ]
+            ),
+            "Artwork must come from",
+        ),
+    ):
+        with pytest.raises(InvalidRequestError, match=reason):
+            await browser.save_draft(CatalogMediaType.SHOW, "tmdb-1396", change)
+
+
+async def test_a_draft_that_changes_nothing_is_not_kept(
+    browser: CatalogBrowser,
+) -> None:
+    entry = (await browser.get_entry(CatalogMediaType.SHOW, "tmdb-1396")).entry
+
+    unchanged = await browser.save_draft(
+        CatalogMediaType.SHOW, "tmdb-1396", CatalogDraftUpdate(title=entry.title)
+    )
+    discarded = await browser.discard_draft(CatalogMediaType.SHOW, "tmdb-1396")
+
+    assert unchanged.draft is None
+    assert discarded.draft is None
+
+
+async def test_a_draft_cannot_take_the_identity_of_another(
+    browser: CatalogBrowser, db_session: AsyncSession
+) -> None:
+    db_session.add(CatalogItem(media_type=MediaType.SHOW, title="Other", tmdb_id=77))
+    await db_session.commit()
+    await browser.save_draft(
+        CatalogMediaType.SHOW, "tmdb-1396", CatalogDraftUpdate(title="Renamed")
+    )
+
+    with pytest.raises(ConflictError, match="already uses this identity"):
+        await browser.save_draft(
+            CatalogMediaType.SHOW, "tmdb-77", CatalogDraftUpdate(tmdb_id=1396)
+        )
+
+
+async def test_a_collection_is_found_by_its_tmdb_id_alone(
+    browser: CatalogBrowser,
+) -> None:
+    for name in ("tmdb-11", "imdb-tt0000010"):
+        with pytest.raises(NotFoundError):
+            await browser.get_entry(CatalogMediaType.COLLECTION, name)

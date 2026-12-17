@@ -16,6 +16,7 @@ lazy from overture.jobs.progress_log import log_entry
 lazy from overture.jobs.runner import run_managed_job
 lazy from overture.jobs.tally import AssetsTally, JobTally
 lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.job_log import LogServer
 lazy from overture.utils.errors import NotFoundError
 lazy from tests.helpers.runtime_helpers import JobProbe
 
@@ -265,3 +266,42 @@ async def test_a_log_pages_by_outcome(
         6,
         ["Movie 4", "Movie 5"],
     )
+
+
+async def test_a_log_leaves_out_the_lines_of_hidden_servers(
+    database: Database,
+) -> None:
+    servers = (LogServer(1, "Plex"), None, LogServer(1, "Plex"))
+    await job_results.persist(
+        database,
+        run_id="run-1",
+        kind=JobKind.SYNC,
+        started_at=datetime(2026, 1, 1, tzinfo=UTC),
+        event="sync.completed",
+        summary={},
+        results=[],
+        log=[
+            log_entry(JobOutcome.ADDED, f"Movie {index}", "", server=server)
+            for index, server in enumerate(servers)
+        ],
+    )
+
+    page = await job_results.log_page(
+        database, "run-1", 0, 10, hidden_servers=frozenset({1})
+    )
+
+    assert (page.total, [entry.target for entry in page.items]) == (
+        1,
+        ["Movie 1"],
+    )
+
+
+async def test_results_a_failed_write_did_not_keep_are_written_next_time() -> None:
+    tally = AssetsTally()
+    tally.collect(_Row(row=1))
+    batch = tally.drain_results()
+    tally.collect(_Row(row=2))
+
+    tally.restore_results(batch)
+
+    assert tally.drain_results() == [_Row(row=1), _Row(row=2)]

@@ -1,3 +1,4 @@
+import { hasKey } from "../utils/guards";
 import type {
   ArtCandidate,
   CollectionRead,
@@ -198,7 +199,7 @@ export function collectionPosterOriginalUrl(collection: CollectionRead | null): 
 /** Where a candidate comes from, by its source's name when it is a known one. */
 export function candidateSourceLabel(art: ArtCandidate): string | null {
   if (!art.source) return null;
-  return Object.hasOwn(SELECTED_ART_SOURCE_LABELS, art.source)
-    ? SELECTED_ART_SOURCE_LABELS[art.source as keyof typeof SELECTED_ART_SOURCE_LABELS]
+  return hasKey(SELECTED_ART_SOURCE_LABELS, art.source)
+    ? SELECTED_ART_SOURCE_LABELS[art.source]
     : art.source;
 }

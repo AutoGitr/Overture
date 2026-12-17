@@ -47,7 +47,8 @@
   {#if form.generator}
     {const generator = $derived(form.generator)}
     <SetSetupFields
-      bind:generator={() => generator, (next) => (form.generator = next)}
+      dimension={generator.dimension}
+      bind:titleFormat={generator.title_format}
       dimensions={form.dimensions}
       onchoose={(dimension) => form.chooseDimension(dimension)}
     />

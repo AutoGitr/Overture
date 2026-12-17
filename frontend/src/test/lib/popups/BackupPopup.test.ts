@@ -1,3 +1,4 @@
+import { uiState } from "../../../lib/stores/uiState.svelte";
 import { fireEvent, screen, waitFor } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -184,5 +185,37 @@ describe("BackupPopup retention feedback", () => {
     listBackups.mockClear();
     await fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
     await waitFor(() => expect(listBackups).toHaveBeenCalled());
+  });
+
+  it("saves the schedule turned off, or says why it could not", async () => {
+    updateBackupSchedule.mockRejectedValueOnce(new ApiError("The disk is full", 500));
+    renderWithQueryClient(BackupPopup);
+    await fireEvent.click(await screen.findByLabelText("Enable scheduled backups"));
+    expect(screen.getByText("Schedule is disabled.")).toBeInTheDocument();
+
+    await fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
+    expect(await screen.findByText("The disk is full")).toBeInTheDocument();
+    expect(screen.getByLabelText("Enable scheduled backups")).not.toBeChecked();
+
+    updateBackupSchedule.mockResolvedValue({ ...schedule, enabled: false });
+    await fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
+    expect(await screen.findByText("Backup schedule saved.")).toBeInTheDocument();
+    expect(updateBackupSchedule).toHaveBeenLastCalledWith(
+      expect.objectContaining({ body: expect.objectContaining({ enabled: false }) }),
+    );
+  });
+
+  it("says a backup is being made once it takes a while", async () => {
+    createBackup.mockReturnValue(new Promise(() => {}));
+    renderWithQueryClient(BackupPopup);
+    await fireEvent.click(screen.getByRole("button", { name: "Back up now" }));
+    expect(await screen.findByRole("button", { name: "Backing up..." })).toBeDisabled();
+  });
+
+  it.each(["Close popup", "Close"])("closes with %s", async (name) => {
+    uiState.openPopupByName("backup");
+    renderWithQueryClient(BackupPopup);
+    await fireEvent.click(screen.getByRole("button", { name }));
+    expect(uiState.openPopup).toBeNull();
   });
 });

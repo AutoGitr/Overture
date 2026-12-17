@@ -114,4 +114,25 @@ describe("auditRowKey", () => {
   it("keys collection rows before theme rows so collection themes align with backend keys", () => {
     expect(auditRowKey(themeRow({ item_id: null, collection_id: 4 }))).toBe("collection:4:theme:1");
   });
+
+  it("groups findings by the server they are about, and tells rows about none apart", () => {
+    const missingFile = auditResult({ item_id: 1, server_id: null, status: "local_missing" });
+    auditState.handleCompleted(
+      auditEvent({ results: [missingFile, auditResult({ item_id: 2, server_id: 1 })] }),
+    );
+
+    expect(auditState.groups.filter((group) => group.key.startsWith("server:"))).toMatchObject([
+      { key: "server:1", count: 1 },
+    ]);
+    expect(auditRowKey(missingFile)).toBe("art:1::poster:");
+  });
+
+  it("forgets the fix outcome only of the rows being fixed again", () => {
+    const rows = [1, 2].map((item_id) => auditResult({ item_id, refresh_error: "Refused" }));
+    auditState.handleCompleted(auditEvent({ results: rows }));
+
+    auditState.clearRefreshErrors(new Set([auditRowKey(rows[0]!)]));
+
+    expect(auditState.items.map((row) => row.refresh_error)).toEqual([null, "Refused"]);
+  });
 });

@@ -11,7 +11,7 @@ lazy from overture.catalog_contract.contract import (
     ART_FIELDS,
     IDENTITY_FIELDS,
     OPTIONAL_ENTRY_FIELDS,
-    POSTER_FIELDS,
+    SeasonEntry,
     catalog_art_url,
     entry_fields,
     entry_file_stem,
@@ -41,10 +41,10 @@ lazy from overture.schemas.catalog import (
     CatalogEntryRow,
 )
 lazy from overture.services.catalog.entries import (
+    COLLECTION_POSTER_FIELD,
     Entry,
     catalog_collection_entry,
     catalog_item_entry,
-    collection_poster_field,
 )
 lazy from overture.services.catalog.issue import contribution_issue
 lazy from overture.services.schedules.store import catalog_enabled
@@ -69,13 +69,6 @@ def _draft_entries(
     }
 
 
-def _with_theme_flag(entry: Entry) -> Entry:
-    """Keep ``no_theme`` only while set; a theme of OvertureDB's clears it."""
-    if entry.get("youtube_id_overturedb") or not entry.get("no_theme"):
-        entry.pop("no_theme", None)
-    return entry
-
-
 #: What the library holds for an identity: its ID and every ID it carries.
 type _Link = tuple[int, dict[str, int | str]]
 
@@ -88,25 +81,34 @@ def _identities(entry: Entry) -> list[tuple[str, int | str]]:
     ]
 
 
-def _canonical_art(entry: Entry) -> Entry:
-    """Return the entry with every artwork link in the catalog's form.
+def _proposed(entry: Entry, changes: dict[str, Any]) -> Entry:
+    """Return *entry* with *changes*, every artwork link in the catalog's form.
+
+    ``no_theme`` is kept only while set, and a theme of OvertureDB's clears it.
 
     Raises:
-        InvalidRequestError: When a link is not catalog artwork.
+        InvalidRequestError: When a link is not catalog artwork or the changed
+            entry breaks the contract.
     """
+    fields: dict[str, Any] = {**entry, **changes}
+    if fields.get("youtube_id_overturedb") or not fields.get("no_theme"):
+        fields.pop("no_theme", None)
     for name in ART_FIELDS:
-        if reason := refused_art_host(entry.get(name)):
+        if reason := refused_art_host(fields.get(name)):
             raise InvalidRequestError(reason)
     try:
         for name in ART_FIELDS:
-            if entry.get(name):
-                entry[name] = catalog_art_url(entry[name])
-        seasons: list[dict[str, Any]] = entry.get("seasons") or []
-        for season in seasons:
-            season["poster_url"] = catalog_art_url(season["poster_url"])
+            if url := fields.get(name):
+                fields[name] = catalog_art_url(url)
+        seasons: list[SeasonEntry] | None = fields.get("seasons")
+        if seasons:
+            fields["seasons"] = [
+                {**season, "poster_url": catalog_art_url(season["poster_url"])}
+                for season in seasons
+            ]
+        return validate_entry(fields)
     except ValueError as exc:
         raise InvalidRequestError(str(exc)) from exc
-    return entry
 
 
 class CatalogBrowser:
@@ -226,29 +228,30 @@ class CatalogBrowser:
         )
         effective = next((drafted[key] for key in identities if key in drafted), entry)
         poster = effective.get(
-            collection_poster_field(posters)
-            if entry["media_type"] == CatalogMediaType.COLLECTION
+            COLLECTION_POSTER_FIELD[posters]
+            if entry["media_type"] == "collection"
             else "poster_url"
         )
         return CatalogEntryRow(
-            **{
-                name: value
-                for name, value in effective.items()
-                if name not in {"seasons", *POSTER_FIELDS}
-            },
             entry_key=entry_file_stem(entry),
+            media_type=CatalogMediaType(effective["media_type"]),
+            title=effective["title"],
+            year=effective.get("year"),
+            tmdb_id=effective["tmdb_id"],
+            tvdb_id=effective.get("tvdb_id"),
+            imdb_id=effective.get("imdb_id"),
             poster_url=poster,
             poster_preview_url=art_preview_url(poster, ArtType.POSTER)
             if poster
             else None,
-            season_posters=len(effective.get("seasons") or []),
+            background_url=effective["background_url"],
+            season_posters=len(effective.get("seasons", [])),
+            youtube_id_overturedb=effective["youtube_id_overturedb"],
+            youtube_id_themerrdb=effective["youtube_id_themerrdb"],
+            no_theme=effective.get("no_theme", False),
             has_draft=any(key in drafted for key in identities),
-            library_item_id=link
-            if entry["media_type"] != CatalogMediaType.COLLECTION
-            else None,
-            library_collection_id=link
-            if entry["media_type"] == CatalogMediaType.COLLECTION
-            else None,
+            library_item_id=link if entry["media_type"] != "collection" else None,
+            library_collection_id=link if entry["media_type"] == "collection" else None,
             local_art=local.get(link, {}) if link is not None else {},
         )
 
@@ -329,13 +332,7 @@ class CatalogBrowser:
             entry = await _entry(session, media_type, entry_key)
             repository = CatalogDraftRepository(session)
             draft = await repository.find(media_type, _identities(entry))
-            proposed = _with_theme_flag(
-                _canonical_art({**(draft.entry if draft else entry), **changes})
-            )
-            try:
-                validate_entry(proposed)
-            except ValueError as exc:
-                raise InvalidRequestError(str(exc)) from exc
+            proposed = _proposed(draft.entry if draft else entry, changes)
             conflicting = await repository.find(media_type, _identities(proposed))
             if conflicting is not None and (
                 draft is None or conflicting.id != draft.id

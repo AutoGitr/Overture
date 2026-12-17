@@ -259,3 +259,79 @@ def test_scheduler_service_replaces_removes_and_reports_jobs(
         enabled=False,
         next_run=None,
     )
+
+
+async def test_a_stopped_scheduler_takes_no_job(app_config: Settings) -> None:
+    scheduler = SchedulerService(app_config=app_config)
+    scheduler.start()
+    # Starting it again leaves the running loop alone.
+    scheduler.start()
+    assert scheduler.running
+    with pytest.raises(KeyError, match="not found"):
+        scheduler.trigger_job("unknown")
+    await scheduler.stop()
+
+    with pytest.raises(RuntimeError, match="closed"):
+        scheduler.start()
+    with pytest.raises(RuntimeError, match="closed"):
+        scheduler.trigger_job("unknown")
+    with pytest.raises(RuntimeError, match="closed"):
+        scheduler.set_cron_job(
+            "job", enabled=True, func=noop, cron_expression="0 * * * *"
+        )
+
+
+def test_an_interval_job_needs_an_interval_until_it_is_disabled(
+    app_config: Settings,
+) -> None:
+    scheduler = SchedulerService(app_config=app_config)
+
+    with pytest.raises(ValueError, match="must be positive"):
+        scheduler.set_interval_job("job", enabled=True, func=noop, minutes=0)
+    scheduler.set_interval_job("job", enabled=True, func=noop, minutes=5)
+    assert not scheduler.set_interval_job("job", enabled=False, func=noop, minutes=0)
+    assert not scheduler.job_info("job").enabled
+
+
+async def test_a_job_runs_when_its_time_comes_without_being_woken(
+    app_config: Settings, clock: Clock
+) -> None:
+    scheduler = SchedulerService(app_config=app_config)
+    called = asyncio.Event()
+    scheduler.set_interval_job("job", enabled=True, func=setter(called), minutes=1)
+    clock.current += timedelta(seconds=59.99)
+    scheduler.start()
+    try:
+        await asyncio.sleep(0)
+        assert not called.is_set()
+        clock.current += timedelta(seconds=1)
+        await asyncio.wait_for(called.wait(), timeout=HANG_GUARD)
+    finally:
+        await scheduler.stop()
+
+
+async def test_a_job_triggered_as_its_last_run_ends_runs_again(
+    app_config: Settings,
+) -> None:
+    scheduler = SchedulerService(app_config=app_config)
+    runs: list[asyncio.Task[None]] = []
+    release = asyncio.Event()
+
+    async def count() -> None:
+        if len(runs) > 1:
+            await release.wait()
+
+    scheduler.set_interval_job("job", enabled=True, func=count, minutes=1)
+    runs.append(scheduler.trigger_job("job"))
+    # Runs after the job's only step, before the scheduler hears it ended.
+    asyncio.get_running_loop().call_soon(
+        lambda: runs.append(scheduler.trigger_job("job"))
+    )
+    await runs[0]
+    await asyncio.sleep(0)
+
+    assert runs[1] is not runs[0]
+    # The first run's end leaves the second one tracked.
+    assert scheduler.trigger_job("job") is runs[1]
+    release.set()
+    await runs[1]

@@ -81,9 +81,7 @@ def item_audit_work(
     They are always in the order its results are listed: poster, background,
     season posters (*seasons*, in order), then theme.
     """
-    item_id = item.id
-    if item_id is None:
-        return []
+    item_id = stored_id(item)
     listing = FolderListing()
     work = [
         AuditTarget(item_id, art_type)

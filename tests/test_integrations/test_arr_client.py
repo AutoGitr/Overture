@@ -246,3 +246,21 @@ async def test_a_failure_says_whether_the_server_refused_or_never_answered() -> 
         await silent.close()
         await unset.close()
     assert not unset_transport.called
+
+
+async def test_a_tag_the_server_answers_unreadably_for_is_its_failure() -> None:
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json={} if request.method == "POST" else [])
+
+    factory, _transport = mock_client_factory(handle)
+    client = ArrClient(
+        kind=Integration.RADARR,
+        base_url="http://arr.test",
+        api_key=SecretStr("key"),
+        client_factory=factory,
+    )
+    try:
+        with pytest.raises(UpstreamError, match="Radarr returned an unreadable tag"):
+            await client.tag_id("overture")
+    finally:
+        await client.close()

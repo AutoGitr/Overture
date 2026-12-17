@@ -20,6 +20,7 @@ lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.services.items.library import emit_library_item_upserted
 lazy from overture.utils.errors import NotFoundError
 lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.present import present
 lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
 
@@ -79,14 +80,13 @@ class TmdbSeasonSync:
 
     async def _refresh(self, expected: MediaItem) -> tuple[JobOutcome, str]:
         """Fetch outside the write session, then recheck that the show is unlinked."""
-        if expected.tmdb_id is None:
-            raise ValueError("TMDB season sync requires a show with a TMDB ID")
         item_id = stored_id(expected)
         async with self._database.read_session() as session:
             current = await session.get(MediaItem, item_id)
             if not await self._unconnected(session, current, expected):
                 return JobOutcome.SKIPPED, "show is no longer an unconnected TMDB item"
-        details = await self._tmdb.get_details(MediaType.SHOW, expected.tmdb_id)
+        tmdb_id = present(expected.tmdb_id, "The show's TMDB ID")
+        details = await self._tmdb.get_details(MediaType.SHOW, tmdb_id)
         if details is None:
             raise NotFoundError("Show was not found on TMDB")
         changed = False

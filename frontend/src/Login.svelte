@@ -41,13 +41,12 @@
       window.history.replaceState(null, "", returnTo);
       onLogin();
     } catch (error_) {
-      const msg = errorMessage(error_, "");
       if (isApiError(error_) && error_.status === 401) {
         error = "Invalid credentials";
       } else if (isApiError(error_) && error_.status === 429) {
         error = "Too many attempts. Please wait a moment and try again.";
       } else {
-        error = msg || "Login failed";
+        error = errorMessage(error_, "Login failed");
       }
     } finally {
       loading = false;

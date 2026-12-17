@@ -195,3 +195,22 @@ async def test_repository_rename_and_move_skip_singleton_schedules(
         "collection_groups": ["Sci-Fi"],
         "library_ids": ["lib-1"],
     }
+
+
+async def test_a_schedule_of_other_groups_keeps_them(db_session: AsyncSession) -> None:
+    other = SavedSchedule(
+        kind=ScheduleKind.SYNC,
+        name="Daily",
+        enabled=True,
+        cron_expression="0 2 * * *",
+        payload={"collection_groups": ["Holidays"]},
+        created_at=SYNCED,
+        updated_at=SYNCED,
+    )
+    repo = SavedScheduleRepository(db_session)
+    repo.add(other)
+    await db_session.flush()
+
+    await repo.rename_group("Sci-Fi", "Science Fiction")
+
+    assert other.payload == {"collection_groups": ["Holidays"]}

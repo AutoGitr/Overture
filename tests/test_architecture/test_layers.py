@@ -26,7 +26,7 @@ ALLOWED: dict[str, frozenset[str]] = {
         "utils": ("catalog_contract", "domain"),
         "collection_rules": ("domain", "utils"),
         "config": ("catalog_contract", "domain", "utils"),
-        "db": ("collection_rules", "domain", "utils"),
+        "db": ("catalog_contract", "collection_rules", "domain", "utils"),
         "repositories": ("catalog_contract", "db", "domain", "utils"),
         "schemas": ("catalog_contract", "collection_rules", "db", "domain", "utils"),
         "integrations": ("catalog_contract", "config", "domain", "schemas", "utils"),
@@ -61,6 +61,7 @@ ALLOWED: dict[str, frozenset[str]] = {
         "web": ("config", "services", "utils"),
         "dependencies": ("runtime", "services", "ws"),
         "routers": (
+            "catalog_contract",
             "dependencies",
             "domain",
             "schemas",

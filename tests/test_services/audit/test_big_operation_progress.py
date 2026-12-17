@@ -4,7 +4,6 @@ lazy from collections.abc import Iterator
 lazy from datetime import date
 lazy from pathlib import Path
 lazy from types import SimpleNamespace
-lazy from typing import Any, cast
 
 lazy import pytest
 
@@ -138,11 +137,7 @@ async def test_renamer_batches_many_issues_in_one_folder(
         config_dir=tmp_path,
     )
     progress = [payload for event, payload in context.events if event == "progress"]
-    batches = [
-        cast("list[dict[str, Any]]", payload["issues"])
-        for payload in progress
-        if payload.get("issues")
-    ]
+    batches = [payload["issues"] for payload in progress if payload.get("issues")]
     assert [len(batch) for batch in batches] == [100, 100, 50]
     assert context.events[-1][1]["issues_found"] == 250
 

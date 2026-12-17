@@ -7,7 +7,7 @@
     TmdbSeasonPreview,
   } from "../../../generated/rest/types.gen";
   import { createTitleSeasons } from "../../rest/queries";
-  import { goToCatalogEntry, goToSeason } from "../../router/routes";
+  import { seasonView, type ItemView } from "../../router/routes";
   import type { CatalogContext } from "../../features/catalogDraft";
   import { remotePosterUrl, seasonPosterUrls } from "../../rest/artDisplay";
   import { MEDIA_ICONS } from "../../utils/mediaIcons";
@@ -19,13 +19,15 @@
     item,
     preview,
     catalog = null,
+    onview,
   }: {
     item: MediaItemRead | null;
     preview: TmdbItemPreview | null;
     catalog?: CatalogContext | null;
+    /** Open a season's art. */
+    onview: (view: ItemView) => void;
   } = $props();
 
-  let subject = $derived(item ?? preview);
   const titleSeasons = createTitleSeasons(() => ({ item, preview, catalog }));
   const seasonsQuery = titleSeasons.query;
   let seasons = $derived(titleSeasons.seasons);
@@ -35,16 +37,6 @@
     return "id" in season
       ? seasonPosterUrls(item, season)
       : { src: remotePosterUrl(season), fallbackSrc: null };
-  }
-
-  function drillInto(season: SeasonRead | TmdbSeasonPreview) {
-    if (catalog) {
-      goToCatalogEntry(catalog.target, {
-        mode: "art",
-        artSubTab: "seasons",
-        drillSeasonNum: season.season_num,
-      });
-    } else if (subject) goToSeason(subject, season);
   }
 </script>
 
@@ -73,7 +65,7 @@
           icon={MEDIA_ICONS.season}
           {src}
           {fallbackSrc}
-          onselect={() => drillInto(season)}
+          onselect={() => onview(seasonView(season.season_num))}
           meta={"episode_count" in season && season.episode_count
             ? countOf(season.episode_count, "episode")
             : null}

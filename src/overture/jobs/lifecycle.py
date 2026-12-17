@@ -3,7 +3,6 @@
 lazy import logging
 lazy from collections.abc import Awaitable, Callable, Mapping
 lazy from dataclasses import dataclass
-lazy from typing import Any, cast
 
 lazy from pydantic import BaseModel
 
@@ -11,7 +10,7 @@ lazy from overture.domain import DownloadStatus, JobKind, JobOutcome, LifecycleS
 lazy from overture.schemas.common import JobEnvelope
 lazy from overture.utils.text import sentence_case
 lazy from overture.utils.time import format_duration
-lazy from overture.utils.types import JsonValue, as_json
+lazy from overture.utils.types import JsonValue, as_json_object
 lazy from overture.ws.events import EventPublisher, event_model
 
 #: Why a run the application stopped did not finish.
@@ -31,7 +30,7 @@ def build_job_payload(
     *,
     event_job_id: str | None = None,
     target: Mapping[str, JsonValue] | None = None,
-    **payload: object,
+    payload: Mapping[str, object],
 ) -> dict[str, JsonValue]:
     """Return a websocket payload with a stable top-level ``job`` envelope.
 
@@ -44,7 +43,7 @@ def build_job_payload(
     if target:
         job["target"] = dict(target)
 
-    data = cast("dict[str, JsonValue]", as_json(payload))
+    data = as_json_object(payload)
     error = data.pop("error", None)
     if isinstance(error, str) and error:
         job["error"] = {"message": error}
@@ -58,7 +57,7 @@ class ManagedJobLifecycle:
 
     kind: JobKind
     event_job_id: str | None = None
-    target: Mapping[str, Any] | None = None
+    target: Mapping[str, JsonValue] | None = None
 
 
 def _run_ending(status: LifecycleStatus, event: JobEnvelope) -> str:
@@ -126,12 +125,12 @@ async def publish_job_lifecycle[EventT: BaseModel](
     *,
     publisher: EventPublisher,
     event_job_id: str | None = None,
-    target: Mapping[str, Any] | None = None,
+    target: Mapping[str, JsonValue] | None = None,
     save_snapshot: Callable[[str, EventT], None] | None = None,
     save_resume_snapshot: Callable[[str, EventT], None] | None = None,
     before_publish: Callable[[EventT], None] | None = None,
     persist: Callable[[str, EventT], Awaitable[None]] | None = None,
-    **payload: Any,
+    payload: Mapping[str, object],
 ) -> EventT:
     """Publish a standard job lifecycle event with a stable job envelope.
 
@@ -142,7 +141,7 @@ async def publish_job_lifecycle[EventT: BaseModel](
     event = event_model(
         name,
         build_job_payload(
-            kind, status, event_job_id=event_job_id, target=target, **payload
+            kind, status, event_job_id=event_job_id, target=target, payload=payload
         ),
         event_type,
     )
@@ -155,7 +154,7 @@ async def publish_job_lifecycle[EventT: BaseModel](
                 LifecycleStatus.PROGRESS,
                 event_job_id=event_job_id,
                 target=target,
-                **payload,
+                payload=payload,
             ),
             event_type,
         )

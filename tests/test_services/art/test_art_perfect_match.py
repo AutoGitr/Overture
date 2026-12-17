@@ -10,9 +10,11 @@ lazy from overture.schemas.art import ArtCandidate
 lazy from overture.services.art import matcher_cache
 lazy from overture.services.art import perfect_match as module
 lazy from overture.services.art.matcher_cache import ArtMatcherCache
+lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.utils.hashing import compute_bytes_hash
 lazy from overture.utils.image_fetch import FetchedImage
-lazy from tests.helpers.media_servers import configure, server_of
+lazy from tests.helpers.factories import png_header
+lazy from tests.helpers.media_servers import attached_registry, configure, server_of
 lazy from tests.helpers.runtime_helpers import NoopProviderRegistry, StaticImageClients
 
 LOCAL_BYTES = b"identical-bytes"
@@ -162,3 +164,29 @@ def test_runs_accept_perfect_matches_at_any_threshold(
     assert [match.url for match in module.accepted_matches(matches, threshold)] == (
         accepted
     )
+
+
+async def test_the_cache_downloads_a_link_through_the_shared_clients(
+    app_config: Settings,
+) -> None:
+    image_bytes = png_header(20, 30)
+    clients = StaticImageClients(
+        httpx2.AsyncClient(
+            transport=httpx2.MockTransport(
+                lambda _request: httpx2.Response(
+                    200, content=image_bytes, headers={"content-type": "image/png"}
+                )
+            )
+        )
+    )
+    cache = ArtMatcherCache(
+        image_workers=ImageWorkers(1),
+        provider_registry=attached_registry(app_config),
+        image_clients=clients,
+        app_config=app_config,
+    )
+
+    image = await cache.fetch("https://images.test/poster.jpg")
+
+    assert image.data == image_bytes
+    assert clients.requested_urls == ["https://images.test/poster.jpg"]

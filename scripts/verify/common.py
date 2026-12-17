@@ -8,11 +8,11 @@ lazy from typing import Any
 
 lazy import httpx2
 
+lazy from overture.catalog_contract.contract import is_object
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.http_client import server_answer
 lazy from overture.services.auth.credentials import API_KEY_HEADER
 lazy from overture.utils.rate_limit import retry_after_seconds
-lazy from scripts.json_values import is_object
 
 #: Operands for operators that compare numbers, days or dates.
 NUMBER_VALUE = 5

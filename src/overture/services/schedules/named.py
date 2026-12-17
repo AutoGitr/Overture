@@ -24,6 +24,7 @@ lazy from pydantic import BaseModel
 lazy from overture.config import Settings
 lazy from overture.db.models.saved_schedule import SavedSchedule
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import JobOutcome, ScheduleKind
 lazy from overture.jobs.gate import WaitReporter
 lazy from overture.jobs.runner import JobBody, scheduled
@@ -168,9 +169,8 @@ class NamedSchedules[ConfigT: BaseModel, ResponseT: BaseModel]:
         async with self._database.read_session() as session:
             records = await SavedScheduleRepository(session).of_kind(self.kind)
             registrations = [
-                (record.id, bool(record.enabled), record.cron_expression)
+                (stored_id(record), bool(record.enabled), record.cron_expression)
                 for record in records
-                if record.id is not None
             ]
         for schedule_id, enabled, cron_expression in registrations:
             self._register(
@@ -259,12 +259,11 @@ class NamedSchedules[ConfigT: BaseModel, ResponseT: BaseModel]:
         return StatusResponse(status=Status.QUEUED)
 
     def _saved(self, record: SavedSchedule) -> ResponseT:
-        if record.id is not None:
-            self._register(
-                record.id,
-                enabled=bool(record.enabled),
-                cron_expression=record.cron_expression,
-            )
+        self._register(
+            stored_id(record),
+            enabled=bool(record.enabled),
+            cron_expression=record.cron_expression,
+        )
         self._announce()
         return self._response(record)
 
@@ -327,7 +326,7 @@ class NamedSchedules[ConfigT: BaseModel, ResponseT: BaseModel]:
 
     def _announced(self, task: asyncio.Task[None]) -> None:
         self._announcements.discard(task)
-        if not task.cancelled() and (failure := task.exception()) is not None:
+        if (failure := task.exception()) is not None:
             logger.warning(
                 "Could not announce %s schedule change: %s", self.kind, failure
             )
@@ -344,13 +343,8 @@ class NamedSchedules[ConfigT: BaseModel, ResponseT: BaseModel]:
             raise ConflictError(f"{self.kind.capitalize()} schedules are stopping")
         if self._worker is None:
             self._worker = asyncio.create_task(self._worker_loop())
-            self._worker.add_done_callback(self._worker_done)
         elif self._worker.done():
             raise RuntimeError(f"{self.kind.capitalize()} schedule worker unavailable")
-
-    def _worker_done(self, task: asyncio.Task[None]) -> None:
-        if not task.cancelled() and (failure := task.exception()) is not None:
-            logger.error("The %s schedule worker failed", self.kind, exc_info=failure)
 
     async def _worker_loop(self) -> None:
         while True:
@@ -399,9 +393,7 @@ class NamedSchedules[ConfigT: BaseModel, ResponseT: BaseModel]:
             self._announce()
 
     def _detach(self, record: SavedSchedule) -> NamedSchedule[ConfigT]:
-        schedule_id = record.id
-        if schedule_id is None:
-            raise ValueError("Schedule has not been saved")
+        schedule_id = stored_id(record)
         run_status, waiting_for = self._run_view(schedule_id)
         return NamedSchedule(
             id=schedule_id,

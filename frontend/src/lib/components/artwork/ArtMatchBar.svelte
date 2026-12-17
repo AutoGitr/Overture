@@ -10,7 +10,6 @@
   let {
     match,
     artType,
-    canMatch,
     saving,
     pending,
     onmatch,
@@ -18,11 +17,11 @@
   }: {
     match: ArtMatch;
     artType: ArtType;
-    canMatch: boolean;
     saving: boolean;
     /** A match runs, or is about to run on its own. */
     pending: boolean;
-    onmatch: () => void;
+    /** Matches the art; null when there is nothing to match it against. */
+    onmatch: (() => void) | null;
     /** The URL entry, when it is open. */
     entry?: Snippet;
   } = $props();
@@ -32,7 +31,7 @@
 
 <div class="match-bar">
   <div class="status">
-    {#if !canMatch && !saving}
+    {#if !onmatch && !saving}
       <span class="text-muted">Choose artwork to add this title</span>
     {:else if saving}
       <LoaderCircle size={14} class="animate-spin" />
@@ -54,7 +53,7 @@
 
   {@render entry?.()}
 
-  {#if canMatch}
+  {#if onmatch}
     <div class="controls">
       <div
         class="threshold"

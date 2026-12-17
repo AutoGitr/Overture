@@ -63,4 +63,9 @@ describe("site links", () => {
     expect(buildPosterDbUrl(item)).toBe("https://theposterdb.com/search?term=Show&section=shows");
     expect(buildImdbUrl("tt0133093")).toBe("https://www.imdb.com/title/tt0133093/");
   });
+
+  it("searches for nothing without a title", () => {
+    expect(buildPosterDbUrl(null)).toBeNull();
+    expect(buildPosterDbUrl({ ...item, title: "" })).toBeNull();
+  });
 });

@@ -1,9 +1,9 @@
 """Media servers' copies of titles and seasons."""
 
-lazy from collections.abc import Collection, Iterable, Sequence
+lazy from collections.abc import Collection, Sequence
 lazy from datetime import datetime
 lazy from itertools import batched
-lazy from typing import Any, NamedTuple, cast
+lazy from typing import Any, NamedTuple
 
 lazy from sqlalchemy import ColumnElement
 lazy from sqlmodel import col, exists, select, tuple_, update
@@ -16,8 +16,10 @@ lazy from overture.db.models.media_item_copy import MediaItemCopy, SeasonCopy
 lazy from overture.db.models.media_server import MediaServer
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import CHUNK_SIZE
+lazy from overture.db.tables import select_columns
 lazy from overture.domain import CREDIT_KINDS, MediaType, TermKind
 lazy from overture.repositories.terms import TermRepository
+lazy from overture.utils.present import present
 
 
 class ServerItemFacts(NamedTuple):
@@ -130,7 +132,7 @@ class CopyRepository:
         for batch in batched(item_ids, CHUNK_SIZE, strict=False):
             rows = await self.session.exec(
                 _on_configured_servers(
-                    cast("Select[Any]", select(*_LISTED_COPY_COLUMNS)),
+                    select_columns(_LISTED_COPY_COLUMNS),
                     batch,
                     _in_listed_library(),
                 )
@@ -156,20 +158,6 @@ class CopyRepository:
     async def of_item(self, item_id: int) -> list[MediaItemCopy]:
         """Return a title's copies."""
         return (await self.of_items([item_id]))[item_id]
-
-    async def find(
-        self, server_id: int, media_type: MediaType, server_item_id: str
-    ) -> MediaItemCopy | None:
-        """Return the copy a server keeps under *server_item_id*."""
-        return (
-            await self.session.exec(
-                select(MediaItemCopy).where(
-                    col(MediaItemCopy.server_id) == server_id,
-                    col(MediaItemCopy.media_type) == media_type,
-                    col(MediaItemCopy.server_item_id) == server_item_id,
-                )
-            )
-        ).first()
 
     async def identities(
         self,
@@ -215,7 +203,7 @@ class CopyRepository:
             MediaItem.tmdb_collection_id,
         ]
         rows = await self.session.exec(
-            cast("Select[Any]", select(*columns))
+            select_columns(columns)
             .join(MediaItem, col(MediaItem.id) == col(MediaItemCopy.media_item_id))
             .where(
                 col(MediaItemCopy.server_id) == server_id,
@@ -225,9 +213,7 @@ class CopyRepository:
         )
         return {
             server_item_id: ServerItemFacts(item_id, media_type, library_id, franchise)
-            for server_item_id, item_id, media_type, library_id, franchise in cast(
-                "Iterable[Any]", rows
-            )
+            for server_item_id, item_id, media_type, library_id, franchise in rows
         }
 
     async def credits_by_version(
@@ -248,8 +234,10 @@ class CopyRepository:
                 )
             )
             for item_id, server_item_id, etag in rows.all():
-                if etag:
-                    versions[item_id] = (server_item_id, etag)
+                versions[item_id] = (
+                    server_item_id,
+                    present(etag, "The copy's credits version"),
+                )
         terms = TermRepository(self.session)
         stored = {
             kind: await terms.values_by_item(versions, kind) for kind in CREDIT_KINDS

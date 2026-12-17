@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   CollectingJobState,
   type CollectingJobEvent,
@@ -131,6 +131,18 @@ describe("CollectingJobState", () => {
     expect(state.items).toEqual([]);
     expect(state.found).toBe(0);
     expect(state.total).toBeNull();
+  });
+
+  it("fetches nothing for a run that stores no findings", () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+    const state = makeState();
+    state.handleCompleted(event({ findings: [{ id: 1 }] }));
+
+    state.retry();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(state.loading).toBe(false);
   });
 });
 

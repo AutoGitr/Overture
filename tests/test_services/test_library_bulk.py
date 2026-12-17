@@ -105,6 +105,20 @@ async def test_bulk_operation_preserves_untargeted_records(
                     assert item.monitored is (operation == "monitor")
 
 
+async def test_a_bulk_operation_on_items_already_gone_changes_nothing(
+    tmp_path: Path, database: Database, app_config: Settings
+) -> None:
+    events = RecordingPublisher()
+    runtime = make_runtime(
+        config_dir=tmp_path, database=database, app_config=app_config, events=events
+    )
+    result = await runtime.library.bulk_operate_items(
+        BulkItemOperation(item_ids=[998, 999], operation="monitor")
+    )
+    assert result.item_ids == []
+    assert events.events == []
+
+
 @pytest.mark.parametrize("fail_second_batch", [False, True])
 async def test_large_bulk_operation_batches_sql_and_rolls_back_as_one_transaction(
     tmp_path: Path, database: Database, app_config: Settings, *, fail_second_batch: bool

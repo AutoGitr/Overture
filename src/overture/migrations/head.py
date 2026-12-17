@@ -11,7 +11,5 @@ def versions_at_head() -> str:
     Read from the scripts themselves so a test asserting "the database is at
     head" keeps meaning that after the next migration is added.
     """
-    revision = ScriptDirectory.from_config(alembic_config()).get_current_head()
-    if revision is None:
-        raise RuntimeError("no migration head found")
+    (revision,) = ScriptDirectory.from_config(alembic_config()).get_heads()
     return revision

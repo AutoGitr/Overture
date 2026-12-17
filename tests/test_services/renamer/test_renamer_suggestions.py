@@ -5,10 +5,13 @@ lazy from pathlib import Path
 lazy import pytest
 
 lazy from overture.config import Settings
-lazy from overture.domain import MediaType, ServerAsset, ServerType
-lazy from overture.schemas.renamer import AssetIssue
+lazy from overture.db.session import Database
+lazy from overture.domain import JobKind, MediaType, ServerAsset, ServerType
+lazy from overture.jobs.lifecycle import ManagedJobLifecycle
+lazy from overture.schemas.renamer import AssetIssue, ScanRequest
 lazy from overture.services.renamer import scan
-lazy from tests.helpers.media_servers import configure
+lazy from tests.helpers.media_servers import configure, served_item
+lazy from tests.helpers.runtime_helpers import JobProbe, make_local_assets
 
 POSTER = (1000, 1500)
 BACKGROUND = (1920, 1080)
@@ -174,3 +177,70 @@ def test_a_folder_lists_poster_background_season_posters_then_theme(
         "season_poster",
         "theme",
     ]
+
+
+def test_a_scan_looks_only_for_the_assets_it_is_asked_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+) -> None:
+    _scan(
+        tmp_path,
+        monkeypatch,
+        {"cover.jpg": POSTER, "song.mp3": (0, 0), "Season 01/wide.jpg": BACKGROUND},
+        app_config=app_config,
+    )
+
+    def found(folder: Path, kind: ServerAsset) -> list[str]:
+        return [
+            issue.current_filename
+            for issue in scan.scan_media_folder(
+                folder, MediaType.SHOW, [kind], app_config=app_config
+            )
+        ]
+
+    assert found(tmp_path, ServerAsset.SEASON_POSTER) == []
+    assert found(tmp_path, ServerAsset.THEME) == ["song.mp3"]
+    assert found(tmp_path / "gone", ServerAsset.THEME) == []
+
+
+async def test_a_scan_of_chosen_titles_reports_each_folder_until_stopped(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.RENAMER))
+    async with database.write_session() as session:
+        session.add_all(
+            served_item(
+                id=number,
+                media_type=MediaType.MOVIE,
+                title=title,
+                folder_path=f"/movies/{title}",
+            )
+            for number, title in enumerate(("A", "B", "C"), start=1)
+        )
+    scanned: list[str] = []
+
+    def broken(folder: Path, *_args: object, **_kwargs: object) -> list[AssetIssue]:
+        scanned.append(folder.name)
+        if folder.name == "B":
+            probe.request_stop()
+        raise PermissionError("no access")
+
+    monkeypatch.setattr(scan, "scan_media_folder", broken)
+    monkeypatch.setattr(scan, "_SCAN_CONCURRENCY", 1)
+
+    await scan.run_scan(
+        ScanRequest(item_ids=[1, 2, 3]),
+        probe.context,
+        app_config=app_config,
+        local_assets=make_local_assets(app_config=app_config, database=database),
+        database=database,
+        config_dir=tmp_path,
+    )
+
+    terminal = probe.terminal()
+    assert terminal.event == "renamer.stopped"
+    assert terminal.payload.model_dump(mode="json")["log_targets"]["Error"] == 1
+    assert scanned[:2] == ["A", "B"]

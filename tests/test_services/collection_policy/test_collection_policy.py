@@ -2,12 +2,15 @@
 
 lazy from dataclasses import fields
 
+lazy import pytest
+
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.settings import AppSettings
 lazy from overture.domain import POLICY_SETTINGS, ArtStyle
 lazy from overture.schemas.collections import CollectionPolicyBase, CollectionRuleWrite
 lazy from overture.services.collection_policy.effective import (
     CollectionPolicy,
+    inherit,
     resolve_policy,
 )
 
@@ -37,3 +40,9 @@ def test_a_separator_adds_no_sort_title_its_group_does_not_show() -> None:
     separated = CollectionGroup(name="Sagas", separator=True)
 
     assert resolve_policy(AppSettings(), separated).sort_title_format == ""
+
+
+def test_a_tier_keeps_false_and_empty_choices_and_needs_a_default() -> None:
+    assert inherit(None, "", "global") == ""
+    with pytest.raises(ValueError, match="must have a global default"):
+        inherit(None, None)

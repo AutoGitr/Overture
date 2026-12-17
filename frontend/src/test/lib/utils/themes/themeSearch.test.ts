@@ -8,6 +8,7 @@ import {
   themeCandidateVideoIds,
   youtubeEmbedUrl,
   youtubeShortUrl,
+  buildThemeSearchQuery,
 } from "../../../../lib/utils/themes/themeSearch";
 import { mediaItem, themeSearchResult } from "../../../helpers/fixtures";
 
@@ -217,5 +218,59 @@ describe("YouTube links for any video ID", () => {
         },
       ),
     );
+  });
+});
+
+describe("buildThemeSearchQuery", () => {
+  it("fills in the format, or searches for the title's theme without one", () => {
+    const movie = { title: "Heat", year: 1995 };
+    expect(buildThemeSearchQuery(movie, "{Title} {year} score")).toBe("Heat 1995 score");
+    expect(buildThemeSearchQuery({ ...movie, year: null }, "{title} {year}")).toBe("Heat");
+    expect(buildThemeSearchQuery(movie, "")).toBe("Heat theme");
+  });
+});
+
+describe("mergeThemeResults", () => {
+  const pick = { youtube_id: "abcDEF123_4", youtube_title: "Main title", youtube_duration: 90 };
+
+  it("keeps what a pick says where a search result of the same video says nothing", () => {
+    const silent = themeSearchResult({
+      id: pick.youtube_id,
+      title: "",
+      channel: null,
+      duration: null,
+      thumbnail: null,
+      url: "",
+    });
+    expect(
+      mergeThemeResults({ title: "Heat", theme: pick, searchResults: [silent] }),
+    ).toMatchObject([{ title: "Main title", duration: 90, url: youtubeShortUrl(pick.youtube_id) }]);
+  });
+
+  it("fills a pick in from the search result of the same video", () => {
+    const found = {
+      title: "Heat (Main Title)",
+      channel: "Scores",
+      duration: 91,
+      thumbnail: "https://i.test/t.jpg",
+      url: "https://youtu.be/abcDEF123_4",
+    };
+    expect(
+      mergeThemeResults({
+        title: "Heat",
+        theme: pick,
+        searchResults: [themeSearchResult({ id: pick.youtube_id, ...found })],
+      }),
+    ).toMatchObject([found]);
+  });
+
+  it("leaves out results without a video", () => {
+    expect(
+      mergeThemeResults({
+        title: "Heat",
+        theme: null,
+        searchResults: [themeSearchResult({ id: "" })],
+      }),
+    ).toEqual([]);
   });
 });

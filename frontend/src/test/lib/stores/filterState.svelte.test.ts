@@ -90,4 +90,20 @@ describe("persisted filters", () => {
     });
     expect(filterState.movie.themeLength).toEqual({ min: null, max: null });
   });
+
+  it("keeps each list's filters apart, replacing only those of the list shown", async () => {
+    const { defaultFilters, filterState } = await import("../../../lib/stores/filterState.svelte");
+    const { navigate } = await import("../../../lib/router/routes");
+    const wanted = { movies: "monitored", shows: "unmonitored", collections: "monitored" } as const;
+    for (const [page, monitored] of Object.entries(wanted)) {
+      await navigate(`/${page}` as "/movies");
+      filterState.set({ ...defaultFilters(), monitored });
+      expect(filterState.current.monitored).toBe(monitored);
+    }
+
+    expect(filterState.show.monitored).toBe("unmonitored");
+    filterState.clear();
+    expect(filterState.collection.monitored).toBe("all");
+    expect(filterState.movie.monitored).toBe("monitored");
+  });
 });

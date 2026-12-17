@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, afterEach } from "vitest";
 import Select from "../../../../lib/components/ui/Select.svelte";
 
 const OPTIONS = [
@@ -9,6 +9,8 @@ const OPTIONS = [
 ] as const;
 
 describe("Select", () => {
+  afterEach(() => vi.useRealTimers());
+
   it("opens its listbox with groups and details, skips disabled options, and closes on outside press", async () => {
     render(Select, { label: "Choice", value: "first", options: OPTIONS });
 
@@ -156,5 +158,86 @@ describe("Select", () => {
     } finally {
       Reflect.deleteProperty(HTMLUListElement.prototype, "showPopover");
     }
+  });
+
+  const active = () => {
+    const id = screen.getByRole("combobox").getAttribute("aria-activedescendant");
+    return id === null ? null : document.getElementById(id)?.textContent;
+  };
+
+  it("starts from the last option on ArrowUp while none is chosen", async () => {
+    render(Select, { label: "Choice", value: null, options: OPTIONS });
+    await fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowUp" });
+    expect(active()).toContain("Last");
+  });
+
+  it("searches for what is typed within half a second, spaces included", async () => {
+    vi.useFakeTimers();
+    const titles = ["The Wire", "The West Wing", "Twin Peaks"];
+    render(Select, {
+      label: "Show",
+      value: null,
+      options: titles.map((title) => ({ value: title, label: title })),
+    });
+    const trigger = screen.getByRole("combobox");
+    for (const key of "the we") await fireEvent.keyDown(trigger, { key });
+    expect(active()).toContain("The West Wing");
+    // Nothing starts with "the we!", so the highlight stays.
+    await fireEvent.keyDown(trigger, { key: "!" });
+    expect(active()).toContain("The West Wing");
+
+    vi.advanceTimersByTime(500);
+    await fireEvent.keyDown(trigger, { key: "t" });
+    expect(active()).toContain("Twin Peaks");
+  });
+
+  it("leaves the page its keys while closed", async () => {
+    render(Select, { label: "Choice", value: "first", options: OPTIONS });
+    const trigger = screen.getByRole("combobox");
+    for (const init of [
+      { key: "Home" },
+      { key: "End" },
+      { key: "Enter" },
+      { key: "Escape" },
+      { key: "a", ctrlKey: true },
+      { key: "F5" },
+    ]) {
+      expect(await fireEvent.keyDown(trigger, init)).toBe(true);
+    }
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("opens and closes with Space, Enter and the button itself", async () => {
+    const locked = OPTIONS.map((option) => ({ ...option, disabled: true }));
+    render(Select, { label: "Choice", value: null, options: locked });
+    const trigger = screen.getByRole("combobox");
+    await fireEvent.keyDown(trigger, { key: " " });
+    const list = screen.getByRole("listbox");
+    await fireEvent.pointerDown(list);
+    expect(list).toBeInTheDocument();
+    // With nothing to choose, Enter only closes it.
+    await fireEvent.keyDown(trigger, { key: "Enter" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    await fireEvent.click(trigger);
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    await fireEvent.click(trigger);
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("does not choose an option that has become disabled while highlighted", async () => {
+    const view = render(Select, { label: "Choice", value: null, options: OPTIONS });
+    const trigger = screen.getByRole("combobox");
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    await view.rerender({ options: OPTIONS.map((option) => ({ ...option, disabled: true })) });
+    await fireEvent.keyDown(trigger, { key: "Enter" });
+    expect(trigger).not.toHaveTextContent("First");
+  });
+
+  it("drops its highlight when the options shrink past it", async () => {
+    const view = render(Select, { label: "Choice", value: "last", options: OPTIONS });
+    await fireEvent.click(screen.getByRole("combobox"));
+    await view.rerender({ value: null, options: OPTIONS.slice(0, 1) });
+    expect(active()).toBeNull();
   });
 });

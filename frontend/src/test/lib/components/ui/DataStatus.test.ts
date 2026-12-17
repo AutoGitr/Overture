@@ -35,4 +35,11 @@ describe("DataStatus", () => {
       vi.useRealTimers();
     }
   });
+
+  it("sends no second retry while one is on its way", async () => {
+    const onretry = vi.fn();
+    render(DataStatus, { label: "library", loading: true, error: new Error("Failed"), onretry });
+    await fireEvent.click(screen.getByRole("button", { name: "Retry library" }));
+    expect(onretry).not.toHaveBeenCalled();
+  });
 });

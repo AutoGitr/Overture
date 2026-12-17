@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { inPlace } from "../../utils/draft.svelte";
   import Copy from "@lucide/svelte/icons/copy";
   import CopyPlus from "@lucide/svelte/icons/copy-plus";
   import X from "@lucide/svelte/icons/x";
@@ -8,6 +9,7 @@
     CollectionFieldRead,
     CollectionSourceRead,
     ConditionOutput,
+    FieldConditionOutput,
     FilterOperator,
     MediaType,
   } from "../../../generated/rest/types.gen";
@@ -37,11 +39,11 @@
     libraryId,
     scope,
     label,
-    onchange,
     onduplicate,
     oncopy,
     onremove,
   }: {
+    /** Replaced when another field or source is chosen. */
     condition: ConditionOutput;
     fields: CollectionFieldRead[];
     sources: CollectionSourceRead[];
@@ -52,8 +54,6 @@
     scope: string;
     /** Names the condition for assistive technology, such as "Criteria condition 2". */
     label: string;
-    /** Replaces the condition when another field or source is chosen. */
-    onchange: (condition: ConditionOutput) => void;
     /** Adds a copy of the condition right after it. */
     onduplicate: () => void;
     /** Keeps the condition to paste into these or other criteria. */
@@ -61,25 +61,25 @@
     onremove: () => void;
   } = $props();
 
-  let field = $derived(
-    condition.kind === "field"
-      ? fields.find((entry) => entry.field === condition.field)
-      : undefined,
-  );
   let subject = $derived(
     condition.kind === "field" ? `field:${condition.field}` : `source:${condition.source.type}`,
   );
-  /** A field holding a fixed set of values offers just those. */
-  let fixed = $derived(field?.choices ?? []);
-  /** A tag or text field suggests the values the libraries hold, as it is typed. */
-  let suggested = $derived((field?.kind === "tag" || field?.kind === "text") && fixed.length === 0);
+  let field = $derived(
+    condition.kind === "field"
+      ? fields.find((entry) => subject === `field:${entry.field}`)
+      : undefined,
+  );
+  /** A tag or text field without fixed choices suggests the values the libraries hold, as it is typed. */
+  let suggested = $derived(
+    (field?.kind === "tag" || field?.kind === "text") && field.choices.length === 0,
+  );
   let current = $derived(condition.kind === "field" ? String(condition.value) : "");
   // TMDB knows keywords no title has yet, so a keyword condition asks it about
   // what is typed, once typing pauses.
   let searchesTmdb = $derived(condition.kind === "field" && condition.field === "tmdb_keyword");
   let asked = $state("");
   $effect(() => {
-    const query = searchesTmdb ? current.trim() : "";
+    const query = current.trim();
     const timer = setTimeout(() => (asked = query), 300);
     return () => clearTimeout(timer);
   });
@@ -96,13 +96,13 @@
     enabled: suggested,
     placeholderData: keepPreviousData,
   }));
-  /** The fixed value the condition holds, as its field's criteria match it. */
-  let chosenFixed = $derived.by(() => {
-    const exact = fixed.find((entry) => entry.value === current);
-    if (exact || !field?.ignores_case) return exact;
+  /** The one of *chosen*'s fixed values the condition holds, as its criteria match it. */
+  function fixedChoice({ choices, ignores_case }: CollectionFieldRead) {
+    const exact = choices.find((entry) => entry.value === current);
+    if (exact || !ignores_case) return exact;
     const folded = current.toLocaleLowerCase();
-    return fixed.find((entry) => entry.value.toLocaleLowerCase() === folded);
-  });
+    return choices.find((entry) => entry.value.toLocaleLowerCase() === folded);
+  }
   /** The condition's field as people know it, whether or not these criteria offer it. */
   let fieldName = $derived(condition.kind === "field" ? FIELD_LABELS[condition.field] : "");
   /** Names an ID the condition holds that no listed value names. */
@@ -112,42 +112,34 @@
     return values.isLoading ? "Loading…" : `${fieldName} #${current} (holds no title)`;
   });
 
-  function choose(value: string) {
-    const [kind, name] = value.split(":", 2);
-    const chosenField = fields.find((entry) => entry.field === name);
-    const chosenSource = sources.find((entry) => entry.type === name);
-    if (kind === "field" && chosenField) onchange(fieldCondition(chosenField));
-    else if (kind === "source" && chosenSource) onchange(sourceCondition(chosenSource.type));
-  }
-
   /** A date value and a relative or plain one do not convert, so switching resets it. */
-  function setOperator(chosen: CollectionFieldRead, operator: FilterOperator) {
-    if (condition.kind !== "field") return;
-    if (isDateOperator(operator) !== isDateOperator(condition.operator)) {
-      condition.value = defaultValue(chosen, operator);
+  function setOperator(
+    held: FieldConditionOutput,
+    chosen: CollectionFieldRead,
+    operator: FilterOperator,
+  ) {
+    if (isDateOperator(operator) !== isDateOperator(held.operator)) {
+      held.value = defaultValue(chosen, operator);
     }
-    condition.operator = operator;
+    held.operator = operator;
   }
 
+  /** What a condition can test, each starting its condition. */
   let subjectOptions = $derived<SelectOption[]>([
     ...fields.map((entry) => ({
       value: `field:${entry.field}`,
       label: entry.label,
       group: "Metadata",
+      choose: () => (condition = fieldCondition(entry)),
     })),
     ...sources.map((entry) => ({
       value: `source:${entry.type}`,
       label: entry.unavailable ? `${entry.label} (${entry.unavailable})` : entry.label,
       disabled: !!entry.unavailable,
       group: "Lists & tags",
+      choose: () => (condition = sourceCondition(entry.type)),
     })),
   ]);
-  let operatorOptions = $derived(
-    (field?.operators ?? []).map((operator) => ({
-      value: operator,
-      label: OPERATOR_LABELS[operator],
-    })),
-  );
   const SOURCE_OPERATORS = fromLabels(SOURCE_OPERATOR_LABELS);
   const BOOLEAN_OPTIONS = [
     { value: true, label: "true" },
@@ -160,40 +152,45 @@
     label="{label} field"
     options={subjectOptions}
     placeholder={fieldName && !field ? `${fieldName} (unavailable)` : ""}
-    bind:value={() => subject, choose}
+    value={subject}
   />
 
   {#if condition.kind === "source"}
     <Select label="{label} operator" options={SOURCE_OPERATORS} bind:value={condition.operator} />
-    <SourceFields bind:source={condition.source} {mediaType} {label} />
+    {const source = $derived(condition.source)}
+    <SourceFields source={inPlace(() => source)} {mediaType} {label} />
   {:else if field}
+    {const held = $derived(condition)}
     {const kind = $derived(field.kind)}
     <Select
       label="{label} operator"
-      options={operatorOptions}
-      bind:value={() => condition.operator, (operator) => setOperator(field, operator)}
+      options={field.operators.map((operator) => ({
+        value: operator,
+        label: OPERATOR_LABELS[operator],
+      }))}
+      bind:value={() => held.operator, (operator) => setOperator(held, field, operator)}
     />
     {#if kind === "boolean"}
       <!-- Only `true` is true: a value read back as text must not show as set. -->
       <Select
         label="{label} value"
         options={BOOLEAN_OPTIONS}
-        bind:value={() => condition.value === true, (next) => (condition.value = next)}
+        bind:value={() => held.value === true, (next) => (held.value = next)}
       />
-    {:else if isDateOperator(condition.operator)}
+    {:else if isDateOperator(held.operator)}
       <input
         type="date"
         required
         aria-label="{label} value"
-        value={String(condition.value)}
-        oninput={(event) => (condition.value = event.currentTarget.value)}
+        value={String(held.value)}
+        oninput={(event) => (held.value = event.currentTarget.value)}
       />
-    {:else if fixed.length > 0}
+    {:else if field.choices.length > 0}
       <Select
         label="{label} value"
-        options={fixed}
+        options={field.choices}
         placeholder={current ? `${current} (not one of its values)` : "Choose a value"}
-        bind:value={() => chosenFixed?.value ?? current, (next) => (condition.value = next)}
+        bind:value={() => fixedChoice(field)?.value ?? current, (next) => (held.value = next)}
       />
     {:else if kind === "number" || kind === "date"}
       <input
@@ -201,17 +198,17 @@
         required
         step="any"
         aria-label="{label} value"
-        value={condition.value}
+        value={held.value}
         oninput={(event) => {
           // An empty or half-typed number, such as "-", keeps the last one: the
           // field stays as typed, and `required` holds the form until it is whole.
           const typed = event.currentTarget.valueAsNumber;
-          if (!Number.isNaN(typed)) condition.value = typed;
+          if (!Number.isNaN(typed)) held.value = typed;
         }}
       />
     {:else}
       <ValueCombobox
-        bind:value={() => current, (typed) => (condition.value = typed)}
+        bind:value={() => current, (typed) => (held.value = typed)}
         options={values.data ?? []}
         strict={field.by_id}
         label="{label} value"

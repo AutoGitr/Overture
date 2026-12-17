@@ -3,6 +3,12 @@
 lazy import pytest
 
 lazy from overture.config import Settings
+lazy from overture.domain import ArtType
+lazy from overture.media_servers.adapters import (
+    audio_layout_label,
+    stream_codec_label,
+    stream_language_label,
+)
 lazy from overture.media_servers.emby.client import EmbyClient
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.jellyfin.client import JellyfinClient
@@ -172,3 +178,58 @@ async def test_plex_sections_rejects_items_without_type(
     monkeypatch.setattr(client, "_get", response)
     with pytest.raises(MediaServerError):
         await client.get_sections()
+
+
+def _page(*ids: str, total: int) -> dict[str, object]:
+    return {"Items": [{"Id": identity} for identity in ids], "TotalRecordCount": total}
+
+
+@pytest.mark.parametrize(
+    ("pages", "message"),
+    [
+        ([_page("1", "2", "3", total=3)], "oversized page"),
+        ([_page("1", "2", total=1)], "inconsistent item count"),
+        ([_page("1", "1", total=4)], "missing or duplicate item IDs"),
+    ],
+)
+async def test_a_listing_that_contradicts_itself_is_refused(
+    pages: list[dict[str, object]],
+    message: str,
+    monkeypatch: pytest.MonkeyPatch,
+    app_config: Settings,
+) -> None:
+    async def response(*_args: object, **_kwargs: object) -> object:
+        return pages.pop(0)
+
+    monkeypatch.setattr(JellyfinClient, "_PAGE_SIZE", 2)
+    client = media_client(JellyfinClient, app_config)
+    monkeypatch.setattr(client, "_get", response)
+    with pytest.raises(MediaServerError, match=message):
+        await _list_items(client)
+
+
+async def test_a_server_repeating_its_artwork_page_is_refused(
+    monkeypatch: pytest.MonkeyPatch, app_config: Settings
+) -> None:
+    """The images have no IDs, so the same full page again is the only sign."""
+    image = {"Url": "https://images.test/a.jpg", "Type": "Primary"}
+
+    async def response(*_args: object, **_kwargs: object) -> object:
+        return {"Images": [image, image]}
+
+    monkeypatch.setattr(JellyfinClient, "_PAGE_SIZE", 2)
+    client = media_client(JellyfinClient, app_config)
+    monkeypatch.setattr(client, "_get", response)
+    with pytest.raises(MediaServerError, match="repeated a page"):
+        await client.get_art_candidates("1", ArtType.POSTER)
+
+
+def test_streams_are_labelled_by_what_the_server_says_of_them() -> None:
+    assert stream_language_label("Klingon", "xx") == "Klingon"
+    assert stream_language_label("French", "xx") == "French"
+    assert stream_language_label(None, "xx") == "xx"
+    assert stream_language_label("Unknown", "und") is None
+    assert stream_codec_label("pcm_s16le") == "PCM"
+    assert audio_layout_label("(side)", 6) == "5.1"
+    assert audio_layout_label(None, 11) == "11.0"
+    assert audio_layout_label("stereo(downmix)") == "Stereo"

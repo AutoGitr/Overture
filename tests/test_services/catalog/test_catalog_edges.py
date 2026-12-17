@@ -18,7 +18,7 @@ lazy from overture.catalog_contract.contract import (
     read_catalog,
 )
 lazy from overture.config import Settings
-lazy from overture.db.models.catalog import CatalogItem
+lazy from overture.db.models.catalog import CatalogCollection, CatalogItem
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import ArtType, MediaType, ThemeRunSource
 lazy from overture.repositories.catalog import CatalogRepository
@@ -28,11 +28,15 @@ lazy from overture.services.catalog import staging
 lazy from overture.services.catalog.index import CatalogIndex
 lazy from overture.services.catalog.lookup import (
     build_candidate,
+    get_art_candidates,
+    sources_for,
 )
 lazy from overture.utils.errors import UpstreamError
 lazy from overture.utils.hashing import sha256_digest
 lazy from overture.utils.time import utc_now
+lazy from tests.helpers.asset_run_helpers import disable_catalog
 lazy from tests.helpers.catalog_payloads import catalog_jsonl, catalog_payload
+lazy from tests.helpers.collection_helpers import stored_collection
 lazy from tests.helpers.http_mock import RecordingMockTransport
 
 
@@ -47,13 +51,13 @@ def test_read_catalog_reads_the_published_entry_shape() -> None:
     show, movie = read_catalog(catalog_jsonl(catalog_payload()).splitlines())
 
     assert show["media_type"] == "show"
-    assert show["tvdb_id"] == 81189
+    assert show.get("tvdb_id") == 81189
     assert show["youtube_id_overturedb"] == "3U6PSWyv5sc"
     assert show["youtube_id_themerrdb"] == "secondary12"
-    assert [season["season_num"] for season in show["seasons"]] == [0, 1]
+    assert [season["season_num"] for season in show.get("seasons", [])] == [0, 1]
 
     assert movie["media_type"] == "movie"
-    assert movie["tvdb_id"] is None
+    assert movie.get("tvdb_id", 0) is None
     assert movie["youtube_id_themerrdb"] is None
     assert movie.get("seasons", []) == []
 
@@ -356,3 +360,86 @@ async def test_default_catalog_url_targets_schema_version_directory_and_checksum
             == digest
         )
     assert transport.requests[0].url.path.endswith(f"/v{SCHEMA_VERSION}/SHA256SUMS")
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [(b"not gzip at all", "complete gzip"), (b"x" * 2000, "compressed size limit")],
+)
+async def test_a_catalog_that_cannot_be_unpacked_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, payload: bytes, message: str
+) -> None:
+    monkeypatch.setattr(catalog_mod, "MAX_CATALOG_COMPRESSED_BYTES", 1000)
+    monkeypatch.setattr(
+        catalog_mod, "CATALOG_URL", "https://catalog.test/catalog.jsonl.gz"
+    )
+    transport = _catalog_transport(payload)
+
+    def create_client(**_options: object) -> httpx2.AsyncClient:
+        return httpx2.AsyncClient(transport=transport)
+
+    monkeypatch.setattr(staging, "create_client", create_client)
+    with pytest.raises(UpstreamError, match=message):
+        await staging.download(tmp_path / "catalog.jsonl", CatalogSyncStats())
+
+
+async def test_a_verified_bundle_overture_cannot_read_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    payload = b"not presets"
+    sums = f"{sha256_digest(payload)}  presets.json\n".encode()
+    transport = httpx2.MockTransport(
+        lambda request: httpx2.Response(
+            200,
+            content=sums if request.url.path.endswith("/SHA256SUMS") else payload,
+        )
+    )
+
+    def create_client(**_options: object) -> httpx2.AsyncClient:
+        return httpx2.AsyncClient(transport=transport)
+
+    monkeypatch.setattr(catalog_presets, "create_client", create_client)
+    with pytest.raises(UpstreamError):
+        await catalog_presets.fetch_presets()
+
+
+async def test_a_catalog_naming_a_title_twice_is_refused(
+    tmp_path: Path, app_config: Settings
+) -> None:
+    payload = catalog_payload()
+    payload["entries"].append({**payload["entries"][1], "title": "Again"})
+    path = tmp_path / "catalog.jsonl"
+    path.write_bytes(catalog_jsonl(payload))
+
+    with pytest.raises(UpstreamError, match="Duplicate catalog identity"):
+        await staging.prepare(path, tmp_path / "stage.sqlite", app_config=app_config)
+
+
+async def test_a_disabled_catalog_offers_nothing(db_session: AsyncSession) -> None:
+    item = MediaItem(title="Show", media_type=MediaType.SHOW, tmdb_id=1396)
+    await disable_catalog(db_session)
+
+    assert await get_art_candidates(db_session, item, ArtType.POSTER) == []
+    assert not (await sources_for(db_session, item, [])).found
+
+
+def test_a_collection_is_offered_its_background_and_told_what_no_catalog_has() -> None:
+    row = stored_collection(id=1, tmdb_collection_id=10)
+    index = CatalogIndex(
+        items={},
+        season_posters={},
+        collections={
+            10: CatalogCollection(
+                tmdb_id=10, title="Saga", background_url="https://images.test/bg.jpg"
+            )
+        },
+        collection_posters={1: ()},
+    )
+
+    assert index.collection_art(row, ArtType.BACKGROUND).value == (
+        "https://images.test/bg.jpg"
+    )
+    asked = index.theme(row, [ThemeRunSource.YOUTUBE_SEARCH])
+    assert asked.notes == (
+        "Collection themes require an OvertureDB or ThemerrDB source",
+    )

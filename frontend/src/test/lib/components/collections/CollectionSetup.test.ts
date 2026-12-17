@@ -13,6 +13,7 @@ import {
   mediaServers,
 } from "../../../helpers/fixtures";
 import { chooseOption, renderWithQueryClient } from "../../../helpers/render";
+import { listCollectionPresetsOptions } from "../../../../generated/rest/@tanstack/svelte-query.gen";
 import type { PresetListing } from "../../../../generated/rest/types.gen";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
 import { syncSelection } from "../../../../lib/stores/syncSelection.svelte";
@@ -757,5 +758,183 @@ describe("collection setup flow", () => {
     renderWithQueryClient(CollectionPage);
     await screen.findByRole("checkbox", { name: "Movies" });
     expect(expanded()).toEqual(["Setup", "Content"]);
+  });
+
+  it("keeps an unmanaged collection as it is, and says why, when adopting it fails", async () => {
+    const imported = { ...detail, managed: false, rule: null };
+    mockPage({
+      "/api/collections/12": imported,
+      "/api/collections/12/adopt": () => Response.json({ detail: "Plex is away" }, { status: 400 }),
+    });
+    goToCollectionView(imported, "configure");
+    renderWithQueryClient(CollectionPage);
+    await screen.findByRole("button", { name: "Adopt" });
+    await chooseOption(screen.getByLabelText("Group"), "Franchises");
+
+    await fireEvent.click(screen.getByRole("button", { name: "Adopt" }));
+
+    expect(await screen.findByText("Plex is away")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Adopt" })).toBeEnabled();
+  });
+
+  it("chooses every library at once, and opens the set holding a taken group", async () => {
+    mockPage({
+      "/api/collection-groups": [
+        { name: "Decades", set: { dimension: "decade", library_ids: ["other"] } },
+      ],
+    });
+    await createPage();
+    const setup = within(screen.getByRole("region", { name: "Collection setup" }));
+    // Movies is chosen already, so only the other library changes.
+    await fireEvent.click(setup.getByRole("checkbox", { name: "Select all libraries" }));
+    expect(setup.getByRole("checkbox", { name: "Movies" })).toBeChecked();
+    expect(setup.getByRole("checkbox", { name: "Other movies" })).toBeChecked();
+    await fireEvent.click(setup.getByLabelText("One per value"));
+    expect(await setup.findByText('"Decades" already is a set')).toBeInTheDocument();
+
+    await fireEvent.click(setup.getByRole("button", { name: "Open group" }));
+
+    await waitFor(() => expect(sidebarGroup()).toBe("Decades"));
+  });
+
+  it("warns of a reserved group without offering to open it", async () => {
+    mockPage();
+    await createPage();
+    const setup = within(screen.getByRole("region", { name: "Collection setup" }));
+    await fireEvent.click(setup.getByLabelText("One per value"));
+    await fireEvent.input(setup.getByRole("combobox", { name: /^Group/ }), {
+      target: { value: "Unmanaged" },
+    });
+    expect(await setup.findByText('"Unmanaged" is reserved')).toBeInTheDocument();
+    expect(setup.queryByRole("button", { name: "Open group" })).toBeNull();
+  });
+
+  it("lists presets without a category as other, leaving out one that cannot be read", async () => {
+    const single = {
+      ...SEASONAL,
+      id: "single",
+      preset: null,
+      file: { ...SEASONAL.file!, groups: [] },
+    };
+    mockPage({
+      "/api/collections/presets": {
+        generated_at: null,
+        presets: [{ ...SEASONAL, id: "broken", file: null }, single],
+        error: "OvertureDB could not be reached",
+      },
+    });
+    await navigate("/collections/new");
+    renderWithQueryClient(CollectionPage);
+    const setup = within(screen.getByRole("region", { name: "Collection setup" }));
+    expect(await setup.findByText("OvertureDB could not be reached")).toBeInTheDocument();
+    // Cancelling the file choice leaves the presets as they are.
+    await fireEvent.change(setup.getByLabelText("Load file"), { target: { files: [] } });
+    await fireEvent.click(setup.getByLabelText("Presets"));
+    const listbox = within(await screen.findByRole("listbox"));
+    expect(listbox.getByText("Other")).toBeInTheDocument();
+    expect(listbox.getAllByRole("option").map((option) => option.textContent.trim())).toEqual([
+      "Christmas",
+    ]);
+  });
+
+  it("clears dates, a limit and the franchise it was given", async () => {
+    const { calls } = mockPage({
+      "/api/collections/12": {
+        ...detail,
+        tmdb_collection_id: 10,
+        rule: {
+          ...detail.rule!,
+          limit: 5,
+          active_start_mmdd: "12-01",
+          active_end_mmdd: "12-26",
+        },
+      },
+      "/api/tmdb/collections/10": { id: 10, title: "Saga Collection" },
+    });
+    goToCollectionView(detail, "configure");
+    await expect.poll(() => route.pathname).toContain("12-saga");
+    renderWithQueryClient(CollectionPage);
+    await screen.findByRole("heading", { name: "Saga" });
+    for (const name of ["Settings", "Active dates"]) {
+      const section = await screen.findByRole("button", { name });
+      if (section.ariaExpanded !== "true") await fireEvent.click(section);
+    }
+    await fireEvent.input(await screen.findByLabelText("Active from (MM-DD)"), {
+      target: { value: "" },
+    });
+    await fireEvent.input(screen.getByLabelText("Active until (MM-DD)"), { target: { value: "" } });
+    await fireEvent.input(screen.getByLabelText("Limit"), { target: { value: "" } });
+    await chooseOption(screen.getByLabelText("When inactive"), "Keep on server");
+    await fireEvent.input(screen.getByLabelText("Collection TMDB franchise ID"), {
+      target: { value: "" },
+    });
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(calls.some((call) => call.init.method === "PUT")).toBe(true));
+    const saved = JSON.stringify(
+      calls.filter((call) => call.init.method === "PUT").map((call) => call.init.body),
+    );
+    expect(saved).not.toContain("12-01");
+    expect(saved).not.toContain("12-26");
+  });
+
+  it("adds the presets still offered when the gallery has dropped one picked", async () => {
+    const { calls } = mockPage({
+      "/api/collections/presets": { generated_at: null, presets: [SEASONAL], error: null },
+      "/api/collection-groups/Holidays": { minimum_items: 2 },
+      "/api/collections/12/art/poster": { status: "ok" },
+    });
+    await navigate("/collections/new");
+    renderWithQueryClient(CollectionPage);
+    const setup = within(screen.getByRole("region", { name: "Collection setup" }));
+    await fireEvent.click(await setup.findByLabelText("Presets"));
+    const listbox = within(await screen.findByRole("listbox"));
+    await fireEvent.click(await listbox.findByRole("option", { name: /^Christmas/ }));
+    await fireEvent.click(listbox.getByRole("option", { name: /^Decades/ }));
+    queryClient.setQueryData(listCollectionPresetsOptions().queryKey, {
+      generated_at: null,
+      presets: [{ ...SEASONAL, file: { ...SEASONAL.file!, groups: [SEASONAL.file!.groups[0]!] } }],
+      error: null,
+    });
+
+    await fireEvent.click(await setup.findByRole("button", { name: /^Add/ }));
+
+    await waitFor(() =>
+      expect(postedBody(calls, "/api/collections")).toMatchObject({ title: "Christmas" }),
+    );
+    expect(calls.some((call) => call.url.includes("/collection-groups/Decades"))).toBe(false);
+  });
+
+  it("loads a collection again once its preset's changes are taken", async () => {
+    const use = {
+      preset_id: "holidays",
+      preset_title: "Holidays",
+      item: "Saga",
+      collection_id: 12,
+      group: null,
+      changes: ["criteria"],
+      gone: false,
+    };
+    const { calls } = mockPage({
+      "/api/collections/presets/uses": { uses: [use], error: null },
+      "/api/collections/presets/uses/review": { ...use, changes: [] },
+    });
+    goToCollectionView(detail, "configure");
+    await expect.poll(() => route.pathname).toContain("12-saga");
+    renderWithQueryClient(CollectionPage);
+    const reads = () => calls.filter((call) => call.url.startsWith("/api/collections/12")).length;
+    const take = await screen.findByRole("button", { name: "Take changes" });
+    const before = reads();
+    await fireEvent.click(take);
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  });
+
+  it("saves nothing on Enter while the collection lacks something", async () => {
+    const { calls } = mockPage();
+    await createPage();
+    await fireEvent.submit(screen.getByRole("form", { name: "Configure collection" }));
+    expect(
+      calls.some((call) => call.init.method === "POST" && call.url === "/api/collections"),
+    ).toBe(false);
   });
 });

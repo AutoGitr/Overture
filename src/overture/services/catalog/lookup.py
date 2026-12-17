@@ -5,8 +5,6 @@ lazy from collections.abc import Sequence
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.catalog_contract.contract import (
-    IDENTITY_FIELDS,
-    entry_file_stem,
     parse_entry_file_stem,
 )
 lazy from overture.db.models.catalog import CatalogItem
@@ -28,7 +26,8 @@ lazy from overture.schemas.catalog import (
     CatalogSources,
     CatalogSourcesItem,
 )
-lazy from overture.services.catalog.index import CatalogIndex, catalog_art_url
+lazy from overture.services.catalog.entries import catalog_item_key
+lazy from overture.services.catalog.index import catalog_art_url
 lazy from overture.services.schedules.store import catalog_enabled
 lazy from overture.utils.art_urls import art_preview_url, art_source_label
 
@@ -62,18 +61,6 @@ async def find_own_entry(session: AsyncSession, item: MediaItem) -> CatalogItem 
     return (await CatalogRepository(session).own_items([item]))[0]
 
 
-def art_candidates(
-    index: CatalogIndex,
-    item: MediaItem,
-    art_type: ArtType,
-    *,
-    season: Season | None = None,
-) -> list[ArtCandidate]:
-    """Return the catalog's candidate for one art slot from a built index."""
-    candidate = build_candidate(index.art_url(item, art_type, season=season), art_type)
-    return [candidate] if candidate else []
-
-
 async def get_art_candidates(
     session: AsyncSession,
     item: MediaItem,
@@ -83,9 +70,6 @@ async def get_art_candidates(
     """Return catalog art candidates for one stored or unsaved item.
 
     Returns an empty list when the catalog is disabled or no entry is found.
-    Callers walking several items should build one
-    :class:`~overture.services.catalog.index.CatalogIndex` for the
-    whole batch and read it with :func:`art_candidates` instead.
     """
     if not await catalog_enabled(session):
         return []
@@ -154,9 +138,7 @@ async def sources_for(
             background=[background] if background else [],
             youtube_id_overturedb=public_item.youtube_id_overturedb,
             youtube_id_themerrdb=public_item.youtube_id_themerrdb,
-            entry_key=entry_file_stem(
-                public_item.model_dump(include=set(IDENTITY_FIELDS))
-            ),
+            entry_key=catalog_item_key(public_item),
         ),
         seasons=[
             CatalogSeasonSource(

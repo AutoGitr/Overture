@@ -1,3 +1,4 @@
+import { NamedError } from "../../helpers/errors";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { client } from "../../../generated/rest/client.gen";
 import {
@@ -177,5 +178,58 @@ describe("REST transport", () => {
 
     expect(settings).toMatchObject({ workflow: "themes" });
     expect(calls[0]?.url).toBe("/api/settings");
+  });
+
+  it("leaves out validation entries it cannot read", async () => {
+    mockFetch(
+      {
+        detail: [
+          null,
+          "text",
+          ["list"],
+          { loc: ["body"] },
+          { msg: "Pick one source" },
+          { loc: ["body", "items", 2, null], msg: "Too long" },
+        ],
+      },
+      { status: 422 },
+    );
+
+    await expect(overtureFetch(`${location.origin}/api/settings`)).rejects.toThrow(
+      "Pick one source; body.items.2: Too long",
+    );
+  });
+
+  it.each([[{ detail: { code: 1 } }], [["unexpected"]]])(
+    "names the status of a refusal whose body says nothing readable: %j",
+    async (body) => {
+      mockFetch(body, { status: 409 });
+
+      await expect(overtureFetch(`${location.origin}/api/settings`)).rejects.toThrow(
+        "Request failed (HTTP 409).",
+      );
+    },
+  );
+
+  it("passes on why a request was cancelled while it was sent", async () => {
+    const controller = new AbortController();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        controller.abort(new Error("No longer needed"));
+        throw new TypeError("aborted");
+      }),
+    );
+
+    await expect(
+      overtureFetch(`${location.origin}/api/settings`, { signal: controller.signal }),
+    ).rejects.toThrow("No longer needed");
+  });
+
+  it("keeps the browser's own cancellation apart from a lost connection", async () => {
+    const cancelled = new NamedError("The page is leaving", "AbortError");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(cancelled));
+
+    await expect(overtureFetch(`${location.origin}/api/settings`)).rejects.toBe(cancelled);
   });
 });

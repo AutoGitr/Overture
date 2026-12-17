@@ -2,7 +2,6 @@
 
 lazy from collections.abc import Collection
 lazy from dataclasses import dataclass
-lazy from typing import cast
 
 lazy from overture.jobs.slot import ManagedBackgroundJob
 lazy from overture.media_servers.health import MediaServerHealth
@@ -114,7 +113,4 @@ class RealtimeSnapshotBuilder:
             downloads=gathered.downloads,
             catalog_status=gathered.catalog_status,
         )
-        return cast(
-            "dict[str, JsonValue]",
-            snapshot.model_dump(mode="json"),
-        )
+        return snapshot.model_dump(mode="json")

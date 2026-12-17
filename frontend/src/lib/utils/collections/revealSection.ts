@@ -1,4 +1,5 @@
 import { tick } from "svelte";
+import { present } from "../present";
 
 /** How long a revealed section is kept in place while what loads around it settles. */
 const SETTLE_MS = 1500;
@@ -49,16 +50,17 @@ export async function revealSection(id: string): Promise<void> {
   await tick();
   // A section asked for meanwhile is the one to show.
   if (controller.signal.aborted) return;
-  const container = section.parentElement;
+  // Every section stands inside the page's body.
+  const container = present(section.parentElement, "The section's container");
   const scroller = scrollParent(section);
   const margin = Number.parseFloat(getComputedStyle(section).scrollMarginTop) || 0;
 
   const place = () => {
-    if (container) container.style.paddingBlockEnd = "";
+    container.style.paddingBlockEnd = "";
     const top = scroller === document.documentElement ? 0 : scroller.getBoundingClientRect().top;
     const offset = section.getBoundingClientRect().top - top - margin;
     const room = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
-    if (container && offset > room) container.style.paddingBlockEnd = `${offset - room}px`;
+    if (offset > room) container.style.paddingBlockEnd = `${offset - room}px`;
     scroller.scrollTop += offset;
   };
 

@@ -11,7 +11,8 @@ import { backupState, catalogSyncState, syncState } from "../stores/jobStates.sv
 import { auditFixState } from "../stores/auditFixState.svelte";
 import { notify } from "../stores/notificationState.svelte";
 import { auditState } from "../stores/auditState.svelte";
-import { jobEventErrorMessage, type JobEventErrorLike } from "../utils/errors";
+import { jobEventErrorMessage } from "../utils/errors";
+import { hasKey, isRecord } from "../utils/guards";
 import { keysOf } from "../utils/records";
 
 /** Every job a popup follows, by its kind. Downloads are tracked per item. */
@@ -40,11 +41,7 @@ const STATUS_HANDLERS = {
 } as const satisfies Record<LifecycleStatus, string>;
 
 /** Say how a run ended; a run that is still going says nothing. */
-function announceEnding(
-  kind: FollowedKind,
-  status: LifecycleStatus,
-  data: JobEventErrorLike,
-): void {
+function announceEnding(kind: FollowedKind, status: LifecycleStatus, data: unknown): void {
   const name = JOB_KIND_LABELS[kind];
   const run = `${name.slice(0, 1).toUpperCase()}${name.slice(1)}`;
   switch (status) {
@@ -67,14 +64,12 @@ function announceEnding(
 }
 
 /** Route each job's lifecycle events to the state that follows it. */
-// Object.fromEntries types its keys as string, so the cast restores the event
-// names; the entries come from the same JOB_STATES and STATUS_HANDLERS as
-// JobEventName.
+// eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- TypeScript cannot follow an object built key by key; JobEventName names the keys from the same records.
 export const JOB_PROJECTION_HANDLERS = Object.fromEntries(
-  Object.entries(JOB_STATES).flatMap(([kind, state]) =>
+  keysOf(JOB_STATES).flatMap((kind) =>
     Object.entries(STATUS_HANDLERS).map(([status, handler]) => [
-      `${JOB_EVENT_PREFIXES[kind as FollowedKind]}.${status}`,
-      (data: never) => state[handler](data),
+      `${JOB_EVENT_PREFIXES[kind]}.${status}`,
+      (data: never) => JOB_STATES[kind][handler](data),
     ]),
   ),
 ) as unknown as Pick<WebSocketHandlerMap, JobEventName>;
@@ -88,15 +83,15 @@ export const JOB_PROJECTION_HANDLERS = Object.fromEntries(
 export function jobEventAnnouncement(event: string, data: unknown): (() => void) | null {
   const lifecycle = jobLifecycleOf(event);
   if (!lifecycle) return null;
-  const ending = data as JobEventErrorLike & { finished_at?: string | null };
-  return ending.finished_at && JOB_STATES[lifecycle.kind].finished_at === ending.finished_at
+  const finished = isRecord(data) && data.finished_at;
+  return finished && JOB_STATES[lifecycle.kind].finished_at === finished
     ? null
-    : () => announceEnding(lifecycle.kind, lifecycle.status, ending);
+    : () => announceEnding(lifecycle.kind, lifecycle.status, data);
 }
 
 /** Forget the job's last result, as the server announced. */
 export function clearJobSnapshot(kind: JobKind): void {
-  if (Object.hasOwn(JOB_STATES, kind)) JOB_STATES[kind as FollowedKind].reset();
+  if (hasKey(JOB_STATES, kind)) JOB_STATES[kind].reset();
 }
 
 /**
@@ -117,7 +112,7 @@ export function jobLifecycleOf(
     const prefix = `${JOB_EVENT_PREFIXES[kind]}.`;
     if (!event.startsWith(prefix)) continue;
     const status = event.slice(prefix.length);
-    if (Object.hasOwn(STATUS_HANDLERS, status)) return { kind, status: status as LifecycleStatus };
+    if (hasKey(STATUS_HANDLERS, status)) return { kind, status };
   }
   return null;
 }

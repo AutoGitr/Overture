@@ -9,7 +9,7 @@
   import { CatalogDraft, type CatalogContext } from "../../features/catalogDraft";
   import { collectionPosterField } from "../../utils/collections/collectionPosters";
   import DetailPanel from "../../components/detail/DetailPanel.svelte";
-  import CollectionMembers from "../../components/collections/CollectionMembers.svelte";
+  import CatalogMembers from "../../components/collections/CatalogMembers.svelte";
   import DataStatus from "../../components/ui/DataStatus.svelte";
   import { settingsState } from "../../stores/settingsState.svelte";
   import { uiState } from "../../stores/uiState.svelte";
@@ -37,7 +37,7 @@
       view.artSubTab === "seasons",
   }));
   let catalog = $derived.by((): CatalogContext | null => {
-    if (!detail || !entry || !entryTarget) return null;
+    if (!entryTarget || !detail || !entry) return null;
     const seasons = [
       ...new Set(
         [
@@ -113,10 +113,7 @@
             hasData={membersQuery.data !== undefined}
             onretry={async () => membersQuery.refetch()}
           />
-          {#if membersQuery.data}<CollectionMembers
-              members={membersQuery.data.items}
-              catalog
-            />{/if}
+          {#if membersQuery.data}<CatalogMembers members={membersQuery.data.items} />{/if}
         {:else}<p class="text-muted">Configure TMDB to see this collection's members.</p>{/if}
       {/if}
     {/snippet}

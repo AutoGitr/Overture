@@ -14,7 +14,6 @@
   const feedback = createNotifier();
 
   async function discard() {
-    if (busy || drafted.length === 0) return;
     // What the dialog counts is what goes, whatever is drafted while it is open.
     const targets = drafted;
     const confirmed = await confirmAction({

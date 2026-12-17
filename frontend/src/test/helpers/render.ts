@@ -1,4 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import Construct from "./Construct.svelte";
+import { expect } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import type { Component } from "svelte";
 import QueryHarness from "./QueryHarness.svelte";
 
@@ -32,4 +34,24 @@ export function renderWithQueryClient<Props extends Record<string, unknown>>(
     ),
   ) as Props;
   return render(component, bound, { wrapper: QueryHarness });
+}
+
+/** Retry each failed read named by *labels*, and expect it to say nothing once it answers. */
+export async function retryEach(...labels: string[]) {
+  for (const label of labels) {
+    const name = `Retry ${label}`;
+    const retries = await screen.findAllByRole("button", { name });
+    for (const retry of retries) {
+      await waitFor(() => expect(retry).toBeEnabled());
+      await fireEvent.click(retry);
+    }
+    await waitFor(() => expect(screen.queryByRole("button", { name })).toBeNull());
+  }
+}
+
+/** Build what *make* creates while a component initialises, inside the app's query client. */
+export function construct<T>(make: () => T): T {
+  let made!: T;
+  renderWithQueryClient(Construct<T>, { make, onmade: (value: T) => (made = value) });
+  return made;
 }

@@ -70,7 +70,7 @@ describe("collection criteria", () => {
     });
     const group = $state<FilterGroupOutput>(emptyGroup());
     renderWithQueryClient(CriteriaEditor, {
-      group,
+      group: { current: group },
       fields: capabilities.fields.filter((field) => field.local),
       sources: capabilities.sources,
       mediaType: "movie",
@@ -138,7 +138,7 @@ describe("collection criteria", () => {
       conditions: [{ kind: "field", field: "year", operator: "gt", value: 1990 }],
     });
     renderWithQueryClient(CriteriaEditor, {
-      group,
+      group: { current: group },
       fields: capabilities.fields.filter((field) => field.local),
       sources: capabilities.sources,
       mediaType: "movie",
@@ -179,8 +179,16 @@ describe("collection criteria", () => {
       libraryId: "movies",
       scope: "Movies on Plex",
     };
-    renderWithQueryClient(CriteriaEditor, { ...props, group: source, label: "Source" });
-    renderWithQueryClient(CriteriaEditor, { ...props, group: target, label: "Target" });
+    renderWithQueryClient(CriteriaEditor, {
+      ...props,
+      group: { current: source },
+      label: "Source",
+    });
+    renderWithQueryClient(CriteriaEditor, {
+      ...props,
+      group: { current: target },
+      label: "Target",
+    });
     expect(screen.queryByRole("button", { name: /^Paste copied/ })).toBeNull();
 
     await fireEvent.click(screen.getByRole("button", { name: "Duplicate Source condition 1" }));
@@ -224,7 +232,7 @@ describe("collection criteria", () => {
       conditions: [{ kind: "field", field: "genre", operator: "is", value: "Future genre" }],
     });
     renderWithQueryClient(CriteriaEditor, {
-      group,
+      group: { current: group },
       fields: capabilities.fields,
       sources: capabilities.sources,
       mediaType: "movie",
@@ -271,7 +279,7 @@ describe("collection criteria", () => {
       conditions: [{ kind: "field", field: "genre", operator: "is", value: "12" }],
     });
     renderWithQueryClient(CriteriaEditor, {
-      group,
+      group: { current: group },
       fields: [{ ...collection, label: "Collection", by_id: true }],
       sources: capabilities.sources,
       mediaType: "movie",
@@ -309,7 +317,7 @@ describe("collection criteria", () => {
     async (condition) => {
       const group = $state<FilterGroupOutput>({ ...emptyGroup(), conditions: [condition] });
       renderWithQueryClient(CriteriaEditor, {
-        group,
+        group: { current: group },
         fields: capabilities.fields,
         sources: capabilities.sources,
         mediaType: "movie",
@@ -339,7 +347,7 @@ describe("collection criteria", () => {
       conditions: [{ kind: "field", field: "studio", operator: "is", value: "Studio" }],
     });
     renderWithQueryClient(CriteriaEditor, {
-      group,
+      group: { current: group },
       fields: capabilities.fields,
       sources: capabilities.sources,
       mediaType: "movie",
@@ -374,7 +382,7 @@ describe("collection criteria", () => {
       conditions: [{ kind: "field", field: "genre", operator: "is", value: "" }],
     });
     renderWithQueryClient(CriteriaEditor, {
-      group,
+      group: { current: group },
       fields: capabilities.fields,
       sources: capabilities.sources,
       mediaType: "movie",
@@ -401,8 +409,16 @@ describe("collection criteria", () => {
       roles: ["actor"],
     });
     const tags = $state<CollectionSourceOutput>({ type: "radarr_tag", tags: [] });
-    renderWithQueryClient(SourceFields, { source: person, mediaType: "movie", label: "Person" });
-    renderWithQueryClient(SourceFields, { source: tags, mediaType: "movie", label: "Tags" });
+    renderWithQueryClient(SourceFields, {
+      source: { current: person },
+      mediaType: "movie",
+      label: "Person",
+    });
+    renderWithQueryClient(SourceFields, {
+      source: { current: tags },
+      mediaType: "movie",
+      label: "Tags",
+    });
 
     await fireEvent.input(screen.getByLabelText("Person TMDB person ID"), {
       target: { value: "525" },
@@ -430,7 +446,11 @@ describe("collection criteria", () => {
   it("shows a tag the condition names even when Radarr lacks it", async () => {
     mockFetchRoutes({ "/api/collections/tags/radarr": [{ id: 1, label: "criterion" }] });
     const tags = $state<CollectionSourceOutput>({ type: "radarr_tag", tags: ["requested"] });
-    renderWithQueryClient(SourceFields, { source: tags, mediaType: "movie", label: "Tags" });
+    renderWithQueryClient(SourceFields, {
+      source: { current: tags },
+      mediaType: "movie",
+      label: "Tags",
+    });
 
     const named = await screen.findByRole("button", { name: "requested" });
     expect(named).toHaveAttribute("aria-pressed", "true");
@@ -467,8 +487,16 @@ describe("collection criteria", () => {
     });
     const person = $state<CollectionSourceOutput>(newSource("tmdb_person"));
     const franchise = $state<CollectionSourceOutput>({ type: "tmdb_collection", collection_id: 0 });
-    renderWithQueryClient(SourceFields, { source: person, mediaType: "movie", label: "Person" });
-    renderWithQueryClient(SourceFields, { source: franchise, mediaType: "movie", label: "Saga" });
+    renderWithQueryClient(SourceFields, {
+      source: { current: person },
+      mediaType: "movie",
+      label: "Person",
+    });
+    renderWithQueryClient(SourceFields, {
+      source: { current: franchise },
+      mediaType: "movie",
+      label: "Saga",
+    });
 
     // One field searches and then holds the chosen ID.
     const personField = screen.getByLabelText("Person TMDB person ID");
@@ -495,7 +523,7 @@ describe("collection criteria", () => {
   it("names inherited values and keeps member effects off the global level", async () => {
     const collectionPolicy = $state<PolicyData>({ sync_mode: null });
     const collection = renderWithQueryClient(CollectionPolicyFields, {
-      policy: collectionPolicy,
+      policy: { current: collectionPolicy },
       level: "collection",
       defaults: { sync_mode: "append" },
       arr: "Radarr",
@@ -508,7 +536,7 @@ describe("collection criteria", () => {
 
     const globalPolicy = $state<PolicyData>({ sync_mode: "sync" });
     renderWithQueryClient(CollectionPolicyFields, {
-      policy: globalPolicy,
+      policy: { current: globalPolicy },
       level: "global",
       arr: "Radarr",
       memberLabels: true,
@@ -523,7 +551,7 @@ describe("collection criteria", () => {
   it("keeps Automatic theme in view but off while themes are not needed", () => {
     const policy = $state<PolicyData>({ themes: null, auto_match_theme: true });
     renderWithQueryClient(CollectionPolicyFields, {
-      policy,
+      policy: { current: policy },
       level: "collection",
       defaults: { themes: false },
     });
@@ -533,7 +561,7 @@ describe("collection criteria", () => {
   it("offers the sorts the server supports", async () => {
     const policy = $state<PolicyData>({ order_type: null });
     renderWithQueryClient(CollectionPolicyFields, {
-      policy,
+      policy: { current: policy },
       level: "collection",
       orders: ["custom", "critic_rating.desc"],
     });
@@ -750,7 +778,7 @@ describe("collection criteria", () => {
       await tick();
     };
     renderWithQueryClient(CollectionSetEditor, {
-      generator,
+      generator: { current: generator },
       libraryIds: ["movies"],
       libraries: [{ id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 1 }],
       capabilities: collectionCapabilities({
@@ -811,7 +839,7 @@ describe("collection criteria", () => {
       "/api/collections/arr-options": { quality_profiles: [{ id: 4, label: "HD" }] },
     });
     const draft = $state(settingsState.toUpdatePayload());
-    renderWithQueryClient(GlobalCollectionDefaults, { draft });
+    renderWithQueryClient(GlobalCollectionDefaults, { draft: { current: draft } });
     await chooseOption(screen.getByLabelText("Sync mode"), "Append");
     expect(draft.collection_sync_mode).toBe("append");
     await fireEvent.input(screen.getByLabelText("Sort title"), { target: { value: "" } });
@@ -834,7 +862,11 @@ describe("collection criteria", () => {
       chart: "popular",
       limit: 100,
     });
-    renderWithQueryClient(SourceFields, { source: chart, mediaType: "movie", label: "Chart" });
+    renderWithQueryClient(SourceFields, {
+      source: { current: chart },
+      mediaType: "movie",
+      label: "Chart",
+    });
     await chooseOption(screen.getByLabelText("Chart TMDB chart"), "Trending this week");
     await fireEvent.input(screen.getByLabelText("Chart chart length"), {
       target: { value: "25" },
@@ -849,7 +881,7 @@ describe("collection criteria", () => {
   it("groups criteria sources under Lists & tags", async () => {
     const group = $state<FilterGroupOutput>(emptyGroup());
     renderWithQueryClient(CriteriaEditor, {
-      group,
+      group: { current: group },
       fields: capabilities.fields,
       sources: capabilities.sources,
       mediaType: "movie",
@@ -869,7 +901,7 @@ describe("collection criteria", () => {
       tmdb_ids: [550],
     });
     const { rerender } = renderWithQueryClient(SourceFields, {
-      source,
+      source: { current: source },
       mediaType: "movie",
       label: "Title list",
     });

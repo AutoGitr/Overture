@@ -15,16 +15,21 @@ lazy from overture.db.ledger import (
     record_content,
     select_theme,
 )
+lazy from overture.db.models.catalog import CatalogCollection
 lazy from overture.db.models.download_job import DownloadJob
+lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     AssetStatus,
     JobStatus,
+    JobType,
     MediaType,
     ServerAsset,
     ServerType,
     ThemeIdSource,
+    ThemeRunSource,
 )
+lazy from overture.media_servers.emby import EmbyProvider
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.jellyfin import JellyfinProvider
 lazy from overture.media_servers.plex import PlexProvider
@@ -37,10 +42,16 @@ lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.asset_runs.support import refresh_folder_themes
 lazy from overture.services.downloads.art import DownloadArtHandler
 lazy from overture.services.downloads.collection_theme import (
+    collection_theme_unavailable,
+    collection_themes_unavailable,
+    record_collection_theme,
     reupload_collection_theme,
+    store_collection_theme,
+    theme_found_by,
 )
 lazy from overture.services.downloads.events import DownloadEventPublisher
 lazy from overture.services.downloads.queue import DownloadQueue, JobTarget
+lazy from overture.services.downloads.results import DownloadedTheme
 lazy from overture.services.downloads.runner import DownloadRunner
 lazy from overture.services.downloads.theme import DownloadThemeHandler
 lazy from overture.services.downloads.youtube import (
@@ -49,6 +60,7 @@ lazy from overture.services.downloads.youtube import (
     YouTubeResolver,
 )
 lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.utils.errors import ConflictError, NotFoundError
 lazy from overture.utils.hashing import compute_bytes_hash
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.time import utc_now
@@ -465,3 +477,174 @@ async def test_a_theme_is_sent_again_from_the_file_held_or_else_its_video(
     assert row is not None
     assert not missing_deliveries(theme_of(row))
     assert publisher.names() == ["collection.updated"]
+
+
+def _provider[ProviderT: EmbyProvider | JellyfinProvider | PlexProvider](
+    provider: type[ProviderT], app_config: Settings
+) -> ProviderT:
+    return provider(
+        server=server_of(app_config, provider.server_type),
+        server_id=TEST_SERVER_ID,
+        app_config=app_config,
+    )
+
+
+def test_servers_that_keep_no_collection_theme_say_why(app_config: Settings) -> None:
+    emby = _provider(EmbyProvider, app_config)
+    jellyfin = _provider(JellyfinProvider, app_config)
+
+    assert collection_themes_unavailable([emby, jellyfin]) == (
+        "Emby does not support collection themes"
+    )
+    reason = collection_themes_unavailable([jellyfin])
+    assert reason is not None
+    assert reason.endswith("to store collection themes")
+
+
+async def test_a_copy_on_a_server_no_longer_configured_takes_no_theme(
+    app_config: Settings,
+) -> None:
+    row = stored_collection(id=1, title="Saga", server_item_id="c1")
+    row.libraries[0].server_id = 2
+    registry = NoopProviderRegistry(_provider(PlexProvider, app_config))
+
+    assert await collection_theme_unavailable(row, provider_registry=registry) == (
+        "None of the servers holding the collection can store its theme"
+    )
+
+
+async def test_a_theme_whose_collection_is_gone_or_inactive_is_not_stored(
+    app_config: Settings, database: Database
+) -> None:
+    async with database.write_session() as session:
+        session.add(stored_collection(id=1, title="Saga"))
+    publisher = RecordingPublisher()
+
+    for collection_id, reason in ((9, "no longer exists"), (1, "is inactive")):
+        job = DownloadJob(
+            id="job",
+            collection_id=collection_id,
+            job_type=JobType.COLLECTION_THEME,
+            created_at=utc_now(),
+        )
+        with pytest.raises(DownloadError, match=reason):
+            await store_collection_theme(
+                job,
+                b"mp3",
+                DownloadedTheme("abcDEF123_4", None, None),
+                provider_registry=NoopProviderRegistry(
+                    _provider(PlexProvider, app_config)
+                ),
+                publisher=publisher,
+                database=database,
+            )
+    assert publisher.events == []
+
+
+async def test_a_theme_is_not_sent_again_without_a_collection_or_a_video(
+    app_config: Settings, database: Database
+) -> None:
+    async def delete_meanwhile() -> None:
+        async with database.write_session() as session:
+            await session.delete(await session.get_one(MediaCollection, 1))
+
+    class Deleting(Resolver):
+        @override
+        async def download_audio(self, *args: Any, **options: Any) -> ThemeAudio:
+            audio = await super().download_audio(*args, **options)
+            await delete_meanwhile()
+            return audio
+
+    class Themes(PlexCollectionThemes):
+        @override
+        async def upload(self, server_item_id: str, mp3_bytes: bytes) -> str:
+            return "/themes/uploaded"
+
+    provider = _provider(PlexProvider, app_config)
+    collections = PlexCollections(provider)
+    collections.themes = Themes(provider.client)
+    provider.collections = collections
+
+    async def reupload() -> None:
+        await reupload_collection_theme(
+            1,
+            theme_handler=DownloadThemeHandler(
+                asset_storage=unused(AssetStorage),
+                youtube_resolver=cast("Any", Deleting()),
+                database=database,
+            ),
+            provider_registry=NoopProviderRegistry(provider),
+            asset_storage=AssetStorage(app_config=app_config),
+            publisher=RecordingPublisher(),
+            database=database,
+        )
+
+    with pytest.raises(NotFoundError, match="Collection not found"):
+        await reupload()
+    await _listed_collection(database)
+    with pytest.raises(ConflictError, match="no theme to send"):
+        await reupload()
+    async with database.write_session() as session:
+        row = await session.get_one(MediaCollection, 1)
+        select_theme(
+            row,
+            "abcDEF123_4",
+            source=ThemeIdSource.SELECTION,
+            title=None,
+            duration=None,
+        )
+    with pytest.raises(NotFoundError, match="Collection not found"):
+        await reupload()
+
+
+async def test_a_collection_theme_is_credited_to_the_catalog_that_lists_it(
+    db_session: AsyncSession,
+) -> None:
+    db_session.add(
+        CatalogCollection(
+            tmdb_id=10,
+            title="Saga",
+            youtube_id_overturedb="o" * 11,
+            youtube_id_themerrdb="t" * 11,
+        )
+    )
+    await db_session.commit()
+    listed = stored_collection(id=1, tmdb_collection_id=10)
+
+    for row, video, source in (
+        (listed, "t" * 11, ThemeRunSource.THEMERRDB),
+        (listed, "o" * 11, ThemeRunSource.OVERTUREDB),
+        (listed, "x" * 11, ThemeRunSource.YOUTUBE_SEARCH),
+        (
+            stored_collection(id=2, tmdb_collection_id=11),
+            "t" * 11,
+            ThemeRunSource.YOUTUBE_SEARCH,
+        ),
+        (stored_collection(id=3), "t" * 11, ThemeRunSource.YOUTUBE_SEARCH),
+    ):
+        assert await theme_found_by(db_session, row, video) is source
+
+
+async def test_a_cancelled_theme_download_records_nothing(database: Database) -> None:
+    await _listed_collection(database)
+    publisher = RecordingPublisher()
+    job = DownloadJob(
+        id="cancelled",
+        collection_id=1,
+        job_type=JobType.COLLECTION_THEME,
+        created_at=utc_now(),
+    )
+
+    await record_collection_theme(
+        job,
+        content=ContentFacts("hash"),
+        downloaded=DownloadedTheme("VENZKx1iFzA", None, None),
+        delivered=[],
+        publisher=publisher,
+        database=database,
+    )
+
+    assert publisher.events == []
+    async with database.read_session() as session:
+        row = await session.get_one(MediaCollection, 1)
+    assert theme_of(row).youtube_id is None

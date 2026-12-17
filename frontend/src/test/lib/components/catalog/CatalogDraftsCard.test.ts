@@ -21,4 +21,21 @@ describe("CatalogDraftsCard", () => {
     await waitFor(() => expect(discardDrafts).toHaveBeenCalledWith([first]));
     expect(await screen.findByText("Discarded 1 draft.")).toBeInTheDocument();
   });
+
+  it("keeps the drafts when declined, and says why they could not be discarded", async () => {
+    discardDrafts.mockClear();
+    const entries = [catalogRow({ entry_key: "tmdb-1", has_draft: true })];
+    renderWithQueryClient(CatalogDraftsCard, { entries });
+    const discard = screen.getByRole("button", { name: "Discard drafts (1)" });
+    await fireEvent.click(discard);
+    await answerConfirmation(false);
+    expect(discardDrafts).not.toHaveBeenCalled();
+
+    discardDrafts.mockRejectedValueOnce(new Error("The catalog is locked"));
+    await fireEvent.click(discard);
+    await answerConfirmation(true);
+    expect(
+      await screen.findByText(/The catalog is locked|Could not discard the drafts/),
+    ).toBeInTheDocument();
+  });
 });

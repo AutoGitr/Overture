@@ -386,3 +386,9 @@ def test_each_field_names_the_values_its_form_says(
     ) == tuple(values for _, values in fields)
     assert schedule.dom_restricted is not days[0].startswith("*")
     assert schedule.dow_restricted is not weekdays[0].startswith("*")
+
+
+def test_no_run_follows_the_last_date_there_is() -> None:
+    after = datetime(9999, 12, 31, 23, 59, tzinfo=UTC)
+    with pytest.raises(ValueError, match="No matching execution time"):
+        next_run_after("0 0 * * *", after)

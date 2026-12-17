@@ -48,10 +48,12 @@ lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.schedules.scheduler import SchedulerService
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.errors import ConflictError
+lazy from overture.ws.events import EventPublisher
 lazy from tests.helpers.media_servers import served_item
 lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
+    RecordingPublisher,
     make_downloads,
     make_local_assets,
     unused,
@@ -100,8 +102,9 @@ def _assets_schedule_service(
     *,
     app_config: Settings,
     database: Database,
+    publisher: EventPublisher | None = None,
 ) -> AssetsService:
-    publisher = NullEventPublisher()
+    publisher = publisher or NullEventPublisher()
     asset_storage = AssetStorage(app_config=app_config)
     image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     provider_registry = NoopProviderRegistry()
@@ -437,3 +440,61 @@ async def test_assets_run_now_is_refused_during_a_full_sync(
     assert background_jobs.art_match.running is False
     release.set()
     await sync.wait_idle()
+
+
+async def test_assets_run_now_starts_each_selected_job_once(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    release = asyncio.Event()
+
+    async def hold(*_args: object, **_kwargs: object) -> None:
+        await release.wait()
+
+    monkeypatch.setattr(module, "run_art", hold)
+    monkeypatch.setattr(module, "run_themes", hold)
+    service = _assets_schedule_service(app_config=app_config, database=database)
+    both = _assets_body("Both").config
+
+    first = service.start_run(both)
+    second = service.start_run(both)
+
+    assert (first.art, first.themes) == ("started", "started")
+    assert (second.art, second.themes) == ("already_running", "already_running")
+    release.set()
+    for job in (service.background_jobs.art_match, service.background_jobs.theme_match):
+        await job.wait_idle()
+
+
+async def test_a_scheduled_assets_run_says_what_it_waits_for(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    async def finish(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(module, "run_art", finish)
+    monkeypatch.setattr(module, "run_themes", finish)
+    publisher = RecordingPublisher()
+    jobs = BackgroundJobRegistry(publisher)
+    service = _assets_schedule_service(
+        jobs, app_config=app_config, database=database, publisher=publisher
+    )
+    sync = ManagedBackgroundJob(ManagedJobLifecycle(JobKind.SYNC), NullEventPublisher())
+    release = asyncio.Event()
+
+    async def hold(_context: JobContext) -> None:
+        await release.wait()
+
+    assert jobs.library_gate.start("sync", sync, hold)
+    schedule = await service.schedules.create(_assets_body("Waiting"))
+
+    async def waits() -> bool:
+        return bool((await service.schedules.all())[0].waiting_for)
+
+    await service.schedules.run_now(schedule.id)
+    async with asyncio.timeout(HANG_GUARD):
+        await publisher.wait_until(waits)
+        release.set()
+        await service.schedules.wait_for_pending_runs()
+
+    assert (await service.schedules.all())[0].waiting_for is None
+    await service.stop()

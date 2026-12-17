@@ -6,7 +6,7 @@ import {
 } from "../utils/collections/collectionCriteria";
 
 /** A copied condition or group, and the media type whose fields it names. */
-type Copied = { mediaType: MediaType } & (
+export type Copied = { mediaType: MediaType } & (
   { kind: "condition"; condition: ConditionOutput } | { kind: "group"; group: FilterGroupOutput }
 );
 

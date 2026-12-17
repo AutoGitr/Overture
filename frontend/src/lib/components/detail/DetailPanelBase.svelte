@@ -4,8 +4,6 @@
   import FallbackImage from "../ui/FallbackImage.svelte";
 
   type Props = {
-    /** Show the empty/placeholder state instead of the full panel. */
-    isEmpty: boolean;
     /**
      * What the panel shows (an item, a TMDB title, a collection). Its images
      * are new elements for each subject: a reused image would keep showing
@@ -18,13 +16,10 @@
     posterLinkTitle?: string | null;
     /** Optional summary text rendered below the header row. */
     summary?: string | null;
-    /** What to pick from the sidebar, shown while nothing is open. */
-    emptyMessage: string;
-    emptyIcon: Snippet;
     posterUrl: string | null;
     showPoster?: boolean;
     /** Stands in for the poster when there is none to show. */
-    posterIcon: Snippet;
+    posterIcon?: Snippet;
     title: string;
     /** Beside the title, such as the year. */
     meta?: Snippet;
@@ -46,14 +41,11 @@
   };
 
   let {
-    isEmpty,
     subjectKey,
     backgroundUrl,
     posterHref,
     posterLinkTitle,
     summary,
-    emptyMessage,
-    emptyIcon,
     posterUrl,
     showPoster = true,
     posterIcon,
@@ -69,144 +61,125 @@
     footer,
   }: Props = $props();
 
-  function navigateTabs(event: KeyboardEvent) {
-    if (
-      !(event.currentTarget instanceof HTMLElement) ||
-      !(event.target instanceof HTMLElement) ||
-      !event.target.closest('[role="tab"]')
-    ) {
-      return;
-    }
+  /** Arrow keys, Home and End move through a row's tabs, opening each; its other buttons keep their keys. */
+  function navigateTabs(event: KeyboardEvent & { currentTarget: HTMLElement }) {
     const buttons = [
       ...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="tab"]'),
     ];
     const index = buttons.findIndex((button) => button === event.target);
     if (index === -1) return;
-    const next =
-      event.key === "ArrowRight"
-        ? (index + 1) % buttons.length
-        : event.key === "ArrowLeft"
-          ? (index + buttons.length - 1) % buttons.length
-          : event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? buttons.length - 1
-              : null;
-    if (next === null) return;
+    const tab = {
+      ArrowRight: buttons[index + 1] ?? buttons[0],
+      ArrowLeft: buttons.at(index - 1),
+      Home: buttons[0],
+      End: buttons.at(-1),
+    }[event.key];
+    if (!tab) return;
     event.preventDefault();
-    buttons[next]?.focus();
-    buttons[next]?.click();
+    tab.focus();
+    tab.click();
   }
 </script>
 
 <main class="detail-panel">
   <div class="detail-scroll">
-    {#if isEmpty}
-      <div class="detail-empty">
-        <div class="empty-icon">
-          {@render emptyIcon()}
-        </div>
-        <p>{emptyMessage}</p>
+    {#if backgroundUrl && settingsState.show_background_image}
+      <div class="detail-background">
+        {#key subjectKey}
+          <img src={backgroundUrl} alt="" fetchpriority="low" decoding="async" />
+        {/key}
       </div>
-    {:else}
-      {#if backgroundUrl && settingsState.show_background_image}
-        <div class="detail-background">
-          {#key subjectKey}
-            <img src={backgroundUrl} alt="" fetchpriority="low" decoding="async" />
-          {/key}
-        </div>
-      {/if}
+    {/if}
 
-      <!-- The header scrolls with the content, so it gives its height back to
+    <!-- The header scrolls with the content, so it gives its height back to
            the content (art grids, theme results) as soon as you scroll. -->
-      <div class={["detail-header", { "no-poster": !showPoster }]}>
-        {#if showPoster}<svelte:element
-            this={posterHref ? "a" : "div"}
-            class={["detail-poster", { "is-link": !!posterHref }]}
-            href={posterHref ?? null}
-            target={posterHref ? "_blank" : null}
-            rel={posterHref ? "noopener noreferrer" : null}
-            title={posterLinkTitle ?? null}
-            aria-label={posterLinkTitle ?? null}
-          >
-            <!-- An image that fails to load (a file gone from disk) shows the
+    <div class={["detail-header", { "no-poster": !showPoster }]}>
+      {#if showPoster}<svelte:element
+          this={posterHref ? "a" : "div"}
+          class={["detail-poster", { "is-link": !!posterHref }]}
+          href={posterHref ?? null}
+          target={posterHref ? "_blank" : null}
+          rel={posterHref ? "noopener noreferrer" : null}
+          title={posterLinkTitle ?? null}
+          aria-label={posterLinkTitle ?? null}
+        >
+          <!-- An image that fails to load (a file gone from disk) shows the
                placeholder. The title is the heading beside it, so the image has
                no alt text for a browser to draw in its place while it loads. -->
-            {#key subjectKey}
-              <FallbackImage
-                src={posterUrl}
-                alt=""
-                loading="eager"
-                fetchpriority="high"
-                placeholder={posterPlaceholder}
-              />
-            {/key}
-          </svelte:element>{/if}
+          {#key subjectKey}
+            <FallbackImage
+              src={posterUrl}
+              alt=""
+              loading="eager"
+              fetchpriority="high"
+              placeholder={posterPlaceholder}
+            />
+          {/key}
+        </svelte:element>{/if}
 
-        <div class="detail-header-main">
-          <div class="detail-heading">
-            <div class="title-row">
-              <h2 class="detail-title">{title}</h2>
-              {#if meta}<div class="detail-meta">{@render meta()}</div>{/if}
-            </div>
-            <div class="id-badges">
-              {@render badges()}
-            </div>
-            {#if summary}
-              <p class="detail-summary">{summary}</p>
-            {/if}
+      <div class="detail-header-main">
+        <div class="detail-heading">
+          <div class="title-row">
+            <h2 class="detail-title">{title}</h2>
+            {#if meta}<div class="detail-meta">{@render meta()}</div>{/if}
           </div>
+          <div class="id-badges">
+            {@render badges()}
+          </div>
+          {#if summary}
+            <p class="detail-summary">{summary}</p>
+          {/if}
+        </div>
 
-          {#if tabs}<div class="detail-sections">
-              <div class="detail-tab-row">
+        {#if tabs}<div class="detail-sections">
+            <div class="detail-tab-row">
+              <div
+                class="tab-bar"
+                role="tablist"
+                tabindex="-1"
+                aria-label="Detail modes"
+                onkeydown={navigateTabs}
+              >
+                {@render tabs()}
+              </div>
+              {#if recordActions}
+                <div class="tab-bar record-actions" role="group" aria-label="Record actions">
+                  {@render recordActions()}
+                </div>
+              {/if}
+            </div>
+            <div class="detail-tab-row">
+              {#if sectionLinks}
+                <nav class="tab-bar" aria-label="Configure sections">
+                  {@render sectionLinks()}
+                </nav>
+              {/if}
+              {#if subtabs}
                 <div
                   class="tab-bar"
                   role="tablist"
                   tabindex="-1"
-                  aria-label="Detail modes"
+                  aria-label="Art categories"
                   onkeydown={navigateTabs}
                 >
-                  {@render tabs()}
+                  {@render subtabs()}
                 </div>
-                {#if recordActions}
-                  <div class="tab-bar record-actions" role="group" aria-label="Record actions">
-                    {@render recordActions()}
-                  </div>
-                {/if}
-              </div>
-              <div class="detail-tab-row">
-                {#if sectionLinks}
-                  <nav class="tab-bar" aria-label="Configure sections">
-                    {@render sectionLinks()}
-                  </nav>
-                {/if}
-                {#if subtabs}
-                  <div
-                    class="tab-bar"
-                    role="tablist"
-                    tabindex="-1"
-                    aria-label="Art categories"
-                    onkeydown={navigateTabs}
-                  >
-                    {@render subtabs()}
-                  </div>
-                {/if}
-                {#if subtabActions}
-                  <div class="tab-bar" role="group" aria-label="Section actions">
-                    {@render subtabActions()}
-                  </div>
-                {/if}
-              </div>
-            </div>{/if}
-        </div>
+              {/if}
+              {#if subtabActions}
+                <div class="tab-bar" role="group" aria-label="Section actions">
+                  {@render subtabActions()}
+                </div>
+              {/if}
+            </div>
+          </div>{/if}
       </div>
+    </div>
 
-      <div class="detail-content">
-        {@render content()}
-      </div>
-    {/if}
+    <div class="detail-content">
+      {@render content()}
+    </div>
   </div>
-  {#if footer && !isEmpty}
+  {#if footer}
     <!-- Below the scrolling page, so nothing scrolls under it or past it. -->
     <footer class="detail-footer">
       {@render footer()}
@@ -216,7 +189,7 @@
 
 {#snippet posterPlaceholder()}
   <div class="poster-placeholder">
-    {@render posterIcon()}
+    {@render posterIcon?.()}
   </div>
 {/snippet}
 
@@ -290,20 +263,6 @@
   }
 
   /* -- Empty state -------------------------------------------------------- */
-  .detail-empty {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-4);
-    color: var(--text-tertiary);
-  }
-
-  .empty-icon {
-    opacity: 0.2;
-  }
-
   /* -- Header: stacked and centred until a desktop panel has room beside it */
   .detail-header {
     --header-align: center;

@@ -117,13 +117,13 @@ class CollectionValidator:
                     else f"{label} is not available for "
                     f"{self._library_scope(library_id, media_type)}",
                 )
-            if condition.operator not in field_operators(
-                condition.field, smart=media_type if smart else None
+            # A condition takes only its field's operators; Plex lacks some.
+            if smart and condition.operator not in field_operators(
+                condition.field, smart=media_type
             ):
                 raise InvalidRequestError(
                     f"{field_label(condition.field, server)} cannot be tested with "
-                    f"{condition.operator.label}"
-                    + (" in Plex smart collections" if smart else ""),
+                    f"{condition.operator.label} in Plex smart collections"
                 )
         self._sources_available(media_type, criteria)
 
@@ -136,9 +136,8 @@ class CollectionValidator:
         """Require a library filter to test only what some of *servers*' titles can.
 
         Raises:
-            InvalidRequestError: For a field or operator the libraries'
-                titles cannot be tested with, or a source that is
-                unavailable.
+            InvalidRequestError: For a field the libraries' titles cannot be
+                tested with, or a source that is unavailable.
         """
         for condition in criteria.field_conditions():
             available = [
@@ -146,15 +145,11 @@ class CollectionValidator:
                 for server in servers
                 if library_field_available(condition.field, server, media_type)
             ]
-            label = field_label(condition.field, next(iter(available or servers)))
             if not available:
+                label = field_label(condition.field, next(iter(servers)))
                 raise InvalidRequestError(
                     f"{label} is not available for {media_type.plural} on "
                     f"{spoken_list(server.display_name for server in sorted(servers))}",
-                )
-            if condition.operator not in field_operators(condition.field, smart=None):
-                raise InvalidRequestError(
-                    f"{label} cannot be tested with {condition.operator.label}",
                 )
         self._sources_available(media_type, criteria)
 

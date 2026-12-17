@@ -1,11 +1,13 @@
 """TMDB API client."""
 
+lazy from collections.abc import Iterable, Mapping
 lazy from dataclasses import dataclass
 lazy from datetime import date
 lazy from http import HTTPStatus
-lazy from typing import Any, Literal
+lazy from typing import Literal
 
 lazy import httpx2
+lazy from pydantic import BaseModel, ValidationError
 
 lazy from overture.catalog_contract.contract import canonical_art_url
 lazy from overture.config import Settings
@@ -26,6 +28,21 @@ lazy from overture.integrations.http import (
     create_client,
     request_with_retry,
 )
+lazy from overture.integrations.tmdb_wire import (
+    CollectionAnswer,
+    CreditRecord,
+    CreditsAnswer,
+    DetailsAnswer,
+    FoundRecord,
+    ImageRecord,
+    ImagesAnswer,
+    ListPage,
+    NamedRecord,
+    NamesAnswer,
+    PersonRecord,
+    ResultsPage,
+    TitleRecord,
+)
 lazy from overture.schemas.art import ArtCandidate
 lazy from overture.utils.art_urls import art_preview_url
 lazy from overture.utils.cache import AsyncMemoizer
@@ -45,14 +62,6 @@ type TmdbNamedKind = Literal[TmdbSearchBy.COMPANY, TmdbSearchBy.KEYWORD]
 
 #: The TMDB path segment for each media type.
 _TMDB_KIND = frozendict({MediaType.MOVIE: "movie", MediaType.SHOW: "tv"})
-#: The images-response list that holds each art type.
-_TMDB_IMAGE_LIST = frozendict(
-    {
-        ArtType.POSTER: "posters",
-        ArtType.SEASON_POSTER: "posters",
-        ArtType.BACKGROUND: "backdrops",
-    }
-)
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,9 +188,9 @@ class TmdbPerson:
     biography: str | None = None
 
 
-def _image_url(path: object) -> str | None:
+def _image_url(path: str | None) -> str | None:
     """Return the canonical original-size URL of a TMDB image path."""
-    if not isinstance(path, str) or not path:
+    if not path:
         return None
     try:
         return canonical_art_url(f"{_TMDB_IMAGE_BASE}{path}")
@@ -189,49 +198,45 @@ def _image_url(path: object) -> str | None:
         return None
 
 
-def _records(data: dict[str, Any], key: str) -> list[dict[str, Any]]:
-    """Return the list of JSON objects under *key*, or an empty list."""
-    records: list[dict[str, Any]] = data.get(key) or []
-    return records
-
-
 def _released(title: TmdbTitle) -> date:
     """When *title* came out; one TMDB has not dated sorts after every other."""
     return title.release_date or date.max
 
 
-def _title(data: dict[str, Any]) -> TmdbTitle:
-    """Read a movie, show or collection from a TMDB list or details payload."""
-    released = parse_calendar_date(
-        data.get("release_date") or data.get("first_air_date")
-    )
+def _title(record: TitleRecord) -> TmdbTitle:
+    """Read a movie, show or collection."""
+    released = parse_calendar_date(record.release_date or record.first_air_date)
     return TmdbTitle(
-        tmdb_id=int(data["id"]),
-        title=str(data.get("title") or data.get("name") or ""),
+        tmdb_id=record.id,
+        title=record.title or record.name or "",
         year=released.year if released else None,
         release_date=released,
-        poster_url=_image_url(data.get("poster_path")),
+        poster_url=_image_url(record.poster_path),
     )
 
 
-def _person(data: dict[str, Any]) -> TmdbPerson:
-    """Read a person from a TMDB search or details payload."""
-    dept = data.get("known_for_department")
-    bio = data.get("biography")
+def _person(record: PersonRecord) -> TmdbPerson:
+    """Read a person from a search or their own record."""
     return TmdbPerson(
-        tmdb_id=int(data["id"]),
-        name=str(data.get("name") or ""),
-        known_for_department=str(dept) if isinstance(dept, str) and dept else None,
-        profile_url=_image_url(data.get("profile_path")),
-        biography=str(bio).strip() if isinstance(bio, str) and bio.strip() else None,
+        tmdb_id=record.id,
+        name=record.name or "",
+        known_for_department=record.known_for_department or None,
+        profile_url=_image_url(record.profile_path),
+        biography=(record.biography or "").strip() or None,
     )
 
 
-def _is_self_credit(credit: dict[str, Any]) -> bool:
+def _named(record: FoundRecord) -> TmdbNamed:
+    return TmdbNamed(tmdb_id=record.id, name=record.name or "")
+
+
+def _folded(text: str | None) -> str:
+    return (text or "").strip().casefold()
+
+
+def _is_self_credit(credit: CreditRecord) -> bool:
     """Return whether a cast credit is a self/biography appearance."""
-    character = str(credit.get("character") or "").strip().casefold()
-    if not character:
-        return False
+    character = _folded(credit.character)
     return character in {
         "self",
         "himself",
@@ -240,12 +245,10 @@ def _is_self_credit(credit: dict[str, Any]) -> bool:
     } or character.startswith(("self ", "himself ", "herself "))
 
 
-def _matches_crew_role(
-    credit: dict[str, Any], roles: frozenset[TmdbPersonRole]
-) -> bool:
+def _matches_crew_role(credit: CreditRecord, roles: frozenset[TmdbPersonRole]) -> bool:
     """Return whether a crew credit matches any requested person role."""
-    department = str(credit.get("department") or "").strip().casefold()
-    job = str(credit.get("job") or "").strip().casefold()
+    department = _folded(credit.department)
+    job = _folded(credit.job)
     if TmdbPersonRole.DIRECTOR in roles and (
         job == "director" or department == "directing"
     ):
@@ -260,45 +263,34 @@ def _matches_crew_role(
     )
 
 
-def _details(media_type: MediaType, data: dict[str, Any]) -> TmdbDetails:
-    """Read a movie or show details payload with ``external_ids`` appended."""
-    title = _title(data)
-    external_ids: dict[str, Any] = data.get("external_ids") or {}
-    tvdb_id = external_ids.get("tvdb_id")
-    imdb_id = external_ids.get("imdb_id") or data.get("imdb_id")
-    collection: dict[str, Any] = data.get("belongs_to_collection") or {}
-    collection_id = collection.get("id")
+def _details(media_type: MediaType, record: DetailsAnswer) -> TmdbDetails:
+    """Read a movie or show with its external IDs."""
+    title = _title(record)
     return TmdbDetails(
         media_type=media_type,
         tmdb_id=title.tmdb_id,
         title=title.title,
         year=title.year,
-        tvdb_id=tvdb_id if isinstance(tvdb_id, int) else None,
-        imdb_id=imdb_id if isinstance(imdb_id, str) and imdb_id else None,
+        tvdb_id=record.known_tvdb_id,
+        imdb_id=record.known_imdb_id,
         poster_url=title.poster_url,
-        background_url=_image_url(data.get("backdrop_path")),
+        background_url=_image_url(record.backdrop_path),
         seasons=tuple(
             TmdbSeason(
-                season_num=int(season["season_number"]),
-                title=season.get("name") or None,
-                episode_count=int(season.get("episode_count") or 0),
-                poster_url=_image_url(season.get("poster_path")),
+                season_num=season.season_number,
+                title=season.name or None,
+                episode_count=season.episode_count or 0,
+                poster_url=_image_url(season.poster_path),
             )
-            for season in _records(data, "seasons")
+            for season in record.seasons
         ),
-        collection_id=collection_id
-        if type(collection_id) is int and collection_id > 0
-        else None,
+        collection_id=record.collection_id,
     )
 
 
-def _names(records: list[dict[str, Any]] | None, key: str = "name") -> tuple[str, ...]:
-    """The names of a list of TMDB objects, such as networks or keywords."""
-    return tuple(
-        name
-        for record in records or ()
-        if isinstance(name := record.get(key), str) and name
-    )
+def _names(records: Iterable[NamedRecord]) -> tuple[str, ...]:
+    """The names of a list of TMDB records, such as networks or keywords."""
+    return tuple(record.name for record in records if record.name)
 
 
 #: The TMDB path of each chart, per media type; absent where TMDB has none.
@@ -334,28 +326,20 @@ def _image_language_params(language_filter: TmdbLanguageFilter) -> dict[str, str
     return {"include_image_language": "en,null"}
 
 
-def extract_art(
-    images_data: dict[str, Any], art_type: ArtType, *, key: str | None = None
-) -> list[ArtCandidate]:
-    """Return the *art_type* images of a TMDB images response, largest first.
-
-    *key* names another list holding them, such as a person's profiles.
-    """
-    results: list[ArtCandidate] = []
-    for image in _records(images_data, key or _TMDB_IMAGE_LIST[art_type]):
-        url = _image_url(image.get("file_path"))
-        if url is None:
-            continue
-        results.append(
-            ArtCandidate(
-                url=url,
-                preview_url=art_preview_url(url, art_type) or url,
-                width=image.get("width", 0),
-                height=image.get("height", 0),
-                iso_639_1=image.get("iso_639_1"),
-                source=ArtSource.TMDB,
-            )
+def extract_art(images: Iterable[ImageRecord], art_type: ArtType) -> list[ArtCandidate]:
+    """Return TMDB images as *art_type* candidates, largest first."""
+    results = [
+        ArtCandidate(
+            url=url,
+            preview_url=art_preview_url(url, art_type) or url,
+            width=image.width,
+            height=image.height,
+            iso_639_1=image.iso_639_1,
+            source=ArtSource.TMDB,
         )
+        for image in images
+        if (url := _image_url(image.file_path)) is not None
+    ]
     results.sort(key=lambda candidate: candidate.area, reverse=True)
     return results
 
@@ -399,33 +383,47 @@ class TMDBClient:
         await self._cache.close()
         await self._client.close()
 
-    async def _get(self, path: str, **kwargs: Any) -> Any:
-        """Return the JSON TMDB serves at *path*.
+    async def _get[AnswerT: BaseModel](
+        self,
+        answer: type[AnswerT],
+        path: str,
+        params: Mapping[str, str | int] | None = None,
+    ) -> AnswerT:
+        """Return what TMDB serves at *path*, checked to be an *answer*.
 
         Raises:
             NotFoundError: When TMDB has no such record.
-            UpstreamError: When TMDB refuses the request, or answers no JSON.
+            UpstreamError: When TMDB refuses the request, or answers otherwise.
             UnavailableError: When TMDB does not answer.
         """
         try:
             resp = await request_with_retry(
-                await self._client.get(), "GET", path, limiter=self._limiter, **kwargs
+                await self._client.get(),
+                "GET",
+                path,
+                limiter=self._limiter,
+                params=params,
             )
             resp.raise_for_status()
-            return resp.json()
+            return answer.model_validate_json(resp.content)
         except httpx2.HTTPStatusError as exc:
             raise _refusal(exc.response.status_code) from exc
         except httpx2.HTTPError as exc:
             raise UnavailableError(
                 f"Could not reach TMDB: {type(exc).__name__}"
             ) from exc
-        except ValueError as exc:
+        except ValidationError as exc:
             raise UpstreamError("TMDB returned an unreadable answer") from exc
 
-    async def _get_found(self, path: str, **kwargs: Any) -> Any:
-        """Return the JSON at *path*, or ``None`` when TMDB has no such record."""
+    async def _get_found[AnswerT: BaseModel](
+        self,
+        answer: type[AnswerT],
+        path: str,
+        params: Mapping[str, str | int] | None = None,
+    ) -> AnswerT | None:
+        """Return the *answer* at *path*, or ``None`` when TMDB has no such record."""
         try:
-            return await self._get(path, **kwargs)
+            return await self._get(answer, path, params)
         except NotFoundError:
             return None
 
@@ -450,10 +448,14 @@ class TMDBClient:
         images = await self._cache.get_or_compute(
             (path, "images", language_filter),
             self._get,
+            ImagesAnswer,
             f"{path}/images",
             params=_image_language_params(language_filter),
         )
-        return extract_art(images, art_type)
+        return extract_art(
+            images.backdrops if art_type is ArtType.BACKGROUND else images.posters,
+            art_type,
+        )
 
     async def search(
         self, kind: Literal["movie", "tv", "collection"], query: str
@@ -462,10 +464,11 @@ class TMDBClient:
         data = await self._cache.get_or_compute(
             ("search", kind, query.casefold()),
             self._get,
+            ResultsPage[TitleRecord],
             f"/search/{kind}",
             params={"query": query, "include_adult": "false"},
         )
-        return tuple(_title(result) for result in _records(data, "results"))
+        return tuple(_title(result) for result in data.results)
 
     async def get_details(
         self, media_type: MediaType, tmdb_id: int
@@ -475,6 +478,7 @@ class TMDBClient:
         data = await self._cache.get_or_compute(
             (kind, tmdb_id, "details"),
             self._get_found,
+            DetailsAnswer,
             f"/{kind}/{tmdb_id}",
             params={"append_to_response": "external_ids"},
         )
@@ -485,6 +489,7 @@ class TMDBClient:
         data = await self._cache.get_or_compute(
             ("collection", collection_id),
             self._get_found,
+            CollectionAnswer,
             f"/collection/{collection_id}",
         )
         if not data:
@@ -494,15 +499,16 @@ class TMDBClient:
             tmdb_id=title.tmdb_id,
             title=title.title,
             poster_url=title.poster_url,
-            parts=tuple(_title(part) for part in _records(data, "parts")),
-            overview=data.get("overview") or None,
+            parts=tuple(_title(part) for part in data.parts),
+            overview=data.overview or None,
         )
 
-    async def _list_page(self, list_id: int, page: int) -> Any:
+    async def _list_page(self, list_id: int, page: int) -> ListPage:
         """One page of a public list: its details and the page's titles."""
         return await self._cache.get_or_compute(
             ("list", list_id, page),
             self._get,
+            ListPage,
             f"https://api.themoviedb.org/4/list/{list_id}",
             params={"page": page},
         )
@@ -515,11 +521,11 @@ class TMDBClient:
         page = 1
         while True:
             data = await self._list_page(list_id, page)
-            for item in _records(data, "results"):
-                if item.get("media_type") == _TMDB_KIND[media_type]:
+            for item in data.results:
+                if item.media_type == _TMDB_KIND[media_type]:
                     title = _title(item)
                     found.setdefault(title.tmdb_id, title)
-            if page >= int(data["total_pages"]):
+            if page >= data.total_pages:
                 return tuple(found.values())
             page += 1
 
@@ -533,11 +539,11 @@ class TMDBClient:
 
     async def get_list_name(self, list_id: int) -> str | None:
         """A public list's name."""
-        return (await self._list_page(list_id, 1)).get("name") or None
+        return (await self._list_page(list_id, 1)).name or None
 
     async def get_list_description(self, list_id: int) -> str | None:
         """The description of a public list."""
-        return (await self._list_page(list_id, 1)).get("description") or None
+        return (await self._list_page(list_id, 1)).description or None
 
     async def get_chart_ids(
         self, media_type: MediaType, chart: TmdbChart, limit: int, region: str
@@ -550,12 +556,13 @@ class TMDBClient:
             data = await self._cache.get_or_compute(
                 ("chart", path, region, page),
                 self._get,
+                ResultsPage[TitleRecord],
                 path,
                 params={"page": page, "region": region},
             )
-            for item in _records(data, "results"):
-                ids.setdefault(int(item["id"]), None)
-            if page >= min(int(data.get("total_pages") or 1), 500):
+            for item in data.results:
+                ids.setdefault(item.id, None)
+            if page >= min(data.total_pages, 500):
                 break
             page += 1
         return tuple(ids)[:limit]
@@ -564,15 +571,18 @@ class TMDBClient:
         self, kind: Literal["languages", "countries"]
     ) -> dict[str, str]:
         """TMDB's English name for each language or country code."""
-        key = "iso_639_1" if kind == "languages" else "iso_3166_1"
-        entries: list[dict[str, Any]] = await self._cache.get_or_compute(
-            ("configuration", kind), self._get, f"/configuration/{kind}"
+        answer = await self._cache.get_or_compute(
+            ("configuration", kind),
+            self._get,
+            NamesAnswer,
+            f"/configuration/{kind}",
         )
-        return {
-            str(entry[key]): str(entry.get("english_name") or entry[key])
-            for entry in entries
-            if entry.get(key)
-        }
+        names: dict[str, str] = {}
+        for entry in answer.root:
+            code = entry.iso_639_1 if kind == "languages" else entry.iso_3166_1
+            if code:
+                names[code] = entry.english_name or code
+        return names
 
     async def get_facts(
         self, media_type: MediaType, tmdb_id: int, region: str
@@ -580,6 +590,7 @@ class TMDBClient:
         """Return what criteria test about a title, or ``None`` when TMDB lacks it."""
         kind = _TMDB_KIND[media_type]
         data = await self._get_found(
+            DetailsAnswer,
             f"/{kind}/{tmdb_id}",
             # One request serves facts and external IDs alike.
             params={"append_to_response": "keywords,watch/providers,external_ids"},
@@ -588,43 +599,29 @@ class TMDBClient:
             return None
         languages = await self._english_names("languages")
         countries = await self._english_names("countries")
-        language = data.get("original_language")
-        keywords: dict[str, Any] = data.get("keywords") or {}
-        keyword_list: list[dict[str, Any]] | None = keywords.get(
-            "keywords"
-        ) or keywords.get("results")
-        watch: dict[str, Any] = data.get("watch/providers") or {}
-        regions: dict[str, Any] = watch.get("results") or {}
-        providers: dict[str, Any] = regions.get(region.upper()) or {}
-        collection: dict[str, Any] = data.get("belongs_to_collection") or {}
-        collection_id = collection.get("id")
-        rating = data.get("vote_average")
-        votes = data.get("vote_count")
-        external_ids: dict[str, Any] = data.get("external_ids") or {}
-        imdb_id = external_ids.get("imdb_id") or data.get("imdb_id")
-        tvdb_id = external_ids.get("tvdb_id")
+        language = data.original_language
+        offered = data.watch_providers.results.get(region.upper())
         return TmdbFacts(
-            original_language=languages.get(language, language)
-            if isinstance(language, str) and language
-            else None,
+            original_language=languages.get(language, language) if language else None,
             origin_countries=tuple(
-                countries.get(code, code)
-                for code in data.get("origin_country") or ()
-                if isinstance(code, str)
+                countries.get(code, code) for code in data.origin_country
             ),
-            rating=float(rating) if isinstance(rating, int | float) and votes else None,
-            votes=votes if isinstance(votes, int) else None,
-            keywords=_names(keyword_list),
-            companies=_names(data.get("production_companies")),
-            networks=_names(data.get("networks")),
-            streaming=_names(providers.get("flatrate"), "provider_name"),
-            status=data.get("status") or None,
-            last_aired=parse_calendar_date(data.get("last_air_date")),
-            collection_id=collection_id
-            if type(collection_id) is int and collection_id > 0
-            else None,
-            imdb_id=imdb_id if isinstance(imdb_id, str) and imdb_id else None,
-            tvdb_id=tvdb_id if type(tvdb_id) is int and tvdb_id > 0 else None,
+            # TMDB rates a title without votes 0.
+            rating=data.vote_average if data.vote_count else None,
+            votes=data.vote_count,
+            keywords=_names(data.keywords.keywords or data.keywords.results),
+            companies=_names(data.production_companies),
+            networks=_names(data.networks),
+            streaming=tuple(
+                provider.provider_name
+                for provider in (offered.flatrate if offered else ())
+                if provider.provider_name
+            ),
+            status=data.status or None,
+            last_aired=parse_calendar_date(data.last_air_date),
+            collection_id=data.collection_id,
+            imdb_id=data.known_imdb_id,
+            tvdb_id=data.known_tvdb_id,
         )
 
     async def person_portraits(self, person_id: int) -> list[ArtCandidate]:
@@ -632,15 +629,17 @@ class TMDBClient:
         images = await self._cache.get_or_compute(
             ("person", person_id, "images"),
             self._get_found,
+            ImagesAnswer,
             f"/person/{person_id}/images",
         )
-        return extract_art(images or {}, ArtType.POSTER, key="profiles")
+        return extract_art(images.profiles if images else (), ArtType.POSTER)
 
     async def get_person(self, person_id: int) -> TmdbPerson | None:
         """Return a TMDB person by ID, or ``None``."""
         data = await self._cache.get_or_compute(
             ("person", person_id),
             self._get_found,
+            PersonRecord,
             f"/person/{person_id}",
         )
         return _person(data) if data else None
@@ -650,10 +649,11 @@ class TMDBClient:
         data = await self._cache.get_or_compute(
             ("search", "person", query.casefold()),
             self._get,
+            ResultsPage[PersonRecord],
             "/search/person",
             params={"query": query, "include_adult": "false"},
         )
-        return tuple(_person(result) for result in _records(data, "results"))
+        return tuple(_person(result) for result in data.results)
 
     async def search_named(
         self, kind: TmdbNamedKind, query: str
@@ -662,22 +662,18 @@ class TMDBClient:
         data = await self._cache.get_or_compute(
             ("search", kind, query.casefold()),
             self._get,
+            ResultsPage[FoundRecord],
             f"/search/{kind}",
             params={"query": query},
         )
-        return tuple(
-            TmdbNamed(tmdb_id=int(result["id"]), name=str(result.get("name") or ""))
-            for result in _records(data, "results")
-        )
+        return tuple(_named(result) for result in data.results)
 
     async def get_named(self, kind: TmdbNamedKind, tmdb_id: int) -> TmdbNamed | None:
         """Return a company or keyword by its TMDB ID, or ``None``."""
         data = await self._cache.get_or_compute(
-            (kind, tmdb_id), self._get_found, f"/{kind}/{tmdb_id}"
+            (kind, tmdb_id), self._get_found, FoundRecord, f"/{kind}/{tmdb_id}"
         )
-        if not data:
-            return None
-        return TmdbNamed(tmdb_id=int(data["id"]), name=str(data.get("name") or ""))
+        return _named(data) if data else None
 
     async def discover(
         self,
@@ -690,6 +686,7 @@ class TMDBClient:
         data = await self._cache.get_or_compute(
             ("discover", kind, by, tmdb_id),
             self._get,
+            ResultsPage[TitleRecord],
             f"/discover/{kind}",
             params={
                 "sort_by": "popularity.desc",
@@ -699,9 +696,11 @@ class TMDBClient:
                 else "with_keywords": str(tmdb_id),
             },
         )
-        return tuple(_title(result) for result in _records(data, "results"))
+        return tuple(_title(result) for result in data.results)
 
-    async def _person_credits(self, person_id: int, media_type: MediaType) -> Any:
+    async def _person_credits(
+        self, person_id: int, media_type: MediaType
+    ) -> CreditsAnswer:
         """Return a person's ``cast`` and ``crew`` credits.
 
         Raises:
@@ -712,6 +711,7 @@ class TMDBClient:
         return await self._cache.get_or_compute(
             ("person_credits", person_id, media_type.value),
             self._get,
+            CreditsAnswer,
             f"/person/{person_id}/{kind}_credits",
         )
 
@@ -721,7 +721,7 @@ class TMDBClient:
         """Return every movie or show a person is credited in, newest first."""
         data = await self._person_credits(person_id, media_type)
         found: dict[int, TmdbTitle] = {}
-        for credit in (*_records(data, "cast"), *_records(data, "crew")):
+        for credit in (*data.cast, *data.crew):
             title = _title(credit)
             found.setdefault(title.tmdb_id, title)
         return tuple(
@@ -747,7 +747,7 @@ class TMDBClient:
         include_actor = TmdbPersonRole.ACTOR in role_set
         include_bio = TmdbPersonRole.BIOGRAPHY in role_set
         if include_actor or include_bio:
-            for credit in _records(data, "cast"):
+            for credit in data.cast:
                 is_self = _is_self_credit(credit)
                 if (include_actor and not is_self) or (include_bio and is_self):
                     title = _title(credit)
@@ -755,7 +755,7 @@ class TMDBClient:
         if role_set.intersection(
             {TmdbPersonRole.DIRECTOR, TmdbPersonRole.WRITER, TmdbPersonRole.PRODUCER}
         ):
-            for credit in _records(data, "crew"):
+            for credit in data.crew:
                 if _matches_crew_role(credit, role_set):
                     title = _title(credit)
                     matched.setdefault(title.tmdb_id, (_released(title), title.tmdb_id))

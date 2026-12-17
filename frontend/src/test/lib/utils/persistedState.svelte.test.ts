@@ -1,3 +1,5 @@
+import { amount, flag, listOf, text } from "../../../lib/utils/storage";
+import { isString } from "../../../lib/utils/guards";
 import { beforeEach, describe, expect, it } from "vitest";
 import { persistedState } from "../../../lib/utils/persistedState.svelte";
 
@@ -8,10 +10,10 @@ describe("persistedState", () => {
 
   it("starts from the declared defaults when nothing is stored", () => {
     const config = persistedState("demo", {
-      enabled: true,
-      count: 3,
-      label: "hours",
-      items: ["a"],
+      enabled: flag(true),
+      count: amount(3),
+      label: text("hours"),
+      items: listOf(isString, ["a"]),
     });
 
     expect(config.enabled).toBe(true);
@@ -21,7 +23,7 @@ describe("persistedState", () => {
   });
 
   it("writes nothing until save is called", () => {
-    const config = persistedState("demo", { enabled: true });
+    const config = persistedState("demo", { enabled: flag(true) });
 
     config.enabled = false;
     expect(localStorage.getItem("demo_enabled")).toBeNull();
@@ -32,10 +34,10 @@ describe("persistedState", () => {
 
   it("round-trips every value type through storage", () => {
     const first = persistedState("demo", {
-      enabled: true,
-      count: 0,
-      label: "hours",
-      items: [] as string[],
+      enabled: flag(true),
+      count: amount(0),
+      label: text("hours"),
+      items: listOf(isString, []),
     });
     first.enabled = false;
     first.count = 7;
@@ -44,10 +46,10 @@ describe("persistedState", () => {
     first.save();
 
     const second = persistedState("demo", {
-      enabled: true,
-      count: 0,
-      label: "hours",
-      items: [] as string[],
+      enabled: flag(true),
+      count: amount(0),
+      label: text("hours"),
+      items: listOf(isString, []),
     });
 
     expect(second.enabled).toBe(false);
@@ -60,39 +62,33 @@ describe("persistedState", () => {
     localStorage.setItem("demo_items", "not json");
     localStorage.setItem("demo_count", "abc");
 
-    const config = persistedState("demo", { items: ["a"], count: 5 });
+    const config = persistedState("demo", { items: listOf(isString, ["a"]), count: amount(5) });
 
     expect(config.items).toEqual(["a"]);
     expect(config.count).toBe(5);
   });
 
-  it("passes a stored value through revive before it becomes state", () => {
+  it("takes what a field reads from its stored value", () => {
     localStorage.setItem("demo_threshold", "99");
 
     const config = persistedState("demo", {
-      threshold: {
-        default: 0,
-        revive: (value: number) => Math.max(-1, Math.min(10, value)),
-      },
+      threshold: (stored) => Math.max(-1, Math.min(10, amount(0)(stored))),
     });
 
     expect(config.threshold).toBe(10);
   });
 
-  it("revives the default too, so a fresh install is normalised as well", () => {
+  it("reads a field the same way when nothing is stored", () => {
     const config = persistedState("demo", {
-      sources: {
-        default: ["b", "a", "b"],
-        revive: (value: string[]) => [...new Set(value)].toSorted(),
-      },
+      sources: (stored) => [...new Set(listOf(isString, ["b", "a", "b"])(stored))].toSorted(),
     });
 
     expect(config.sources).toEqual(["a", "b"]);
   });
 
   it("keeps separate prefixes from colliding", () => {
-    const art = persistedState("art", { enabled: true });
-    const themes = persistedState("themes", { enabled: true });
+    const art = persistedState("art", { enabled: flag(true) });
+    const themes = persistedState("themes", { enabled: flag(true) });
 
     art.enabled = false;
     art.save();
@@ -112,7 +108,7 @@ describe("persistedState", () => {
     });
 
     try {
-      const config = persistedState("demo", { enabled: true });
+      const config = persistedState("demo", { enabled: flag(true) });
       expect(config.enabled).toBe(true);
       expect(() => config.save()).not.toThrow();
     } finally {

@@ -19,4 +19,11 @@ describe("withDimension", () => {
       expect(withDimension({ ...defaultGenerator(), smart }, genres, ["movie"]).smart).toBe(smart);
     }
   });
+
+  it("keeps a custom set's values when it is split by them again", () => {
+    const custom = dimension({ dimension: "custom", label: "Custom" });
+    const heroes = { name: "Heroes", criteria: {} };
+    const chosen = withDimension({ ...defaultGenerator(), custom_values: [heroes] }, custom, []);
+    expect(chosen.custom_values).toEqual([heroes]);
+  });
 });

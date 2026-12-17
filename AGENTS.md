@@ -4,7 +4,10 @@ Write correct, secure, fully typed, tested and minimal code, following each
 framework's best practice through the skills below. Setup and commands are in
 [Contributing](docs/overture/developer/contributing.md).
 `scripts/pre-commit-check.sh` enforces every rule a check can; this guide holds
-only the ones that need judgment.
+only the ones that need judgment. A rule is never a reason for worse code: where
+following one would give a worse result, do the better thing, correct the rule
+in the same task and tell the user why. The rules on security, data and commits
+always hold.
 
 ## Repositories
 
@@ -26,8 +29,8 @@ The two never drift:
 
 ## Skills
 
-Read the matching skill before working in its area and follow it. Run `npx`
-commands from skills as `bunx`.
+Read the matching skill before working in its area and follow it; where it and
+this guide differ, this guide holds. Run `npx` commands from skills as `bunx`.
 
 | Work                                                       | Skill                                                                                                              |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -52,6 +55,13 @@ commands from skills as `bunx`.
   or mapping, find the one that exists and extend it. A constant names one
   limit: a second limit gets its own, even at the same value. A concern that
   must stay in one place gets an entry in a homes test.
+- **Types are checked, not asserted.** Narrow a value whose type is unknown with
+  a guard (`is_object` in `catalog_contract/contract.py`, `lib/utils/guards.ts`)
+  where it enters, and read another service's JSON into a model there. A value
+  that may be anything is `object`, not `Any`, and a published entry is the
+  contract's `Entry`. The checks refuse casts and an `Any` in a signature
+  outside tests, where a partial fake stands in for the real type. A
+  suppression that nothing better replaces names why on its line.
 - **Secure by default.** Remote fetches go through the private-address guards
   (`utils/ssrf.py`, `utils/image_fetch.py`), errors and logs through
   `sanitise_error`; credentials never reach URLs, responses or the browser.
@@ -78,19 +88,20 @@ messages and the changelog.
 
 ## Backend
 
-- `routers/` parse and authorise a request and call one service. `services/`
-  own the rules, transactions and their effects, and a feature package keeps
-  each responsibility in its own class. A service returns values such as
-  `ServedFile`, and `web/` builds the response.
+- `routers/` parse and authorise a request and leave every rule and step to a
+  service. `services/` own the rules, transactions and their effects, and a
+  feature package keeps each responsibility in its own class. A service returns
+  values such as `ServedFile`, and `web/` builds the response.
 - A service is given each collaborator it uses, never one reached through
-  another service. What two feature packages share moves down into a package
-  of its own.
+  another service. Feature packages import each other in one direction; what
+  would make a cycle moves down into a package of its own.
 - Keep write transactions short: `Database.write_session()` serialises every
   writer behind SQLite's write lock.
 - Effects others observe (broadcasts, scheduler registration, waking download
   workers through `DownloadQueue.committed(session)`) happen after the
   commit. Work over many rows commits per item or per `CHUNK_SIZE` chunk.
-- An operation's working rows go in a scratch database (`utils/scratch.py`).
+- Working rows too many to hold in memory go in a scratch database
+  (`utils/scratch.py`).
 
 ### Database migrations
 
@@ -127,9 +138,9 @@ messages and the changelog.
   in the generated `…Output` type, where the server's defaults are present,
   so fields need no fallbacks; it is sent as the `…Input` it satisfies.
 - **One control per kind of choice.** `Select` picks from a fixed list and
-  `ValueCombobox` from values that can be typed; both are bound with
-  `bind:value`, through a function binding when the value is converted, and
-  their options are built in the script.
+  `ValueCombobox` from values that can be typed. Bind `value` where the choice
+  is the state, through a function binding when it is converted; an option that
+  does more than become the value says so in its `choose`.
 - **Styles are scoped to the component that renders the markup.** `app.css`
   holds only tokens and app-wide utilities. A parent adjusts a child through
   CSS custom properties; `:global` appears only beneath the component's own
@@ -137,6 +148,9 @@ messages and the changelog.
 
 ## Tests
 
+- Statement and branch coverage is 100% in both repositories, and the checks
+  fail below it. Reach it by testing behaviour: a test that runs a line asserts
+  what the line is for. Code no input can reach is removed, not excluded.
 - Backend tests use the real services and test database, replacing only the
   network and collaborators a test is not about.
 - Shared builders and fakes live in `tests/helpers/`, shared fixtures in a
@@ -145,8 +159,9 @@ messages and the changelog.
   `bun run test:e2e` after changing layout or styles, and refresh a snapshot
   only for a change you meant.
 - When a guard fails, fix the cause. Raise a budget or limit only for a change
-  that earns it, and never the ESLint complexity limit. Add a new write path
-  or background operation to `OPERATIONS` in `test_workloads.py`. An
+  that earns it. Split a function over a complexity limit where it has a real
+  seam; one that reads better whole keeps an inline exception. Add a new write
+  path or background operation to `OPERATIONS` in `test_workloads.py`. An
   exception a guard allows names why.
 
 ## Environment and finishing

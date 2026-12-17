@@ -38,13 +38,15 @@ it("starts every new view over, and stores nothing for it", async () => {
   first.unmount();
   render(ViewedSection, { ...props, view: configureSections() });
   expect(screen.getByRole("button", { name: "Settings", expanded: false })).toBeInTheDocument();
-  expect(readJson("sections_open_by_view", {})).toEqual({});
+  expect(readJson("sections_open_by_view", (stored) => stored)).toBeNull();
 });
 
 it("keeps a remembered view's choices across visits", async () => {
   const first = render(ViewedSection, { ...props, view: new SectionView(() => true, "filters") });
   await fireEvent.click(screen.getByRole("button", { name: "Settings", expanded: true }));
-  expect(readJson("sections_open_by_view", {})).toEqual({ "filters/Settings": false });
+  expect(readJson("sections_open_by_view", (stored) => stored)).toEqual({
+    "filters/Settings": false,
+  });
   first.unmount();
   render(ViewedSection, { ...props, view: new SectionView(() => true, "filters") });
   expect(screen.getByRole("button", { name: "Settings", expanded: false })).toBeInTheDocument();

@@ -57,6 +57,7 @@ lazy from overture.services.storage.media_files import (
 lazy from overture.utils.failures import EXPECTED_ERRORS
 lazy from overture.utils.hashing import compute_bytes_hash
 lazy from overture.utils.locks import KeyedLock
+lazy from overture.utils.present import present
 lazy from overture.utils.progress import ProgressCallback, ProgressUpdate
 lazy from overture.utils.threads import owned_thread
 lazy from overture.utils.time import utc_now
@@ -261,11 +262,9 @@ class DownloadRunner:
                     ),
                 )
                 return
-            if job.job_type is JobType.COLLECTION_THEME:
+            if item is None:
                 await self._run_collection_theme_job(job, progress)
                 return
-            if item is None:
-                raise DownloadError("Media item not found")
             if job.job_type is JobType.ART:
                 downloaded = await self.art_handler.download(job, item, progress)
             else:
@@ -332,20 +331,13 @@ class DownloadRunner:
             if not job or job.status not in ACTIVE_JOB_STATUSES:
                 return None
 
-            item: MediaItem | None = None
-            if not job.job_type.for_collection:
-                item = (
-                    await session.get(MediaItem, job.media_item_id)
-                    if job.media_item_id is not None
-                    else None
-                )
-            if job.job_type.for_collection or item:
-                job.status = JobStatus.RUNNING
-                session.add(job)
-
-        if not job.job_type.for_collection and not item:
-            await self.fail_job(job, "Media item not found", title=None)
-            return None
+            item = (
+                None
+                if job.job_type.for_collection
+                else await session.get_one(MediaItem, job.media_item_id)
+            )
+            job.status = JobStatus.RUNNING
+            session.add(job)
 
         await self._events.publish(
             job, DownloadStatus.STARTED, title=_job_title(job, item)
@@ -412,7 +404,7 @@ class DownloadRunner:
         for path in target.paths:
             await owned_thread(media_files.validate_target, path, target.trusted_root)
         written = False
-        recorded: StoredFile | None = None
+        files: list[StoredFile] = []
         for path in target.paths:
             stored = await owned_thread(media_files.identical_file, path, data_hash)
             if stored is None:
@@ -424,10 +416,8 @@ class DownloadRunner:
                 logger.debug(
                     "Download %s is identical to %s; nothing written", job.id, path
                 )
-            recorded = recorded or stored
-        if recorded is None:
-            raise DownloadError("The download has nowhere to go")
-        await self.record_job(job, downloaded.result, recorded)
+            files.append(stored)
+        await self.record_job(job, downloaded.result, files[0])
         return _Placed.WRITTEN if written else _Placed.UNCHANGED
 
     async def _run_collection_theme_job(
@@ -466,11 +456,9 @@ class DownloadRunner:
 
     async def _upload_collection_art(self, job: DownloadJob) -> _Placed:
         """Upload the chosen art to each server copy and record it."""
-        if job.collection_id is None or job.art_type is None:
-            raise DownloadError("The download names no collection slot")
         await self._collection_art.apply(
-            job.collection_id,
-            job.art_type,
+            present(job.collection_id, "The download's collection"),
+            present(job.art_type, "The download's artwork slot"),
             SaveCollectionArtRequest(
                 url=job.target_url,
                 upload_hash=job.upload_hash,
@@ -485,13 +473,10 @@ class DownloadRunner:
     ) -> None:
         """Store what the download produced and mark the job done."""
 
-        async def _record(session: AsyncSession, _now: object) -> bool:
-            item = await session.get(MediaItem, job.media_item_id)
-            if not item:
-                return False
+        async def _record(session: AsyncSession, _now: object) -> None:
+            item = await session.get_one(MediaItem, job.media_item_id)
             await downloaded.record(session, item, stored)
             await auto_unmonitor_completed(session, item)
-            return True
 
         await complete_running_job(self._database, job, _record)
 

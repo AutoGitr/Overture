@@ -38,19 +38,17 @@
     stats: JobStat[];
   } = $props();
 
-  let currentSeconds = $derived(
-    job.started_at ? elapsedSeconds(job.started_at, job.finished_at || serverClock.now) : 0,
-  );
   // The shown time never runs backwards: a finished_at stamped a little
   // before the live clock read it keeps what was already counted. Not state:
   // only the derived below reads and raises it, once per run.
-  let counted = { run: null as string | null, seconds: 0 };
-  let shownSeconds = $derived.by(() => {
+  let counted: { run: string | null; seconds: number } = { run: null, seconds: 0 };
+  let elapsed = $derived.by(() => {
+    if (!job.started_at) return "-";
     if (counted.run !== job.started_at) counted = { run: job.started_at, seconds: 0 };
-    counted.seconds = Math.max(counted.seconds, currentSeconds);
-    return counted.seconds;
+    const seconds = elapsedSeconds(job.started_at, job.finished_at || serverClock.now);
+    counted.seconds = Math.max(counted.seconds, seconds);
+    return formatDuration(counted.seconds);
   });
-  let elapsed = $derived(job.started_at ? formatDuration(shownSeconds) : "");
 </script>
 
 <!-- Each figure sits under its label and keeps room for as many digits as
@@ -81,7 +79,7 @@
     title={job.schedule ? `Started by the schedule ${job.schedule}` : undefined}
   >
     <dt>{job.schedule ? `scheduled: ${job.schedule}` : "time"}</dt>
-    <dd class="stat-value">{elapsed || "-"}</dd>
+    <dd class="stat-value">{elapsed}</dd>
   </div>
 </dl>
 

@@ -4,8 +4,11 @@ import {
   normalizeSortPreference,
   sortCollectionGroups,
   sortMenu,
+  defaultSort,
+  sortBy,
+  defaultSortDir,
 } from "../../../../lib/utils/sidebar/sidebarSorts";
-import { collection } from "../../../helpers/fixtures";
+import { collection, catalogRow, mediaSummary } from "../../../helpers/fixtures";
 
 describe("sidebar sort preferences", () => {
   it.each(["library", "collections", "overturedb"] as const)(
@@ -95,5 +98,71 @@ describe("collection and group sorts", () => {
       "Large",
       "Empty",
     ]);
+  });
+});
+
+describe("sorting rows", () => {
+  it("falls back to the title for a field since removed and for a list without fields", () => {
+    const rows = [mediaSummary({ id: 1, title: "Heat" }), mediaSummary({ id: 2, title: "Alien" })];
+    expect(sortBy(rows, "library", "removed", "asc").map((row) => row.title)).toEqual([
+      "Alien",
+      "Heat",
+    ]);
+    expect(defaultSort([])).toEqual({ field: "title", dir: "asc" });
+  });
+
+  it("starts names from A and measures from the largest", () => {
+    expect(defaultSortDir("title")).toBe("asc");
+    expect(defaultSortDir("year")).toBe("desc");
+  });
+
+  it("puts the background furthest from its shape first, and unmeasured ones last", () => {
+    const rows = [
+      mediaSummary({ id: 1, title: "None" }),
+      mediaSummary({ id: 2, title: "Wide", assets: { background: { width: 1920, height: 1080 } } }),
+      mediaSummary({ id: 3, title: "Tall", assets: { background: { width: 1000, height: 1500 } } }),
+    ];
+    expect(sortBy(rows, "library", "background_aspect", "desc").map((row) => row.title)).toEqual([
+      "Tall",
+      "Wide",
+      "None",
+    ]);
+  });
+
+  it("counts a show's season posters towards its entry's completeness", () => {
+    const rows = [
+      catalogRow({ title: "Bare", media_type: "show" }),
+      catalogRow({ title: "Seasoned", media_type: "show", season_posters: 2 }),
+    ];
+    expect(sortBy(rows, "overturedb", "completeness", "desc")[0]?.title).toBe("Seasoned");
+  });
+
+  it("orders collections and their groups by when they were added and synced", () => {
+    const rows = [
+      collection({
+        title: "Old",
+        collection_group: "Films",
+        server_added_at: "2025-01-01T00:00:00Z",
+        last_rule_sync: "2026-02-01T00:00:00Z",
+      }),
+      collection({
+        title: "New",
+        collection_group: "Shows",
+        server_added_at: "2026-01-01T00:00:00Z",
+        last_rule_sync: "2026-01-01T00:00:00Z",
+      }),
+      collection({ title: "Newer", collection_group: "Shows", server_added_at: null }),
+    ];
+    const titles = (field: "server_added_at" | "last_synced_at") =>
+      sortBy(rows, "collections", field, "desc").map((row) => row.title);
+    expect(titles("server_added_at")).toEqual(["New", "Old", "Newer"]);
+    expect(titles("last_synced_at")).toEqual(["Old", "New", "Newer"]);
+
+    const groups = collectionGroupRows(["Films", "Shows"], rows);
+    const order = (field: "server_added_at" | "last_synced_at" | "collection_count") =>
+      sortCollectionGroups(groups, field, "desc").map((group) => group.title);
+    expect(order("server_added_at")).toEqual(["Shows", "Films"]);
+    expect(order("last_synced_at")).toEqual(["Films", "Shows"]);
+    expect(order("collection_count")).toEqual(["Shows", "Films"]);
   });
 });

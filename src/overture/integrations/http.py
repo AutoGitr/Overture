@@ -5,7 +5,7 @@ lazy import logging
 lazy import time
 lazy from collections.abc import Awaitable, Callable, Mapping
 lazy from dataclasses import dataclass
-lazy from typing import Any, Protocol, TypedDict, Unpack
+lazy from typing import Protocol, TypedDict, Unpack
 lazy from urllib.parse import urlsplit
 
 lazy import httpx2
@@ -90,6 +90,21 @@ class RequestLimiter:
                 await self._sleep(self._min_interval - (now - last))
             now = self._clock()
             self._last_request.set(host, now, now)
+
+
+#: A query's parameters; ``None`` leaves a parameter without a value.
+type QueryParams = Mapping[str, str | int | float | bool | None]
+
+
+class RequestOptions(TypedDict, total=False):
+    """What a request carries beyond its method and address."""
+
+    params: QueryParams | None
+    json: object
+    content: bytes
+    headers: Mapping[str, str]
+    #: Seconds, in place of the client's own limit.
+    timeout: float
 
 
 class RequestClient(Protocol):
@@ -224,7 +239,7 @@ async def request_with_retry(
     retry_delays: tuple[float, ...] = _RETRY_DELAYS,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     idempotent: bool = False,
-    **kwargs: Any,
+    **options: Unpack[RequestOptions],
 ) -> httpx2.Response:
     """Make an HTTP request; reads are retried with backoff, writes never.
 
@@ -235,7 +250,7 @@ async def request_with_retry(
     async def attempt() -> httpx2.Response:
         if limiter is not None:
             await limiter.wait(url)
-        return await client.request(method, url, **kwargs)
+        return await client.request(method, url, **options)
 
     if method.upper() not in {"GET", "HEAD"} and not idempotent:
         return await attempt()

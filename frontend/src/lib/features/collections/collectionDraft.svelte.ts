@@ -1,3 +1,5 @@
+import { parsedJson } from "../../utils/json";
+import { hasKey, isRecord } from "../../utils/guards";
 import { createMutation, createQuery } from "@tanstack/svelte-query";
 import { SvelteMap } from "svelte/reactivity";
 import { MEDIA_TYPES, UNMANAGED_GROUP } from "../../../generated/settings";
@@ -49,6 +51,11 @@ import { PresetUses, type PresetSubject } from "./presetUses.svelte";
 import { countOf } from "../../utils/plural";
 import { openSync } from "./syncShortcut";
 
+/** Whether *value* can be a file Overture exports; the server checks what it holds. */
+function isCollectionsFile(value: unknown): value is CollectionPresetFileInput {
+  return isRecord(value);
+}
+
 /** Something a new set's form found that the person should know before saving. */
 type SetNotice = {
   tone: "error" | "warning" | "info";
@@ -90,7 +97,7 @@ export class CollectionDraft extends CollectionRuleForm {
   kind = $state<DraftKind>("collection");
   title = $derived.by(() => this.seed()?.title ?? "");
   collectionGroup = $state("");
-  tmdbCollectionId = $derived.by(() => this.seed()?.tmdb_id);
+  tmdbCollectionId = $derived.by(() => this.seed()?.tmdb_id ?? null);
   /** The rule starts over as the seed and the libraries arrive; edits follow them. */
   rule = $derived.by(() => {
     const seed = this.seed();
@@ -298,10 +305,8 @@ export class CollectionDraft extends CollectionRuleForm {
   /** Read a collections file exported from Overture, offering its items beside the presets. */
   async loadFile(file: File) {
     this.feedback.clear();
-    let body: CollectionPresetFileInput;
-    try {
-      body = JSON.parse(await file.text()) as CollectionPresetFileInput;
-    } catch {
+    const body = parsedJson(await file.text());
+    if (!isCollectionsFile(body)) {
       this.feedback.error(`${file.name} is not a collections file exported from Overture`);
       return;
     }
@@ -387,7 +392,7 @@ export class CollectionDraft extends CollectionRuleForm {
     this.rule = rule;
     this.title = collection.title;
     this.collectionGroup = collection.collection_group ?? "";
-    this.tmdbCollectionId = collection.tmdb_collection_id ?? undefined;
+    this.tmdbCollectionId = collection.tmdb_collection_id;
     // A preset is smart where Plex can keep it so; elsewhere it is regular.
     dropUnoffered(this);
   }
@@ -399,7 +404,7 @@ export class CollectionDraft extends CollectionRuleForm {
     const existing = await queryClient.query(getCollectionGroupPolicyOptions({ path }));
     const missing = Object.fromEntries(
       Object.entries(groupPolicy(this.presetGroup)).filter(
-        ([key, value]) => value !== null && existing[key as keyof typeof existing] == null,
+        ([key, value]) => value !== null && (!hasKey(existing, key) || existing[key] == null),
       ),
     );
     if (Object.keys(missing).length === 0) return;

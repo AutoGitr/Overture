@@ -7,7 +7,7 @@ lazy import urllib.parse
 lazy from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 lazy from http import HTTPStatus
 lazy from ipaddress import IPv4Address
-lazy from typing import Any, ClassVar, Literal, override
+lazy from typing import Any, ClassVar, Literal, Unpack, override
 
 lazy import httpx2
 
@@ -20,7 +20,13 @@ lazy from overture.domain import (
     CollectionOrder,
     MediaType,
 )
-lazy from overture.integrations.http import ClientFactory, LazyClient, create_client
+lazy from overture.integrations.http import (
+    ClientFactory,
+    LazyClient,
+    QueryParams,
+    RequestOptions,
+    create_client,
+)
 lazy from overture.media_servers.adapters import (
     CollectionDetails,
     ItemIdentity,
@@ -454,8 +460,8 @@ class PlexClient(MediaServerHttpClient):
         )
 
     @override
-    async def _get(self, path: str, **kwargs: Any) -> Any:
-        response = await self._request("GET", path, **kwargs)
+    async def _get(self, path: str, **options: Unpack[RequestOptions]) -> Any:
+        response = await self._request("GET", path, **options)
         data = wire_object(self._json(response))
         container = wire_object(data.get("MediaContainer"))
         data["MediaContainer"] = container
@@ -487,7 +493,7 @@ class PlexClient(MediaServerHttpClient):
         )
 
     async def _metadata(
-        self, path: str, params: dict[str, Any] | None = None
+        self, path: str, params: QueryParams | None = None
     ) -> list[PlexMetadata]:
         return await self._pages(
             path,

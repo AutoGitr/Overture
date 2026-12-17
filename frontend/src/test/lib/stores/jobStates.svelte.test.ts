@@ -111,3 +111,16 @@ describe("syncState", () => {
     expect(syncState.status).toBe("idle");
   });
 });
+
+describe("markStopRequested", () => {
+  it("shows a running job as stopping, and an idle one as it is", () => {
+    syncState.reset();
+    syncState.markStopRequested();
+    expect(syncState.stopping).toBe(false);
+
+    syncState.handleStarted(syncEvent({ total: 2 }));
+    syncState.markStopRequested();
+    expect(syncState.stopping).toBe(true);
+    syncState.reset();
+  });
+});

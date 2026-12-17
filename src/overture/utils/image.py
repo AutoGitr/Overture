@@ -101,8 +101,6 @@ def _inspect_image(source: Path | BytesIO, unreadable: str) -> tuple[str, int, i
         raise UnsupportedImageFormatError(unreadable) from exc
     if width * height > MAX_IMAGE_PIXELS:
         raise UnsupportedImageFormatError("Image dimensions exceed safety limit")
-    if image_format is None:
-        raise UnsupportedImageFormatError(unreadable)
     if image_format not in Image.MIME:
         raise UnsupportedImageFormatError(f"Unsupported image format: {image_format}")
     return image_format, width, height

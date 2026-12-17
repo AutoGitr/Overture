@@ -4,9 +4,10 @@ import type {
   MediaItemSummary,
 } from "../../../generated/rest/types.gen";
 import { ASPECT_RATIOS, UNMANAGED_GROUP } from "../../../generated/settings";
+import { hasKey } from "../guards";
+import { present } from "../present";
 import { keysOf } from "../records";
 import {
-  hasKey,
   inCollectionGroup,
   timestamp,
   titleCollator,
@@ -19,16 +20,19 @@ import {
 
 type SortKey = number | string | null;
 
-/** One sort, by the list it applies to: the row's key, where rows without one stay last. */
-type SortDef = {
-  label: string;
-  shortLabel: string;
-  library?: (row: MediaItemSummary) => SortKey;
-  collections?: (row: CollectionRead) => SortKey;
-  overturedb?: (row: CatalogEntryRow) => SortKey;
-  groups?: (row: CollectionGroupRow) => SortKey;
-  tmdb?: (row: TmdbRow) => SortKey;
+/** What each list's rows are. */
+type ScopeRows = {
+  library: MediaItemSummary;
+  collections: CollectionRead;
+  overturedb: CatalogEntryRow;
+  groups: CollectionGroupRow;
+  tmdb: TmdbRow;
 };
+
+/** The row's key in each list the sort applies to; rows without one stay last. */
+type SortKeys = { [S in SortScope]?: (row: ScopeRows[S]) => SortKey };
+
+type SortDef = { label: string; shortLabel: string } & SortKeys;
 
 /** How far art is from its slot's shape, |w/h - target| / target; unmeasured art has none. */
 export function aspectDeviation(
@@ -167,8 +171,8 @@ const SORTS = {
 } as const satisfies Record<string, SortDef>;
 export type SidebarSortField = keyof typeof SORTS;
 
-function sortKey(field: string, scope: SortScope): ((row: never) => SortKey) | undefined {
-  const sort: SortDef | undefined = hasKey(SORTS, field) ? SORTS[field] : undefined;
+function sortKey<S extends SortScope>(field: string, scope: S): SortKeys[S] {
+  const sort: SortKeys | undefined = hasKey(SORTS, field) ? SORTS[field] : undefined;
   return sort?.[scope];
 }
 
@@ -280,13 +284,16 @@ export function sortCollectionGroups(
   return [...sortBy(named, "groups", field, dir), ...unmanaged];
 }
 
-export function sortBy<T extends { title: string }>(
+export function sortBy<S extends SortScope, T extends ScopeRows[S]>(
   rows: T[],
-  scope: SortScope,
+  scope: S,
   field: string | undefined,
   dir: SidebarSortDir | undefined,
 ): T[] {
   // A list's own sorts take its row type; an unknown field sorts by title.
-  const key = (sortKey(field ?? "title", scope) ?? sortKey("title", scope)) as (row: T) => SortKey;
+  const key = present<(row: ScopeRows[S]) => SortKey>(
+    sortKey(field ?? "title", scope) ?? sortKey("title", scope),
+    "The list's title sort",
+  );
   return sortRows(rows, key, dir ?? "asc");
 }

@@ -2,7 +2,7 @@
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import type { Snippet } from "svelte";
   import { preloadImages } from "../../utils/sidebar/imagePreload";
-  import { preloadRowIndexes, SIDEBAR_OVERSCAN_ROWS } from "../../utils/sidebar/sidebarShared";
+  import { rowsToPreload, SIDEBAR_OVERSCAN_ROWS } from "../../utils/sidebar/sidebarShared";
   import VirtualList from "../ui/VirtualList.svelte";
 
   let {
@@ -31,10 +31,7 @@
 
   $effect(() => {
     const [first, end] = visibleRange;
-    const posters = preloadRowIndexes(first, end, rows.length).map((index) => {
-      const shown = rows[index];
-      return shown === undefined ? null : posterUrl(shown);
-    });
+    const posters = rowsToPreload(rows, first, end).map(posterUrl);
     const timer = setTimeout(() => preloadImages(posters, "sidebar"), PRELOAD_IDLE_MS);
     return () => clearTimeout(timer);
   });
@@ -49,23 +46,14 @@
 {:else}
   <VirtualList
     width="100%"
-    itemCount={rows.length}
+    {rows}
     itemSize={88}
     {scrollOffset}
     overscanCount={SIDEBAR_OVERSCAN_ROWS}
     onVisibleRangeChange={(first, end) => (visibleRange = [first, end])}
-    getKey={(index) => {
-      const shown = rows[index];
-      return shown === undefined ? index : getKey(shown);
-    }}
-  >
-    {#snippet row(index: number, style: string)}
-      {const shown = $derived(rows[index])}
-      {#if shown !== undefined}
-        {@render entry(shown, index, style)}
-      {/if}
-    {/snippet}
-  </VirtualList>
+    {getKey}
+    row={entry}
+  />
 {/if}
 
 <style>

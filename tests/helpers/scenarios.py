@@ -253,10 +253,6 @@ class RecordingSocket(ClientConnection):
     async def close(self, code: int = 1000) -> None:
         return None
 
-    @override
-    async def send_json(self, data: Any, /) -> None:
-        return None
-
 
 async def realtime_snapshot(count: int) -> tuple[Scenario[None], RecordingSocket]:
     """Sending a snapshot of *count* downloads to one browser, and that browser."""

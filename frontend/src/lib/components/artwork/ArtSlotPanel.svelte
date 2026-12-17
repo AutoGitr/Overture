@@ -14,14 +14,13 @@
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import type {
     ArtCandidate,
-    ArtType,
     CatalogDraftUpdate,
     CollectionPosterStyle,
     MediaItemRead,
     SaveArtRequest,
   } from "../../../generated/rest/types.gen";
   import { invalidateSeasons, upsertLibraryItem } from "../../rest/cache";
-  import { artPasteState, type ArtPasteTarget } from "../../stores/artPasteState.svelte";
+  import { artPasteState } from "../../stores/artPasteState.svelte";
   import { artPreviewState } from "../../stores/artPreviewState.svelte";
   import { downloadState } from "../../stores/downloadState.svelte";
   import { createNotifier } from "../../stores/notificationState.svelte";
@@ -37,6 +36,7 @@
   import { catalogPageRecord, handleRecordSelectionAdvance } from "../../features/recordAdvance";
   import type { RecordSlot } from "../../stores/sidebarState.svelte";
   import { errorMessage } from "../../utils/errors";
+  import { present } from "../../utils/present";
   import { artSourcesOptions } from "../../features/itemPrefetch";
   import {
     openPersistedItem,
@@ -54,18 +54,21 @@
 
   let {
     slot,
-    artType,
     item,
   }: {
     slot: ArtSlotTarget | CollectionArtTarget;
-    artType: ArtType;
     /** The stored item the detail view shows. */
     item: MediaItemRead | null;
   } = $props();
 
+  let artType = $derived(slot.artType);
   // A TMDB title has no files or server to match against; matching needs a stored item.
-  let canMatch = $derived(
-    slot.kind === "item" || (slot.kind === "collection" && slot.tmdbId !== null),
+  let stored = $derived(
+    slot.kind === "item"
+      ? { id: slot.itemId, seasonId: slot.seasonId }
+      : slot.kind === "collection" && slot.tmdbId !== null
+        ? { id: slot.collectionId, seasonId: null }
+        : null,
   );
   let tmdbTarget = $derived(
     slot.kind === "catalog"
@@ -156,9 +159,8 @@
   });
   // A collection's poster link is contributed to OvertureDB as the style
   // chosen here, starting from the first its OvertureDB posters setting takes.
-  let choosesPosterStyle = $derived(slot.kind === "collection" && artType === "poster");
-  let posterStyle = $derived<CollectionPosterStyle>(
-    slot.kind === "collection" ? slot.contributedStyle : "individual",
+  let posterStyle = $derived(
+    slot.kind === "collection" && slot.artType === "poster" ? slot.contributedStyle : null,
   );
 
   // Typed/pasted URL entry, shown when the clipboard cannot be read directly.
@@ -180,21 +182,20 @@
       : matchArtRequest.mutateAsync(args),
   );
 
-  function runMatch() {
-    if (slot.kind === "item") void match.run(slot.itemId, artType, slot.seasonId);
-    else if (slot.kind === "collection") void match.run(slot.collectionId, artType, null);
-  }
+  let runMatch = $derived(stored && (() => void match.run(stored.id, artType, stored.seasonId)));
 
-  let autoMatch = $derived(canMatch && settingsState.current.auto_match_art);
+  let autoMatch = $derived(settingsState.current.auto_match_art ? runMatch : null);
   // An automatic match shows as running from the start, rather than first
   // asking for a match it is about to run itself.
-  let matchPending = $derived(match.loading || (autoMatch && !match.ran && !sourcesQuery.isError));
+  let matchPending = $derived(
+    match.loading || (!!autoMatch && !match.ran && !sourcesQuery.isError),
+  );
   // The slot's sources arrive from outside the component; matching starts once they have.
   let autoMatched = false;
   $effect(() => {
     if (!autoMatch || !sourcesQuery.data || autoMatched) return;
     autoMatched = true;
-    runMatch();
+    autoMatch();
   });
 
   const feedback = createNotifier();
@@ -209,7 +210,7 @@
     previewUrl: string | null = null,
     heldStyle: CollectionPosterStyle | null = null,
   ) {
-    if (saving || (slot.kind === "catalog" && slot.catalog.draft.busy)) return false;
+    if (saving) return false;
     saving = true;
     feedback.clear();
     try {
@@ -240,16 +241,15 @@
     const advanceContext = beginAutoAdvance();
     try {
       await saveCollectionRequest.mutateAsync({
-        body:
-          choosesPosterStyle && body.url
-            ? { ...body, poster_style: heldStyle ?? posterStyle }
-            : body,
-        path: { collection_id: target.collectionId, art_type: artType },
+        body: posterStyle && body.url ? { ...body, poster_style: heldStyle ?? posterStyle } : body,
+        path: { collection_id: target.collectionId, art_type: target.artType },
       });
       feedback.success(`Saved the ${ASSET_LABELS[artType].toLowerCase()}.`);
-      if (artType === "poster" || artType === "background") {
-        handleRecordSelectionAdvance(collectionKey(target.collectionId), artType, advanceContext);
-      }
+      handleRecordSelectionAdvance(
+        collectionKey(target.collectionId),
+        target.artType,
+        advanceContext,
+      );
       return true;
     } catch (error) {
       feedback.error(errorMessage(error, "Save failed"));
@@ -261,12 +261,10 @@
   function catalogChange(
     target: Extract<ArtSlotTarget, { kind: "catalog" }>,
     url: string,
-  ): [CatalogDraftUpdate, RecordSlot] | null {
-    if (artType === "background") return [{ background_url: url }, "background"];
-    const catalog = target.catalog;
-    if (artType !== "season_poster") return [{ [catalog.posterField]: url }, "poster"];
-    const seasonNum = target.seasonNum;
-    if (seasonNum === null) return null;
+  ): [CatalogDraftUpdate, RecordSlot] {
+    const { artType: changed, catalog, seasonNum } = target;
+    if (changed === "background") return [{ background_url: url }, "background"];
+    if (seasonNum === null) return [{ [catalog.posterField]: url }, "poster"];
     const seasons = [
       ...(catalog.entry.seasons ?? []).filter((season) => season.season_num !== seasonNum),
       { season_num: seasonNum, poster_url: url },
@@ -279,9 +277,7 @@
     body: SaveArtRequest,
   ) {
     // OvertureDB stores public links only, so it offers no upload.
-    const change = body.url ? catalogChange(target, body.url) : null;
-    if (!change) return false;
-    const [update, current] = change;
+    const [update, current] = catalogChange(target, present(body.url, "The artwork's link"));
     const advanceContext = beginAutoAdvance();
     const saved = await target.catalog.draft.save(update);
     if (saved) {
@@ -421,16 +417,15 @@
   // only while it is shown, so nothing outside it ever reads its props.
   let uploadable = $derived(slot.kind !== "catalog");
   $effect(() => {
-    const target: ArtPasteTarget = {
+    artPasteState.target = {
       label: ASSET_LABELS[artType].toLowerCase(),
       // A catalog entry's draft takes one change at a time.
       busy: saving || (slot.kind === "catalog" && slot.catalog.draft.busy),
       paste: pasteFromClipboard,
       upload: uploadable ? uploadFile : null,
     };
-    artPasteState.target = target;
     return () => {
-      if (artPasteState.target === target) artPasteState.target = null;
+      artPasteState.target = null;
     };
   });
 
@@ -446,10 +441,8 @@
    *
    * @returns Whether it carried either.
    */
-  function saveTransfer(data: DataTransfer | null) {
-    const image = [...(data?.files ?? [])].find((file) =>
-      ["image/jpeg", "image/png"].includes(file.type),
-    );
+  function saveTransfer(data: DataTransfer) {
+    const image = [...data.files].find((file) => ["image/jpeg", "image/png"].includes(file.type));
     if (image && uploadable) {
       void uploadFile(image);
       return true;
@@ -457,10 +450,10 @@
     // A dragged link or image names its address in the URI list, whose lines
     // starting with # are comments.
     const link = data
-      ?.getData("text/uri-list")
+      .getData("text/uri-list")
       .split(/\r?\n/)
       .find((line) => line && !line.startsWith("#"));
-    const url = parseArtUrl(link ?? data?.getData("text") ?? "");
+    const url = parseArtUrl(link ?? data.getData("text"));
     if (!url) return false;
     void saveArt({ url });
     return true;
@@ -469,36 +462,35 @@
   // Ctrl/Cmd+V anywhere on the art tab saves a pasted image or URL, which also
   // works over plain HTTP where the clipboard API is unavailable.
   function handleDocumentPaste(event: ClipboardEvent) {
-    if (saving || manualEntry || forField(event.target)) return;
-    if (saveTransfer(event.clipboardData)) event.preventDefault();
+    const pasted = event.clipboardData;
+    if (!pasted || saving || manualEntry || forField(event.target)) return;
+    if (saveTransfer(pasted)) event.preventDefault();
   }
 
   /** A drag started on the page itself, such as of a candidate's thumbnail, which is no choice. */
   let draggingOwn = false;
 
-  /** Whether a drag brings in something the art tab can save. */
-  function carriesArt(event: DragEvent) {
-    const types = event.dataTransfer?.types ?? [];
-    return (
-      !draggingOwn &&
-      !forField(event.target) &&
-      (types.includes("Files") || types.includes("text/uri-list"))
-    );
+  /** What a drag brings in, when the art tab can save it. */
+  function draggedArt({ dataTransfer: data, target }: DragEvent): DataTransfer | null {
+    if (!data || draggingOwn || forField(target)) return null;
+    return data.types.includes("Files") || data.types.includes("text/uri-list") ? data : null;
   }
 
   // An image file or link dropped anywhere on the art tab is saved as a paste is.
   function handleDocumentDragOver(event: DragEvent) {
-    if (!carriesArt(event)) return;
+    const dragged = draggedArt(event);
+    if (!dragged) return;
     event.preventDefault();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = saving ? "none" : "copy";
+    dragged.dropEffect = saving ? "none" : "copy";
   }
 
   function handleDocumentDrop(event: DragEvent) {
-    if (!carriesArt(event)) return;
+    const dropped = draggedArt(event);
+    if (!dropped) return;
     // The browser would otherwise open a dropped file in place of the app.
     event.preventDefault();
     if (saving || manualEntry) return;
-    if (!saveTransfer(event.dataTransfer)) {
+    if (!saveTransfer(dropped)) {
       feedback.warning(
         uploadable ? "Drop a JPEG or PNG image, or a link to one" : "Drop a link to an image",
       );
@@ -515,7 +507,7 @@
 />
 
 <div class="art-slot">
-  <ArtMatchBar {match} {artType} {canMatch} {saving} pending={matchPending} onmatch={runMatch}>
+  <ArtMatchBar {match} {artType} {saving} pending={matchPending} onmatch={runMatch}>
     {#snippet entry()}
       {#if manualEntry}
         <ArtUrlEntry
@@ -538,7 +530,7 @@
     hasData={sourcesQuery.data !== undefined}
     onretry={async () => sourcesQuery.refetch()}
   />
-  {#if choosesPosterStyle}
+  {#if posterStyle}
     <div class="poster-style">
       <span class="form-label">Contribute to OvertureDB as</span>
       <SegmentedControl

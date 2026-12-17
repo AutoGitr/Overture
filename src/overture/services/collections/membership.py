@@ -404,17 +404,17 @@ class Membership:
                 or wanted in choices[key]
             ):
                 continue
-            holder = next(
+            holder_id = next(
                 (
-                    item
+                    item.server_item_id
                     for item in items
                     if item.server_item_id
                     and wanted in _folded(field_value(item, condition.field))
                 ),
                 None,
             )
-            if holder is not None and holder.server_item_id:
-                held = await smart.item_filter_choices(holder.server_item_id, key)
+            if holder_id is not None:
+                held = await smart.item_filter_choices(holder_id, key)
                 choices[key] = {**choice_keys(held), **choices[key]}
         return compile_plex_query(
             criteria,

@@ -3,14 +3,14 @@
 lazy import json
 lazy import sqlite3
 lazy from pathlib import Path
-lazy from typing import Any, cast
 lazy from zipfile import ZIP_DEFLATED, ZipFile
 
-lazy from sqlalchemy.orm import QueryableAttribute, selectinload
+lazy from sqlalchemy.orm import selectinload
 lazy from sqlmodel import col, select
 
 lazy from overture.catalog_contract.contract import (
-    COLLECTION_POSTER_FIELDS,
+    Entry,
+    SeasonEntry,
     catalog_art_url,
     consistent_poster_problem,
     entry_identities,
@@ -19,14 +19,14 @@ lazy from overture.catalog_contract.contract import (
     validate_entry,
 )
 lazy from overture.db.ledger import read_asset
-lazy from overture.db.models.asset import Asset, AssetDelivery
+lazy from overture.db.models.asset import Asset
 lazy from overture.db.models.catalog import CatalogCollection, CatalogDraft
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import PAGE_SIZE, Database
+lazy from overture.db.tables import related
 lazy from overture.domain import (
-    CatalogMediaType,
     CollectionPosterStyle,
     MediaType,
     ServerAsset,
@@ -35,7 +35,7 @@ lazy from overture.domain import (
 lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.repositories.catalog_drafts import CatalogDraftRepository
 lazy from overture.repositories.collections import CollectionRepository
-lazy from overture.services.catalog.entries import collection_poster_field
+lazy from overture.services.catalog.entries import COLLECTION_POSTER_FIELD
 lazy from overture.services.served import ServedFile
 lazy from overture.utils.art_urls import art_refusals
 lazy from overture.utils.errors import InvalidRequestError
@@ -78,11 +78,11 @@ def _theme(owner: MediaItem | MediaCollection) -> str | None:
     return read_asset(owner, ServerAsset.THEME).youtube_id
 
 
-def item_entry(item: MediaItem) -> dict[str, Any] | None:
+def item_entry(item: MediaItem) -> Entry | None:
     """Return a library item's selections as a catalog entry, if it has any."""
     poster = _catalog_art_url(read_asset(item, ServerAsset.POSTER).url)
     background = _catalog_art_url(read_asset(item, ServerAsset.BACKGROUND).url)
-    seasons = [
+    seasons: list[SeasonEntry] = [
         {"season_num": season.season_num, "poster_url": url}
         for season in sorted(item.seasons, key=lambda season: season.season_num)
         if (url := _catalog_art_url(read_asset(season, ServerAsset.SEASON_POSTER).url))
@@ -90,7 +90,7 @@ def item_entry(item: MediaItem) -> dict[str, Any] | None:
     theme = _theme(item)
     if not (poster or background or theme or seasons):
         return None
-    return {
+    entry: Entry = {
         "media_type": item.media_type.value,
         "title": item.title,
         "year": item.year,
@@ -99,15 +99,17 @@ def item_entry(item: MediaItem) -> dict[str, Any] | None:
         "imdb_id": item.imdb_id,
         "poster_url": poster,
         "background_url": background,
-        **({"seasons": seasons} if item.media_type == MediaType.SHOW else {}),
         "youtube_id_overturedb": theme,
         "youtube_id_themerrdb": None,
     }
+    if item.media_type is MediaType.SHOW:
+        entry["seasons"] = seasons
+    return entry
 
 
 def collection_entry(
     collection: MediaCollection, catalog: CatalogCollection | None
-) -> dict[str, Any] | None:
+) -> Entry | None:
     """Return a matched collection's art and theme as a catalog entry, if any.
 
     Its poster goes in the field of the style it was selected as. A ThemerrDB
@@ -128,24 +130,25 @@ def collection_entry(
         theme = None
     if not (poster or background or theme):
         return None
-    chosen = slot.poster_style and collection_poster_field(slot.poster_style)
-    return {
-        "media_type": CatalogMediaType.COLLECTION.value,
+    entry: Entry = {
+        "media_type": "collection",
         "title": catalog.title if catalog else collection.title,
         "tmdb_id": collection.tmdb_collection_id,
-        **{
-            field: poster if field == chosen else None
-            for field in COLLECTION_POSTER_FIELDS
-        },
+        "poster_url_individual": None,
+        "poster_url_matte": None,
+        "poster_url_overlay": None,
         "background_url": background,
         "youtube_id_overturedb": theme,
         "youtube_id_themerrdb": None,
     }
+    if slot.poster_style:
+        entry[COLLECTION_POSTER_FIELD[slot.poster_style]] = poster
+    return entry
 
 
 def _stage_batch(
     directory: Path,
-    entries: list[dict[str, Any]],
+    entries: list[Entry],
     *,
     drafts: bool = False,
     covered_identities: list[tuple[str, str, str]] | None = None,
@@ -274,7 +277,7 @@ async def export_selections(database: Database, directory: Path) -> Path:
         try:
             validate_entry(draft.entry)
         except ValueError as exc:
-            left_out.append(f"Draft of {draft.entry.get('title', 'a title')}: {exc}")
+            left_out.append(f"Draft of {draft.entry['title']}: {exc}")
         else:
             valid.append(draft)
     drafts = valid
@@ -302,35 +305,12 @@ async def export_selections(database: Database, directory: Path) -> Path:
                             col(MediaItem.id) > after,
                         )
                         .options(
-                            selectinload(
-                                cast(
-                                    "QueryableAttribute[list[Asset]]",
-                                    MediaItem.assets,
-                                )
-                            ).raiseload(
-                                cast(
-                                    "QueryableAttribute[list[AssetDelivery]]",
-                                    Asset.deliveries,
-                                )
+                            selectinload(related(MediaItem.assets)).raiseload(
+                                related(Asset.deliveries)
                             ),
-                            selectinload(
-                                cast(
-                                    "QueryableAttribute[list[Season]]",
-                                    MediaItem.seasons,
-                                )
-                            )
-                            .selectinload(
-                                cast(
-                                    "QueryableAttribute[list[Asset]]",
-                                    Season.assets,
-                                )
-                            )
-                            .raiseload(
-                                cast(
-                                    "QueryableAttribute[list[AssetDelivery]]",
-                                    Asset.deliveries,
-                                )
-                            ),
+                            selectinload(related(MediaItem.seasons))
+                            .selectinload(related(Season.assets))
+                            .raiseload(related(Asset.deliveries)),
                         )
                         .order_by(col(MediaItem.id))
                         .limit(PAGE_SIZE)

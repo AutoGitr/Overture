@@ -36,7 +36,7 @@
 <!-- The icon carries the status. With something to clear, a button over the
      icon clears it: a pointer that hovers sees it turn into a cross, and on a
      touch screen only the open tab's icon clears, so a tap elsewhere opens. -->
-<div class={["tab-item status-tab", { active }]} role="presentation" title={note ?? undefined}>
+<div class={["tab-item status-tab", { active }]} role="presentation" title={note}>
   {#if onselect}
     <button
       type="button"

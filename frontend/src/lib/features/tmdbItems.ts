@@ -1,4 +1,4 @@
-import type { CollectionPosterStyle, MediaItemRead } from "../../generated/rest/types.gen";
+import type { ArtType, CollectionPosterStyle, MediaItemRead } from "../../generated/rest/types.gen";
 import type { CatalogContext } from "./catalogDraft";
 import { upsertLibraryItem } from "../rest/cache";
 import type { beginAutoAdvance } from "./autoAdvance";
@@ -8,12 +8,14 @@ import { handleFirstSelectionAdvance, type FirstSelection } from "./autoAdvance"
 export type ArtSlotTarget =
   | {
       kind: "catalog";
+      artType: ArtType;
       catalog: CatalogContext;
       seasonNum: number | null;
     }
-  | { kind: "item"; itemId: number; seasonId: number | null }
+  | { kind: "item"; artType: ArtType; itemId: number; seasonId: number | null }
   | {
       kind: "tmdb";
+      artType: ArtType;
       mediaType: MediaItemRead["media_type"];
       tmdbId: number;
       seasonNum: number | null;
@@ -21,6 +23,7 @@ export type ArtSlotTarget =
 
 export type CollectionArtTarget = {
   kind: "collection";
+  artType: "poster" | "background";
   collectionId: number;
   tmdbId: number | null;
   /** What a poster chosen next is contributed to OvertureDB as, by its settings. */

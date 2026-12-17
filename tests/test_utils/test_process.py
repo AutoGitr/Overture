@@ -305,3 +305,20 @@ def test_an_image_worker_keeps_no_secret(monkeypatch: pytest.MonkeyPatch) -> Non
     image_workers.init_worker()
 
     assert environ == {"PATH": "/usr/bin"}
+
+
+async def test_a_child_that_ended_needs_no_taskkill(
+    child: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spawn = AsyncMock(return_value=child)
+    monkeypatch.setattr(process.asyncio, "create_subprocess_exec", spawn)
+    monkeypatch.setattr(
+        process, "WindowsJob", Mock(side_effect=OSError("job unavailable"))
+    )
+
+    with pytest.raises(OSError, match="job unavailable"):
+        await process.run_process(["tool"], deadline=1)
+
+    spawn.assert_awaited_once()
+    child.kill.assert_not_called()
+    child.wait.assert_awaited_once()

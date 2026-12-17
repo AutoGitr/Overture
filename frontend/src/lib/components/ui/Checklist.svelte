@@ -43,7 +43,8 @@
     /** Whether anything is chosen; by default, whether any option is checked. */
     someSelected?: boolean;
     selectAllDisabled?: boolean;
-    ontoggle: (groupKey: string, optionId: T) => void;
+    /** Left out only by a list without options. */
+    ontoggle?: (groupKey: string, optionId: T) => void;
     ontoggleall: (checked: boolean) => void;
     /** Shown in place of the options: while loading, after an error, or when there are none. */
     notice?: Snippet;
@@ -96,7 +97,7 @@
             title: option.title,
           }))}
           selected={group.options.filter((option) => option.checked).map((option) => option.id)}
-          ontoggle={(optionId) => ontoggle(group.key, optionId)}
+          ontoggle={(optionId) => ontoggle?.(group.key, optionId)}
         />
       </div>
     {/each}

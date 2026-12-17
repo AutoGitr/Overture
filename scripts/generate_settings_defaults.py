@@ -88,8 +88,8 @@ def _max_length(schema: dict[str, Any], defs: dict[str, Any]) -> int:
     return limit
 
 
-def _type_limit(annotation: Any) -> int:
-    schema = TypeAdapter(annotation).json_schema()
+def _type_limit(adapter: TypeAdapter[Any]) -> int:
+    schema = adapter.json_schema()
     return _max_length(schema, schema.get("$defs", {}))
 
 
@@ -206,17 +206,17 @@ def render_settings_defaults() -> str:
             "TEXT_LIMITS",
             {
                 "collectionTitle": _field_limit(CollectionCreate, "title"),
-                "groupName": _type_limit(GroupName),
-                "displayName": _type_limit(DisplayName),
+                "groupName": _type_limit(TypeAdapter(GroupName)),
+                "displayName": _type_limit(TypeAdapter(DisplayName)),
                 "apiKeyName": _field_limit(ApiKeyCreate, "name"),
-                "setTitleFormat": _type_limit(SetTitleFormat),
+                "setTitleFormat": _type_limit(TypeAdapter(SetTitleFormat)),
                 "setAffix": _field_limit(CollectionGeneratorBase, "strip_prefix"),
                 "setValueName": _field_limit(CustomSetValue, "name"),
                 "setAliasName": _field_limit(SetValueAlias, "name"),
-                "sortTitleFormat": _type_limit(SortTitleFormat),
-                "summaryFormat": _type_limit(SummaryFormat),
-                "memberTagFormat": _type_limit(MemberTagFormat),
-                "seasonalDate": _type_limit(SeasonalDate),
+                "sortTitleFormat": _type_limit(TypeAdapter(SortTitleFormat)),
+                "summaryFormat": _type_limit(TypeAdapter(SummaryFormat)),
+                "memberTagFormat": _type_limit(TypeAdapter(MemberTagFormat)),
+                "seasonalDate": _type_limit(TypeAdapter(SeasonalDate)),
                 "tmdbRegion": _field_limit(AppSettingsBase, "tmdb_region"),
             },
         ),

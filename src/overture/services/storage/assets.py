@@ -168,8 +168,8 @@ class AssetStorage:
 
     def _resolve_season_folder(
         self,
-        show_root: str | None,
-        season_num: int | None,
+        show_root: str,
+        season_num: int,
         season_folder_path: str | None,
         *,
         listing: FolderListing,
@@ -183,13 +183,11 @@ class AssetStorage:
         if season_folder_path:
             folder = Path(season_folder_path)
         else:
-            if not show_root or season_num is None:
-                return None
             probed = self.probe_season_folder(show_root, season_num, listing=listing)
             if not probed and not plex:
                 return None
             folder = Path(probed or show_root)
-        if show_root and not plex and listing.same_folder(folder, Path(show_root)):
+        if not plex and listing.same_folder(folder, Path(show_root)):
             return None
         return folder
 
@@ -237,30 +235,30 @@ class AssetStorage:
             return _first_existing(
                 Path(item.folder_path), ITEM_ASSET_CANDIDATES[art_type], listing
             )
-        if art_type is ArtType.SEASON_POSTER and season is not None:
-            paths = self.season_poster_paths(item, season, listing=listing)
-            return paths[0] if paths else None
-        return None
+        if season is None:
+            return None
+        paths = self.season_poster_paths(item.folder_path, season, listing=listing)
+        return paths[0] if paths else None
 
     @staticmethod
     def local_theme_path(
         item: MediaItem, *, listing: FolderListing | None = None
     ) -> Path | None:
         """Return the local theme path for an item when it exists."""
-        if not item or not item.folder_path:
+        if not item.folder_path:
             return None
         path = Path(item.folder_path) / THEME_FILENAME
         return path if (listing or FolderListing()).is_file(path) else None
 
     def season_poster_paths(
-        self, item: MediaItem, season: Season, *, listing: FolderListing | None = None
+        self, folder_path: str, season: Season, *, listing: FolderListing | None = None
     ) -> list[Path]:
         """Return every season poster any configured server would read, in use order."""
         listing = listing or FolderListing()
         found: list[Path] = []
         for server in self._server_types:
             folder = self._resolve_season_folder(
-                item.folder_path,
+                folder_path,
                 season.season_num,
                 season.folder_path,
                 listing=listing,
@@ -269,7 +267,7 @@ class AssetStorage:
             if folder is None:
                 continue
             candidates = season_poster_candidates(server, season.season_num)
-            if item.folder_path and listing.same_folder(folder, Path(item.folder_path)):
+            if listing.same_folder(folder, Path(folder_path)):
                 # A root-level poster belongs to the show, never the season.
                 candidates = [
                     name for name in candidates if Path(name).stem != "poster"

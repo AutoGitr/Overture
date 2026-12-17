@@ -66,7 +66,7 @@ export async function askRemoval(
       value,
       label,
       description: detail(options[value], description, many),
-      unavailable: options[value].unavailable ?? undefined,
+      unavailable: options[value].unavailable,
     };
   });
   const chosen = await selectActions({

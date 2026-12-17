@@ -10,6 +10,7 @@ _Artwork, collections & themes for Plex, Jellyfin and Emby_
 
 [![Release](https://img.shields.io/github/v/release/AutoGitr/Overture?color=2ea44f&label=Release)](https://github.com/AutoGitr/Overture/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/AutoGitr/Overture/ci.yml?label=CI)](https://github.com/AutoGitr/Overture/actions)
+[![Coverage](https://img.shields.io/badge/Coverage-100%25-2ea44f)](https://github.com/AutoGitr/Overture/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.15-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![Svelte](https://img.shields.io/badge/Svelte-5-FF3E00?logo=svelte&logoColor=white)

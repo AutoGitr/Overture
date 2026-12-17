@@ -217,3 +217,14 @@ describe("buildScheduleWrite", () => {
     expect(write.enabled).toBe(true);
   });
 });
+
+it("moves a source last when its target is not listed", () => {
+  expect(moveOrderedSource(["a", "b"], "a", "gone")).toEqual(["b", "a"]);
+});
+
+it("names a source it has no label for by its ID, and only the workflows that run", () => {
+  expect(sourceSummary(["tmdb", "new"], { tmdb: "TMDB" })).toBe("TMDB, new");
+  expect(workflowSummary({ library_ids: [], art: null, themes: { source_order: [] } })).toBe(
+    "Themes",
+  );
+});

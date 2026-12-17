@@ -1,8 +1,16 @@
 import { createContext } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
+import { isRecord } from "../utils/guards";
 import { readJson, writeJson } from "../utils/storage";
 
 const STORAGE_KEY = "sections_open_by_view";
+
+/** Each view's section and whether it is open. */
+function storedSections(stored: unknown): [string, boolean][] {
+  return Object.entries(isRecord(stored) ? stored : {}).filter(
+    (entry): entry is [string, boolean] => typeof entry[1] === "boolean",
+  );
+}
 
 /**
  * Which collapsible sections of one view are open.
@@ -26,7 +34,7 @@ export class SectionView {
     this.#open = new SvelteMap(
       remembered === undefined
         ? []
-        : Object.entries(readJson<Record<string, boolean>>(STORAGE_KEY, {}))
+        : readJson(STORAGE_KEY, storedSections)
             .filter(([key]) => key.startsWith(prefix))
             .map(([key, open]) => [key.slice(prefix.length), open]),
     );
@@ -42,9 +50,7 @@ export class SectionView {
     const prefix = `${this.remembered}/`;
     writeJson(STORAGE_KEY, {
       ...Object.fromEntries(
-        Object.entries(readJson<Record<string, boolean>>(STORAGE_KEY, {})).filter(
-          ([key]) => !key.startsWith(prefix),
-        ),
+        readJson(STORAGE_KEY, storedSections).filter(([key]) => !key.startsWith(prefix)),
       ),
       ...Object.fromEntries([...this.#open].map(([key, value]) => [`${prefix}${key}`, value])),
     });

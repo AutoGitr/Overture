@@ -2,7 +2,11 @@
 
 lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
 lazy from overture.domain import MediaType
-lazy from overture.services.collection_policy.copies import lead_part
+lazy from overture.services.collection_policy.copies import (
+    CopyKey,
+    copy_libraries,
+    lead_part,
+)
 
 
 def _held(*copies: tuple[int, str | None]) -> MediaCollection:
@@ -39,3 +43,11 @@ def test_copies_on_servers_no_longer_configured_or_not_made_never_lead() -> None
     assert lead is not None
     assert lead.server_item_id == "jellyfin-saga"
     assert lead_part(row, [1]) is None
+
+
+def test_a_copy_holds_the_members_of_every_library_that_names_it() -> None:
+    row = _held((1, "saga"), (1, "saga"), (2, None))
+
+    assert copy_libraries(row.libraries) == {
+        CopyKey(1, "saga"): ("1:movies", "1:movies")
+    }

@@ -225,4 +225,48 @@ describe("collection theme scope", () => {
     assets.chooseCollections(chooseEveryCollection(false));
     expect(assets.collectionsChosen).toBe(false);
   });
+
+  it("chooses sources and their order", () => {
+    const assets = form();
+    assets.config.enableArt = false;
+    assets.config.enableThemes = false;
+    assets.toggleLibrary("1");
+    expect(assets.blocker).toBe("Turn on Art or Themes");
+    const art = assets.config.selectedArtSources.includes("overturedb");
+    assets.toggleArtSource("overturedb");
+    expect(assets.config.selectedArtSources.includes("overturedb")).toBe(!art);
+    const theme = assets.config.selectedThemeSources.includes("youtube_search");
+    assets.toggleThemeSource("youtube_search");
+    expect(assets.config.selectedThemeSources.includes("youtube_search")).toBe(!theme);
+    assets.moveArtSource("overturedb", "current_selection");
+    expect(assets.config.artSourceOrder.indexOf("overturedb")).toBeLessThan(
+      assets.config.artSourceOrder.indexOf("current_selection"),
+    );
+    assets.moveThemeSource("youtube_search", "current_selection");
+    expect(assets.config.themeSourceOrder[0]).toBe("youtube_search");
+  });
+
+  it("asks for no titles while the sidebar lists none", () => {
+    const assets = form();
+    assets.config.useSidebarItems = true;
+    expect(assets.request()).toMatchObject({ library_ids: [], item_ids: [] });
+  });
+
+  it("edits a schedule that runs only themes", () => {
+    const assets = form();
+    const saved = assetsSchedule();
+    const { artSourceOrder } = assets.config;
+    assets.applySchedule({
+      ...saved,
+      config: {
+        ...saved.config,
+        art: null,
+        themes: { source_order: ["youtube_search", "current_selection"] },
+      },
+    });
+    expect(assets.config.enableArt).toBe(false);
+    expect(assets.config.enableThemes).toBe(true);
+    expect(assets.config.artSourceOrder).toEqual(artSourceOrder);
+    expect(assets.config.selectedThemeSources).toEqual(["youtube_search", "current_selection"]);
+  });
 });

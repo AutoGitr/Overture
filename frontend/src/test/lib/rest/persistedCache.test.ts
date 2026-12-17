@@ -96,4 +96,30 @@ describe("persistedCache", () => {
       expect(queryClient.getQueryData(settingsKey)).toBeUndefined();
     });
   });
+
+  it.each([
+    ["read", "get", "Could not read the saved cache"],
+    ["forgotten", "delete", "Could not forget the saved cache"],
+    ["written", "put", "Could not save the cache"],
+  ] as const)("goes on without a copy that cannot be %s", async (_case, method, message) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await restoreCache();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failure = new DOMException("Disk full", "QuotaExceededError");
+    vi.spyOn(IDBObjectStore.prototype, method).mockImplementation(() => {
+      const request = Object.assign(new EventTarget(), { error: failure });
+      queueMicrotask(() => void request.dispatchEvent(new Event("error")));
+      return request as unknown as IDBRequest;
+    });
+
+    if (method === "get") await restoreCache();
+    else if (method === "delete") forgetCache();
+    else {
+      queryClient.setQueryData(settingsKey, appSettings());
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(message, failure));
+    vi.restoreAllMocks();
+  });
 });

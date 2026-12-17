@@ -127,4 +127,48 @@ describe("SourceOrderList", () => {
 
     expect(onmove.mock.calls).toEqual([["tmdb", "overturedb"]]);
   });
+
+  it("leaves every key but the vertical arrows alone", async () => {
+    const { onmove } = renderList();
+
+    expect(await fireEvent.keyDown(handle("TMDB"), { key: "ArrowRight" })).toBe(true);
+
+    expect(onmove).not.toHaveBeenCalled();
+  });
+
+  it("never moves a disabled source, or another onto its place, by dragging", async () => {
+    const { onmove } = renderList({ disabledSources: ["overturedb"] });
+    layOutRows();
+
+    await fireEvent.dragStart(row("OvertureDB"));
+    await fireEvent.drop(row("TMDB"));
+    await fireEvent.pointerDown(handle("TMDB"), { button: 0, pointerId: 1, clientY: 10 });
+    await fireEvent.pointerMove(handle("TMDB"), { pointerId: 1, clientY: 100 });
+    await fireEvent.pointerMove(handle("TMDB"), { pointerId: 1, clientY: 500 });
+
+    expect(onmove).not.toHaveBeenCalled();
+  });
+
+  it("keeps a pointer's drag when another pointer lets go", async () => {
+    const { onmove } = renderList();
+    layOutRows();
+    const grip = handle("OvertureDB");
+
+    await fireEvent.pointerDown(grip, { button: 0, pointerId: 1, clientY: 100 });
+    await fireEvent.pointerUp(grip, { pointerId: 2 });
+    await fireEvent.pointerMove(grip, { pointerId: 1, clientY: 10 });
+
+    expect(onmove).toHaveBeenCalledWith("overturedb", "tmdb");
+  });
+
+  it("takes a drop anywhere on a row, and forgets a drag that ended elsewhere", async () => {
+    const { onmove } = renderList();
+
+    await fireEvent.dragStart(row("Fanart.tv"));
+    expect(await fireEvent.dragOver(row("TMDB"))).toBe(false);
+    await fireEvent.dragEnd(row("Fanart.tv"));
+    await fireEvent.drop(row("TMDB"));
+
+    expect(onmove).not.toHaveBeenCalled();
+  });
 });

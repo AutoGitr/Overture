@@ -55,11 +55,10 @@ class LibraryGate:
         """
         if (blocker := self.blocker(side)) is not None:
             raise ConflictError(f"Wait for {blocker} to finish")
-        if not job.start_with_context(job_factory):
+        task = job.start_with_context(job_factory)
+        if task is None:
             return False
-        task = job.task
-        if task is not None:
-            self._hold_until_done(self._enter(side, job), task)
+        self._hold_until_done(self._enter(side, job), task)
         return True
 
     async def run(
@@ -104,7 +103,6 @@ class LibraryGate:
         task.add_done_callback(lambda _task: self._leave(lease))
 
     def _leave(self, lease: _Lease) -> None:
-        if lease in self._leases:
-            self._leases.remove(lease)
-            self._released.set()
-            self._released = asyncio.Event()
+        self._leases.remove(lease)
+        self._released.set()
+        self._released = asyncio.Event()

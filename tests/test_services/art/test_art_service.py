@@ -12,11 +12,13 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from overture.config import Settings
 lazy from overture.db.ledger import read_asset
 lazy from overture.db.models.media_item_copy import SeasonCopy
+lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import SETTINGS_ROW_ID, AppSettings
 lazy from overture.db.session import Database
 lazy from overture.domain import ArtSource, ArtType, MediaType, ServerAsset, ServerType
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient
+lazy from overture.integrations.tmdb_wire import ImageRecord, ImagesAnswer
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.schemas.art import ArtCandidate, ArtMatchResponse, SaveArtRequest
@@ -24,6 +26,7 @@ lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.services.art import choice
 lazy from overture.services.art import service as module
 lazy from overture.services.art.candidates import ArtCandidates, in_source_order
+lazy from overture.services.art.choice import ArtSelection
 lazy from overture.services.art.matcher import ArtMatcher, ArtMatchOutcome
 lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.downloads.youtube import YouTubeResolver
@@ -38,6 +41,7 @@ lazy from overture.utils.errors import (
     UnavailableError,
 )
 lazy from overture.utils.image_fetch import RateLimitedError, RemoteImageError
+lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
 lazy from tests.helpers.factories import (
     MediaItemFactory,
@@ -47,6 +51,7 @@ lazy from tests.helpers.factories import (
 )
 lazy from tests.helpers.media_servers import TEST_SERVER_ID
 lazy from tests.helpers.runtime_helpers import (
+    NoopDownloads,
     NoopProviderRegistry,
     StaticImageClients,
     art_service,
@@ -724,19 +729,23 @@ async def test_art_sources_fetch_independently_and_keep_successful_results(
     tmdb_started = asyncio.Event()
     server_started = asyncio.Event()
 
-    async def tmdb_request(path: str, **kwargs: Any) -> dict[str, Any]:
+    async def tmdb_request(
+        answer: type[ImagesAnswer], path: str, params: dict[str, str]
+    ) -> ImagesAnswer:
         expected_path = (
             "/tv/123/season/0/images"
             if art_type.owned_by_season
             else "/movie/123/images"
         )
         assert path == expected_path
-        assert kwargs["params"] == {"include_image_language": "en,null"}
+        assert params == {"include_image_language": "en,null"}
         tmdb_started.set()
         await server_started.wait()
         if failed_source == "tmdb":
             raise httpx2.ConnectError("TMDB unavailable")
-        return {"posters": [{"file_path": "/tmdb.jpg", "width": 100, "height": 150}]}
+        return answer(
+            posters=(ImageRecord(file_path="/tmdb.jpg", width=100, height=150),)
+        )
 
     async def server_candidates(server_id: str, requested_type: str) -> list[Any]:
         assert server_id == "server-1"
@@ -889,3 +898,83 @@ async def test_media_servers_left_out_by_the_settings_can_be_asked(
     assert [c.url for c in response.sources.get("Plex", [])] == (
         ["https://public.test/plex.jpg"] if asked else []
     )
+
+
+async def test_season_art_needs_a_season_of_the_item(
+    db_session: AsyncSession,
+    media_item_factory: MediaItemFactory,
+    season_factory: SeasonFactory,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    db_session.add(media_item_factory(id=1, media_type=MediaType.SHOW))
+    for number in (1, 2):
+        db_session.add(
+            season_factory(
+                id=number,
+                season_num=number,
+                art={"season_poster": {"url": "https://images.test/season.jpg"}},
+            )
+        )
+    await db_session.commit()
+    service = _art_service(app_config=app_config, database=database)
+
+    await service.remove(1, ArtType.SEASON_POSTER, AssetRemoval(), season_id=2)
+    with pytest.raises(InvalidRequestError, match="naming a season of this item"):
+        await service.remove(1, ArtType.SEASON_POSTER, AssetRemoval(), season_id=9)
+
+    async with database.read_session() as session:
+        chosen = [
+            read_asset(await session.get_one(Season, number), ServerAsset.SEASON_POSTER)
+            for number in (1, 2)
+        ]
+        assert [asset.url is None for asset in chosen] == [False, True]
+
+
+async def test_a_media_servers_image_is_only_taken_into_a_folder(
+    db_session: AsyncSession,
+    media_item_factory: MediaItemFactory,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    service = _art_service(
+        app_config=app_config, database=database, downloads=NoopDownloads()
+    )
+    shown = ArtSelection(source="http://127.0.0.1:32400/thumb/1", stored_url=None)
+    filed, bare = media_item_factory(id=1), media_item_factory(id=2, folder_path=None)
+    db_session.add_all([filed, bare])
+    await db_session.flush()
+
+    assert await service.record_selection(
+        db_session, filed, filed, ArtType.POSTER, shown
+    )
+    with pytest.raises(InvalidRequestError, match="needs an item with a local folder"):
+        await service.record_selection(db_session, bare, bare, ArtType.POSTER, shown)
+
+
+async def test_a_choice_for_a_title_its_servers_dropped_is_not_shown(
+    db_session: AsyncSession,
+    media_item_factory: MediaItemFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    db_session.add(media_item_factory(id=1, server_removed_at=utc_now()))
+    await db_session.commit()
+    service = _art_service(
+        app_config=app_config, database=database, downloads=NoopDownloads()
+    )
+
+    async def select(*_args: object) -> ArtSelection:
+        return ArtSelection(source="http://127.0.0.1:32400/thumb/1", stored_url=None)
+
+    monkeypatch.setattr(service.selector, "select", select)
+
+    with pytest.raises(NotFoundError, match="Item not found"):
+        await service.save(
+            1,
+            ArtType.POSTER,
+            SaveArtRequest(
+                url="http://127.0.0.1:32400/thumb/1", width=1000, height=1500
+            ),
+        )

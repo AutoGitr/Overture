@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   confirmAction,
   createNotifier,
   notificationState,
   notify,
+  TOAST_DURATION_MS,
 } from "../../../lib/stores/notificationState.svelte";
 
 describe("notificationState", () => {
@@ -39,5 +40,26 @@ describe("notificationState", () => {
     notificationState.settleConfirm(["confirm"]);
     await expect(second).resolves.toBe(true);
     expect(notificationState.confirmRequest).toBeNull();
+  });
+
+  it("holds a toast open while it is read, and closes it with the time left", () => {
+    vi.useFakeTimers();
+    const id = notify.info("Read me.");
+    const clock = notificationState.clock(id);
+    clock.release();
+    vi.advanceTimersByTime(2000);
+    expect(clock.elapsed).toBe(2000);
+    clock.hold();
+    clock.hold();
+    vi.advanceTimersByTime(60_000);
+    expect(clock.elapsed).toBe(2000);
+
+    clock.release();
+    vi.advanceTimersByTime(TOAST_DURATION_MS - 2001);
+    expect(notificationState.toasts).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+
+    expect(notificationState.toasts).toHaveLength(0);
+    expect(() => notificationState.clock(id)).toThrow("is not shown");
   });
 });

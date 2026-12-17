@@ -8,16 +8,22 @@ in place (an adoption). A source without one says why: it declined art that
 differs from the local file, it failed, or it had nothing.
 """
 
-lazy from collections.abc import Sequence
+lazy from abc import ABC, abstractmethod
+lazy from collections.abc import Awaitable, Callable, Sequence
 lazy from dataclasses import dataclass, field
+lazy from functools import partial
+lazy from typing import override
 
-lazy from overture.db.ledger import FileFacts, local_file
+lazy from overture.db.ledger import FileFacts, local_file, read_asset, selection
+lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.season import Season
+lazy from overture.db.session import Database
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     MATCH_THRESHOLD_MAX,
     PERFECT_MATCH_ONLY,
     ArtRunSource,
+    ArtType,
     CollectionPosterStyle,
     RunSource,
     ThemeRunSource,
@@ -34,8 +40,8 @@ lazy from overture.services.art.perfect_match import (
     accepts,
     comparison_threshold,
 )
+lazy from overture.services.art.selection import adopt_art
 lazy from overture.services.asset_runs.plan import (
-    RunParams,
     Target,
     Unusable,
     catalog_pick,
@@ -43,6 +49,8 @@ lazy from overture.services.asset_runs.plan import (
 )
 lazy from overture.services.catalog.index import CatalogIndex
 lazy from overture.services.downloads.youtube import YouTubeResolver
+lazy from overture.services.storage.assets import AssetStorage
+lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.failures import Failure, attempt
 
 #: Why artwork candidates were not compared.
@@ -89,11 +97,10 @@ class Decision:
     #: The link, or the YouTube ID of a theme.
     value: str
     reason: str
-    #: Save the value as the selection of the content in place; nothing is
-    #: downloaded.
-    adopt: bool = False
-    #: The local file the link was verified identical to, for a title's adoption.
-    verified: FileFacts | None = None
+    #: Saves the link, made public, as the selection of the content in place,
+    #: which it was verified identical to; nothing is downloaded. It answers
+    #: whether it was saved: not when the content or selection changed since.
+    adopt: Callable[[PublicArtUrl], Awaitable[bool]] | None = None
     #: Which OvertureDB poster a collection poster link is.
     poster_style: CollectionPosterStyle | None = None
 
@@ -147,14 +154,10 @@ class Answer:
     notes: Notes
 
 
-@dataclass(frozen=True, slots=True)
-class Sources:
-    """The collaborators every source of one run asks."""
+class Sources(ABC):
+    """The sources one run asks."""
 
-    params: RunParams
-    art_matcher: ArtMatcher | None = None
-    art: CollectionArtService | None = None
-    youtube_resolver: YouTubeResolver | None = None
+    __slots__ = ()
 
     async def ask(
         self, target: Target, facts: BatchFacts, sources: Sequence[RunSource]
@@ -175,52 +178,107 @@ class Sources:
                 return Answer(decision, notes)
         return Answer(None, notes)
 
+    @abstractmethod
+    async def _offer(
+        self, source: RunSource, target: Target, facts: BatchFacts, notes: Notes
+    ) -> Decision | None:
+        """Return what *source* decides for *target*, or note why it does not."""
+
+
+@dataclass(frozen=True, slots=True)
+class _InPlace:
+    """The art a target has in place."""
+
+    fingerprint: str | None
+    #: The hash of its content, if known.
+    file_hash: str | None
+    #: Saves a link as its selection (see :attr:`Decision.adopt`).
+    adopt: Callable[[PublicArtUrl], Awaitable[bool]]
+
+
+@dataclass(frozen=True, slots=True)
+class ArtSources(Sources):
+    """The sources of an artwork run."""
+
+    params: ArtRunRequest
+    matcher: ArtMatcher
+    collection_art: CollectionArtService
+    asset_storage: AssetStorage
+    database: Database
+
+    @override
     async def _offer(
         self, source: RunSource, target: Target, facts: BatchFacts, notes: Notes
     ) -> Decision | None:
         if source is ArtRunSource.LOCAL_ART_MATCHING:
             if target.collection is not None:
-                return await self._match_collection(target, notes)
+                return await self._match_collection(
+                    target.collection, target.art_type, notes
+                )
             return await self._match_title(target, notes)
-        if source is ThemeRunSource.YOUTUBE_SEARCH:
-            return await self._search(target, facts, notes)
         pick = catalog_pick(target, (source,), facts.index)
         if pick.value is None:
             notes.empty.extend(pick.notes)
             return None
-        art_type = target.kind.art_type
-        poster_style = (
-            facts.index.collection_poster_style(target.collection, art_type)
-            if target.collection is not None and art_type is not None
-            else None
-        )
-        if source is ArtRunSource.OVERTUREDB:
-            return await self._compare(
-                target,
-                pick.value,
-                pick.label,
-                poster_style,
-                notes,
-                replaces=self.params.precedence.replaces(source),
-            )
-        return Decision(
-            pick.value, pick.label + _replaces(target), poster_style=poster_style
+        return await self._compare(
+            target,
+            pick.value,
+            pick.label,
+            facts.index.collection_poster_style(target.collection, target.art_type)
+            if target.collection is not None
+            else None,
+            notes,
+            replaces=self.params.precedence.replaces(source),
         )
 
-    @property
-    def _threshold(self) -> int:
-        if not isinstance(self.params, ArtRunRequest):
-            raise TypeError("Only artwork runs compare images")
-        return self.params.threshold
+    async def _adopt_file(
+        self, target: Target, verified: FileFacts, url: PublicArtUrl
+    ) -> bool:
+        """Save *url* as the selection of a title's *verified* local file."""
+        return await adopt_art(
+            stored_id(target.title),
+            target.art_type,
+            season_id=target.owner.id if isinstance(target.owner, Season) else None,
+            url=url,
+            verified=verified,
+            planned=selection(target.asset),
+            asset_storage=self.asset_storage,
+            database=self.database,
+        )
 
-    async def _in_place(self, target: Target) -> tuple[str | None, str | None] | None:
-        """The fingerprint of the target's art in place, and its hash if known."""
+    async def _adopt_shown(
+        self,
+        row: MediaCollection,
+        art_type: ArtType,
+        poster_style: CollectionPosterStyle | None,
+        url: PublicArtUrl,
+    ) -> bool:
+        """Save *url* as the selection of the art the servers show for *row*."""
+        return await self.collection_art.adopt(
+            stored_id(row),
+            art_type,
+            url,
+            poster_style,
+            planned=selection(read_asset(row, art_type.server_asset)),
+        )
+
+    async def _in_place(
+        self, target: Target, poster_style: CollectionPosterStyle | None
+    ) -> _InPlace | None:
         if (row := target.collection) is not None:
-            if self.art is None or (art_type := target.kind.art_type) is None:
-                raise ValueError("A collection's art is compared by collection art")
-            return await self.art.in_place(row, art_type)
+            shown = await self.collection_art.in_place(row, target.art_type)
+            adopt = partial(self._adopt_shown, row, target.art_type, poster_style)
+            return None if shown is None else _InPlace(*shown, adopt)
         local = local_file(target.asset)
-        return None if local is None else (local.fingerprint, local.file_hash)
+        return (
+            None
+            if local is None
+            else _InPlace(
+                local.fingerprint,
+                local.file_hash,
+                partial(self._adopt_file, target, local),
+            )
+        )
 
     async def _compare(
         self,
@@ -237,25 +295,21 @@ class Sources:
         Ranked above Current selection, OvertureDB *replaces* what is in place
         without comparing it.
         """
-        in_place = None if replaces else await self._in_place(target)
+        in_place = None if replaces else await self._in_place(target, poster_style)
         if in_place is None:
             return Decision(url, label + _replaces(target), poster_style=poster_style)
-        if self.art_matcher is None:
-            raise ValueError("Artwork runs compare with an art matcher")
-        fingerprint, content_hash = in_place
-        compared = await self.art_matcher.compare(
-            url, fingerprint=fingerprint, content_hash=content_hash
+        compared = await self.matcher.compare(
+            url, fingerprint=in_place.fingerprint, content_hash=in_place.file_hash
         )
         what = "the local file" if target.collection is None else "the server's image"
         if compared.identical:
             return Decision(
                 url,
                 f"OvertureDB artwork is identical to {what}",
-                adopt=True,
-                verified=local_file(target.asset),
+                adopt=in_place.adopt,
                 poster_style=poster_style,
             )
-        if accepts(self._threshold, distance=compared.distance, identical=False):
+        if accepts(self.params.threshold, distance=compared.distance, identical=False):
             return Decision(
                 url,
                 f"d={compared.distance} from OvertureDB{_replaces(target)}",
@@ -272,13 +326,10 @@ class Sources:
 
     async def _match_title(self, target: Target, notes: Notes) -> Decision | None:
         """Compare the art sources' candidates with a title's art."""
-        title, art_type = target.title, target.kind.art_type
-        if self.art_matcher is None or title is None or art_type is None:
-            raise ValueError("Local art matching compares a title's artwork")
-        threshold = self._threshold
-        outcome = await self.art_matcher.match_item_art(
-            item_id=stored_id(title),
-            art_type=art_type,
+        threshold = self.params.threshold
+        outcome = await self.matcher.match_item_art(
+            item_id=stored_id(target.title),
+            art_type=target.art_type,
             threshold=comparison_threshold(threshold),
             season_id=target.owner.id if isinstance(target.owner, Season) else None,
             include_overturedb=False,
@@ -308,8 +359,7 @@ class Sources:
                     f"perfect match from {source} is identical to the local file", best
                 )
                 + incomplete,
-                adopt=True,
-                verified=local,
+                adopt=partial(self._adopt_file, target, local),
             )
         reference = result.reference
         detail = (
@@ -322,13 +372,12 @@ class Sources:
             best.url, reason + (f"; {detail}" if detail else "") + incomplete
         )
 
-    async def _match_collection(self, target: Target, notes: Notes) -> Decision | None:
+    async def _match_collection(
+        self, row: MediaCollection, art_type: ArtType, notes: Notes
+    ) -> Decision | None:
         """Compare TMDB's collection art with the image in place, and adopt a match."""
-        row, art_type = target.collection, target.kind.art_type
-        if self.art is None or row is None or art_type is None:
-            raise ValueError("Local art matching compares a collection's artwork")
-        threshold = self._threshold
-        result = await self.art.match(
+        threshold = self.params.threshold
+        result = await self.collection_art.match(
             stored_id(row), art_type, comparison_threshold(threshold)
         )
         matches = accepted_matches(result.matches, threshold)
@@ -338,20 +387,38 @@ class Sources:
             )
             return None
         best = matches[0]
+        poster_style = chosen_poster_style(art_type, best)
         return Decision(
             best.url,
             "matches the server's image",
-            adopt=True,
-            poster_style=chosen_poster_style(art_type, best),
+            adopt=partial(self._adopt_shown, row, art_type, poster_style),
+            poster_style=poster_style,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class ThemeSources(Sources):
+    """The sources of a theme run."""
+
+    youtube_resolver: YouTubeResolver
+
+    @override
+    async def _offer(
+        self, source: RunSource, target: Target, facts: BatchFacts, notes: Notes
+    ) -> Decision | None:
+        if source is ThemeRunSource.YOUTUBE_SEARCH:
+            return await self._search(target, facts, notes)
+        pick = catalog_pick(target, (source,), facts.index)
+        if pick.value is None:
+            notes.empty.extend(pick.notes)
+            return None
+        return Decision(pick.value, pick.label + _replaces(target))
 
     async def _search(
         self, target: Target, facts: BatchFacts, notes: Notes
     ) -> Decision | None:
         """Take YouTube's top result a theme download takes for a title's theme."""
         title = target.title
-        if self.youtube_resolver is None or title is None:
-            raise ValueError("YouTube search looks for a title's theme")
         name = ThemeRunSource.YOUTUBE_SEARCH.label
         query = (
             facts.search_format.replace("{title}", title.title)

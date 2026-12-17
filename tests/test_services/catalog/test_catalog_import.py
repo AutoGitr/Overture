@@ -13,7 +13,7 @@ lazy from sqlalchemy.ext.asyncio import async_sessionmaker
 lazy from sqlmodel import select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.catalog_contract.contract import SCHEMA_VERSION
+lazy from overture.catalog_contract.contract import SCHEMA_VERSION, Entry
 lazy from overture.config import Settings
 lazy from overture.db.models.catalog import CatalogItem
 lazy from overture.schemas.catalog import CatalogSyncStats
@@ -108,8 +108,8 @@ async def test_url_checks_deduplicate_urls_and_dns_with_bounded_concurrency(
         return [(2, 1, 6, "", ("93.184.216.34", 0))]
 
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
-    movie = catalog_payload()["entries"][1]
-    entries = [
+    movie: Entry = catalog_payload()["entries"][1]
+    entries: list[Entry] = [
         {
             **movie,
             "tmdb_id": index + 1,
@@ -287,3 +287,30 @@ async def test_scheduled_sync_skips_a_catalog_this_release_imported(
         != "Unchanged"
     )
     assert downloads == [None, digest, None, None]
+
+
+async def test_a_checksum_file_must_be_small_and_list_the_artifact() -> None:
+    sums = f"not a checksum\n{'0' * 64}  other.json\n".encode()
+    transport = httpx2.MockTransport(
+        lambda _request: httpx2.Response(200, content=sums)
+    )
+    async with httpx2.AsyncClient(transport=transport) as client:
+        with pytest.raises(UpstreamError, match=r"does not list catalog\.jsonl\.gz"):
+            await remote.fetch_expected_sha256(
+                client, "https://catalog.test/catalog.jsonl.gz"
+            )
+        with pytest.raises(UpstreamError, match="exceeds its size limit"):
+            await remote.read_bounded(
+                client, "https://catalog.test/SHA256SUMS", 10, name="SHA256SUMS"
+            )
+
+
+async def test_a_catalog_linking_into_the_network_is_refused(
+    app_config: Settings,
+) -> None:
+    movie: Entry = catalog_payload()["entries"][1]
+    with pytest.raises(UpstreamError, match="unsafe or contains credentials"):
+        await remote.check_catalog_urls(
+            [{**movie, "poster_url": "https://private.test/poster.jpg"}],
+            app_config=app_config,
+        )

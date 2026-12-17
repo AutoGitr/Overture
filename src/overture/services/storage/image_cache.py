@@ -118,15 +118,17 @@ class ImageCache:
         self._workers = workers
         self._thumb_locks = KeyedLock[str]()
 
-    def _entry(self, kind: str, file_hash: str, extension: str) -> Path:
+    @staticmethod
+    def _path(folder: Path, file_hash: str, extension: str) -> Path:
         if not _HASH.fullmatch(file_hash):
             raise ValueError("An image is named by the BLAKE3 hash of its bytes")
-        return self._root / kind / file_hash[:2] / f"{file_hash}{extension}"
+        return folder / file_hash[:2] / f"{file_hash}{extension}"
+
+    def _entry(self, kind: str, file_hash: str, extension: str) -> Path:
+        return self._path(self._root / kind, file_hash, extension)
 
     def _upload_entry(self, file_hash: str, extension: str) -> Path:
-        if not _HASH.fullmatch(file_hash):
-            raise ValueError("An image is named by the BLAKE3 hash of its bytes")
-        return self._uploads / file_hash[:2] / f"{file_hash}{extension}"
+        return self._path(self._uploads, file_hash, extension)
 
     def _find_original(self, file_hash: str) -> CachedOriginal | None:
         if not _HASH.fullmatch(file_hash):
@@ -273,6 +275,17 @@ class ImageCache:
             await owned_thread(self._keep_thumb, path, data)
         return path
 
+    @staticmethod
+    def _unlink_older(path: Path, older_than: float) -> bool:
+        """Delete a file last written before *older_than*; return whether it did."""
+        try:
+            if path.stat().st_mtime >= older_than:
+                return False
+            path.unlink()
+        except FileNotFoundError:
+            return False
+        return True
+
     def _prune(self, keep: Collection[str], older_than: float) -> int:
         removed = 0
         for kind in (_ORIGINALS, _THUMBS):
@@ -280,24 +293,14 @@ class ImageCache:
                 for path in shard.glob("*"):
                     if path.stem in keep:
                         continue
-                    try:
-                        if path.stat().st_mtime < older_than:
-                            path.unlink()
-                            removed += 1
-                    except FileNotFoundError:
-                        continue
+                    removed += self._unlink_older(path, older_than)
                 with suppress(OSError):
                     shard.rmdir()
         # A staged file is a write that was interrupted, never an entry.
         for staging in (self._root / _STAGING, self._uploads / _UPLOAD_STAGING):
             # Only old ones go: a write may be staging one now.
             for path in staged_leftovers(staging) if staging.is_dir() else []:
-                try:
-                    if path.stat().st_mtime < older_than:
-                        path.unlink()
-                        removed += 1
-                except FileNotFoundError:
-                    continue
+                removed += self._unlink_older(path, older_than)
         return removed
 
     @staticmethod

@@ -96,4 +96,21 @@ describe("OvertureDB in Settings", () => {
     expect(document.documentElement).toHaveAttribute("data-contrast", "more");
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   });
+
+  it("saves whether the catalog is browsed in the sidebar", async () => {
+    storeCatalogStatus(catalogStatus({ enabled: true }));
+    const { calls } = mockFetchRoutes({ "/api/settings": appSettings() });
+    renderWithQueryClient(SettingsPopup);
+    const browse = await screen.findByRole<HTMLInputElement>("checkbox", {
+      name: "Browse OvertureDB in the sidebar",
+    });
+    const browsed = browse.checked;
+
+    await fireEvent.click(browse);
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(uiState.openPopup).toBeNull());
+    const saved = calls.find((call) => call.init.method !== "GET");
+    expect(JSON.parse(String(saved?.init.body))).toMatchObject({ overturedb_browse: !browsed });
+  });
 });

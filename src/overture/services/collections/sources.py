@@ -179,15 +179,12 @@ class SourceResolver:
 
     def configured(self, integration: Integration) -> bool:
         """Whether the integration is set up."""
-        match integration:
-            case Integration.TMDB:
-                return self._config.tmdb_configured
-            case Integration.MDBLIST:
-                return self._config.mdblist_configured
-            case Integration.RADARR:
-                return self._radarr.configured
-            case Integration.SONARR:
-                return self._sonarr.configured
+        return {
+            Integration.TMDB: self._config.tmdb_configured,
+            Integration.MDBLIST: self._config.mdblist_configured,
+            Integration.RADARR: self._radarr.configured,
+            Integration.SONARR: self._sonarr.configured,
+        }[integration]
 
     def require(self, source: SourceType, media_type: MediaType) -> None:
         """Reject a source that cannot select items of the media type."""
@@ -310,6 +307,13 @@ class SourceResolver:
     ) -> list[int]:
         """The TMDB IDs a list holds, in its order, in the library or not."""
         match source:
+            case TmdbCollectionSource():
+                franchise = await self._tmdb.get_collection(source.collection_id)
+                if franchise is None:
+                    raise NotFoundError(
+                        "TMDB collection not found; membership was kept"
+                    )
+                return [part.tmdb_id for part in franchise.parts]
             case TmdbChartSource():
                 return list(
                     await self._tmdb.get_chart_ids(
@@ -330,19 +334,12 @@ class SourceResolver:
                 ]
             case TmdbItemSource():
                 return list(source.tmdb_ids)
-            case TmdbPersonSource():
+            case _:
                 return list(
                     await self._tmdb.get_person_credits(
                         source.person_id, media_type, set(source.roles)
                     )
                 )
-            case TmdbCollectionSource():
-                franchise = await self._tmdb.get_collection(source.collection_id)
-                if franchise is None:
-                    raise NotFoundError(
-                        "TMDB collection not found; membership was kept"
-                    )
-                return [part.tmdb_id for part in franchise.parts]
 
     async def franchise_name(self, collection_id: int) -> str | None:
         """The TMDB name of a franchise, which TMDB's client memoizes."""

@@ -5,6 +5,7 @@ lazy import logging
 lazy from collections.abc import Callable, Coroutine
 lazy from dataclasses import dataclass
 lazy from datetime import datetime
+lazy from functools import partial
 lazy from typing import Any
 
 lazy from sqlmodel import col, select
@@ -54,7 +55,7 @@ class JobSnapshot:
 STOP_GRACE_SECONDS = 60.0
 
 
-def _summary_payload(snapshot: JobSnapshot | None) -> dict[str, Any]:
+def _summary_payload(snapshot: JobSnapshot | None) -> dict[str, object]:
     """Keep counters and result references without replaying a streamed batch."""
     if snapshot is None:
         return {}
@@ -85,7 +86,6 @@ class ManagedBackgroundJob:
         self.name = lifecycle.kind.label
         self.publisher = publisher
         self._database = database
-        self._context: JobContext | None = None
         self.task: asyncio.Task[None] | None = None
         #: The latest run's terminal event, until it is cleared or a run starts.
         self.final_snapshot: JobSnapshot | None = None
@@ -93,6 +93,7 @@ class ManagedBackgroundJob:
         self.resume_snapshot: JobSnapshot | None = None
         self.started_at: datetime | None = None
         self._stop_event = asyncio.Event()
+        self._shutdown_event = asyncio.Event()
         self._teardown: set[asyncio.Task[None]] = set()
         self._stop_watchdog: asyncio.Task[None] | None = None
         self._idle = asyncio.Event()
@@ -122,8 +123,7 @@ class ManagedBackgroundJob:
         self._closed = True
         task = self.task
         if task is not None and not task.done():
-            if self._context is not None:
-                self._context.shutdown_event.set()
+            self._shutdown_event.set()
             self._stop_event.set()
             task.cancel()
         if task is not None:
@@ -140,11 +140,9 @@ class ManagedBackgroundJob:
         job_factory: Callable[[JobContext], Coroutine[Any, Any, None]],
     ) -> asyncio.Task[None]:
         """Wait for the slot, start the job in it, and return its task."""
-        while not self.start_with_context(job_factory):
+        while (task := self.start_with_context(job_factory)) is None:
             await self.wait_idle()
-        if self.task is None:
-            raise RuntimeError(f"{self.name} has no task after starting")
-        return self.task
+        return task
 
     async def run_when_idle(
         self,
@@ -171,14 +169,15 @@ class ManagedBackgroundJob:
     def start_with_context(
         self,
         job_factory: Callable[[JobContext], Coroutine[Any, Any, None]],
-    ) -> bool:
-        """Start the job if no task is already running."""
+    ) -> asyncio.Task[None] | None:
+        """Start the job and return its task, or ``None`` while one is running."""
         if self._closed:
             raise ConflictError(f"{self.name} is stopping")
         if self.running:
-            return False
+            return None
 
         self._stop_event = asyncio.Event()
+        self._shutdown_event = asyncio.Event()
         self.final_snapshot = None
         self.resume_snapshot = None
         self._idle.clear()
@@ -187,6 +186,7 @@ class ManagedBackgroundJob:
             lifecycle=self.lifecycle,
             started_at=self.started_at,
             stop_event=self._stop_event,
+            shutdown_event=self._shutdown_event,
             save_snapshot=self.save_snapshot,
             save_resume_snapshot=self.save_resume_snapshot,
             publisher=self.publisher,
@@ -194,11 +194,10 @@ class ManagedBackgroundJob:
             if self._database is not None
             else None,
         )
-        self._context = context
         task = asyncio.create_task(job_factory(context), context=background_context())
         self.task = task
-        task.add_done_callback(self._on_done)
-        return True
+        task.add_done_callback(partial(self._on_done, context))
+        return task
 
     def request_stop(self) -> bool:
         """Ask the running job to stop, and return whether one was running.
@@ -281,7 +280,7 @@ class ManagedBackgroundJob:
                     session.add(run)
         status: SnapshotClearStatus = "empty"
 
-        def clear_and_build_event() -> tuple[str, Any] | None:
+        def clear_and_build_event() -> tuple[str, object] | None:
             nonlocal status
             status = self.clear_final_snapshot(expected_finished_at)
             if status != "cleared":
@@ -307,7 +306,7 @@ class ManagedBackgroundJob:
     def patch_final_snapshot(
         self,
         expected_finished_at: datetime,
-        patcher: Callable[[dict[str, Any]], dict[str, Any]],
+        patcher: Callable[[dict[str, object]], dict[str, object]],
     ) -> tuple[str, JobEnvelope] | None:
         """Patch a matching terminal snapshot's JSON; return its event and payload."""
         final = self.final_for(expected_finished_at)
@@ -319,21 +318,18 @@ class ManagedBackgroundJob:
         self.save_snapshot(final.event, payload)
         return final.event, payload
 
-    def _on_done(self, task: asyncio.Task[None]) -> None:
+    def _on_done(self, context: JobContext, task: asyncio.Task[None]) -> None:
         """Observe completion while retaining the slot through finalization."""
         failure = None if task.cancelled() else task.exception()
-        if self.task is task:
-            self._spawn(self._finalize(task, self.started_at, failure))
+        self._spawn(self._finalize(context, task, failure))
 
     async def _finalize(
         self,
+        context: JobContext,
         task: asyncio.Task[None],
-        started_at: datetime | None,
         failure: BaseException | None,
     ) -> None:
         try:
-            if self.task is not task or self.started_at != started_at:
-                return
             if self.final_snapshot is None:
                 status = (
                     LifecycleStatus.STOPPED
@@ -343,6 +339,7 @@ class ManagedBackgroundJob:
                     else LifecycleStatus.COMPLETED
                 )
                 await self._publish_unfinished(
+                    context,
                     status,
                     error="Background operation failed" if failure else None,
                     exc=failure,
@@ -354,15 +351,15 @@ class ManagedBackgroundJob:
                     exc_info=failure,
                 )
         finally:
-            if self.task is task:
-                self.task = None
-                if self._stop_watchdog is not None:
-                    self._stop_watchdog.cancel()
-                self._stop_watchdog = None
-                self._idle.set()
+            self.task = None
+            if self._stop_watchdog is not None:
+                self._stop_watchdog.cancel()
+            self._stop_watchdog = None
+            self._idle.set()
 
     async def _publish_unfinished(
         self,
+        context: JobContext,
         status: LifecycleStatus,
         *,
         error: str | None = None,
@@ -375,35 +372,23 @@ class ManagedBackgroundJob:
         stopped or failed is written to the container log here.
         """
         try:
-            if self._context is None:
-                return
-            await self._context.publish_lifecycle(
+            await context.publish_lifecycle(
                 status,
+                {
+                    **_summary_payload(self.resume_snapshot),
+                    "error": error,
+                    "finished_at": utc_now(),
+                },
                 quiet=status is LifecycleStatus.COMPLETED,
                 exc=exc,
-                error=error,
-                finished_at=utc_now(),
                 snapshot=True,
-                **_summary_payload(self.resume_snapshot),
             )
         except Exception:
             logger.exception("Could not publish the %s %s event", self.name, status)
 
-    def _spawn(self, coro: Coroutine[Any, Any, None]) -> asyncio.Task[None] | None:
+    def _spawn(self, coro: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
         """Run one teardown coroutine, holding a reference until it finishes."""
-        try:
-            task = asyncio.create_task(coro)
-        except RuntimeError:
-            coro.close()
-            logger.debug(
-                "Could not run %s teardown; the event loop is closed", self.name
-            )
-            return None
+        task = asyncio.create_task(coro)
         self._teardown.add(task)
-        task.add_done_callback(self._teardown_done)
+        task.add_done_callback(self._teardown.discard)
         return task
-
-    def _teardown_done(self, task: asyncio.Task[None]) -> None:
-        self._teardown.discard(task)
-        if not task.cancelled() and (failure := task.exception()) is not None:
-            logger.error("Finishing the %s run failed", self.name, exc_info=failure)

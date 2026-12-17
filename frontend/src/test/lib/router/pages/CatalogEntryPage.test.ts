@@ -9,8 +9,9 @@ import CatalogEntryPage from "../../../../lib/router/pages/CatalogEntryPage.svel
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { navigate, route } from "../../../../lib/router/routes";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
+import { uiState } from "../../../../lib/stores/uiState.svelte";
 import { notificationState } from "../../../../lib/stores/notificationState.svelte";
-import { mockFetchRoutes } from "../../../helpers/fetch";
+import { mockFetchRoutes, mockOutage } from "../../../helpers/fetch";
 import {
   appSettings,
   artCandidate,
@@ -18,7 +19,7 @@ import {
   catalogEntry,
   catalogStatus,
 } from "../../../helpers/fixtures";
-import { renderWithQueryClient } from "../../../helpers/render";
+import { renderWithQueryClient, retryEach } from "../../../helpers/render";
 
 const poster = "https://image.tmdb.org/t/p/original/chosen.jpg";
 
@@ -423,5 +424,179 @@ describe("catalog detail drafts", () => {
         getCatalogEntryOptions({ path: { media_type: "movie", entry_key: "tmdb-348" } }).queryKey,
       ),
     ).toBeUndefined();
+  });
+
+  it("offers to read a show's entry and its TMDB seasons again, then names the seasons", async () => {
+    settingsState.load(appSettings({ tmdb_configured: true }));
+    await navigate("/overturedb/shows/:entrySlug/art/:subtab", {
+      params: { entrySlug: "tmdb-1396", subtab: "seasons" },
+    });
+    const outage = mockOutage({
+      "/api/catalog/catalog/show/tmdb-1396": catalogDetail({
+        entry_key: "tmdb-1396",
+        entry: catalogEntry({
+          media_type: "show",
+          tmdb_id: 1396,
+          seasons: [{ season_num: 2, poster_url: poster }],
+        }),
+      }),
+      "/api/catalog/status": catalogStatus(),
+    });
+    renderWithQueryClient(CatalogEntryPage);
+    await screen.findByRole("button", { name: "Retry catalog entry" });
+    outage.restore();
+    await retryEach("catalog entry");
+    await screen.findByRole("button", { name: "Retry TMDB seasons" });
+
+    mockFetchRoutes({
+      "/api/tmdb/show/1396": {
+        media_type: "show",
+        tmdb_id: 1396,
+        title: "Breaking Bad",
+        existing_item_id: null,
+        seasons: [{ season_num: 1, title: "The beginning", poster_url: null }],
+      },
+    });
+    await retryEach("TMDB seasons");
+
+    expect(await screen.findByText("The beginning")).toBeInTheDocument();
+    expect(screen.getByText("Season 2")).toBeInTheDocument();
+  });
+
+  it("offers to read a collection's members again", async () => {
+    settingsState.load(appSettings({ tmdb_configured: true }));
+    await navigate("/overturedb/collections/:entrySlug/themes", {
+      params: { entrySlug: "tmdb-10" },
+    });
+    const entry = catalogEntry({ media_type: "collection", tmdb_id: 10, title: "Star Wars" });
+    const routes = {
+      "/api/catalog/catalog/collection/tmdb-10": catalogDetail({ entry_key: "tmdb-10", entry }),
+      "/api/themes/search": { results: [] },
+    };
+    mockFetchRoutes(routes);
+    renderWithQueryClient(CatalogEntryPage);
+    await screen.findByRole("button", { name: "Retry collection members" });
+
+    mockFetchRoutes({
+      ...routes,
+      "/api/tmdb/collections/10": { tmdb_id: 10, title: "Star Wars", items: [] },
+    });
+    await retryEach("collection members");
+  });
+
+  it("says TMDB must be configured to list a collection's members", async () => {
+    settingsState.load(appSettings({ tmdb_configured: false }));
+    await navigate("/overturedb/collections/:entrySlug/themes", {
+      params: { entrySlug: "tmdb-10" },
+    });
+    mockFetchRoutes({
+      "/api/catalog/catalog/collection/tmdb-10": catalogDetail({
+        entry_key: "tmdb-10",
+        entry: catalogEntry({ media_type: "collection", tmdb_id: 10 }),
+      }),
+      "/api/themes/search": { results: [] },
+    });
+    renderWithQueryClient(CatalogEntryPage);
+
+    expect(
+      await screen.findByText("Configure TMDB to see this collection's members."),
+    ).toBeInTheDocument();
+  });
+
+  it("clears each kind of art, and all of it, in the draft", async () => {
+    await navigate("/overturedb/shows/:entrySlug/art/:subtab", {
+      params: { entrySlug: "tvdb-81189", subtab: "poster" },
+    });
+    const detail = catalogDetail({
+      entry_key: "tvdb-81189",
+      entry: catalogEntry({
+        media_type: "show",
+        title: "Breaking Bad",
+        tmdb_id: null,
+        poster_url: poster,
+        background_url: poster,
+        seasons: [{ season_num: 1, poster_url: poster }],
+      }),
+    });
+    const { calls } = mockFetchRoutes({
+      "/api/catalog/catalog/show/tvdb-81189": detail,
+      "/api/catalog/catalog/show/tvdb-81189/draft": detail,
+    });
+    renderWithQueryClient(CatalogEntryPage);
+    const cleared = async (name: string, change: CatalogDraftUpdate) => {
+      const clear = await screen.findByRole("button", { name });
+      await waitFor(() => expect(clear).toBeEnabled());
+      await fireEvent.click(clear);
+      await waitFor(() =>
+        expect(
+          JSON.parse(String(calls.findLast((call) => call.init.method === "PUT")?.init.body)),
+        ).toEqual(change),
+      );
+    };
+    await cleared("Clear background", { background_url: null });
+    await cleared("Clear seasons", { seasons: [] });
+    await cleared("Clear all art", { poster_url: null, background_url: null, seasons: [] });
+
+    await fireEvent.click(screen.getByRole("tab", { name: "Background" }));
+    await expect.poll(() => route.pathname).toBe("/overturedb/shows/tvdb-81189/art/background");
+    await fireEvent.click(screen.getByRole("button", { name: "Open database record" }));
+    expect(uiState.openPopup).toBe("database");
+    uiState.closePopup();
+  });
+
+  it("clears a movie's art without seasons, and refuses a dropped file", async () => {
+    const { calls } = server(
+      catalogDetail({ entry: catalogEntry({ poster_url: poster, seasons: null }) }),
+    );
+    renderWithQueryClient(CatalogEntryPage);
+    await fireEvent.click(await screen.findByRole("button", { name: "Clear all art" }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.init.method === "PUT")?.init.body).toBe(
+        JSON.stringify({ poster_url: null, background_url: null }),
+      ),
+    );
+    // OvertureDB stores links, not files.
+    await fireEvent.drop(document.body, {
+      dataTransfer: {
+        files: [new File(["jpeg"], "a.jpg", { type: "image/jpeg" })],
+        types: ["Files"],
+        getData: () => "",
+      },
+    });
+    expect(
+      notificationState.toasts.some((toast) => toast.message === "Drop a link to an image"),
+    ).toBe(true);
+  });
+
+  it("gives a season its poster in an entry that lists none, and flags a title without a theme", async () => {
+    await navigate("/overturedb/shows/:entrySlug/art/seasons/:seasonNum", {
+      params: { entrySlug: "tvdb-81189", seasonNum: "1" },
+    });
+    const detail = catalogDetail({
+      entry_key: "tvdb-81189",
+      entry: catalogEntry({ media_type: "show", tmdb_id: null, seasons: null }),
+    });
+    let refuse = false;
+    const { calls } = mockFetchRoutes({
+      "/api/catalog/catalog/show/tvdb-81189": detail,
+      "/api/catalog/catalog/show/tvdb-81189/draft": () =>
+        refuse ? Response.json({ detail: "Locked" }, { status: 409 }) : Response.json(detail),
+      "/api/themes/search": { results: [] },
+    });
+    renderWithQueryClient(CatalogEntryPage);
+    await screen.findByText("Season 1");
+    await fireEvent.paste(document.body, { clipboardData: { files: [], getData: () => poster } });
+    await waitFor(() =>
+      expect(calls.find((call) => call.init.method === "PUT")?.init.body).toBe(
+        JSON.stringify({ seasons: [{ season_num: 1, poster_url: poster }] }),
+      ),
+    );
+
+    refuse = true;
+    await navigate("/overturedb/shows/:entrySlug/themes", { params: { entrySlug: "tvdb-81189" } });
+    await fireEvent.click(await screen.findByRole("button", { name: "No theme" }));
+    await waitFor(() =>
+      expect(notificationState.toasts.some((toast) => toast.message === "Locked")).toBe(true),
+    );
   });
 });

@@ -7,7 +7,6 @@ lazy from itertools import batched
 lazy from sqlmodel import col, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.catalog_contract.contract import IDENTITY_FIELDS, entry_file_stem
 lazy from overture.db.ledger import HoldsAssets, dimensions, read_asset
 lazy from overture.db.models.catalog import CatalogItem
 lazy from overture.db.models.media_item import MediaItem
@@ -29,6 +28,7 @@ lazy from overture.schemas.library import (
     MediaItemSummary,
 )
 lazy from overture.services.catalog.agreement import item_agreement
+lazy from overture.services.catalog.entries import catalog_item_key
 lazy from overture.services.items.reads import (
     ItemFacts,
     media_item_read_from_model,
@@ -192,11 +192,7 @@ async def _item_facts(
                     has_incorrect_aspect_ratio=_has_incorrect_aspect_ratio(
                         own_assets, seasons, tolerance
                     ),
-                    catalog_entry_key=entry_file_stem(
-                        own_item.model_dump(include=set(IDENTITY_FIELDS))
-                    )
-                    if own_item
-                    else None,
+                    catalog_entry_key=catalog_item_key(own_item) if own_item else None,
                 ),
             )
         )
@@ -287,8 +283,9 @@ async def emit_library_items_upserted(
         )
 
     for item in removed:
-        if item.id is not None:
-            await emit_library_item_removed(item.id, item.media_type, source, publisher)
+        await emit_library_item_removed(
+            stored_id(item), item.media_type, source, publisher
+        )
     for read in reads:
         await publisher.broadcast(
             "library.item.upserted",

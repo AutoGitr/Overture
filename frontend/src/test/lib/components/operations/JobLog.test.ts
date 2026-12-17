@@ -3,7 +3,8 @@ import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 import JobLog from "../../../../lib/components/operations/JobLog.svelte";
 import { JobLogFeed } from "../../../../lib/stores/jobLogFeed.svelte";
-import { jobEvent, logEntry } from "../../../helpers/fixtures";
+import { settingsState } from "../../../../lib/stores/settingsState.svelte";
+import { appSettings, jobEvent, logEntry, mediaServers } from "../../../helpers/fixtures";
 
 describe("JobLog", () => {
   it("shows each entry's time, outcome, target and reason apart", async () => {
@@ -68,5 +69,40 @@ describe("JobLog", () => {
     expect(
       screen.getByRole("group", { name: "Show log lines by media server" }),
     ).toBeInTheDocument();
+  });
+
+  it("names each line's server, and filters by outcome and server", async () => {
+    settingsState.load(appSettings({ media_servers: mediaServers("plex", "jellyfin") }));
+    const feed = new JobLogFeed();
+    feed.apply(
+      jobEvent({
+        run_id: "run",
+        log: logEntry("Added", "Alien", "new", undefined, settingsState.servers[0]),
+        log_total: 1,
+        log_outcomes: { Added: 1, Started: 1 },
+        log_servers: { "1": { Added: 1 }, "2": { Started: 1 } },
+      }),
+    );
+    const outcome = vi.spyOn(feed, "toggleOutcome").mockReturnValue(undefined);
+    const server = vi.spyOn(feed, "toggleServer").mockReturnValue(undefined);
+    render(JobLog, { feed });
+    await tick();
+
+    expect(screen.getByText("Alien").closest(".job-log-row")).toHaveAttribute(
+      "title",
+      "Plex: Alien - new",
+    );
+    await fireEvent.click(screen.getByRole("button", { name: /^Added/ }));
+    await fireEvent.click(screen.getByRole("button", { name: /^Jellyfin/ }));
+    expect(outcome).toHaveBeenCalledWith("Added");
+    expect(server).toHaveBeenCalledWith(2);
+  });
+
+  it("says when the filters hide every line", async () => {
+    const feed = new JobLogFeed();
+    vi.spyOn(feed, "filtered", "get").mockReturnValue(true);
+    render(JobLog, { feed });
+
+    expect(screen.getByRole("log")).toHaveTextContent("No lines match the filters above");
   });
 });

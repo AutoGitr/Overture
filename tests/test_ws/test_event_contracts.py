@@ -9,9 +9,10 @@ lazy from pydantic import ValidationError
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import MediaType
 lazy from overture.schemas.catalog import CatalogStatus
+lazy from overture.schemas.common import JobEnvelope
 lazy from overture.schemas.library import LibraryItemUpsertedEvent
 lazy from overture.services.items.reads import ItemFacts, media_item_read_from_model
-lazy from overture.ws.events import EVENT_REGISTRY, validate_event_payload
+lazy from overture.ws.events import EVENT_REGISTRY, event_model, validate_event_payload
 
 
 def _validated_payload(event: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -321,3 +322,10 @@ def test_catalog_event_carries_every_field_including_nulls() -> None:
     assert payload is not None
     assert set(payload) == set(CatalogStatus.model_fields)
     assert payload["last_synced_at"] is None
+
+
+def test_an_unregistered_event_has_no_payload() -> None:
+    with pytest.raises(ValueError, match="Unregistered WebSocket event"):
+        validate_event_payload("sync.vanished", {})
+    with pytest.raises(ValueError, match="does not carry a JobEnvelope"):
+        event_model("schedules.changed", {}, JobEnvelope)

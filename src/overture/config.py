@@ -14,7 +14,7 @@ lazy from ipaddress import (
     ip_network,
 )
 lazy from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
-lazy from typing import Annotated, Any, Literal, NamedTuple, Self, cast, override
+lazy from typing import Annotated, Any, Literal, NamedTuple, Self, override
 lazy from urllib.parse import unquote, urlsplit, urlunsplit
 
 lazy from dotenv import dotenv_values
@@ -148,11 +148,7 @@ def _service_url(value: str, setting_name: str) -> str:
         raise ValueError(f"{setting_name} must not contain a query or fragment")
     if any(part in {".", ".."} for part in unquote(parsed.path).split("/")):
         raise ValueError(f"{setting_name} contains an unsafe path")
-    origin = normalise_origin(candidate)
-    if not origin:
-        raise ValueError(f"{setting_name} is not a valid URL")
-    path = parsed.path.rstrip("/")
-    return f"{origin}{path}"
+    return f"{normalise_origin(candidate)}{parsed.path.rstrip('/')}"
 
 
 def _radarr_url(value: str) -> str:
@@ -514,7 +510,7 @@ class _MediaServerVariables(PydanticBaseSettingsSource):
     def __init__(
         self,
         settings_cls: type[BaseSettings],
-        sources: Iterable[PydanticBaseSettingsSource],
+        sources: Iterable[EnvSettingsSource | SecretsSettingsSource],
     ) -> None:
         super().__init__(settings_cls)
         self._sources = tuple(sources)
@@ -553,11 +549,11 @@ def _server_secrets(folder: Path) -> Iterator[tuple[str, str]]:
             yield path.name, target.read_text().strip()
 
 
-def _variables_of(source: PydanticBaseSettingsSource) -> dict[str, str]:
+def _variables_of(source: EnvSettingsSource | SecretsSettingsSource) -> dict[str, str]:
     """Return the media-server variables one source holds, upper-cased."""
     if isinstance(source, EnvSettingsSource):
         entries: Iterable[tuple[str, str | None]] = source.env_vars.items()
-    elif isinstance(source, SecretsSettingsSource):
+    else:
         folders = source.secrets_dir
         entries = (
             entry
@@ -565,8 +561,6 @@ def _variables_of(source: PydanticBaseSettingsSource) -> dict[str, str]:
             if folder is not None and Path(str(folder)).is_dir()
             for entry in _server_secrets(Path(str(folder)))
         )
-    else:
-        return {}
     return {
         name.upper(): value
         for name, value in entries
@@ -627,14 +621,11 @@ class Settings(RuntimeSettings):
     )
     OIDC_AUTO_LOGIN: bool = False
 
-    # Required. Settings come from the environment, which type checkers cannot
-    # see, so the field has a default: an empty one, which build_media_servers
-    # reports as missing.
+    # Required: build_media_servers sets it or says it is missing. The default
+    # is for type checkers, which cannot see that settings come from outside.
     #: The media servers in the order MEDIA_SERVERS lists them, the first
     #: leading; none when it is ``none``: Overture runs on the catalog and TMDB.
-    MEDIA_SERVERS: Annotated[tuple[MediaServerConfig, ...], NoDecode] = cast(
-        "tuple[MediaServerConfig, ...]", ""
-    )
+    MEDIA_SERVERS: Annotated[tuple[MediaServerConfig, ...], NoDecode] = ()
 
     TMDB_READ_ACCESS_TOKEN: SecretStr = SecretStr("")
     MDBLIST_API_KEY: SecretStr = SecretStr("")
@@ -686,7 +677,12 @@ class Settings(RuntimeSettings):
         return (
             init_settings,
             _MediaServerVariables(
-                settings_cls, (env_settings, dotenv_settings, file_secret_settings)
+                settings_cls,
+                [
+                    source
+                    for source in (env_settings, dotenv_settings, file_secret_settings)
+                    if isinstance(source, EnvSettingsSource | SecretsSettingsSource)
+                ],
             ),
             env_settings,
             dotenv_settings,
@@ -695,11 +691,8 @@ class Settings(RuntimeSettings):
 
     @model_validator(mode="before")
     @classmethod
-    def build_media_servers(cls, data: object) -> object:
+    def build_media_servers(cls, values: dict[str, object]) -> dict[str, object]:
         """Build MEDIA_SERVERS from the variables naming and configuring them."""
-        if not isinstance(data, dict):
-            return data
-        values = cast("dict[str, object]", data)
         variables = {
             name.upper(): str(value)
             for name, value in values.items()
@@ -895,11 +888,12 @@ def load_configuration[T: RuntimeSettings](
     model: type[T], path: Path | None = None
 ) -> T:
     """Load the environment, then the configuration file, then Compose secrets."""
-    return model(
-        # BaseSettings takes source options at runtime; type checkers see only fields.
-        _env_file=path or configuration_file(),  # pyright: ignore[reportCallIssue]
-        _secrets_dir=SECRETS_DIR if SECRETS_DIR.is_dir() else None,  # pyright: ignore[reportCallIssue]
-    )
+    # BaseSettings takes source options at runtime; type checkers see only fields.
+    sources: dict[str, Any] = {
+        "_env_file": path or configuration_file(),
+        "_secrets_dir": SECRETS_DIR if SECRETS_DIR.is_dir() else None,
+    }
+    return model(**sources)
 
 
 def write_configuration(path: Path, values: Mapping[str, str]) -> None:

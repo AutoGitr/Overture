@@ -1,7 +1,8 @@
 """What a managed job counts and collects while it runs."""
 
+lazy from collections.abc import Mapping
 lazy from dataclasses import dataclass, field, fields
-lazy from typing import Any, ClassVar
+lazy from typing import ClassVar
 
 lazy from overture.schemas.base import StrictBaseModel
 
@@ -76,12 +77,12 @@ class JobTally:
 
     def as_payload(
         self,
+        extra: Mapping[str, object] = frozendict(),
         *,
         include_collected: bool = False,
-        **extra: Any,
-    ) -> dict[str, Any]:
-        """Return counters (and optionally results) as an event payload."""
-        payload: dict[str, Any] = dict(self.counters())
+    ) -> dict[str, object]:
+        """Return counters (and optionally results) with *extra* as an event payload."""
+        payload: dict[str, object] = dict(self.counters())
         if self.count_key:
             payload[self.count_key] = self._persisted_count + len(self._collected)
         if include_collected and self.collect_key:

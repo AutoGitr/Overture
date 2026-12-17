@@ -28,6 +28,9 @@
   import { createFolderScope } from "../../features/operations/folderScope.svelte";
   import { OperationRun } from "../../features/operations/operationRun.svelte";
   import { persistedState } from "../../utils/persistedState.svelte";
+  import { isOneOf } from "../../utils/guards";
+  import { listOf } from "../../utils/storage";
+  import { present } from "../../utils/present";
   import { toggleSelectedValue } from "../../utils/popupSelection";
 
   let {
@@ -40,7 +43,7 @@
 
   const scope = createFolderScope("assetPopup", () => isActive);
   const config = persistedState("assetPopup", {
-    artTypes: [...SERVER_ASSETS],
+    artTypes: listOf(isOneOf(SERVER_ASSETS), [...SERVER_ASSETS]),
   });
   /** The chosen types the scope has files for. */
   let artTypes = $derived(
@@ -63,7 +66,7 @@
   const stopScanRequest = createMutation(() => stopScanMutation());
   const renameRequest = createMutation(() => renameAssetsMutation());
   const deleteRequest = createMutation(() => deleteAssetsMutation());
-  let selectedIssues = $derived(renamerState.running ? [] : renamerState.selectedItems);
+  let selectedIssues = $derived(renamerState.selectedItems);
   /** A conflict's slot is taken, so it can only be deleted. */
   let renameable = $derived(selectedIssues.filter((issue) => !issue.conflict));
   let busy = $derived(renameRequest.isPending || deleteRequest.isPending);
@@ -91,18 +94,16 @@
     }, "Could not stop the scan. Please retry.");
   }
 
+  /** Which scan the results are of, as the server tells a newer one's apart. */
+  const snapshot = () => present(renamerState.finished_at, "The scan's finish time");
+
   async function renameSelected() {
-    if (renameable.length === 0) return;
-    if (!renamerState.finished_at) {
-      feedback.warning("Wait for the asset scan to finish before renaming files.");
-      return;
-    }
     feedback.clear();
     try {
       const { results } = await renameRequest.mutateAsync({
         body: {
           renames: assetRenameRequests(renameable),
-          snapshot_finished_at: renamerState.finished_at,
+          snapshot_finished_at: snapshot(),
         },
       });
       renamerState.applyRenameResults(results);
@@ -112,8 +113,7 @@
   }
 
   async function deleteSelected() {
-    const finishedAt = renamerState.finished_at;
-    if (selectedIssues.length === 0 || !finishedAt) return;
+    const finishedAt = snapshot();
     const files = countOf(selectedIssues.length, "file");
     const confirmed = await confirmAction({
       title: `Delete ${files}?`,
@@ -160,7 +160,7 @@
       <PendingButton
         class="btn btn-primary"
         onclick={startScan}
-        title={run.blocked ?? undefined}
+        title={run.blocked}
         disabled={!!run.blocked}
         pending={run.starting}
         pendingLabel="Starting..."

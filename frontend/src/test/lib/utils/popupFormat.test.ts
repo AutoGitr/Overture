@@ -4,6 +4,7 @@ import {
   formatInstant,
   formatTimeOfDay,
   today,
+  formatBytes,
 } from "../../../lib/utils/popupFormat";
 
 // Tests run with the browser's clock in UTC (vite.config.ts).
@@ -50,5 +51,14 @@ describe("formatDuration", () => {
     expect(formatDuration(undefined)).toBe("");
     expect(formatDuration(NaN)).toBe("");
     expect(formatDuration(-1)).toBe("");
+  });
+});
+
+describe("formatBytes", () => {
+  it("scales the unit to the size", () => {
+    expect(formatBytes(1023)).toBe("1023 B");
+    expect(formatBytes(1536)).toBe("1.5 KB");
+    expect(formatBytes(5 * 1024 ** 2)).toBe("5.00 MB");
+    expect(formatBytes(2.5 * 1024 ** 3)).toBe("2.50 GB");
   });
 });

@@ -11,6 +11,7 @@ import {
   type TmdbFilters,
 } from "../utils/sidebar/sidebarFilters";
 import type { NumberRange } from "../utils/sidebar/sidebarShared";
+import { isRecord, isString } from "../utils/guards";
 import { keysOf, mapKeys } from "../utils/records";
 import { readJson, stringOption, writeJson } from "../utils/storage";
 import {
@@ -57,13 +58,11 @@ const METADATA_ISSUE_MODES = ["all", "any"] as const;
 const ART_FILTER_TYPES = keysOf(ART_FILTER_SLOTS);
 
 function record(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  return isRecord(value) ? value : {};
 }
 
 function stringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === "string")
-    : [];
+  return Array.isArray(value) ? value.filter(isString) : [];
 }
 
 function allowedValues<T extends string>(value: unknown, allowed: readonly T[]): T[] {
@@ -96,32 +95,32 @@ function normalizeFilters(value: unknown): FilterState {
     monitored: stringOption(source.monitored, MONITORED_FILTERS, defaults.monitored),
     collectionSize: stringOption(
       source.collectionSize,
-      ["all", "empty", "below_minimum"] as const,
+      ["all", "empty", "below_minimum"],
       defaults.collectionSize,
     ),
     collectionHolds: stringOption(
       source.collectionHolds,
-      ["all", "movie", "show", "both"] as const,
+      ["all", "movie", "show", "both"],
       defaults.collectionHolds,
     ),
     collectionOrigin: stringOption(
       source.collectionOrigin,
-      ["all", "single", "set"] as const,
+      ["all", "single", "set"],
       defaults.collectionOrigin,
     ),
     collectionKind: stringOption(
       source.collectionKind,
-      ["all", "regular", "smart"] as const,
+      ["all", "regular", "smart"],
       defaults.collectionKind,
     ),
     collectionMembers: stringOption(
       source.collectionMembers,
-      ["all", "managed", "unmanaged"] as const,
+      ["all", "managed", "unmanaged"],
       defaults.collectionMembers,
     ),
     collectionSync: stringOption(
       source.collectionSync,
-      ["all", "synced", "failed"] as const,
+      ["all", "synced", "failed"],
       defaults.collectionSync,
     ),
     art: stringOption(source.art, COMPLETENESS_FILTERS, defaults.art),
@@ -155,7 +154,7 @@ function normalizeFilters(value: unknown): FilterState {
 }
 
 function loadFilters(key: string): FilterState {
-  return normalizeFilters(readJson<unknown>(key, null));
+  return readJson(key, normalizeFilters);
 }
 
 /** The sidebar's filters: each library tab's and the collections', kept between visits, and the catalog's and TMDB search's for the session. */

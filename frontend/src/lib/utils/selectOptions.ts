@@ -9,6 +9,8 @@ export type SelectOption<V = string> = {
   disabled?: boolean;
   /** The heading it is listed under; options sharing one sit together. */
   group?: string;
+  /** What choosing it does, when that is more than becoming the value. */
+  choose?: () => void;
 };
 
 /** Options for values that are their own labels. */

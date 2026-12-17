@@ -1,6 +1,6 @@
 """Shared FastAPI path, query, header, and cookie parameter types."""
 
-lazy from typing import Annotated, Any
+lazy from typing import Annotated
 
 lazy from fastapi import Header, Path, Query, Security
 lazy from fastapi.security import APIKeyCookie, APIKeyHeader
@@ -9,7 +9,7 @@ lazy from overture.domain import MAX_SAFE_INTEGER, ArtType, ImageSize, MediaType
 lazy from overture.services.auth.credentials import API_KEY_HEADER, SESSION_COOKIE
 
 
-def _id_path(description: str) -> Any:
+def _id_path(description: str) -> object:
     """A path parameter naming a row, or a TMDB record a row stores."""
     return Path(gt=0, le=MAX_SAFE_INTEGER, description=description)
 

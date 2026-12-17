@@ -43,8 +43,9 @@ lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.editor import CollectionEditor
 lazy from overture.services.collections.groups import CollectionGroups
 lazy from overture.services.collections.presets import CollectionPresets
-lazy from overture.services.collections.rules import rule_read
-lazy from overture.utils.errors import ConflictError, NotFoundError, UpstreamError
+lazy from overture.services.collections.rules import managed_rule, rule_read
+lazy from overture.utils.errors import NotFoundError, UpstreamError
+lazy from overture.utils.present import present
 
 #: What a preset item's parts are called when OvertureDB changes them.
 _PARTS: Mapping[str, str] = {
@@ -137,13 +138,12 @@ class PresetUseTracker:
             source = (
                 await session.exec(select(PresetUse.preset_id).where(owner))
             ).first()
-            match subject.owner:
-                case int(collection_id):
-                    title = (await self._access.require(session, collection_id)).title
-                    request = PresetExportRequest(collection_ids=[collection_id])
-                case str(group):
-                    title = group
-                    request = PresetExportRequest(groups=[group])
+            if isinstance(subject.owner, int):
+                title = (await self._access.require(session, subject.owner)).title
+                request = PresetExportRequest(collection_ids=[subject.owner])
+            else:
+                title = subject.owner
+                request = PresetExportRequest(groups=[title])
         exported = await self._presets.export(request)
         return preset_issue(exported, title=title, source=source)
 
@@ -178,11 +178,10 @@ class PresetUseTracker:
             row = (await session.exec(select(PresetUse).where(owner))).first()
             if row is None:
                 row = PresetUse(preset_id=body.preset_id, item=body.item)
-                match body.owner:
-                    case int(collection_id):
-                        row.collection_id = collection_id
-                    case str(group):
-                        row.group_id = await self._group_id(session, group)
+                if isinstance(body.owner, int):
+                    row.collection_id = body.owner
+                else:
+                    row.group_id = await self._group_id(session, body.owner)
             row.preset_id, row.item = body.preset_id, body.item
             row.definition = current.model_dump(mode="json")
             session.add(row)
@@ -221,13 +220,12 @@ class PresetUseTracker:
         after = current.model_dump(mode="json")
         changed = _changed(row.definition, after)
         if body.take and changed:
-            match body.owner, current:
-                case str(group), PortableGroup():
-                    await self._take_group(group, current, changed)
-                case int(collection_id), PortableCollection():
-                    await self._take_collection(collection_id, current, changed)
-                case _:
-                    raise ConflictError("The preset item is not what it was saved as")
+            if isinstance(current, PortableGroup):
+                name = present(body.group, "The group's name")
+                await self._take_group(name, current, changed)
+            else:
+                collection_id = present(body.collection_id, "The collection's ID")
+                await self._take_collection(collection_id, current, changed)
         async with self._access.database.write_session() as session:
             stored = await session.get(PresetUse, row.id)
             if stored is not None:
@@ -245,13 +243,9 @@ class PresetUseTracker:
     ) -> None:
         """Apply the item's changed parts to the collection; the rest stays."""
         rule = _rule_changes(item, changed)
-        if not rule and not {"criteria", "tmdb_collection_id"}.intersection(changed):
-            return
         async with self._access.database.read_session() as session:
             row = await self._access.require_managed(session, collection_id)
-            saved = rule_read(row.rule, row)
-        if saved is None:
-            raise RuntimeError("A managed collection has a rule")
+            saved = rule_read(managed_rule(row), row)
         if "criteria" in changed:
             types = await self._access.libraries.library_types(
                 library.library_id for library in saved.libraries
@@ -340,12 +334,10 @@ class PresetUseTracker:
         Raises:
             NotFoundError: For a collection or group that does not exist.
         """
-        match subject.owner:
-            case int(collection_id):
-                await self._access.require_managed(session, collection_id)
-                return col(PresetUse.collection_id) == collection_id
-            case str(group):
-                return col(PresetUse.group_id) == await self._group_id(session, group)
+        if isinstance(subject.owner, int):
+            await self._access.require_managed(session, subject.owner)
+            return col(PresetUse.collection_id) == subject.owner
+        return col(PresetUse.group_id) == await self._group_id(session, subject.owner)
 
     @staticmethod
     async def _group_id(session: AsyncSession, name: str) -> int:

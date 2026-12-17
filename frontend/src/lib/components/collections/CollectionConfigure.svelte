@@ -8,6 +8,7 @@
 </script>
 
 <script lang="ts">
+  import { inPlace } from "../../utils/draft.svelte";
   import type {
     CollectionDetail,
     MediaItemSummary,
@@ -44,7 +45,7 @@
     formId,
     libraries,
   }: {
-    collection?: CollectionDetail;
+    collection?: CollectionDetail | null;
     editor: ConfigureEditor;
     libraryItems?: MediaItemSummary[];
     groups?: string[];
@@ -52,16 +53,16 @@
     libraries: LibrarySectionRead[];
   } = $props();
 
-  let groupEditor = $derived(editor instanceof CollectionGroupEditor ? editor : null);
-  /** A collection, saved or new. */
-  let collectionEditor = $derived(editor instanceof CollectionGroupEditor ? null : editor);
-  let draft = $derived(editor instanceof CollectionDraft ? editor : null);
-  let noun = $derived(groupEditor ? "Group" : "Collection");
-  /** What a group page and a new set edit alike: a group's defaults, and its set. */
-  let group = $derived.by(() => {
-    if (groupEditor) return { form: groupEditor.form, name: groupEditor.name };
-    if (draft?.kind === "set") return { form: draft.set, name: draft.setGroup };
-    return null;
+  let noun = $derived(editor instanceof CollectionGroupEditor ? "Group" : "Collection");
+  /** One collection, or what a group page and a new set edit alike: a group's defaults and its set. */
+  let target = $derived.by(() => {
+    if (editor instanceof CollectionGroupEditor) {
+      return { group: true, form: editor.form, name: editor.name } as const;
+    }
+    if (editor instanceof CollectionDraft && editor.kind === "set") {
+      return { group: true, form: editor.set, name: editor.setGroup } as const;
+    }
+    return { group: false, editor } as const;
   });
 
   // A section link may open this view, so show the section it names once it renders.
@@ -98,27 +99,27 @@
     }}
   >
     <section class="setup" id="{formId}-setup" aria-label="{noun} setup" tabindex="-1">
-      {#if groupEditor}
+      {#if editor instanceof CollectionGroupEditor}
         <PresetUseNotice
-          subject={{ group: groupEditor.name }}
-          onreviewed={async () => groupEditor.reload()}
+          subject={{ group: editor.name }}
+          onreviewed={async () => editor.reload()}
         />
-      {:else if collectionEditor instanceof CollectionEditor}
+      {:else if editor instanceof CollectionEditor}
         <PresetUseNotice
-          subject={{ collection_id: collectionEditor.collectionId }}
-          onreviewed={async () => collectionEditor.reload()}
+          subject={{ collection_id: editor.collectionId }}
+          onreviewed={async () => editor.reload()}
         />
       {/if}
-      {#if groupEditor}
-        <CollectionGroupDefinition editor={groupEditor} {libraries} />
-      {:else if collectionEditor}
-        <CollectionDefinition editor={collectionEditor} {groups} {libraries} />
+      {#if editor instanceof CollectionGroupEditor}
+        <CollectionGroupDefinition {editor} {libraries} />
+      {:else}
+        <CollectionDefinition {editor} {groups} {libraries} />
       {/if}
     </section>
 
-    {#if group?.form.current.generator}
-      {const form = $derived(group.form)}
-      {const generator = $derived(group.form.current.generator)}
+    {#if target.group && target.form.generator}
+      {const form = $derived(target.form)}
+      {const generator = $derived(target.form.generator)}
       <section id="{formId}-content" aria-label="{noun} content" tabindex="-1">
         <DetailForm
           collapsible
@@ -128,54 +129,54 @@
           disabled={form.libraryIds.length === 0}
         >
           <CollectionSetEditor
-            bind:generator={() => generator, (value) => (form.current.generator = value)}
+            generator={inPlace(() => generator)}
             libraryIds={form.libraryIds}
             {libraries}
             capabilities={form.capabilities}
             capabilitiesFor={(mediaType) => form.options.for(mediaType).data}
             mediaTypes={form.mediaTypes}
-            group={group.name}
+            group={target.name}
             minimum={form.current.minimum_items ?? null}
             onkindchange={(smart) => form.switchKind(smart)}
           />
-          {#if groupEditor}
+          {#if editor instanceof CollectionGroupEditor}
             <div class="actions-row">
               <button
                 type="button"
                 class="btn btn-secondary"
-                disabled={groupEditor.busy}
-                onclick={async () => groupEditor.stopSet()}>Stop the set...</button
+                disabled={editor.busy}
+                onclick={async () => editor.stopSet()}>Stop the set...</button
               >
             </div>
           {/if}
         </DetailForm>
       </section>
-    {:else if !group && collectionEditor}
+    {:else if !target.group}
       <section id="{formId}-content" aria-label="{noun} content" tabindex="-1">
-        <CollectionRulePanel editor={collectionEditor} {libraries} />
+        <CollectionRulePanel editor={target.editor} {libraries} />
       </section>
     {/if}
 
-    {#if groupEditor}
+    {#if editor instanceof CollectionGroupEditor}
       <section id="{formId}-members" aria-label="{noun} members" tabindex="-1">
         <CollectionGroupMembers
-          members={groupEditor.members}
-          set={!!groupEditor.form.generator}
-          candidates={groupEditor.candidates}
-          busy={groupEditor.busy}
-          onadd={async (ids) => groupEditor.addMembers(ids)}
+          members={editor.members}
+          set={!!editor.form.generator}
+          candidates={editor.candidates}
+          busy={editor.busy}
+          onadd={async (ids) => editor.addMembers(ids)}
         />
       </section>
-    {:else if collection && collectionEditor instanceof CollectionEditor}
+    {:else if collection && editor instanceof CollectionEditor}
       <section id="{formId}-members" aria-label="{noun} members" tabindex="-1">
-        <CollectionMembers editor={collectionEditor} {libraryItems} {libraries} />
+        <CollectionMembers {editor} {libraryItems} {libraries} />
         {#if collection.lists_missing}<CollectionMissing {collection} />{/if}
       </section>
     {/if}
 
     <section id="{formId}-settings" aria-label="{noun} settings" tabindex="-1">
-      {#if group}
-        {const form = $derived(group.form)}
+      {#if target.group}
+        {const form = $derived(target.form)}
         <DetailForm
           collapsible
           title="Settings"
@@ -183,7 +184,7 @@
           busy={editor.busy}
         >
           <CollectionPolicyFields
-            bind:policy={form.current}
+            policy={form}
             level="group"
             defaults={form.defaults.data}
             plex={form.capabilities?.visibility ?? false}
@@ -202,13 +203,13 @@
             </FieldRow>
           {/if}
         </DetailForm>
-      {:else if collectionEditor}
-        <CollectionSettings editor={collectionEditor} />
+      {:else}
+        <CollectionSettings editor={target.editor} />
       {/if}
     </section>
 
     <section id="{formId}-schedule" aria-label="{noun} schedule" tabindex="-1">
-      {#if group}
+      {#if target.group}
         <DetailForm
           collapsible
           title="Active dates"
@@ -216,13 +217,13 @@
           busy={editor.busy}
         >
           <CollectionScheduleFields
-            bind:policy={group.form.current}
+            policy={target.form}
             level="group"
-            defaults={group.form.defaults.data}
+            defaults={target.form.defaults.data}
           />
         </DetailForm>
-      {:else if collectionEditor}
-        <CollectionSchedule editor={collectionEditor} />
+      {:else}
+        <CollectionSchedule editor={target.editor} />
       {/if}
     </section>
   </form>

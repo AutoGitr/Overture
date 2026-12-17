@@ -420,3 +420,88 @@ async def test_where_collection_themes_go_follows_the_servers(
             continue
         with pytest.raises(ConflictError, match=reason):
             await deleting
+
+
+async def test_removal_options_count_one_season_or_the_whole_show(
+    tmp_path: Path, db_session: AsyncSession, app_config: Settings
+) -> None:
+    show = served_item(id=1, media_type=MediaType.SHOW, title="Show")
+    db_session.add(show)
+    for number in (1, 2):
+        season = Season(id=number, media_item_id=1, season_num=number)
+        seed_asset(season, ArtType.SEASON_POSTER, url="https://images.test/s.jpg")
+        db_session.add(season)
+    await db_session.commit()
+    remover = _runtime(tmp_path, db_session, Server(), app_config).remover
+
+    for season_id in (None, 2):
+        options = await remover.options(
+            RemovalTarget(
+                asset=ArtType.SEASON_POSTER, item_ids=[1], season_id=season_id
+            )
+        )
+        assert options.forget.count == 1
+    missing = await remover.options(
+        RemovalTarget(asset=ArtType.SEASON_POSTER, item_ids=[1], season_id=9)
+    )
+    assert missing.forget.count == 0
+
+
+async def test_only_the_owners_with_a_local_image_lose_one(
+    tmp_path: Path, db_session: AsyncSession, app_config: Settings
+) -> None:
+    folder = tmp_path / "Show"
+    folder.mkdir()
+    (folder / "season01-poster.jpg").write_bytes(JPEG)
+    remover = _runtime(tmp_path, db_session, Server(), app_config).remover
+    show = MediaItem(
+        id=1, media_type=MediaType.SHOW, title="Show", folder_path=str(folder)
+    )
+    seasons = [
+        Season(id=number, media_item_id=1, season_num=number) for number in (1, 2)
+    ]
+
+    assert await remover.delete_item_art_files(
+        show, seasons, ArtType.SEASON_POSTER
+    ) == [seasons[0]]
+    show.folder_path = None
+    assert not await remover.delete_item_art_files(show, seasons, ArtType.SEASON_POSTER)
+
+
+async def test_a_server_that_keeps_no_theme_uploads_is_left_alone(
+    app_config: Settings, database: Database
+) -> None:
+    class Registry(NoopProviderRegistry):
+        @override
+        def collection_providers(self) -> list[Any]:
+            uploads = PlexCollectionThemes(unused(PlexClient))
+            return [SimpleNamespace(collections=SimpleNamespace(themes=uploads))]
+
+    folders = SimpleNamespace(collections=SimpleNamespace(themes=FolderThemes()))
+    remover = AssetRemover(
+        asset_storage=AssetStorage(app_config=app_config),
+        provider_registry=Registry(folders),
+        database=database,
+    )
+    row = stored_collection(
+        id=1, server_item_id="c1", media_type=MediaType.MOVIE, title="Saga"
+    )
+
+    await remover.delete_collection_theme(row)
+
+
+async def test_collection_art_can_be_forgotten_though_no_file_holds_it(
+    tmp_path: Path, db_session: AsyncSession, app_config: Settings
+) -> None:
+    row = stored_collection(id=1, title="Saga")
+    seed_asset(row, ArtType.BACKGROUND, url="https://images.test/b.jpg")
+    db_session.add(row)
+    await db_session.commit()
+    remover = _runtime(tmp_path, db_session, Server(), app_config).remover
+
+    options = await remover.options(
+        RemovalTarget(asset=ArtType.BACKGROUND, collection_ids=[1])
+    )
+
+    assert options.forget.count == 1
+    assert options.delete_file.unavailable is not None

@@ -7,11 +7,11 @@ lazy from collections.abc import AsyncGenerator
 lazy from contextlib import asynccontextmanager
 lazy from dataclasses import dataclass
 lazy from pathlib import Path
-lazy from typing import Any, cast
+lazy from typing import Any
 
 lazy import httpx2
 
-lazy from overture.catalog_contract.contract import YOUTUBE_ID_PATTERN
+lazy from overture.catalog_contract.contract import YOUTUBE_ID_PATTERN, is_object
 lazy from overture.domain import ThemeIdSource
 lazy from overture.utils.errors import OvertureError, UpstreamError
 lazy from overture.utils.process import PROBE_SLOTS, run_process
@@ -110,11 +110,8 @@ async def ffprobe_theme_metadata(path: Path) -> ThemeAudioMetadata | None:
         duration = raw_duration if raw_duration > 0 else None
         raw_tags = format_dict.get("tags")
         tags: dict[str, str] = {}
-        if isinstance(raw_tags, dict):
-            typed_tags = cast("dict[object, object]", raw_tags)
-            tags = {
-                str(k).lower(): str(v) for k, v in typed_tags.items() if v is not None
-            }
+        if is_object(raw_tags):
+            tags = {k.lower(): str(v) for k, v in raw_tags.items() if v is not None}
         youtube_id, youtube_id_source = extract_youtube_source_from_tags(tags) or (
             None,
             None,

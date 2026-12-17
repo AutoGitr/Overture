@@ -1,6 +1,5 @@
 <script lang="ts">
   import Download from "@lucide/svelte/icons/download";
-  import Folder from "@lucide/svelte/icons/folder";
   import Settings from "@lucide/svelte/icons/settings";
   import Trash from "@lucide/svelte/icons/trash";
   import { createQuery } from "@tanstack/svelte-query";
@@ -49,8 +48,6 @@
 </script>
 
 <DetailPanelBase
-  emptyMessage="Select a group from the sidebar"
-  isEmpty={false}
   subjectKey="collection-group:{group}"
   title={group}
   posterUrl={null}
@@ -58,8 +55,6 @@
   tabs={configure}
   footer={editor.saved.data ? saveBar : undefined}
 >
-  {#snippet emptyIcon()}<Folder size={64} />{/snippet}
-  {#snippet posterIcon()}<Folder size={48} />{/snippet}
   {#snippet meta()}
     <span>{countOf(editor.members.length, "collection")}</span>
     {#if dimension}<span class="badge badge-accent">Set: {dimension}</span>{/if}

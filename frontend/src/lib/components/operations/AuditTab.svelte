@@ -6,7 +6,7 @@
   import { createMutation } from "@tanstack/svelte-query";
   import { onMount, type Snippet } from "svelte";
   import type { ArtType } from "../../../generated/rest/types.gen";
-  import { ITEM_ART_TYPES, SEASON_ART_TYPES } from "../../../generated/settings";
+  import { ITEM_ART_TYPES } from "../../../generated/settings";
   import {
     fixAuditFindingsMutation,
     startAuditMutation,
@@ -24,11 +24,14 @@
   import { auditFixState } from "../../stores/auditFixState.svelte";
   import { auditRowKey, auditState } from "../../stores/auditState.svelte";
   import { settingsState } from "../../stores/settingsState.svelte";
-  import { assetsInScope } from "../../utils/artTypes";
+  import { ART_TYPES, assetsInScope } from "../../utils/artTypes";
   import { errorMessage } from "../../utils/errors";
   import { createFolderScope } from "../../features/operations/folderScope.svelte";
   import { OperationRun } from "../../features/operations/operationRun.svelte";
   import { persistedState } from "../../utils/persistedState.svelte";
+  import { isOneOf } from "../../utils/guards";
+  import { flag, listOf } from "../../utils/storage";
+  import { present } from "../../utils/present";
   import { toggleSelectedValue } from "../../utils/popupSelection";
   import {
     selectedArtAuditResults,
@@ -45,16 +48,14 @@
 
   const scope = createFolderScope("audit", () => isActive);
   const config = persistedState("audit", {
-    artTypes: [...ITEM_ART_TYPES, ...SEASON_ART_TYPES],
-    checkThemes: true,
-    checkCollections: false,
+    artTypes: listOf(isOneOf(ART_TYPES), [...ART_TYPES]),
+    checkThemes: flag(true),
+    checkCollections: flag(false),
   });
   let checkCollections = $derived(
     settingsState.current.collections_supported && config.checkCollections,
   );
-  let collectionArtTypes = $derived(
-    config.artTypes.filter((type) => (ITEM_ART_TYPES as readonly string[]).includes(type)),
-  );
+  let collectionArtTypes = $derived(config.artTypes.filter(isOneOf(ITEM_ART_TYPES)));
   /** The chosen art types the scope has files for. */
   let artTypes = $derived(
     assetsInScope(config.artTypes, { hasSelection: scope.hasSelection, hasShows: scope.hasShows }),
@@ -81,13 +82,8 @@
   const fixRequest = createMutation(() => fixAuditFindingsMutation());
   const stopFixRequest = createMutation(() => stopAuditFixMutation());
 
-  let actionsLocked = $derived(auditState.running || fixing);
-  let selectedArtResults = $derived(
-    actionsLocked ? [] : selectedArtAuditResults(auditState.selectedItems),
-  );
-  let selectedThemeResults = $derived(
-    actionsLocked ? [] : selectedThemeAuditResults(auditState.selectedItems),
-  );
+  let selectedArtResults = $derived(selectedArtAuditResults(auditState.selectedItems));
+  let selectedThemeResults = $derived(selectedThemeAuditResults(auditState.selectedItems));
   let selectedCount = $derived(selectedArtResults.length + selectedThemeResults.length);
 
   onMount(() => {
@@ -133,12 +129,7 @@
    * failed.
    */
   async function fixSelected() {
-    if (!selectedCount) return;
-    const snapshot = auditState.finished_at;
-    if (!snapshot) {
-      feedback.warning("Wait for the audit to finish before refreshing items.");
-      return;
-    }
+    const snapshot = present(auditState.finished_at, "The audit's finish time");
     const art = selectedArtResults;
     const themes = selectedThemeResults;
     const itemThemes = themes.filter((result) => result.item_id != null);
@@ -160,31 +151,21 @@
       const { status } = await fixRequest.mutateAsync({
         body: {
           snapshot_finished_at: snapshot,
-          // A row naming no server copy, such as a missing local file, has nothing there to fix.
-          targets: art.flatMap((result) =>
-            result.art_type === "theme" || result.server_id == null
-              ? []
-              : {
-                  art_type: result.art_type,
-                  item_id: result.item_id,
-                  collection_id: result.collection_id,
-                  season_id: result.season_id,
-                  server_id: result.server_id,
-                },
-          ),
-          themes: themes.flatMap((result) =>
-            (result.item_id != null || result.collection_id != null) &&
-            result.server_id != null &&
-            result.server_item_id
-              ? {
-                  item_id: result.item_id,
-                  collection_id: result.collection_id,
-                  server_id: result.server_id,
-                  server_item_id: result.server_item_id,
-                  theme_id: result.theme_id,
-                }
-              : [],
-          ),
+          // Only rows naming a server copy to fix can be selected.
+          targets: art.map((result) => ({
+            art_type: result.art_type,
+            item_id: result.item_id,
+            collection_id: result.collection_id,
+            season_id: result.season_id,
+            server_id: result.server_id,
+          })),
+          themes: themes.map((result) => ({
+            item_id: result.item_id,
+            collection_id: result.collection_id,
+            server_id: result.server_id,
+            server_item_id: result.server_item_id,
+            theme_id: result.theme_id,
+          })),
         },
       });
       if (status === "already_running") {
@@ -227,7 +208,6 @@
     label="Collections"
     groups={[]}
     allSelected={config.checkCollections}
-    ontoggle={() => {}}
     ontoggleall={(checked) => (config.checkCollections = checked)}
     notice={collectionHint}
   />
@@ -246,7 +226,7 @@
       <PendingButton
         class="btn btn-primary"
         onclick={startAudit}
-        title={run.blocked ?? undefined}
+        title={run.blocked}
         disabled={!!run.blocked}
         pending={run.starting}
         pendingLabel="Starting..."

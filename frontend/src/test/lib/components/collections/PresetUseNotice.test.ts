@@ -79,4 +79,22 @@ describe("PresetUseNotice", () => {
     expect(await screen.findByText("OvertureDB no longer publishes it")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Stop tracking" })).toBeInTheDocument();
   });
+
+  it("loads nothing when its changes could not be taken", async () => {
+    const onreviewed = vi.fn(async () => {});
+    const { calls } = mockFetchRoutes({
+      "/api/collections/presets/uses": {
+        uses: [{ ...USE, preset_title: null, gone: true }],
+        error: null,
+      },
+      "/api/collections/presets/uses/review": () =>
+        Response.json({ detail: "Refused" }, { status: 400 }),
+    });
+    renderWithQueryClient(PresetUseNotice, { subject: { collection_id: 12 }, onreviewed });
+    expect(await screen.findByText(/came from the holidays preset: Christmas/)).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Stop tracking" }));
+    expect(await screen.findByText("Refused")).toBeInTheDocument();
+    expect(calls.filter((call) => call.init.method === "POST")).toHaveLength(1);
+    expect(onreviewed).not.toHaveBeenCalled();
+  });
 });

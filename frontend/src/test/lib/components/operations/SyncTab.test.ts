@@ -1,4 +1,11 @@
-import { appSettings, assetsArtEvent, collection, mediaServers } from "../../../helpers/fixtures";
+import { mockFetchRoutes } from "../../../helpers/fetch";
+import {
+  appSettings,
+  assetsArtEvent,
+  collection,
+  mediaServers,
+  syncEvent,
+} from "../../../helpers/fixtures";
 import { fireEvent, screen, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import OperationsPopup from "../../../../lib/popups/OperationsPopup.svelte";
@@ -9,7 +16,7 @@ import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { syncState } from "../../../../lib/stores/jobStates.svelte";
 import { syncSelection } from "../../../../lib/stores/syncSelection.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
-import { renderWithQueryClient } from "../../../helpers/render";
+import { renderWithQueryClient, chooseOption } from "../../../helpers/render";
 
 const libraries = vi.hoisted(() => vi.fn());
 const schedules = vi.hoisted(() => vi.fn());
@@ -475,5 +482,81 @@ describe("Sync tab", () => {
     assetsArtState.handleCompleted(assetsArtEvent({}));
     await waitFor(() => expect(screen.getByRole("button", { name: "Run now" })).toBeEnabled());
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it("says what a schedule lacks before it can be saved", async () => {
+    await renderSync();
+    const save = screen.getByRole("button", { name: "Save schedule" });
+    await fireEvent.input(screen.getByPlaceholderText("Hourly sync"), {
+      target: { value: "Nightly" },
+    });
+    const sync = within(screen.getByRole("tabpanel", { name: "Sync" }));
+    await fireEvent.input(sync.getByLabelText("Cron expression"), { target: { value: " " } });
+    expect(save).toHaveAttribute("title", "Choose when it runs");
+    await chooseOption(
+      screen.getByRole("combobox", { name: "Schedule type" }),
+      "New-media polling",
+    );
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Deselect all libraries" }));
+    expect(save).toHaveAttribute("title", "Choose a library");
+  });
+
+  it("says what each schedule covers, and the checkpoint of each server it polls", async () => {
+    settingsState.load(
+      appSettings({
+        media_servers: mediaServers("plex", "jellyfin"),
+        collections_supported: true,
+      }),
+    );
+    const full = { ...SAVED_POLL.config, mode: "full" as const, library_ids: [] };
+    schedules.mockResolvedValue([
+      {
+        ...SAVED_POLL,
+        config: { ...SAVED_POLL.config, download_overturedb_art: false },
+        state: { checkpoints: { "1": "2026-09-19T10:00:00Z", "9": "2026-09-19T10:00:00Z" } },
+      },
+      { ...SAVED_POLL, id: 8, name: "Everything", config: full, state: { checkpoints: {} } },
+      {
+        ...SAVED_POLL,
+        id: 9,
+        name: "Collections alone",
+        config: { ...full, items: false, include_collections: false, collection_groups: ["Sagas"] },
+        state: { checkpoints: {} },
+      },
+    ]);
+    await renderSync();
+    const summaries = await screen.findAllByRole("button", { name: /Last run: / });
+    for (const summary of summaries) {
+      await fireEvent.click(summary);
+    }
+    expect(screen.getByText("Download OvertureDB art: No")).toBeInTheDocument();
+    expect(screen.getByText(/^Checkpoint \(Plex\): /)).toBeInTheDocument();
+    expect(screen.getByText(/^Checkpoint \(removed server\): /)).toBeInTheDocument();
+    expect(screen.getByText("Libraries: All libraries")).toBeInTheDocument();
+    expect(screen.getByText("Libraries: None")).toBeInTheDocument();
+    expect(screen.getAllByText(/^Collections: /)).toHaveLength(2);
+
+    // Loading the one without libraries chooses none.
+    await fireEvent.click(screen.getAllByRole("button", { name: "Edit schedule" })[2]!);
+    expect(screen.getByRole("checkbox", { name: "Movies" })).not.toBeChecked();
+    await fireEvent.click(screen.getAllByRole("button", { name: "Edit schedule" })[1]!);
+    expect(screen.getByRole("checkbox", { name: "Movies" })).toBeChecked();
+  });
+
+  it("stops a sync, then clears its results", async () => {
+    const { calls } = mockFetchRoutes({
+      "/api/sync/stop": { status: "stopping" },
+      "/api/job-snapshots/sync": { status: "ok", cleared: true },
+    });
+    syncState.handleStarted(syncEvent());
+    renderWithQueryClient(OperationsPopup);
+    await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(syncState.stopping).toBe(true));
+
+    syncState.handleCompleted(syncEvent({ finished_at: "2026-09-09T12:00:00Z" }));
+    await fireEvent.click(await screen.findByRole("button", { name: "Clear results" }));
+    await waitFor(() =>
+      expect(calls.some((call) => call.url.includes("/job-snapshots/sync"))).toBe(true),
+    );
   });
 });

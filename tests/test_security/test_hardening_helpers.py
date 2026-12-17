@@ -81,6 +81,9 @@ class TestMediaRoot:
             is True
         )
 
+    def test_rejects_a_path_the_filesystem_cannot_hold(self) -> None:
+        assert is_within_roots("/media/bad\0name", ["/media"]) is False
+
     def test_asset_target_allows_only_canonical_names(self) -> None:
         assert is_safe_asset_target("/media/movies/Example/poster.jpg") is True
         assert is_safe_asset_target("/media/tv/Show/Season 01/Season01.png") is True
@@ -101,6 +104,12 @@ class TestRedaction:
         assert secret in app_config.secret_values()
         redactor = Redactor([secret])
         assert secret not in redactor.text(f"failed with token {secret}")
+
+    def test_redacts_a_secret_as_a_url_spells_it(self) -> None:
+        assert (
+            sanitise_error("GET /login?next=a%2Fb%26c", secrets=("a/b&c",))
+            == "GET /login?next=[REDACTED]"
+        )
 
     def test_redacts_credential_url_parameters(self) -> None:
         assert (

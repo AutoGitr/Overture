@@ -3,6 +3,8 @@
 lazy from pathlib import Path
 lazy from typing import cast
 
+lazy import pytest
+lazy from sqlalchemy.ext.asyncio import AsyncEngine
 lazy from starlette.responses import Response
 
 lazy from overture import main
@@ -106,3 +108,26 @@ async def test_readiness_reports_exactly_the_runtime_capabilities(
         "scheduler",
         "websocket_ping",
     }
+
+
+async def test_a_database_that_cannot_be_reached_is_not_ready(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    runtime = make_runtime(
+        config_dir=tmp_path,
+        app_config=app_config,
+        database=database,
+        assets=NoopAssets(app_config=app_config),
+    )
+    runtime.image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
+
+    def unreachable(_engine: AsyncEngine) -> None:
+        raise OSError("disk unplugged")
+
+    monkeypatch.setattr(AsyncEngine, "connect", unreachable)
+
+    assert (await runtime.readiness_checks())["database"] is False

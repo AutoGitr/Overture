@@ -1,11 +1,14 @@
 """Finished runs reach the configured service as their rules say, without delay."""
 
 lazy import json
+lazy from collections.abc import Callable
+lazy from typing import Any
 
 lazy import httpx2
 lazy import pytest
 lazy from pydantic import SecretStr
 
+lazy from overture.catalog_contract.contract import is_object
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
@@ -20,6 +23,7 @@ lazy from overture.integrations.notify import (
     notify_request,
     notify_service,
 )
+lazy from overture.schemas.common import Status
 lazy from overture.schemas.notifications import (
     NotificationRuleWrite,
     NotificationSettingsUpdate,
@@ -29,7 +33,7 @@ lazy from overture.services.notifications import (
     NotifyingPublisher,
     RunNotifier,
 )
-lazy from overture.utils.errors import ConflictError, UpstreamError
+lazy from overture.utils.errors import ConflictError, UnavailableError, UpstreamError
 lazy from tests.helpers.http_mock import mock_client_factory
 lazy from tests.helpers.media_servers import configure
 lazy from tests.helpers.publishers import NullEventPublisher
@@ -283,24 +287,30 @@ def test_services_are_told_apart_by_their_exact_webhook_address(
     assert notify_service(url) is service
 
 
+def _body(service: NotifyService, message: NotifyMessage) -> dict[str, Any]:
+    body = notify_request(service, message).get("json")
+    assert is_object(body)
+    return body
+
+
 def test_messages_ping_no_one_keep_their_text_and_fit_each_service() -> None:
     quoted = NotifyMessage(
         title="T",
         body="@everyone <!channel> in <module> & more",
         level=NotifyLevel.FAILURE,
     )
-    assert notify_request(NotifyService.SLACK, quoted)["json"]["text"] == (
+    assert _body(NotifyService.SLACK, quoted)["text"] == (
         "*T*\n@everyone &lt;!channel&gt; in &lt;module&gt; &amp; more"
     )
-    discord = notify_request(NotifyService.DISCORD, quoted)["json"]
+    discord = _body(NotifyService.DISCORD, quoted)
     assert discord["allowed_mentions"] == {"parse": []}
 
     long = NotifyMessage(title="T", body="x" * 10_000, level=NotifyLevel.FAILURE)
-    content = notify_request(NotifyService.DISCORD, long)["json"]["content"]
+    content = _body(NotifyService.DISCORD, long)["content"]
     assert len(content) == 2000
     assert content.startswith("**T**\nxxx")
     assert content.endswith("\u2026")
-    assert len(notify_request(NotifyService.TELEGRAM, long)["json"]["text"]) == 4096
+    assert len(_body(NotifyService.TELEGRAM, long)["text"]) == 4096
 
 
 def test_only_http_notify_urls_are_accepted(app_config: Settings) -> None:
@@ -308,3 +318,45 @@ def test_only_http_notify_urls_are_accepted(app_config: Settings) -> None:
         Settings.model_validate(
             {**app_config.model_dump(), "NOTIFY_URL": "mailto:someone@example.test"}
         )
+
+
+async def test_a_stopped_run_is_sent_when_its_rule_says_so(
+    sent: list[httpx2.Request], *, app_config: Settings, database: Database
+) -> None:
+    """Events the hub builds itself reach the notifier too; others end no run."""
+    app_config.NOTIFY_URL = SecretStr("http://apprise.test/notify")
+    notifier = RunNotifier(app_config=app_config, database=database)
+    await _save(database, notifier, stopped=True)
+    publisher = NotifyingPublisher(NullEventPublisher(), notifier)
+
+    assert await publisher.broadcast_built(
+        lambda: ("sync.stopped", {"job": {"kind": "sync", "status": "stopped"}})
+    )
+    assert not await publisher.broadcast_built(lambda: None)
+    await notifier.close()
+
+    assert [json.loads(request.content)["body"] for request in sent] == [
+        "Stopped before it finished."
+    ]
+
+
+async def test_a_service_that_takes_a_test_notification_says_so_and_one_away_is_named(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    app_config.NOTIFY_URL = SecretStr("http://apprise.test/notify")
+
+    def settings(handler: Callable[[httpx2.Request], httpx2.Response]) -> Any:
+        factory, _ = mock_client_factory(handler)
+        monkeypatch.setattr("overture.services.notifications.create_client", factory)
+        return NotificationSettings(
+            database=database,
+            notifier=RunNotifier(app_config=app_config, database=database),
+        )
+
+    def unreachable(_request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("refused")
+
+    taken = await settings(lambda _request: httpx2.Response(200)).test()
+    assert taken.status is Status.OK
+    with pytest.raises(UnavailableError, match="Could not reach the service"):
+        await settings(unreachable).test()

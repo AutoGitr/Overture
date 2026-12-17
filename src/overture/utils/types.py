@@ -2,7 +2,7 @@
 
 lazy from collections.abc import Mapping, Sequence
 lazy from functools import cache
-lazy from typing import Any, cast
+lazy from typing import Any
 
 lazy from pydantic import TypeAdapter
 
@@ -16,6 +16,6 @@ def _anything() -> TypeAdapter[Any]:
     return TypeAdapter(Any)
 
 
-def as_json(value: object) -> JsonValue:
-    """*value* as plain JSON: models by their own serialisers, dates as text."""
-    return cast("JsonValue", _anything().dump_python(value, mode="json"))
+def as_json_object(values: Mapping[str, object]) -> dict[str, JsonValue]:
+    """*values* as plain JSON: models by their own serialisers, dates as text."""
+    return _anything().dump_python(dict(values), mode="json")

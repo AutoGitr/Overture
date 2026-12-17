@@ -52,7 +52,7 @@ def gh(*args: str, payload: dict[str, Any] | None = None) -> str:
 
 def api(
     path: str, payload: dict[str, Any] | None = None, *, method: str | None = None
-) -> Any:
+) -> Any:  # ruff: ignore[any-type] -- each endpoint answers its own JSON, which the caller names
     """Call a GitHub REST endpoint and return its JSON, or ``None`` if empty."""
     output = gh("api", path, *(("--method", method) if method else ()), payload=payload)
     return json.loads(output) if output else None

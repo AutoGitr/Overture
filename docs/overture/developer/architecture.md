@@ -37,8 +37,8 @@ and `SCHEMA_VERSION` is bumped when the other side cannot read it.
 
 ## Backend layers
 
-- `routers/` parse and authorise a request and call one service; they never
-  open a session or hold business rules.
+- `routers/` parse and authorise a request and leave the rest to a service;
+  they never open a session or hold business rules.
 - `services/` own the rules, the transactions and what happens after them.
   `runtime.py` builds them and is the only place that wires services
   together. A feature package with several parts (`collections/`, `art/`)
@@ -158,6 +158,17 @@ credentials never reach URLs, responses or the browser.
 - Styles are scoped to the component that renders the markup; `app.css` holds
   only design tokens and app-wide utilities.
 
+## Types
+
+Python passes strict Pyright and the frontend strict TypeScript. A value whose
+type is unknown, such as parsed JSON or browser storage, is narrowed by a guard
+where it enters (`is_object` and `is_array` in the catalog contract,
+`lib/utils/guards.ts` in the frontend) instead of being cast. TMDB's, Radarr's
+and Sonarr's answers are read into models where they arrive, and an OvertureDB
+entry is the contract's `Entry`. The checks refuse casts outside tests and
+released migrations, and `Any` in a signature outside tests and the release
+scripts; each remaining exception says why on its line. Stubs for untyped packages are in `typings/`.
+
 ## Guards
 
 These tests fail when a change costs more or reaches across a layer:
@@ -171,6 +182,8 @@ These tests fail when a change costs more or reaches across a layer:
   SQLAlchemy, Uvicorn, Alembic) stays in its layers, that schemas reach the
   database only for shared table bases, and that the tests are laid out by
   layer without importing each other.
+- `tests/test_architecture/test_homes.py` holds where each low-level concern,
+  such as hashing, the clock or file changes, may be used directly.
 - `tests/test_architecture/test_workloads.py` and `test_route_costs.py`
   measure statements, ORM entities and write size. An operation costs the same
   at twice the titles, and reads no large table end to end.

@@ -1,17 +1,19 @@
 <script lang="ts">
+  import type { InPlace } from "../../utils/draft.svelte";
   import type { SettingsDraft } from "../../stores/settingsState.svelte";
 
   let {
-    draft = $bindable(),
+    draft: edited,
     enabled = $bindable(),
     disabled = false,
   }: {
-    draft: SettingsDraft;
+    draft: InPlace<SettingsDraft>;
     /** Whether OvertureDB syncs its catalog; the app settings do not hold it. */
     enabled: boolean;
     /** The switch cannot change, such as while the catalog syncs. */
     disabled?: boolean;
   } = $props();
+  let draft = $derived(edited.current);
 </script>
 
 <div class="options-col">

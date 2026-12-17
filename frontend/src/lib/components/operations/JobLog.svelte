@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { JobLogEntry } from "../../../generated/ws";
   import type { JobLogFeed } from "../../stores/jobLogFeed.svelte";
   import { OUTCOME_TONES, logEntryTime } from "../../utils/operations/jobLog";
   import LoadError from "../ui/LoadError.svelte";
@@ -42,14 +43,13 @@
 >
   {#if feed.total > 0}
     <VirtualList
-      itemCount={feed.total}
+      rows={feed.rows}
       itemSize={ROW_HEIGHT}
       overscanCount={10}
       followEnd
       onVisibleRangeChange={(first, end) => feed.show(first, end)}
     >
-      {#snippet row(index: number, style: string)}
-        {const entry = $derived(feed.lines.get(index))}
+      {#snippet row(entry: JobLogEntry | undefined, _index: number, style: string)}
         {#if entry}
           <div
             class="job-log-row"

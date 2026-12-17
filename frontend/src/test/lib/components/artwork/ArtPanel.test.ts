@@ -1,3 +1,4 @@
+import { artPasteState } from "../../../../lib/stores/artPasteState.svelte";
 import { fireEvent, screen, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -5,7 +6,7 @@ import ArtPanel from "../../../../lib/components/artwork/ArtPanel.svelte";
 import PasteArtButton from "../../../../lib/components/artwork/PasteArtButton.svelte";
 import UploadArtButton from "../../../../lib/components/artwork/UploadArtButton.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
-import { goToItemArt, route } from "../../../../lib/router/routes";
+import { goToItemArt, route, type ItemView } from "../../../../lib/router/routes";
 import { artPreviewState } from "../../../../lib/stores/artPreviewState.svelte";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import type { MediaItemRead, TmdbItemPreview } from "../../../../generated/rest/types.gen";
@@ -62,7 +63,7 @@ vi.mock("../../../../lib/router/routes", () => ({
   goToItemArt: vi.fn(),
   goToItemThemes: vi.fn(),
   goToSeason: vi.fn(),
-  goToSeasonsList: vi.fn(),
+  seasonView: vi.fn(),
   route: { pathname: "/movies/1-test/art/poster" },
   routedItemId: () => routed.itemId,
   routedItem: () => ({ kind: "item", id: routed.itemId }),
@@ -83,7 +84,7 @@ function stubClipboard(readText?: () => Promise<string>) {
 
 /** Ctrl+V outside any input on the art tab. */
 async function pasteUrl(url: string) {
-  await fireEvent.paste(document.body, { clipboardData: { getData: () => url } });
+  await fireEvent.paste(document.body, { clipboardData: { files: [], getData: () => url } });
 }
 
 /** Clipboard unreadable (e.g. plain HTTP): the button opens a URL field instead. */
@@ -100,6 +101,7 @@ type ArtTab = {
   preview: TmdbItemPreview | null;
   artType: "poster" | "season_poster";
   drillSeasonNum: number | null;
+  onview: (view: ItemView) => void;
 };
 
 /** The art panel plus the header's paste button, as DetailPanel shows them. */
@@ -109,6 +111,7 @@ function renderArtTab(tab: Partial<ArtTab> = {}) {
     preview: null,
     artType: "poster",
     drillSeasonNum: null,
+    onview: vi.fn<ArtTab["onview"]>(),
     ...tab,
   };
   const view = renderWithQueryClient(ArtPanel, props);
@@ -416,7 +419,7 @@ describe("ArtPanel request ownership", () => {
   it("ignores pastes into other fields", async () => {
     renderArtTab();
     await fireEvent.paste(screen.getByRole("spinbutton"), {
-      clipboardData: { getData: () => "https://images.test/poster.jpg" },
+      clipboardData: { files: [], getData: () => "https://images.test/poster.jpg" },
     });
     expect(saveArt).not.toHaveBeenCalled();
   });
@@ -625,4 +628,13 @@ describe("ArtPanel for items without a folder", () => {
     await waitFor(() => expect(upsertLibraryItem).toHaveBeenCalledWith(saved));
     expect(trackQueuedItemJob).not.toHaveBeenCalled();
   });
+});
+
+it("uploads nothing when the file choice is cancelled", async () => {
+  const upload = vi.fn(async () => {});
+  artPasteState.target = { label: "poster", busy: false, paste: async () => {}, upload };
+  const { container } = renderWithQueryClient(UploadArtButton);
+  await fireEvent.change(container.querySelector("input")!, { target: { files: [] } });
+  expect(upload).not.toHaveBeenCalled();
+  artPasteState.target = null;
 });

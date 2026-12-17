@@ -30,9 +30,7 @@ def catalog_art_url(
         return public_item.poster_url
     if art_type is ArtType.BACKGROUND:
         return public_item.background_url
-    if art_type is ArtType.SEASON_POSTER and season_num is not None:
-        return season_posters.get(season_num)
-    return None
+    return None if season_num is None else season_posters.get(season_num)
 
 
 def catalog_collection_art(
@@ -289,10 +287,6 @@ def _catalog_youtube_id(
     public_item: CatalogItem | CatalogCollection, source: ThemeRunSource
 ) -> str | None:
     """Return one catalog's theme video ID for an entry."""
-    match source:
-        case ThemeRunSource.OVERTUREDB:
-            return public_item.youtube_id_overturedb
-        case ThemeRunSource.THEMERRDB:
-            return public_item.youtube_id_themerrdb
-        case ThemeRunSource.YOUTUBE_SEARCH:
-            return None
+    if source is ThemeRunSource.OVERTUREDB:
+        return public_item.youtube_id_overturedb
+    return public_item.youtube_id_themerrdb

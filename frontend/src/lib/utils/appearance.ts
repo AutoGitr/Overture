@@ -1,8 +1,9 @@
-import { readJson, writeJson } from "./storage";
+import { choice, flag, readJson, text, writeJson } from "./storage";
 
 const THEME_MODES = ["system", "dark", "light"] as const;
 export type ThemeMode = (typeof THEME_MODES)[number];
-type ContrastMode = "standard" | "more";
+const CONTRAST_MODES = ["standard", "more"] as const;
+type ContrastMode = (typeof CONTRAST_MODES)[number];
 
 export type AppearancePreferences = {
   /** "system" follows the device and changes with it. */
@@ -45,13 +46,14 @@ export function resolvedTheme(theme: ThemeMode): "dark" | "light" {
 }
 
 export function loadAppearancePreferences(): AppearancePreferences {
-  const theme = readJson<string>("theme", DEFAULT_APPEARANCE.theme);
   return {
-    theme: THEME_MODES.find((mode) => mode === theme) ?? DEFAULT_APPEARANCE.theme,
-    contrast: readJson<string>("contrast", "standard") === "more" ? "more" : "standard",
-    accentColor:
-      normalizeHexColor(readJson<string>("accentColor", DEFAULT_ACCENT)) ?? DEFAULT_ACCENT,
-    showBackgroundImage: readJson("showBackgroundImage", true),
+    theme: readJson("theme", choice(THEME_MODES, DEFAULT_APPEARANCE.theme)),
+    contrast: readJson("contrast", choice(CONTRAST_MODES, DEFAULT_APPEARANCE.contrast)),
+    accentColor: normalizeHexColor(readJson("accentColor", text(""))) ?? DEFAULT_ACCENT,
+    showBackgroundImage: readJson(
+      "showBackgroundImage",
+      flag(DEFAULT_APPEARANCE.showBackgroundImage),
+    ),
   };
 }
 

@@ -22,6 +22,7 @@ lazy from overture.domain import (
 )
 lazy from overture.services.catalog.export import (
     REPORT_NAME,
+    collection_entry,
     export_archive,
     export_selections,
 )
@@ -313,3 +314,39 @@ async def test_export_leaves_out_a_theme_overturedb_refuses_for_its_length(
         )
     assert (entry["youtube_id_overturedb"] == "dQw4w9WgXcQ") is kept
     assert (f"Theme: Theme: {seconds} seconds long" in report) is not kept
+
+
+def test_a_collection_whose_only_choice_is_not_overturedbs_has_no_entry() -> None:
+    row = stored_collection(title="Saga", tmdb_collection_id=10)
+    assert collection_entry(row, None) is None
+    select_theme(
+        row,
+        "abcdefghijk",
+        source=ThemeIdSource.DOWNLOAD,
+        title=None,
+        duration=None,
+        found_by=ThemeRunSource.THEMERRDB,
+    )
+    assert collection_entry(row, None) is None
+
+
+async def test_export_writes_titles_with_the_same_entry_once(
+    db_session: AsyncSession, tmp_path: Path, database: Database
+) -> None:
+    for title_id in (1, 2):
+        db_session.add(
+            seed_theme(
+                MediaItem(
+                    id=title_id, media_type=MediaType.MOVIE, title="Twin", tmdb_id=12
+                ),
+                "abcdefghijk",
+            )
+        )
+    await db_session.commit()
+
+    path = await export_selections(database, tmp_path)
+
+    with ZipFile(path) as archive:
+        assert [name for name in archive.namelist() if name.startswith("data/")] == [
+            "data/movies/tmdb-12.json"
+        ]

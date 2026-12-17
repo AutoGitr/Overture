@@ -241,4 +241,13 @@ describe("ScheduleController", () => {
     expect(schedules.isExpanded(1)).toBe(true);
     expect(schedules.isExpanded(2)).toBe(false);
   });
+
+  it("keeps editing one schedule while another is removed", async () => {
+    const { schedules } = controller({ data: [schedule(), schedule({ id: 7 })] });
+    schedules.beginEdit(schedule({ id: 7 }));
+    const removal = schedules.remove(schedule());
+    await answerConfirmation(true);
+    await removal;
+    expect(schedules.isEditing).toBe(true);
+  });
 });

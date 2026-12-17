@@ -168,4 +168,22 @@ describe("free-text lists for any input", () => {
       }),
     );
   });
+
+  it.each([
+    ["tmdb_collection", { collection_id: 0 }],
+    ["tmdb_list", { list_ids: [] }],
+    ["tmdb_item", { tmdb_ids: [] }],
+    ["tmdb_person", { person_id: 0, person_name: null, roles: ["actor"] }],
+    ["tmdb_chart", { chart: "popular", limit: 100 }],
+    ["mdblist", { identifiers: [] }],
+    ["radarr_tag", { tags: [] }],
+    ["sonarr_tag", { tags: [] }],
+  ] as const)("starts a %s source empty", (type, fields) => {
+    expect(newSource(type)).toEqual({ type, ...fields });
+  });
+
+  it("tests equality on a field the server names no operators for", () => {
+    const [field] = collectionCapabilities().fields;
+    expect(fieldCondition({ ...field!, operators: [] })).toMatchObject({ operator: "is" });
+  });
 });

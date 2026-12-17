@@ -117,7 +117,7 @@ export function mergeThemeResults({
   ) {
     const existing = byId.get(id);
     if (existing) {
-      if (existing.badges.every((b) => b.label !== badge.label)) existing.badges.push(badge);
+      existing.badges.push(badge);
     } else {
       const newItem: ThemeSearchResultItem = {
         id,

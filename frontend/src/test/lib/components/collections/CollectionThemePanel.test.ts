@@ -243,6 +243,29 @@ describe("CollectionThemePanel theme state", () => {
       }),
     );
   });
+
+  it("offers to queue the chosen theme again while it is not delivered", async () => {
+    show(
+      withAsset(starWars, "theme", {
+        status: "missing",
+        youtube_id: "abc12345678",
+        deliveries: [
+          {
+            server_id: 1,
+            channel: "upload",
+            required: true,
+            delivered: false,
+            present: false,
+            checked_at: null,
+          },
+        ],
+      }),
+    );
+
+    renderPanel();
+
+    expect(await screen.findByRole("button", { name: "Requeue" })).toBeEnabled();
+  });
 });
 
 describe("Jellyfin collection themes", () => {

@@ -6,10 +6,11 @@ both, so a client generated from it reads every answer it can get.
 """
 
 lazy from collections.abc import Mapping
-lazy from typing import Any, cast
+lazy from typing import Any
 
 lazy from pydantic.json_schema import models_json_schema
 
+lazy from overture.catalog_contract.contract import is_array, is_object
 lazy from overture.schemas.common import ErrorResponse, ValidationErrorResponse
 
 type Responses = dict[int | str, dict[str, Any]]
@@ -105,20 +106,18 @@ def _require_tags(node: object, components: dict[str, Any]) -> None:
     Pydantic reads the tag of a discriminated union even when the model gives
     it a default, which its schema then leaves optional.
     """
-    if isinstance(node, list):
-        for child in cast("list[object]", node):
+    if is_array(node):
+        for child in node:
             _require_tags(child, components)
-    elif isinstance(node, dict):
-        fields = cast("dict[str, object]", node)
-        if isinstance(found := fields.get("discriminator"), dict):
-            discriminator = cast("dict[str, Any]", found)
+    elif is_object(node):
+        if is_object(discriminator := node.get("discriminator")):
             tag: str = discriminator["propertyName"]
             refs: dict[str, str] = discriminator.get("mapping", {})
             for ref in refs.values():
                 target: dict[str, Any] = components[ref.removeprefix(_SCHEMAS)]
                 required: list[str] = target.get("required", [])
                 target["required"] = sorted({*required, tag})
-        for child in fields.values():
+        for child in node.values():
             _require_tags(child, components)
 
 

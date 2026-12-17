@@ -166,6 +166,8 @@ def test_oidc_callback_when_disabled_returns_404(client: TestClient) -> None:
 
 
 def test_oidc_login_start_failure_redirects(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
     client: TestClient,
     test_app: FastAPI,
     app_config: Settings,
@@ -177,7 +179,7 @@ def test_oidc_login_start_failure_redirects(
         async def start(self, _return_to: str, _binding: str | None) -> tuple[str, str]:
             raise OIDCError("unavailable")
 
-    service.oidc = FailingOIDC()  # type: ignore[assignment]
+    monkeypatch.setattr(service, "oidc", FailingOIDC())
     test_app.dependency_overrides[get_auth] = lambda: service
     try:
         response = client.get("/api/auth/oidc/login", follow_redirects=False)

@@ -24,7 +24,12 @@ lazy from dataclasses import dataclass, field
 lazy from functools import partial
 
 lazy from overture.config import Settings
-lazy from overture.db.ledger import Selection, local_file, missing_deliveries, selection
+lazy from overture.db.ledger import (
+    Selection,
+    local_file,
+    missing_deliveries,
+    selection,
+)
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import get_app_settings
@@ -45,7 +50,6 @@ lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.schemas.asset_runs import ArtRunRequest, ThemeRunRequest
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
-lazy from overture.services.art.selection import adopt_art
 lazy from overture.services.asset_runs.plan import (
     AssetPlan,
     Batch,
@@ -59,10 +63,12 @@ lazy from overture.services.asset_runs.plan import (
 )
 lazy from overture.services.asset_runs.sources import (
     Answer,
+    ArtSources,
     BatchFacts,
     Decision,
     Notes,
     Sources,
+    ThemeSources,
 )
 lazy from overture.services.asset_runs.support import (
     DECIDE_CONCURRENCY,
@@ -84,7 +90,7 @@ lazy from overture.services.downloads.watch import DownloadWatch
 lazy from overture.services.downloads.youtube import YouTubeResolver
 lazy from overture.services.items.library import emit_library_item_upserted
 lazy from overture.services.local_assets.service import LocalAssets
-lazy from overture.utils.art_urls import public_art_url
+lazy from overture.utils.art_urls import PublicArtUrl, public_art_url
 lazy from overture.utils.concurrency import in_order
 lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.locks import KeyedLock
@@ -300,13 +306,13 @@ def _kept(target: Target, notes: Notes | None) -> _Keep | _Restore:
 
 async def _stamp(run: _Run, target: Target) -> None:
     """Record that the target's owner was checked, for the skip-recent window."""
-    owner, title = target.owner, target.title
+    owner = target.owner
     stamped = await attempt(
         f"Recording the check of {target.label}",
         run.stamper.add(collection_id=owner.id)
         if isinstance(owner, MediaCollection)
         else run.stamper.add(
-            item_id=title.id if title else None,
+            item_id=target.title.id,
             season_id=owner.id if isinstance(owner, Season) else None,
         ),
     )
@@ -334,47 +340,29 @@ _CHANGED_MEANWHILE = (
 )
 
 
-async def _adopt(run: _Run, target: Target, decision: Decision) -> None:
+async def _adopt(
+    run: _Run,
+    target: Target,
+    decision: Decision,
+    adopt: Callable[[PublicArtUrl], Awaitable[bool]],
+) -> None:
     """Save a source's art as the selection of what is in place, and report it."""
     job = run.job
-    art_type = target.kind.art_type
-    if art_type is None:
-        raise ValueError("Only artwork is adopted")
     url = await public_art_url(decision.value, app_config=run.app_config)
     if url is None:
         await job.report(JobOutcome.SKIPPED, target.label, NOT_PUBLIC_ART_URL)
         return
-    if (row := target.collection) is not None:
-        if run.sources.art is None:
-            raise ValueError("Collection art runs adopt through collection art")
-        if not await run.sources.art.adopt(
-            stored_id(row),
-            art_type,
-            url,
-            decision.poster_style,
-            planned=selection(target.asset),
-        ):
-            await job.report(JobOutcome.SKIPPED, target.label, _CHANGED_MEANWHILE)
-            return
+    if not await adopt(url):
+        await job.report(JobOutcome.SKIPPED, target.label, _CHANGED_MEANWHILE)
+        return
+    if target.collection is not None:
         sent = "nothing uploaded"
     else:
-        title = target.title
-        if title is None or decision.verified is None:
-            raise ValueError("A title's art is adopted for a verified local file")
-        if not await adopt_art(
-            stored_id(title),
-            art_type,
-            season_id=target.owner.id if isinstance(target.owner, Season) else None,
-            url=url,
-            verified=decision.verified,
-            planned=selection(target.asset),
-            asset_storage=run.local_assets.asset_storage,
-            database=run.database,
-        ):
-            await job.report(JobOutcome.SKIPPED, target.label, _CHANGED_MEANWHILE)
-            return
         await emit_library_item_upserted(
-            stored_id(title), "assets.art", job.context.publisher, database=run.database
+            stored_id(target.title),
+            "assets.art",
+            job.context.publisher,
+            database=run.database,
         )
         sent = "nothing downloaded"
     await job.report(
@@ -403,8 +391,8 @@ async def _act(run: _Run, target: Target, decision: Decision, notes: Notes) -> N
         await job.report(JobOutcome.SKIPPED, target.label, ALREADY_IN_PLACE)
         await _stamp(run, target)
         return
-    if decision.adopt:
-        await _adopt(run, target, decision)
+    if decision.adopt is not None:
+        await _adopt(run, target, decision, decision.adopt)
         return
     if await queue_and_report(
         job,
@@ -584,7 +572,13 @@ async def run_art(
     await _run(
         context,
         params,
-        Sources(params, art_matcher=art_matcher, art=art),
+        ArtSources(
+            params,
+            matcher=art_matcher,
+            collection_art=art,
+            asset_storage=local_assets.asset_storage,
+            database=database,
+        ),
         downloads=downloads,
         asset_locks=asset_locks,
         provider_registry=provider_registry,
@@ -610,7 +604,7 @@ async def run_themes(
     await _run(
         context,
         params,
-        Sources(params, youtube_resolver=youtube_resolver),
+        ThemeSources(youtube_resolver),
         downloads=downloads,
         asset_locks=asset_locks,
         provider_registry=provider_registry,

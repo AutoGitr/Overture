@@ -71,4 +71,35 @@ describe("RedirectToLibrary", () => {
     await fireEvent.click(view.getByRole("button", { name: "Retry libraries" }));
     await vi.waitFor(() => expect(route.pathname).toBe("/movies"));
   });
+
+  it("waits for the catalog's status when there is no media server", async () => {
+    const { promise: status, resolve: answer } = Promise.withResolvers<Response>();
+    const { calls } = mockFetchRoutes({
+      "/api/settings": appSettings({ media_servers: [] }),
+      "/api/catalog/status": async () => status,
+      "/api/library/libraries": [],
+    });
+    renderWithQueryClient(RedirectToLibrary);
+    await vi.waitFor(() => expect(calls).toHaveLength(4));
+    expect(route.pathname).toBe("/collections");
+
+    answer(Response.json(catalogStatus()));
+
+    await vi.waitFor(() => expect(route.pathname).toBe("/overturedb/movies"));
+  });
+
+  it.each(["movie", "show"])("stays put while the %s libraries are unread", async (missing) => {
+    mockFetchRoutes({
+      "/api/settings": appSettings({ media_servers: mediaServers("plex") }),
+      "/api/catalog/status": catalogStatus(),
+      "/api/library/libraries": ({ url }: FetchCall) =>
+        url.includes(`media_type=${missing}`)
+          ? Response.json({ detail: "Unavailable" }, { status: 400 })
+          : Response.json([]),
+    });
+    const view = renderWithQueryClient(RedirectToLibrary);
+
+    expect(await view.findByRole("alert")).toHaveTextContent("Data is unavailable.");
+    expect(route.pathname).toBe("/collections");
+  });
 });

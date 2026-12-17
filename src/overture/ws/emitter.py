@@ -7,8 +7,8 @@ payloads through untouched.
 """
 
 lazy from collections.abc import Callable
-lazy from typing import Any
 
+lazy from overture.utils.types import JsonValue
 lazy from overture.ws.connection_manager import ConnectionManager, ProjectionUpdater
 lazy from overture.ws.events import validate_event_payload
 
@@ -22,7 +22,7 @@ class WebSocketEventEmitter:
     async def broadcast(
         self,
         event: str,
-        payload: Any = None,
+        payload: object = None,
         *,
         before_publish: ProjectionUpdater | None = None,
     ) -> None:
@@ -36,11 +36,11 @@ class WebSocketEventEmitter:
 
     async def broadcast_built(
         self,
-        builder: Callable[[], tuple[str, Any] | None],
+        builder: Callable[[], tuple[str, object] | None],
     ) -> bool:
         """Build a projection mutation and its validated event under one lock."""
 
-        def validated_builder() -> tuple[str, Any] | None:
+        def validated_builder() -> tuple[str, JsonValue] | None:
             built = builder()
             if built is None:
                 return None

@@ -27,7 +27,6 @@ class TestClientRetry:
             client,
             "GET",
             "https://example.test/resource",
-            rate_limit=False,
             retry_delays=(0,),
         )
 
@@ -46,7 +45,6 @@ class TestClientRetry:
                 FakeClient(),
                 "GET",
                 "https://example.test/resource",
-                rate_limit=False,
                 retry_delays=(0,),
             )
 
