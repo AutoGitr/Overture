@@ -9,7 +9,7 @@ offline. ``FUZZ_EXAMPLES`` asks for more examples, as the weekly run does.
 """
 
 # Schemathesis types its checks and schema over a ``Case`` it leaves generic,
-# so their types are partly unknown to pyright.
+# so their types are partly unknown to Pyright and ty.
 # pyright: reportUnknownVariableType=false, reportUnknownMemberType=false
 # pyright: reportUntypedFunctionDecorator=false
 
@@ -245,7 +245,7 @@ def _answers_as_its_schema_says(
         assert response.status_code != 401 or case.operation.path == SIGN_IN
 
 
-@schema.parametrize()
+@schema.parametrize()  # ty: ignore[dynamic-function-decorator-return] -- as above
 @settings(
     suppress_health_check=[
         # The authenticated client is set up once per test; examples share it.

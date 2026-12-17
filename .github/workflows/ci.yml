@@ -183,6 +183,9 @@ jobs:
       - name: Pyright
         run: uv run --locked python -m pyright
 
+      - name: ty
+        run: uv run --locked ty check
+
       - name: Declared dependencies match the imports
         run: uv run --locked deptry src
 

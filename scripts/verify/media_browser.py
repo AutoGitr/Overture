@@ -273,7 +273,8 @@ class MediaBrowserServer(Server):
             Limit=0,
             **({"UserId": admin["Id"]} if admin else {}),
         )
-        return found["TotalRecordCount"]
+        count: int = found["TotalRecordCount"]
+        return count
 
     async def unlisted(self, item_id: str) -> str:
         """What the server holds under an ID its library listing leaves out."""

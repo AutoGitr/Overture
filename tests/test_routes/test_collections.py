@@ -79,7 +79,7 @@ async def test_collection_routes_delegate_to_service() -> None:
     )
     service = MagicMock()
     service.reader.listed = AsyncMock(return_value=[read_item])
-    service.groups.list = AsyncMock(
+    service.groups.read_all = AsyncMock(
         return_value=[CollectionGroupRead(name="Franchises")]
     )
     service.groups.policy = AsyncMock(return_value=CollectionGroupPolicy())

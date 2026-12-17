@@ -160,7 +160,11 @@ credentials never reach URLs, responses or the browser.
 
 ## Types
 
-Python passes strict Pyright and the frontend strict TypeScript. A value whose
+Python passes strict Pyright and ty with every rule on but those
+`pyproject.toml` turns off, each for the reason beside it; the frontend passes
+strict TypeScript. Pyright alone checks what a Pydantic model is built with,
+import cycles and attributes never set; ty alone reports an `Any` returned as a
+declared type and a name its class shadows. A value whose
 type is unknown, such as parsed JSON or browser storage, is narrowed by a guard
 where it enters (`is_object` and `is_array` in the catalog contract,
 `lib/utils/guards.ts` in the frontend) instead of being cast. TMDB's, Radarr's

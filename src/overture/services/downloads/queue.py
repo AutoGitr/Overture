@@ -245,7 +245,8 @@ class DownloadQueue:
         self._closed = True
 
     def _staged(self, session: AsyncSession) -> _Staged:
-        return session.info.setdefault(self, _Staged())
+        staged: _Staged = session.info.setdefault(self, _Staged())
+        return staged
 
     async def queue_job(
         self, session: AsyncSession, target: JobTarget, *, supersede: bool = True

@@ -147,7 +147,7 @@ class PresetUseTracker:
         exported = await self._presets.export(request)
         return preset_issue(exported, title=title, source=source)
 
-    async def list(self) -> PresetUses:
+    async def read_all(self) -> PresetUses:
         """Return every use, each with what OvertureDB has changed in its item since."""
         async with self._access.database.read_session() as session:
             rows = list((await session.exec(select(PresetUse))).all())

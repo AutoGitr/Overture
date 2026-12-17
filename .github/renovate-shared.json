@@ -82,6 +82,7 @@
         "/testing-library/",
         "hatchling",
         "pyyaml",
+        "ty",
         "vulture",
         "zizmor"
       ],

@@ -79,7 +79,7 @@ def _fetch(source: ProviderSource) -> bytes:
         )
         if final.scheme != "https" or not trusted_host:
             raise RuntimeError(f"{source.name}: unsafe redirect to {final_url}")
-        body = response.read(MAX_DOWNLOAD_BYTES + 1)
+        body: bytes = response.read(MAX_DOWNLOAD_BYTES + 1)
     if len(body) > MAX_DOWNLOAD_BYTES:
         raise RuntimeError(
             f"{source.name}: response exceeds {MAX_DOWNLOAD_BYTES} bytes"

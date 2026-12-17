@@ -81,7 +81,8 @@ class AsyncMemoizer[KeyT: Hashable]:
             raise RuntimeError("Cache is closed")
         cached = self._cache.get(key)
         if cached is not MISSING and time.monotonic() < cached.expires_at:
-            return cached.value
+            value: ValueT = cached.value
+            return value
         task = self._inflight.get(key)
         if task is not None:
             return await asyncio.shield(task)
@@ -96,7 +97,8 @@ class AsyncMemoizer[KeyT: Hashable]:
             return await asyncio.shield(task)
         if cached is not MISSING and time.monotonic() < cached.expires_at:
             self._admission.release()
-            return cached.value
+            value: ValueT = cached.value
+            return value
         generation = self._generation
 
         async def fetch() -> ValueT:

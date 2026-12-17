@@ -12,4 +12,4 @@ lazy from sqlmodel import AutoString
 
 def auto_string(length: int | None = None) -> TypeEngine[str]:
     """Return SQLModel's ``AutoString``, typed as the string column it is."""
-    return AutoString(length=length)
+    return AutoString(length=length)  # ty: ignore[unsound-return] -- the gap named above

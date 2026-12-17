@@ -18,4 +18,5 @@ def _anything() -> TypeAdapter[Any]:
 
 def as_json_object(values: Mapping[str, object]) -> dict[str, JsonValue]:
     """*values* as plain JSON: models by their own serialisers, dates as text."""
-    return _anything().dump_python(dict(values), mode="json")
+    plain: dict[str, JsonValue] = _anything().dump_python(dict(values), mode="json")
+    return plain

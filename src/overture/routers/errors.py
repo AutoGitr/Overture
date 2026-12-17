@@ -47,6 +47,7 @@ STATUSES: Mapping[type[OvertureError], HTTPStatus] = frozendict(
 
 def status_of(failure: OvertureError) -> HTTPStatus:
     """The status *failure* is answered with."""
+    # ty: ignore[invalid-argument-type] -- an mro names plain types; `in` leaves a listed one
     return next(STATUSES[kind] for kind in type(failure).mro() if kind in STATUSES)
 
 

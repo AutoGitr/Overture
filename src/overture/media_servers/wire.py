@@ -429,29 +429,32 @@ def _plex_container_page(
 
 def plex_page(payload: object) -> Page[PlexMetadata]:
     """Return one page of a Plex listing."""
-    return _plex_container_page(
+    page: Page[PlexMetadata] = _plex_container_page(
         _PLEX_RESPONSE,
         payload,
         "Metadata",
         "Plex returned no metadata listing or explicit empty count",
     )
+    return page
 
 
 def plex_sections_page(payload: object) -> Page[PlexSection]:
     """Return one page of Plex library sections."""
-    return _plex_container_page(
+    page: Page[PlexSection] = _plex_container_page(
         _PLEX_SECTIONS_RESPONSE,
         payload,
         "Directory",
         "Media server returned malformed library sections",
     )
+    return page
 
 
 def plex_artwork_page(payload: object) -> Page[PlexArtwork]:
     """Return one page of the images Plex offers."""
-    return _plex_container_page(
+    page: Page[PlexArtwork] = _plex_container_page(
         _PLEX_ARTWORK, payload, "Metadata", "Plex returned malformed artwork metadata"
     )
+    return page
 
 
 def plex_machine_identifier(payload: object) -> str:

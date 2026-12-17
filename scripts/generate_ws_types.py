@@ -232,7 +232,7 @@ def _indent_continuation(value: str, spaces: int) -> str:
 
 
 def _is_plain_object(schema: dict[str, Any]) -> bool:
-    return "properties" in schema or schema.get("type") == "object"
+    return "properties" in schema or bool(schema.get("type") == "object")
 
 
 def _ref_name(ref: str) -> str:

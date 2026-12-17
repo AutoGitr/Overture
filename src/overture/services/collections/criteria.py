@@ -336,7 +336,7 @@ def title_key(item: CollectionItem) -> tuple[str | int, ...]:
     """
     text = unicodedata.normalize("NFKD", item.sort_title or item.title)
     folded = "".join(char for char in text if not unicodedata.combining(char))
-    parts = _DIGITS.split(_LEADING_PUNCTUATION.sub("", folded.casefold()))
+    parts: list[str] = _DIGITS.split(_LEADING_PUNCTUATION.sub("", folded.casefold()))
     return tuple(int(part) if index % 2 else part for index, part in enumerate(parts))
 
 

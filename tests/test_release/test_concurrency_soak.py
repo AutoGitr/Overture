@@ -175,10 +175,7 @@ class _Snapshot:
         sequence: int,
     ) -> dict[str, JsonValue]:
         _ = captured, gathered
-        return cast(
-            "dict[str, JsonValue]",
-            {"epoch": epoch, "sequence": sequence, "jobs": []},
-        )
+        return {"epoch": epoch, "sequence": sequence, "jobs": []}
 
 
 async def test_broadcast_and_reconnect_soak_drops_only_failed_clients() -> None:

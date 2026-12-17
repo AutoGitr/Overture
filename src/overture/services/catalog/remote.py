@@ -88,7 +88,8 @@ async def fetch_expected_sha256(client: httpx2.AsyncClient, artifact_url: str) -
     for line in sums.decode("utf-8", errors="replace").splitlines():
         match = _SHA256_LINE.fullmatch(line)
         if match and match.group(2) == artifact:
-            return match.group(1)
+            digest: str = match.group(1)
+            return digest
     raise UpstreamError(f"SHA256SUMS does not list {artifact}")
 
 

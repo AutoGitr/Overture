@@ -101,6 +101,7 @@ if [ "$BACKEND_CHANGED" = true ]; then
         uv run ruff check
     fi
     uv run python -m pyright
+    uv run ty check
     uv run deptry src
 fi
 

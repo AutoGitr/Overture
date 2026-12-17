@@ -169,4 +169,5 @@ def validate_event_payload(event: str, payload: object) -> dict[str, JsonValue] 
     else:
         model = definition.payload_model.model_validate(payload)
     # Every field is sent, null or not: the generated types name them all.
-    return model.model_dump(mode="json")
+    fields: dict[str, JsonValue] = model.model_dump(mode="json")
+    return fields

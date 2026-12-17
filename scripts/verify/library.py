@@ -178,8 +178,9 @@ class Library:
             case.error = str(exc)
             return []
         self.record(case, rule, result["member_count"])
-        case.members = result["members"][:ORDER_DEPTH]
-        return result["members"]
+        members: list[str] = result["members"]
+        case.members = members[:ORDER_DEPTH]
+        return members
 
     async def check(self, extra_sources: list[dict[str, Any]]) -> list[Case]:
         """Run every check of the library; one that fails leaves the others to run."""
@@ -347,7 +348,7 @@ class Library:
         years = sorted({item["year"] for item in self.items if item.get("year")})
         if not years or (ours.whole and theirs.whole):
             return None, ours, theirs
-        span = (years[0], years[-1])
+        span: tuple[int, int] = (years[0], years[-1])
         ours = await self.members(condition, span, smart=False)
         theirs = await self.members(condition, span, smart=True)
         while (
@@ -365,7 +366,7 @@ class Library:
             span = (middle + 1, span[1])
             ours = await self.members(condition, span, smart=False)
             theirs = await self.members(condition, span, smart=True)
-        return span, ours, theirs
+        return span, ours, theirs  # ty: ignore[unsound-return] -- ty cannot settle the halved span's type
 
     async def check_recommendation(
         self, condition: dict[str, Any], expected: str

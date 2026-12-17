@@ -39,7 +39,7 @@ def _resolve_loopback_only(host: str, *args: Any, **kwargs: Any) -> Any:
 
 
 _getaddrinfo = socket.getaddrinfo
-socket.getaddrinfo = _resolve_loopback_only
+socket.getaddrinfo = _resolve_loopback_only  # ty: ignore[invalid-assignment] -- it passes on whatever it is given
 
 
 def create_browser_app() -> FastAPI:

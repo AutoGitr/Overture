@@ -554,7 +554,7 @@ async def test_a_new_set_never_replaces_another_and_names_taken_titles(
     )
     assert [
         (found.name, found.set and (found.set.dimension, found.set.library_ids))
-        for found in await manager.service.groups.list()
+        for found in await manager.service.groups.read_all()
     ] == [
         ("Decades", (SetDimension.DECADE, ["1:movies"])),
         ("Films", None),
@@ -5204,7 +5204,7 @@ async def test_saved_filters_are_kept_by_name_for_every_media_type_they_suit(
         created.id,
         SavedFilterWrite(name="Horror", criteria=horror, media_type=MediaType.SHOW),
     )
-    assert [entry.name for entry in await saved.list()] == ["Horror", "Seasons"]
+    assert [entry.name for entry in await saved.read_all()] == ["Horror", "Seasons"]
     assert renamed.criteria == horror
 
     # TMDB IDs name the titles of the media type the filter is made for.
@@ -5220,7 +5220,7 @@ async def test_saved_filters_are_kept_by_name_for_every_media_type_they_suit(
     assert renamed.media_type is None
 
     await saved.delete(created.id)
-    assert [entry.name for entry in await saved.list()] == ["Picks", "Seasons"]
+    assert [entry.name for entry in await saved.read_all()] == ["Picks", "Seasons"]
     with pytest.raises(NotFoundError, match="not found"):
         await saved.delete(created.id)
 

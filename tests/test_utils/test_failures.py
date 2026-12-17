@@ -44,7 +44,7 @@ async def test_a_defect_is_logged_with_its_traceback_and_never_shown(
 
     [record] = caplog.records
     assert record.getMessage() == "A step failed"
-    assert record.exc_info is not None
+    assert record.exc_info
     assert record.exc_info[1] is defect
 
 

@@ -35,7 +35,7 @@ async def match_library_filter(
 @router.get("/saved", tags=["library-filters"])
 async def list_saved_filters(saved: SavedFiltersDep) -> list[SavedFilterRead]:
     """List every saved filter by name, with the media types it applies to."""
-    return await saved.list()
+    return await saved.read_all()
 
 
 @router.post("/saved", tags=["library-filters"])

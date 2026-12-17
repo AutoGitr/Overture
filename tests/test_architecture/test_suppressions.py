@@ -9,9 +9,9 @@ lazy import re
 lazy from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-#: The suppressions of Ruff, Pyright, ESLint, TypeScript and Svelte.
+#: The suppressions of Ruff, Pyright, ty, ESLint, TypeScript and Svelte.
 SUPPRESSION = re.compile(
-    r"#\s*(?:noqa\b|ruff:\s*(?:file-)?ignore\b|ruff:\s*disable\b)|#\s*pyright:\s*ignore|eslint-disable|@ts-(?:expect-error|ignore)"
+    r"#\s*(?:noqa\b|ruff:\s*(?:file-)?ignore\b|ruff:\s*disable\b)|#\s*(?:pyright|ty):\s*ignore|eslint-disable|@ts-(?:expect-error|ignore)"
     r"|svelte-ignore"
 )
 SOURCES = {

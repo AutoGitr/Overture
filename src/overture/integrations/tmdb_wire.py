@@ -182,7 +182,8 @@ class DetailsAnswer(TitleRecord):
     @property
     def collection_id(self) -> int | None:
         """The collection a movie belongs to."""
-        return (self.belongs_to_collection and self.belongs_to_collection.id) or None
+        collection = self.belongs_to_collection
+        return (collection.id or None) if collection is not None else None
 
 
 class ImageRecord(TmdbAnswer):

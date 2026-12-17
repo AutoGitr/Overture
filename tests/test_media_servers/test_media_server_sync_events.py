@@ -299,7 +299,7 @@ async def test_an_items_failure_is_reported_and_the_rest_go_on(
     assert len(result.created_item_ids) == 1
     assert reasons == ["The server refused", UNEXPECTED_FAILURE]
     [record] = [entry for entry in caplog.records if entry.levelname == "ERROR"]
-    assert record.exc_info is not None
+    assert record.exc_info
     assert record.exc_info[0] is KeyError
 
 

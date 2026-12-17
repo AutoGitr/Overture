@@ -455,7 +455,7 @@ async def test_a_collection_from_a_preset_takes_only_what_overturedb_changed(
             )
         )
         assert (recorded.preset_title, recorded.changes) == ("Holidays", [])
-        unchanged = await service.preset_uses.list()
+        unchanged = await service.preset_uses.read_all()
     assert [(use.collection_id, use.changes) for use in unchanged.uses] == [
         (collection.id, [])
     ]
@@ -483,14 +483,16 @@ async def test_a_collection_from_a_preset_takes_only_what_overturedb_changed(
         ],
     )
     with _gallery(newer):
-        [use] = (await service.preset_uses.list()).uses
+        [use] = (await service.preset_uses.read_all()).uses
         assert use.changes == ["criteria", "minimum", "summary", "active dates"]
         taken = await service.preset_uses.review(
             PresetUseReview(collection_id=collection.id, take=True)
         )
         assert taken is not None
         assert taken.changes == []
-        assert [use.changes for use in (await service.preset_uses.list()).uses] == [[]]
+        assert [use.changes for use in (await service.preset_uses.read_all()).uses] == [
+            []
+        ]
 
     detail = await service.reader.get(collection.id)
     assert detail.rule is not None
@@ -523,14 +525,16 @@ async def test_keeping_a_preset_item_leaves_it_and_compares_from_overturedbs_cha
         await service.preset_uses.review(
             PresetUseReview(collection_id=collection.id, take=False)
         )
-        assert [use.changes for use in (await service.preset_uses.list()).uses] == [[]]
+        assert [use.changes for use in (await service.preset_uses.read_all()).uses] == [
+            []
+        ]
     detail = await service.reader.get(collection.id)
     assert detail.rule is not None
     assert [library.criteria for library in detail.rule.libraries] == [ACTION]
 
     # An item OvertureDB drops stays as it is, and stops being tracked.
     with _gallery(holidays(collections=[])):
-        [use] = (await service.preset_uses.list()).uses
+        [use] = (await service.preset_uses.read_all()).uses
         assert use.gone
         assert (
             await service.preset_uses.review(
@@ -538,7 +542,7 @@ async def test_keeping_a_preset_item_leaves_it_and_compares_from_overturedbs_cha
             )
             is None
         )
-        assert (await service.preset_uses.list()).uses == []
+        assert (await service.preset_uses.read_all()).uses == []
     assert (await service.reader.get(collection.id)).title == "Action Night"
 
 
@@ -566,7 +570,7 @@ async def test_a_set_from_a_preset_takes_overturedbs_new_set_in_its_own_librarie
         ]
     )
     with _gallery(newer):
-        [use] = (await service.preset_uses.list()).uses
+        [use] = (await service.preset_uses.read_all()).uses
         assert (use.group, use.changes) == ("Decades", ["what the set makes"])
         await service.preset_uses.review(PresetUseReview(group="Decades", take=True))
     saved = await service.groups.policy("Decades")
@@ -713,12 +717,12 @@ async def test_a_collection_saved_from_another_item_tracks_that_one(
                     preset_id="holidays", item=title, collection_id=collection.id
                 )
             )
-        [use] = (await service.preset_uses.list()).uses
+        [use] = (await service.preset_uses.read_all()).uses
     assert use.item == "Comedy Night"
 
     # A preset OvertureDB withdraws whole leaves its items gone as well.
     with _gallery():
-        [use] = (await service.preset_uses.list()).uses
+        [use] = (await service.preset_uses.read_all()).uses
     assert use.gone
 
 

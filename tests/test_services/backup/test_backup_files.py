@@ -3,9 +3,9 @@
 lazy import sqlite3
 lazy import zoneinfo
 lazy from contextlib import closing
-lazy from datetime import UTC, datetime, timedelta
+lazy from datetime import UTC, datetime, timedelta, tzinfo
 lazy from pathlib import Path
-lazy from typing import override
+lazy from typing import Self, override
 
 lazy import pytest
 
@@ -129,9 +129,9 @@ async def test_create_backup_filenames_do_not_collide(
     class FrozenDateTime(datetime):
         @classmethod
         @override
-        def now(cls, tz: object = None) -> datetime:
+        def now(cls, tz: tzinfo | None = None) -> Self:
             del tz
-            return datetime(2026, 1, 2, 3, 4, 5, 6, tzinfo=UTC)
+            return cls(2026, 1, 2, 3, 4, 5, 6, tzinfo=UTC)
 
     monkeypatch.setattr("overture.utils.time.datetime", FrozenDateTime)
 
@@ -153,10 +153,10 @@ async def test_create_backup_honors_configured_timezone(
     class FrozenDateTime(datetime):
         @classmethod
         @override
-        def now(cls, tz: object = None) -> datetime:
+        def now(cls, tz: tzinfo | None = None) -> Self:
             # 01:00 UTC == 03:00 Europe/Stockholm (UTC+2 in summer)
-            utc_time = datetime(2026, 9, 19, 1, 0, 0, 18122, tzinfo=UTC)
-            return utc_time.astimezone(tz if isinstance(tz, zoneinfo.ZoneInfo) else UTC)
+            utc_time = cls(2026, 9, 19, 1, 0, 0, 18122, tzinfo=UTC)
+            return utc_time.astimezone(tz or UTC)
 
     monkeypatch.setattr("overture.utils.time.datetime", FrozenDateTime)
 

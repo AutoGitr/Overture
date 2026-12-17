@@ -34,7 +34,7 @@ class SavedFilters:
         self._access = access
         self._validator = validator
 
-    async def list(self) -> list[SavedFilterRead]:
+    async def read_all(self) -> list[SavedFilterRead]:
         """Every saved filter by name, with the media types it applies to."""
         async with self._access.database.read_session() as session:
             rows = await SavedFilterRepository(session).by_name()

@@ -89,8 +89,8 @@ class CollectionGroups:
         self._separators = separators
 
     async def names(self) -> list[str]:
-        """Return the groups' names, as :meth:`list` orders them."""
-        return [group.name for group in await self.list()]
+        """Return the groups' names, as :meth:`read_all` orders them."""
+        return [group.name for group in await self.read_all()]
 
     async def rename(self, name: str, replacement: str) -> StatusResponse:
         """Rename a group; its collections hold it by key, so they follow."""
@@ -206,7 +206,7 @@ class CollectionGroups:
                 await apply_needs(session, collections=members)
             await session.delete(group)
 
-    async def list(self) -> list[CollectionGroupRead]:
+    async def read_all(self) -> list[CollectionGroupRead]:
         """Return the groups by name, each with its set."""
         async with self._access.database.read_session() as session:
             rows = {

@@ -262,7 +262,8 @@ def _image_groups(source: _ArtSource, path: str) -> dict[str, str]:
             f"{source.label} artwork links must point at an image, "
             f"like {source.example}"
         )
-    return match.groupdict()
+    groups: dict[str, str] = match.groupdict()
+    return groups
 
 
 def canonical_art_url(url: str) -> str:
@@ -519,6 +520,7 @@ def entry_art_urls(entry: Entry) -> list[tuple[str, str]]:
             for index, season in enumerate(entry.get("seasons", []))
         ),
     ]
+    # ty: ignore[invalid-explicit-return] -- it widens .get() over mixed keys to any value
     return [(path, url) for path, url in fields if url is not None]
 
 
@@ -1031,4 +1033,5 @@ def read_presets(data: bytes) -> tuple[BundleHeader, list[object]]:
     if not isinstance(generated_at, str) or not isinstance(source_revision, str):
         raise ValueError("Presets bundle header is incomplete")
     datetime.fromisoformat(generated_at)
-    return {"generated_at": generated_at, "source_revision": source_revision}, presets
+    unchecked: list[object] = presets
+    return {"generated_at": generated_at, "source_revision": source_revision}, unchecked

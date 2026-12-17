@@ -69,8 +69,8 @@ class CatalogRepository:
     def _external_ids(item: MediaItem | CatalogItem) -> Iterator[_ExternalId]:
         """Yield the item's usable external IDs, most preferred (TMDB) first."""
         for field in IDENTITY_FIELDS:
-            value = getattr(item, field)
-            if value not in {None, ""}:
+            value: str | int | None = getattr(item, field)
+            if value is not None and value != "":
                 yield (item.media_type, field, value)
 
     @classmethod

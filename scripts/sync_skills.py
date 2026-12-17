@@ -108,7 +108,7 @@ def _package_source(name: str, entry: Entry) -> Path:
                 f"{name}: {entry['npm']} is not installed; run "
                 "bun install --frozen-lockfile in frontend"
             )
-        source = NODE_MODULES / entry["npm"] / entry["path"]
+        source = NODE_MODULES.joinpath(entry["npm"], entry["path"])
     if not source.exists():
         raise SystemExit(f"{name}: the installed package no longer ships {source}")
     return source
@@ -117,7 +117,8 @@ def _package_source(name: str, entry: Entry) -> Path:
 def _github(url: str, accept: str) -> bytes:
     request = urllib.request.Request(url, headers={"Accept": accept})
     with urllib.request.urlopen(request, timeout=60) as response:
-        return response.read()
+        content: bytes = response.read()
+    return content
 
 
 def _fetch(entry: Entry, target: Path) -> None:

@@ -113,4 +113,5 @@ class RealtimeSnapshotBuilder:
             downloads=gathered.downloads,
             catalog_status=gathered.catalog_status,
         )
-        return snapshot.model_dump(mode="json")
+        payload: dict[str, JsonValue] = snapshot.model_dump(mode="json")
+        return payload

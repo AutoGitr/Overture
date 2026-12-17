@@ -78,6 +78,8 @@ def test_shared_tool_settings_match(overturedb: Path) -> None:
         "reportImportCycles",
     ):
         assert theirs["pyright"][key] == ours["pyright"][key], key
+    for key in ("environment", "analysis", "rules"):
+        assert theirs["ty"][key] == ours["ty"][key], key
     for key in ("minversion", "strict", "filterwarnings", "verbosity_subtests"):
         assert theirs["pytest"][key] == ours["pytest"][key], key
 

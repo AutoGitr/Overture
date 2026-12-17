@@ -132,7 +132,7 @@ async def list_collection_groups(
     groups: CollectionGroupsDep,
 ) -> list[CollectionGroupRead]:
     """Return the collection groups, each with its set."""
-    return await groups.list()
+    return await groups.read_all()
 
 
 @router.get("/defaults")
@@ -307,7 +307,7 @@ async def get_preset_issue(
 @router.get("/presets/uses")
 async def list_preset_uses(uses: PresetUsesDep) -> PresetUses:
     """Return the collections and sets saved from presets, and OvertureDB's changes."""
-    return await uses.list()
+    return await uses.read_all()
 
 
 @router.post("/presets/uses", responses=_PRESET_USE)

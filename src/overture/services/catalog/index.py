@@ -247,7 +247,9 @@ class CatalogIndex:
         for source in sources:
             if not source.catalog:
                 continue
-            youtube_id = public_item and _catalog_youtube_id(public_item, source)
+            youtube_id = (
+                _catalog_youtube_id(public_item, source) if public_item else None
+            )
             if not youtube_id:
                 notes.append(self._theme_missing(item, source))
             else:

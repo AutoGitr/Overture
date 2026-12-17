@@ -8,7 +8,7 @@ lazy from collections.abc import Awaitable, Callable, Mapping
 lazy from dataclasses import dataclass
 lazy from itertools import batched
 lazy from pathlib import Path
-lazy from typing import Any, cast, override
+lazy from typing import Any, override
 
 lazy import pytest
 lazy from sqlalchemy.ext.asyncio import (
@@ -216,23 +216,20 @@ class SnapshotSource:
         sequence: int,
     ) -> dict[str, JsonValue]:
         _ = captured, gathered
-        return cast(
-            "dict[str, JsonValue]",
-            {
-                "epoch": epoch,
-                "sequence": sequence,
-                "jobs": [
-                    {
-                        "event": "download.progress",
-                        "data": {
-                            "job": {"id": f"job-{index}", "status": "progress"},
-                            "progress": index % 100,
-                        },
-                    }
-                    for index in range(self.count)
-                ],
-            },
-        )
+        return {
+            "epoch": epoch,
+            "sequence": sequence,
+            "jobs": [
+                {
+                    "event": "download.progress",
+                    "data": {
+                        "job": {"id": f"job-{index}", "status": "progress"},
+                        "progress": index % 100,
+                    },
+                }
+                for index in range(self.count)
+            ],
+        }
 
 
 class RecordingSocket(ClientConnection):

@@ -148,7 +148,7 @@ def test_an_unhandled_error_is_one_redacted_error_line_with_its_traceback(
     assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
     [record] = [r for r in caplog.records if r.levelno >= logging.ERROR]
     assert record.name == "overture.http"
-    assert record.exc_info is not None
+    assert record.exc_info
     assert record.exc_info[1] is error
     line = LogFormatter(timezone=UTC, redactor=Redactor(()), colour=False).format(
         record
@@ -256,5 +256,5 @@ async def test_an_error_after_the_answer_started_is_logged_and_left_to_the_serve
     assert record.levelno == logging.ERROR
     assert record.getMessage().startswith("GET /api/items -> 200 in ")
     assert record.getMessage().endswith("(request rid-1)")
-    assert record.exc_info is not None
+    assert record.exc_info
     assert record.exc_info[1] is error

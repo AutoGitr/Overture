@@ -59,7 +59,10 @@ def _summary_payload(snapshot: JobSnapshot | None) -> dict[str, object]:
     """Keep counters and result references without replaying a streamed batch."""
     if snapshot is None:
         return {}
-    return snapshot.payload.model_dump(mode="json", exclude=set(JOB_INTERNAL_KEYS))
+    payload: dict[str, object] = snapshot.payload.model_dump(
+        mode="json", exclude=set(JOB_INTERNAL_KEYS)
+    )
+    return payload
 
 
 class ManagedBackgroundJob:

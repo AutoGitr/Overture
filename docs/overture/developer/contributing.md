@@ -68,7 +68,7 @@ regenerates contracts. The Git hook runs the quick part on staged changes.
 | Task                                           | Command                                                       |
 | ---------------------------------------------- | ------------------------------------------------------------- |
 | Lint and format Python                         | `uv run ruff check --fix` and `uv run ruff format`            |
-| Type-check Python                              | `uv run python -m pyright`                                    |
+| Type-check Python                              | `uv run python -m pyright` and `uv run ty check`              |
 | Declared Python dependencies                   | `uv run deptry src`                                           |
 | Backend tests and coverage                     | `uv run python -m pytest`                                     |
 | Frontend checks, in `frontend/`                | `bun run format:fix`, `typecheck`, `lint`, `test:unit`        |

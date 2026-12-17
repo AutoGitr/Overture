@@ -143,7 +143,7 @@ def _ordered_unreleased(body: str) -> str:
 
     def area(entry: str) -> tuple[bool, str]:
         match = _UNRELEASED_ENTRY.fullmatch(entry)
-        name = match.group("area").casefold() if match else ""
+        name: str = match.group("area").casefold() if match else ""
         return name == "api", name
 
     return "\n\n".join(

@@ -54,7 +54,7 @@ class FolderListing:
 
     def _entry(self, path: Path) -> os.DirEntry[str] | None:
         folder = path.parent
-        entries = self._folders.get(folder)
+        entries: dict[str, os.DirEntry[str]] | None = self._folders.get(folder)
         if entries is None:
             try:
                 with os.scandir(folder) as listing:

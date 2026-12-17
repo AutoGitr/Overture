@@ -74,6 +74,7 @@ type _Link = tuple[int, dict[str, int | str]]
 
 
 def _identities(entry: Entry) -> list[tuple[str, int | str]]:
+    # ty: ignore[invalid-explicit-return] -- it widens .get() over mixed keys to any value
     return [
         (field, value)
         for field in IDENTITY_FIELDS

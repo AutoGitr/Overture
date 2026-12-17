@@ -17,7 +17,6 @@ lazy from overture.schemas.sync import (
     SyncScheduleConfig,
     SyncScheduleWrite,
 )
-lazy from overture.services import sync as sync_package
 lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.schedules.scheduler import SchedulerService
@@ -28,8 +27,6 @@ lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.locks import KeyedLock
 lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import NoopProviderRegistry, unused
-
-assert sync_package  # imported for package init coverage bookkeeping
 
 
 def _schedule_request(**overrides: Any) -> SyncScheduleWrite:

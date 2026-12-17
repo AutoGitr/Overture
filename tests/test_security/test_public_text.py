@@ -19,7 +19,7 @@ def _models() -> set[type[StrictBaseModel]]:
         if not module.name.startswith("overture.migrations"):
             importlib.import_module(module.name)
     found: set[type[StrictBaseModel]] = set()
-    pending = [StrictBaseModel]
+    pending: list[type[StrictBaseModel]] = [StrictBaseModel]
     while pending:
         for model in pending.pop().__subclasses__():
             if model not in found:

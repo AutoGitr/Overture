@@ -488,7 +488,7 @@ class _Decompiler:
         if plex.type != "tag":
             return _READERS[plex.type](operator, value, plex.scale)
         listed = self._names.get(key, {})
-        names = {
+        names: set[str] = {
             tag if plex.keyed and tag in listed else listed[tag]
             for tag in value.split(",")
         }

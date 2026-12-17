@@ -128,7 +128,7 @@ class TermSelection:
     @property
     def read(self) -> frozenset[TermKind]:
         """Every kind an item read this way can answer for."""
-        return self.kinds | self.matching.keys()
+        return self.kinds.union(self.matching)
 
 
 def _select_items() -> Select[Any]:

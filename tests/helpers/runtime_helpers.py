@@ -139,11 +139,13 @@ class SessionDatabase(Database):
         self._write_engine = None
         self._commits = 0
 
+    @override
     @asynccontextmanager
     async def read_session(self) -> AsyncGenerator[AsyncSession]:
         async with self._factory() as session:
             yield session
 
+    @override
     @asynccontextmanager
     async def write_session(self) -> AsyncGenerator[AsyncSession]:
         async with self.write_lock, self._factory() as session:

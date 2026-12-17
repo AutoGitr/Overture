@@ -79,7 +79,8 @@ def _max_length(schema: dict[str, Any], defs: dict[str, Any]) -> int:
     if "$ref" in schema:
         return _max_length(defs[schema["$ref"].rsplit("/", 1)[-1]], defs)
     if "maxLength" in schema:
-        return schema["maxLength"]
+        longest: int = schema["maxLength"]
+        return longest
     (limit,) = {
         _max_length(option, defs)
         for option in schema.get("anyOf", [])

@@ -144,15 +144,15 @@ class Bed:
 def _forbid_inside_writes(provider: Provider) -> None:
     """Make the fake server fail like the network guard fails a real request."""
 
-    def guarded(call: Callable[..., Awaitable[object]]) -> Any:
+    def guarded(name: str, call: Callable[..., Awaitable[object]]) -> Any:
         async def checked(*args: object, **kwargs: object) -> object:
-            assert not WRITING.get(), f"{call.__name__} in a write transaction"
+            assert not WRITING.get(), f"{name} in a write transaction"
             return await call(*args, **kwargs)
 
         return checked
 
     for name, call in inspect.getmembers(provider, inspect.iscoroutinefunction):
-        setattr(provider, name, guarded(call))
+        setattr(provider, name, guarded(name, call))
 
 
 @pytest.fixture
@@ -275,7 +275,7 @@ async def _preset_export(bed: Bed) -> object:
 
 async def _preset_uses(bed: Bed) -> object:
     # Every tracked item is compared with OvertureDB's, which the network serves.
-    return await bed.service.preset_uses.list()
+    return await bed.service.preset_uses.read_all()
 
 
 def _misnamed(bed: Bed) -> list[tuple[Path, Path]]:

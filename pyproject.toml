@@ -57,6 +57,7 @@ Changelog = "https://github.com/AutoGitr/Overture/blob/main/.github/CHANGELOG.md
 
 [dependency-groups]
 dev = [
+    "anyio==4.16.0",
     "deptry==0.25.1",
     "hypothesis==6.173.3",
     "mutmut==3.10.0",
@@ -71,6 +72,7 @@ dev = [
     "pyyaml==6.0.4",
     "ruff==0.17.7",
     "schemathesis==4.35.3",
+    "ty==1.5.0",
     "types-jsonschema==4.26.0.20261006",
     "vulture==2.16",
     "zizmor==1.33.1",
@@ -190,6 +192,59 @@ reportImportCycles = "none"
 root = "tests"
 extraPaths = [".", "src"]
 reportMissingParameterType = "none"
+
+# ty runs beside Pyright, which alone checks what a Pydantic model is built
+# with, import cycles and attributes never set. ty alone reports an ``Any``
+# returned as a declared type, a name its class shadows and a condition that
+# cannot vary.
+[tool.ty.environment]
+python-version = "3.15"
+python-platform = "all"
+extra-paths = ["typings"]
+
+[tool.ty.src]
+include = ["src", "scripts", "packaging", "tests"]
+
+[tool.ty.project-manager]
+project = "uv" # missing-direct-dependency reads the declared dependencies from it
+
+[tool.ty.analysis]
+return-type-inference = "always"
+strict-equality-semantics = true
+# A suppression names the checker it is for.
+respect-type-ignore-comments = false
+
+[tool.ty.rules]
+all = "error"
+# An empty string, 0 and None all mean a value is not known.
+truthiness-test-of-none-union = "ignore"
+# Annotating a value is how JSON whose shape is known gets its type.
+unsound-assignment = "ignore"
+# It misses what another task or a ``finally`` can change.
+redundant-condition-strict = "ignore"
+
+# These call what one platform has, behind an ``os.name`` test that ty does not
+# read as a platform check.
+[[tool.ty.overrides]]
+include = [
+    "src/overture/config.py",
+    "src/overture/utils/file.py",
+    "src/overture/utils/process.py",
+    "src/overture/utils/windows_job.py",
+]
+rules = { possibly-missing-attribute = "ignore" }
+
+# Fakes stand in for part of a type and underscore an argument they ignore,
+# tests read JSON by key, and a fixture hands some their base class.
+[[tool.ty.overrides]]
+include = ["tests/**"]
+
+[tool.ty.overrides.rules]
+disjoint-cast = "ignore"
+lost-keyword-for-regular-parameter = "ignore"
+unsound-return = "ignore"
+unsound-yield = "ignore"
+unsupported-base = "ignore"
 
 [tool.ruff]
 target-version = "py315"

@@ -105,7 +105,7 @@ class _Table:
 
     def _needs_value(self, column: Any) -> bool:
         name = self.attribute[column.name]
-        return (
+        return bool(
             not column.nullable
             and column.default is None
             and column.server_default is None
