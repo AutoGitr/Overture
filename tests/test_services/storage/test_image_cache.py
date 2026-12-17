@@ -1,7 +1,10 @@
 """Keeping, finding and pruning the images the cache holds."""
 
+lazy import asyncio
 lazy import os
+lazy from collections.abc import Callable
 lazy from pathlib import Path
+lazy from typing import override
 
 lazy import pytest
 
@@ -22,6 +25,37 @@ async def test_images_are_named_by_the_hash_of_their_bytes(tmp_path: Path) -> No
         await cache.thumb(CachedOriginal("../escape", tmp_path / "a.jpg"))
     with pytest.raises(FileNotFoundError):
         await cache.import_original(tmp_path / "missing.jpg", tmp_path)
+
+
+async def test_requests_for_the_same_thumbnail_share_one_render(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rendered: list[Path] = []
+
+    class Workers(ImageWorkers):
+        @override
+        async def render_thumb(self, path: Path, bounds: tuple[int, int]) -> bytes:
+            del bounds
+            rendered.append(path)
+            await asyncio.sleep(0)
+            return b"thumbnail"
+
+    async def inline[T, **P](
+        function: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+    ) -> T:
+        return function(*args, **kwargs)
+
+    cache = ImageCache(tmp_path / "cache", tmp_path / "uploads", workers=Workers(1))
+    original = await cache.store_original(png_header(2, 3))
+    # Without threads a request only yields while it renders or waits for the
+    # lock, so the second always misses the thumbnail before the first keeps it.
+    monkeypatch.setattr("overture.services.storage.image_cache.owned_thread", inline)
+
+    first, second = await asyncio.gather(cache.thumb(original), cache.thumb(original))
+
+    assert first == second
+    assert first.read_bytes() == b"thumbnail"
+    assert rendered == [original.path]
 
 
 async def test_pruning_spares_what_is_new_and_passes_over_what_has_gone(
