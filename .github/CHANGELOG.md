@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 🐛 Bug fixes
+
+- **Jellyfin and Emby:** A full sync of shows with very many cast and crew members completes, instead of failing with a message that the server is unavailable.
+
 ## 0.8.0 - 2026-12-16
 
 ### 🚨 Breaking Changes

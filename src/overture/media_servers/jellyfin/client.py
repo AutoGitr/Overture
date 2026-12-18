@@ -205,8 +205,9 @@ class JellyfinClient(MediaServerHttpClient):
     # 100 and 0.6 s unpaged, while parsing costs about 4 KB per row. 5000 rows
     # stay near unpaged speed with a bounded page.
     _PAGE_SIZE: ClassVar[int] = 5000
-    # Ids per People lookup; the batch size did not change the time measured.
-    _PEOPLE_BATCH: ClassVar[int] = 100
+    # Ids per People lookup. The server resolves every credit before it answers,
+    # and long-running shows have hundreds each.
+    _PEOPLE_BATCH: ClassVar[int] = 25
     # Ids per collection creation or membership write, which carries them in
     # the query string. A 32-character ID spells 35 with its encoded comma, so
     # 200 fit the 8 KiB request line Kestrel accepts by default; more fail

@@ -860,7 +860,9 @@ async def test_emby_uses_prefixed_api_and_real_episode_counts(
     )
 
 
-async def test_people_lookups_keep_their_urls_short(*, app_config: Settings) -> None:
+async def test_people_lookups_ask_for_few_titles_at_a_time(
+    *, app_config: Settings
+) -> None:
     configure(app_config, url="http://jellyfin.test")
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -874,7 +876,7 @@ async def test_people_lookups_keep_their_urls_short(*, app_config: Settings) -> 
     client = JellyfinClient(
         server=server_of(app_config, ServerType.JELLYFIN), client_factory=factory
     )
-    ids = [f"{index:032x}" for index in range(250)]
+    ids = [f"{index:032x}" for index in range(60)]
     try:
         items = await client.get_people(ids)
     finally:
@@ -882,4 +884,4 @@ async def test_people_lookups_keep_their_urls_short(*, app_config: Settings) -> 
 
     assert [item["Id"] for item in items] == ids
     sizes = [len(r.url.params["ids"].split(",")) for r in transport.requests]
-    assert sizes == [100, 100, 50]
+    assert sizes == [25, 25, 10]
