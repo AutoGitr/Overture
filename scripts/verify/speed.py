@@ -15,6 +15,7 @@ lazy from typing import Any
 lazy import httpx2
 
 lazy from overture.catalog_contract.contract import is_object
+lazy from overture.domain import MediaType
 lazy from overture.media_servers.base import BaseMediaServerProvider
 lazy from overture.media_servers.errors import MediaServerError
 lazy from scripts.verify.common import Case, Overture, Server, api_key, failure
@@ -33,6 +34,8 @@ FIELD_ROWS = 500
 PAGE_SIZES = (100, 250, 500, 1000, 5000)
 BATCH_SIZES = (10, 25, 50, 100)
 PARALLEL = (1, 4)
+#: Separate requests of one kind sent one and several at once.
+SEPARATE = 20
 #: The parameters naming a page's offset and size, on Jellyfin and Emby and on
 #: Plex; Emby capitalizes its own.
 PAGING = (
@@ -67,6 +70,8 @@ class Sent:
     url: httpx2.URL
     seconds: float
     size: int
+    #: Seconds Overture waits for it.
+    limit: float
 
     @property
     def kind(self) -> str:
@@ -103,6 +108,8 @@ class Timing:
     runs: list[float] = field(default_factory=list[float])
     slowest: float = 0
     size: int = 0
+    #: People credited in what a run read, which Jellyfin looks up one by one.
+    credits: int = 0
     error: str = ""
 
     @property
@@ -112,12 +119,27 @@ class Timing:
             return ""
         return f"{statistics.median(self.runs):.2f}"
 
+    @property
+    def per_credit(self) -> str:
+        """Milliseconds each credit took, which servers and titles compare by."""
+        if not self.credits or not self.seconds:
+            return ""
+        return f"{statistics.median(self.runs) / self.credits * 1000:.3f}"
+
+
+def _credits(response: httpx2.Response) -> int:
+    """How many people a lookup of credits returned."""
+    name = _named(response.request.url, "fields")
+    if name is None or response.request.url.params[name] != "People":
+        return 0
+    return sum(len(item.get("People") or []) for item in response.json()["Items"])
+
 
 async def _replay(client: httpx2.AsyncClient, variant: Variant, timing: Timing) -> None:
     """Send a variant's requests once, adding the run to *timing*."""
     gate = asyncio.Semaphore(variant.parallel)
 
-    async def send(url: httpx2.URL) -> int:
+    async def send(url: httpx2.URL) -> tuple[int, int]:
         async with gate:
             started = time.perf_counter()
             try:
@@ -125,14 +147,15 @@ async def _replay(client: httpx2.AsyncClient, variant: Variant, timing: Timing) 
                 response.raise_for_status()
             except httpx2.HTTPError as exc:
                 timing.error = failure(exc) or type(exc).__name__
-                return 0
+                return 0, 0
             timing.slowest = max(timing.slowest, time.perf_counter() - started)
-            return len(response.content)
+            return len(response.content), _credits(response)
 
     started = time.perf_counter()
-    sizes = await asyncio.gather(*map(send, variant.urls))
+    read = await asyncio.gather(*map(send, variant.urls))
     timing.runs.append(time.perf_counter() - started)
-    timing.size = sum(sizes)
+    timing.size = sum(size for size, _ in read)
+    timing.credits = sum(people for _, people in read)
 
 
 async def compare(
@@ -141,8 +164,10 @@ async def compare(
     check: str,
     variants: list[Variant],
     seconds: float,
+    *,
+    rounds: int = ROUNDS,
 ) -> list[Timing]:
-    """Time each variant up to ``ROUNDS`` times, starting none after *seconds*.
+    """Time each variant up to *rounds* times, starting none after *seconds*.
 
     Overture's own size goes first. Every other round runs backwards, so what a
     server still holds in memory favours no variant.
@@ -159,7 +184,7 @@ async def compare(
     ]
     pairs = list(zip(ordered, timings, strict=True))
     deadline = time.perf_counter() + seconds
-    for number in range(ROUNDS):
+    for number in range(rounds):
         for variant, timing in reversed(pairs) if number % 2 else pairs:
             if time.perf_counter() > deadline:
                 break
@@ -289,13 +314,66 @@ def field_variants(url: httpx2.URL) -> list[Variant]:
     ]
 
 
-async def _read_all(provider: BaseMediaServerProvider[Any], seconds: float) -> None:
-    """Read a server as a full sync does, its credits for *seconds* at most."""
-    uncredited: list[str] = []
-    async for batch in provider.iter_items():
-        uncredited.extend(item.id for item in batch if item.credits_etag is not None)
+def separate_variants(sent: list[Sent]) -> list[Variant]:
+    """The slowest requests of one kind, one and several at once."""
+    slowest = sorted(sent, key=lambda request: -request.seconds)
+    urls = list(dict.fromkeys(request.url for request in slowest))[:SEPARATE]
+    if len(urls) < 2 * max(PARALLEL) or _ids(urls[0]):
+        return []
+    return [
+        Variant(f"{len(urls)} requests, {parallel} at once", urls, parallel)
+        for parallel in PARALLEL
+    ]
+
+
+def first_read_variants(template: httpx2.URL, shows: list[str]) -> list[Variant]:
+    """Credits of shows not looked up yet, each batch size reading its own.
+
+    The largest batch reads the first shows the server lists, as a first sync
+    in batches of that size does. Titles differ between the sizes, so they
+    compare by the time per credit.
+    """
+    each = min(LOOKED_UP, len(shows) // len(BATCH_SIZES))
+    return [
+        Variant(
+            f"shows {start + 1}-{start + each} in batches of {size}",
+            [
+                _with_ids(template, batch)
+                for batch in batched(shows[start : start + each], size, strict=False)
+            ],
+        )
+        for start, size in zip(
+            range(0, len(shows), each or 1),
+            [size for size in reversed(BATCH_SIZES) if size <= each],
+            strict=False,
+        )
+    ]
+
+
+async def _list_all(
+    provider: BaseMediaServerProvider[Any],
+) -> tuple[list[str], list[str]]:
+    """List a server as a full sync does.
+
+    Returns the titles listed without their credits, and the shows of them.
+    """
+    uncredited = [
+        item
+        async for batch in provider.iter_items()
+        for item in batch
+        if item.credits_etag is not None
+    ]
     if provider.collections is not None:
         await provider.collections.list_all()
+    return [item.id for item in uncredited], [
+        item.id for item in uncredited if item.media_type is MediaType.SHOW
+    ]
+
+
+async def _read_credits(
+    provider: BaseMediaServerProvider[Any], uncredited: list[str], seconds: float
+) -> None:
+    """Read titles' credits as a full sync does, for *seconds* at most."""
     # Shows are listed last and credit the most people, so they are read first.
     uncredited.reverse()
     deadline = time.perf_counter() + seconds
@@ -305,12 +383,13 @@ async def _read_all(provider: BaseMediaServerProvider[Any], seconds: float) -> N
         await provider.get_credits(list(ids))
 
 
-def limit_cases(server: str, kinds: dict[str, list[Sent]], limit: float) -> list[Case]:
+def limit_cases(server: str, kinds: dict[str, list[Sent]]) -> list[Case]:
     """Hold each kind's slowest request against the time Overture waits for one."""
     cases: list[Case] = []
     for kind, sent in kinds.items():
         case = Case(server, "", "speed", kind)
-        slowest = max(request.seconds for request in sent)
+        worst = max(sent, key=lambda request: request.seconds / request.limit)
+        slowest, limit = worst.seconds, worst.limit
         said = f"a request took {slowest:.1f} s, and Overture waits {limit:.0f} s"
         if slowest >= limit:
             case.error = said
@@ -336,19 +415,43 @@ async def measure_server(
     async def finish(response: httpx2.Response) -> None:
         await response.aread()
         taken = time.perf_counter() - began.pop(response.request)
-        sent = Sent(response.request.url, taken, len(response.content))
+        # A request given a limit of its own keeps it over the client's.
+        waits = response.request.extensions["timeout"]["read"]
+        sent = Sent(
+            response.request.url,
+            taken,
+            len(response.content),
+            limit if waits == PATIENCE else waits,
+        )
         kinds[sent.kind].append(sent)
 
     try:
         client = await provider.client.get_client()
         limit = client.timeout.read or math.inf
         client.timeout = httpx2.Timeout(PATIENCE)
-        client.event_hooks = {"request": [start], "response": [finish]}
+        hooks: dict[str, list[Any]] = {"request": [start], "response": [finish]}
+        client.event_hooks = hooks
         try:
-            await _read_all(provider, seconds)
+            uncredited, shows = await _list_all(provider)
+            if shows:
+                await provider.get_credits(shows[-1:])
+                [[lookup]] = [
+                    sent for sent in kinds.values() if _named(sent[0].url, "ids")
+                ]
+                client.event_hooks = {}
+                variants = first_read_variants(lookup.url, shows[:-1])
+                for check in ("credits of shows, first read", "the same shows again"):
+                    print(f"Timing {server}: {check}...", flush=True)
+                    timings.extend(
+                        await compare(
+                            client, server, check, variants, seconds, rounds=1
+                        )
+                    )
+                client.event_hooks = hooks
+            await _read_credits(provider, uncredited, seconds)
         finally:
             client.event_hooks = {}
-        cases.extend(limit_cases(server, kinds, limit))
+        cases.extend(limit_cases(server, kinds))
         for kind, sent in sorted(kinds.items()):
             times = [request.seconds for request in sent]
             timings.append(
@@ -369,6 +472,7 @@ async def measure_server(
                 ("page size", page_variants(slowest, await _total(client, slowest))),
                 ("batch size", batch_variants(sent)),
                 ("fields", field_variants(slowest)),
+                ("several at once", separate_variants(sent)),
             ):
                 if variants:
                     timings.extend(
@@ -495,13 +599,17 @@ def speed_report(timings: list[Timing]) -> str:
             "",
             f"## {server}: {check}",
             "",
-            "| Case | Requests | Seconds | Slowest request | MB | Runs | Problem |",
-            "| --- | --- | --- | --- | --- | --- | --- |",
+            (
+                "| Case | Requests | Seconds | Slowest request | MB | Credits | "
+                "ms per credit | Runs | Problem |"
+            ),
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
         lines.extend(
             f"| {row.label} | {row.requests} | "
             f"{row.seconds} | "
-            f"{row.slowest:.2f} | {row.size / 1e6:.2f} | {len(row.runs)} | "
+            f"{row.slowest:.2f} | {row.size / 1e6:.2f} | "
+            f"{row.credits or ''} | {row.per_credit} | {len(row.runs)} | "
             f"{row.error.replace('|', '\\|')} |"
             for row in rows
         )

@@ -86,8 +86,11 @@ sent.
   every request is timed and held against the time Overture waits for one. The
   slowest of each kind is then sent again in other ways: in pages and batches
   of other sizes, several at once, and without each field it asks for, with
-  the size Overture uses marked "(now)". Overture's own pages and, with its
-  token, TMDB's details with and without credits are timed too. It only reads.
+  the size Overture uses marked "(now)". Credits of shows are read first in
+  batches of each size, each size its own shows, and then once more: Jellyfin
+  looks up every person, so the time per credit tells servers apart.
+  Overture's own pages and, with its token, TMDB's details with and without
+  credits are timed too. It only reads.
   Each comparison takes about 10 seconds; ``--speed 60`` allows a slow server
   more. Credits are read for as long, shows first. Run it while nothing else
   uses the servers, and compare reports made on the same machine.

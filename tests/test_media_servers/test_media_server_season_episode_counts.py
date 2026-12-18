@@ -860,7 +860,7 @@ async def test_emby_uses_prefixed_api_and_real_episode_counts(
     )
 
 
-async def test_people_lookups_ask_for_few_titles_at_a_time(
+async def test_people_lookups_ask_for_few_titles_and_wait_for_a_slow_server(
     *, app_config: Settings
 ) -> None:
     configure(app_config, url="http://jellyfin.test")
@@ -885,3 +885,4 @@ async def test_people_lookups_ask_for_few_titles_at_a_time(
     assert [item["Id"] for item in items] == ids
     sizes = [len(r.url.params["ids"].split(",")) for r in transport.requests]
     assert sizes == [25, 25, 10]
+    assert {r.extensions["timeout"]["read"] for r in transport.requests} == {100}

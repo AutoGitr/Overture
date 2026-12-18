@@ -142,7 +142,9 @@ Add `--speed` to time instead of check. It reads each server as a full sync
 does and reports every kind of request by its time and size; one that takes
 longer than Overture waits for an answer is a problem. The slowest of each kind
 is sent again with other page and batch sizes, several at once, and without
-each field, beside the way Overture asks now. Overture's own API is timed, and
+each field, beside the way Overture asks now. Jellyfin looks up each credited
+person on their own, so credits also show the time per credit, which compares
+servers whose titles credit more or fewer people. Overture's own API is timed, and
 TMDB when its token is given. Each comparison takes about 10 seconds;
 `--speed 60` gives a slow server more. Run it while the servers are otherwise
 idle, and before raising or lowering a page or batch size.

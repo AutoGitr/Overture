@@ -205,9 +205,11 @@ class JellyfinClient(MediaServerHttpClient):
     # 100 and 0.6 s unpaged, while parsing costs about 4 KB per row. 5000 rows
     # stay near unpaged speed with a bounded page.
     _PAGE_SIZE: ClassVar[int] = 5000
-    # Ids per People lookup. The server resolves every credit before it answers,
-    # and long-running shows have hundreds each.
+    # Ids per People lookup, and the seconds one may take. The server resolves
+    # every credit before it answers, and long-running shows have hundreds each:
+    # 25 shows took one server up to 29 s.
     _PEOPLE_BATCH: ClassVar[int] = 25
+    _PEOPLE_TIMEOUT: ClassVar[float] = 100
     # Ids per collection creation or membership write, which carries them in
     # the query string. A 32-character ID spells 35 with its encoded comma, so
     # 200 fit the 8 KiB request line Kestrel accepts by default; more fail
@@ -421,15 +423,17 @@ class JellyfinClient(MediaServerHttpClient):
         """Return the given items with only their credited people."""
         items: list[MediaBrowserItem] = []
         for batch in batched(item_ids, self._PEOPLE_BATCH, strict=False):
-            items += await self._items(
+            found = await self._get(
                 "/Items",
-                self.query_params(
+                params=self.query_params(
                     ids=",".join(batch),
                     fields="People",
                     enableImages="false",
                     enableUserData="false",
                 ),
+                timeout=self._PEOPLE_TIMEOUT,
             )
+            items += media_browser_page(found).items
         return items
 
     @override

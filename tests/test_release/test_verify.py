@@ -1629,11 +1629,15 @@ async def test_the_tag_plex_files_members_under_is_read_by_the_collections_index
 
 
 def _credited_jellyfin(request: httpx2.Request) -> httpx2.Response:
-    """A Jellyfin of 300 movies, which looks up at most 50 titles' people at once."""
+    """A Jellyfin of 300 movies and 401 shows, refusing to look up 100 at once."""
     params = request.url.params
     if request.url.path == "/Library/VirtualFolders":
         return httpx2.Response(
-            200, json=[{"ItemId": "1", "Name": "Movies", "CollectionType": "movies"}]
+            200,
+            json=[
+                {"ItemId": "1", "Name": "Movies", "CollectionType": "movies"},
+                {"ItemId": "2", "Name": "Shows", "CollectionType": "tvshows"},
+            ],
         )
     if request.url.path == "/Users":
         return httpx2.Response(
@@ -1644,15 +1648,16 @@ def _credited_jellyfin(request: httpx2.Request) -> httpx2.Response:
         if len(keys) > 50:
             return httpx2.Response(400, text="Too many")
         total = len(keys)
-    elif params.get("includeItemTypes") == "Movie":
-        total = 300
+    elif total := {"Movie": 300, "Series": 401}.get(params["includeItemTypes"], 0):
         start = int(params["startIndex"])
         keys = [
-            str(key) for key in range(start, min(total, start + int(params["limit"])))
+            f"{params['includeItemTypes']}{key}"
+            for key in range(start, min(total, start + int(params["limit"])))
         ]
     else:
         keys, total = [], 0
-    items = [{"Id": key, "Name": key, "Etag": "e"} for key in keys]
+    people = [{"Name": "Ripley", "Type": "Actor"}, {"Name": "Ash", "Type": "Actor"}]
+    items = [{"Id": key, "Name": key, "Etag": "e", "People": people} for key in keys]
     return httpx2.Response(200, json={"Items": items, "TotalRecordCount": total})
 
 
@@ -1689,12 +1694,20 @@ async def test_the_speed_run_times_a_syncs_reads_and_other_ways_to_ask(
     assert await cli.run(args) == 0
 
     text = path.read_text()
-    assert "| /Items (People by ID) | 12 |" in text
+    assert "| /Items (People by ID) | 30 |" in text
     assert "## jellyfin: page size: /Items (Movie)" in text
     assert "| pages of 300, 1 at once (now) | 1 |" in text
     assert "| pages of 100, 4 at once | 3 |" in text
     assert "| 25 IDs, 1 at once (now) | 4 |" in text
     assert "| 10 IDs, 4 at once | 10 |" in text
+    # Each batch size reads shows no other has, the largest the first listed.
+    assert "## jellyfin: the same shows again" in text
+    [first] = [line for line in text.splitlines() if "shows 201-300 in" in line][:1]
+    assert first.startswith("| shows 201-300 in batches of 25 | 4 |")
+    assert "| 200 |" in first
+    [whole] = [line for line in text.splitlines() if "shows 1-100 in" in line][:1]
+    assert "batches of 100 | 1 |" in whole
+    assert "HTTP 400" in whole
     # A variant the server refuses is named, not a fault of Overture's.
     [refused] = [line for line in text.splitlines() if "| 100 IDs, 1 at once" in line]
     assert "HTTP 400" in refused
@@ -1706,10 +1719,12 @@ async def test_the_speed_run_times_a_syncs_reads_and_other_ways_to_ask(
 
 
 def test_a_request_slower_than_overture_waits_is_a_problem() -> None:
-    sent = [speed.Sent(httpx2.URL("http://plex.test/library/sections/1/all"), 33, 1)]
-    quick = [speed.Sent(httpx2.URL("http://plex.test/identity"), 16, 1)]
+    sent = [
+        speed.Sent(httpx2.URL("http://plex.test/library/sections/1/all"), 33, 1, 30)
+    ]
+    quick = [speed.Sent(httpx2.URL("http://plex.test/identity"), 16, 1, 30)]
 
-    [slow, near] = speed.limit_cases("plex", {"slow": sent, "near": quick}, 30)
+    [slow, near] = speed.limit_cases("plex", {"slow": sent, "near": quick})
 
     assert slow.problem == "a request took 33.0 s, and Overture waits 30 s"
     assert (near.problem, near.note) == (
@@ -1721,7 +1736,7 @@ def test_a_request_slower_than_overture_waits_is_a_problem() -> None:
 def test_plex_items_named_in_the_path_are_asked_for_in_other_batches() -> None:
     ids = [str(key) for key in range(60)]
     url = httpx2.URL(f"http://plex.test/library/metadata/{','.join(ids)}?a=1")
-    sent = speed.Sent(url, 1, 1)
+    sent = speed.Sent(url, 1, 1, 30)
     assert sent.kind == "/library/metadata/*"
 
     variants = {variant.label: variant for variant in speed.batch_variants([sent])}
@@ -1741,3 +1756,22 @@ async def test_a_comparison_names_what_its_time_did_not_reach() -> None:
         )
     assert "not measured" in timing.error
     assert "| y | 0 |  |" in speed.speed_report([timing])
+
+
+def test_separate_requests_are_tried_one_and_several_at_once() -> None:
+    sent = [
+        speed.Sent(
+            httpx2.URL(f"http://plex.test/library/collections/{key}/children"),
+            key,
+            1,
+            30,
+        )
+        for key in range(30)
+    ]
+
+    alone, together = speed.separate_variants(sent)
+
+    assert (alone.parallel, together.parallel) == (1, 4)
+    # The slowest are the ones worth timing.
+    assert alone.urls == [request.url for request in reversed(sent)][:20]
+    assert speed.separate_variants(sent[:3]) == []
