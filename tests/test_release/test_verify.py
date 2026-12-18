@@ -1708,6 +1708,7 @@ async def test_the_speed_run_times_a_syncs_reads_and_other_ways_to_ask(
     [whole] = [line for line in text.splitlines() if "shows 1-100 in" in line][:1]
     assert "batches of 100 | 1 |" in whole
     assert "HTTP 400" in whole
+    assert "every collection and its members, start to finish" in text
     # A variant the server refuses is named, not a fault of Overture's.
     [refused] = [line for line in text.splitlines() if "| 100 IDs, 1 at once" in line]
     assert "HTTP 400" in refused
@@ -1775,3 +1776,37 @@ def test_separate_requests_are_tried_one_and_several_at_once() -> None:
     # The slowest are the ones worth timing.
     assert alone.urls == [request.url for request in reversed(sent)][:20]
     assert speed.separate_variants(sent[:3]) == []
+
+
+def test_page_sizes_are_tried_on_the_longest_listing_largest_first() -> None:
+    def page(key: str, start: int, seconds: float) -> speed.Sent:
+        params = {"X-Plex-Container-Start": start, "X-Plex-Container-Size": 100}
+        url = httpx2.URL(
+            f"http://plex.test/library/collections/{key}/children", params=params
+        )
+        return speed.Sent(url, seconds, 1, 30)
+
+    # A small collection is the slowest single read, and 2 holds most members.
+    sent = [page("1", 0, 9), page("2", 0, 1), page("2", 1100, 1), page("3", 200, 2)]
+
+    longest = speed.longest_listing(sent)
+    variants = speed.page_variants(longest, 1150)
+
+    assert longest.path == "/library/collections/2/children"
+    alone = {
+        variant.label.partition(",")[0]: len(variant.urls)
+        for variant in variants
+        if variant.parallel == 1
+    }
+    assert list(alone.items()) == [
+        ("pages of 1150", 1),
+        ("pages of 1000", 2),
+        ("pages of 500", 3),
+        ("pages of 250", 5),
+        ("pages of 100", 12),
+    ]
+    assert [variant.label for variant in variants if variant.current] == [
+        "pages of 100, 1 at once",
+        "pages of 100, 4 at once",
+    ]
+    assert variants[0].urls[0].params["X-Plex-Container-Start"] == "0"

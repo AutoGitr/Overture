@@ -210,8 +210,22 @@ def _paging(url: httpx2.URL) -> tuple[str, str] | None:
     return None
 
 
+def _offset(url: httpx2.URL) -> int:
+    """How many rows of its listing come before the page *url* asks for."""
+    names = _paging(url)
+    return int(url.params[names[0]]) if names else 0
+
+
+def longest_listing(sent: list[Sent]) -> httpx2.URL:
+    """The listing that took most pages; of those as long, the slowest."""
+    return max(sent, key=lambda request: (_offset(request.url), request.seconds)).url
+
+
 async def _total(client: httpx2.AsyncClient, url: httpx2.URL) -> int:
-    """How many rows the whole listing *url* reads a page of holds."""
+    """How many rows the whole listing *url* reads a page of holds.
+
+    At least those before its page, where the server names no total.
+    """
     names = _paging(url)
     if names is None:
         return 0
@@ -221,11 +235,21 @@ async def _total(client: httpx2.AsyncClient, url: httpx2.URL) -> int:
     if not is_object(body):
         return 0
     container: Any = body.get("MediaContainer") or body
-    return int(container.get("totalSize") or container.get("TotalRecordCount") or 0)
+    total = (
+        container.get("totalSize")
+        or container.get("TotalRecordCount")
+        or response.headers.get("X-Plex-Container-Total-Size")
+        or 0
+    )
+    return max(int(total), _offset(url))
 
 
 def page_variants(url: httpx2.URL, total: int) -> list[Variant]:
-    """The same rows of a listing in pages of other sizes, one or more at once."""
+    """The same rows of a listing in pages of other sizes, one or more at once.
+
+    Larger pages come first: they take the fewest requests, so a slow server's
+    time is not spent on small ones alone.
+    """
     names = _paging(url)
     rows = min(total, PAGED_ROWS)
     if names is None or rows <= min(PAGE_SIZES):
@@ -242,7 +266,9 @@ def page_variants(url: httpx2.URL, total: int) -> list[Variant]:
             parallel,
             current=page == now,
         )
-        for page in sorted({now, *(min(page, rows) for page in PAGE_SIZES)})
+        for page in sorted(
+            {now, *(min(page, rows) for page in PAGE_SIZES)}, reverse=True
+        )
         for parallel in PARALLEL
         if parallel == 1 or page < rows
     ]
@@ -350,10 +376,10 @@ def first_read_variants(template: httpx2.URL, shows: list[str]) -> list[Variant]
     ]
 
 
-async def _list_all(
+async def _list_titles(
     provider: BaseMediaServerProvider[Any],
 ) -> tuple[list[str], list[str]]:
-    """List a server as a full sync does.
+    """List a server's titles as a full sync does.
 
     Returns the titles listed without their credits, and the shows of them.
     """
@@ -363,8 +389,6 @@ async def _list_all(
         for item in batch
         if item.credits_etag is not None
     ]
-    if provider.collections is not None:
-        await provider.collections.list_all()
     return [item.id for item in uncredited], [
         item.id for item in uncredited if item.media_type is MediaType.SHOW
     ]
@@ -397,6 +421,31 @@ def limit_cases(server: str, kinds: dict[str, list[Sent]]) -> list[Case]:
             case.note = said
         cases.append(case)
     return cases
+
+
+async def _compare_kinds(
+    client: httpx2.AsyncClient,
+    server: str,
+    kinds: dict[str, list[Sent]],
+    seconds: float,
+) -> list[Timing]:
+    """Send each kind of request a sync makes again in other ways."""
+    timings: list[Timing] = []
+    for kind, sent in sorted(kinds.items()):
+        print(f"Timing {server}: {kind}...", flush=True)
+        slowest = max(sent, key=lambda request: request.seconds).url
+        longest = longest_listing(sent)
+        for what, variants in (
+            ("page size", page_variants(longest, await _total(client, longest))),
+            ("batch size", batch_variants(sent)),
+            ("fields", field_variants(slowest)),
+            ("several at once", separate_variants(sent)),
+        ):
+            if variants:
+                timings.extend(
+                    await compare(client, server, f"{what}: {kind}", variants, seconds)
+                )
+    return timings
 
 
 async def measure_server(
@@ -432,7 +481,21 @@ async def measure_server(
         hooks: dict[str, list[Any]] = {"request": [start], "response": [finish]}
         client.event_hooks = hooks
         try:
-            uncredited, shows = await _list_all(provider)
+            uncredited, shows = await _list_titles(provider)
+            if provider.collections is not None:
+                before = sum(map(len, kinds.values()))
+                started = time.perf_counter()
+                await provider.collections.list_all()
+                took = time.perf_counter() - started
+                timings.append(
+                    Timing(
+                        server,
+                        "every collection and its members, start to finish",
+                        "as Overture reads them",
+                        sum(map(len, kinds.values())) - before,
+                        [took],
+                    )
+                )
             if shows:
                 await provider.get_credits(shows[-1:])
                 [[lookup]] = [
@@ -465,21 +528,7 @@ async def measure_server(
                     sum(request.size for request in sent),
                 )
             )
-        for kind, sent in sorted(kinds.items()):
-            print(f"Timing {server}: {kind}...", flush=True)
-            slowest = max(sent, key=lambda request: request.seconds).url
-            for what, variants in (
-                ("page size", page_variants(slowest, await _total(client, slowest))),
-                ("batch size", batch_variants(sent)),
-                ("fields", field_variants(slowest)),
-                ("several at once", separate_variants(sent)),
-            ):
-                if variants:
-                    timings.extend(
-                        await compare(
-                            client, server, f"{what}: {kind}", variants, seconds
-                        )
-                    )
+        timings.extend(await _compare_kinds(client, server, kinds, seconds))
     except (MediaServerError, httpx2.HTTPError) as exc:
         cases.append(
             Case(server, "", "speed", "read", error=failure(exc) or type(exc).__name__)

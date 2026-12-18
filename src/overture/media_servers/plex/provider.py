@@ -1,9 +1,11 @@
 """Plex media-server adapter."""
 
+lazy import asyncio
 lazy import urllib.parse
 lazy from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 lazy from datetime import datetime
 lazy from functools import partial
+lazy from itertools import batched
 lazy from typing import ClassVar, Literal, override
 
 lazy from overture.config import MediaServerConfig, Settings
@@ -68,6 +70,9 @@ _PLEX_ASSET_FIELD: frozendict[ServerAsset, Literal["thumb", "art", "theme"]] = (
         }
     )
 )
+#: Collections whose members are read at once: 20 took Plex 1.0 s four at a time,
+#: and 3.5 s one by one.
+_COLLECTION_READS = 4
 #: Plex names its library types as Overture names media types.
 _PLEX_MEDIA_TYPES = frozendict(
     {media_type.value: media_type for media_type in MediaType}
@@ -483,10 +488,20 @@ class PlexCollections(ServerCollections):
     @override
     async def list_all(self) -> list[ServerCollection]:
         """Return the collections of every movie and show library."""
-        return [
-            await _server_collection(self._client, item, section)
+        listed = [
+            (item, section)
             for section in await self._provider.get_sections()
             for item in await self._client.get_collections(section.key)
+        ]
+        return [
+            collection
+            for batch in batched(listed, _COLLECTION_READS, strict=False)
+            for collection in await asyncio.gather(
+                *(
+                    _server_collection(self._client, item, section)
+                    for item, section in batch
+                )
+            )
         ]
 
     @override

@@ -88,7 +88,9 @@ sent.
   of other sizes, several at once, and without each field it asks for, with
   the size Overture uses marked "(now)". Credits of shows are read first in
   batches of each size, each size its own shows, and then once more: Jellyfin
-  looks up every person, so the time per credit tells servers apart.
+  looks up every person, so the time per credit tells servers apart. Page
+  sizes are tried on the longest listing of each kind, such as the largest
+  Plex collection, and reading every collection is timed start to finish.
   Overture's own pages and, with its token, TMDB's details with and without
   credits are timed too. It only reads.
   Each comparison takes about 10 seconds; ``--speed 60`` allows a slow server

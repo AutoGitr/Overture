@@ -1,7 +1,8 @@
 """Adapting Plex listings to the shared media-server contract."""
 
+lazy import asyncio
 lazy from collections.abc import AsyncIterator
-lazy from typing import Any, cast
+lazy from typing import Any, cast, override
 
 lazy import pytest
 
@@ -337,6 +338,39 @@ async def test_collections_are_listed_with_their_library_members_and_theme(
         None,
         None,
     )
+
+
+async def test_collection_members_are_read_four_at_a_time_in_the_listed_order(
+    app_config: Settings,
+) -> None:
+    reading = 0
+    most = 0
+
+    class SlowPlexClient(FakePlexClient):
+        @override
+        async def get_collections(self, section_key: str) -> list[dict[str, Any]]:
+            return [{"ratingKey": f"{section_key}-{index}"} for index in range(5)]
+
+        @override
+        async def get_collection_member_ids(self, rating_key: str) -> list[str]:
+            nonlocal reading, most
+            reading += 1
+            most = max(most, reading)
+            await asyncio.sleep(0)
+            reading -= 1
+            return [f"{rating_key}-member"]
+
+    provider = _provider(app_config, SlowPlexClient())
+    assert provider.collections is not None
+
+    found = await provider.collections.list_all()
+
+    ids = [f"{section}-{index}" for section in "12" for index in range(5)]
+    assert [collection.id for collection in found] == ids
+    assert [collection.member_ids for collection in found] == [
+        (f"{key}-member",) for key in ids
+    ]
+    assert most == 4
 
 
 async def test_plex_extracts_movie_and_show_stream_metadata(

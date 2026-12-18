@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 🌟 Enhancements
+
+- **Plex:** A full sync takes less time on a server with many collections, as it reads the members of four at once.
+
 ### 🐛 Bug fixes
 
 - **Jellyfin and Emby:** A full sync of shows with very many cast and crew members completes on a slow server too, instead of failing with a message that the server is unavailable.
