@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.1 - 2026-12-18
+
 ### 🌟 Enhancements
 
 - **Plex:** A full sync takes less time on a server with many collections, as it reads the members of four at once.
