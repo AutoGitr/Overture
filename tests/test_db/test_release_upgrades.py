@@ -18,7 +18,7 @@ lazy from overture.db.models.asset import Asset
 lazy from overture.db.session import Database
 lazy from overture.db.tables import table_models
 lazy from overture.utils.threads import owned_thread
-lazy from scripts.release_database import VARIANTS
+lazy from scripts.release_database import VARIANTS, write
 lazy from scripts.release_metadata import project_version
 
 
@@ -45,6 +45,17 @@ def test_every_release_has_each_database_and_the_current_one_too() -> None:
     assert written == {
         (version, variant) for version in versions for variant in VARIANTS
     }
+
+
+def test_the_current_code_writes_a_row_to_every_table(tmp_path: Path) -> None:
+    write(tmp_path / "current")
+
+    for variant in VARIANTS:
+        path = tmp_path / f"{variant}.db"
+        _restore(tmp_path / f"current.{variant}.sql", path)
+        counts = _row_counts(path)
+        assert counts.keys() == {table.name for table in metadata.sorted_tables}
+        assert [name for name, count in counts.items() if not count] == []
 
 
 def _restore(release: Path, path: Path) -> None:

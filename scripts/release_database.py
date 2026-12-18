@@ -26,7 +26,7 @@ lazy from contextlib import closing
 lazy from datetime import UTC, date, datetime
 lazy from pathlib import Path
 lazy from types import UnionType
-lazy from typing import Any, get_args, get_origin
+lazy from typing import Any, get_args, get_origin, is_typeddict
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "databases"
@@ -55,6 +55,8 @@ def _value(column: Any, annotation: Any, ordinal: int) -> object:
     # A NewType, such as a URL type, is stored as the type it wraps.
     while (wrapped := getattr(python_type, "__supertype__", None)) is not None:
         python_type = wrapped
+    if is_typeddict(python_type):
+        python_type = dict
     values: dict[type, object] = {
         str: f"value {ordinal}",
         int: ordinal,
