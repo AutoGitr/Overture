@@ -9,10 +9,21 @@ lazy from typing import Any
 
 lazy from scripts.verify import __doc__ as verify_doc
 lazy from scripts.verify.checks import servers, verify_overture
-lazy from scripts.verify.common import api_key
+lazy from scripts.verify.common import Case, api_key
 lazy from scripts.verify.report import report
 lazy from scripts.verify.services import check_services, found_sources
+lazy from scripts.verify.speed import measure, speed_report
 lazy from scripts.verify.writes import WriteCheck, compare_writes
+
+
+def finish(args: argparse.Namespace, cases: list[Case], text: str) -> int:
+    """Write or print the report, returning the exit status its *cases* give."""
+    if args.report:
+        args.report.write_text(text)
+        print(f"Wrote {args.report}")
+    else:
+        print(text)
+    return 1 if any(case.problem for case in cases) else 0
 
 
 async def run(args: argparse.Namespace) -> int:
@@ -25,6 +36,13 @@ async def run(args: argparse.Namespace) -> int:
     given = servers(args, verify=verify)
     direct = {server.server: server for server, _, _ in given}
     try:
+        if args.speed:
+            cases, timings = await measure(
+                args,
+                [(server.server, url, secret) for server, url, secret in given],
+                verify=verify,
+            )
+            return finish(args, cases, report(cases) + speed_report(timings))
         found, cases = await found_sources(verify=verify)
         extra.extend(found)
         cases.extend(await verify_overture(args.url, key, extra, direct, verify=verify))
@@ -40,13 +58,7 @@ async def run(args: argparse.Namespace) -> int:
     finally:
         for server in direct.values():
             await server.client.aclose()
-    text = report(cases)
-    if args.report:
-        args.report.write_text(text)
-        print(f"Wrote {args.report}")
-    else:
-        print(text)
-    return 1 if any(case.problem for case in cases) else 0
+    return finish(args, cases, report(cases))
 
 
 def main() -> None:
@@ -77,6 +89,17 @@ def main() -> None:
         help=(
             'Also make, change and delete temporary "zz Overture verify" '
             "collections on each media server given"
+        ),
+    )
+    parser.add_argument(
+        "--speed",
+        type=float,
+        nargs="?",
+        const=10,
+        metavar="SECONDS",
+        help=(
+            "Time Overture and the servers given instead of checking them, for "
+            "about this long per comparison (10 unless given)"
         ),
     )
     sys.exit(asyncio.run(run(parser.parse_args())))

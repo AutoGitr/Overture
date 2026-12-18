@@ -138,6 +138,15 @@ only gets GET requests. `--sources sources.json` adds sources to test. With
 collections on each server and reads back how the server kept them. Give
 Overture's own address rather than a proxy, which may throttle its many reads.
 
+Add `--speed` to time instead of check. It reads each server as a full sync
+does and reports every kind of request by its time and size; one that takes
+longer than Overture waits for an answer is a problem. The slowest of each kind
+is sent again with other page and batch sizes, several at once, and without
+each field, beside the way Overture asks now. Overture's own API is timed, and
+TMDB when its token is given. Each comparison takes about 10 seconds;
+`--speed 60` gives a slow server more. Run it while the servers are otherwise
+idle, and before raising or lowering a page or batch size.
+
 Run it before each release and after changing
 `src/overture/services/collections/` or `src/overture/media_servers/`, and turn
 each problem it reports into a test.

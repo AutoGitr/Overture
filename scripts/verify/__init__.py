@@ -81,6 +81,17 @@ sent.
   one the server makes again by itself is reported. No item, library or other
   collection is changed.
 
+- **Speed**, only with ``--speed``, which times instead of checking: each
+  server given is read by Overture's own clients as a full sync reads it, and
+  every request is timed and held against the time Overture waits for one. The
+  slowest of each kind is then sent again in other ways: in pages and batches
+  of other sizes, several at once, and without each field it asks for, with
+  the size Overture uses marked "(now)". Overture's own pages and, with its
+  token, TMDB's details with and without credits are timed too. It only reads.
+  Each comparison takes about 10 seconds; ``--speed 60`` allows a slow server
+  more. Credits are read for as long, shows first. Run it while nothing else
+  uses the servers, and compare reports made on the same machine.
+
 Create an Overture key under API keys in the menu, and give each media
 server's address and its token or API key. For Overture with Plex, Jellyfin
 and Emby in MEDIA_SERVERS:

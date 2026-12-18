@@ -27,7 +27,7 @@ lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.schemas.assets import TitleAssets
 lazy from overture.schemas.collections import CollectionCapabilities
 lazy from overture.services.auth.credentials import API_KEY_HEADER
-lazy from scripts.verify import cli, common, media_browser, writes
+lazy from scripts.verify import cli, common, media_browser, speed, writes
 lazy from scripts.verify import library as verify_library
 lazy from scripts.verify import plex as verify_plex
 
@@ -515,6 +515,7 @@ def _args(report: Path | None, url: str, **servers: str) -> Any:
         sources=None,
         insecure=False,
         write=False,
+        speed=None,
         **{
             **dict.fromkeys(("plex", "jellyfin", "emby", "radarr", "sonarr")),
             **servers,
@@ -1625,3 +1626,118 @@ async def test_the_tag_plex_files_members_under_is_read_by_the_collections_index
         assert await check.member_tag("c1") == f"{writes.WRITE_PREFIX} regular"
     finally:
         await check.direct.client.aclose()
+
+
+def _credited_jellyfin(request: httpx2.Request) -> httpx2.Response:
+    """A Jellyfin of 300 movies, which looks up at most 50 titles' people at once."""
+    params = request.url.params
+    if request.url.path == "/Library/VirtualFolders":
+        return httpx2.Response(
+            200, json=[{"ItemId": "1", "Name": "Movies", "CollectionType": "movies"}]
+        )
+    if request.url.path == "/Users":
+        return httpx2.Response(
+            200, json=[{"Id": "admin", "Policy": {"IsAdministrator": True}}]
+        )
+    if ids := params.get("ids"):
+        keys = ids.split(",")
+        if len(keys) > 50:
+            return httpx2.Response(400, text="Too many")
+        total = len(keys)
+    elif params.get("includeItemTypes") == "Movie":
+        total = 300
+        start = int(params["startIndex"])
+        keys = [
+            str(key) for key in range(start, min(total, start + int(params["limit"])))
+        ]
+    else:
+        keys, total = [], 0
+    items = [{"Id": key, "Name": key, "Etag": "e"} for key in keys]
+    return httpx2.Response(200, json={"Items": items, "TotalRecordCount": total})
+
+
+async def test_the_speed_run_times_a_syncs_reads_and_other_ways_to_ask(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        match request.url.host:
+            case "jellyfin-server.test":
+                return _credited_jellyfin(request)
+            case "api.themoviedb.org":
+                return httpx2.Response(200, json={"results": [{"id": 1}]})
+            case _:
+                return httpx2.Response(200, json=[])
+
+    original = httpx2.AsyncClient
+
+    def client(**kwargs: Any) -> httpx2.AsyncClient:
+        return original(transport=httpx2.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(httpx2, "AsyncClient", client)
+    monkeypatch.setenv("OVERTURE_API_KEY", "key")
+    monkeypatch.setenv("JELLYFIN_API_KEY", "jelly-secret")
+    for name in ("URL", "API_KEY"):
+        monkeypatch.delenv(f"MEDIA_SERVER_PLEX_{name}", raising=False)
+    monkeypatch.setenv("TMDB_READ_ACCESS_TOKEN", "tmdb-secret")
+    path = tmp_path / "report.md"
+    args = _args(path, "http://overture.test", jellyfin="http://jellyfin-server.test")
+    args.speed = 30
+
+    assert await cli.run(args) == 0
+
+    text = path.read_text()
+    assert "| /Items (People by ID) | 12 |" in text
+    assert "## jellyfin: page size: /Items (Movie)" in text
+    assert "| pages of 300, 1 at once (now) | 1 |" in text
+    assert "| pages of 100, 4 at once | 3 |" in text
+    assert "| 25 IDs, 1 at once (now) | 4 |" in text
+    assert "| 10 IDs, 4 at once | 10 |" in text
+    # A variant the server refuses is named, not a fault of Overture's.
+    [refused] = [line for line in text.splitlines() if "| 100 IDs, 1 at once" in line]
+    assert "HTTP 400" in refused
+    assert "| without MediaSources | 1 |" in text
+    assert "| /api/library/items | 1 |" in text
+    assert "| facts and aggregate_credits | 1 |" in text
+    assert "secret" not in text
+    assert {request.method for request in seen} == {"GET"}
+
+
+def test_a_request_slower_than_overture_waits_is_a_problem() -> None:
+    sent = [speed.Sent(httpx2.URL("http://plex.test/library/sections/1/all"), 33, 1)]
+    quick = [speed.Sent(httpx2.URL("http://plex.test/identity"), 16, 1)]
+
+    [slow, near] = speed.limit_cases("plex", {"slow": sent, "near": quick}, 30)
+
+    assert slow.problem == "a request took 33.0 s, and Overture waits 30 s"
+    assert (near.problem, near.note) == (
+        "",
+        "a request took 16.0 s, and Overture waits 30 s",
+    )
+
+
+def test_plex_items_named_in_the_path_are_asked_for_in_other_batches() -> None:
+    ids = [str(key) for key in range(60)]
+    url = httpx2.URL(f"http://plex.test/library/metadata/{','.join(ids)}?a=1")
+    sent = speed.Sent(url, 1, 1)
+    assert sent.kind == "/library/metadata/*"
+
+    variants = {variant.label: variant for variant in speed.batch_variants([sent])}
+
+    assert variants["60 IDs, 1 at once"].current
+    halves = variants["50 IDs, 4 at once"].urls
+    assert [str(half) for half in halves] == [
+        f"http://plex.test/library/metadata/{','.join(ids[:50])}?a=1",
+        f"http://plex.test/library/metadata/{','.join(ids[50:])}?a=1",
+    ]
+
+
+async def test_a_comparison_names_what_its_time_did_not_reach() -> None:
+    async with httpx2.AsyncClient() as client:
+        [timing] = await speed.compare(
+            client, "plex", "x", [speed.Variant("y", [])], seconds=-1
+        )
+    assert "not measured" in timing.error
+    assert "| y | 0 |  |" in speed.speed_report([timing])
