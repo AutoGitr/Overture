@@ -1,4 +1,5 @@
 <script lang="ts" generics="T extends string">
+  import type { UnavailableSources } from "../../features/operations/assetsPopup";
   import { present } from "../../utils/present";
   import GripVertical from "@lucide/svelte/icons/grip-vertical";
 
@@ -7,7 +8,7 @@
     selectedSources,
     required = [],
     labels,
-    disabledSources = [],
+    unavailable = {},
     storageKey,
     ontoggle,
     onmove,
@@ -17,8 +18,8 @@
     /** Always used: each marks a place in the order, which moves but has no switch. */
     required?: readonly T[];
     labels: Readonly<Record<T, string>>;
-    /** Catalog sources, unavailable while OvertureDB is off. */
-    disabledSources?: readonly string[];
+    /** Why each source that cannot be used now cannot be. */
+    unavailable?: UnavailableSources;
     storageKey: string;
     ontoggle: (source: T) => void;
     onmove: (source: T, target: T) => void;
@@ -30,7 +31,7 @@
   let pointerDragStartY = $state(0);
 
   function sourceDisabled(source: T) {
-    return disabledSources.includes(source);
+    return unavailable[source] !== undefined;
   }
 
   function resetPointerDrag() {
@@ -148,7 +149,7 @@
           <span>
             {labels[source]}
             {#if disabled}
-              <span class="hint">- enable OvertureDB first</span>
+              <span class="hint">- {unavailable[source]}</span>
             {/if}
           </span>
         </label>

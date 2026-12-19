@@ -50,6 +50,7 @@ lazy from tests.helpers.factories import (
     file_of,
 )
 lazy from tests.helpers.media_servers import TEST_SERVER_ID
+lazy from tests.helpers.mediux import no_mediux
 lazy from tests.helpers.runtime_helpers import (
     NoopDownloads,
     NoopProviderRegistry,
@@ -152,6 +153,7 @@ def _art_service(
             database=database,
             provider_registry=registry,
             tmdb_client=tmdb_client or unused(TMDBClient),
+            mediux=no_mediux(),
             app_config=app_config,
         ),
         image_clients=image_clients or unused(ProxyClientManager),
@@ -658,6 +660,55 @@ async def test_save_art_returns_and_announces_the_item_as_stored(
             {"item": result.item.model_dump(mode="json"), "source": "art.save"},
         )
     ]
+
+
+async def test_choices_for_several_slots_are_saved_together_or_not_at_all(
+    db_session: AsyncSession,
+    media_item_factory: MediaItemFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    async def accept(_target_url: str, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(choice, "_validate_art_url", accept)
+    db_session.add(media_item_factory())
+    await db_session.commit()
+    publisher = FakePublisher()
+    service = _art_service(
+        app_config=app_config, database=database, publisher=publisher
+    )
+
+    def chosen(
+        art_type: ArtType, name: str, season_id: int | None = None
+    ) -> module.ArtChoice:
+        url = f"https://image.tmdb.org/t/p/original/{name}.jpg"
+        size = (3840, 2160) if art_type is ArtType.BACKGROUND else (1000, 1500)
+        return module.ArtChoice(
+            art_type, SaveArtRequest(url=url, width=size[0], height=size[1]), season_id
+        )
+
+    with pytest.raises(InvalidRequestError, match="season_poster"):
+        await service.save_each(
+            1,
+            [
+                chosen(ArtType.POSTER, "lost"),
+                chosen(ArtType.SEASON_POSTER, "gone", season_id=404),
+            ],
+        )
+    assert publisher.broadcasts == []
+
+    queued, item = await service.save_each(
+        1, [chosen(ArtType.POSTER, "a"), chosen(ArtType.BACKGROUND, "b")]
+    )
+
+    assert [job is not None for job in queued] == [True, True]
+    assert item.assets.poster.url == "https://image.tmdb.org/t/p/original/a.jpg"
+    assert item.assets.background.url == "https://image.tmdb.org/t/p/original/b.jpg"
+    # The title is announced once, however many of its slots changed.
+    assert [event for event, _ in publisher.broadcasts] == ["library.item.upserted"]
 
 
 # --- get_art_sources guard clauses --------------------------------------------------

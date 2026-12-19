@@ -198,4 +198,36 @@ describe("ArtSlotPanel", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Cancel URL entry" }));
     expect(screen.queryByLabelText("Image URL")).toBeNull();
   });
+
+  it("offers Mediux Sets for what Overture holds, while Mediux is on", async () => {
+    mockFetchRoutes({
+      "/api/library/items/1/art/poster/sources": {
+        sources: { mediux: [artCandidate({ source: "mediux", creator: "maker" })] },
+      },
+      "/api/library/items/1/art-sets": { sets: [] },
+      "/api/collections/12/art/background/sources": { sources: {} },
+      "/api/collections/12/art-sets": { sets: [] },
+      "/api/tmdb/movie/348/art/poster/sources": { sources: {} },
+    });
+    const browse = () => screen.queryByRole("button", { name: "Browse Mediux Sets" });
+    const unsaved = renderWithQueryClient(ArtSlotPanel, { slot: tmdbSlot, item: null });
+    expect(browse()).toBeNull();
+    unsaved.unmount();
+
+    const panel = renderWithQueryClient(ArtSlotPanel, { slot: itemSlot, item });
+    expect(await screen.findByRole("heading", { name: "MEDIUX" })).toBeInTheDocument();
+    await fireEvent.click(browse()!);
+    expect(await screen.findByText("Mediux has no Sets for this title.")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("button", { name: "Close popup" }));
+    expect(screen.queryByText("Mediux has no Sets for this title.")).toBeNull();
+    settingsState.load(appSettings({ auto_match_art: false, mediux_art: false }));
+    await tick();
+    expect(browse()).toBeNull();
+    panel.unmount();
+
+    settingsState.load(appSettings({ auto_match_art: false }));
+    renderWithQueryClient(ArtSlotPanel, { slot: collectionSlot, item: null });
+    await fireEvent.click(browse()!);
+    expect(await screen.findByText("Mediux has no Sets for this collection.")).toBeInTheDocument();
+  });
 });

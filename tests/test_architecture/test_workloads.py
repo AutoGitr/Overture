@@ -11,6 +11,10 @@ lazy from pydantic import SecretStr
 lazy from sqlalchemy.ext.asyncio import AsyncEngine
 
 lazy from overture.config import Settings
+lazy from overture.db.models.media_collection import (
+    MediaCollection,
+    MediaCollectionMember,
+)
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     CollectionOrder,
@@ -45,6 +49,8 @@ lazy from overture.schemas.renamer import (
     RenameRequest,
     RenameStatus,
 )
+lazy from overture.services.art.service import ArtService
+lazy from overture.services.art.sets import ArtSets
 lazy from overture.services.collections.service import CollectionsService
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.removal import AssetRemover
@@ -65,6 +71,7 @@ lazy from tests.helpers.collection_fakes import (
 lazy from tests.helpers.collection_helpers import library_rule
 lazy from tests.helpers.factories import JPEG
 lazy from tests.helpers.media_servers import TEST_SERVER_ID, served_item
+lazy from tests.helpers.mediux import FakeMediux, image, set_row, set_title
 lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
     FINISHED,
@@ -278,6 +285,32 @@ async def _preset_uses(bed: Bed) -> object:
     return await bed.service.preset_uses.read_all()
 
 
+async def _collection_set(bed: Bed) -> object:
+    """Read what a Mediux Set holds for a collection and each of its movies."""
+    async with bed.database.write_session() as session:
+        row = await session.get_one(MediaCollection, bed.regular)
+        row.tmdb_collection_id = 10
+        row.last_synced_at = utc_now()
+        for number in (1, 2, 3):
+            await session.merge(
+                MediaCollectionMember(
+                    collection_id=bed.regular, media_item_id=number, position=number
+                )
+            )
+    movies = [set_title(number, poster=image(number)) for number in (1, 2, 3)]
+    mediux = FakeMediux(
+        {
+            "/collections/tmdb/10": "/collections/10",
+            "/collection-set/1": set_row(1, collection=set_title(10, movies=movies)),
+            **{f"/movies/tmdb/{number}": f"/movies/{number}" for number in (1, 2, 3)},
+        }
+    )
+    sets = ArtSets(database=bed.database, mediux=mediux.client, art=unused(ArtService))
+    held = await sets.of_collection(bed.regular, 1)
+    assert len(held.pieces) == 3
+    return held
+
+
 def _misnamed(bed: Bed) -> list[tuple[Path, Path]]:
     """Put a misnamed poster in three titles' folders, as a Renamer scan lists them.
 
@@ -341,13 +374,16 @@ OPERATIONS: dict[str, tuple[Operation, int]] = {
         lambda bed: bed.service.themes.remove(bed.regular, AssetRemoval()),
         12,
     ),
+    # Storing its members is five of them.
+    "collection Set": (_collection_set, 13),
     "renamer rename": (_renamer_rename, 24),
     "renamer delete": (_renamer_delete, 5),
 }
 
-#: Operations on titles' files, and how many title rows each loads: those of
-#: the titles holding the files, read again to refresh and announce them.
-_TITLE_ROWS = {"renamer rename": 12, "renamer delete": 6}
+#: Operations that load titles, and how many rows of them each loads. One on
+#: files loads the titles holding them, read again to refresh and announce
+#: them; a Set loads its collection's movies.
+_TITLE_ROWS = {"renamer rename": 12, "renamer delete": 6, "collection Set": 3}
 
 
 async def _measure(bed: Bed, operation: Operation) -> Workload:

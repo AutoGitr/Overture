@@ -1,4 +1,4 @@
-"""Artwork candidates for one slot, from TMDB, the media server and OvertureDB.
+"""Artwork candidates for one slot, from every source that offers art.
 
 The source picker and the matcher both read candidates through here, so they
 offer and compare the same images under the same settings.
@@ -6,7 +6,7 @@ offer and compare the same images under the same settings.
 
 lazy import asyncio
 lazy import logging
-lazy from collections.abc import Coroutine, Sequence
+lazy from collections.abc import Coroutine, Mapping, Sequence
 lazy from dataclasses import dataclass, field
 lazy from typing import Any, Self
 
@@ -18,14 +18,15 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.settings import AppSettings, get_app_settings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
+    ArtLanguageFilter,
     ArtSource,
     ArtType,
     AspectRatioTolerance,
     CatalogMediaType,
     CollectionPosterStyle,
     MediaType,
-    TmdbLanguageFilter,
 )
+lazy from overture.integrations.mediux import MediuxClient, MediuxTitle
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.media_servers.registry import Provider, ProviderRegistry
 lazy from overture.repositories.catalog import CatalogRepository
@@ -63,19 +64,21 @@ def _pixels(candidate: ArtCandidate) -> int:
 class CandidatePolicy:
     """The settings that decide which candidates are offered."""
 
-    tmdb_language_filter: TmdbLanguageFilter
+    art_language_filter: ArtLanguageFilter
     aspect_ratio_tolerance: AspectRatioTolerance
     disable_media_server_art: bool
     skip_media_server_tmdb_urls: bool
+    mediux_art: bool
 
     @classmethod
     def of(cls, settings: AppSettings) -> Self:
         """Return the policy the saved settings describe."""
         return cls(
-            tmdb_language_filter=settings.tmdb_language_filter,
+            art_language_filter=settings.art_language_filter,
             aspect_ratio_tolerance=settings.aspect_ratio_tolerance,
             disable_media_server_art=settings.disable_media_server_art,
             skip_media_server_tmdb_urls=settings.skip_media_server_tmdb_urls,
+            mediux_art=settings.mediux_art,
         )
 
     def accepts(self, candidate: ArtCandidate, art_type: ArtType) -> bool:
@@ -113,13 +116,13 @@ class CandidateSources:
 def in_source_order(
     by_source: dict[str, list[ArtCandidate]],
 ) -> dict[str, list[ArtCandidate]]:
-    """*by_source* as the art panel lists it, TMDB first, OvertureDB last.
+    """*by_source* as the art panel lists it: TMDB, Mediux, others, OvertureDB.
 
-    TMDB and OvertureDB each keep everything they offer, even when OvertureDB
-    chose a TMDB image; media servers and members drop any image TMDB,
-    OvertureDB or an earlier server already offers.
+    TMDB, Mediux and OvertureDB each keep everything they offer, even when
+    OvertureDB chose an image of another; media servers and members drop any
+    image those or an earlier server already offer.
     """
-    own = {ArtSource.TMDB, ArtSource.OVERTUREDB}
+    own = {ArtSource.TMDB, ArtSource.MEDIUX, ArtSource.OVERTUREDB}
     held = {c.url for name in own for c in by_source.get(name, ())}
     unique: dict[str, list[ArtCandidate]] = {}
     for name, candidates in by_source.items():
@@ -128,8 +131,31 @@ def in_source_order(
         else:
             unique[name] = [c for c in candidates if c.url not in held]
             held.update(c.url for c in unique[name])
-    rank: dict[str, int] = {ArtSource.TMDB: 0, ArtSource.OVERTUREDB: 2}
-    return dict(sorted(unique.items(), key=lambda pair: rank.get(pair[0], 1)))
+    rank: dict[str, int] = {
+        ArtSource.TMDB: 0,
+        ArtSource.MEDIUX: 1,
+        ArtSource.OVERTUREDB: 3,
+    }
+    return dict(sorted(unique.items(), key=lambda pair: rank.get(pair[0], 2)))
+
+
+def mediux_title(owner: MediaItem | MediaCollection) -> MediuxTitle:
+    """Return how Mediux is asked about a title or a collection."""
+    if isinstance(owner, MediaCollection):
+        return MediuxTitle(
+            CatalogMediaType.COLLECTION,
+            owner.title,
+            year=None,
+            tmdb_id=owner.tmdb_collection_id,
+        )
+    return MediuxTitle(
+        CatalogMediaType(owner.media_type),
+        owner.title,
+        year=owner.year,
+        tmdb_id=owner.tmdb_id,
+        imdb_id=owner.imdb_id,
+        tvdb_id=owner.tvdb_id,
+    )
 
 
 class ArtCandidates:
@@ -141,11 +167,13 @@ class ArtCandidates:
         database: Database,
         provider_registry: ProviderRegistry,
         tmdb_client: TMDBClient,
+        mediux: MediuxClient,
         app_config: Settings,
     ) -> None:
         self._database = database
         self._providers = provider_registry
         self._tmdb = tmdb_client
+        self._mediux = mediux
         self._app_config = app_config
 
     async def gather(
@@ -157,17 +185,23 @@ class ArtCandidates:
         season_num: int | None,
         policy: CandidatePolicy,
         include_overturedb: bool,
+        ranked: bool = True,
     ) -> CandidateSources:
         """Return the slot's candidates; a failing source is reported and skipped.
 
         A season poster names its season by ID for the media server and by
-        number for TMDB and OvertureDB. The media server is asked only about
-        stored items, which it can hold.
+        number for the others. The media server is asked only about stored
+        items, which it can hold. *ranked* lists each source's best art first,
+        which a caller that compares every candidate has no use for.
         """
         lookups: dict[str, Coroutine[Any, Any, list[ArtCandidate]]] = {}
         if self._app_config.tmdb_configured and item.tmdb_id:
             lookups[ArtSource.TMDB] = self._tmdb_candidates(
                 item, art_type, season_num, policy
+            )
+        if policy.mediux_art:
+            lookups[ArtSource.MEDIUX] = self.mediux_art(
+                mediux_title(item), art_type, season_num, policy, ranked=ranked
             )
         if include_overturedb:
             lookups[ArtSource.OVERTUREDB] = self._overturedb_candidates(
@@ -200,7 +234,42 @@ class ArtCandidates:
             item.tmdb_id,
             art_type,
             season_num=season_num,
-            language_filter=policy.tmdb_language_filter,
+            language_filter=policy.art_language_filter,
+        )
+        return [c for c in candidates if policy.accepts(c, art_type)]
+
+    async def expect(
+        self, titles: Mapping[CatalogMediaType, int], policy: CandidatePolicy
+    ) -> None:
+        """Ready the sources for a run over many *titles*.
+
+        Mediux says once which titles it has art for. Without that each title
+        is asked about, so a failed read only costs time.
+        """
+        if not policy.mediux_art:
+            return
+        for family, count in titles.items():
+            await attempt(
+                f"Reading Mediux's {family} index",
+                self._mediux.load_index(family, count),
+            )
+
+    async def mediux_art(
+        self,
+        title: MediuxTitle,
+        art_type: ArtType,
+        season_num: int | None,
+        policy: CandidatePolicy,
+        *,
+        ranked: bool = True,
+    ) -> list[ArtCandidate]:
+        """Return Mediux's art for a slot, the most downloaded Sets' first."""
+        candidates = await self._mediux.art_candidates(
+            title,
+            art_type,
+            season_num=season_num,
+            language_filter=policy.art_language_filter,
+            ranked=ranked,
         )
         return [c for c in candidates if policy.accepts(c, art_type)]
 
@@ -253,9 +322,12 @@ class ArtCandidates:
             return CandidateSources()
         entry, posters = await self._collection_entry(collection)
         lookups: dict[str, Coroutine[Any, Any, list[ArtCandidate]]] = {}
-        if self._app_config.tmdb_configured and collection.tmdb_collection_id:
-            lookups[ArtSource.TMDB] = self._collection_tmdb(
-                collection.tmdb_collection_id, art_type, policy
+        if collection.tmdb_collection_id:
+            lookups = self._franchise_lookups(
+                mediux_title(collection),
+                collection.tmdb_collection_id,
+                art_type,
+                policy,
             )
         elif self._app_config.tmdb_configured and person is not None:
             lookups[ArtSource.TMDB] = self._person_tmdb(person, policy)
@@ -290,6 +362,33 @@ class ArtCandidates:
             found.errors,
         )
 
+    async def gather_franchise(
+        self, tmdb_id: int, art_type: ArtType, policy: CandidatePolicy
+    ) -> CandidateSources:
+        """Return the art of a TMDB collection Overture holds nothing of."""
+        title = MediuxTitle(
+            CatalogMediaType.COLLECTION, name="", year=None, tmdb_id=tmdb_id
+        )
+        return await _resolve(
+            f"TMDB collection {tmdb_id}",
+            self._franchise_lookups(title, tmdb_id, art_type, policy),
+        )
+
+    def _franchise_lookups(
+        self,
+        title: MediuxTitle,
+        tmdb_id: int,
+        art_type: ArtType,
+        policy: CandidatePolicy,
+    ) -> dict[str, Coroutine[Any, Any, list[ArtCandidate]]]:
+        """The services that know a TMDB collection by its ID."""
+        lookups: dict[str, Coroutine[Any, Any, list[ArtCandidate]]] = {}
+        if self._app_config.tmdb_configured:
+            lookups[ArtSource.TMDB] = self._collection_tmdb(tmdb_id, art_type, policy)
+        if policy.mediux_art:
+            lookups[ArtSource.MEDIUX] = self.mediux_art(title, art_type, None, policy)
+        return lookups
+
     async def member_backgrounds(
         self,
         title: str,
@@ -312,7 +411,7 @@ class ArtCandidates:
                         media_type,
                         tmdb_id,
                         ArtType.BACKGROUND,
-                        language_filter=policy.tmdb_language_filter,
+                        language_filter=policy.art_language_filter,
                     ),
                 )
                 for media_type, tmdb_id in members
@@ -369,7 +468,7 @@ class ArtCandidates:
                 CatalogMediaType.COLLECTION,
                 tmdb_id,
                 art_type,
-                language_filter=policy.tmdb_language_filter,
+                language_filter=policy.art_language_filter,
             )
             if policy.accepts(candidate, art_type)
         ]

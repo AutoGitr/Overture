@@ -8,15 +8,17 @@ import type {
   ThemeSourceStep,
 } from "../../../generated/rest/types.gen";
 import {
+  ART_SOURCE_LABELS,
   ASSET_LABELS,
   CATALOG_SOURCES,
   DEFAULT_ART_SOURCE_ORDER as GENERATED_ART_SOURCE_ORDER,
-  DEFAULT_THEME_SOURCE_ORDER as GENERATED_THEME_SOURCE_ORDER,
   MATCH_THRESHOLD_MAX,
   PERFECT_MATCH_ONLY,
+  THEME_SOURCE_LABELS,
 } from "../../../generated/settings";
 
 import type { JobStatus } from "../../stores/jobLifecycleState.svelte";
+import { keysOf } from "../../utils/records";
 import {
   chooseEveryCollection,
   filterAvailableValues,
@@ -57,8 +59,12 @@ export type AssetsConfig = {
   save: () => void;
 };
 
-export const DEFAULT_ART_SOURCE_ORDER: ArtAssetSource[] = [...GENERATED_ART_SOURCE_ORDER];
-export const DEFAULT_THEME_SOURCE_ORDER: ThemeAssetSource[] = [...GENERATED_THEME_SOURCE_ORDER];
+/** Every art source a run can use, in the order they are first listed. */
+export const ART_SOURCES: readonly ArtAssetSource[] = keysOf(ART_SOURCE_LABELS);
+/** The art sources chosen until the user chooses; the others are offered unticked. */
+export const DEFAULT_ART_SOURCES: ArtAssetSource[] = [...GENERATED_ART_SOURCE_ORDER];
+/** Every theme source a run can use, all of them chosen until the user chooses. */
+export const THEME_SOURCES: ThemeAssetSource[] = keysOf(THEME_SOURCE_LABELS);
 
 /** Clamp a stored Assets-run threshold to the range the backend accepts. */
 export function clampThreshold(value: number): number {
@@ -101,18 +107,15 @@ export function selectedIncludesShowLibrary(
 }
 
 /**
- * Reorder a stored source order, dropping unknown entries. A missing default
- * follows the one before it in *defaults*, or leads, so a source an order
- * leaves out sits below Current selection, which leads the defaults.
+ * Reorder a stored source order, dropping unknown entries. A missing source
+ * follows the one before it in *known*, or leads, so a source an order
+ * leaves out sits below Current selection, which leads them.
  */
-export function normaliseSourceOrder<T extends string>(
-  value: string[],
-  defaults: readonly T[],
-): T[] {
-  const valid: ReadonlySet<string> = new Set(defaults);
+export function normaliseSourceOrder<T extends string>(value: string[], known: readonly T[]): T[] {
+  const valid: ReadonlySet<string> = new Set(known);
   const ordered = value.filter((source): source is T => valid.has(source));
   let previous: T | undefined;
-  for (const source of defaults) {
+  for (const source of known) {
     if (!ordered.includes(source)) {
       ordered.splice(previous === undefined ? 0 : ordered.indexOf(previous) + 1, 0, source);
     }
@@ -124,27 +127,34 @@ export function normaliseSourceOrder<T extends string>(
 /** Filter a stored source selection down to known sources, with every *required* one. */
 export function normaliseSelectedSources<T extends string>(
   value: string[],
-  defaults: readonly T[],
+  known: readonly T[],
   required: readonly T[],
 ): T[] {
-  const valid: ReadonlySet<string> = new Set(defaults);
+  const valid: ReadonlySet<string> = new Set(known);
   const chosen = value.filter((source): source is T => valid.has(source));
   return [...required.filter((source) => !chosen.includes(source)), ...chosen];
 }
 
-/** Whether a source is a curated catalog, which only an enabled OvertureDB provides. */
-function isCatalogSource(source: string): boolean {
-  return CATALOG_SOURCES.some((catalog) => catalog === source);
+/** Why each source that cannot be used now cannot be, by its key. */
+export type UnavailableSources = Readonly<Partial<Record<string, string>>>;
+
+/** The sources that whatever provides them being off makes unavailable. */
+export function unavailableSources(on: { catalog: boolean; mediux: boolean }): UnavailableSources {
+  return {
+    ...(!on.catalog &&
+      Object.fromEntries(CATALOG_SOURCES.map((source) => [source, "enable OvertureDB first"]))),
+    ...(!on.mediux && { mediux: "turned off in Settings" }),
+  };
 }
 
 /** Return the ordered sources that are both selected and currently usable. */
 export function enabledSources<T extends string>(
   sourceOrder: T[],
   selectedSources: T[],
-  catalogEnabled: boolean,
+  unavailable: UnavailableSources,
 ): T[] {
   return sourceOrder.filter(
-    (source) => selectedSources.includes(source) && (!isCatalogSource(source) || catalogEnabled),
+    (source) => selectedSources.includes(source) && unavailable[source] === undefined,
   );
 }
 
@@ -155,16 +165,6 @@ export function moveOrderedSource<T extends string>(sourceOrder: T[], source: T,
   const reordered = sourceOrder.filter((entry) => entry !== source);
   reordered.splice(targetIndex === -1 ? reordered.length : targetIndex, 0, source);
   return reordered;
-}
-
-/** Return whether a source is unavailable (currently catalog sources, when disabled). */
-export function sourceDisabled(source: string, catalogEnabled: boolean): boolean {
-  return isCatalogSource(source) && !catalogEnabled;
-}
-
-/** Return the list of sources that should render as disabled. */
-export function disabledSources(catalogEnabled: boolean): readonly string[] {
-  return catalogEnabled ? [] : CATALOG_SOURCES;
 }
 
 export type AssetsRequestParams = {

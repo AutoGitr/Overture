@@ -8,7 +8,6 @@ import {
   artTypeSummary,
   buildAssetsRequest,
   buildAssetsStopRequest,
-  disabledSources,
   enabledSources,
   libraryIds,
   collectionSummary,
@@ -18,10 +17,10 @@ import {
   restoreLibrarySelection,
   selectAllLibraries,
   selectedIncludesShowLibrary,
-  sourceDisabled,
   sourceSummary,
   workflowStatusLabel,
   workflowSummary,
+  unavailableSources,
 } from "../../../../lib/features/operations/assetsPopup";
 
 function library(id: string, title: string): LibrarySectionRead {
@@ -83,22 +82,13 @@ describe("source order helpers", () => {
     ).toEqual(["current_selection", "overturedb"]);
   });
 
-  it("filters enabled sources by selection and catalog availability", () => {
-    expect(enabledSources(["local_art_matching", "overturedb"], ["overturedb"], false)).toEqual([]);
-    expect(enabledSources(["local_art_matching", "overturedb"], ["overturedb"], true)).toEqual([
-      "overturedb",
+  it("filters enabled sources by selection and by what is on", () => {
+    const order = ["local_art_matching", "overturedb", "mediux"];
+    expect(enabledSources(order, ["mediux", "overturedb"], {})).toEqual(["overturedb", "mediux"]);
+    expect(enabledSources(order, order, { overturedb: "off" })).toEqual([
+      "local_art_matching",
+      "mediux",
     ]);
-    expect(enabledSources(["youtube_search", "themerrdb"], ["themerrdb"], false)).toEqual([]);
-    expect(enabledSources(["youtube_search", "themerrdb"], ["themerrdb"], true)).toEqual([
-      "themerrdb",
-    ]);
-    expect(
-      enabledSources(
-        ["local_art_matching", "overturedb"],
-        ["local_art_matching", "overturedb"],
-        true,
-      ),
-    ).toEqual(["local_art_matching", "overturedb"]);
   });
 
   it("moves a source next to a target without mutating the input", () => {
@@ -111,14 +101,13 @@ describe("source order helpers", () => {
     expect(moveOrderedSource(order, "overturedb", "overturedb")).toBe(order);
   });
 
-  it("reports catalog sources as disabled only when the catalog is off", () => {
-    expect(sourceDisabled("overturedb", false)).toBe(true);
-    expect(sourceDisabled("overturedb", true)).toBe(false);
-    expect(sourceDisabled("themerrdb", false)).toBe(true);
-    expect(sourceDisabled("themerrdb", true)).toBe(false);
-    expect(sourceDisabled("local_art_matching", false)).toBe(false);
-    expect(disabledSources(false)).toEqual(["overturedb", "themerrdb"]);
-    expect(disabledSources(true)).toEqual([]);
+  it("says why a source that is off cannot be used", () => {
+    expect(unavailableSources({ catalog: true, mediux: true })).toEqual({});
+    expect(unavailableSources({ catalog: false, mediux: false })).toEqual({
+      overturedb: "enable OvertureDB first",
+      themerrdb: "enable OvertureDB first",
+      mediux: "turned off in Settings",
+    });
   });
 });
 

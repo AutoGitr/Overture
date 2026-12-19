@@ -15,8 +15,10 @@ lazy from overture.db.ledger import read_asset, select_art
 lazy from overture.db.models.catalog import CatalogItem
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
+lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
+    ArtLanguageFilter,
     ArtSource,
     ArtType,
     AssetStatus,
@@ -24,9 +26,9 @@ lazy from overture.domain import (
     MediaType,
     ServerAsset,
     ThemeIdSource,
-    TmdbLanguageFilter,
     TmdbSearchBy,
 )
+lazy from overture.integrations.mediux import MediuxClient
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import (
     TMDBClient,
@@ -68,6 +70,7 @@ lazy from tests.helpers.factories import (
     seed_asset,
     theme_of,
 )
+lazy from tests.helpers.mediux import FakeMediux, asset, image_url, no_mediux
 lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
@@ -178,6 +181,7 @@ def _asset_services(
     database: Database,
     tmdb: TMDBClient,
     downloads: DownloadQueue | None = None,
+    mediux: MediuxClient | None = None,
 ) -> tuple[art_module.ArtService, ThemesService]:
     asset_storage = AssetStorage(app_config=app_config)
     downloads_svc = downloads or unused(DownloadQueue)
@@ -200,6 +204,7 @@ def _asset_services(
                 database=database,
                 provider_registry=NoopProviderRegistry(),
                 tmdb_client=tmdb,
+                mediux=mediux or no_mediux(),
                 app_config=app_config,
             ),
             image_clients=unused(ProxyClientManager),
@@ -223,6 +228,7 @@ def _service(
     database: Database,
     tmdb: TMDBClient | None = None,
     downloads: DownloadQueue | None = None,
+    mediux: MediuxClient | None = None,
 ) -> TmdbItemsService:
     tmdb_client = tmdb or FakeTmdb()
     downloads = downloads or RecordingDownloads()
@@ -231,6 +237,7 @@ def _service(
         database=database,
         tmdb=tmdb_client,
         downloads=downloads,
+        mediux=mediux,
     )
     return TmdbItemsService(
         app_config=app_config,
@@ -666,11 +673,11 @@ async def test_catalog_collection_art_uses_saved_candidate_policy(
             art_type: ArtType,
             *,
             season_num: int | None = None,
-            language_filter: TmdbLanguageFilter = TmdbLanguageFilter.EN_NULL,
+            language_filter: ArtLanguageFilter = ArtLanguageFilter.EN_NULL,
         ) -> list[ArtCandidate]:
             assert media_type == CatalogMediaType.COLLECTION
             assert tmdb_id == 10
-            assert language_filter == TmdbLanguageFilter.EN_NULL
+            assert language_filter == ArtLanguageFilter.EN_NULL
             return [
                 ArtCandidate(
                     url=f"{IMAGE}/poster.jpg",
@@ -701,6 +708,32 @@ async def test_catalog_collection_art_uses_saved_candidate_policy(
         )
     async with database.read_session() as session:
         assert await _items(session) == []
+
+
+async def test_a_catalog_collection_offers_mediux_art_without_tmdb(
+    app_config: Settings, database: Database
+) -> None:
+    mediux = FakeMediux(
+        {
+            "/collections/tmdb/10": "/collections/10",
+            "/collections/10/assets": {"posters": [asset(1)], "backdrops": []},
+        }
+    )
+    service = _service(app_config=app_config, database=database, mediux=mediux.client)
+
+    async def offered() -> dict[str, list[str]]:
+        found = await service.art_sources(
+            CatalogMediaType.COLLECTION, 10, ArtType.POSTER, None
+        )
+        return {
+            source: [art.url for art in listed]
+            for source, listed in found.sources.items()
+        }
+
+    assert await offered() == {"mediux": [image_url(1)]}
+    async with database.write_session() as session:
+        await session.merge(AppSettings(mediux_art=False))
+    assert await offered() == {}
 
 
 class FakeTmdbFinder(FakeTmdb):

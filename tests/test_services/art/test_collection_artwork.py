@@ -33,6 +33,7 @@ lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     ArtGeneration,
+    ArtLanguageFilter,
     ArtSource,
     ArtStyle,
     ArtType,
@@ -43,7 +44,6 @@ lazy from overture.domain import (
     ImageSize,
     MediaType,
     ServerAsset,
-    TmdbLanguageFilter,
     TmdbPersonRole,
 )
 lazy from overture.integrations.proxy import ProxyClientManager
@@ -95,6 +95,7 @@ lazy from tests.helpers.collection_helpers import (
     stored_collection,
 )
 lazy from tests.helpers.factories import seed_asset, server_ref
+lazy from tests.helpers.mediux import no_mediux
 lazy from tests.helpers.runtime_helpers import NoopProviderRegistry, art_service, unused
 
 URL = "https://image.tmdb.org/t/p/original/collection.jpg"
@@ -586,7 +587,7 @@ async def test_collection_candidates_share_source_policy_and_catalog_toggle(
             art_type: ArtType,
             *,
             season_num: int | None = None,
-            language_filter: TmdbLanguageFilter = TmdbLanguageFilter.EN_NULL,
+            language_filter: ArtLanguageFilter = ArtLanguageFilter.EN_NULL,
         ) -> list[ArtCandidate]:
             assert media_type is CatalogMediaType.COLLECTION
             assert tmdb_id == 10
@@ -612,6 +613,7 @@ async def test_collection_candidates_share_source_policy_and_catalog_toggle(
         database=database,
         provider_registry=NoopProviderRegistry(Server(app_config)),
         tmdb_client=tmdb,
+        mediux=no_mediux(),
         app_config=app_config,
     )
     row = stored_collection(
@@ -637,7 +639,7 @@ async def test_collection_candidates_share_source_policy_and_catalog_toggle(
         await enable_catalog(session)
     policy = CandidatePolicy.of(AppSettings(skip_media_server_tmdb_urls=True))
     enabled = await candidates.gather_collection(row, ArtType.POSTER, policy)
-    assert list(enabled.by_source) == ["tmdb", "Plex", "overturedb"]
+    assert list(enabled.by_source) == ["tmdb", "mediux", "Plex", "overturedb"]
     # TMDB keeps every image it offers, marked with OvertureDB's poster style
     # when OvertureDB holds it; OvertureDB offers its own styles, the
     # collection's first, and the server drops what they already offer.
@@ -901,7 +903,7 @@ async def test_member_backgrounds_are_the_largest_of_each_member_and_of_all(
             art_type: ArtType,
             *,
             season_num: int | None = None,
-            language_filter: TmdbLanguageFilter = TmdbLanguageFilter.EN_NULL,
+            language_filter: ArtLanguageFilter = ArtLanguageFilter.EN_NULL,
         ) -> list[ArtCandidate]:
             assert art_type is ArtType.BACKGROUND
             if tmdb_id == 99:
@@ -921,6 +923,7 @@ async def test_member_backgrounds_are_the_largest_of_each_member_and_of_all(
         database=database,
         provider_registry=NoopProviderRegistry(),
         tmdb_client=Tmdb(),
+        mediux=no_mediux(),
         app_config=app_config,
     )
     members = [(MediaType.MOVIE, tmdb_id) for tmdb_id in (*range(1, 12), 99)]
@@ -1379,7 +1382,7 @@ class Portraits(TMDBClient):
         art_type: ArtType,
         *,
         season_num: int | None = None,
-        language_filter: TmdbLanguageFilter = TmdbLanguageFilter.EN_NULL,
+        language_filter: ArtLanguageFilter = ArtLanguageFilter.EN_NULL,
     ) -> list[ArtCandidate]:
         return [ArtCandidate(url=URL, width=1920, height=1080)]
 
@@ -1405,6 +1408,7 @@ async def test_a_persons_collection_is_offered_portraits_and_each_servers_art(
         database=database,
         provider_registry=NoopProviderRegistry(Server(app_config)),
         tmdb_client=Portraits(),
+        mediux=no_mediux(),
         app_config=app_config,
     )
     criteria = FilterGroup(
@@ -1443,6 +1447,12 @@ async def test_a_persons_collection_is_offered_portraits_and_each_servers_art(
         "overturedb": [],
     }
     assert "Plex" not in alone.by_source
+    # Only TMDB has portraits.
+    app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("")
+    without = await candidates.gather_collection(
+        row, ArtType.POSTER, CandidatePolicy.of(AppSettings())
+    )
+    assert "tmdb" not in without.by_source
 
 
 async def test_overturedb_offers_a_collections_background(
@@ -1456,6 +1466,7 @@ async def test_overturedb_offers_a_collections_background(
         database=database,
         provider_registry=NoopProviderRegistry(),
         tmdb_client=unused(TMDBClient),
+        mediux=no_mediux(),
         app_config=app_config,
     )
 
@@ -1480,6 +1491,7 @@ async def test_backgrounds_of_members_need_tmdb_and_members(
         database=database,
         provider_registry=NoopProviderRegistry(),
         tmdb_client=Portraits(),
+        mediux=no_mediux(),
         app_config=app_config,
     )
     policy = CandidatePolicy.of(AppSettings())
@@ -1500,17 +1512,22 @@ async def test_a_season_tmdb_has_no_number_for_is_offered_no_art(
         database=database,
         provider_registry=NoopProviderRegistry(),
         tmdb_client=Portraits(),
+        mediux=no_mediux(),
         app_config=app_config,
     )
     show = MediaItem(id=1, media_type=MediaType.SHOW, title="Show", tmdb_id=1)
 
-    found = await candidates.gather(
-        show,
-        ArtType.SEASON_POSTER,
-        season_id=None,
-        season_num=None,
-        policy=CandidatePolicy.of(AppSettings()),
-        include_overturedb=False,
-    )
+    async def offered(settings: AppSettings) -> dict[str, list[ArtCandidate]]:
+        found = await candidates.gather(
+            show,
+            ArtType.SEASON_POSTER,
+            season_id=None,
+            season_num=None,
+            policy=CandidatePolicy.of(settings),
+            include_overturedb=False,
+        )
+        return found.by_source
 
-    assert found.by_source == {"tmdb": []}
+    assert await offered(AppSettings()) == {"tmdb": [], "mediux": []}
+    # Mediux is not asked at all while it is off.
+    assert await offered(AppSettings(mediux_art=False)) == {"tmdb": []}

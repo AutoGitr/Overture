@@ -22,6 +22,7 @@ lazy from overture.schemas.asset_runs import (
     ThemeRunRequest,
 )
 lazy from overture.schemas.common import Status, StatusResponse
+lazy from overture.services.art.candidates import ArtCandidates
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.asset_runs.run import run_art, run_themes
@@ -71,6 +72,7 @@ class AssetsService:
         provider_registry: ProviderRegistry,
         art_matcher: ArtMatcher,
         art: CollectionArtService,
+        candidates: ArtCandidates,
         youtube_resolver: YouTubeResolver,
         scheduler: SchedulerService,
         publisher: EventPublisher,
@@ -86,6 +88,7 @@ class AssetsService:
         self._provider_registry = provider_registry
         self.art_matcher = art_matcher
         self._art = art
+        self._candidates = candidates
         self.local_assets = local_assets
         self.youtube_resolver = youtube_resolver
         self.schedules = NamedSchedules(
@@ -221,6 +224,7 @@ class AssetsService:
             provider_registry=self._provider_registry,
             art_matcher=self.art_matcher,
             art=self._art,
+            candidates=self._candidates,
             local_assets=self.local_assets,
             app_config=self._app_config,
             database=self._database,

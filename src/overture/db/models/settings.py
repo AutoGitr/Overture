@@ -23,6 +23,7 @@ lazy from overture.db.columns import enum_type, typed_columns
 lazy from overture.domain import (
     DEFAULT_COLLECTION_ORDER,
     MAX_SAFE_INTEGER,
+    ArtLanguageFilter,
     ArtStyle,
     AspectRatioTolerance,
     AutoAdvance,
@@ -33,7 +34,6 @@ lazy from overture.domain import (
     CollectionOrder,
     CollectionPosterStyle,
     SyncMode,
-    TmdbLanguageFilter,
     Workflow,
 )
 
@@ -120,11 +120,12 @@ class AppSettingsBase(SQLModel):
     normalize_theme_loudness: bool = True
     skip_media_server_tmdb_urls: bool = False
     disable_media_server_art: bool = False
+    mediux_art: bool = True
     aspect_ratio_tolerance: AspectRatioTolerance = Field(
         default=AspectRatioTolerance.STRICT, sa_type=enum_type(AspectRatioTolerance)
     )
-    tmdb_language_filter: TmdbLanguageFilter = Field(
-        default=TmdbLanguageFilter.EN_NULL, sa_type=enum_type(TmdbLanguageFilter)
+    art_language_filter: ArtLanguageFilter = Field(
+        default=ArtLanguageFilter.EN_NULL, sa_type=enum_type(ArtLanguageFilter)
     )
     auto_advance: AutoAdvance = Field(
         default=AutoAdvance.SLOTS_AND_ITEMS, sa_type=enum_type(AutoAdvance)

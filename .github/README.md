@@ -28,7 +28,7 @@ community catalog of art and themes.
 ## Features
 
 - **Artwork:** Choose posters, backgrounds and season posters from your media
-  servers, TMDB and OvertureDB, or upload your own.
+  servers, TMDB, Mediux and OvertureDB, or upload your own.
 - **Theme music:** Preview and save themes from OvertureDB, LizardByte's
   [ThemerrDB](https://github.com/LizardByte/ThemerrDB) and YouTube.
 - **Collections:** Build them from 50+ criteria, lists, franchises and people, or
@@ -55,9 +55,10 @@ can also choose an accent color and increase the contrast.
 
 ### Compare artwork
 
-See posters, backgrounds and season posters from your media servers, TMDB and
-OvertureDB on one page, highest resolution first. Click one to save it, find the
-closest matches to your current art, or paste, drop or upload your own.
+See posters, backgrounds and season posters from your media servers, TMDB,
+Mediux and OvertureDB on one page, highest resolution first. Click one to save
+it, find the closest matches to your current art, or paste, drop or upload your
+own.
 
 <a href="https://raw.githubusercontent.com/AutoGitr/Overture/main/docs/overture/images/movie-poster-dark.webp">
   <picture>
@@ -117,5 +118,5 @@ Report security issues [privately](SECURITY.md).
 Overture is licensed under [AGPL-3.0](../LICENSE).
 
 Overture and OvertureDB are independent projects, not affiliated with or
-endorsed by Plex, Jellyfin, Emby, TMDB, LizardByte (ThemerrDB) or any other
+endorsed by Plex, Jellyfin, Emby, TMDB, Mediux, LizardByte (ThemerrDB) or any other
 service they use.

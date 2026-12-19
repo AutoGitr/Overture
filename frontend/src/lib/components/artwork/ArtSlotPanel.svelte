@@ -45,6 +45,7 @@
   } from "../../features/tmdbItems";
   import ArtMatchBar from "./ArtMatchBar.svelte";
   import ArtCard from "./ArtCard.svelte";
+  import ArtSetsPopup from "./ArtSetsPopup.svelte";
   import ImageGrid from "../ui/ImageGrid.svelte";
   import { candidateImageUrl } from "../../rest/artDisplay";
   import ArtUrlEntry from "./ArtUrlEntry.svelte";
@@ -89,7 +90,7 @@
       askMediaServers,
     ),
     enabled: slot.kind === "item",
-    // What TMDB and OvertureDB offer stays shown while the servers are asked.
+    // What the other sources offer stays shown while the servers are asked.
     placeholderData: (shown) => shown,
   }));
   const tmdbSourcesQuery = createQuery(() => ({
@@ -105,7 +106,10 @@
     }),
     enabled:
       slot.kind === "tmdb" ||
-      (slot.kind === "catalog" && !!tmdbTarget?.tmdb_id && settingsState.current.tmdb_configured),
+      // A title is read from TMDB first; a collection is known by its ID alone.
+      (slot.kind === "catalog" &&
+        !!tmdbTarget?.tmdb_id &&
+        (settingsState.current.tmdb_configured || tmdbTarget.media_type === "collection")),
   }));
   const collectionSourcesQuery = createQuery(() => ({
     ...getCollectionArtSourcesOptions({
@@ -150,18 +154,31 @@
               poster_style: null,
               preview_url: null,
               title: null,
+              creator: null,
               generated: null,
               title_only: false,
             },
           ]
         : [];
-    return { tmdb: available?.tmdb ?? [], overturedb: original };
+    return { tmdb: available?.tmdb ?? [], mediux: available?.mediux ?? [], overturedb: original };
   });
   // A collection's poster link is contributed to OvertureDB as the style
   // chosen here, starting from the first its OvertureDB posters setting takes.
   let posterStyle = $derived(
     slot.kind === "collection" && slot.artType === "poster" ? slot.contributedStyle : null,
   );
+
+  /** Whose art a Mediux Set can fill: only what Overture holds, while Mediux is on. */
+  let setOwner = $derived(
+    settingsState.current.mediux_art
+      ? slot.kind === "item"
+        ? { kind: slot.kind, id: slot.itemId }
+        : slot.kind === "collection"
+          ? { kind: slot.kind, id: slot.collectionId }
+          : null
+      : null,
+  );
+  let browsingSets = $state(false);
 
   // Typed/pasted URL entry, shown when the clipboard cannot be read directly.
   let manualEntry = $state(false);
@@ -199,6 +216,9 @@
   });
 
   const feedback = createNotifier();
+
+  /** Sources whose own heading says where each image is from. */
+  const TITLED_BY_SOURCE: ReadonlySet<string> = new Set(["tmdb", "mediux"]);
 
   /**
    * Save a choice. A candidate from the grid passes the image the grid shows,
@@ -519,6 +539,17 @@
     {/snippet}
   </ArtMatchBar>
 
+  {#if setOwner}
+    <button
+      type="button"
+      class="btn btn-secondary btn-sm slot-action"
+      onclick={() => (browsingSets = true)}>Browse Mediux Sets</button
+    >
+    {#if browsingSets}
+      <ArtSetsPopup owner={setOwner} onclose={() => (browsingSets = false)} />
+    {/if}
+  {/if}
+
   {#if match.results && match.results.length > 0}
     {@render source("MATCHED", match.results, true, true)}
   {/if}
@@ -555,14 +586,14 @@
     {/if}
     {#each Object.entries(sources) as [sourceKey, arts] (sourceKey)}
       {#if arts.length > 0}
-        {@render source(sourceKey.toUpperCase(), arts, false, sourceKey !== "tmdb")}
+        {@render source(sourceKey.toUpperCase(), arts, false, !TITLED_BY_SOURCE.has(sourceKey))}
       {/if}
     {/each}
   {/if}
   {#if itemSourcesQuery.data?.media_servers_left_out}
     <button
       type="button"
-      class="btn btn-secondary btn-sm load-servers"
+      class="btn btn-secondary btn-sm slot-action"
       disabled={askMediaServers}
       onclick={() => (askMediaServers = true)}>Load from media servers</button
     >
@@ -597,7 +628,7 @@
     gap: var(--space-4);
   }
 
-  .load-servers {
+  .slot-action {
     align-self: flex-start;
   }
 

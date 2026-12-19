@@ -11,6 +11,7 @@ lazy from overture.config import Settings
 lazy from overture.db.models.catalog import CatalogItem
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
+lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     ArtType,
@@ -24,7 +25,7 @@ lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import JobContext
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.job_log import JobLogEntry
-lazy from overture.services.art.candidates import ArtCandidates
+lazy from overture.services.art.candidates import ArtCandidates, CandidatePolicy
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.asset_runs import run as asset_run
@@ -259,7 +260,7 @@ def use_art_work(monkeypatch: pytest.MonkeyPatch, work: ArtRunWork) -> None:
             else Target(item, art_type.server_asset)
             for item, art_type, season in work.targets
         ],
-        BatchFacts(work.public_index),
+        BatchFacts(work.public_index, CandidatePolicy.of(AppSettings())),
     )
 
 
@@ -268,7 +269,12 @@ def use_theme_work(monkeypatch: pytest.MonkeyPatch, work: ThemeRunWork) -> None:
     use_targets(
         monkeypatch,
         [Target(item, ServerAsset.THEME) for item in work.items],
-        BatchFacts(work.public_index, work.search_format, work.durations),
+        BatchFacts(
+            work.public_index,
+            CandidatePolicy.of(AppSettings()),
+            work.search_format,
+            work.durations,
+        ),
     )
 
 

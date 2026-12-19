@@ -9,7 +9,7 @@ differs from the local file, it failed, or it had nothing.
 """
 
 lazy from abc import ABC, abstractmethod
-lazy from collections.abc import Awaitable, Callable, Sequence
+lazy from collections.abc import Awaitable, Callable, Mapping, Sequence
 lazy from dataclasses import dataclass, field
 lazy from functools import partial
 lazy from typing import override
@@ -17,6 +17,7 @@ lazy from typing import override
 lazy from overture.db.ledger import FileFacts, local_file, read_asset, selection
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.season import Season
+lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
@@ -24,12 +25,18 @@ lazy from overture.domain import (
     PERFECT_MATCH_ONLY,
     ArtRunSource,
     ArtType,
+    CatalogMediaType,
     CollectionPosterStyle,
     RunSource,
     ThemeRunSource,
 )
 lazy from overture.schemas.art import ArtCandidate, ArtMatchResponse
 lazy from overture.schemas.asset_runs import ArtRunRequest
+lazy from overture.services.art.candidates import (
+    ArtCandidates,
+    CandidatePolicy,
+    mediux_title,
+)
 lazy from overture.services.art.collection_art import (
     CollectionArtService,
     chosen_poster_style,
@@ -123,6 +130,8 @@ class BatchFacts:
     """What one batch's sources read once for all its targets."""
 
     index: CatalogIndex
+    #: Which candidates the settings offer.
+    policy: CandidatePolicy
     #: How a title's theme is searched for on YouTube.
     search_format: str = "{title} theme"
     #: The shortest and longest theme a download takes, in seconds.
@@ -158,6 +167,10 @@ class Sources(ABC):
     """The sources one run asks."""
 
     __slots__ = ()
+
+    @abstractmethod
+    async def prepare(self, visited: Mapping[CatalogMediaType, int]) -> None:
+        """Read once what asking about every title *visited* would read of each."""
 
     async def ask(
         self, target: Target, facts: BatchFacts, sources: Sequence[RunSource]
@@ -203,8 +216,19 @@ class ArtSources(Sources):
     params: ArtRunRequest
     matcher: ArtMatcher
     collection_art: CollectionArtService
+    candidates: ArtCandidates
     asset_storage: AssetStorage
     database: Database
+
+    @override
+    async def prepare(self, visited: Mapping[CatalogMediaType, int]) -> None:
+        if {ArtRunSource.MEDIUX, ArtRunSource.LOCAL_ART_MATCHING}.isdisjoint(
+            self.params.precedence.sources
+        ):
+            return
+        async with self.database.read_session() as session:
+            policy = CandidatePolicy.of(await get_app_settings(session))
+        await self.candidates.expect(visited, policy)
 
     @override
     async def _offer(
@@ -216,19 +240,58 @@ class ArtSources(Sources):
                     target.collection, target.art_type, notes
                 )
             return await self._match_title(target, notes)
+        if source is ArtRunSource.MEDIUX:
+            return await self._mediux(target, facts.policy, notes)
         pick = catalog_pick(target, (source,), facts.index)
         if pick.value is None:
             notes.empty.extend(pick.notes)
             return None
         return await self._compare(
+            source,
             target,
             pick.value,
             pick.label,
-            facts.index.collection_poster_style(target.collection, target.art_type)
+            poster_style=facts.index.collection_poster_style(
+                target.collection, target.art_type
+            )
             if target.collection is not None
             else None,
-            notes,
-            replaces=self.params.precedence.replaces(source),
+            notes=notes,
+        )
+
+    async def _mediux(
+        self, target: Target, policy: CandidatePolicy, notes: Notes
+    ) -> Decision | None:
+        """Take the art of a title's most downloaded Set.
+
+        Art saved from Mediux before stays while Mediux still has it, so that
+        a change in downloads does not replace it at every run.
+        """
+        source = ArtRunSource.MEDIUX
+        if not policy.mediux_art:
+            notes.empty.append(f"{source.label}: turned off in Settings")
+            return None
+        art_type = target.art_type
+        offered = await self.candidates.mediux_art(
+            mediux_title(target.collection or target.title),
+            art_type,
+            target.owner.season_num if isinstance(target.owner, Season) else None,
+            policy,
+        )
+        if not offered:
+            notes.empty.append(f"{source.label}: no {art_type.label}")
+            return None
+        saved = target.asset.url
+        best = next((art for art in offered if art.url == saved), offered[0])
+        return await self._compare(
+            source,
+            target,
+            best.url,
+            _sized(f"{source.label} {art_type.label} by {best.creator}", best),
+            poster_style=chosen_poster_style(art_type, best)
+            if target.collection is not None
+            else None,
+            notes=notes,
         )
 
     async def _adopt_file(
@@ -282,20 +345,24 @@ class ArtSources(Sources):
 
     async def _compare(
         self,
+        source: RunSource,
         target: Target,
         url: str,
         label: str,
+        *,
         poster_style: CollectionPosterStyle | None,
         notes: Notes,
-        *,
-        replaces: bool,
     ) -> Decision | None:
-        """Take OvertureDB's art unless it differs from the art in place.
+        """Take *source*'s art unless it differs from the art in place.
 
-        Ranked above Current selection, OvertureDB *replaces* what is in place
+        Ranked above Current selection, a source replaces what is in place
         without comparing it.
         """
-        in_place = None if replaces else await self._in_place(target, poster_style)
+        in_place = (
+            None
+            if self.params.precedence.replaces(source)
+            else await self._in_place(target, poster_style)
+        )
         if in_place is None:
             return Decision(url, label + _replaces(target), poster_style=poster_style)
         compared = await self.matcher.compare(
@@ -305,22 +372,22 @@ class ArtSources(Sources):
         if compared.identical:
             return Decision(
                 url,
-                f"OvertureDB artwork is identical to {what}",
+                f"{source.label} artwork is identical to {what}",
                 adopt=in_place.adopt,
                 poster_style=poster_style,
             )
         if accepts(self.params.threshold, distance=compared.distance, identical=False):
             return Decision(
                 url,
-                f"d={compared.distance} from OvertureDB{_replaces(target)}",
+                f"d={compared.distance} from {source.label}{_replaces(target)}",
                 poster_style=poster_style,
             )
         notes.declined.append(
-            f"OvertureDB artwork is d={compared.distance} from {what} but "
+            f"{source.label} artwork is d={compared.distance} from {what} but "
             "not the same file; a match threshold of "
             f"{compared.distance} or more takes it"
             if compared.distance <= MATCH_THRESHOLD_MAX
-            else f"OvertureDB artwork is a different picture, d={compared.distance}"
+            else f"{source.label} artwork is a different picture, d={compared.distance}"
         )
         return None
 
@@ -375,7 +442,7 @@ class ArtSources(Sources):
     async def _match_collection(
         self, row: MediaCollection, art_type: ArtType, notes: Notes
     ) -> Decision | None:
-        """Compare TMDB's collection art with the image in place, and adopt a match."""
+        """Compare collection art with the image in place, and adopt a match."""
         threshold = self.params.threshold
         result = await self.collection_art.match(
             stored_id(row), art_type, comparison_threshold(threshold)
@@ -401,6 +468,10 @@ class ThemeSources(Sources):
     """The sources of a theme run."""
 
     youtube_resolver: YouTubeResolver
+
+    @override
+    async def prepare(self, visited: Mapping[CatalogMediaType, int]) -> None:
+        """Nothing: the catalogs are read with each batch."""
 
     @override
     async def _offer(

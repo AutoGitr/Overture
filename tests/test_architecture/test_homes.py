@@ -80,6 +80,7 @@ HOMES: dict[str, tuple[re.Pattern[str], frozenset[str]]] = {
             {
                 "integrations/arr.py",
                 "integrations/mdblist.py",
+                "integrations/mediux.py",
                 "integrations/tmdb.py",
                 "media_servers/http_client.py",
                 "media_servers/plex/client.py",

@@ -17,7 +17,6 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from overture.config import Settings
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
-lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
@@ -54,7 +53,6 @@ lazy from overture.schemas.tmdb import (
     TmdbSearchResult,
     TmdbSeasonPreview,
 )
-lazy from overture.services.art.candidates import CandidatePolicy
 lazy from overture.services.art.service import ArtService
 lazy from overture.services.catalog.browse import CatalogBrowser
 lazy from overture.services.catalog.lookup import sources_for
@@ -443,26 +441,9 @@ class TmdbItemsService:
             InvalidRequestError: When a collection requests a season poster.
         """
         if media_type == CatalogMediaType.COLLECTION:
-            self._require_configured()
             if art_type.owned_by_season:
                 raise InvalidRequestError("Collections have no season posters.")
-            async with self._database.read_session() as session:
-                policy = CandidatePolicy.of(await get_app_settings(session))
-            candidates = await self._tmdb.art_candidates(
-                CatalogMediaType.COLLECTION,
-                tmdb_id,
-                art_type,
-                language_filter=policy.tmdb_language_filter,
-            )
-            return ArtSourcesResponse(
-                sources={
-                    "tmdb": [
-                        candidate
-                        for candidate in candidates
-                        if policy.accepts(candidate, art_type)
-                    ]
-                }
-            )
+            return await self._art.sources_for_collection(tmdb_id, art_type)
         details = await self._details(MediaType(media_type), tmdb_id)
         return await self._art.sources_for(
             unsaved_item(details), art_type, _season_num(details, art_type, season_num)

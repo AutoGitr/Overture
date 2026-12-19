@@ -1,7 +1,7 @@
 ---
 sidebar_position: 3
 title: External services
-description: What Overture takes from and sends to TMDB, MDBList, OvertureDB, YouTube, Radarr, Sonarr and notification services.
+description: What Overture takes from and sends to TMDB, Mediux, MDBList, OvertureDB, YouTube, Radarr, Sonarr and notification services.
 ---
 
 # External services
@@ -16,6 +16,7 @@ settings are described in
 | Service               | Needs                                    | Used for                                                                    | Overture writes to it       |
 | --------------------- | ---------------------------------------- | --------------------------------------------------------------------------- | --------------------------- |
 | TMDB                  | `TMDB_READ_ACCESS_TOKEN`                 | Art, title facts, lists, charts, people, search                             | Never                       |
+| Mediux                | Nothing; on by default                   | Art and Sets                                                                | Never                       |
 | MDBList               | `MDBLIST_API_KEY`                        | Lists                                                                       | Never                       |
 | OvertureDB            | Nothing; on by default                   | Art, themes, **No theme** flags, collection presets                         | Never; you submit the issue |
 | ThemerrDB             | Nothing; comes with OvertureDB           | Themes                                                                      | Never                       |
@@ -28,17 +29,26 @@ settings are described in
 
 ## Art and themes
 
-| Offers                        | Media servers | TMDB                                          | OvertureDB                | ThemerrDB | YouTube |
-| ----------------------------- | ------------- | --------------------------------------------- | ------------------------- | --------- | ------- |
-| Title posters and backgrounds | Yes           | Yes                                           | Yes                       | No        | No      |
-| Season posters                | Yes           | Yes                                           | Yes                       | No        | No      |
-| Title themes                  | No            | No                                            | Yes                       | Yes       | Yes     |
-| Collection art                | Yes           | A franchise's or a member's, a person's photo | Yes                       | No        | No      |
-| Collection themes             | No            | No                                            | Yes                       | Yes       | By hand |
-| Filled in without you by      | Sync¹         | Collections, by **Automatic art**             | Assets, **Automatic art** | Assets    | Assets  |
+| Offers                        | Media servers | TMDB                                          | Mediux                                 | OvertureDB                | ThemerrDB | YouTube |
+| ----------------------------- | ------------- | --------------------------------------------- | -------------------------------------- | ------------------------- | --------- | ------- |
+| Title posters and backgrounds | Yes           | Yes                                           | Yes                                    | Yes                       | No        | No      |
+| Season posters                | Yes           | Yes                                           | Yes                                    | Yes                       | No        | No      |
+| Title themes                  | No            | No                                            | No                                     | Yes                       | Yes       | Yes     |
+| Collection art                | Yes           | A franchise's or a member's, a person's photo | A franchise's                          | Yes                       | No        | No      |
+| Collection themes             | No            | No                                            | No                                     | Yes                       | Yes       | By hand |
+| Filled in without you by      | Sync¹         | Collections, by **Automatic art**             | Assets, **Automatic art**, once ticked | Assets, **Automatic art** | Assets    | Assets  |
 
 ¹ An empty slot takes the public link of the image a server shows, such as a
 TMDB poster.
+
+### What Mediux is told
+
+While **Show art from Mediux** is on, opening the art tab of a title or
+collection looks it up on `api.mediux.io` by its TMDB, IMDb or TVDB ID, as do
+local art matching and runs that use Mediux. Overture also names itself and its
+version. Nothing else is sent, and a title with no such ID is never looked up.
+Assets runs first read Mediux's index of every title it has art for, so a title
+without any is not looked up.
 
 ### Links you can paste
 
@@ -52,6 +62,7 @@ so the link is saved as the full-size original with its source's name:
 | fanart.tv                       | `assets.fanart.tv`        | Yes                    |
 | TVDB                            | `artworks.thetvdb.com`    | Yes                    |
 | Plex                            | `metadata-static.plex.tv` | Yes                    |
+| Mediux                          | `img.mediux.io`           | Yes                    |
 | Amazon                          | `m.media-amazon.com`      | No                     |
 | OvertureDB's own preset artwork | `autogitr.github.io`      | No                     |
 | Anything else                   |                           | No                     |
@@ -104,11 +115,12 @@ A full Sync reads each title's facts, and again once they are a week old.
 | Service           | How often it is read                                      | Limits                                                                      |
 | ----------------- | --------------------------------------------------------- | --------------------------------------------------------------------------- |
 | TMDB              | When needed; an answer is reused for 5 minutes            | Set by TMDB                                                                 |
+| Mediux            | When needed; an answer is reused for 5 minutes            | Set by Mediux; its index is read again after an hour                        |
 | MDBList           | When a collection using it syncs                          | Set by your MDBList plan                                                    |
 | OvertureDB        | Daily, and only downloaded when it changed                | None                                                                        |
 | YouTube           | When you open or search the theme tab, and in Assets runs | 20 results per search; 50 MiB per theme; at least 1 second between requests |
 | Radarr and Sonarr | When a collection using them syncs or requests            | None                                                                        |
 | Image hosts       | Once per image, then from the cache                       | 20 MiB per image; a host that rate-limits Overture is paused                |
 
-Writes are never repeated. Overture spaces its requests to TMDB, MDBList, Radarr and Sonarr, and tries a
+Writes are never repeated. Overture spaces its requests to TMDB, Mediux, MDBList, Radarr and Sonarr, and tries a
 read again up to three times when the service is busy or does not answer.

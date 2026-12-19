@@ -68,7 +68,7 @@ class ArtUploadResponse(StrictBaseModel):
 
 
 class ArtCandidate(StrictBaseModel):
-    """One artwork option, from TMDB, the media server or OvertureDB.
+    """One artwork option, from TMDB, Mediux, the media server or OvertureDB.
 
     A matched candidate also carries its pHash distance from the reference
     image, and whether its original bytes equal the local file.
@@ -80,6 +80,8 @@ class ArtCandidate(StrictBaseModel):
     height: int | None = None
     iso_639_1: str | None = None
     source: str | None = None
+    #: Who made it, when its source credits them: shown wherever it is.
+    creator: str | None = None
     title: str | None = None
     art_type: ArtType | None = None
     hamming: int | None = None

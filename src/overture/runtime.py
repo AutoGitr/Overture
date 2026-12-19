@@ -17,6 +17,7 @@ lazy from overture.config import MediaServerConfig, Settings, load_configuration
 lazy from overture.db.session import Database
 lazy from overture.domain import JobKind, MediaServerState
 lazy from overture.integrations.mdblist import MDBListClient
+lazy from overture.integrations.mediux import MediuxClient
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.jobs.registry import BackgroundJobRegistry
@@ -37,6 +38,7 @@ lazy from overture.services.art.choice import ArtSelector
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.art.service import ArtService
+lazy from overture.services.art.sets import ArtSets
 lazy from overture.services.assets import AssetsService
 lazy from overture.services.audit.service import AuditService
 lazy from overture.services.auth.service import AuthService
@@ -127,6 +129,7 @@ class RuntimeServices:
     image_workers: ImageWorkers
     asset_storage: AssetStorage
     tmdb: TMDBClient
+    mediux: MediuxClient
     youtube: YouTubeResolver
     provider_registry: ProviderRegistry
     art_matcher: ArtMatcher
@@ -140,6 +143,7 @@ class RuntimeServices:
     #: Keeps assets' needs and collections' places in step with their inputs.
     needs: AssetNeeds
     art: ArtService
+    art_sets: ArtSets
     remover: AssetRemover
     library: LibraryService
     audit: AuditService
@@ -368,6 +372,7 @@ class RuntimeServices:
         await self._shutdown_step("provider registry", self.provider_registry.close)
         await self._shutdown_step("proxy clients", self.proxy_clients.close)
         await self._shutdown_step("tmdb client", self.tmdb.close)
+        await self._shutdown_step("Mediux client", self.mediux.close)
         await self._shutdown_step("image workers", self.image_workers.close)
         await self._shutdown_step("library", self.library.close)
         await self._shutdown_step("database engine", self.database.close)
@@ -511,6 +516,7 @@ def build_runtime(
         publisher=events,
     )
     tmdb = TMDBClient(app_config=app_config)
+    mediux = MediuxClient(app_version=APP_VERSION)
     youtube = YouTubeResolver(
         config_dir,
         download_workers=app_config.THEME_DOWNLOAD_WORKERS,
@@ -526,6 +532,7 @@ def build_runtime(
         database=database,
         provider_registry=provider_registry,
         tmdb_client=tmdb,
+        mediux=mediux,
         app_config=app_config,
     )
     art_matcher = ArtMatcher(
@@ -677,6 +684,7 @@ def build_runtime(
         image_workers=image_workers,
         asset_storage=asset_storage,
         tmdb=tmdb,
+        mediux=mediux,
         youtube=youtube,
         provider_registry=provider_registry,
         art_matcher=art_matcher,
@@ -706,6 +714,7 @@ def build_runtime(
             provider_registry=provider_registry,
             art_matcher=art_matcher,
             art=collection_art,
+            candidates=candidates,
             youtube_resolver=youtube,
             scheduler=scheduler,
             publisher=events,
@@ -715,6 +724,7 @@ def build_runtime(
         ),
         catalog=catalog,
         art=art,
+        art_sets=ArtSets(database=database, mediux=mediux, art=art),
         remover=remover,
         library=LibraryService(
             database=database,

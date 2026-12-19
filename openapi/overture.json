@@ -93,6 +93,10 @@
             "title": "Art Download Workers",
             "type": "integer"
           },
+          "art_language_filter": {
+            "$ref": "#/components/schemas/ArtLanguageFilter",
+            "default": "en_null"
+          },
           "aspect_ratio_tolerance": {
             "$ref": "#/components/schemas/AspectRatioTolerance",
             "default": "strict"
@@ -272,6 +276,11 @@
             "title": "Media Servers",
             "type": "array"
           },
+          "mediux_art": {
+            "default": true,
+            "title": "Mediux Art",
+            "type": "boolean"
+          },
           "min_duration_seconds": {
             "default": 20,
             "maximum": 3600.0,
@@ -362,10 +371,6 @@
             "title": "Tmdb Configured",
             "type": "boolean"
           },
-          "tmdb_language_filter": {
-            "$ref": "#/components/schemas/TmdbLanguageFilter",
-            "default": "en_null"
-          },
           "tmdb_region": {
             "default": "US",
             "maxLength": 2,
@@ -428,8 +433,9 @@
           "normalize_theme_loudness",
           "skip_media_server_tmdb_urls",
           "disable_media_server_art",
+          "mediux_art",
           "aspect_ratio_tolerance",
-          "tmdb_language_filter",
+          "art_language_filter",
           "auto_advance",
           "auto_advance_skip_completed",
           "auto_unmonitor",
@@ -451,6 +457,16 @@
         "additionalProperties": false,
         "description": "Schema for updating settings.\n\nEvery field of :class:`AppSettingsBase` is here as optional: only the ones\na request actually sends are applied, which is what\n``model_dump(exclude_unset=True)`` gives the service. Each field takes its\nrange from the persisted model below, so the schema states it, and a test\nkeeps the two field lists equal.",
         "properties": {
+          "art_language_filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArtLanguageFilter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "aspect_ratio_tolerance": {
             "anyOf": [
               {
@@ -774,6 +790,17 @@
             ],
             "title": "Max Duration Seconds"
           },
+          "mediux_art": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mediux Art"
+          },
           "min_duration_seconds": {
             "anyOf": [
               {
@@ -891,16 +918,6 @@
               }
             ],
             "title": "Theme Search Format"
-          },
-          "tmdb_language_filter": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TmdbLanguageFilter"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "tmdb_region": {
             "anyOf": [
@@ -1036,7 +1053,7 @@
       },
       "ArtCandidate": {
         "additionalProperties": false,
-        "description": "One artwork option, from TMDB, the media server or OvertureDB.\n\nA matched candidate also carries its pHash distance from the reference\nimage, and whether its original bytes equal the local file.",
+        "description": "One artwork option, from TMDB, Mediux, the media server or OvertureDB.\n\nA matched candidate also carries its pHash distance from the reference\nimage, and whether its original bytes equal the local file.",
         "properties": {
           "art_type": {
             "anyOf": [
@@ -1047,6 +1064,17 @@
                 "type": "null"
               }
             ]
+          },
+          "creator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creator"
           },
           "generated": {
             "anyOf": [
@@ -1173,6 +1201,7 @@
           "height",
           "iso_639_1",
           "source",
+          "creator",
           "title",
           "art_type",
           "hamming",
@@ -1183,6 +1212,15 @@
         ],
         "title": "ArtCandidate",
         "type": "object"
+      },
+      "ArtLanguageFilter": {
+        "description": "Which languages of TMDB's and Mediux's art are offered as candidates.\n\n``en_null`` offers art in English and art without text, or of no known\nlanguage.",
+        "enum": [
+          "en_null",
+          "all"
+        ],
+        "title": "ArtLanguageFilter",
+        "type": "string"
       },
       "ArtMatchResponse": {
         "additionalProperties": false,
@@ -1254,10 +1292,204 @@
         "description": "Artwork source an Assets run can try.",
         "enum": [
           "overturedb",
-          "local_art_matching"
+          "local_art_matching",
+          "mediux"
         ],
         "title": "ArtRunSource",
         "type": "string"
+      },
+      "ArtSetAppliedResponse": {
+        "additionalProperties": false,
+        "description": "What applying a Set came to.",
+        "properties": {
+          "applied": {
+            "title": "Applied",
+            "type": "integer"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/PublicText"
+            },
+            "title": "Errors",
+            "type": "array"
+          }
+        },
+        "required": [
+          "applied",
+          "errors"
+        ],
+        "title": "ArtSetAppliedResponse",
+        "type": "object"
+      },
+      "ArtSetPiece": {
+        "additionalProperties": false,
+        "description": "One image of a Set and the slot it fills.",
+        "properties": {
+          "art": {
+            "$ref": "#/components/schemas/ArtCandidate"
+          },
+          "art_type": {
+            "$ref": "#/components/schemas/ArtType"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "season_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Id"
+          },
+          "selected": {
+            "title": "Selected",
+            "type": "boolean"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target",
+          "art_type",
+          "item_id",
+          "season_id",
+          "art",
+          "selected"
+        ],
+        "title": "ArtSetPiece",
+        "type": "object"
+      },
+      "ArtSetResponse": {
+        "additionalProperties": false,
+        "description": "A Set, and what applying it fills.",
+        "properties": {
+          "creator": {
+            "title": "Creator",
+            "type": "string"
+          },
+          "downloads": {
+            "title": "Downloads",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CatalogMediaType"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "pieces": {
+            "items": {
+              "$ref": "#/components/schemas/ArtSetPiece"
+            },
+            "title": "Pieces",
+            "type": "array"
+          },
+          "set_id": {
+            "title": "Set Id",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "set_id",
+          "title",
+          "creator",
+          "language",
+          "downloads",
+          "pieces"
+        ],
+        "title": "ArtSetResponse",
+        "type": "object"
+      },
+      "ArtSetSummary": {
+        "additionalProperties": false,
+        "description": "A Set, as a title or collection lists it.",
+        "properties": {
+          "creator": {
+            "title": "Creator",
+            "type": "string"
+          },
+          "downloads": {
+            "title": "Downloads",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CatalogMediaType"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "set_id": {
+            "title": "Set Id",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "set_id",
+          "title",
+          "creator",
+          "language",
+          "downloads"
+        ],
+        "title": "ArtSetSummary",
+        "type": "object"
+      },
+      "ArtSetsResponse": {
+        "additionalProperties": false,
+        "description": "The Sets with art for a title or collection, the most downloaded first.",
+        "properties": {
+          "sets": {
+            "items": {
+              "$ref": "#/components/schemas/ArtSetSummary"
+            },
+            "title": "Sets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sets"
+        ],
+        "title": "ArtSetsResponse",
+        "type": "object"
       },
       "ArtSource": {
         "description": "Where selected artwork comes from.\n\n``overturedb`` when it is the OvertureDB catalog's artwork for the slot,\n``upload`` when someone uploaded it, else the name of the catalog art\nsource whose host serves it. A test keeps the hosts in step with the\ncatalog contract's art sources.",
@@ -1268,6 +1500,7 @@
           "fanart",
           "tvdb",
           "plex",
+          "mediux",
           "upload",
           "generated"
         ],
@@ -2609,6 +2842,7 @@
         "enum": [
           "overturedb",
           "tmdb",
+          "mediux",
           "generate"
         ],
         "title": "AutoArtSource",
@@ -15352,15 +15586,6 @@
         "title": "TmdbItemSource",
         "type": "object"
       },
-      "TmdbLanguageFilter": {
-        "description": "Which TMDB image languages are offered as candidates.",
-        "enum": [
-          "en_null",
-          "all"
-        ],
-        "title": "TmdbLanguageFilter",
-        "type": "string"
-      },
       "TmdbListSource-Input": {
         "additionalProperties": false,
         "description": "Public TMDB lists, in their saved order.",
@@ -23476,6 +23701,396 @@
         ]
       }
     },
+    "/api/collections/{collection_id}/art-sets": {
+      "get": {
+        "description": "List the Mediux Sets made for a collection, the most downloaded first.",
+        "operationId": "list_collection_art_sets",
+        "parameters": [
+          {
+            "description": "Collection ID",
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "description": "Collection ID",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Collection Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtSetsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing has the ID or key the path names"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No media server is configured"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request breaks the schema or a rule"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server is unavailable"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "List Collection Art Sets",
+        "tags": [
+          "collections"
+        ]
+      }
+    },
+    "/api/collections/{collection_id}/art-sets/{set_id}": {
+      "get": {
+        "description": "Show the slots of a collection and its movies a Set fills.",
+        "operationId": "get_collection_art_set",
+        "parameters": [
+          {
+            "description": "Collection ID",
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "description": "Collection ID",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Collection Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Mediux Set ID",
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "description": "Mediux Set ID",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Set Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtSetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing has the ID or key the path names"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No media server is configured"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request breaks the schema or a rule"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server is unavailable"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Get Collection Art Set",
+        "tags": [
+          "collections"
+        ]
+      },
+      "post": {
+        "description": "Choose a Set's art for a collection and its movies.",
+        "operationId": "apply_collection_art_set",
+        "parameters": [
+          {
+            "description": "Collection ID",
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "description": "Collection ID",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Collection Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Mediux Set ID",
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "description": "Mediux Set ID",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Set Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtSetAppliedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing has the ID or key the path names"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No media server is configured"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request breaks the schema or a rule"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server failed the request"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A media server is unavailable"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Apply Collection Art Set",
+        "tags": [
+          "collections"
+        ]
+      }
+    },
     "/api/collections/{collection_id}/art/{art_type}": {
       "delete": {
         "description": "Forget a collection's art slot, or delete the server's image.",
@@ -27485,6 +28100,326 @@
         ]
       }
     },
+    "/api/library/items/{item_id}/art-sets": {
+      "get": {
+        "description": "List the Mediux Sets with art for a title, the most downloaded first.",
+        "operationId": "list_art_sets",
+        "parameters": [
+          {
+            "description": "Media item ID",
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "description": "Media item ID",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Item Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtSetsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing has the ID or key the path names"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request breaks the schema or a rule"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "List Art Sets",
+        "tags": [
+          "art"
+        ]
+      }
+    },
+    "/api/library/items/{item_id}/art-sets/{kind}/{set_id}": {
+      "get": {
+        "description": "Show the slots of a title and its seasons a Set fills.",
+        "operationId": "get_art_set",
+        "parameters": [
+          {
+            "description": "Media item ID",
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "description": "Media item ID",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Item Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "What the Set was made for",
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CatalogMediaType",
+              "description": "What the Set was made for"
+            }
+          },
+          {
+            "description": "Mediux Set ID",
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "description": "Mediux Set ID",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Set Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtSetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing has the ID or key the path names"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request breaks the schema or a rule"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Get Art Set",
+        "tags": [
+          "art"
+        ]
+      },
+      "post": {
+        "description": "Choose a Set's art for a title and its seasons, and enqueue its downloads.",
+        "operationId": "apply_art_set",
+        "parameters": [
+          {
+            "description": "Media item ID",
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "description": "Media item ID",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Item Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "What the Set was made for",
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CatalogMediaType",
+              "description": "What the Set was made for"
+            }
+          },
+          {
+            "description": "Mediux Set ID",
+            "in": "path",
+            "name": "set_id",
+            "required": true,
+            "schema": {
+              "description": "Mediux Set ID",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Set Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtSetAppliedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not signed in, or the API key is not valid"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An API key asked for a change, or the CSRF token is missing"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Nothing has the ID or key the path names"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ErrorResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ValidationErrorResponse"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request breaks the schema or a rule"
+          }
+        },
+        "security": [
+          {
+            "Session": []
+          },
+          {
+            "ApiKey": []
+          }
+        ],
+        "summary": "Apply Art Set",
+        "tags": [
+          "art"
+        ]
+      }
+    },
     "/api/library/items/{item_id}/art/{art_type}": {
       "delete": {
         "description": "Forget a slot's art, delete its local file or the server's copy.",
@@ -27946,7 +28881,7 @@
     },
     "/api/library/items/{item_id}/art/{art_type}/sources": {
       "get": {
-        "description": "Fetch art options from TMDB, OvertureDB and the media servers.",
+        "description": "Fetch art options from TMDB, Mediux, OvertureDB and the media servers.",
         "operationId": "get_art_sources",
         "parameters": [
           {

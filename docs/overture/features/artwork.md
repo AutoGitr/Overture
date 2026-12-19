@@ -7,8 +7,8 @@ description: Choosing, uploading and removing posters, backgrounds and season po
 # Artwork
 
 An item's art tab lists poster, background and season poster candidates from
-your media server, TMDB and OvertureDB, sorted by resolution and ranked by
-similarity to your current art. Filter by aspect ratio and language. Saving a
+your media server, TMDB, [Mediux](https://mediux.io) and OvertureDB, sorted by
+resolution and ranked by similarity to your current art. Filter by aspect ratio and language. Saving a
 choice downloads it beside the media under the name your server reads (see
 [Files](files.md)).
 
@@ -21,11 +21,31 @@ choice downloads it beside the media under the name your server reads (see
 ![The season posters of a show](../images/show-seasons-light.webp#gh-light-mode-only)
 ![The season posters of a show](../images/show-seasons-dark.webp#gh-dark-mode-only)
 
-Set `TMDB_READ_ACCESS_TOKEN` for TMDB candidates and TMDB search.
+Set `TMDB_READ_ACCESS_TOKEN` for TMDB candidates and TMDB search. Mediux needs
+no key; each of its images names the creator who made it. Turn **Show art from
+Mediux** off in [Settings](settings.md#artwork) to never contact it.
 
 With **Disable fetching art from media server** on, a title's art tab offers
 **Load from media servers**, which adds your servers' art to that tab once,
 for a title TMDB has too little for, without changing the setting.
+
+## Apply a whole Mediux Set
+
+A Set is one creator's matching art. **Browse Mediux Sets**, on a title's or
+collection's art tab, lists the Sets that cover it, the most downloaded first,
+and shows the images of the one you pick:
+
+- A show's Set fills its poster, its background and the posters of the seasons
+  you have.
+- A movie's Set fills its poster and background. The Sets of its franchise are
+  listed too, for that movie alone.
+- A collection's Set fills its own art and that of its movies in your library.
+  The collection must have a TMDB collection ID.
+
+**Apply Set** selects every image shown and downloads it, as if you had chosen
+each one, replacing what the slots hold. Images your aspect ratio setting
+refuses are left out. An image that cannot be saved is named, and the rest are
+applied.
 
 ## Upload an image
 

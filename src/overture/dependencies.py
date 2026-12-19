@@ -8,6 +8,7 @@ lazy from starlette.requests import HTTPConnection
 lazy from overture.runtime import RuntimeServices
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.service import ArtService
+lazy from overture.services.art.sets import ArtSets
 lazy from overture.services.assets import AssetsService
 lazy from overture.services.audit.service import AuditService
 lazy from overture.services.auth.service import AuthService
@@ -79,6 +80,11 @@ def get_art_uploads(runtime: RuntimeDep) -> ArtUploads:
 def get_collection_art(runtime: RuntimeDep) -> CollectionArtService:
     """Resolve the collection artwork service."""
     return runtime.art.collections
+
+
+def get_art_sets(runtime: RuntimeDep) -> ArtSets:
+    """Resolve the Mediux Sets service."""
+    return runtime.art_sets
 
 
 def get_library(runtime: RuntimeDep) -> LibraryService:
@@ -232,6 +238,7 @@ def get_realtime_snapshot(runtime: RuntimeDep) -> RealtimeSnapshotBuilder:
 
 
 ArtDep = Annotated[ArtService, Depends(get_art)]
+ArtSetsDep = Annotated[ArtSets, Depends(get_art_sets)]
 RemoverDep = Annotated[AssetRemover, Depends(get_remover)]
 ArtUploadsDep = Annotated[ArtUploads, Depends(get_art_uploads)]
 CollectionArtDep = Annotated[CollectionArtService, Depends(get_collection_art)]

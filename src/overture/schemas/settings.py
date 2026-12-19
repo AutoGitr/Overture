@@ -10,6 +10,7 @@ lazy from sqlmodel._compat import (  # ruff: ignore[import-private-name] -- SQLM
 
 lazy from overture.db.models.settings import AppSettingsBase
 lazy from overture.domain import (
+    ArtLanguageFilter,
     ArtStyle,
     AspectRatioTolerance,
     AutoAdvance,
@@ -20,7 +21,6 @@ lazy from overture.domain import (
     CollectionOrder,
     CollectionPosterStyle,
     SyncMode,
-    TmdbLanguageFilter,
     Workflow,
 )
 lazy from overture.schemas.base import StrictBaseModel
@@ -111,8 +111,9 @@ class AppSettingsUpdate(StrictBaseModel):
     normalize_theme_loudness: bool | None = None
     skip_media_server_tmdb_urls: bool | None = None
     disable_media_server_art: bool | None = None
+    mediux_art: bool | None = None
     aspect_ratio_tolerance: AspectRatioTolerance | None = None
-    tmdb_language_filter: TmdbLanguageFilter | None = None
+    art_language_filter: ArtLanguageFilter | None = None
     auto_advance: AutoAdvance | None = None
     auto_advance_skip_completed: bool | None = None
     auto_unmonitor: AutoUnmonitor | None = None

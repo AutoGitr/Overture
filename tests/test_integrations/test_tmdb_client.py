@@ -9,11 +9,11 @@ lazy from pydantic import SecretStr
 
 lazy from overture.config import Settings
 lazy from overture.domain import (
+    ArtLanguageFilter,
     ArtType,
     CatalogMediaType,
     MediaType,
     TmdbChart,
-    TmdbLanguageFilter,
     TmdbPersonRole,
     TmdbSearchBy,
 )
@@ -605,7 +605,7 @@ async def test_art_in_every_language_is_asked_for_without_a_filter(
         app_config, {"/3/movie/1/images": httpx2.Response(200, json={"posters": []})}
     )
 
-    for language in TmdbLanguageFilter:
+    for language in ArtLanguageFilter:
         await client.art_candidates(
             MediaType.MOVIE, 1, ArtType.POSTER, language_filter=language
         )

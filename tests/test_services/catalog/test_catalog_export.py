@@ -272,7 +272,7 @@ async def test_export_leaves_out_a_theme_found_in_themerrdb_after_the_catalog_mo
 def test_export_names_art_from_a_host_overturedb_refuses() -> None:
     warning = (
         "Poster: OvertureDB won't accept art from m.media-amazon.com; it accepts "
-        "TMDB, TPDb, fanart.tv, TVDB and Plex"
+        "TMDB, TPDb, fanart.tv, TVDB, Plex and Mediux"
     )
     assert art_refusals(
         "https://m.media-amazon.com/images/M/a.jpg",

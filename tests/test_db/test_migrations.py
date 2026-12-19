@@ -2993,6 +2993,32 @@ def test_a_backup_schedule_keeps_the_backups_of_recent_upgrades() -> None:
         ]
 
 
+def test_the_art_language_setting_is_renamed_and_mediux_art_turned_on() -> None:
+    with _at_revision("c9e4f1b7a2d3") as (conn, config):
+        _seed_settings(conn)
+        command.upgrade(config, "c7e1a4d8b562")
+        conn.exec_driver_sql("UPDATE app_settings SET tmdb_language_filter = 'all'")
+
+        command.upgrade(config, "a9d4c6e1f837")
+        assert conn.exec_driver_sql(
+            "SELECT art_language_filter, mediux_art FROM app_settings"
+        ).all() == [("all", 1)]
+        with pytest.raises(IntegrityError, match="ck_app_settings_art_language_filter"):
+            conn.exec_driver_sql("UPDATE app_settings SET art_language_filter = 'sv'")
+
+        command.downgrade(config, "c7e1a4d8b562")
+        assert conn.exec_driver_sql(
+            "SELECT tmdb_language_filter FROM app_settings"
+        ).all() == [("all",)]
+        assert "mediux_art" not in {
+            column["name"] for column in inspect(conn).get_columns("app_settings")
+        }
+        with pytest.raises(
+            IntegrityError, match="ck_app_settings_tmdb_language_filter"
+        ):
+            conn.exec_driver_sql("UPDATE app_settings SET tmdb_language_filter = 'sv'")
+
+
 def test_request_root_folder_settings_are_dropped_and_restored_empty() -> None:
     with _at_revision("c9e4f1b7a2d3") as (conn, config):
         _seed_settings(conn)

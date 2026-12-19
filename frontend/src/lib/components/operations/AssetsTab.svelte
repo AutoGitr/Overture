@@ -81,6 +81,7 @@
     showLibraries: () => showLibraries,
     librariesLoaded: () => librariesLoaded,
     catalogEnabled: () => catalogEnabled,
+    mediuxEnabled: () => settingsState.current.mediux_art,
     collectionGroups,
     collections: choosableCollections(() => isActive && collectionsSupported),
   });

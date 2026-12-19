@@ -103,7 +103,7 @@
       selectedSources={config.selectedThemeSources}
       required={form.requiredSources}
       labels={THEME_SOURCE_LABELS}
-      disabledSources={form.disabledSources}
+      unavailable={form.unavailableSources}
       storageKey="theme"
       ontoggle={(source) => form.toggleThemeSource(source)}
       onmove={(source, target) => form.moveThemeSource(source, target)}
