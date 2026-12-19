@@ -5,7 +5,7 @@ import DetailPanelBase from "../../../../lib/components/detail/DetailPanelBase.s
 
 const html = (markup: string) => createRawSnippet(() => ({ render: () => markup }));
 
-function renderPanel(overrides: Record<string, unknown> = {}) {
+function renderPanel() {
   render(DetailPanelBase, {
     subjectKey: 1,
     title: "Alien",
@@ -18,7 +18,6 @@ function renderPanel(overrides: Record<string, unknown> = {}) {
         <button role="tab">Themes</button><button role="tab">Settings</button>
       </div>`,
     ),
-    ...overrides,
   });
 }
 
@@ -51,10 +50,5 @@ describe("DetailPanelBase", () => {
         key: "ArrowRight",
       }),
     ).toBe(true);
-  });
-
-  it("shows a summary under the title", () => {
-    renderPanel({ summary: "In space no one can hear you scream." });
-    expect(screen.getByText("In space no one can hear you scream.")).toBeInTheDocument();
   });
 });

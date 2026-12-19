@@ -57,7 +57,11 @@ lazy from tests.helpers.factories import (
     theme_file_hash,
 )
 lazy from tests.helpers.media_servers import configure, served_item
-lazy from tests.helpers.runtime_helpers import make_local_assets, unused
+lazy from tests.helpers.runtime_helpers import (
+    make_local_assets,
+    quiet_candidates,
+    unused,
+)
 
 #: The words each per-target action's log line starts with and contains.
 ACTION_LINES: frozendict[str, tuple[str, str]] = frozendict(
@@ -194,6 +198,7 @@ async def test_catalog_only_state_matrix(
             **downloads,
             art_matcher=matcher,
             art=unused(CollectionArtService),
+            candidates=quiet_candidates(app_config=app_config, database=database),
             local_assets=local_assets,
             app_config=app_config,
             database=database,

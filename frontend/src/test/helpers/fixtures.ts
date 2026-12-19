@@ -728,9 +728,11 @@ export function appSettings(overrides: Partial<AppSettingsRead> = {}): AppSettin
 export function artCandidate(overrides: Partial<ArtCandidate> = {}): ArtCandidate {
   return {
     art_type: "poster",
+    creator: null,
     generated: null,
     hamming: null,
     height: 1500,
+    in_set: false,
     iso_639_1: null,
     perfect_match: null,
     poster_style: null,

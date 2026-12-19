@@ -33,6 +33,8 @@ const INVALIDATED_STALE_TIME = Infinity;
 const STALE_TIME_BY_OPERATION: Readonly<Record<string, number>> = {
   getArtSources: EXPENSIVE_STALE_TIME,
   getCollectionArtSources: EXPENSIVE_STALE_TIME,
+  listArtSets: EXPENSIVE_STALE_TIME,
+  listCollectionArtSets: EXPENSIVE_STALE_TIME,
   // What the server offers changes only with Overture's configuration.
   getCollectionCapabilities: EXPENSIVE_STALE_TIME,
   // Where the server's web app opens titles changes only with the server.

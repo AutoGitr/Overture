@@ -67,6 +67,7 @@ const HOMES: Record<string, Home> = {
       "lib/components/ui/Checklist.svelte": "beside the list's label",
       "lib/components/operations/JobResultsList.svelte":
         "beside the count of the findings it chooses",
+      "lib/components/artwork/ArtSet.svelte": "beside the name of the Set",
     },
   },
   "lists of checkboxes": {

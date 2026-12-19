@@ -22,15 +22,16 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from overture.config import MediaServerConfig, Settings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
+    ArtLanguageFilter,
     ArtType,
     CatalogMediaType,
     JobKind,
     MediaType,
     ServerAsset,
     ServerType,
-    TmdbLanguageFilter,
 )
 lazy from overture.integrations.mdblist import MDBListClient
+lazy from overture.integrations.mediux import MediuxClient
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.jobs.lifecycle import ManagedJobLifecycle
@@ -66,6 +67,7 @@ lazy from overture.services.art.choice import ArtSelector
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.art.service import ArtService
+lazy from overture.services.art_sets import ArtSets
 lazy from overture.services.assets import AssetsService
 lazy from overture.services.audit.service import AuditService
 lazy from overture.services.auth.service import AuthService
@@ -109,6 +111,7 @@ lazy from tests.helpers.media_servers import (
     TEST_SERVER_ID,
     attached_registry,
 )
+lazy from tests.helpers.mediux import no_mediux
 lazy from tests.helpers.publishers import NullEventPublisher
 
 
@@ -539,7 +542,7 @@ class NoopTmdb(TMDBClient):
         art_type: ArtType,
         *,
         season_num: int | None = None,
-        language_filter: TmdbLanguageFilter = TmdbLanguageFilter.EN_NULL,
+        language_filter: ArtLanguageFilter = ArtLanguageFilter.EN_NULL,
     ) -> list[ArtCandidate]:
         return []
 
@@ -601,6 +604,7 @@ def make_runtime(
     art_matcher: ArtMatcher | None = None,
     proxy_clients: ProxyClientManager | None = None,
     tmdb: TMDBClient | None = None,
+    mediux: MediuxClient | None = None,
     youtube: YouTubeResolver | None = None,
     art: ArtService | None = None,
     library: LibraryService | None = None,
@@ -666,11 +670,13 @@ def make_runtime(
         unused(ProxyClientManager) if proxy_clients is None else proxy_clients
     )
     tmdb = NoopTmdb() if tmdb is None else tmdb
+    mediux = no_mediux() if mediux is None else mediux
     youtube = NoopYoutube() if youtube is None else youtube
     candidates = ArtCandidates(
         database=database,
         provider_registry=provider_registry,
         tmdb_client=tmdb,
+        mediux=mediux,
         app_config=app_config,
     )
 
@@ -791,6 +797,17 @@ def make_runtime(
     )
 
     notifier = RunNotifier(app_config=app_config, database=database)
+    tmdb_items = TmdbItemsService(
+        app_config=app_config,
+        database=database,
+        tmdb_client=tmdb,
+        art=art,
+        themes=themes,
+        downloads=downloads,
+        asset_locks=asset_storage.asset_locks,
+        publisher=events,
+        catalog=CatalogBrowser(database=database),
+    )
     return RuntimeServices(
         notifier=notifier,
         notifications=NotificationSettings(database=database, notifier=notifier),
@@ -814,24 +831,18 @@ def make_runtime(
         art_matcher=art_matcher,
         proxy_clients=proxy_clients,
         tmdb=tmdb,
+        mediux=mediux,
         youtube=youtube,
         art=art,
+        art_sets=ArtSets(
+            database=database, mediux=mediux, art=art, tmdb_items=tmdb_items
+        ),
         remover=remover,
         library=library,
         audit=audit,
         collections=collections,
         themes=themes,
-        tmdb_items=TmdbItemsService(
-            app_config=app_config,
-            database=database,
-            tmdb_client=tmdb,
-            art=art,
-            themes=themes,
-            downloads=downloads,
-            asset_locks=asset_storage.asset_locks,
-            publisher=events,
-            catalog=CatalogBrowser(database=database),
-        ),
+        tmdb_items=tmdb_items,
         renamer=renamer,
         stats=stats,
         needs=needs,
@@ -1036,6 +1047,19 @@ def make_downloads(
         database=database,
     )
     return Downloads(queue, runner)
+
+
+def quiet_candidates(
+    *, app_config: Settings, database: Database, mediux: MediuxClient | None = None
+) -> ArtCandidates:
+    """Candidates for a run: no service offers any but *mediux*."""
+    return ArtCandidates(
+        database=database,
+        provider_registry=NoopProviderRegistry(),
+        tmdb_client=unused(TMDBClient),
+        mediux=mediux or no_mediux(),
+        app_config=app_config,
+    )
 
 
 def make_local_assets(

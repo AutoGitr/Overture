@@ -41,6 +41,7 @@
   const AUTO_ART: Record<AutoArtSource, string> = {
     overturedb: "OvertureDB",
     tmdb: "TMDB",
+    mediux: "Mediux",
     generate: "Generate",
   };
   const STYLES: readonly (readonly [ArtStyle, string])[] = [
@@ -167,7 +168,7 @@
     inherited={defaults?.auto_art}
     labels={AUTO_ART}
     none="Off"
-    hint="After a sync, fills art no one chose from the first ticked source, top to bottom, that has any: OvertureDB's catalog art, or TMDB's art of the franchise or a listed person. Generate makes a poster with the title and a background without, so sources below it are never reached."
+    hint="After a sync, fills art no one chose from the first ticked source, top to bottom, that has any: OvertureDB's catalog art, TMDB's art of the franchise or a listed person, or Mediux's art of the franchise. Generate makes a poster with the title and a background without, so sources below it are never reached."
   />
   <InheritedSelect
     label="Generated colours"

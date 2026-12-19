@@ -5,7 +5,13 @@ lazy from typing import Annotated
 lazy from fastapi import Header, Path, Query, Security
 lazy from fastapi.security import APIKeyCookie, APIKeyHeader
 
-lazy from overture.domain import MAX_SAFE_INTEGER, ArtType, ImageSize, MediaType
+lazy from overture.domain import (
+    MAX_SAFE_INTEGER,
+    ArtType,
+    CatalogMediaType,
+    ImageSize,
+    MediaType,
+)
 lazy from overture.services.auth.credentials import API_KEY_HEADER, SESSION_COOKIE
 
 
@@ -16,6 +22,8 @@ def _id_path(description: str) -> object:
 
 ItemIdPath = Annotated[int, _id_path("Media item ID")]
 CollectionIdPath = Annotated[int, _id_path("Collection ID")]
+SetIdPath = Annotated[int, _id_path("Mediux Set ID")]
+SetKindPath = Annotated[CatalogMediaType, Path(description="What the Set was made for")]
 SeasonIdPath = Annotated[int, _id_path("Season ID")]
 SavedFilterIdPath = Annotated[int, _id_path("Saved filter ID")]
 ApiKeyIdPath = Annotated[int, _id_path("API key ID")]

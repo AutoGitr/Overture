@@ -194,6 +194,14 @@ export async function invalidateSeasons(itemId: number | string): Promise<void> 
   });
 }
 
+/** Re-read which images each Set shown has selected; Sets overlap in the slots they fill. */
+export async function invalidateArtSets(): Promise<void> {
+  return queryClient.invalidateQueries({
+    predicate: ({ queryKey }) =>
+      isTaggedQuery(queryKey, "getArtSet") || isTaggedQuery(queryKey, "getCollectionArtSet"),
+  });
+}
+
 export function patchCollection(
   collectionId: number,
   update: Partial<CollectionRead> | ((collection: CollectionRead) => Partial<CollectionRead>),

@@ -201,6 +201,29 @@ class MediaItemRepository:
         result = await self.session.exec(stmt)
         return result.first()
 
+    async def movies_by_tmdb_ids(
+        self, tmdb_ids: Collection[int]
+    ) -> dict[int | None, list[MediaItem]]:
+        """Return the stored movies of each TMDB ID.
+
+        A movie no server holds any more is returned only when none of its ID
+        is still held.
+        """
+        rows = await self.session.exec(
+            select(MediaItem)
+            .where(
+                col(MediaItem.media_type) == MediaType.MOVIE,
+                col(MediaItem.tmdb_id).in_(tmdb_ids),
+            )
+            .order_by(col(MediaItem.server_removed_at).is_not(None), col(MediaItem.id))
+        )
+        found: dict[int | None, list[MediaItem]] = {}
+        for item in rows.all():
+            held = found.setdefault(item.tmdb_id, [])
+            if not held or item.server_removed_at is None:
+                held.append(item)
+        return found
+
     async def ids_by_tmdb_ids(
         self, media_type: MediaType, tmdb_ids: Collection[int]
     ) -> dict[int, int]:

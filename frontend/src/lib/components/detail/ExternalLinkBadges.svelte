@@ -1,5 +1,6 @@
 <script lang="ts">
   import imdbIcon from "../../../assets/icons/imdb.svg";
+  import mediuxIcon from "../../../assets/icons/mediux.svg";
   import tmdbIcon from "../../../assets/icons/tmdb.svg";
   import tpdbIcon from "../../../assets/icons/tpdb.svg";
   import tvdbIcon from "../../../assets/icons/tvdb.png";
@@ -10,6 +11,7 @@
   import {
     type DetailSubject,
     buildImdbUrl,
+    buildMediuxUrl,
     buildPosterDbUrl,
     buildTmdbUrl,
     buildTvdbUrl,
@@ -50,6 +52,7 @@
       : null,
   );
   let posterDbUrl = $derived(mode === "art" ? buildPosterDbUrl(subject) : null);
+  let mediuxUrl = $derived(mode === "art" ? buildMediuxUrl(subject) : null);
 </script>
 
 {#if tmdbUrl}
@@ -66,4 +69,7 @@
 {/if}
 {#if posterDbUrl}
   <IdBadge href={posterDbUrl} title="The Poster Database" icon={tpdbIcon} alt="TPDb" />
+{/if}
+{#if mediuxUrl}
+  <IdBadge href={mediuxUrl} title="Mediux" icon={mediuxIcon} alt="Mediux" />
 {/if}

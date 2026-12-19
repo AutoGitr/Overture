@@ -90,7 +90,10 @@ describe("stored TMDB titles", () => {
       await answered;
       return Response.json({ ...title, existing_item_id: 7 });
     });
-    vi.stubGlobal("fetch", recheck);
+    // The stored page's own requests are not under test.
+    vi.stubGlobal("fetch", async (request: Request) =>
+      request.url.includes("/tmdb/") ? recheck() : Response.json({}, { status: 404 }),
+    );
     await navigate("/movies/:itemSlug", { params: { itemSlug: "tmdb-604-the-matrix-reloaded" } });
 
     renderWithQueryClient(ItemPage);

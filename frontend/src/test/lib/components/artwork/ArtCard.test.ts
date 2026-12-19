@@ -39,4 +39,23 @@ describe("ArtCard", () => {
 
     expect(screen.getByText("d=4")).toHaveClass("badge");
   });
+
+  it("credits the creator, and shows the original when there is no smaller image", async () => {
+    const art = artCandidate({
+      source: "mediux",
+      creator: "maker",
+      preview_url: "https://images.test/small.avif",
+    });
+    const { container } = render(ArtCard, { art, showSource: false, onSelect: vi.fn() });
+
+    expect(
+      screen.getByRole("button", { name: "Use artwork 1000x1500 from Mediux by maker" }),
+    ).toHaveTextContent(/^by maker \| 1000x1500$/);
+    const image = () => container.querySelector("img");
+    expect(image()).toHaveAttribute("src", "https://images.test/small.avif");
+    await fireEvent.error(image()!);
+    expect(image()).toHaveAttribute("src", art.url);
+    await fireEvent.error(image()!);
+    expect(screen.getByText("No preview")).toBeInTheDocument();
+  });
 });

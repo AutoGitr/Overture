@@ -4,6 +4,7 @@
 import type { AppSettingsUpdate } from "./rest/types.gen";
 
 export const DEFAULT_APP_SETTINGS = {
+  art_language_filter: "en_null",
   aspect_ratio_tolerance: "strict",
   auto_advance: "slots_and_items",
   auto_advance_skip_completed: true,
@@ -33,6 +34,7 @@ export const DEFAULT_APP_SETTINGS = {
   collection_visible_shared: false,
   disable_media_server_art: false,
   max_duration_seconds: 600,
+  mediux_art: true,
   min_duration_seconds: 20,
   normalize_theme_loudness: true,
   overturedb_browse: true,
@@ -43,7 +45,6 @@ export const DEFAULT_APP_SETTINGS = {
   sonarr_quality_profile_id: null,
   sonarr_search: false,
   theme_search_format: "{title} {year} main theme music",
-  tmdb_language_filter: "en_null",
   tmdb_region: "US",
   workflow: "art_and_themes",
 } satisfies Required<AppSettingsUpdate>;
@@ -52,9 +53,9 @@ export type AppSettingsDefaults = typeof DEFAULT_APP_SETTINGS;
 
 // Shared constants.
 export const SERVER_DISPLAY_NAMES = {"plex": "Plex", "jellyfin": "Jellyfin", "emby": "Emby"} as const;
-export const SELECTED_ART_SOURCE_LABELS = {"tmdb": "TMDB", "tpdb": "TPDb", "fanart": "fanart.tv", "tvdb": "TVDB", "plex": "Plex", "upload": "Upload", "generated": "Generated"} as const;
+export const SELECTED_ART_SOURCE_LABELS = {"tmdb": "TMDB", "tpdb": "TPDb", "fanart": "fanart.tv", "tvdb": "TVDB", "plex": "Plex", "mediux": "Mediux", "upload": "Upload", "generated": "Generated"} as const;
 export const CURRENT_SELECTION = "current_selection";
-export const ART_SOURCE_LABELS = {"current_selection": "Current selection", "overturedb": "OvertureDB", "local_art_matching": "Local art matching"} as const;
+export const ART_SOURCE_LABELS = {"current_selection": "Current selection", "overturedb": "OvertureDB", "local_art_matching": "Local art matching", "mediux": "Mediux"} as const;
 export const THEME_SOURCE_LABELS = {"current_selection": "Current selection", "overturedb": "OvertureDB", "themerrdb": "ThemerrDB", "youtube_search": "YouTube search"} as const;
 export const CATALOG_SOURCES = ["overturedb", "themerrdb"] as const;
 export const METADATA_ISSUES = {"no_tmdb_id": {"label": "No TMDB ID", "collections": true, "showOnly": false, "needsCatalog": false}, "no_tvdb_id": {"label": "No TVDB ID", "collections": false, "showOnly": true, "needsCatalog": false}, "no_imdb_id": {"label": "No IMDb ID", "collections": false, "showOnly": false, "needsCatalog": false}, "no_local_path": {"label": "No local path", "collections": false, "showOnly": false, "needsCatalog": false}, "no_year": {"label": "No year", "collections": false, "showOnly": false, "needsCatalog": false}, "no_server_id": {"label": "No media server ID", "collections": true, "showOnly": false, "needsCatalog": false}, "id_mismatch": {"label": "ID mismatch", "collections": false, "showOnly": false, "needsCatalog": true}} as const;

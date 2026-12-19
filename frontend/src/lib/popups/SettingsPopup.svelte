@@ -63,7 +63,7 @@
     { value: "lenient", label: `Lenient (+/-${percent(ASPECT_TOLERANCES.lenient)})` },
     { value: "off", label: "Off (any ratio)" },
   ];
-  const TMDB_LANGUAGES: SelectOption<SettingsDraft["tmdb_language_filter"]>[] = [
+  const ART_LANGUAGES: SelectOption<SettingsDraft["art_language_filter"]>[] = [
     { value: "en_null", label: "English and undefined only" },
     { value: "all", label: "All languages" },
   ];
@@ -248,14 +248,25 @@
             </span>
             <input type="checkbox" bind:checked={draft.current.disable_media_server_art} />
           </label>
-          {#if settingsState.current.tmdb_configured}
+          <label class="form-row justify-between">
+            <span>Show art from Mediux</span>
+            <input
+              type="checkbox"
+              aria-describedby="{id}-mediux"
+              bind:checked={draft.current.mediux_art}
+            />
+          </label>
+          <span class="hint" id="{id}-mediux">
+            Looks up the titles you open on mediux.io by their TMDB ID.
+          </span>
+          {#if settingsState.current.tmdb_configured || draft.current.mediux_art}
             <div class="form-row justify-between">
-              <label for="{id}-tmdb-lang">TMDB image languages</label>
+              <label for="{id}-art-lang">TMDB and Mediux image languages</label>
               <Select
-                id="{id}-tmdb-lang"
+                id="{id}-art-lang"
                 compact
-                options={TMDB_LANGUAGES}
-                bind:value={draft.current.tmdb_language_filter}
+                options={ART_LANGUAGES}
+                bind:value={draft.current.art_language_filter}
               />
             </div>
           {/if}

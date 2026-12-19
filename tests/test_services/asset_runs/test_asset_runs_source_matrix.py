@@ -64,7 +64,11 @@ lazy from tests.helpers.asset_run_helpers import (
 )
 lazy from tests.helpers.factories import seed_theme
 lazy from tests.helpers.media_servers import served_item
-lazy from tests.helpers.runtime_helpers import make_local_assets, unused
+lazy from tests.helpers.runtime_helpers import (
+    make_local_assets,
+    quiet_candidates,
+    unused,
+)
 
 CATALOG_URL = "https://public.test/image.jpg"
 SAVED_URL = "https://saved.test/image.jpg"
@@ -215,6 +219,10 @@ class ArtCase(NamedTuple):
     recent: bool
 
 
+#: Mediux compares its art as OvertureDB does, and is never asked while
+#: planning; its own runs are in test_asset_runs_mediux.py.
+MATRIX_SOURCES = (ArtRunSource.OVERTUREDB, ArtRunSource.LOCAL_ART_MATCHING)
+
 ART_CASES = [
     ArtCase(*state)
     for state in product(
@@ -269,7 +277,7 @@ def expected_art(
     if declined:
         return Expected(
             JobOutcome.SKIPPED,
-            f"kept the local file: {notes} (ranking OvertureDB above "
+            f"kept the local file: {notes} (a source ranked above "
             f"{CURRENT_SELECTION_LABEL} would replace it)",
         )
     return Expected(JobOutcome.NO_MATCH, notes)
@@ -318,7 +326,7 @@ def asked_art(
 
 
 @pytest.mark.parametrize("enabled", [True, False], ids=["enabled", "disabled"])
-@pytest.mark.parametrize("order", orders(tuple(ArtRunSource)), ids=order_id)
+@pytest.mark.parametrize("order", orders(MATRIX_SOURCES), ids=order_id)
 async def test_art_source_matrix(
     order: tuple[ArtRunSource | CurrentSelection, ...],
     enabled: bool,
@@ -413,6 +421,7 @@ async def test_art_source_matrix(
         **make_run_downloads(app_config=app_config, database=database),
         art_matcher=matcher,
         art=unused(CollectionArtService),
+        candidates=quiet_candidates(app_config=app_config, database=database),
         local_assets=make_local_assets(
             app_config=app_config,
             database=database,

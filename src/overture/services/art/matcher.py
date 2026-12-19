@@ -130,6 +130,9 @@ class ArtMatcher:
             candidate_phash = await self._cache.cached_url_phash(
                 candidate.preview_url or candidate.url
             )
+            # A source may not have made its smaller rendition yet.
+            if candidate_phash is None and candidate.preview_url:
+                candidate_phash = await self._cache.cached_url_phash(candidate.url)
             if candidate_phash is None:
                 return
             try:
@@ -247,6 +250,7 @@ class ArtMatcher:
             season_num=season.season_num if season else None,
             policy=policy,
             include_overturedb=include_overturedb,
+            ranked=False,
         )
         comparison = await self.match_candidates(
             reference_phash,

@@ -6,6 +6,7 @@ lazy from fastapi import Path, Query
 lazy from fastapi.responses import Response
 
 lazy from overture.dependencies import (
+    ArtSetsDep,
     CollectionAdoptionDep,
     CollectionArrDep,
     CollectionArtDep,
@@ -34,12 +35,19 @@ lazy from overture.routers.parameters import (
     ImageSizeQuery,
     ImageVersionQuery,
     MediaTypeQuery,
+    SetIdPath,
 )
 lazy from overture.routers.responses import SERVICE_RESPONSES, UPLOAD_GONE, errors
 lazy from overture.schemas.art import (
     ArtMatchResponse,
     ArtSourcesResponse,
     SaveCollectionArtRequest,
+)
+lazy from overture.schemas.art_sets import (
+    ArtSetAppliedResponse,
+    ArtSetApplyRequest,
+    ArtSetResponse,
+    ArtSetsResponse,
 )
 lazy from overture.schemas.assets import AssetRead
 lazy from overture.schemas.catalog import ContributionIssue
@@ -536,6 +544,33 @@ async def remove_collection_art(
 ) -> StatusResponse:
     """Forget a collection's art slot, or delete the server's image."""
     return await art.remove(collection_id, art_type, removal)
+
+
+@router.get("/{collection_id}/art-sets")
+async def list_collection_art_sets(
+    collection_id: CollectionIdPath, sets: ArtSetsDep
+) -> ArtSetsResponse:
+    """List the Mediux Sets made for a collection, the most downloaded first."""
+    return await sets.for_collection(collection_id)
+
+
+@router.get("/{collection_id}/art-sets/{set_id}")
+async def get_collection_art_set(
+    collection_id: CollectionIdPath, set_id: SetIdPath, sets: ArtSetsDep
+) -> ArtSetResponse:
+    """Show the slots of a collection and its movies a Set fills."""
+    return await sets.of_collection(collection_id, set_id)
+
+
+@router.post("/{collection_id}/art-sets/{set_id}")
+async def apply_collection_art_set(
+    collection_id: CollectionIdPath,
+    set_id: SetIdPath,
+    body: ArtSetApplyRequest,
+    sets: ArtSetsDep,
+) -> ArtSetAppliedResponse:
+    """Choose a Set's art for the slots named, of a collection and its movies."""
+    return await sets.apply_to_collection(collection_id, set_id, body.slots)
 
 
 @router.get("/{collection_id}/art/{art_type}/sources")

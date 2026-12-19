@@ -12,12 +12,13 @@ const shows: LibrarySectionRead[] = [
   { id: "2", title: "Shows", media_type: "movie", server_id: 1, count: 4 },
 ];
 
-function form({ catalog = true } = {}) {
+function form({ catalog = true, mediux = true } = {}) {
   return new AssetsForm({
     movieLibraries: () => movies,
     showLibraries: () => shows,
     librariesLoaded: () => true,
     catalogEnabled: () => catalog,
+    mediuxEnabled: () => mediux,
     collectionGroups: () => ["Sagas", "Studios"],
     collections: () => [
       { id: 7, title: "Alien", group: "Sagas" },
@@ -67,7 +68,22 @@ describe("AssetsForm", () => {
 
     expect(assets.config.selectedArtSources).toContain("overturedb");
     expect(assets.activeArtSources).not.toContain("overturedb");
-    expect(assets.disabledSources).toContain("overturedb");
+    expect(assets.unavailableSources).toHaveProperty("overturedb");
+  });
+
+  it("offers Mediux last and unchosen, and keeps it chosen while it is off", () => {
+    const assets = form();
+    expect(assets.config.artSourceOrder.at(-1)).toBe("mediux");
+    expect(assets.activeArtSources).not.toContain("mediux");
+
+    assets.toggleArtSource("mediux");
+    expect(assets.activeArtSources).toContain("mediux");
+
+    localStorage.setItem("assetsPopup_selectedArtSources", '["mediux"]');
+    const off = form({ mediux: false });
+    off.toggleArtSource("mediux");
+    expect(off.config.selectedArtSources).toContain("mediux");
+    expect(off.activeArtSources).toEqual(["current_selection"]);
   });
 
   it("always runs Current selection, even from a selection stored without it", () => {
@@ -129,7 +145,7 @@ describe("AssetsForm", () => {
       enableThemes: false,
       artTypes: ["background"],
       // A source the schedule leaves out sits below Current selection.
-      artSourceOrder: ["local_art_matching", "current_selection", "overturedb"],
+      artSourceOrder: ["local_art_matching", "mediux", "current_selection", "overturedb"],
       selectedArtSources: ["local_art_matching", "current_selection"],
       threshold: 4,
       scheduleCronExpression: "0 4 * * *",

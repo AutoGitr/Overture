@@ -1,8 +1,9 @@
 <script lang="ts">
   import { COLLECTION_POSTER_LABELS } from "../../../generated/settings";
   import type { ArtCandidate } from "../../../generated/rest/types.gen";
-  import { candidateImageUrl, candidateSourceLabel } from "../../rest/artDisplay";
+  import { candidateSourceLabel } from "../../rest/artDisplay";
   import { distanceBand } from "../../utils/artwork/matchStatus";
+  import FallbackImage from "../ui/FallbackImage.svelte";
 
   let {
     art,
@@ -20,11 +21,14 @@
     return w && h ? `${w}x${h}` : null;
   }
 
-  let src = $derived(candidateImageUrl(art));
   let source = $derived(candidateSourceLabel(art));
   let style = $derived(art.poster_style && COLLECTION_POSTER_LABELS[art.poster_style]);
   let resolution = $derived(formatResolution(art.width, art.height));
-  let infoBadge = $derived([showSource && source, style, resolution].filter(Boolean).join(" | "));
+  let infoBadge = $derived(
+    [showSource && source, art.creator && `by ${art.creator}`, style, resolution]
+      .filter(Boolean)
+      .join(" | "),
+  );
   // The image is decorative, so the button says what it chooses.
   let label = $derived(
     [
@@ -33,6 +37,7 @@
       "artwork",
       resolution,
       source && `from ${source}`,
+      art.creator && `by ${art.creator}`,
     ]
       .filter(Boolean)
       .join(" "),
@@ -44,7 +49,10 @@
     class="art-card-image"
     style:aspect-ratio={art.width && art.height ? `${art.width} / ${art.height}` : null}
   >
-    <img {src} alt="" loading="lazy" decoding="async" />
+    <!-- A source may not have made its smaller image yet. -->
+    <FallbackImage src={art.preview_url} fallbackSrc={art.url} alt="">
+      {#snippet placeholder()}<span class="text-muted">No preview</span>{/snippet}
+    </FallbackImage>
 
     <div class="card-overlays">
       {#if infoBadge}
@@ -102,9 +110,7 @@
     justify-content: center;
   }
 
-  .art-card-image img {
-    width: 100%;
-    height: 100%;
+  .art-card-image :global(img) {
     object-fit: contain;
     display: block;
   }

@@ -125,7 +125,6 @@
 <DetailPanelBase
   subjectKey="collection:{collection?.id}"
   title={collection?.title ?? "New collection"}
-  summary={collection?.summary}
   posterUrl={collectionArtDisplayUrl(collection, "poster")}
   showPoster={!!collection}
   backgroundUrl={collectionArtDisplayUrl(collection, "background")}

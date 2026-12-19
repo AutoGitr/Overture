@@ -7,6 +7,7 @@ import NotificationHost from "../lib/components/app/NotificationHost.svelte";
 import { notificationState } from "../lib/stores/notificationState.svelte";
 import { criteriaClipboard } from "../lib/stores/criteriaClipboard.svelte";
 import { serverZone } from "../lib/stores/serverZone.svelte";
+import { ReportedResizeObserver } from "./helpers/observers";
 import { sidebarState } from "../lib/stores/sidebarState.svelte";
 
 // jsdom doesn't implement IntersectionObserver. sv-router uses it internally
@@ -28,14 +29,8 @@ class MockIntersectionObserver implements IntersectionObserver {
 globalThis.IntersectionObserver = MockIntersectionObserver;
 
 // jsdom doesn't implement ResizeObserver, which Svelte's element dimension
-// bindings use. Sizes are always zero without a layout engine, so a stub that
-// never reports is all a test can observe anyway.
-class MockResizeObserver implements ResizeObserver {
-  observe(): void {}
-  unobserve(): void {}
-  disconnect(): void {}
-}
-globalThis.ResizeObserver = MockResizeObserver;
+// bindings use.
+globalThis.ResizeObserver = ReportedResizeObserver;
 
 // jsdom has no layout engine, so window.scrollTo() is a "Not implemented"
 // stub that logs to stderr. sv-router calls it on every navigation, which

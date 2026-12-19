@@ -8,12 +8,12 @@ lazy from overture.config import Settings
 lazy from overture.db.models.settings import AppSettings, get_app_settings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
+    ArtLanguageFilter,
     ArtStyle,
     AspectRatioTolerance,
     AutoAdvance,
     AutoUnmonitor,
     ServerType,
-    TmdbLanguageFilter,
     Workflow,
 )
 lazy from overture.schemas.settings import AppSettingsUpdate
@@ -144,7 +144,7 @@ async def test_update_settings_creates_row_when_absent_and_applies_all_fields(
         skip_media_server_tmdb_urls=True,
         disable_media_server_art=True,
         aspect_ratio_tolerance=AspectRatioTolerance.LENIENT,
-        tmdb_language_filter=TmdbLanguageFilter.ALL,
+        art_language_filter=ArtLanguageFilter.ALL,
         auto_advance=AutoAdvance.SLOTS,
         auto_unmonitor=AutoUnmonitor.ART,
         auto_advance_skip_completed=False,
@@ -160,7 +160,7 @@ async def test_update_settings_creates_row_when_absent_and_applies_all_fields(
     assert result.skip_media_server_tmdb_urls is True
     assert result.disable_media_server_art is True
     assert result.aspect_ratio_tolerance == "lenient"
-    assert result.tmdb_language_filter == "all"
+    assert result.art_language_filter == "all"
     assert result.auto_advance is AutoAdvance.SLOTS
     assert result.auto_unmonitor == "art"
     assert result.auto_advance_skip_completed is False

@@ -14,6 +14,7 @@
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
   import type {
     ArtCandidate,
+    ArtSetSlot,
     CatalogDraftUpdate,
     CollectionPosterStyle,
     MediaItemRead,
@@ -45,6 +46,7 @@
   } from "../../features/tmdbItems";
   import ArtMatchBar from "./ArtMatchBar.svelte";
   import ArtCard from "./ArtCard.svelte";
+  import ArtSets from "./ArtSets.svelte";
   import ImageGrid from "../ui/ImageGrid.svelte";
   import { candidateImageUrl } from "../../rest/artDisplay";
   import ArtUrlEntry from "./ArtUrlEntry.svelte";
@@ -89,7 +91,7 @@
       askMediaServers,
     ),
     enabled: slot.kind === "item",
-    // What TMDB and OvertureDB offer stays shown while the servers are asked.
+    // What the other sources offer stays shown while the servers are asked.
     placeholderData: (shown) => shown,
   }));
   const tmdbSourcesQuery = createQuery(() => ({
@@ -105,7 +107,10 @@
     }),
     enabled:
       slot.kind === "tmdb" ||
-      (slot.kind === "catalog" && !!tmdbTarget?.tmdb_id && settingsState.current.tmdb_configured),
+      // A title is read from TMDB first; a collection is known by its ID alone.
+      (slot.kind === "catalog" &&
+        !!tmdbTarget?.tmdb_id &&
+        (settingsState.current.tmdb_configured || tmdbTarget.media_type === "collection")),
   }));
   const collectionSourcesQuery = createQuery(() => ({
     ...getCollectionArtSourcesOptions({
@@ -125,7 +130,7 @@
         ? itemSourcesQuery
         : tmdbSourcesQuery,
   );
-  let sources = $derived.by(() => {
+  let sources = $derived.by((): Record<string, ArtCandidate[]> | null => {
     const available = sourcesQuery.data?.sources;
     if (slot.kind !== "catalog") return available ?? null;
     const entry = slot.catalog.detail.entry;
@@ -150,18 +155,52 @@
               poster_style: null,
               preview_url: null,
               title: null,
+              creator: null,
               generated: null,
               title_only: false,
+              in_set: false,
             },
           ]
         : [];
-    return { tmdb: available?.tmdb ?? [], overturedb: original };
+    return { tmdb: available?.tmdb ?? [], mediux: available?.mediux ?? [], overturedb: original };
   });
+  /** Media servers, and the members of a collection, whose sections are named after them. */
+  let serverKeys = $derived(
+    Object.keys(sources ?? {}).filter(
+      (key) => !["tmdb", "mediux", "overturedb", "generated"].includes(key),
+    ),
+  );
   // A collection's poster link is contributed to OvertureDB as the style
   // chosen here, starting from the first its OvertureDB posters setting takes.
   let posterStyle = $derived(
     slot.kind === "collection" && slot.artType === "poster" ? slot.contributedStyle : null,
   );
+
+  /**
+   * Whose art Mediux Sets can fill, and the slot open here as a Set names it:
+   * only what Overture holds, while Mediux is on.
+   */
+  let setTarget = $derived.by(
+    (): { owner: { kind: "item" | "collection"; id: number }; slot: ArtSetSlot } | null => {
+      if (!settingsState.current.mediux_art) return null;
+      const base = { art_type: artType, tmdb_id: null };
+      if (slot.kind === "item") {
+        return {
+          owner: { kind: slot.kind, id: slot.itemId },
+          slot: { ...base, item_id: slot.itemId, season_id: slot.seasonId, collection_id: null },
+        };
+      }
+      if (slot.kind === "collection") {
+        return {
+          owner: { kind: slot.kind, id: slot.collectionId },
+          slot: { ...base, item_id: null, season_id: null, collection_id: slot.collectionId },
+        };
+      }
+      return null;
+    },
+  );
+  // A Set shows its own images; a title's few others are listed after them.
+  let looseArt = $derived(sources?.mediux?.filter((art) => !art.in_set) ?? []);
 
   // Typed/pasted URL entry, shown when the clipboard cannot be read directly.
   let manualEntry = $state(false);
@@ -200,6 +239,9 @@
 
   const feedback = createNotifier();
 
+  /** Sources whose own heading says where each image is from. */
+  const TITLED_BY_SOURCE: ReadonlySet<string> = new Set(["tmdb", "mediux"]);
+
   /**
    * Save a choice. A candidate from the grid passes the image the grid shows,
    * which the detail page then shows until the server has fetched the file,
@@ -231,6 +273,17 @@
     } finally {
       saving = false;
     }
+  }
+
+  async function saveCandidate(art: ArtCandidate) {
+    return saveArt(
+      // A generated candidate is generated again on saving, from the current title.
+      art.generated
+        ? { generated: art.generated, title_only: art.title_only }
+        : { url: art.url, width: art.width, height: art.height },
+      candidateImageUrl(art),
+      art.poster_style,
+    );
   }
 
   async function saveCollectionArt(
@@ -540,7 +593,7 @@
         --segmented-width="auto"
         --segmented-margin="0"
       />
-      <span class="text-muted">Posters OvertureDB already holds keep their own style.</span>
+      <span class="text-muted">Posters marked with a style keep it.</span>
     </div>
   {/if}
   {#if slot.kind === "collection" && slot.tmdbId === null}
@@ -548,44 +601,43 @@
       Set a TMDB collection ID to browse its artwork too, or paste custom artwork.
     </p>
   {/if}
-  {#if sources}
-    <!-- A query that cannot run, such as TMDB's without a key, has nothing to wait for. -->
-    {#if !sourcesQuery.isLoading && !sourcesQuery.isError && Object.values(sources).every((arts) => arts.length === 0)}
-      <p class="text-muted">No art sources found.</p>
-    {/if}
-    {#each Object.entries(sources) as [sourceKey, arts] (sourceKey)}
-      {#if arts.length > 0}
-        {@render source(sourceKey.toUpperCase(), arts, false, sourceKey !== "tmdb")}
-      {/if}
-    {/each}
+  <!-- A query that cannot run, such as TMDB's without a key, has nothing to wait for. -->
+  {#if sources && !sourcesQuery.isLoading && !sourcesQuery.isError && Object.values(sources).every((arts) => arts.length === 0)}
+    <p class="text-muted">No art sources found.</p>
   {/if}
+  {@render listed(["tmdb", ...serverKeys])}
   {#if itemSourcesQuery.data?.media_servers_left_out}
     <button
       type="button"
-      class="btn btn-secondary btn-sm load-servers"
+      class="btn btn-secondary btn-sm slot-action"
       disabled={askMediaServers}
       onclick={() => (askMediaServers = true)}>Load from media servers</button
     >
   {/if}
+  {#if setTarget}
+    <ArtSets owner={setTarget.owner} open={{ slot: setTarget.slot, save: saveCandidate }} />
+    {#if looseArt.length > 0}
+      {@render source("Mediux, in no Set", looseArt)}
+    {/if}
+  {:else}
+    {@render listed(["mediux"])}
+  {/if}
+  {@render listed(["overturedb", "generated"])}
 </div>
+
+{#snippet listed(keys: string[])}
+  {#each keys as key (key)}
+    {const arts = $derived(sources?.[key] ?? [])}
+    {#if arts.length > 0}
+      {@render source(key.toUpperCase(), arts, false, !TITLED_BY_SOURCE.has(key))}
+    {/if}
+  {/each}
+{/snippet}
 
 {#snippet source(title: string, arts: ArtCandidate[], matched = false, showSource = false)}
   <ImageGrid {title} count={arts.length} {matched} {artType}>
     {#each arts as art (art.url)}
-      <ArtCard
-        {art}
-        disabled={saving}
-        {showSource}
-        onSelect={async () =>
-          saveArt(
-            // A generated candidate is generated again on saving, from the current title.
-            art.generated
-              ? { generated: art.generated, title_only: art.title_only }
-              : { url: art.url, width: art.width, height: art.height },
-            candidateImageUrl(art),
-            art.poster_style,
-          )}
-      />
+      <ArtCard {art} disabled={saving} {showSource} onSelect={async () => saveCandidate(art)} />
     {/each}
   </ImageGrid>
 {/snippet}
@@ -597,7 +649,7 @@
     gap: var(--space-4);
   }
 
-  .load-servers {
+  .slot-action {
     align-self: flex-start;
   }
 

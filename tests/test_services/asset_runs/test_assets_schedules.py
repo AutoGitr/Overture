@@ -56,6 +56,7 @@ lazy from tests.helpers.runtime_helpers import (
     RecordingPublisher,
     make_downloads,
     make_local_assets,
+    quiet_candidates,
     unused,
 )
 lazy from tests.helpers.waits import HANG_GUARD
@@ -136,6 +137,7 @@ def _assets_schedule_service(
             compare_concurrency=2,
         ),
         art=unused(CollectionArtService),
+        candidates=quiet_candidates(app_config=app_config, database=database),
         youtube_resolver=unused(YouTubeResolver),
         scheduler=SchedulerService(app_config=app_config),
         publisher=publisher,

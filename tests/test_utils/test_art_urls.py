@@ -23,6 +23,12 @@ lazy from overture.utils.art_urls import (
 lazy from tests.helpers.media_servers import configure
 
 TMDB = "https://image.tmdb.org/t/p/original/zgZRJZvZn5cpsWAB0zMUdad3iZd.jpg"
+MEDIUX = (
+    "https://img.mediux.io/assets/original/b9c4eac5-781e-412d-913c-fc1db5e2d92c.jpg"
+)
+MEDIUX_SIZED = (
+    "https://img.mediux.io/assets/{}/b9c4eac5-781e-412d-913c-fc1db5e2d92c.avif"
+)
 
 
 @pytest.fixture
@@ -120,6 +126,8 @@ async def test_media_server_urls_are_never_public_artwork(
         (TMDB, "poster", TMDB.replace("/original/", "/w342/")),
         (TMDB, "season_poster", TMDB.replace("/original/", "/w342/")),
         (TMDB, "background", TMDB.replace("/original/", "/w780/")),
+        (MEDIUX, "poster", MEDIUX_SIZED.format("w300")),
+        (MEDIUX, "background", MEDIUX_SIZED.format("w1920")),
         (
             "https://assets.fanart.tv/fanart/a-52b3.jpg",
             "background",

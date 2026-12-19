@@ -84,7 +84,7 @@ class CatalogHeader(BundleHeader):
     third_party_notices: str
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 SCHEMA_DIR = Path(__file__).resolve().parent
 
 
@@ -169,6 +169,21 @@ _ART_SOURCES = (
         path=re.compile(rf"/(?P<file>(?:[^/]+/)*{_IMAGE_FILE})", re.IGNORECASE),
         canonical="/{file}",
         example="https://metadata-static.plex.tv/<path>.jpg",
+    ),
+    _ArtSource(
+        name="mediux",
+        label="Mediux",
+        host="img.mediux.io",
+        aliases=frozenset({"mediux.io", "www.mediux.io"}),
+        # Only the original names its file type, which the resized copies of the
+        # same image, such as /assets/w300/<id>.avif, do not tell.
+        path=re.compile(
+            r"/assets/original/(?P<id>[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"
+            r"(?P<ext>\.(?:jpe?g|png))"
+        ),
+        canonical="/assets/original/{id}{ext}",
+        example="https://img.mediux.io/assets/original/<id>.jpg",
+        preview="/assets/{size}/{id}.avif",
     ),
     _ArtSource(
         name="amazon",
@@ -302,8 +317,8 @@ def canonical_art_url(url: str) -> str:
 def preview_art_url(url: str, *, size: str) -> str | None:
     """Return a smaller rendition of an artwork link, when its source serves one.
 
-    *size* names the rendition for sources that serve several (TMDB's
-    ``w342``); others serve one and ignore it.
+    *size* names the rendition as the source does, for those that serve several
+    (TMDB's ``w342``, Mediux's ``w300``); others serve one and ignore it.
     """
     source = _art_source_of(url)
     if source is None or source.preview is None:
@@ -698,7 +713,7 @@ PRESET_ID_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 #: The repository folder preset files and their image folders live in.
 PRESET_DIR = "data/presets"
 #: The art sources a preset may link to; ``overturedb`` serves its own images.
-PRESET_ART_SOURCES = ("tmdb", "tpdb", "fanart", "tvdb", "overturedb")
+PRESET_ART_SOURCES = ("tmdb", "tpdb", "fanart", "tvdb", "mediux", "overturedb")
 #: The issue form that contributes a preset.
 PRESET_ISSUE_FORM = "preset.yml"
 #: The issue form field each part of a preset contribution fills.

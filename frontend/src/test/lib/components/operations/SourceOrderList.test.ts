@@ -4,7 +4,7 @@ import SourceOrderList from "../../../../lib/components/operations/SourceOrderLi
 
 const labels = { tmdb: "TMDB", fanart: "Fanart.tv", overturedb: "OvertureDB" };
 
-function renderList(overrides: { disabledSources?: string[]; required?: string[] } = {}) {
+function renderList(overrides: { unavailable?: Record<string, string>; required?: string[] } = {}) {
   const ontoggle = vi.fn();
   const onmove = vi.fn();
   render(SourceOrderList, {
@@ -57,8 +57,8 @@ describe("SourceOrderList", () => {
     expect(onmove).toHaveBeenCalledWith("fanart", "tmdb");
   });
 
-  it("keeps catalog sources off and fixed while OvertureDB is disabled", async () => {
-    const { onmove } = renderList({ disabledSources: ["overturedb"] });
+  it("keeps an unavailable source off and fixed, and says why", async () => {
+    const { onmove } = renderList({ unavailable: { overturedb: "enable OvertureDB first" } });
 
     const checkbox = screen.getByRole("checkbox", { name: /OvertureDB/ });
     expect(checkbox).toBeDisabled();
@@ -118,7 +118,7 @@ describe("SourceOrderList", () => {
   });
 
   it("moves a source past its enabled neighbour with the arrow keys", async () => {
-    const { onmove } = renderList({ disabledSources: ["fanart"] });
+    const { onmove } = renderList({ unavailable: { fanart: "off" } });
 
     await fireEvent.keyDown(screen.getByRole("button", { name: "Move TMDB" }), {
       key: "ArrowDown",
@@ -137,7 +137,7 @@ describe("SourceOrderList", () => {
   });
 
   it("never moves a disabled source, or another onto its place, by dragging", async () => {
-    const { onmove } = renderList({ disabledSources: ["overturedb"] });
+    const { onmove } = renderList({ unavailable: { overturedb: "enable OvertureDB first" } });
     layOutRows();
 
     await fireEvent.dragStart(row("OvertureDB"));

@@ -43,9 +43,11 @@ lazy from overture.media_servers.plex.provider import (
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.collections import (
     BulkCollectionOperation,
+    CollectionPreviewRequest,
     SetCollectionThemeRequest,
 )
 lazy from overture.schemas.common import Status
+lazy from overture.schemas.criteria import FilterGroup, MdblistSource, SourceCondition
 lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.collections import reader
@@ -61,8 +63,9 @@ lazy from overture.utils.errors import (
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.asset_run_helpers import disable_catalog, enable_catalog
-lazy from tests.helpers.collection_fakes import FakeDownloads, FakePublisher
+lazy from tests.helpers.collection_fakes import FakeDownloads, FakePublisher, Manager
 lazy from tests.helpers.collection_helpers import (
+    library_rule,
     managing_rule,
     shown_on_server,
     stored_collection,
@@ -565,3 +568,26 @@ async def test_every_bulk_operation_has_a_handler(
     )
     result = await _service(app_config=app_config, database=database).bulk.run(body)
     assert list(result.errors) == [404]
+
+
+async def test_a_source_two_conditions_name_is_read_once(
+    manager: Manager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reads: list[str] = []
+
+    async def tmdb_ids(identifier: str, _media_type: MediaType) -> list[int]:
+        reads.append(identifier)
+        return [11]
+
+    monkeypatch.setattr(manager.lists, "tmdb_ids", tmdb_ids)
+    condition = SourceCondition(source=MdblistSource(identifiers=["person/list"]))
+    criteria = FilterGroup(
+        conditions=[condition], groups=[FilterGroup(conditions=[condition])]
+    )
+
+    preview = await manager.service.discovery.preview(
+        CollectionPreviewRequest(rule=library_rule(criteria=criteria))
+    )
+
+    assert reads == ["person/list"]
+    assert [library.member_count for library in preview.libraries] == [1]
