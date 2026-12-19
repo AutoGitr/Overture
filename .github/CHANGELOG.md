@@ -10,11 +10,15 @@
 ### 🚀 Features
 
 - **Artwork:** The art tabs of titles and collections offer Mediux's posters, backgrounds and season posters beside TMDB's, with each creator's name. It needs no key.
-- **Artwork:** **Browse Sets**, beside the Mediux heading, shows every Set that covers a title or collection in full and applies one at once: a show's art and season posters, or a whole franchise's movies and collections. Tick which kinds of art to apply, and click an image to leave it out.
-- **Artwork:** Titles and collections link to their Mediux page, and the links beside a title wrap after five.
+- **Artwork:** **Sets**, in the Mediux heading, shows every Set that covers a title or collection in full and applies one at once: a show's art and season posters, or a whole franchise's movies and collections, even movies not in your library yet. Tick which kinds of art to apply, and click an image to leave it out.
+- **Artwork:** Titles and collections link to their Mediux page, and the links beside a title wrap after six.
 - **Collections:** **Automatic art** can take a franchise's art from Mediux.
 - **Operations:** Mediux can be ticked as an art source of Assets runs, and local art matching finds the link of art that came from Mediux.
 - **OvertureDB:** Art hosted on Mediux can be contributed to OvertureDB.
+
+### 🌟 Enhancements
+
+- **Collections:** A collection's page no longer shows its summary, like a movie's or show's; it is still set on its **Configure** tab.
 
 ## 0.8.1 - 2026-12-18
 

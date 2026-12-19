@@ -13,7 +13,6 @@ lazy from sqlalchemy.ext.asyncio import AsyncEngine
 lazy from overture.config import Settings
 lazy from overture.db.models.media_collection import (
     MediaCollection,
-    MediaCollectionMember,
 )
 lazy from overture.db.session import Database
 lazy from overture.domain import (
@@ -50,12 +49,13 @@ lazy from overture.schemas.renamer import (
     RenameStatus,
 )
 lazy from overture.services.art.service import ArtService
-lazy from overture.services.art.sets import ArtSets
+lazy from overture.services.art_sets import ArtSets
 lazy from overture.services.collections.service import CollectionsService
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.renamer.service import RenamerService
 lazy from overture.services.sync.reconciler import LibraryReconciler
+lazy from overture.services.tmdb_items import TmdbItemsService
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_fakes import (
@@ -291,21 +291,18 @@ async def _collection_set(bed: Bed) -> object:
         row = await session.get_one(MediaCollection, bed.regular)
         row.tmdb_collection_id = 10
         row.last_synced_at = utc_now()
-        for number in (1, 2, 3):
-            await session.merge(
-                MediaCollectionMember(
-                    collection_id=bed.regular, media_item_id=number, position=number
-                )
-            )
     movies = [set_title(number, poster=image(number)) for number in (1, 2, 3)]
     mediux = FakeMediux(
         {
-            "/collections/tmdb/10": "/collections/10",
             "/collection-set/1": set_row(1, collection=set_title(10, movies=movies)),
-            **{f"/movies/tmdb/{number}": f"/movies/{number}" for number in (1, 2, 3)},
         }
     )
-    sets = ArtSets(database=bed.database, mediux=mediux.client, art=unused(ArtService))
+    sets = ArtSets(
+        database=bed.database,
+        mediux=mediux.client,
+        art=unused(ArtService),
+        tmdb_items=unused(TmdbItemsService),
+    )
     held = await sets.of_collection(bed.regular, 1)
     assert len(held.pieces) == 3
     return held
@@ -374,8 +371,7 @@ OPERATIONS: dict[str, tuple[Operation, int]] = {
         lambda bed: bed.service.themes.remove(bed.regular, AssetRemoval()),
         12,
     ),
-    # Storing its members is five of them.
-    "collection Set": (_collection_set, 16),
+    "collection Set": (_collection_set, 13),
     "renamer rename": (_renamer_rename, 24),
     "renamer delete": (_renamer_delete, 5),
 }

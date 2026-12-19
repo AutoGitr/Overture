@@ -34,11 +34,13 @@ class ArtSetSlot(StrictBaseModel):
     model_config = ConfigDict(frozen=True)
 
     art_type: ArtType
-    #: The title whose slot it is; ``None`` for a collection's.
+    #: The stored title whose slot it is.
     item_id: int | None
     season_id: int | None
-    #: The collection whose slot it is; ``None`` for a title's.
+    #: The collection whose slot it is.
     collection_id: int | None
+    #: The movie whose slot it is, when Overture does not store it.
+    tmdb_id: int | None
 
 
 class ArtSetPiece(StrictBaseModel):
@@ -50,13 +52,15 @@ class ArtSetPiece(StrictBaseModel):
     art: ArtCandidate
     #: The slot already selects it.
     selected: bool
+    #: Whose slot it is, is in the library.
+    in_library: bool
 
 
 class ArtSetResponse(ArtSetSummary):
     """A Set, and what it can fill in the library."""
 
     pieces: list[ArtSetPiece]
-    #: Images it holds for titles, seasons and collections that are not there.
+    #: Images it holds for seasons and collections that have no slot to fill.
     absent: int
 
 

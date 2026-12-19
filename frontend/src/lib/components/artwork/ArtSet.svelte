@@ -25,6 +25,7 @@
     row,
     artTypes,
     onlyItem,
+    outsideLibrary,
   }: {
     /** The title or the collection the Set is opened from. */
     owner: { kind: "item" | "collection"; id: number };
@@ -33,6 +34,8 @@
     artTypes: readonly ArtType[];
     /** The only title to show and apply art for; all of them when null. */
     onlyItem: number | null;
+    /** Whether to include titles that are not in the library. */
+    outsideLibrary: boolean;
   } = $props();
 
   const titleId = $props.id();
@@ -64,13 +67,14 @@
   let setQuery = $derived(forItem ? itemSetQuery : collectionSetQuery);
 
   const keyOf = ({ slot }: ArtSetPiece) =>
-    [slot.art_type, slot.collection_id, slot.item_id, slot.season_id].join("-");
-  let pieces = $derived(
+    [slot.art_type, slot.collection_id, slot.item_id, slot.season_id, slot.tmdb_id].join("-");
+  let wanted = $derived(
     (setQuery.data?.pieces ?? []).filter(
       ({ slot }) =>
         artTypes.includes(slot.art_type) && (onlyItem === null || slot.item_id === onlyItem),
     ),
   );
+  let pieces = $derived(wanted.filter((piece) => outsideLibrary || piece.in_library));
   const leftOut = new SvelteSet<string>();
   let open = $derived(pieces.filter((piece) => !piece.selected));
   let chosen = $derived(open.filter((piece) => !leftOut.has(keyOf(piece))));
@@ -160,9 +164,11 @@
         {@render image(piece)}
       {/each}
     </div>
-    {#if setQuery.data.absent > 0 && onlyItem === null}
+    <!-- Images with no title, season or collection here to go to. -->
+    {const absent = $derived(wanted.length - pieces.length + setQuery.data.absent)}
+    {#if absent > 0 && onlyItem === null}
       <p class="text-muted">
-        {countOf(setQuery.data.absent, "more image")} for what your library does not have.
+        {countOf(absent, "more image")} for what your library does not have.
       </p>
     {/if}
   {:else if !setQuery.isError}
@@ -196,18 +202,22 @@
     <span class="caption">
       <span>{piece.target} {ASSET_LABELS[piece.slot.art_type].toLowerCase()}</span>
       {#if piece.selected}<span class="badge badge-success">Selected</span>{/if}
+      {#if !piece.in_library}<span class="badge badge-muted">Not in library</span>{/if}
     </span>
   </button>
 {/snippet}
 
 <style>
-  /* At most half a row, so two Sets can always be compared where they fit. */
+  /* At most half a row, so two Sets can always be compared; their posters are
+     just small enough for one beside its background to fit that on a wide screen. */
   section {
+    --art-poster-width: 190px;
+
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
     min-width: min(100%, 360px);
-    max-width: max(50% - var(--space-4) / 2, min(100%, 560px));
+    max-width: calc(50% - var(--space-4) / 2);
     padding: var(--space-3);
     border: var(--border-subtle);
     border-radius: var(--radius-md);
@@ -216,6 +226,12 @@
 
   section:only-child {
     max-width: 100%;
+  }
+
+  @container detail-panel (max-width: 800px) {
+    section {
+      max-width: 100%;
+    }
   }
 
   /* The images alone decide how wide the Set is. */
@@ -294,7 +310,7 @@
     width: calc(var(--art-poster-width) * 3 / 2 * 16 / 9);
   }
 
-  @media (max-width: 640px) {
+  @container detail-panel (max-width: 480px) {
     .piece:not(.wide) {
       width: calc(50% - var(--space-3) / 2);
     }

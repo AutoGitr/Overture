@@ -15,7 +15,6 @@ lazy from sqlmodel.sql.expression import SelectOfScalar
 
 lazy from overture.catalog_contract.contract import IDENTITY_FIELDS
 lazy from overture.db.models.asset import Asset, AssetDelivery
-lazy from overture.db.models.media_collection import MediaCollectionMember
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.models.season import Season
@@ -202,33 +201,28 @@ class MediaItemRepository:
         result = await self.session.exec(stmt)
         return result.first()
 
-    async def list_franchise(
-        self, tmdb_collection_id: int, member_of: int | None = None
-    ) -> list[MediaItem]:
-        """Return the movies on a server that are part of a TMDB collection.
+    async def movies_by_tmdb_ids(
+        self, tmdb_ids: Collection[int]
+    ) -> dict[int | None, list[MediaItem]]:
+        """Return the stored movies of each TMDB ID.
 
-        Movies TMDB has not placed in any are among them when the collection
-        *member_of* holds them.
+        A movie no server holds any more is returned only when none of its ID
+        is still held.
         """
-        members = select(MediaCollectionMember.media_item_id).where(
-            col(MediaCollectionMember.collection_id) == member_of
-        )
         rows = await self.session.exec(
             select(MediaItem)
             .where(
-                col(MediaItem.server_removed_at).is_(None),
-                or_(
-                    col(MediaItem.tmdb_collection_id) == tmdb_collection_id,
-                    and_(
-                        col(MediaItem.id).in_(members),
-                        col(MediaItem.media_type) == MediaType.MOVIE,
-                        col(MediaItem.tmdb_collection_id).is_(None),
-                    ),
-                ),
+                col(MediaItem.media_type) == MediaType.MOVIE,
+                col(MediaItem.tmdb_id).in_(tmdb_ids),
             )
-            .order_by(col(MediaItem.id))
+            .order_by(col(MediaItem.server_removed_at).is_not(None), col(MediaItem.id))
         )
-        return list(rows.all())
+        found: dict[int | None, list[MediaItem]] = {}
+        for item in rows.all():
+            held = found.setdefault(item.tmdb_id, [])
+            if not held or item.server_removed_at is None:
+                held.append(item)
+        return found
 
     async def ids_by_tmdb_ids(
         self, media_type: MediaType, tmdb_ids: Collection[int]

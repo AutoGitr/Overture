@@ -6,10 +6,11 @@ import type {
   ArtSetSlot,
   ArtSetSummary,
 } from "../../../../generated/rest/types.gen";
-import ArtSetsPopup from "../../../../lib/components/artwork/ArtSetsPopup.svelte";
+import ArtSets from "../../../../lib/components/artwork/ArtSets.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
+import { settingsState } from "../../../../lib/stores/settingsState.svelte";
 import { mockFetchRoutes, mockOutage, type FetchCall } from "../../../helpers/fetch";
-import { artCandidate } from "../../../helpers/fixtures";
+import { appSettings, artCandidate } from "../../../helpers/fixtures";
 import { toastMessages } from "../../../helpers/notifications";
 import { renderWithQueryClient, retryEach } from "../../../helpers/render";
 
@@ -34,9 +35,17 @@ function piece({
 }: Partial<Omit<ArtSetPiece, "slot">> & { slot?: Partial<ArtSetSlot> } = {}): ArtSetPiece {
   return {
     target: "Dark",
-    slot: { art_type: "poster", item_id: 1, season_id: null, collection_id: null, ...slot },
+    slot: {
+      art_type: "poster",
+      item_id: 1,
+      season_id: null,
+      collection_id: null,
+      tmdb_id: null,
+      ...slot,
+    },
     art: artCandidate({ source: "mediux", creator: "maker" }),
     selected: false,
+    in_library: true,
     ...overrides,
   };
 }
@@ -72,10 +81,11 @@ function observeNear({ atOnce }: { atOnce: boolean }) {
   );
 }
 
-describe("ArtSetsPopup", () => {
+describe("ArtSets", () => {
   beforeEach(() => {
     queryClient.clear();
     localStorage.clear();
+    settingsState.load(appSettings({ tmdb_configured: false }));
     observeNear({ atOnce: true });
   });
   afterEach(() => {
@@ -104,8 +114,7 @@ describe("ArtSetsPopup", () => {
       ),
       [`${SETS}/show/6`]: contents([], other),
     });
-    const onclose = vi.fn();
-    const { container } = renderWithQueryClient(ArtSetsPopup, { owner: item, onclose });
+    const { container } = renderWithQueryClient(ArtSets, { owner: item });
 
     const first = within(await screen.findByRole("region", { name: "Dark Set" }));
     expect(first.getByRole("link", { name: "Dark Set" })).toHaveAttribute(
@@ -123,10 +132,7 @@ describe("ArtSetsPopup", () => {
     const pictures = container.querySelectorAll("img");
     await fireEvent.error(pictures[2]!);
     expect(first.getByText("No preview")).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole("button", { name: "What does this do?" }));
     expect(screen.getByText(/one creator's matching art/)).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole("button", { name: "Close popup" }));
-    expect(onclose).toHaveBeenCalledOnce();
   });
 
   it("applies the images not left out, and then shows them selected", async () => {
@@ -143,7 +149,7 @@ describe("ArtSetsPopup", () => {
         );
       },
     });
-    renderWithQueryClient(ArtSetsPopup, { owner: item, onclose: vi.fn() });
+    renderWithQueryClient(ArtSets, { owner: item });
     expect(await apply("2 images")).toBeEnabled();
 
     await fireEvent.click(screen.getByRole("button", { name: "Leave all out" }));
@@ -168,7 +174,7 @@ describe("ArtSetsPopup", () => {
       [SETS]: { sets: [summary()] },
       [`${SETS}/show/5`]: contents([piece(), piece({ slot: { art_type: "background" } })]),
     });
-    const popup = renderWithQueryClient(ArtSetsPopup, { owner: item, onclose: vi.fn() });
+    const popup = renderWithQueryClient(ArtSets, { owner: item });
     await image("Dark background");
     expect(screen.getByRole("checkbox", { name: "Season posters" })).toBeChecked();
     expect(screen.queryByRole("checkbox", { name: "Only this title" })).toBeNull();
@@ -177,7 +183,7 @@ describe("ArtSetsPopup", () => {
     expect(await apply("1 image")).toBeEnabled();
 
     popup.unmount();
-    renderWithQueryClient(ArtSetsPopup, { owner: item, onclose: vi.fn() });
+    renderWithQueryClient(ArtSets, { owner: item });
     expect(await screen.findByRole("checkbox", { name: "Backgrounds" })).not.toBeChecked();
   });
 
@@ -195,8 +201,10 @@ describe("ArtSetsPopup", () => {
         1,
       ),
     });
-    renderWithQueryClient(ArtSetsPopup, { owner: item, onclose: vi.fn() });
+    renderWithQueryClient(ArtSets, { owner: item });
     expect(await apply("3 images")).toBeEnabled();
+    // Storing a movie takes its details from TMDB, which is not set up.
+    expect(screen.queryByRole("checkbox", { name: "Movies not in your library" })).toBeNull();
     expect(screen.getByText("1 more image for what your library does not have.")).toBeVisible();
     expect(screen.queryByRole("checkbox", { name: "Season posters" })).toBeNull();
 
@@ -204,6 +212,34 @@ describe("ArtSetsPopup", () => {
     expect(await apply("1 image")).toBeEnabled();
     expect(await image("Part 1 poster")).toBeInTheDocument();
     expect(screen.queryByText(/more image/)).toBeNull();
+  });
+
+  it("offers a franchise's movies outside the library once asked to", async () => {
+    settingsState.load(appSettings({ tmdb_configured: true }));
+    const saga = summary({ kind: "collection", title: "Saga Set" });
+    mockFetchRoutes({
+      [SETS]: { sets: [saga] },
+      [`${SETS}/collection/5`]: contents(
+        [
+          piece({ target: "Part 1" }),
+          piece({ slot: { item_id: null, tmdb_id: 2 }, target: "Part 2", in_library: false }),
+        ],
+        saga,
+        1,
+      ),
+    });
+    renderWithQueryClient(ArtSets, { owner: item });
+    expect(await apply("1 image")).toBeEnabled();
+    expect(screen.getByText("2 more images for what your library does not have.")).toBeVisible();
+
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Movies not in your library" }));
+    expect(await apply("2 images")).toBeEnabled();
+    expect(await image("Part 2 poster Not in library")).toBeInTheDocument();
+    expect(screen.getByText("1 more image for what your library does not have.")).toBeVisible();
+
+    await fireEvent.click(screen.getByRole("checkbox", { name: "Only this title" }));
+    expect(await apply("1 image")).toBeEnabled();
+    expect(screen.queryByRole("checkbox", { name: "Movies not in your library" })).toBeNull();
   });
 
   it("says which of a collection's images could not be saved, or why none were", async () => {
@@ -220,9 +256,8 @@ describe("ArtSetsPopup", () => {
         return Response.json({ applied: 1, errors: ["Dark: No room left"] });
       },
     });
-    renderWithQueryClient(ArtSetsPopup, {
+    renderWithQueryClient(ArtSets, {
       owner: { kind: "collection", id: 12 },
-      onclose: vi.fn(),
     });
     const button = await apply("2 images");
 
@@ -241,7 +276,7 @@ describe("ArtSetsPopup", () => {
       [SETS]: { sets: [summary()] },
       [`${SETS}/show/5`]: contents([piece()]),
     });
-    renderWithQueryClient(ArtSetsPopup, { owner: item, onclose: vi.fn() });
+    renderWithQueryClient(ArtSets, { owner: item });
     expect(await screen.findByText("Loading images...")).toBeInTheDocument();
     watching[0]!.near(false);
     expect(calls).toHaveLength(1);
@@ -254,7 +289,7 @@ describe("ArtSetsPopup", () => {
       [SETS]: { sets: [summary()] },
       [`${SETS}/show/5`]: contents([piece()]),
     });
-    renderWithQueryClient(ArtSetsPopup, { owner: item, onclose: vi.fn() });
+    renderWithQueryClient(ArtSets, { owner: item });
     await screen.findByRole("button", { name: "Retry Sets" });
     outage.restore();
     await retryEach("Sets");
@@ -270,7 +305,7 @@ describe("ArtSetsPopup", () => {
           ? Response.json({ detail: "Mediux is paused" }, { status: 400 })
           : Response.json(contents([piece()])),
     });
-    renderWithQueryClient(ArtSetsPopup, { owner: item, onclose: vi.fn() });
+    renderWithQueryClient(ArtSets, { owner: item });
     const retry = await screen.findByRole("button", { name: "Retry Dark Set" });
     expect(screen.queryByText("Loading images...")).toBeNull();
     down = false;

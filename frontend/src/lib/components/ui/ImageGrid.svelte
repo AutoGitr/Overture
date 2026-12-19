@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import GridHeading from "./GridHeading.svelte";
   import type { ArtType } from "../../../generated/rest/types.gen";
 
   let {
@@ -21,11 +22,7 @@
 
 <div class="grid-section">
   {#if title}
-    <div class="heading">
-      <h3>{title}</h3>
-      <span class={["badge", matched ? "badge-success" : "badge-muted"]}>{count}</span>
-      {@render action?.()}
-    </div>
+    <GridHeading {title} {count} {matched} {action} />
   {/if}
   <div class="image-grid aspect-{artType}">
     {@render children()}
@@ -37,18 +34,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-  }
-  .heading {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-  }
-  h3 {
-    font-size: var(--text-xs);
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    color: var(--text-tertiary);
-    text-transform: uppercase;
   }
   .image-grid {
     display: grid;

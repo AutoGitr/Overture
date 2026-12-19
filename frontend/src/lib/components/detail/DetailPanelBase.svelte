@@ -14,8 +14,6 @@
     /** If set, wraps the poster in an <a> pointing here. */
     posterHref?: string | null;
     posterLinkTitle?: string | null;
-    /** Optional summary text rendered below the header row. */
-    summary?: string | null;
     posterUrl: string | null;
     showPoster?: boolean;
     /** Stands in for the poster when there is none to show. */
@@ -45,7 +43,6 @@
     backgroundUrl,
     posterHref,
     posterLinkTitle,
-    summary,
     posterUrl,
     showPoster = true,
     posterIcon,
@@ -126,9 +123,6 @@
           <div class="id-badges">
             {@render badges()}
           </div>
-          {#if summary}
-            <p class="detail-summary">{summary}</p>
-          {/if}
         </div>
 
         {#if tabs}<div class="detail-sections">
@@ -368,9 +362,9 @@
   }
 
   /* -- ID badges ---------------------------------------------------------- */
-  /* Five to a row, so a title on every site keeps two even rows. */
+  /* Six to a row: what most titles have fits one, and the rest wrap evenly. */
   .id-badges {
-    max-width: calc(5 * 52px + 4 * var(--space-2));
+    max-width: calc(6 * 52px + 5 * var(--space-2));
     display: flex;
     justify-content: var(--header-align);
     gap: var(--space-2);
@@ -412,15 +406,6 @@
   .detail-tab-row :global(.tab-item:disabled) {
     opacity: 0.5;
     cursor: not-allowed;
-  }
-
-  /* -- Summary ------------------------------------------------------------ */
-  .detail-summary {
-    max-width: 80ch;
-    overflow-wrap: anywhere;
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-    line-height: 1.6;
   }
 
   /* -- Content area ------------------------------------------------------- */

@@ -38,7 +38,7 @@ lazy from overture.services.art.choice import ArtSelector
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.art.service import ArtService
-lazy from overture.services.art.sets import ArtSets
+lazy from overture.services.art_sets import ArtSets
 lazy from overture.services.assets import AssetsService
 lazy from overture.services.audit.service import AuditService
 lazy from overture.services.auth.service import AuthService
@@ -669,6 +669,17 @@ def build_runtime(
         app_version=APP_VERSION,
     )
 
+    tmdb_items = TmdbItemsService(
+        app_config=app_config,
+        database=database,
+        tmdb_client=tmdb,
+        art=art,
+        themes=themes,
+        downloads=downloads,
+        asset_locks=asset_storage.asset_locks,
+        publisher=events,
+        catalog=catalog.browser,
+    )
     return RuntimeServices(
         notifier=notifier,
         notifications=NotificationSettings(database=database, notifier=notifier),
@@ -724,7 +735,9 @@ def build_runtime(
         ),
         catalog=catalog,
         art=art,
-        art_sets=ArtSets(database=database, mediux=mediux, art=art),
+        art_sets=ArtSets(
+            database=database, mediux=mediux, art=art, tmdb_items=tmdb_items
+        ),
         remover=remover,
         library=LibraryService(
             database=database,
@@ -752,17 +765,7 @@ def build_runtime(
         ),
         collections=collections,
         themes=themes,
-        tmdb_items=TmdbItemsService(
-            app_config=app_config,
-            database=database,
-            tmdb_client=tmdb,
-            art=art,
-            themes=themes,
-            downloads=downloads,
-            asset_locks=asset_storage.asset_locks,
-            publisher=events,
-            catalog=catalog.browser,
-        ),
+        tmdb_items=tmdb_items,
         renamer=RenamerService(
             background_jobs=background_jobs,
             publisher=events,

@@ -31,9 +31,10 @@ for a title TMDB has too little for, without changing the setting.
 
 ## Apply a whole Mediux Set
 
-A Set is one creator's matching art. **Browse Sets**, beside the **Mediux**
-heading on a title's or collection's art tab, shows every Set that covers it in
-full, side by side where they fit, the most downloaded first:
+A Set is one creator's matching art. The **Mediux** heading on a title's or
+collection's art tab switches between **Images**, to choose one for the open
+slot, and **Sets**, which shows every Set in full, side by side where they fit,
+the most downloaded first. Your browser remembers the view.
 
 - A show's Set fills its poster, its background and the posters of the seasons
   you have.
@@ -46,6 +47,11 @@ full, side by side where they fit, the most downloaded first:
 Tick **Posters**, **Season posters** and **Backgrounds** for the art you want.
 Only those are shown and applied, and your browser remembers the choice. Click
 an image to leave it out, or click it again to take it back.
+
+With `TMDB_READ_ACCESS_TOKEN` set, **Movies not in your library** shows a
+franchise's other movies too. Applying adds them to Overture, like a choice made
+in [TMDB search](getting-started.md#tmdb-search): their art downloads when a
+sync finds their folders.
 
 **Apply** selects the images that are left and downloads them, as if you had
 chosen each one, replacing what the slots hold. Images your aspect ratio

@@ -22,14 +22,15 @@ lazy from overture.domain import (
     MediaType,
     ServerAsset,
 )
-lazy from overture.schemas.art import SaveCollectionArtRequest
+lazy from overture.schemas.art import SaveArtRequest, SaveCollectionArtRequest
 lazy from overture.schemas.art_sets import ArtSetResponse, ArtSetSlot
 lazy from overture.schemas.common import Status, StatusResponse
-lazy from overture.schemas.library import MediaItemRead
+lazy from overture.schemas.library import ItemSelectionResponse, MediaItemRead
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.service import ArtChoice, ArtService
-lazy from overture.services.art.sets import ArtSets
+lazy from overture.services.art_sets import ArtSets
 lazy from overture.services.downloads.queue import QueuedJob
+lazy from overture.services.tmdb_items import TmdbItemsService
 lazy from overture.utils.errors import ConflictError, NotFoundError, UnavailableError
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_helpers import managing_rule, stored_collection
@@ -59,6 +60,25 @@ class Saving(ArtService):
         return [], MediaItemRead.model_construct()
 
 
+class SavingUnstored(TmdbItemsService):
+    """Records what is saved for titles Overture does not store."""
+
+    def __init__(self) -> None:
+        self.saved: list[tuple[int, ArtType, str | None]] = []
+
+    @override
+    async def save_art(
+        self,
+        media_type: MediaType,
+        tmdb_id: int,
+        art_type: ArtType,
+        season_num: int | None,
+        body: SaveArtRequest,
+    ) -> ItemSelectionResponse:
+        self.saved.append((tmdb_id, art_type, body.url))
+        return ItemSelectionResponse.model_construct()
+
+
 class SavingCollections(CollectionArtService):
     def __init__(self) -> None:
         self.saved: list[tuple[int, ArtType, SaveCollectionArtRequest]] = []
@@ -79,14 +99,17 @@ class Work:
     sets: ArtSets
     art: Saving
     collections: SavingCollections
+    unstored: SavingUnstored
 
 
 def _work(fake: FakeMediux, database: Database) -> Work:
     art = Saving()
+    unstored = SavingUnstored()
     return Work(
-        ArtSets(database=database, mediux=fake.client, art=art),
+        ArtSets(database=database, mediux=fake.client, art=art, tmdb_items=unstored),
         art,
         art.saved_collections,
+        unstored,
     )
 
 
@@ -118,6 +141,7 @@ def _dark_on_mediux() -> FakeMediux:
     seasons = [
         {"seasonNumber": 1, "poster": image(3)},
         {"seasonNumber": 2, "poster": None},
+        {"seasonNumber": 8, "poster": None},
         {"seasonNumber": 9, "poster": image(9)},
     ]
     show = set_title(
@@ -177,7 +201,11 @@ async def test_only_the_slots_named_are_filled(
     await _dark(db_session)
     work = _work(_dark_on_mediux(), database)
     season = ArtSetSlot(
-        art_type=ArtType.SEASON_POSTER, item_id=1, season_id=11, collection_id=None
+        art_type=ArtType.SEASON_POSTER,
+        item_id=1,
+        season_id=11,
+        collection_id=None,
+        tmdb_id=None,
     )
     # The Set has nothing for season 2.
     other = season.model_copy(update={"season_id": 12})
@@ -203,11 +231,11 @@ async def test_a_set_without_the_title_or_that_is_gone_is_not_found(
     fake = _dark_on_mediux()
     fake.data["/collection-set/8"] = set_row(8, collection=set_title(99, movies=[]))
     sets = _work(fake, database).sets
-    with pytest.raises(NotFoundError, match="no art for anything in the library"):
+    with pytest.raises(NotFoundError, match="no art for the title"):
         await sets.of_item(1, SHOW, 6)
     with pytest.raises(NotFoundError, match="no longer has this Set"):
         await sets.of_item(1, SHOW, 7)
-    with pytest.raises(NotFoundError, match="no art for anything in the library"):
+    with pytest.raises(NotFoundError, match="no art for the collection"):
         await sets.of_collection(1, 8)
     with pytest.raises(NotFoundError, match="no longer has this Set"):
         await sets.of_collection(1, 9)
@@ -229,7 +257,7 @@ async def test_sets_are_refused_while_mediux_is_off(
 
 
 async def _saga(session: AsyncSession) -> None:
-    """Four movies: one of another TMDB collection, and one Mediux does not have."""
+    """Four of its five movies, one of which TMDB has placed in another collection."""
     collection: MediaCollection = stored_collection(
         id=1,
         server_item_id="c",
@@ -264,10 +292,11 @@ async def _saga(session: AsyncSession) -> None:
 
 def _saga_on_mediux() -> FakeMediux:
     movies = [
-        set_title(501, poster=image(21), backdrop=image(22, size=(100, 100))),
-        set_title(502, poster=image(23)),
-        set_title(503, poster=image(24)),
-        set_title(504, poster=image(25, extension="webp")),
+        set_title(1, poster=image(21), backdrop=image(22, size=(100, 100))),
+        set_title(2, poster=image(23)),
+        set_title(3, poster=image(24)),
+        set_title(4, poster=image(25, extension="webp")),
+        set_title(5, poster=image(26), backdrop=image(27, size=WIDE)),
     ]
     saga = set_title(10, poster=image(11), backdrop=image(12, size=WIDE), movies=movies)
     return FakeMediux(
@@ -275,19 +304,21 @@ def _saga_on_mediux() -> FakeMediux:
             "/collections/tmdb/10": "/collections/10",
             "/collections/10/sets": [set_row(7)],
             "/collection-set/7": set_row(7, collection=saga),
-            "/movies/tmdb/1": "/movies/501",
-            "/movies/tmdb/2": "/movies/502",
-            "/movies/tmdb/3": "/movies/503",
+            "/movies/tmdb/1": "/movies/1",
+            "/movies/imdb/tt6": "/movies/5",
         }
     )
 
 
-#: What the Saga's Set holds for the titles in the library, in order.
+#: What the Saga's Set holds, in order. Part 4's art is of a kind no one takes.
 _SAGA_ART = [
     ("Saga", image_url(11)),
     ("Saga", image_url(12)),
     ("Part 1", image_url(21)),
     ("Part 2", image_url(23)),
+    ("Part 3", image_url(24)),
+    ("Title", image_url(26)),
+    ("Title", image_url(27)),
 ]
 
 
@@ -303,21 +334,57 @@ async def test_a_collections_set_fills_it_and_its_movies(
 
     [listed] = (await work.sets.for_collection(1)).sets
     assert (listed.kind, listed.set_id) == (COLLECTION, 7)
-    # A misshapen image is left out, and a movie that is another collection's
-    # or that Mediux does not know counts as not there.
+    # A misshapen image, and one of a kind no server takes, are left out.
     shown = await work.sets.of_collection(1, 7)
     assert _shown(shown) == _SAGA_ART
-    assert shown.absent == 2
+    assert shown.absent == 0
 
-    result = await work.sets.apply_to_collection(1, 7, _slots(shown))
-    assert result.applied == 4
+    held = [piece.slot for piece in shown.pieces if piece.in_library]
+    assert (await work.sets.apply_to_collection(1, 7, held)).applied == 5
     assert [
         (art_type, body.poster_style) for _, art_type, body in work.collections.saved
     ] == [
         (ArtType.POSTER, CollectionPosterStyle.INDIVIDUAL),
         (ArtType.BACKGROUND, None),
     ]
-    assert set(work.art.saved) == {1, 2}
+    assert set(work.art.saved) == {1, 2, 3}
+    assert work.unstored.saved == []
+
+
+async def test_a_movie_outside_the_library_is_stored_with_its_art(
+    db_session: AsyncSession, database: Database
+) -> None:
+    await _saga(db_session)
+    work = _work(_saga_on_mediux(), database)
+    shown = await work.sets.of_collection(1, 7)
+    outside = [piece.slot for piece in shown.pieces if not piece.in_library]
+    assert {(slot.tmdb_id, slot.item_id) for slot in outside} == {(5, None)}
+
+    assert (await work.sets.apply_to_collection(1, 7, outside)).applied == 2
+    assert work.unstored.saved == [
+        (5, ArtType.POSTER, image_url(26)),
+        (5, ArtType.BACKGROUND, image_url(27)),
+    ]
+    assert work.art.saved == {}
+
+
+async def test_a_movie_no_server_holds_any_more_is_outside_the_library(
+    db_session: AsyncSession, database: Database
+) -> None:
+    await _saga(db_session)
+    movie = await db_session.get_one(MediaItem, 2)
+    movie.server_removed_at = utc_now()
+    # The same movie as Part 3, which is still there.
+    gone = served_item(id=9, title="Gone", media_type=MediaType.MOVIE, tmdb_id=3)
+    gone.server_removed_at = utc_now()
+    await _store(db_session, gone)
+    work = _work(_saga_on_mediux(), database)
+    shown = await work.sets.of_collection(1, 7)
+    assert [
+        (piece.slot.item_id, piece.in_library)
+        for piece in shown.pieces
+        if piece.slot.item_id is not None
+    ] == [(1, True), (2, False), (3, True)]
 
 
 async def test_a_slot_that_fails_leaves_the_rest_filled(
@@ -329,7 +396,7 @@ async def test_a_slot_that_fails_leaves_the_rest_filled(
     work.collections.failing = {ArtType.BACKGROUND}
     slots = _slots(await work.sets.of_collection(1, 7))
     result = await work.sets.apply_to_collection(1, 7, slots)
-    assert result.applied == 2
+    assert result.applied == 5
     assert result.errors == [
         "Saga background: the server is down",
         "Part 1: the host is busy",
@@ -340,12 +407,16 @@ async def test_a_movies_set_covers_its_franchise(
     db_session: AsyncSession, database: Database
 ) -> None:
     await _saga(db_session)
-    work = _work(_saga_on_mediux(), database)
-    shown = await work.sets.of_item(1, COLLECTION, 7)
-    # Part 2 is in the collection by hand alone, so Part 1 does not lead to it.
-    assert _shown(shown) == _SAGA_ART[:3]
-    # One TMDB has placed in no collection takes only its own.
-    assert _shown(await work.sets.of_item(2, COLLECTION, 7)) == _SAGA_ART[3:]
+    # Known by its IMDb ID alone, which is what leads to it on Mediux.
+    await _store(
+        db_session,
+        served_item(id=6, title="Part 5", media_type=MediaType.MOVIE, imdb_id="tt6"),
+    )
+    sets = _work(_saga_on_mediux(), database).sets
+    assert _shown(await sets.of_item(1, COLLECTION, 7)) == _SAGA_ART
+    opened = await sets.of_item(6, COLLECTION, 7)
+    assert _shown(opened)[-1] == ("Part 5", image_url(27))
+    assert all(piece.in_library for piece in opened.pieces)
 
 
 async def test_a_collection_overture_does_not_manage_is_left_out(
@@ -354,5 +425,6 @@ async def test_a_collection_overture_does_not_manage_is_left_out(
     await _saga(db_session)
     await db_session.delete(await db_session.get_one(CollectionRule, 1))
     await db_session.commit()
-    sets = _work(_saga_on_mediux(), database).sets
-    assert _shown(await sets.of_collection(1, 7)) == _SAGA_ART[2:]
+    shown = await _work(_saga_on_mediux(), database).sets.of_collection(1, 7)
+    assert _shown(shown) == _SAGA_ART[2:]
+    assert shown.absent == 2

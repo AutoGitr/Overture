@@ -1347,6 +1347,10 @@
           "art": {
             "$ref": "#/components/schemas/ArtCandidate"
           },
+          "in_library": {
+            "title": "In Library",
+            "type": "boolean"
+          },
           "selected": {
             "title": "Selected",
             "type": "boolean"
@@ -1363,7 +1367,8 @@
           "target",
           "slot",
           "art",
-          "selected"
+          "selected",
+          "in_library"
         ],
         "title": "ArtSetPiece",
         "type": "object"
@@ -1466,13 +1471,25 @@
               }
             ],
             "title": "Season Id"
+          },
+          "tmdb_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tmdb Id"
           }
         },
         "required": [
           "art_type",
           "item_id",
           "season_id",
-          "collection_id"
+          "collection_id",
+          "tmdb_id"
         ],
         "title": "ArtSetSlot",
         "type": "object"

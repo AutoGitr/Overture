@@ -211,27 +211,30 @@ describe("ArtSlotPanel", () => {
         sources: { mediux: [artCandidate({ source: "mediux", creator: "maker" })] },
       },
     });
-    const browse = () => screen.queryByRole("button", { name: "Browse Sets" });
+    const setsView = () => screen.queryByRole("radio", { name: "Sets" });
     const unsaved = renderWithQueryClient(ArtSlotPanel, { slot: tmdbSlot, item: null });
     expect(await screen.findByRole("heading", { name: "MEDIUX" })).toBeInTheDocument();
-    expect(browse()).toBeNull();
+    expect(setsView()).toBeNull();
     unsaved.unmount();
 
     const panel = renderWithQueryClient(ArtSlotPanel, { slot: itemSlot, item });
     expect(await screen.findByRole("heading", { name: "MEDIUX" })).toBeInTheDocument();
-    await fireEvent.click(browse()!);
+    const art = () => screen.queryByRole("button", { name: /^Use artwork .* by maker$/ });
+    expect(art()).toBeInTheDocument();
+    await fireEvent.click(setsView()!);
     expect(await screen.findByText("Mediux has no Sets for this title.")).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole("button", { name: "Close popup" }));
-    expect(screen.queryByText("Mediux has no Sets for this title.")).toBeNull();
+    expect(art()).toBeNull();
     settingsState.load(appSettings({ auto_match_art: false, mediux_art: false }));
     await tick();
-    expect(browse()).toBeNull();
+    expect(setsView()).toBeNull();
     panel.unmount();
 
+    // The view is remembered, and is there for Sets alone.
     settingsState.load(appSettings({ auto_match_art: false }));
     renderWithQueryClient(ArtSlotPanel, { slot: collectionSlot, item: null });
-    // Its section is there for its Sets alone.
-    await fireEvent.click(await screen.findByRole("button", { name: "Browse Sets" }));
     expect(await screen.findByText("Mediux has no Sets for this collection.")).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole("radio", { name: "Images" }));
+    expect(screen.queryByText("Mediux has no Sets for this collection.")).toBeNull();
+    expect(screen.getByRole("heading", { name: "MEDIUX" })).toBeInTheDocument();
   });
 });

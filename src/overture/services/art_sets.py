@@ -1,18 +1,17 @@
 """Applying a Mediux Set: one creator's matching art for everything it covers.
 
 A show takes its poster, background and season posters from a Set; a franchise
-takes its collection's art and that of its movies, whichever of them the Set is
-opened from. Each slot is filled as if the image had been chosen for it, so
-nothing here saves art itself.
+takes its collections' art and that of its movies, whichever of them the Set is
+opened from. One for a movie Overture does not store stores it, as choosing art
+for a TMDB search result does. Each slot is filled as if the image had been
+chosen for it, so nothing here saves art itself.
 """
 
 lazy import asyncio
 lazy from collections import defaultdict
-lazy from collections.abc import Collection, Iterator, Sequence
-lazy from dataclasses import dataclass, field
+lazy from collections.abc import Collection, Iterator
+lazy from dataclasses import dataclass
 lazy from typing import Self
-
-lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.db.ledger import read_asset
 lazy from overture.db.models.media_collection import MediaCollection
@@ -24,6 +23,7 @@ lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     ArtType,
     CatalogMediaType,
+    MediaType,
 )
 lazy from overture.integrations.mediux import (
     MediuxClient,
@@ -54,10 +54,9 @@ lazy from overture.services.art.collection_art import chosen_poster_style
 lazy from overture.services.art.service import ArtChoice, ArtService
 lazy from overture.services.art.targets import target_label
 lazy from overture.services.items.library import require_item
+lazy from overture.services.tmdb_items import TmdbItemsService
 lazy from overture.utils.errors import ConflictError, NotFoundError
 lazy from overture.utils.failures import Failure, attempt
-
-_GONE = "Mediux no longer has this Set"
 
 
 def _summary(kind: CatalogMediaType, record: SetRecord) -> ArtSetSummary:
@@ -71,15 +70,45 @@ def _summary(kind: CatalogMediaType, record: SetRecord) -> ArtSetSummary:
     )
 
 
+def _response(
+    kind: CatalogMediaType, contents: MediuxSet, pieces: list[ArtSetPiece], absent: int
+) -> ArtSetResponse:
+    return ArtSetResponse(
+        **_summary(kind, contents).model_dump(), pieces=pieces, absent=absent
+    )
+
+
+def _choice(piece: ArtSetPiece) -> SaveArtRequest:
+    return SaveArtRequest(
+        url=piece.art.url, width=piece.art.width, height=piece.art.height
+    )
+
+
+def _record(
+    saved: object, target: str, count: int, result: ArtSetAppliedResponse
+) -> None:
+    """Count *count* slots of *target* as filled, or say why they are not."""
+    if isinstance(saved, Failure):
+        result.errors.append(f"{target}: {saved.reason}")
+    else:
+        result.applied += count
+
+
 class ArtSets:
     """List, show and apply the Sets that cover a title or a collection."""
 
     def __init__(
-        self, *, database: Database, mediux: MediuxClient, art: ArtService
+        self,
+        *,
+        database: Database,
+        mediux: MediuxClient,
+        art: ArtService,
+        tmdb_items: TmdbItemsService,
     ) -> None:
         self._database = database
         self._mediux = mediux
         self._art = art
+        self._tmdb_items = tmdb_items
 
     async def for_item(self, item_id: int) -> ArtSetsResponse:
         """Return the Sets with art for a title."""
@@ -94,39 +123,93 @@ class ArtSets:
     async def of_item(
         self, item_id: int, kind: CatalogMediaType, set_id: int
     ) -> ArtSetResponse:
-        """Return what a Set fills: the title's slots, or its franchise's.
+        """Return what a Set holds for a title, or for its whole franchise.
 
         Raises:
-            NotFoundError: When the Set is gone, or has nothing for the title.
+            NotFoundError: When the Set is gone, or is another title's.
         """
         policy = await self._policy()
         async with self._database.read_session() as db:
             item = await require_item(db, item_id)
-            if kind is CatalogMediaType.COLLECTION:
-                holders = await _franchise(db, item.tmdb_collection_id)
-                # A movie TMDB has placed in no collection still takes its own.
-                if all(movie.id != item.id for movie in holders.titles):
-                    holders.titles.append(item)
-            else:
-                holders = _Holders([item])
-            holders.seasons = await SeasonRepository(db).list_tracked_for_item(item_id)
-        return await self._contents(kind, set_id, holders, policy)
+            seasons = await SeasonRepository(db).list_tracked_for_item(item_id)
+        contents, mediux_id = await asyncio.gather(
+            self._contents(kind, set_id), self._mediux.find(mediux_title(item))
+        )
+        if isinstance(contents, CollectionSet):
+            return await self._franchise(contents, policy, opened=(mediux_id, item))
+        is_show = isinstance(contents, ShowSet)
+        held = contents.show if is_show else contents.movie
+        if held.id != mediux_id:
+            raise NotFoundError("This Set has no art for the title")
+        fitter = _Fitter(contents.creator.username, policy)
+        pieces = [*fitter.title(_Owner.of(item), held)]
+        absent = 0
+        if is_show:
+            by_number = {season.season_num: season for season in seasons}
+            for part in contents.show.seasons:
+                if season := by_number.get(part.season_number):
+                    pieces += fitter.image(
+                        _Owner.of(item, season), ArtType.SEASON_POSTER, part.poster
+                    )
+                elif part.poster is not None:
+                    absent += 1
+        return _response(kind, contents, pieces, absent)
 
     async def of_collection(self, collection_id: int, set_id: int) -> ArtSetResponse:
-        """Return what a Set fills: the collection's slots and its movies'.
+        """Return what a Set holds for a collection and its movies.
 
         Raises:
             NotFoundError: When the Set is gone, or is another collection's.
         """
         policy = await self._policy()
         row = await self._collection(collection_id)
+        contents = await self._contents(CatalogMediaType.COLLECTION, set_id)
+        if (
+            not isinstance(contents, CollectionSet)
+            or contents.collection.id != row.tmdb_collection_id
+        ):
+            raise NotFoundError("This Set has no art for the collection")
+        return await self._franchise(contents, policy)
+
+    async def _franchise(
+        self,
+        contents: CollectionSet,
+        policy: CandidatePolicy,
+        opened: tuple[int | None, MediaItem] | None = None,
+    ) -> ArtSetResponse:
+        """Fit a collection's Set to its managed collections and its movies.
+
+        Mediux numbers movies and collections as TMDB does. The *opened* movie
+        comes with its Mediux ID, as it may be stored without a TMDB one.
+        """
+        saga = contents.collection
         async with self._database.read_session() as db:
-            holders = await _franchise(
-                db, row.tmdb_collection_id, member_of=collection_id
+            collections = await CollectionRepository(db).list_managed_franchise(saga.id)
+            stored = await MediaItemRepository(db).movies_by_tmdb_ids(
+                [movie.id for movie in saga.movies]
             )
-        return await self._contents(
-            CatalogMediaType.COLLECTION, set_id, holders, policy
+        if opened is not None:
+            stored.setdefault(opened[0], [opened[1]])
+        fitter = _Fitter(contents.creator.username, policy)
+        pieces = [
+            piece for row in collections for piece in fitter.title(_Owner.of(row), saga)
+        ]
+        absent = (
+            0
+            if collections
+            else sum(image is not None for image in (saga.poster, saga.backdrop))
         )
+        for movie in saga.movies:
+            owners = [_Owner.of(row) for row in stored.get(movie.id, ())]
+            for owner in owners or [_Owner.unstored(movie)]:
+                pieces += fitter.title(owner, movie)
+        return _response(CatalogMediaType.COLLECTION, contents, pieces, absent)
+
+    async def _contents(self, kind: CatalogMediaType, set_id: int) -> MediuxSet:
+        contents = await self._mediux.set_contents(set_id, kind)
+        if contents is None:
+            raise NotFoundError("Mediux no longer has this Set")
+        return contents
 
     async def apply_to_item(
         self,
@@ -161,6 +244,8 @@ class ArtSets:
         result = ArtSetAppliedResponse(applied=0)
         by_title: defaultdict[int, list[ArtSetPiece]] = defaultdict(list)
         for piece in pieces:
+            if piece.slot.tmdb_id is not None:
+                await self._fill_unstored(piece.slot.tmdb_id, piece, result)
             if (collection_id := piece.slot.collection_id) is not None:
                 await self._fill_collection(collection_id, piece, result)
             if (item_id := piece.slot.item_id) is not None:
@@ -182,89 +267,34 @@ class ArtSets:
                 SaveCollectionArtRequest(url=piece.art.url, poster_style=style),
             ),
         )
-        if isinstance(saved, Failure):
-            result.errors.append(f"{piece.target} {art_type.label}: {saved.reason}")
-        else:
-            result.applied += 1
+        _record(saved, f"{piece.target} {art_type.label}", 1, result)
+
+    async def _fill_unstored(
+        self, tmdb_id: int, piece: ArtSetPiece, result: ArtSetAppliedResponse
+    ) -> None:
+        """Choose a *piece* for a movie, which is stored with its first one."""
+        art_type = piece.slot.art_type
+        saved = await attempt(
+            f"Applying a Set to {piece.target}",
+            self._tmdb_items.save_art(
+                MediaType.MOVIE, tmdb_id, art_type, None, _choice(piece)
+            ),
+        )
+        _record(saved, f"{piece.target} {art_type.label}", 1, result)
 
     async def _fill_title(
         self, item_id: int, pieces: list[ArtSetPiece], result: ArtSetAppliedResponse
     ) -> None:
         """Choose the *pieces* for a title and its seasons together."""
         choices = [
-            ArtChoice(
-                piece.slot.art_type,
-                SaveArtRequest(
-                    url=piece.art.url, width=piece.art.width, height=piece.art.height
-                ),
-                piece.slot.season_id,
-            )
+            ArtChoice(piece.slot.art_type, _choice(piece), piece.slot.season_id)
             for piece in pieces
         ]
         saved = await attempt(
             f"Applying a Set to {pieces[0].target}",
             self._art.save_each(item_id, choices),
         )
-        if isinstance(saved, Failure):
-            result.errors.append(f"{pieces[0].target}: {saved.reason}")
-        else:
-            result.applied += len(pieces)
-
-    async def _contents(
-        self,
-        kind: CatalogMediaType,
-        set_id: int,
-        holders: _Holders,
-        policy: CandidatePolicy,
-    ) -> ArtSetResponse:
-        """Fit a Set's images to the *holders* in the library.
-
-        Raises:
-            NotFoundError: When the Set is gone, or has nothing for any of them.
-        """
-        rows = [*holders.collections, *holders.titles]
-        contents, ids = await asyncio.gather(
-            self._mediux.set_contents(set_id, kind),
-            asyncio.gather(*(self._mediux.find(mediux_title(row)) for row in rows)),
-        )
-        if contents is None:
-            raise NotFoundError(_GONE)
-        fitter = _Fitter(contents.creator.username, policy)
-        # A movie stored as two titles has its art chosen for both.
-        owners: defaultdict[tuple[bool, int], list[_Owner]] = defaultdict(list)
-        for row, mediux_id in zip(rows, ids, strict=True):
-            if mediux_id is not None:
-                owner = _Owner.of(row)
-                owners[owner.collection_id is not None, mediux_id].append(owner)
-        pieces: list[ArtSetPiece] = []
-        absent = 0
-        known = False
-        for is_collection, held in _titles(contents):
-            found = owners.get((is_collection, held.id), [])
-            known = known or bool(found)
-            if not found:
-                absent += sum(
-                    image is not None for image in (held.poster, held.backdrop)
-                )
-            for owner in found:
-                pieces += fitter.title(owner, held)
-        if not known:
-            raise NotFoundError("This Set has no art for anything in the library")
-        if isinstance(contents, ShowSet):
-            [show] = holders.titles
-            seasons = {season.season_num: season for season in holders.seasons}
-            for held in contents.show.seasons:
-                if held.poster is None:
-                    continue
-                if (season := seasons.get(held.season_number)) is None:
-                    absent += 1
-                    continue
-                pieces += fitter.image(
-                    _Owner.of(show, season), ArtType.SEASON_POSTER, held.poster
-                )
-        return ArtSetResponse(
-            **_summary(kind, contents).model_dump(), pieces=pieces, absent=absent
-        )
+        _record(saved, pieces[0].target, len(pieces), result)
 
     async def _list(self, owner: MediaItem | MediaCollection) -> ArtSetsResponse:
         policy = await self._policy()
@@ -295,56 +325,32 @@ class ArtSets:
         return row
 
 
-@dataclass(slots=True)
-class _Holders:
-    """What in the library a Set can give art to."""
-
-    titles: list[MediaItem]
-    collections: list[MediaCollection] = field(default_factory=list[MediaCollection])
-    #: The seasons of the only title, when it is a show.
-    seasons: Sequence[Season] = ()
-
-
-async def _franchise(
-    db: AsyncSession, tmdb_id: int | None, *, member_of: int | None = None
-) -> _Holders:
-    """The movies and managed collections of a TMDB collection."""
-    if tmdb_id is None:
-        return _Holders([])
-    return _Holders(
-        await MediaItemRepository(db).list_franchise(tmdb_id, member_of),
-        await CollectionRepository(db).list_managed_franchise(tmdb_id),
-    )
-
-
-def _titles(contents: MediuxSet) -> Iterator[tuple[bool, SetTitle]]:
-    """What a Set has art for, each with whether it is the collection."""
-    if isinstance(contents, CollectionSet):
-        yield True, contents.collection
-        for movie in contents.collection.movies:
-            yield False, movie
-    else:
-        yield False, contents.show if isinstance(contents, ShowSet) else contents.movie
-
-
 @dataclass(frozen=True, slots=True)
 class _Owner:
     """Who holds the slots a Set's art goes into."""
 
-    row: MediaItem | Season | MediaCollection
+    row: MediaItem | Season | MediaCollection | None
     label: str
+    in_library: bool
     item_id: int | None = None
     season_id: int | None = None
     collection_id: int | None = None
+    tmdb_id: int | None = None
+
+    @classmethod
+    def unstored(cls, movie: SetTitle) -> Self:
+        """A movie Overture does not store."""
+        return cls(None, movie.title, in_library=False, tmdb_id=movie.id)
 
     @classmethod
     def of(cls, row: MediaItem | MediaCollection, season: Season | None = None) -> Self:
         """A collection, a title, or one of the title's seasons."""
         if isinstance(row, MediaCollection):
-            return cls(row, row.title, collection_id=stored_id(row))
+            return cls(row, row.title, in_library=True, collection_id=stored_id(row))
         return cls(
             season or row,
             target_label(row, season=season),
+            in_library=row.server_removed_at is None,
             item_id=stored_id(row),
             season_id=season.id if season else None,
         )
@@ -378,7 +384,10 @@ class _Fitter:
                 item_id=owner.item_id,
                 season_id=owner.season_id,
                 collection_id=owner.collection_id,
+                tmdb_id=owner.tmdb_id,
             ),
             art=art,
-            selected=read_asset(owner.row, art_type.server_asset).url == art.url,
+            selected=owner.row is not None
+            and read_asset(owner.row, art_type.server_asset).url == art.url,
+            in_library=owner.in_library,
         )

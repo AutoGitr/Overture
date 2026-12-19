@@ -7,8 +7,9 @@ function piece(target: string, artType: "poster" | "season_poster" | "background
   const [width, height] = artType === "background" ? [1920, 1080] : [1000, 1500];
   return {
     target,
-    slot: { art_type: artType, item_id: 2, season_id: number, collection_id: null },
+    slot: { art_type: artType, item_id: 2, season_id: number, collection_id: null, tmdb_id: null },
     selected: number === 1,
+    in_library: true,
     art: artCandidate({
       source: "mediux",
       creator: "maker",
@@ -61,12 +62,11 @@ test("every Set is shown in full, and applied without what is left out", async (
     });
   });
   await logIn(page, "/shows/2-twin-peaks/art/poster");
-  await page.getByRole("button", { name: "Browse Sets" }).click();
+  await page.getByRole("radiogroup", { name: "Show Mediux art as" }).getByText("Sets").click();
 
-  const dialog = page.getByRole("dialog", { name: "Mediux Sets" });
-  const first = dialog.getByRole("region", { name: "Twin Peaks (1990) Set 5" });
+  const first = page.getByRole("region", { name: "Twin Peaks (1990) Set 5" });
   await expect(first.getByRole("button", { name: "Twin Peaks background" })).toBeVisible();
-  const shown = dialog.getByRole("region", { name: /Set \d/ });
+  const shown = page.getByRole("region", { name: /Set \d/ });
   await expect(shown).toHaveCount(24);
   if (page.viewportSize()!.width > 1000) {
     const [left, right] = await Promise.all([first.boundingBox(), shown.nth(1).boundingBox()]);
@@ -74,13 +74,13 @@ test("every Set is shown in full, and applied without what is left out", async (
   }
   // A Set far below is read only once scrolled to.
   expect(read.some((url) => url.endsWith("/28"))).toBe(false);
-  const body = dialog.locator(".popup-body");
+  const body = page.locator(".detail-scroll");
   expect(
     await body.evaluate((element) => element.scrollWidth - element.clientWidth),
   ).toBeLessThanOrEqual(0);
 
   await first.getByRole("button", { name: "Twin Peaks S02 season poster" }).click();
-  await dialog.getByRole("checkbox", { name: "Backgrounds" }).uncheck();
+  await page.getByRole("checkbox", { name: "Backgrounds" }).uncheck();
   await first.getByRole("button", { name: "Apply 6 images" }).click();
   await expect(page.getByText("Applied 6 images by maker.")).toBeVisible();
   expect(slots).toBe(6);

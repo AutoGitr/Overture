@@ -600,6 +600,10 @@ export type ArtSetApplyRequest = {
 export type ArtSetPiece = {
     art: ArtCandidate;
     /**
+     * In Library
+     */
+    in_library: boolean;
+    /**
      * Selected
      */
     selected: boolean;
@@ -666,6 +670,10 @@ export type ArtSetSlot = {
      * Season Id
      */
     season_id: number | null;
+    /**
+     * Tmdb Id
+     */
+    tmdb_id: number | null;
 };
 
 /**

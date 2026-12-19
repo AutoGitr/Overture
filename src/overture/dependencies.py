@@ -8,7 +8,7 @@ lazy from starlette.requests import HTTPConnection
 lazy from overture.runtime import RuntimeServices
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.service import ArtService
-lazy from overture.services.art.sets import ArtSets
+lazy from overture.services.art_sets import ArtSets
 lazy from overture.services.assets import AssetsService
 lazy from overture.services.audit.service import AuditService
 lazy from overture.services.auth.service import AuthService

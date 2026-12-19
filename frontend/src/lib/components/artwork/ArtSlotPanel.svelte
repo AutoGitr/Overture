@@ -37,6 +37,8 @@
   import { catalogPageRecord, handleRecordSelectionAdvance } from "../../features/recordAdvance";
   import type { RecordSlot } from "../../stores/sidebarState.svelte";
   import { errorMessage } from "../../utils/errors";
+  import { persistedState } from "../../utils/persistedState.svelte";
+  import { choice } from "../../utils/storage";
   import { present } from "../../utils/present";
   import { artSourcesOptions } from "../../features/itemPrefetch";
   import {
@@ -46,7 +48,8 @@
   } from "../../features/tmdbItems";
   import ArtMatchBar from "./ArtMatchBar.svelte";
   import ArtCard from "./ArtCard.svelte";
-  import ArtSetsPopup from "./ArtSetsPopup.svelte";
+  import ArtSets from "./ArtSets.svelte";
+  import GridHeading from "../ui/GridHeading.svelte";
   import ImageGrid from "../ui/ImageGrid.svelte";
   import { candidateImageUrl } from "../../rest/artDisplay";
   import ArtUrlEntry from "./ArtUrlEntry.svelte";
@@ -179,7 +182,11 @@
           : null
       : null,
   );
-  let browsingSets = $state(false);
+  const MEDIUX_VIEWS = [
+    ["images", "Images"],
+    ["sets", "Sets"],
+  ] as const;
+  const shown = persistedState("artPanel", { mediux: choice(["images", "sets"], "images") });
 
   // Typed/pasted URL entry, shown when the clipboard cannot be read directly.
   let manualEntry = $state(false);
@@ -540,10 +547,6 @@
     {/snippet}
   </ArtMatchBar>
 
-  {#if setOwner && browsingSets}
-    <ArtSetsPopup owner={setOwner} onclose={() => (browsingSets = false)} />
-  {/if}
-
   {#if match.results && match.results.length > 0}
     {@render source("MATCHED", match.results, true, true)}
   {/if}
@@ -579,14 +582,17 @@
       <p class="text-muted">No art sources found.</p>
     {/if}
     {#each Object.entries(sources) as [sourceKey, arts] (sourceKey)}
-      {const action = $derived(sourceKey === "mediux" && setOwner ? browseSets : undefined)}
-      {#if arts.length > 0 || action}
+      {const sets = $derived(sourceKey === "mediux" ? setOwner : null)}
+      {#if sets && shown.mediux === "sets"}
+        <GridHeading title="MEDIUX" action={mediuxView} />
+        <ArtSets owner={sets} />
+      {:else if sets !== null || arts.length > 0}
         {@render source(
           sourceKey.toUpperCase(),
           arts,
           false,
           !TITLED_BY_SOURCE.has(sourceKey),
-          action,
+          sets ? mediuxView : undefined,
         )}
       {/if}
     {/each}
@@ -601,10 +607,20 @@
   {/if}
 </div>
 
-{#snippet browseSets()}
-  <button type="button" class="btn btn-secondary btn-sm" onclick={() => (browsingSets = true)}
-    >Browse Sets</button
-  >
+{#snippet mediuxView()}
+  <SegmentedControl
+    label="Show Mediux art as"
+    options={MEDIUX_VIEWS}
+    bind:value={
+      () => shown.mediux,
+      (view) => {
+        shown.mediux = view;
+        shown.save();
+      }
+    }
+    --segmented-width="auto"
+    --segmented-margin="0"
+  />
 {/snippet}
 
 {#snippet source(

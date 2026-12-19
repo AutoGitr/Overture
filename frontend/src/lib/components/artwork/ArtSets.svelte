@@ -4,6 +4,7 @@
     listArtSetsOptions,
     listCollectionArtSetsOptions,
   } from "../../../generated/rest/@tanstack/svelte-query.gen";
+  import { settingsState } from "../../stores/settingsState.svelte";
   import { ART_TYPES } from "../../utils/artTypes";
   import { isOneOf } from "../../utils/guards";
   import { persistedState } from "../../utils/persistedState.svelte";
@@ -11,16 +12,14 @@
   import { flag, listOf } from "../../utils/storage";
   import CheckboxList from "../ui/CheckboxList.svelte";
   import DataStatus from "../ui/DataStatus.svelte";
-  import PopupShell from "../ui/PopupShell.svelte";
   import ArtSet from "./ArtSet.svelte";
 
+  /** Every Mediux Set of a title or collection, to compare and apply. */
   let {
     owner,
-    onclose,
   }: {
     /** The title or the collection whose Sets are shown. */
     owner: { kind: "item" | "collection"; id: number };
-    onclose: () => void;
   } = $props();
 
   let forItem = $derived(owner.kind === "item");
@@ -38,6 +37,7 @@
   const config = persistedState("artSets", {
     artTypes: listOf(isOneOf(ART_TYPES), [...ART_TYPES]),
     onlyThisTitle: flag(false),
+    outsideLibrary: flag(false),
   });
   const TYPE_OPTIONS = [
     { value: "poster", label: "Posters" },
@@ -50,18 +50,13 @@
       ({ value }) => value !== "season_poster" || sets.some((row) => row.kind === "show"),
     ),
   );
-  let coversOthers = $derived(forItem && sets.some((row) => row.kind === "collection"));
+  let franchise = $derived(sets.some((row) => row.kind === "collection"));
+  let onlyItem = $derived(forItem && franchise && config.onlyThisTitle ? owner.id : null);
+  // Storing a movie Overture does not have takes its details from TMDB.
+  let offersOutside = $derived(franchise && settingsState.current.tmdb_configured);
 </script>
 
-<PopupShell title="Mediux Sets" size="full" {onclose}>
-  {#snippet about()}
-    <p>
-      A Set is one creator's matching art. Applying it selects every image you have not left out, in
-      place of what is selected now, and downloads it as if you had chosen each one. Click an image
-      to leave it out.
-    </p>
-  {/snippet}
-
+<div class="art-sets">
   <DataStatus
     label="Sets"
     error={setsQuery.error}
@@ -81,13 +76,26 @@
           config.save();
         }}
       />
-      {#if coversOthers}
+      {#if forItem && franchise}
         <label class="checkbox-group">
           <input type="checkbox" bind:checked={config.onlyThisTitle} onchange={config.save} />
           <span>Only this title</span>
         </label>
       {/if}
+      {#if offersOutside && onlyItem === null}
+        <label
+          class="checkbox-group"
+          title="Applying adds them to Overture; their art downloads once a sync finds their folders"
+        >
+          <input type="checkbox" bind:checked={config.outsideLibrary} onchange={config.save} />
+          <span>Movies not in your library</span>
+        </label>
+      {/if}
     </div>
+    <p class="text-muted">
+      A Set is one creator's matching art. Applying it selects the images shown; click one to leave
+      it out.
+    </p>
     <div class="sets">
       <!-- A Set's number repeats between those made for shows, movies and collections. -->
       {#each sets as row (`${row.kind}-${row.set_id}`)}
@@ -95,28 +103,28 @@
           {owner}
           {row}
           artTypes={config.artTypes}
-          onlyItem={coversOthers && config.onlyThisTitle ? owner.id : null}
+          {onlyItem}
+          outsideLibrary={offersOutside && config.outsideLibrary}
         />
       {/each}
     </div>
   {:else if setsQuery.data}
     <p class="text-muted">Mediux has no Sets for this {forItem ? "title" : "collection"}.</p>
   {/if}
-</PopupShell>
+</div>
 
 <style>
-  /* Stays in view while the Sets scroll under it. */
+  .art-sets {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    font-size: var(--text-sm);
+  }
+
   .toolbar {
-    position: sticky;
-    top: 0;
-    z-index: 1;
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2) var(--space-6);
-    margin-inline: calc(-1 * var(--popup-pad));
-    padding: var(--space-2) var(--popup-pad);
-    background: var(--bg-elevated);
-    border-bottom: var(--border-subtle);
+    gap: var(--space-2) var(--space-5);
   }
 
   /* Each Set is as wide as its images, so small ones share a row. */
@@ -125,6 +133,5 @@
     flex-wrap: wrap;
     align-items: flex-start;
     gap: var(--space-4);
-    padding-block: var(--space-4);
   }
 </style>
