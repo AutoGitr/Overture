@@ -17,7 +17,7 @@ RUN bun run build
 
 FROM python:3.15.3-slim@sha256:0a41d7ddcf80fe0a01c788863258a6694f6dfe0d642560c6600931e5770dc600 AS python-base
 
-FROM astral/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
+FROM astral/uv:0.13.16@sha256:492bbd8e3e2c99944a4c1d7b27710e89394d969552b744997797029223094c09 AS uv
 
 # The image and the native archive ship the same pinned tools.
 FROM denoland/deno:bin-2.9.9@sha256:74bca2de49326b26819757c96ba4f88a1dc38e4e63e02793a34891a5f5e704b9 AS deno
