@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-19
+
 ### 🚨 Breaking Changes
 
 - **Artwork:** Overture contacts Mediux after this upgrade: opening the art tab of a title or collection looks its TMDB, IMDb or TVDB ID up on `api.mediux.io`. Turn **Show art from Mediux** off in Settings to prevent it.
