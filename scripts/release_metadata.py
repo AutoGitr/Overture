@@ -162,15 +162,26 @@ def format_changelog(root: Path = ROOT) -> None:
         path.write_text(text.replace(body, ordered, 1), newline="\n")
 
 
-def require_api_entry(root: Path = ROOT) -> None:
+def require_api_entry(root: Path = ROOT, *, released: str) -> None:
     """Refuse an incompatible API change the changelog does not call breaking.
 
+    A release commit has moved the entries under its version, whose section
+    counts until *released*, the latest release's tag, is that version.
+
     Raises:
-        ValueError: When the Unreleased section has no ``**API:**`` entry under
+        ValueError: When no unreleased ``**API:**`` entry is under
             :data:`BREAKING`.
     """
-    breaking = _unreleased_groups(_changelog_sections(root)[_UNRELEASED])
-    if not any(entry.startswith("- **API:**") for entry in breaking.get(BREAKING, [])):
+    sections = _changelog_sections(root)
+    unreleased = [sections[_UNRELEASED]]
+    version = project_version(root)
+    if released != f"v{version}":
+        unreleased.append(sections.get(version, ""))
+    if not any(
+        entry.startswith("- **API:**")
+        for body in unreleased
+        for entry in _unreleased_groups(body).get(BREAKING, [])
+    ):
         raise ValueError(
             f"The API changes incompatibly; add a - **API:** line under "
             f"### {BREAKING} in ## {_UNRELEASED} of {CHANGELOG} saying what "
@@ -295,15 +306,15 @@ def main() -> int:
     parser.add_argument("--github-output", type=Path)
     parser.add_argument(
         "--require-api-entry",
-        action="store_true",
-        help="Fail unless the unreleased changelog names an API change.",
+        metavar="RELEASED_TAG",
+        help="Fail unless the changelog since this tag names an API change.",
     )
     args = parser.parse_args()
     if args.notes_file and args.tag is None:
         parser.error("--notes-file requires --tag")
     try:
-        if args.require_api_entry:
-            require_api_entry()
+        if args.require_api_entry is not None:
+            require_api_entry(released=args.require_api_entry)
             return 0
         if args.format_changelog:
             format_changelog()

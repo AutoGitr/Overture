@@ -211,7 +211,7 @@ def test_an_incompatible_api_change_needs_an_api_changelog_line(tmp_path: Path) 
         "# Changelog\n\n## Unreleased\n\n### 🐛 Bug fixes\n\n- **Sync:** A fix.\n"
     )
     with pytest.raises(ValueError, match=r"add a - \*\*API:\*\* line"):
-        require_api_entry(tmp_path)
+        require_api_entry(tmp_path, released="v1.0.0")
 
     # Named, but not as breaking.
     changelog.write_text(
@@ -219,10 +219,16 @@ def test_an_incompatible_api_change_needs_an_api_changelog_line(tmp_path: Path) 
         "- **API:** `ignores_case` names how criteria match a field.\n"
     )
     with pytest.raises(ValueError, match="Breaking Changes"):
-        require_api_entry(tmp_path)
+        require_api_entry(tmp_path, released="v1.0.0")
 
     changelog.write_text(
         "# Changelog\n\n## Unreleased\n\n### 🚨 Breaking Changes\n\n"
         "- **API:** IDs are at most 9007199254740991.\n"
     )
-    require_api_entry(tmp_path)
+    require_api_entry(tmp_path, released="v1.0.0")
+
+    # The release commit moves the line under its version, until that is released.
+    prepare_release("1.1.0", tmp_path, today=TODAY)
+    require_api_entry(tmp_path, released="v1.0.0")
+    with pytest.raises(ValueError, match="Breaking Changes"):
+        require_api_entry(tmp_path, released="v1.1.0")

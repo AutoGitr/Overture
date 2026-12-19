@@ -29,7 +29,7 @@ docker run --rm -v "$work:/released:ro" -v "$ROOT_DIR/openapi:/current:ro" \
 if [ "$status" -eq 1 ]; then
     echo "The API changes incompatibly since $tag:"
     cat "$work/breaking.txt"
-    uv run --locked python -m scripts.release_metadata --require-api-entry
+    uv run --locked python -m scripts.release_metadata --require-api-entry "$tag"
 elif [ "$status" -ne 0 ]; then
     exit "$status"
 fi
