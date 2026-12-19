@@ -17,7 +17,6 @@
   import { countOf } from "../../utils/plural";
   import DataStatus from "../ui/DataStatus.svelte";
   import FallbackImage from "../ui/FallbackImage.svelte";
-  import ImageGrid from "../ui/ImageGrid.svelte";
   import PendingButton from "../ui/PendingButton.svelte";
 
   /** One Mediux Set: its images for the library, and applying those chosen. */
@@ -48,7 +47,7 @@
         near = true;
         observer.disconnect();
       },
-      { scrollMargin: "800px" },
+      { scrollMargin: "400px" },
     );
     observer.observe(node);
     return () => observer.disconnect();
@@ -72,17 +71,6 @@
         artTypes.includes(slot.art_type) && (onlyItem === null || slot.item_id === onlyItem),
     ),
   );
-  let groups = $derived([
-    {
-      artType: "poster" as const,
-      pieces: pieces.filter(({ slot }) => slot.art_type !== "background"),
-    },
-    {
-      artType: "background" as const,
-      pieces: pieces.filter(({ slot }) => slot.art_type === "background"),
-    },
-  ]);
-
   const leftOut = new SvelteSet<string>();
   let open = $derived(pieces.filter((piece) => !piece.selected));
   let chosen = $derived(open.filter((piece) => !leftOut.has(keyOf(piece))));
@@ -167,15 +155,11 @@
         Nothing to show. The ticks above, or your artwork settings, may leave out its images.
       </p>
     {/if}
-    {#each groups as group (group.artType)}
-      {#if group.pieces.length > 0}
-        <ImageGrid artType={group.artType}>
-          {#each group.pieces as piece (keyOf(piece))}
-            {@render image(piece)}
-          {/each}
-        </ImageGrid>
-      {/if}
-    {/each}
+    <div class="images">
+      {#each pieces as piece (keyOf(piece))}
+        {@render image(piece)}
+      {/each}
+    </div>
     {#if setQuery.data.absent > 0 && onlyItem === null}
       <p class="text-muted">
         {countOf(setQuery.data.absent, "more image")} for what your library does not have.
@@ -191,7 +175,7 @@
   {const kept = $derived(piece.selected || !leftOut.has(keyOf(piece)))}
   <button
     type="button"
-    class={["piece", { out: !kept }]}
+    class={["piece", { out: !kept, wide: piece.slot.art_type === "background" }]}
     aria-pressed={kept}
     disabled={piece.selected || applying}
     onclick={() => toggle(piece)}
@@ -217,15 +201,27 @@
 {/snippet}
 
 <style>
+  /* At most half a row, so two Sets can always be compared where they fit. */
   section {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
+    min-width: min(100%, 360px);
+    max-width: max(50% - var(--space-4) / 2, min(100%, 560px));
+    padding: var(--space-3);
+    border: var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-secondary);
   }
 
-  section + :global(section) {
-    padding-top: var(--space-6);
-    border-top: var(--border-subtle);
+  section:only-child {
+    max-width: 100%;
+  }
+
+  /* The images alone decide how wide the Set is. */
+  header,
+  p {
+    contain: inline-size;
   }
 
   header {
@@ -236,7 +232,7 @@
   }
 
   .about {
-    flex: 1 1 240px;
+    flex: 1 1 160px;
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -261,11 +257,21 @@
     min-height: 300px;
   }
 
+  .images {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+
+  /* Posters and backgrounds stand equally tall, so a Set reads as one row. */
   .piece {
+    --art-aspect: 2 / 3;
+
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
-    width: 100%;
+    width: var(--art-poster-width);
+    max-width: 100%;
     padding: 0;
     text-align: left;
     background: none;
@@ -280,6 +286,18 @@
     overflow: hidden;
     border-radius: var(--radius-md);
     background: var(--bg-tertiary);
+  }
+
+  .wide {
+    --art-aspect: 16 / 9;
+
+    width: calc(var(--art-poster-width) * 3 / 2 * 16 / 9);
+  }
+
+  @media (max-width: 640px) {
+    .piece:not(.wide) {
+      width: calc(50% - var(--space-3) / 2);
+    }
   }
 
   .out .image {

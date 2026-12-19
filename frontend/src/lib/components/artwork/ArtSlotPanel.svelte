@@ -565,7 +565,7 @@
         --segmented-width="auto"
         --segmented-margin="0"
       />
-      <span class="text-muted">Posters OvertureDB already holds keep their own style.</span>
+      <span class="text-muted">Posters marked with a style keep it.</span>
     </div>
   {/if}
   {#if slot.kind === "collection" && slot.tmdbId === null}

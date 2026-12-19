@@ -33,7 +33,7 @@ for a title TMDB has too little for, without changing the setting.
 
 A Set is one creator's matching art. **Browse Sets**, beside the **Mediux**
 heading on a title's or collection's art tab, shows every Set that covers it in
-full, the most downloaded first:
+full, side by side where they fit, the most downloaded first:
 
 - A show's Set fills its poster, its background and the posters of the seasons
   you have.

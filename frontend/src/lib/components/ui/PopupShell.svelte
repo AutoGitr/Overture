@@ -24,7 +24,7 @@
      * - `dialog`: a short question.
      * - `form`: settings and choices.
      * - `wide`: work that needs the width, such as operations.
-     * - `full`: images to compare, as many as the screen fits.
+     * - `full`: images to compare; as wide as they need, up to the screen.
      */
     size?: "dialog" | "form" | "wide" | "full";
     /** Optional glyph rendered before the title. */
@@ -206,7 +206,13 @@
   }
 
   .popup-content.full {
-    width: 1680px;
+    min-width: min(100%, 600px);
+    max-width: min(100%, 1680px);
+  }
+
+  /* Counted in the width the content asks for, so it never wraps for the bar. */
+  .full .popup-body {
+    scrollbar-gutter: stable;
   }
 
   .popup-header {

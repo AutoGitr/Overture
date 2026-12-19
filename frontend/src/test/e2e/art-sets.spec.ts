@@ -21,7 +21,7 @@ function piece(target: string, artType: "poster" | "season_poster" | "background
 }
 
 test("every Set is shown in full, and applied without what is left out", async ({ page }) => {
-  const sets = [5, 6, 7, 8].map((id) => ({
+  const sets = Array.from({ length: 24 }, (_, index) => index + 5).map((id) => ({
     kind: "show",
     set_id: id,
     title: `Twin Peaks (1990) Set ${id}`,
@@ -67,9 +67,13 @@ test("every Set is shown in full, and applied without what is left out", async (
   const first = dialog.getByRole("region", { name: "Twin Peaks (1990) Set 5" });
   await expect(first.getByRole("button", { name: "Twin Peaks background" })).toBeVisible();
   const shown = dialog.getByRole("region", { name: /Set \d/ });
-  await expect(shown).toHaveCount(4);
+  await expect(shown).toHaveCount(24);
+  if (page.viewportSize()!.width > 1000) {
+    const [left, right] = await Promise.all([first.boundingBox(), shown.nth(1).boundingBox()]);
+    expect(right!.y).toBe(left!.y);
+  }
   // A Set far below is read only once scrolled to.
-  expect(read.some((url) => url.endsWith("/8"))).toBe(false);
+  expect(read.some((url) => url.endsWith("/28"))).toBe(false);
   const body = dialog.locator(".popup-body");
   expect(
     await body.evaluate((element) => element.scrollWidth - element.clientWidth),
@@ -82,5 +86,5 @@ test("every Set is shown in full, and applied without what is left out", async (
   expect(slots).toBe(6);
 
   await shown.last().scrollIntoViewIfNeeded();
-  await expect.poll(() => read.some((url) => url.endsWith("/8"))).toBe(true);
+  await expect.poll(() => read.some((url) => url.endsWith("/28"))).toBe(true);
 });

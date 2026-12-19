@@ -23,6 +23,7 @@ lazy from overture.domain import (
     ArtType,
     AssetStatus,
     CatalogMediaType,
+    CollectionPosterStyle,
     MediaType,
     ServerAsset,
     ThemeIdSource,
@@ -716,24 +717,33 @@ async def test_a_catalog_collection_offers_mediux_art_without_tmdb(
     mediux = FakeMediux(
         {
             "/collections/tmdb/10": "/collections/10",
-            "/collections/10/assets": {"posters": [asset(1)], "backdrops": []},
+            "/collections/10/assets": {
+                "posters": [asset(1)],
+                "backdrops": [asset(2, size=(1920, 1080))],
+            },
         }
     )
     service = _service(app_config=app_config, database=database, mediux=mediux.client)
 
-    async def offered() -> dict[str, list[str]]:
+    async def offered(
+        art_type: ArtType,
+    ) -> dict[str, list[tuple[str, CollectionPosterStyle | None]]]:
         found = await service.art_sources(
-            CatalogMediaType.COLLECTION, 10, ArtType.POSTER, None
+            CatalogMediaType.COLLECTION, 10, art_type, None
         )
         return {
-            source: [art.url for art in listed]
+            source: [(art.url, art.poster_style) for art in listed]
             for source, listed in found.sources.items()
         }
 
-    assert await offered() == {"mediux": [image_url(1)]}
+    # A creator's poster is made for its collection alone.
+    assert await offered(ArtType.POSTER) == {
+        "mediux": [(image_url(1), CollectionPosterStyle.INDIVIDUAL)]
+    }
+    assert await offered(ArtType.BACKGROUND) == {"mediux": [(image_url(2), None)]}
     async with database.write_session() as session:
         await session.merge(AppSettings(mediux_art=False))
-    assert await offered() == {}
+    assert await offered(ArtType.POSTER) == {}
 
 
 class FakeTmdbFinder(FakeTmdb):

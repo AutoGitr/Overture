@@ -67,6 +67,8 @@ issue** use:
 - **Contribute to OvertureDB as**, on the **Poster** tab, sets the style of the
   poster you choose next.
 - A poster from OvertureDB keeps its catalog style, shown on its card.
+- A poster picked from Mediux is **Individual**, as creators there design each
+  one for its collection. Paste its link instead to give it the style set above.
 - Any other poster is **Individual**.
 
 Matte and Overlay posters must be hosted on TMDB, ThePosterDB or Mediux to be

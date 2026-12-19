@@ -263,7 +263,11 @@ class ArtCandidates:
         *,
         ranked: bool = True,
     ) -> list[ArtCandidate]:
-        """Return Mediux's art for a slot, the most downloaded Sets' first."""
+        """Return Mediux's art for a slot, the most downloaded Sets' first.
+
+        Its creators design each collection's poster for that collection, so
+        one is an individual poster.
+        """
         candidates = await self._mediux.art_candidates(
             title,
             art_type,
@@ -271,7 +275,11 @@ class ArtCandidates:
             language_filter=policy.art_language_filter,
             ranked=ranked,
         )
-        return [c for c in candidates if policy.accepts(c, art_type)]
+        accepted = [c for c in candidates if policy.accepts(c, art_type)]
+        if title.family is CatalogMediaType.COLLECTION and art_type is ArtType.POSTER:
+            style = CollectionPosterStyle.INDIVIDUAL
+            return [c.model_copy(update={"poster_style": style}) for c in accepted]
+        return accepted
 
     @staticmethod
     async def _server_art(

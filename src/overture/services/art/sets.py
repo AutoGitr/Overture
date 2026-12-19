@@ -24,7 +24,6 @@ lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     ArtType,
     CatalogMediaType,
-    CollectionPosterStyle,
 )
 lazy from overture.integrations.mediux import (
     MediuxClient,
@@ -51,6 +50,7 @@ lazy from overture.schemas.art_sets import (
     ArtSetSummary,
 )
 lazy from overture.services.art.candidates import CandidatePolicy, mediux_title
+lazy from overture.services.art.collection_art import chosen_poster_style
 lazy from overture.services.art.service import ArtChoice, ArtService
 lazy from overture.services.art.targets import target_label
 lazy from overture.services.items.library import require_item
@@ -173,7 +173,7 @@ class ArtSets:
         self, collection_id: int, piece: ArtSetPiece, result: ArtSetAppliedResponse
     ) -> None:
         art_type = piece.slot.art_type
-        style = CollectionPosterStyle.INDIVIDUAL if art_type is ArtType.POSTER else None
+        style = chosen_poster_style(art_type, piece.art)
         saved = await attempt(
             f"Applying a Set to {piece.target}",
             self._art.collections.save(

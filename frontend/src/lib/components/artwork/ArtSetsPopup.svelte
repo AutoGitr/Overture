@@ -119,10 +119,12 @@
     border-bottom: var(--border-subtle);
   }
 
+  /* Each Set is as wide as its images, so small ones share a row. */
   .sets {
     display: flex;
-    flex-direction: column;
-    gap: var(--space-6);
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--space-4);
     padding-block: var(--space-4);
   }
 </style>
