@@ -1321,6 +1321,25 @@
         "title": "ArtSetAppliedResponse",
         "type": "object"
       },
+      "ArtSetApplyRequest": {
+        "additionalProperties": false,
+        "description": "The slots to fill from a Set.",
+        "properties": {
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/ArtSetSlot"
+            },
+            "minItems": 1,
+            "title": "Slots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "slots"
+        ],
+        "title": "ArtSetApplyRequest",
+        "type": "object"
+      },
       "ArtSetPiece": {
         "additionalProperties": false,
         "description": "One image of a Set and the slot it fills.",
@@ -1328,34 +1347,12 @@
           "art": {
             "$ref": "#/components/schemas/ArtCandidate"
           },
-          "art_type": {
-            "$ref": "#/components/schemas/ArtType"
-          },
-          "item_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Item Id"
-          },
-          "season_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Season Id"
-          },
           "selected": {
             "title": "Selected",
             "type": "boolean"
+          },
+          "slot": {
+            "$ref": "#/components/schemas/ArtSetSlot"
           },
           "target": {
             "title": "Target",
@@ -1364,9 +1361,7 @@
         },
         "required": [
           "target",
-          "art_type",
-          "item_id",
-          "season_id",
+          "slot",
           "art",
           "selected"
         ],
@@ -1375,8 +1370,12 @@
       },
       "ArtSetResponse": {
         "additionalProperties": false,
-        "description": "A Set, and what applying it fills.",
+        "description": "A Set, and what it can fill in the library.",
         "properties": {
+          "absent": {
+            "title": "Absent",
+            "type": "integer"
+          },
           "creator": {
             "title": "Creator",
             "type": "string"
@@ -1422,9 +1421,60 @@
           "creator",
           "language",
           "downloads",
-          "pieces"
+          "pieces",
+          "absent"
         ],
         "title": "ArtSetResponse",
+        "type": "object"
+      },
+      "ArtSetSlot": {
+        "additionalProperties": false,
+        "description": "The slot of a title, of one of its seasons or of a collection.",
+        "properties": {
+          "art_type": {
+            "$ref": "#/components/schemas/ArtType"
+          },
+          "collection_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection Id"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "season_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Id"
+          }
+        },
+        "required": [
+          "art_type",
+          "item_id",
+          "season_id",
+          "collection_id"
+        ],
+        "title": "ArtSetSlot",
         "type": "object"
       },
       "ArtSetSummary": {
@@ -23958,7 +24008,7 @@
         ]
       },
       "post": {
-        "description": "Choose a Set's art for a collection and its movies.",
+        "description": "Choose a Set's art for the slots named, of a collection and its movies.",
         "operationId": "apply_collection_art_set",
         "parameters": [
           {
@@ -23988,6 +24038,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtSetApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -23998,6 +24058,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not text in the declared encoding"
           },
           "401": {
             "content": {
@@ -24038,6 +24108,21 @@
               }
             },
             "description": "No media server is configured"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The body is larger than the route accepts"
           },
           "422": {
             "content": {
@@ -28194,7 +28279,7 @@
     },
     "/api/library/items/{item_id}/art-sets/{kind}/{set_id}": {
       "get": {
-        "description": "Show the slots of a title and its seasons a Set fills.",
+        "description": "Show what a Set holds for a title and its seasons, or for its franchise.",
         "operationId": "get_art_set",
         "parameters": [
           {
@@ -28307,7 +28392,7 @@
         ]
       },
       "post": {
-        "description": "Choose a Set's art for a title and its seasons, and enqueue its downloads.",
+        "description": "Choose a Set's art for the slots named, and enqueue its downloads.",
         "operationId": "apply_art_set",
         "parameters": [
           {
@@ -28347,6 +28432,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtSetApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -28357,6 +28452,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The body is not text in the declared encoding"
           },
           "401": {
             "content": {
@@ -28387,6 +28492,21 @@
               }
             },
             "description": "Nothing has the ID or key the path names"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The body is larger than the route accepts"
           },
           "422": {
             "content": {

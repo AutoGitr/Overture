@@ -1306,7 +1306,7 @@ export const getCollectionArtSetOptions = (options: Options<GetCollectionArtSetD
 /**
  * Apply Collection Art Set
  *
- * Choose a Set's art for a collection and its movies.
+ * Choose a Set's art for the slots named, of a collection and its movies.
  */
 export const applyCollectionArtSetMutation = (options?: Partial<Options<ApplyCollectionArtSetData>>): MutationOptions<ApplyCollectionArtSetResponse, ApplyCollectionArtSetError, Options<ApplyCollectionArtSetData>> => {
     const mutationOptions: MutationOptions<ApplyCollectionArtSetResponse, ApplyCollectionArtSetError, Options<ApplyCollectionArtSetData>> = {
@@ -1929,7 +1929,7 @@ export const getArtSetQueryKey = (options: Options<GetArtSetData>) => createQuer
 /**
  * Get Art Set
  *
- * Show the slots of a title and its seasons a Set fills.
+ * Show what a Set holds for a title and its seasons, or for its franchise.
  */
 export const getArtSetOptions = (options: Options<GetArtSetData>) => queryOptions<GetArtSetResponse, GetArtSetError, GetArtSetResponse, ReturnType<typeof getArtSetQueryKey>>({
     queryFn: async ({ queryKey, signal }) => await getArtSet({
@@ -1944,7 +1944,7 @@ export const getArtSetOptions = (options: Options<GetArtSetData>) => queryOption
 /**
  * Apply Art Set
  *
- * Choose a Set's art for a title and its seasons, and enqueue its downloads.
+ * Choose a Set's art for the slots named, and enqueue its downloads.
  */
 export const applyArtSetMutation = (options?: Partial<Options<ApplyArtSetData>>): MutationOptions<ApplyArtSetResponse, ApplyArtSetError, Options<ApplyArtSetData>> => {
     const mutationOptions: MutationOptions<ApplyArtSetResponse, ApplyArtSetError, Options<ApplyArtSetData>> = {

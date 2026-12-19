@@ -368,7 +368,9 @@
   }
 
   /* -- ID badges ---------------------------------------------------------- */
+  /* Five to a row, so a title on every site keeps two even rows. */
   .id-badges {
+    max-width: calc(5 * 52px + 4 * var(--space-2));
     display: flex;
     justify-content: var(--header-align);
     gap: var(--space-2);

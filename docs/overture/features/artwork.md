@@ -31,21 +31,26 @@ for a title TMDB has too little for, without changing the setting.
 
 ## Apply a whole Mediux Set
 
-A Set is one creator's matching art. **Browse Mediux Sets**, on a title's or
-collection's art tab, lists the Sets that cover it, the most downloaded first,
-and shows the images of the one you pick:
+A Set is one creator's matching art. **Browse Sets**, beside the **Mediux**
+heading on a title's or collection's art tab, shows every Set that covers it in
+full, the most downloaded first:
 
 - A show's Set fills its poster, its background and the posters of the seasons
   you have.
-- A movie's Set fills its poster and background. The Sets of its franchise are
-  listed too, for that movie alone.
-- A collection's Set fills its own art and that of its movies in your library.
-  The collection must have a TMDB collection ID.
+- A movie's Set fills its poster and background.
+- A franchise's Set fills the art of every movie of it in your library, and of
+  its collections that Overture manages. It is listed on each of those movies
+  as well as on the collection; on a movie, **Only this title** narrows it to
+  that movie. A collection needs a TMDB collection ID.
 
-**Apply Set** selects every image shown and downloads it, as if you had chosen
-each one, replacing what the slots hold. Images your aspect ratio setting
-refuses are left out. An image that cannot be saved is named, and the rest are
-applied.
+Tick **Posters**, **Season posters** and **Backgrounds** for the art you want.
+Only those are shown and applied, and your browser remembers the choice. Click
+an image to leave it out, or click it again to take it back.
+
+**Apply** selects the images that are left and downloads them, as if you had
+chosen each one, replacing what the slots hold. Images your aspect ratio
+setting refuses are not shown. An image that cannot be saved is named, and the
+rest are applied. A Set's title opens its page on Mediux.
 
 ## Upload an image
 

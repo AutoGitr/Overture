@@ -985,12 +985,16 @@ export const getCollectionArtSet = <ThrowOnError extends boolean = true>(options
 /**
  * Apply Collection Art Set
  *
- * Choose a Set's art for a collection and its movies.
+ * Choose a Set's art for the slots named, of a collection and its movies.
  */
 export const applyCollectionArtSet = <ThrowOnError extends boolean = true>(options: Options<ApplyCollectionArtSetData, ThrowOnError>): RequestResult<ApplyCollectionArtSetResponses, ApplyCollectionArtSetErrors, ThrowOnError, 'data'> => (options.client ?? client).post<ApplyCollectionArtSetResponses, ApplyCollectionArtSetErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
     url: '/api/collections/{collection_id}/art-sets/{set_id}',
-    ...options
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
@@ -1395,7 +1399,7 @@ export const listArtSets = <ThrowOnError extends boolean = true>(options: Option
 /**
  * Get Art Set
  *
- * Show the slots of a title and its seasons a Set fills.
+ * Show what a Set holds for a title and its seasons, or for its franchise.
  */
 export const getArtSet = <ThrowOnError extends boolean = true>(options: Options<GetArtSetData, ThrowOnError>): RequestResult<GetArtSetResponses, GetArtSetErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetArtSetResponses, GetArtSetErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
@@ -1406,12 +1410,16 @@ export const getArtSet = <ThrowOnError extends boolean = true>(options: Options<
 /**
  * Apply Art Set
  *
- * Choose a Set's art for a title and its seasons, and enqueue its downloads.
+ * Choose a Set's art for the slots named, and enqueue its downloads.
  */
 export const applyArtSet = <ThrowOnError extends boolean = true>(options: Options<ApplyArtSetData, ThrowOnError>): RequestResult<ApplyArtSetResponses, ApplyArtSetErrors, ThrowOnError, 'data'> => (options.client ?? client).post<ApplyArtSetResponses, ApplyArtSetErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',
     url: '/api/library/items/{item_id}/art-sets/{kind}/{set_id}',
-    ...options
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**

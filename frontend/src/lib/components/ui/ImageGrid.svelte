@@ -7,12 +7,16 @@
     title,
     count,
     matched = false,
+    action,
     children,
   }: {
     artType?: ArtType;
     matched?: boolean;
     children: Snippet;
-  } & ({ title: string; count: number } | { title?: never; count?: never }) = $props();
+  } & (
+    | { title: string; count: number; /** A control beside the title. */ action?: Snippet }
+    | { title?: never; count?: never; action?: never }
+  ) = $props();
 </script>
 
 <div class="grid-section">
@@ -20,6 +24,7 @@
     <div class="heading">
       <h3>{title}</h3>
       <span class={["badge", matched ? "badge-success" : "badge-muted"]}>{count}</span>
+      {@render action?.()}
     </div>
   {/if}
   <div class="image-grid aspect-{artType}">

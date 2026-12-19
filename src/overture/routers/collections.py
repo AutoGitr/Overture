@@ -45,6 +45,7 @@ lazy from overture.schemas.art import (
 )
 lazy from overture.schemas.art_sets import (
     ArtSetAppliedResponse,
+    ArtSetApplyRequest,
     ArtSetResponse,
     ArtSetsResponse,
 )
@@ -563,10 +564,13 @@ async def get_collection_art_set(
 
 @router.post("/{collection_id}/art-sets/{set_id}")
 async def apply_collection_art_set(
-    collection_id: CollectionIdPath, set_id: SetIdPath, sets: ArtSetsDep
+    collection_id: CollectionIdPath,
+    set_id: SetIdPath,
+    body: ArtSetApplyRequest,
+    sets: ArtSetsDep,
 ) -> ArtSetAppliedResponse:
-    """Choose a Set's art for a collection and its movies."""
-    return await sets.apply_to_collection(collection_id, set_id)
+    """Choose a Set's art for the slots named, of a collection and its movies."""
+    return await sets.apply_to_collection(collection_id, set_id, body.slots)
 
 
 @router.get("/{collection_id}/art/{art_type}/sources")

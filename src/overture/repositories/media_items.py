@@ -202,33 +202,31 @@ class MediaItemRepository:
         result = await self.session.exec(stmt)
         return result.first()
 
-    async def list_franchise_members(
-        self, collection_id: int, tmdb_collection_id: int | None
+    async def list_franchise(
+        self, tmdb_collection_id: int, member_of: int | None = None
     ) -> list[MediaItem]:
-        """Return a collection's movies on a server, in its order.
+        """Return the movies on a server that are part of a TMDB collection.
 
-        Members TMDB puts in a collection other than *tmdb_collection_id* are
-        left out; those it has not placed are not.
+        Movies TMDB has not placed in any are among them when the collection
+        *member_of* holds them.
         """
+        members = select(MediaCollectionMember.media_item_id).where(
+            col(MediaCollectionMember.collection_id) == member_of
+        )
         rows = await self.session.exec(
             select(MediaItem)
-            .join(
-                MediaCollectionMember,
-                col(MediaCollectionMember.media_item_id) == col(MediaItem.id),
-            )
             .where(
-                col(MediaCollectionMember.collection_id) == collection_id,
-                col(MediaItem.media_type) == MediaType.MOVIE,
                 col(MediaItem.server_removed_at).is_(None),
                 or_(
-                    col(MediaItem.tmdb_collection_id).is_(None),
                     col(MediaItem.tmdb_collection_id) == tmdb_collection_id,
+                    and_(
+                        col(MediaItem.id).in_(members),
+                        col(MediaItem.media_type) == MediaType.MOVIE,
+                        col(MediaItem.tmdb_collection_id).is_(None),
+                    ),
                 ),
             )
-            .order_by(
-                col(MediaCollectionMember.position),
-                col(MediaCollectionMember.media_item_id),
-            )
+            .order_by(col(MediaItem.id))
         )
         return list(rows.all())
 

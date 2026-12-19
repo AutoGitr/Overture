@@ -205,12 +205,15 @@ describe("ArtSlotPanel", () => {
         sources: { mediux: [artCandidate({ source: "mediux", creator: "maker" })] },
       },
       "/api/library/items/1/art-sets": { sets: [] },
-      "/api/collections/12/art/background/sources": { sources: {} },
+      "/api/collections/12/art/background/sources": { sources: { mediux: [] } },
       "/api/collections/12/art-sets": { sets: [] },
-      "/api/tmdb/movie/348/art/poster/sources": { sources: {} },
+      "/api/tmdb/movie/348/art/poster/sources": {
+        sources: { mediux: [artCandidate({ source: "mediux", creator: "maker" })] },
+      },
     });
-    const browse = () => screen.queryByRole("button", { name: "Browse Mediux Sets" });
+    const browse = () => screen.queryByRole("button", { name: "Browse Sets" });
     const unsaved = renderWithQueryClient(ArtSlotPanel, { slot: tmdbSlot, item: null });
+    expect(await screen.findByRole("heading", { name: "MEDIUX" })).toBeInTheDocument();
     expect(browse()).toBeNull();
     unsaved.unmount();
 
@@ -227,7 +230,8 @@ describe("ArtSlotPanel", () => {
 
     settingsState.load(appSettings({ auto_match_art: false }));
     renderWithQueryClient(ArtSlotPanel, { slot: collectionSlot, item: null });
-    await fireEvent.click(browse()!);
+    // Its section is there for its Sets alone.
+    await fireEvent.click(await screen.findByRole("button", { name: "Browse Sets" }));
     expect(await screen.findByText("Mediux has no Sets for this collection.")).toBeInTheDocument();
   });
 });

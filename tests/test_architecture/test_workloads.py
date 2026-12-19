@@ -375,7 +375,7 @@ OPERATIONS: dict[str, tuple[Operation, int]] = {
         12,
     ),
     # Storing its members is five of them.
-    "collection Set": (_collection_set, 13),
+    "collection Set": (_collection_set, 16),
     "renamer rename": (_renamer_rename, 24),
     "renamer delete": (_renamer_delete, 5),
 }

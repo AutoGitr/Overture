@@ -28,6 +28,7 @@ lazy from overture.schemas.art import (
 )
 lazy from overture.schemas.art_sets import (
     ArtSetAppliedResponse,
+    ArtSetApplyRequest,
     ArtSetResponse,
     ArtSetsResponse,
 )
@@ -162,16 +163,20 @@ async def list_art_sets(item_id: ItemIdPath, sets: ArtSetsDep) -> ArtSetsRespons
 async def get_art_set(
     item_id: ItemIdPath, kind: SetKindPath, set_id: SetIdPath, sets: ArtSetsDep
 ) -> ArtSetResponse:
-    """Show the slots of a title and its seasons a Set fills."""
+    """Show what a Set holds for a title and its seasons, or for its franchise."""
     return await sets.of_item(item_id, kind, set_id)
 
 
 @router.post("/library/items/{item_id}/art-sets/{kind}/{set_id}")
 async def apply_art_set(
-    item_id: ItemIdPath, kind: SetKindPath, set_id: SetIdPath, sets: ArtSetsDep
+    item_id: ItemIdPath,
+    kind: SetKindPath,
+    set_id: SetIdPath,
+    body: ArtSetApplyRequest,
+    sets: ArtSetsDep,
 ) -> ArtSetAppliedResponse:
-    """Choose a Set's art for a title and its seasons, and enqueue its downloads."""
-    return await sets.apply_to_item(item_id, kind, set_id)
+    """Choose a Set's art for the slots named, and enqueue its downloads."""
+    return await sets.apply_to_item(item_id, kind, set_id, body.slots)
 
 
 @router.post("/art/removal-options")

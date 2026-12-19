@@ -581,25 +581,29 @@ export type ArtSetAppliedResponse = {
 };
 
 /**
+ * ArtSetApplyRequest
+ *
+ * The slots to fill from a Set.
+ */
+export type ArtSetApplyRequest = {
+    /**
+     * Slots
+     */
+    slots: Array<ArtSetSlot>;
+};
+
+/**
  * ArtSetPiece
  *
  * One image of a Set and the slot it fills.
  */
 export type ArtSetPiece = {
     art: ArtCandidate;
-    art_type: ArtType;
-    /**
-     * Item Id
-     */
-    item_id: number | null;
-    /**
-     * Season Id
-     */
-    season_id: number | null;
     /**
      * Selected
      */
     selected: boolean;
+    slot: ArtSetSlot;
     /**
      * Target
      */
@@ -609,9 +613,13 @@ export type ArtSetPiece = {
 /**
  * ArtSetResponse
  *
- * A Set, and what applying it fills.
+ * A Set, and what it can fill in the library.
  */
 export type ArtSetResponse = {
+    /**
+     * Absent
+     */
+    absent: number;
     /**
      * Creator
      */
@@ -637,6 +645,27 @@ export type ArtSetResponse = {
      * Title
      */
     title: string;
+};
+
+/**
+ * ArtSetSlot
+ *
+ * The slot of a title, of one of its seasons or of a collection.
+ */
+export type ArtSetSlot = {
+    art_type: ArtType;
+    /**
+     * Collection Id
+     */
+    collection_id: number | null;
+    /**
+     * Item Id
+     */
+    item_id: number | null;
+    /**
+     * Season Id
+     */
+    season_id: number | null;
 };
 
 /**
@@ -11047,7 +11076,7 @@ export type GetCollectionArtSetResponses = {
 export type GetCollectionArtSetResponse = GetCollectionArtSetResponses[keyof GetCollectionArtSetResponses];
 
 export type ApplyCollectionArtSetData = {
-    body?: never;
+    body: ArtSetApplyRequest;
     path: {
         /**
          * Collection Id
@@ -11068,6 +11097,10 @@ export type ApplyCollectionArtSetData = {
 
 export type ApplyCollectionArtSetErrors = {
     /**
+     * The body is not text in the declared encoding
+     */
+    400: ErrorResponse;
+    /**
      * Not signed in, or the API key is not valid
      */
     401: ErrorResponse;
@@ -11083,6 +11116,10 @@ export type ApplyCollectionArtSetErrors = {
      * No media server is configured
      */
     409: ErrorResponse;
+    /**
+     * The body is larger than the route accepts
+     */
+    413: ErrorResponse;
     /**
      * The request breaks the schema or a rule
      */
@@ -12987,7 +13024,7 @@ export type GetArtSetResponses = {
 export type GetArtSetResponse = GetArtSetResponses[keyof GetArtSetResponses];
 
 export type ApplyArtSetData = {
-    body?: never;
+    body: ArtSetApplyRequest;
     path: {
         /**
          * Item Id
@@ -13012,6 +13049,10 @@ export type ApplyArtSetData = {
 
 export type ApplyArtSetErrors = {
     /**
+     * The body is not text in the declared encoding
+     */
+    400: ErrorResponse;
+    /**
      * Not signed in, or the API key is not valid
      */
     401: ErrorResponse;
@@ -13023,6 +13064,10 @@ export type ApplyArtSetErrors = {
      * Nothing has the ID or key the path names
      */
     404: ErrorResponse;
+    /**
+     * The body is larger than the route accepts
+     */
+    413: ErrorResponse;
     /**
      * The request breaks the schema or a rule
      */

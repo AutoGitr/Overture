@@ -12,7 +12,7 @@ lazy from overture.domain import MediaType
 lazy from overture.main import create_app
 lazy from overture.services.auth.credentials import CSRF_COOKIE
 lazy from overture.utils.time import utc_now
-lazy from tests.helpers.collection_helpers import stored_collection
+lazy from tests.helpers.collection_helpers import managing_rule, stored_collection
 lazy from tests.helpers.media_servers import served_item
 lazy from tests.helpers.mediux import FakeMediux, image, image_url, set_row, set_title
 lazy from tests.helpers.runtime_helpers import make_runtime
@@ -41,6 +41,8 @@ async def sets_client(
             last_synced_at=utc_now(),
         )
     )
+    await db_session.flush()
+    db_session.add(managing_rule(1))
     await db_session.commit()
     mediux = FakeMediux(
         {
@@ -50,7 +52,9 @@ async def sets_client(
             "/movie-set/5": set_row(5, movie=set_title(603, poster=image(1))),
             "/collections/tmdb/10": "/collections/10",
             "/collections/10/sets": [set_row(6)],
-            "/collection-set/6": set_row(6, collection=set_title(10, movies=[])),
+            "/collection-set/6": set_row(
+                6, collection=set_title(10, poster=image(2), movies=[])
+            ),
         }
     )
     runtime = make_runtime(
@@ -71,9 +75,11 @@ def test_a_titles_sets_are_listed_shown_and_applied(sets_client: TestClient) -> 
     path = "/api/library/items/1/art-sets/movie/5"
     shown = sets_client.get(path)
     assert [piece["art"]["url"] for piece in shown.json()["pieces"]] == [image_url(1)]
-    applied = sets_client.post(path)
+    slots = [piece["slot"] for piece in shown.json()["pieces"]]
+    applied = sets_client.post(path, json={"slots": slots})
     assert (applied.status_code, applied.json()) == (200, {"applied": 1, "errors": []})
     assert sets_client.get(path).json()["pieces"][0]["selected"] is True
+    assert sets_client.post(path, json={"slots": []}).status_code == 422
     assert sets_client.get("/api/library/items/1/art-sets/show/5").status_code == 404
     assert sets_client.get("/api/library/items/1/art-sets/other/5").status_code == 422
 
@@ -84,6 +90,9 @@ def test_a_collections_sets_are_listed_shown_and_applied(
     listed = sets_client.get("/api/collections/1/art-sets")
     assert [row["kind"] for row in listed.json()["sets"]] == ["collection"]
     path = "/api/collections/1/art-sets/6"
-    assert sets_client.get(path).json()["pieces"] == []
-    applied = sets_client.post(path)
+    [piece] = sets_client.get(path).json()["pieces"]
+    assert piece["slot"]["collection_id"] == 1
+    # The Set has no background for it.
+    slot = piece["slot"] | {"art_type": "background"}
+    applied = sets_client.post(path, json={"slots": [slot]})
     assert applied.json() == {"applied": 0, "errors": []}

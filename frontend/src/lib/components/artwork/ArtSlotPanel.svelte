@@ -2,6 +2,7 @@
   import { ASSET_LABELS, MAX_IMAGE_BYTES } from "../../../generated/settings";
 
   import { createMutation, createQuery } from "@tanstack/svelte-query";
+  import type { Snippet } from "svelte";
   import {
     getCollectionArtSourcesOptions,
     saveCollectionArtMutation,
@@ -539,15 +540,8 @@
     {/snippet}
   </ArtMatchBar>
 
-  {#if setOwner}
-    <button
-      type="button"
-      class="btn btn-secondary btn-sm slot-action"
-      onclick={() => (browsingSets = true)}>Browse Mediux Sets</button
-    >
-    {#if browsingSets}
-      <ArtSetsPopup owner={setOwner} onclose={() => (browsingSets = false)} />
-    {/if}
+  {#if setOwner && browsingSets}
+    <ArtSetsPopup owner={setOwner} onclose={() => (browsingSets = false)} />
   {/if}
 
   {#if match.results && match.results.length > 0}
@@ -585,8 +579,15 @@
       <p class="text-muted">No art sources found.</p>
     {/if}
     {#each Object.entries(sources) as [sourceKey, arts] (sourceKey)}
-      {#if arts.length > 0}
-        {@render source(sourceKey.toUpperCase(), arts, false, !TITLED_BY_SOURCE.has(sourceKey))}
+      {const action = $derived(sourceKey === "mediux" && setOwner ? browseSets : undefined)}
+      {#if arts.length > 0 || action}
+        {@render source(
+          sourceKey.toUpperCase(),
+          arts,
+          false,
+          !TITLED_BY_SOURCE.has(sourceKey),
+          action,
+        )}
       {/if}
     {/each}
   {/if}
@@ -600,8 +601,20 @@
   {/if}
 </div>
 
-{#snippet source(title: string, arts: ArtCandidate[], matched = false, showSource = false)}
-  <ImageGrid {title} count={arts.length} {matched} {artType}>
+{#snippet browseSets()}
+  <button type="button" class="btn btn-secondary btn-sm" onclick={() => (browsingSets = true)}
+    >Browse Sets</button
+  >
+{/snippet}
+
+{#snippet source(
+  title: string,
+  arts: ArtCandidate[],
+  matched = false,
+  showSource = false,
+  action?: Snippet,
+)}
+  <ImageGrid {title} count={arts.length} {matched} {artType} {action}>
     {#each arts as art (art.url)}
       <ArtCard
         {art}
