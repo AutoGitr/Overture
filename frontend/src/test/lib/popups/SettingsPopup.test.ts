@@ -315,9 +315,10 @@ describe("SettingsPopup", () => {
       "Skip completed slots and items": "auto_advance_skip_completed",
       "Skip TMDB images from Plex": "skip_media_server_tmdb_urls",
       "Disable fetching art from Plex": "disable_media_server_art",
+      "Show art from Mediux": "mediux_art",
     } as const;
     for (const label of Object.keys(toggles)) await fireEvent.click(screen.getByLabelText(label));
-    await chooseOption(screen.getByLabelText("TMDB image languages"), "All languages");
+    await chooseOption(screen.getByLabelText("TMDB and Mediux image languages"), "All languages");
     await fireEvent.input(screen.getByLabelText("Theme search query"), {
       target: { value: "{title} ost" },
     });
@@ -339,7 +340,7 @@ describe("SettingsPopup", () => {
     expect(updateSettings).toHaveBeenCalledOnce();
     expect(updateSettings.mock.calls[0]?.[0].body).toMatchObject({
       ...Object.fromEntries(Object.values(toggles).map((field) => [field, !before[field]])),
-      tmdb_language_filter: "all",
+      art_language_filter: "all",
       theme_search_format: "{title} ost",
       min_duration_seconds: 15,
       max_duration_seconds: 90,

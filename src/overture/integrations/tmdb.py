@@ -12,12 +12,12 @@ lazy from pydantic import BaseModel, ValidationError
 lazy from overture.catalog_contract.contract import canonical_art_url
 lazy from overture.config import Settings
 lazy from overture.domain import (
+    ArtLanguageFilter,
     ArtSource,
     ArtType,
     CatalogMediaType,
     MediaType,
     TmdbChart,
-    TmdbLanguageFilter,
     TmdbPersonRole,
     TmdbSearchBy,
 )
@@ -319,9 +319,9 @@ def chart_available(media_type: MediaType, chart: TmdbChart) -> bool:
     return (media_type, chart) in _CHART_PATHS
 
 
-def _image_language_params(language_filter: TmdbLanguageFilter) -> dict[str, str]:
+def _image_language_params(language_filter: ArtLanguageFilter) -> dict[str, str]:
     """Return TMDB image language query params for the configured filter."""
-    if language_filter is TmdbLanguageFilter.ALL:
+    if language_filter is ArtLanguageFilter.ALL:
         return {}
     return {"include_image_language": "en,null"}
 
@@ -434,7 +434,7 @@ class TMDBClient:
         art_type: ArtType,
         *,
         season_num: int | None = None,
-        language_filter: TmdbLanguageFilter = TmdbLanguageFilter.EN_NULL,
+        language_filter: ArtLanguageFilter = ArtLanguageFilter.EN_NULL,
     ) -> list[ArtCandidate]:
         """Return TMDB's *art_type* images of a title, or of one of its seasons."""
         kind = (

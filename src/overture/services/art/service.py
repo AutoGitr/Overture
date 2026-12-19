@@ -1,7 +1,7 @@
 """Artwork service operations."""
 
 lazy from collections.abc import Sequence
-lazy from dataclasses import replace
+lazy from dataclasses import dataclass, replace
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -28,7 +28,7 @@ lazy from overture.schemas.art import (
     SaveArtRequest,
 )
 lazy from overture.schemas.common import SaveSelectionResponse, Status, StatusResponse
-lazy from overture.schemas.library import ItemSelectionResponse
+lazy from overture.schemas.library import ItemSelectionResponse, MediaItemRead
 lazy from overture.schemas.removal import AssetRemoval, ItemArtAsset
 lazy from overture.services.art.candidates import (
     ArtCandidates,
@@ -55,6 +55,15 @@ lazy from overture.utils.errors import (
 lazy from overture.utils.image_fetch import raise_if_rate_limited
 lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
+
+
+@dataclass(frozen=True, slots=True)
+class ArtChoice:
+    """The artwork chosen for one slot of an item or of its season."""
+
+    art_type: ArtType
+    body: SaveArtRequest
+    season_id: int | None = None
 
 
 async def _require_art_target(
@@ -213,6 +222,15 @@ class ArtService:
         )
         return ArtSourcesResponse(sources=sources.by_source)
 
+    async def sources_for_collection(
+        self, tmdb_id: int, art_type: ArtType
+    ) -> ArtSourcesResponse:
+        """Fetch artwork options for a catalog collection, which no server holds."""
+        async with self._database.read_session() as db:
+            policy = CandidatePolicy.of(await get_app_settings(db))
+        sources = await self._candidates.gather_franchise(tmdb_id, art_type, policy)
+        return ArtSourcesResponse(sources=sources.by_source)
+
     async def record_selection(
         self,
         db: AsyncSession,
@@ -269,14 +287,42 @@ class ArtService:
         season_id: int | None = None,
     ) -> ItemSelectionResponse:
         """Validate the chosen artwork, record it, and enqueue its download."""
-        selection = await self.selector.prepare(art_type, body)
+        [queued], read = await self.save_each(
+            item_id, [ArtChoice(art_type, body, season_id)]
+        )
+        return ItemSelectionResponse(
+            selection=SaveSelectionResponse.of(queued), item=read
+        )
+
+    async def save_each(
+        self, item_id: int, choices: Sequence[ArtChoice]
+    ) -> tuple[list[QueuedJob | None], MediaItemRead]:
+        """Save what is chosen for several slots of an item: all of it, or none.
+
+        Returns:
+            Each choice's download, if it needs one, and the updated item.
+        """
+        selections = [
+            await self.selector.prepare(choice.art_type, choice.body)
+            for choice in choices
+        ]
         async with (
             self._asset_storage.asset_locks.acquire(item_id),
             self._database.write_session() as db,
         ):
             item = await require_item(db, item_id)
-            target = await _require_art_target(db, item, art_type, season_id)
-            queued = await self.record_selection(db, item, target, art_type, selection)
+            queued = [
+                await self.record_selection(
+                    db,
+                    item,
+                    await _require_art_target(
+                        db, item, choice.art_type, choice.season_id
+                    ),
+                    choice.art_type,
+                    selection,
+                )
+                for choice, selection in zip(choices, selections, strict=True)
+            ]
 
         await self._downloads.committed(db)
         read = await emit_library_item_upserted(
@@ -284,9 +330,7 @@ class ArtService:
         )
         if read is None:
             raise NotFoundError("Item not found")
-        return ItemSelectionResponse(
-            selection=SaveSelectionResponse.of(queued), item=read
-        )
+        return queued, read
 
     async def remove(
         self,

@@ -39,7 +39,11 @@ lazy from tests.helpers.asset_run_helpers import (
 )
 lazy from tests.helpers.factories import seed_asset, seed_theme
 lazy from tests.helpers.media_servers import served_item
-lazy from tests.helpers.runtime_helpers import make_local_assets, unused
+lazy from tests.helpers.runtime_helpers import (
+    make_local_assets,
+    quiet_candidates,
+    unused,
+)
 
 SAVED_URL = PublicArtUrl("https://saved.test/poster.jpg")
 WRITTEN = b"the saved poster as Overture wrote it"
@@ -138,6 +142,7 @@ async def test_a_saved_poster_is_restored_unless_its_file_is_the_one_overture_wr
         **make_run_downloads(app_config=app_config, database=database),
         art_matcher=art_matcher(app_config=app_config, database=database),
         art=unused(CollectionArtService),
+        candidates=quiet_candidates(app_config=app_config, database=database),
         local_assets=_local_assets(
             monkeypatch, app_config=app_config, database=database
         ),

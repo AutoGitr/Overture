@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### 🚨 Breaking Changes
+
+- **Artwork:** Overture contacts Mediux after this upgrade: opening the art tab of a title or collection looks its TMDB, IMDb or TVDB ID up on `api.mediux.io`. Turn **Show art from Mediux** off in Settings to prevent it.
+- **API:** `tmdb_language_filter` in `/api/settings` becomes `art_language_filter`, as it covers Mediux's images too.
+
+### 🚀 Features
+
+- **Artwork:** The art tabs of titles and collections offer Mediux's posters, backgrounds and season posters beside TMDB's, with each creator's name. It needs no key.
+- **Artwork:** **Mediux Sets**, on the art tab, shows every Set that covers a title or collection in full. Apply one at once, leaving out the images you click: a show's art and season posters, or a whole franchise's movies and collections, even movies not in your library yet. Tick which kinds of art to show.
+- **Artwork:** Titles and collections link to their Mediux page, and the links beside a title wrap after six.
+- **Collections:** **Automatic art** can take a franchise's art from Mediux.
+- **Operations:** Mediux can be ticked as an art source of Assets runs, and local art matching finds the link of art that came from Mediux.
+- **OvertureDB:** Art hosted on Mediux can be contributed to OvertureDB.
+
+### 🌟 Enhancements
+
+- **Collections:** A collection's page no longer shows its summary, like a movie's or show's; it is still set on its **Configure** tab.
+
 ## 0.8.1 - 2026-12-18
 
 ### 🌟 Enhancements

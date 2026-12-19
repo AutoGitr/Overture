@@ -7,7 +7,7 @@ lazy import pytest
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import ArtType, AspectRatioTolerance, TmdbLanguageFilter
+lazy from overture.domain import ArtLanguageFilter, ArtType, AspectRatioTolerance
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.runtime import build_runtime
 lazy from overture.schemas.art import ArtCandidate
@@ -31,10 +31,11 @@ lazy from tests.helpers.waits import HANG_GUARD
 
 def _policy(tolerance: AspectRatioTolerance) -> CandidatePolicy:
     return CandidatePolicy(
-        tmdb_language_filter=TmdbLanguageFilter.ALL,
+        art_language_filter=ArtLanguageFilter.ALL,
         aspect_ratio_tolerance=tolerance,
         disable_media_server_art=False,
         skip_media_server_tmdb_urls=False,
+        mediux_art=True,
     )
 
 
@@ -67,6 +68,7 @@ async def test_match_candidates_skips_images_narrower_than_the_reference(
         return {
             "https://ok.test/tmdb.jpg": "near",
             "https://ok.test/plex.jpg": "same",
+            "https://ok.test/original.jpg": "same",
         }.get(url)
 
     def fake_distance(_reference: str, candidate: str) -> int:
@@ -132,6 +134,13 @@ async def test_match_candidates_skips_images_narrower_than_the_reference(
                 height=1350,
                 source="plex",
             ),
+            ArtCandidate(
+                url="https://ok.test/original.jpg",
+                preview_url="https://unreadable.test/preview.avif",
+                width=1000,
+                height=1500,
+                source="mediux",
+            ),
         ],
         threshold=5,
         reference_width=500,
@@ -140,13 +149,15 @@ async def test_match_candidates_skips_images_narrower_than_the_reference(
     # The shape of an image is the candidate policy's concern, not the
     # matcher's: only the narrow one is skipped, and three cannot be read.
     assert comparison.prefiltered == 1
-    assert comparison.compared == 2
+    # An image whose preview cannot be read is compared as the original.
+    assert comparison.compared == 3
     assert comparison.failed == 3
     assert [match.url for match in comparison.matches] == [
+        "https://ok.test/original.jpg",
         "https://ok.test/plex.jpg",
         "https://ok.test/tmdb.jpg",
     ]
-    assert [match.hamming for match in comparison.matches] == [0, 3]
+    assert [match.hamming for match in comparison.matches] == [0, 0, 3]
 
 
 async def test_cached_url_phash_caches_success(

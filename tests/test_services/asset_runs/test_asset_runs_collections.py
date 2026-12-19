@@ -51,7 +51,12 @@ lazy from tests.helpers.collection_helpers import (
     stored_collection,
 )
 lazy from tests.helpers.factories import seed_asset
-lazy from tests.helpers.runtime_helpers import JobProbe, make_local_assets, unused
+lazy from tests.helpers.runtime_helpers import (
+    JobProbe,
+    make_local_assets,
+    quiet_candidates,
+    unused,
+)
 
 CATALOG_URL = "https://image.tmdb.org/t/p/original/catalog.jpg"
 
@@ -243,6 +248,7 @@ async def _run(
             **downloads,
             art_matcher=matcher or unused(ArtMatcher),
             art=art,
+            candidates=quiet_candidates(app_config=app_config, database=database),
             local_assets=make_local_assets(app_config=app_config, database=database),
             app_config=app_config,
             database=database,

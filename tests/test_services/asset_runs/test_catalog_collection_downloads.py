@@ -54,6 +54,7 @@ lazy from tests.helpers.runtime_helpers import (
     JobProbe,
     NoopProviderRegistry,
     make_local_assets,
+    quiet_candidates,
     unused,
 )
 
@@ -365,6 +366,7 @@ async def test_a_run_leaves_generated_art_missing_from_a_copy_to_the_sync(
         ),
         art_matcher=unused(ArtMatcher),
         art=unused(CollectionArtService),
+        candidates=quiet_candidates(app_config=app_config, database=database),
         local_assets=make_local_assets(app_config=app_config, database=database),
         app_config=app_config,
         database=database,

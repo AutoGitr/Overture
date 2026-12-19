@@ -10,9 +10,11 @@ import { navigate } from "../../../../lib/router/routes";
 import { artPreviewState } from "../../../../lib/stores/artPreviewState.svelte";
 import { downloadState } from "../../../../lib/stores/downloadState.svelte";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
+import type { ArtSetSlot, ArtSetSummary } from "../../../../generated/rest/types.gen";
 import { heldRoute, mockFetchRoutes, mockOutage } from "../../../helpers/fetch";
 import { appSettings, artCandidate, artMatchResponse, mediaItem } from "../../../helpers/fixtures";
 import { toastMessages } from "../../../helpers/notifications";
+import { observeNear } from "../../../helpers/observers";
 import { renderWithQueryClient, retryEach } from "../../../helpers/render";
 
 // jsdom's own File does not let fetch read its bytes.
@@ -50,6 +52,15 @@ async function upload(file: File) {
     target: { files: [file] },
   });
 }
+
+const setSummary: ArtSetSummary = {
+  kind: "collection",
+  set_id: 5,
+  title: "Alien Set",
+  creator: "maker",
+  language: "en",
+  downloads: 1,
+};
 
 describe("ArtSlotPanel", () => {
   beforeEach(async () => {
@@ -197,5 +208,117 @@ describe("ArtSlotPanel", () => {
     expect(await screen.findByLabelText("Image URL")).toBeInTheDocument();
     await fireEvent.click(screen.getByRole("button", { name: "Cancel URL entry" }));
     expect(screen.queryByLabelText("Image URL")).toBeNull();
+  });
+
+  it("shows Mediux's art in its Sets for what Overture holds, and as images otherwise", async () => {
+    const art = (number: number, in_set: boolean) =>
+      artCandidate({
+        source: "mediux",
+        creator: "maker",
+        url: `https://images.test/${number}.jpg`,
+        in_set,
+      });
+    const sources = { mediux: [art(1, true), art(2, false)] };
+    mockFetchRoutes({
+      "/api/library/items/1/art/poster/sources": { sources },
+      "/api/library/items/1/art-sets": { sets: [setSummary] },
+      "/api/collections/12/art/background/sources": { sources: {} },
+      "/api/collections/12/art-sets": { sets: [setSummary] },
+      "/api/tmdb/movie/348/art/poster/sources": { sources },
+    });
+    const images = () => screen.queryAllByRole("button", { name: /^Use artwork .* by maker$/ });
+    const sets = async () => screen.findByRole("region", { name: "Alien Set" });
+    const unsaved = renderWithQueryClient(ArtSlotPanel, { slot: tmdbSlot, item: null });
+    expect(await screen.findByRole("heading", { name: "MEDIUX" })).toBeInTheDocument();
+    expect(images()).toHaveLength(2);
+    unsaved.unmount();
+
+    const panel = renderWithQueryClient(ArtSlotPanel, { slot: itemSlot, item });
+    expect(await sets()).toBeInTheDocument();
+    // What no Set holds is still offered.
+    expect(await screen.findByRole("heading", { name: "Mediux, in no Set" })).toBeInTheDocument();
+    expect(images()).toHaveLength(1);
+    panel.unmount();
+
+    const collection = renderWithQueryClient(ArtSlotPanel, { slot: collectionSlot, item: null });
+    expect(await sets()).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Mediux, in no Set" })).toBeNull();
+    collection.unmount();
+
+    settingsState.load(appSettings({ auto_match_art: false, mediux_art: false }));
+    renderWithQueryClient(ArtSlotPanel, { slot: itemSlot, item });
+    expect(screen.queryByRole("heading", { name: "Mediux Sets" })).toBeNull();
+  });
+
+  it("lists TMDB, media servers, Mediux, OvertureDB and generated art, in that order", async () => {
+    const art = (name: string) => [artCandidate({ url: `https://images.test/${name}.jpg` })];
+    mockFetchRoutes({
+      "/api/library/items/1/art/poster/sources": {
+        sources: {
+          generated: art("generated"),
+          overturedb: art("overturedb"),
+          Plex: art("plex"),
+          mediux: art("mediux"),
+          tmdb: art("tmdb"),
+        },
+        media_servers_left_out: true,
+      },
+      "/api/library/items/1/art-sets": { sets: [setSummary] },
+    });
+    renderWithQueryClient(ArtSlotPanel, { slot: itemSlot, item });
+    await screen.findByRole("region", { name: "Alien Set" });
+    await screen.findByRole("heading", { name: "TMDB" });
+    expect(
+      screen
+        .getAllByRole("heading", { level: 3 })
+        .map((heading) => heading.textContent.trim())
+        .filter((name) => name !== "Alien Set"),
+    ).toEqual(["TMDB", "PLEX", "Mediux Sets", "Mediux, in no Set", "OVERTUREDB", "GENERATED"]);
+  });
+
+  it("saves an image of a Set in the open slot as any other choice", async () => {
+    observeNear({ atOnce: true });
+    const slot = { season_id: null, tmdb_id: null };
+    const poster: ArtSetSlot = { ...slot, art_type: "poster", item_id: 1, collection_id: null };
+    const background: ArtSetSlot = {
+      ...slot,
+      art_type: "background",
+      item_id: null,
+      collection_id: 12,
+    };
+    const contents = (filled: ArtSetSlot) => ({
+      ...setSummary,
+      absent: 0,
+      pieces: [
+        {
+          target: "Alien",
+          slot: filled,
+          art: artCandidate({ source: "mediux", creator: "maker", in_set: true }),
+          selected: false,
+          in_library: true,
+        },
+      ],
+    });
+    const { calls } = mockFetchRoutes({
+      "/api/library/items/1/art/poster/sources": { sources: { mediux: [] } },
+      "/api/library/items/1/art-sets": { sets: [setSummary] },
+      "/api/library/items/1/art-sets/collection/5": contents(poster),
+      "/api/library/items/1/art/poster": selection(null),
+      "/api/collections/12/art/background/sources": { sources: { mediux: [] } },
+      "/api/collections/12/art-sets": { sets: [setSummary] },
+      "/api/collections/12/art-sets/5": contents(background),
+      "/api/collections/12/art/background": { status: "ok" },
+    });
+    const saved = (path: string) =>
+      calls.some(({ url, init }) => url === path && init.method !== "GET");
+    const panel = renderWithQueryClient(ArtSlotPanel, { slot: itemSlot, item });
+    await fireEvent.click(await screen.findByRole("button", { name: "Use Alien poster" }));
+    await waitFor(() => expect(saved("/api/library/items/1/art/poster")).toBe(true));
+    panel.unmount();
+
+    renderWithQueryClient(ArtSlotPanel, { slot: collectionSlot, item: null });
+    await fireEvent.click(await screen.findByRole("button", { name: "Use Alien background" }));
+    await waitFor(() => expect(saved("/api/collections/12/art/background")).toBe(true));
+    vi.unstubAllGlobals();
   });
 });

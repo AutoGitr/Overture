@@ -4659,6 +4659,10 @@ async def test_automatic_art_keeps_an_upload_and_generates_a_missing_poster(
         ([AutoArtSource.TMDB], ["https://example.test/poster.jpg"]),
         ([AutoArtSource.OVERTUREDB], ["https://overturedb.test/a.jpg"]),
         (
+            [AutoArtSource.MEDIUX, AutoArtSource.TMDB],
+            ["https://mediux.test/a.jpg"],
+        ),
+        (
             [AutoArtSource.TMDB, AutoArtSource.OVERTUREDB],
             ["https://example.test/poster.jpg"],
         ),
@@ -4680,6 +4684,7 @@ async def test_automatic_art_takes_the_first_source_in_its_order(
         )
     manager.art.offered = {
         "overturedb": [ArtCandidate(url="https://overturedb.test/a.jpg")],
+        "mediux": [ArtCandidate(url="https://mediux.test/a.jpg")],
         **manager.art.offered,
     }
     manager.art.urls.clear()

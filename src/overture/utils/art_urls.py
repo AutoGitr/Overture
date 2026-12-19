@@ -21,11 +21,10 @@ lazy from overture.domain import ArtSource, ArtType
 lazy from overture.utils.security import remove_sensitive_url_params
 lazy from overture.utils.ssrf import in_plex_direct_domain, is_private_url
 
-#: Preview widths of TMDB's own size ladder, by the shape of the slot.
-_TMDB_PREVIEW_SIZES = frozendict(
-    {ArtType.POSTER: "w342", ArtType.SEASON_POSTER: "w342"}
-)
-_TMDB_DEFAULT_PREVIEW_SIZE = "w780"
+#: The rendition that stays sharp in each slot's card, by the sources that serve
+#: several sizes.
+_POSTER_SIZES = frozendict({"tmdb": "w342", "mediux": "w300"})
+_BACKGROUND_SIZES = frozendict({"tmdb": "w780", "mediux": "w1920"})
 
 #: An artwork link ``public_art_url`` has checked: canonical, public, and free
 #: of credentials. Only such a link may be saved as a selection.
@@ -69,9 +68,9 @@ async def public_art_url(
 
 def art_preview_url(url: str, art_type: ArtType) -> str | None:
     """Return a smaller rendition of canonical artwork, when its source has one."""
-    return preview_art_url(
-        url, size=_TMDB_PREVIEW_SIZES.get(art_type, _TMDB_DEFAULT_PREVIEW_SIZE)
-    )
+    sizes = _BACKGROUND_SIZES if art_type is ArtType.BACKGROUND else _POSTER_SIZES
+    # A source that serves one size takes no name for it.
+    return preview_art_url(url, size=sizes.get(art_source(url) or "", ""))
 
 
 def selected_art_source(url: str | None) -> ArtSource | None:

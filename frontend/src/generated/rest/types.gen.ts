@@ -77,6 +77,7 @@ export type AppSettingsRead = {
      * Art Download Workers
      */
     art_download_workers: number;
+    art_language_filter: ArtLanguageFilter;
     aspect_ratio_tolerance: AspectRatioTolerance;
     auto_advance: AutoAdvance;
     /**
@@ -186,6 +187,10 @@ export type AppSettingsRead = {
      */
     media_servers: Array<MediaServerRead>;
     /**
+     * Mediux Art
+     */
+    mediux_art: boolean;
+    /**
      * Min Duration Seconds
      */
     min_duration_seconds: number;
@@ -241,7 +246,6 @@ export type AppSettingsRead = {
      * Tmdb Configured
      */
     tmdb_configured: boolean;
-    tmdb_language_filter: TmdbLanguageFilter;
     /**
      * Tmdb Region
      */
@@ -265,6 +269,7 @@ export type AppSettingsRead = {
  * keeps the two field lists equal.
  */
 export type AppSettingsUpdate = {
+    art_language_filter?: ArtLanguageFilter | null;
     aspect_ratio_tolerance?: AspectRatioTolerance | null;
     auto_advance?: AutoAdvance | null;
     /**
@@ -358,6 +363,10 @@ export type AppSettingsUpdate = {
      */
     max_duration_seconds?: number | null;
     /**
+     * Mediux Art
+     */
+    mediux_art?: boolean | null;
+    /**
      * Min Duration Seconds
      */
     min_duration_seconds?: number | null;
@@ -397,7 +406,6 @@ export type AppSettingsUpdate = {
      * Theme Search Format
      */
     theme_search_format?: string | null;
-    tmdb_language_filter?: TmdbLanguageFilter | null;
     /**
      * Tmdb Region
      */
@@ -454,13 +462,17 @@ export type ArtAssetSummary = {
 /**
  * ArtCandidate
  *
- * One artwork option, from TMDB, the media server or OvertureDB.
+ * One artwork option, from TMDB, Mediux, the media server or OvertureDB.
  *
  * A matched candidate also carries its pHash distance from the reference
  * image, and whether its original bytes equal the local file.
  */
 export type ArtCandidate = {
     art_type: ArtType | null;
+    /**
+     * Creator
+     */
+    creator: string | null;
     generated: ArtStyle | null;
     /**
      * Hamming
@@ -470,6 +482,10 @@ export type ArtCandidate = {
      * Height
      */
     height: number | null;
+    /**
+     * In Set
+     */
+    in_set: boolean;
     /**
      * Iso 639 1
      */
@@ -506,6 +522,16 @@ export type ArtCandidate = {
 };
 
 /**
+ * ArtLanguageFilter
+ *
+ * Which languages of TMDB's and Mediux's art are offered as candidates.
+ *
+ * ``en_null`` offers art in English and art without text, or of no known
+ * language.
+ */
+export type ArtLanguageFilter = 'en_null' | 'all';
+
+/**
  * ArtMatchResponse
  *
  * Artwork match response.
@@ -540,7 +566,160 @@ export type ArtMatchResponse = {
  *
  * Artwork source an Assets run can try.
  */
-export type ArtRunSource = 'overturedb' | 'local_art_matching';
+export type ArtRunSource = 'overturedb' | 'local_art_matching' | 'mediux';
+
+/**
+ * ArtSetAppliedResponse
+ *
+ * What applying a Set came to.
+ */
+export type ArtSetAppliedResponse = {
+    /**
+     * Applied
+     */
+    applied: number;
+    /**
+     * Errors
+     */
+    errors: Array<PublicText>;
+};
+
+/**
+ * ArtSetApplyRequest
+ *
+ * The slots to fill from a Set.
+ */
+export type ArtSetApplyRequest = {
+    /**
+     * Slots
+     */
+    slots: Array<ArtSetSlot>;
+};
+
+/**
+ * ArtSetPiece
+ *
+ * One image of a Set and the slot it fills.
+ */
+export type ArtSetPiece = {
+    art: ArtCandidate;
+    /**
+     * In Library
+     */
+    in_library: boolean;
+    /**
+     * Selected
+     */
+    selected: boolean;
+    slot: ArtSetSlot;
+    /**
+     * Target
+     */
+    target: string;
+};
+
+/**
+ * ArtSetResponse
+ *
+ * A Set, and what it can fill in the library.
+ */
+export type ArtSetResponse = {
+    /**
+     * Absent
+     */
+    absent: number;
+    /**
+     * Creator
+     */
+    creator: string;
+    /**
+     * Downloads
+     */
+    downloads: number;
+    kind: CatalogMediaType;
+    /**
+     * Language
+     */
+    language: string | null;
+    /**
+     * Pieces
+     */
+    pieces: Array<ArtSetPiece>;
+    /**
+     * Set Id
+     */
+    set_id: number;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * ArtSetSlot
+ *
+ * The slot of a title, of one of its seasons or of a collection.
+ */
+export type ArtSetSlot = {
+    art_type: ArtType;
+    /**
+     * Collection Id
+     */
+    collection_id: number | null;
+    /**
+     * Item Id
+     */
+    item_id: number | null;
+    /**
+     * Season Id
+     */
+    season_id: number | null;
+    /**
+     * Tmdb Id
+     */
+    tmdb_id: number | null;
+};
+
+/**
+ * ArtSetSummary
+ *
+ * A Set, as a title or collection lists it.
+ */
+export type ArtSetSummary = {
+    /**
+     * Creator
+     */
+    creator: string;
+    /**
+     * Downloads
+     */
+    downloads: number;
+    kind: CatalogMediaType;
+    /**
+     * Language
+     */
+    language: string | null;
+    /**
+     * Set Id
+     */
+    set_id: number;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * ArtSetsResponse
+ *
+ * The Sets with art for a title or collection, the most downloaded first.
+ */
+export type ArtSetsResponse = {
+    /**
+     * Sets
+     */
+    sets: Array<ArtSetSummary>;
+};
 
 /**
  * ArtSource
@@ -552,7 +731,7 @@ export type ArtRunSource = 'overturedb' | 'local_art_matching';
  * source whose host serves it. A test keeps the hosts in step with the
  * catalog contract's art sources.
  */
-export type ArtSource = 'overturedb' | 'tmdb' | 'tpdb' | 'fanart' | 'tvdb' | 'plex' | 'upload' | 'generated';
+export type ArtSource = 'overturedb' | 'tmdb' | 'tpdb' | 'fanart' | 'tvdb' | 'plex' | 'mediux' | 'upload' | 'generated';
 
 export type ArtSourceStep = ArtRunSource | CurrentSelection;
 
@@ -1228,7 +1407,7 @@ export type AutoAdvance = 'off' | 'slots' | 'slots_and_items';
  * A sync tries each in turn and stops at the first that gives art: the best
  * art of a catalog source, or, with ``generate``, art generated from the title.
  */
-export type AutoArtSource = 'overturedb' | 'tmdb' | 'generate';
+export type AutoArtSource = 'overturedb' | 'tmdb' | 'mediux' | 'generate';
 
 /**
  * AutoUnmonitor
@@ -7046,13 +7225,6 @@ export type TmdbItemSourceOutput = {
 };
 
 /**
- * TmdbLanguageFilter
- *
- * Which TMDB image languages are offered as candidates.
- */
-export type TmdbLanguageFilter = 'en_null' | 'all';
-
-/**
  * TmdbListSource
  *
  * Public TMDB lists, in their saved order.
@@ -10797,6 +10969,194 @@ export type RemoveAllCollectionArtResponses = {
 
 export type RemoveAllCollectionArtResponse = RemoveAllCollectionArtResponses[keyof RemoveAllCollectionArtResponses];
 
+export type ListCollectionArtSetsData = {
+    body?: never;
+    path: {
+        /**
+         * Collection Id
+         *
+         * Collection ID
+         */
+        collection_id: number;
+    };
+    query?: never;
+    url: '/api/collections/{collection_id}/art-sets';
+};
+
+export type ListCollectionArtSetsErrors = {
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * Nothing has the ID or key the path names
+     */
+    404: ErrorResponse;
+    /**
+     * No media server is configured
+     */
+    409: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+    /**
+     * A media server failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * A media server is unavailable
+     */
+    503: ErrorResponse;
+};
+
+export type ListCollectionArtSetsError = ListCollectionArtSetsErrors[keyof ListCollectionArtSetsErrors];
+
+export type ListCollectionArtSetsResponses = {
+    /**
+     * Successful Response
+     */
+    200: ArtSetsResponse;
+};
+
+export type ListCollectionArtSetsResponse = ListCollectionArtSetsResponses[keyof ListCollectionArtSetsResponses];
+
+export type GetCollectionArtSetData = {
+    body?: never;
+    path: {
+        /**
+         * Collection Id
+         *
+         * Collection ID
+         */
+        collection_id: number;
+        /**
+         * Set Id
+         *
+         * Mediux Set ID
+         */
+        set_id: number;
+    };
+    query?: never;
+    url: '/api/collections/{collection_id}/art-sets/{set_id}';
+};
+
+export type GetCollectionArtSetErrors = {
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * Nothing has the ID or key the path names
+     */
+    404: ErrorResponse;
+    /**
+     * No media server is configured
+     */
+    409: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+    /**
+     * A media server failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * A media server is unavailable
+     */
+    503: ErrorResponse;
+};
+
+export type GetCollectionArtSetError = GetCollectionArtSetErrors[keyof GetCollectionArtSetErrors];
+
+export type GetCollectionArtSetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ArtSetResponse;
+};
+
+export type GetCollectionArtSetResponse = GetCollectionArtSetResponses[keyof GetCollectionArtSetResponses];
+
+export type ApplyCollectionArtSetData = {
+    body: ArtSetApplyRequest;
+    path: {
+        /**
+         * Collection Id
+         *
+         * Collection ID
+         */
+        collection_id: number;
+        /**
+         * Set Id
+         *
+         * Mediux Set ID
+         */
+        set_id: number;
+    };
+    query?: never;
+    url: '/api/collections/{collection_id}/art-sets/{set_id}';
+};
+
+export type ApplyCollectionArtSetErrors = {
+    /**
+     * The body is not text in the declared encoding
+     */
+    400: ErrorResponse;
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * Nothing has the ID or key the path names
+     */
+    404: ErrorResponse;
+    /**
+     * No media server is configured
+     */
+    409: ErrorResponse;
+    /**
+     * The body is larger than the route accepts
+     */
+    413: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+    /**
+     * A media server failed the request
+     */
+    502: ErrorResponse;
+    /**
+     * A media server is unavailable
+     */
+    503: ErrorResponse;
+};
+
+export type ApplyCollectionArtSetError = ApplyCollectionArtSetErrors[keyof ApplyCollectionArtSetErrors];
+
+export type ApplyCollectionArtSetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ArtSetAppliedResponse;
+};
+
+export type ApplyCollectionArtSetResponse = ApplyCollectionArtSetResponses[keyof ApplyCollectionArtSetResponses];
+
 export type RemoveCollectionArtData = {
     body?: never;
     path: {
@@ -12576,6 +12936,166 @@ export type RemoveAllArtResponses = {
 };
 
 export type RemoveAllArtResponse = RemoveAllArtResponses[keyof RemoveAllArtResponses];
+
+export type ListArtSetsData = {
+    body?: never;
+    path: {
+        /**
+         * Item Id
+         *
+         * Media item ID
+         */
+        item_id: number;
+    };
+    query?: never;
+    url: '/api/library/items/{item_id}/art-sets';
+};
+
+export type ListArtSetsErrors = {
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * Nothing has the ID or key the path names
+     */
+    404: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type ListArtSetsError = ListArtSetsErrors[keyof ListArtSetsErrors];
+
+export type ListArtSetsResponses = {
+    /**
+     * Successful Response
+     */
+    200: ArtSetsResponse;
+};
+
+export type ListArtSetsResponse = ListArtSetsResponses[keyof ListArtSetsResponses];
+
+export type GetArtSetData = {
+    body?: never;
+    path: {
+        /**
+         * Item Id
+         *
+         * Media item ID
+         */
+        item_id: number;
+        /**
+         * What the Set was made for
+         */
+        kind: CatalogMediaType;
+        /**
+         * Set Id
+         *
+         * Mediux Set ID
+         */
+        set_id: number;
+    };
+    query?: never;
+    url: '/api/library/items/{item_id}/art-sets/{kind}/{set_id}';
+};
+
+export type GetArtSetErrors = {
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * Nothing has the ID or key the path names
+     */
+    404: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type GetArtSetError = GetArtSetErrors[keyof GetArtSetErrors];
+
+export type GetArtSetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ArtSetResponse;
+};
+
+export type GetArtSetResponse = GetArtSetResponses[keyof GetArtSetResponses];
+
+export type ApplyArtSetData = {
+    body: ArtSetApplyRequest;
+    path: {
+        /**
+         * Item Id
+         *
+         * Media item ID
+         */
+        item_id: number;
+        /**
+         * What the Set was made for
+         */
+        kind: CatalogMediaType;
+        /**
+         * Set Id
+         *
+         * Mediux Set ID
+         */
+        set_id: number;
+    };
+    query?: never;
+    url: '/api/library/items/{item_id}/art-sets/{kind}/{set_id}';
+};
+
+export type ApplyArtSetErrors = {
+    /**
+     * The body is not text in the declared encoding
+     */
+    400: ErrorResponse;
+    /**
+     * Not signed in, or the API key is not valid
+     */
+    401: ErrorResponse;
+    /**
+     * An API key asked for a change, or the CSRF token is missing
+     */
+    403: ErrorResponse;
+    /**
+     * Nothing has the ID or key the path names
+     */
+    404: ErrorResponse;
+    /**
+     * The body is larger than the route accepts
+     */
+    413: ErrorResponse;
+    /**
+     * The request breaks the schema or a rule
+     */
+    422: ErrorResponse | ValidationErrorResponse;
+};
+
+export type ApplyArtSetError = ApplyArtSetErrors[keyof ApplyArtSetErrors];
+
+export type ApplyArtSetResponses = {
+    /**
+     * Successful Response
+     */
+    200: ArtSetAppliedResponse;
+};
+
+export type ApplyArtSetResponse = ApplyArtSetResponses[keyof ApplyArtSetResponses];
 
 export type RemoveArtData = {
     body?: never;

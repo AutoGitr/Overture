@@ -9,16 +9,28 @@ lazy from typing import Annotated, Any
 
 lazy from fastapi import Query, Request
 
-lazy from overture.dependencies import ArtDep, ArtUploadsDep, RemoverDep
+lazy from overture.dependencies import ArtDep, ArtSetsDep, ArtUploadsDep, RemoverDep
 lazy from overture.domain import MATCH_THRESHOLD_DEFAULT, MATCH_THRESHOLD_MAX
 lazy from overture.routers.auth import authenticated_router
-lazy from overture.routers.parameters import ArtTypePath, ItemIdPath, SeasonIdQuery
+lazy from overture.routers.parameters import (
+    ArtTypePath,
+    ItemIdPath,
+    SeasonIdQuery,
+    SetIdPath,
+    SetKindPath,
+)
 lazy from overture.routers.responses import SERVER_CANNOT, UPLOAD_GONE, errors
 lazy from overture.schemas.art import (
     ArtMatchResponse,
     ArtSourcesResponse,
     ArtUploadResponse,
     SaveArtRequest,
+)
+lazy from overture.schemas.art_sets import (
+    ArtSetAppliedResponse,
+    ArtSetApplyRequest,
+    ArtSetResponse,
+    ArtSetsResponse,
 )
 lazy from overture.schemas.common import StatusResponse
 lazy from overture.schemas.library import ItemSelectionResponse
@@ -74,7 +86,7 @@ async def get_art_sources(
         ),
     ] = False,
 ) -> ArtSourcesResponse:
-    """Fetch art options from TMDB, OvertureDB and the media servers."""
+    """Fetch art options from TMDB, Mediux, OvertureDB and the media servers."""
     return await art.get_sources(
         item_id=item_id,
         art_type=art_type,
@@ -139,6 +151,32 @@ async def remove_all_art(
 ) -> StatusResponse:
     """Remove every art slot of an item and its seasons."""
     return await art.remove(item_id, "art", removal)
+
+
+@router.get("/library/items/{item_id}/art-sets")
+async def list_art_sets(item_id: ItemIdPath, sets: ArtSetsDep) -> ArtSetsResponse:
+    """List the Mediux Sets with art for a title, the most downloaded first."""
+    return await sets.for_item(item_id)
+
+
+@router.get("/library/items/{item_id}/art-sets/{kind}/{set_id}")
+async def get_art_set(
+    item_id: ItemIdPath, kind: SetKindPath, set_id: SetIdPath, sets: ArtSetsDep
+) -> ArtSetResponse:
+    """Show what a Set holds for a title and its seasons, or for its franchise."""
+    return await sets.of_item(item_id, kind, set_id)
+
+
+@router.post("/library/items/{item_id}/art-sets/{kind}/{set_id}")
+async def apply_art_set(
+    item_id: ItemIdPath,
+    kind: SetKindPath,
+    set_id: SetIdPath,
+    body: ArtSetApplyRequest,
+    sets: ArtSetsDep,
+) -> ArtSetAppliedResponse:
+    """Choose a Set's art for the slots named, and enqueue its downloads."""
+    return await sets.apply_to_item(item_id, kind, set_id, body.slots)
 
 
 @router.post("/art/removal-options")

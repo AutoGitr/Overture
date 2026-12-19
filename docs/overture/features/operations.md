@@ -52,11 +52,16 @@ keeps its titles and collections as they were; the others sync as usual.
 | ------------------ | --- | ------ | ------------------------------------------------------------------------------ |
 | OvertureDB         | ✓   | ✓      | The community's choice, from the catalog.                                      |
 | Local art matching | ✓   |        | Finds where the art on disk came from and saves that link.                     |
+| Mediux             | ✓   |        | The art of the most downloaded Set. Listed last and not ticked until you do.   |
 | ThemerrDB          |     | ✓      | The theme OvertureDB includes from ThemerrDB.                                  |
 | YouTube search     |     | ✓      | Titles only. Takes the first of the top 10 results within the duration limits. |
 
-Collection art comes from OvertureDB, or from local art matching against the
+Collection art comes from OvertureDB, Mediux, or local art matching against the
 server's current image, and is uploaded to every server's copy.
+
+Mediux is asked only about titles its own index says it has art for. Art
+already chosen from Mediux is kept while Mediux still offers it, also when
+another Set becomes more popular.
 
 The log has a **Queued** line for each download, then **Downloaded** or
 **Error** as it ends, naming the title or collection and the asset, such as

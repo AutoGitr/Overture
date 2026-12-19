@@ -19,7 +19,7 @@ REDOC_MARKER = "__redoc_state = "
 
 @dataclass(frozen=True)
 class ProviderSource:
-    """A media server's pinned OpenAPI document, and where to fetch it."""
+    """A service's pinned OpenAPI document, and where to fetch it."""
 
     name: str
     url: str
@@ -57,6 +57,13 @@ SOURCES = (
         version="1.2.5",
         sha256="85e982cdae3ff7a0935a6c1f768035a5a556fb2310ae8ec5a878cfc10c7f08f7",
         redoc=True,
+    ),
+    ProviderSource(
+        name="mediux",
+        url="https://docs.mediux.io/openapi.json",
+        host="docs.mediux.io",
+        version="1.0.0",
+        sha256="9ff244e3b3e76685e01076ce143f8475ef0c20f9f5449ead9a59060df16ebb0e",
     ),
 )
 
@@ -152,7 +159,7 @@ def prepare(source: ProviderSource, output: Path) -> None:
 
 
 def main() -> None:
-    """Fetch every pinned media server API document the tests read."""
+    """Fetch every pinned API document the tests read."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args()

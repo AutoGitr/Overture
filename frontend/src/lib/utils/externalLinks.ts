@@ -33,16 +33,26 @@ export function buildTvdbUrl(item: DetailSubject | null) {
   return `https://thetvdb.com/dereferrer/${item.media_type === "movie" ? "movie" : "series"}/${item.tvdb_id}`;
 }
 
+/** What TPDb and Mediux both call the titles of each type. */
+const SECTIONS: Record<CatalogMediaType, string> = {
+  movie: "movies",
+  show: "shows",
+  collection: "collections",
+};
+
 export function buildPosterDbUrl(item: DetailSubject | null) {
   if (!item?.title) return null;
   const term = encodeURIComponent(item.title).replaceAll("%20", "+");
-  const section =
-    item.media_type === "collection"
-      ? "collections"
-      : item.media_type === "movie"
-        ? "movies"
-        : "shows";
-  return `https://theposterdb.com/search?term=${term}&section=${section}`;
+  return `https://theposterdb.com/search?term=${term}&section=${SECTIONS[item.media_type]}`;
+}
+
+/** Mediux numbers its titles as TMDB does. */
+export function buildMediuxUrl(item: DetailSubject | null) {
+  return item?.tmdb_id ? `https://mediux.io/${SECTIONS[item.media_type]}/${item.tmdb_id}` : null;
+}
+
+export function buildMediuxSetUrl(setId: number) {
+  return `https://mediux.io/sets/${setId}`;
 }
 
 export function buildImdbUrl(imdbId: string) {

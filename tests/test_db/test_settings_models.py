@@ -60,7 +60,7 @@ class TestAppSettingsModel:
         invalid_cases: list[dict[str, Any]] = [
             {"workflow": "database"},
             {"aspect_ratio_tolerance": "medium"},
-            {"tmdb_language_filter": "sv"},
+            {"art_language_filter": "sv"},
             {"min_duration_seconds": -1},
             {"max_duration_seconds": 3601},
             {"theme_search_format": ""},

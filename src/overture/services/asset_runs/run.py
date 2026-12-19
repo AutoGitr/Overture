@@ -48,6 +48,7 @@ lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.schemas.asset_runs import ArtRunRequest, ThemeRunRequest
+lazy from overture.services.art.candidates import ArtCandidates, CandidatePolicy
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.asset_runs.plan import (
@@ -229,6 +230,7 @@ async def _load(run: _Run, batch: Batch) -> tuple[list[Target], BatchFacts]:
         settings = await get_app_settings(session)
     return targets, BatchFacts(
         index,
+        CandidatePolicy.of(settings),
         settings.theme_search_format,
         (settings.min_duration_seconds, settings.max_duration_seconds),
     )
@@ -416,7 +418,7 @@ async def _undecided(run: _Run, target: Target, notes: Notes) -> None:
         await run.job.report(
             JobOutcome.SKIPPED,
             target.label,
-            f"kept the local file: {notes.text()} (ranking OvertureDB above "
+            f"kept the local file: {notes.text()} (a source ranked above "
             f"{CURRENT_SELECTION_LABEL} would replace it)",
         )
     else:
@@ -552,6 +554,7 @@ async def _run(
                 await job.report(
                     outcome, _count(count, collections=collections), reason, count=count
                 )
+            await sources.prepare(plan.visited)
             await _visit_plan(run, plan)
 
 
@@ -564,6 +567,7 @@ async def run_art(
     provider_registry: ProviderRegistry,
     art_matcher: ArtMatcher,
     art: CollectionArtService,
+    candidates: ArtCandidates,
     local_assets: LocalAssets,
     app_config: Settings,
     database: Database,
@@ -576,6 +580,7 @@ async def run_art(
             params,
             matcher=art_matcher,
             collection_art=art,
+            candidates=candidates,
             asset_storage=local_assets.asset_storage,
             database=database,
         ),

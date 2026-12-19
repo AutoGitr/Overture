@@ -15,11 +15,11 @@ lazy from overture.db.models.media_item_copy import SeasonCopy
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database, configure_sqlite
 lazy from overture.domain import (
+    ArtLanguageFilter,
     ArtType,
     CatalogMediaType,
     MediaType,
     ServerType,
-    TmdbLanguageFilter,
 )
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.repositories.copies import CopyRepository
@@ -37,6 +37,7 @@ lazy from tests.helpers.media_servers import (
     seed_test_server,
     served_item,
 )
+lazy from tests.helpers.mediux import no_mediux
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
     NoopTmdb,
@@ -104,7 +105,7 @@ async def test_art_sources_release_connection_during_discovery_and_candidates(
             art_type: ArtType,
             *,
             season_num: int | None = None,
-            language_filter: TmdbLanguageFilter = TmdbLanguageFilter.EN_NULL,
+            language_filter: ArtLanguageFilter = ArtLanguageFilter.EN_NULL,
         ) -> list[Any]:
             assert tmdb_id == 42
             assert season_num == (0 if art_type.owned_by_season else None)
@@ -147,6 +148,7 @@ async def test_art_sources_release_connection_during_discovery_and_candidates(
             database=database,
             provider_registry=registry,
             tmdb_client=Tmdb(),
+            mediux=no_mediux(),
             app_config=app_config,
         ),
         image_clients=unused(ProxyClientManager),

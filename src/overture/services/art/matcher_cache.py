@@ -33,6 +33,8 @@ async def fetch_art(
     return await fetch_image(
         url,
         await image_clients.get_client(url),
+        # Mediux makes its smaller renditions in AVIF only.
+        allow_generic_image=True,
         allow_private=app_config.is_trusted_media_server_url(url),
         headers=provider_registry.download_headers(url),
     )

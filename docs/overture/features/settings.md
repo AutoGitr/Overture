@@ -30,7 +30,8 @@ database. Connections, sign-in and workers are
 | **Aspect ratio control**                   | `Strict`                     | Flag art whose shape misses the slot: `Strict`, `Lenient`, `Off` |
 | **Skip TMDB images from media server**     | Off                          | Hide TMDB-hosted candidates your server returns                  |
 | **Disable fetching art from media server** | Off                          | Hide your server's art from the candidates until you load it     |
-| **TMDB image languages**                   | `English and undefined only` | Or `All languages`                                               |
+| **Show art from Mediux**                   | On                           | Offer Mediux's art and Sets; off, Mediux is never contacted      |
+| **TMDB and Mediux image languages**        | `English and undefined only` | Or `All languages`                                               |
 
 ## Themes
 
@@ -52,7 +53,7 @@ or [itself](collections/managing.md) sets its own:
 - **Membership:** **Sync mode** (`Sync` or `Append`), **Minimum members** (`2`,
   `1`–`100`) and **Below minimum** (`Remove from server` or `Keep on server`).
 - **Automation:** **Automatic art** source order (`OvertureDB`, `TMDB`,
-  `Generate`; off by default), **Generated colours**, **Generated poster
+  `Mediux`, `Generate`; off by default), **Generated colours**, **Generated poster
   group**, **OvertureDB posters** style order, **Background** and **Theme**
   requirements, and **Automatic theme**.
 - **Radarr / Sonarr:** **Request missing**, quality profile and **Search when

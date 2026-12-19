@@ -6,7 +6,7 @@ description: Automatic and generated collection art, OvertureDB posters and coll
 
 # Art and themes
 
-Collection posters and backgrounds come from OvertureDB, TMDB, local art
+Collection posters and backgrounds come from OvertureDB, TMDB, Mediux, local art
 matching against the server's image, your uploads, or art Overture generates;
 they are uploaded to every server copy. Themes come from YouTube on the
 **Themes** tab, or from OvertureDB and ThemerrDB in automatic and Assets runs.
@@ -31,6 +31,7 @@ first with any art wins:
 
 - **OvertureDB**: catalog art, in the styles **OvertureDB posters** allows.
 - **TMDB**: the franchise's art, or a listed person's photo.
+- **Mediux**: the franchise's art from the most downloaded Set.
 - **Generate**: art drawn from the title, in **Generated colours**, with or
   without the group (**Generated poster group**). Sources below it are never
   reached.
@@ -66,9 +67,11 @@ issue** use:
 - **Contribute to OvertureDB as**, on the **Poster** tab, sets the style of the
   poster you choose next.
 - A poster from OvertureDB keeps its catalog style, shown on its card.
+- A poster picked from Mediux is **Individual**, as creators there design each
+  one for its collection. Paste its link instead to give it the style set above.
 - Any other poster is **Individual**.
 
-Matte and Overlay posters must be hosted on TMDB or ThePosterDB to be
+Matte and Overlay posters must be hosted on TMDB, ThePosterDB or Mediux to be
 contributed. See the
 [consistent collection posters](/overturedb/contributing/selection-guidelines#consistent-collection-posters)
 guideline.

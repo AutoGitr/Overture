@@ -131,6 +131,26 @@ class CollectionRepository:
             ).all()
         )
 
+    async def list_managed_franchise(
+        self, tmdb_collection_id: int
+    ) -> list[MediaCollection]:
+        """Return the managed, listed collections of a TMDB collection."""
+        return list(
+            (
+                await self.session.exec(
+                    select(MediaCollection)
+                    .where(
+                        col(MediaCollection.tmdb_collection_id) == tmdb_collection_id,
+                        col(MediaCollection.last_synced_at).is_not(None),
+                        col(MediaCollection.id).in_(
+                            select(CollectionRule.collection_id)
+                        ),
+                    )
+                    .order_by(col(MediaCollection.id))
+                )
+            ).all()
+        )
+
     async def list_all(self) -> list[MediaCollection]:
         """Return every collection row, listed or not."""
         return list((await self.session.exec(select(MediaCollection))).all())

@@ -29,6 +29,7 @@ lazy from overture.domain import (
     CURRENT_SELECTION_LABEL,
     ArtRunSource,
     ArtType,
+    CatalogMediaType,
     CollectionPosterStyle,
     JobOutcome,
     MediaSortKey,
@@ -282,19 +283,16 @@ class Unusable:
 def triage(target: Target, sources: Sequence[RunSource]) -> list[RunSource | Unusable]:
     """*sources* in order: each that can serve *target*, or why it cannot.
 
-    Local art matching compares a collection's TMDB art with the image in
-    place, and YouTube search looks for titles only.
+    Local art matching compares a collection's art with the image in place,
+    Mediux finds a collection by its TMDB ID, and YouTube search looks for
+    titles only.
     """
     entries: list[RunSource | Unusable] = []
     row = target.collection
     for source in sources:
         if row is not None and source is ThemeRunSource.YOUTUBE_SEARCH:
             continue
-        reason = (
-            unmatchable(row, target.kind)
-            if row is not None and source is ArtRunSource.LOCAL_ART_MATCHING
-            else None
-        )
+        reason = unservable(row, target.kind, source) if row is not None else None
         entries.append(source if reason is None else Unusable(reason))
     if row is not None and target.kind is ServerAsset.THEME and not entries:
         entries.append(Unusable(CATALOG_THEMES_ONLY))
@@ -308,10 +306,16 @@ def usable(entries: Sequence[RunSource | Unusable]) -> list[RunSource]:
     return [entry for entry in entries if not isinstance(entry, Unusable)]
 
 
-def unmatchable(row: MediaCollection, kind: ServerAsset) -> str | None:
-    """Why local art matching cannot compare a collection's art, if it cannot."""
+def unservable(
+    row: MediaCollection, kind: ServerAsset, source: RunSource
+) -> str | None:
+    """Why *source* cannot serve a collection's art, if it cannot."""
+    if source not in {ArtRunSource.LOCAL_ART_MATCHING, ArtRunSource.MEDIUX}:
+        return None
     if row.tmdb_collection_id is None:
-        return "Local art matching: the collection has no TMDB collection ID"
+        return f"{source.label}: the collection has no TMDB collection ID"
+    if source is ArtRunSource.MEDIUX:
+        return None
     asset = read_asset(row, kind)
     if asset.content_hash is None and not any(
         seen.observed_ref for seen in asset.deliveries
@@ -415,6 +419,10 @@ class AssetPlan:
     decided: Counter[tuple[bool, JobOutcome, str]] = field(
         default_factory=Counter[tuple[bool, JobOutcome, str]]
     )
+    #: How many movies, shows and collections the run visits.
+    visited: Counter[CatalogMediaType] = field(
+        default_factory=Counter[CatalogMediaType]
+    )
     _titles: list[tuple[MediaSortKey, int, tuple[Slot, ...]]] = field(
         default_factory=list[tuple[MediaSortKey, int, tuple[Slot, ...]]]
     )
@@ -434,9 +442,11 @@ class AssetPlan:
         if isinstance(owner, MediaCollection):
             key = media_sort_key(owner.media_types[0], owner.title, owner_id)
             self._collections.append((key, owner_id, tuple(slots)))
+            self.visited[CatalogMediaType.COLLECTION] += 1
         else:
             key = media_sort_key(owner.media_type, owner.title, owner.id)
             self._titles.append((key, owner_id, tuple(slots)))
+            self.visited[CatalogMediaType(owner.media_type)] += 1
 
     @property
     def total(self) -> int:

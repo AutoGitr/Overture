@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   type DetailSubject,
   buildImdbUrl,
+  buildMediuxUrl,
   buildPosterDbUrl,
   buildTmdbUrl,
   buildTvdbUrl,
@@ -61,7 +62,17 @@ describe("site links", () => {
       "https://thetvdb.com/dereferrer/series/343797",
     );
     expect(buildPosterDbUrl(item)).toBe("https://theposterdb.com/search?term=Show&section=shows");
+    expect(buildMediuxUrl(movie)).toBe("https://mediux.io/movies/603");
+    expect(buildMediuxUrl(item)).toBe("https://mediux.io/shows/117648");
+    expect(buildMediuxUrl({ ...item, media_type: "collection", tmdb_id: 10 })).toBe(
+      "https://mediux.io/collections/10",
+    );
     expect(buildImdbUrl("tt0133093")).toBe("https://www.imdb.com/title/tt0133093/");
+  });
+
+  it("links to Mediux by the title's TMDB ID alone", () => {
+    expect(buildMediuxUrl(null)).toBeNull();
+    expect(buildMediuxUrl({ ...item, tmdb_id: null })).toBeNull();
   });
 
   it("searches for nothing without a title", () => {

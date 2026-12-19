@@ -135,7 +135,13 @@ async def test_only_the_media_server_is_fetched_as_trusted_with_its_headers(
         app_config=app_config,
     )
 
-    assert calls == [{"allow_private": trusted, "headers": headers}]
+    assert calls == [
+        {
+            "allow_generic_image": True,
+            "allow_private": trusted,
+            "headers": headers,
+        }
+    ]
 
 
 @pytest.mark.parametrize(

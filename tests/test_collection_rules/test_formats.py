@@ -176,6 +176,22 @@ def test_sort_title_templates_sort_title_and_group_without_articles() -> None:
     assert min([*members, separator.strip()]) == "Sagas"
 
 
+@pytest.mark.parametrize(
+    ("template", "head"),
+    [
+        (None, None),
+        ("{title}", None),
+        ("{group} {title}", "Sagas"),
+        ("{group} {title} extra", "Sagas"),
+        ("{group} films", "Sagas films"),
+    ],
+)
+def test_a_separator_sorts_by_what_comes_before_the_title(
+    template: str | None, head: str | None
+) -> None:
+    assert separator_sort_title(template, "The Sagas") == head
+
+
 #: Text people type, braces included.
 _TEXT = st.text(st.characters(exclude_categories=("Cs",)), max_size=60)
 #: Sort title templates: literal text around the two fields they may hold.

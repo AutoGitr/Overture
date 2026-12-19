@@ -7,11 +7,11 @@ import { ASSETS_MATCH_THRESHOLD_DEFAULT, CURRENT_SELECTION } from "../../../gene
 import { sidebarState } from "../../stores/sidebarState.svelte";
 import { ART_TYPES, assetsInScope } from "../../utils/artTypes";
 import {
-  DEFAULT_ART_SOURCE_ORDER,
-  DEFAULT_THEME_SOURCE_ORDER,
+  ART_SOURCES,
+  DEFAULT_ART_SOURCES,
+  THEME_SOURCES,
   buildAssetsRequest,
   clampThreshold,
-  disabledSources,
   enabledSources,
   moveOrderedSource,
   normaliseSelectedSources,
@@ -19,6 +19,7 @@ import {
   restoreLibrarySelection,
   selectAllLibraries,
   selectedIncludesShowLibrary,
+  unavailableSources,
   type ArtAssetSource,
   type AssetsConfig,
   type AssetsRequest,
@@ -36,12 +37,13 @@ import {
   type CollectionChoice,
 } from "../../utils/popupSelection";
 
-/** What the form reads from the server: the libraries and whether OvertureDB is on. */
+/** What the form reads from the server: the libraries, and whether OvertureDB and Mediux are on. */
 export type AssetsFormSource = {
   movieLibraries: () => LibrarySectionRead[];
   showLibraries: () => LibrarySectionRead[];
   librariesLoaded: () => boolean;
   catalogEnabled: () => boolean;
+  mediuxEnabled: () => boolean;
   collectionGroups: () => string[];
   /** The collections the run can choose one by one. */
   collections: () => ChoosableCollection[];
@@ -72,20 +74,18 @@ export class AssetsForm {
     enableArt: flag(true),
     enableThemes: flag(true),
     artTypes: listOf(isOneOf(ART_TYPES), []),
-    artSourceOrder: (stored) =>
-      normaliseSourceOrder(listOf(isString, [])(stored), DEFAULT_ART_SOURCE_ORDER),
+    artSourceOrder: (stored) => normaliseSourceOrder(listOf(isString, [])(stored), ART_SOURCES),
     selectedArtSources: (stored) =>
       normaliseSelectedSources(
-        listOf(isString, DEFAULT_ART_SOURCE_ORDER)(stored),
-        DEFAULT_ART_SOURCE_ORDER,
+        listOf(isString, DEFAULT_ART_SOURCES)(stored),
+        ART_SOURCES,
         REQUIRED_SOURCES,
       ),
-    themeSourceOrder: (stored) =>
-      normaliseSourceOrder(listOf(isString, [])(stored), DEFAULT_THEME_SOURCE_ORDER),
+    themeSourceOrder: (stored) => normaliseSourceOrder(listOf(isString, [])(stored), THEME_SOURCES),
     selectedThemeSources: (stored) =>
       normaliseSelectedSources(
-        listOf(isString, DEFAULT_THEME_SOURCE_ORDER)(stored),
-        DEFAULT_THEME_SOURCE_ORDER,
+        listOf(isString, THEME_SOURCES)(stored),
+        THEME_SOURCES,
         REQUIRED_SOURCES,
       ),
     threshold: (stored) => clampThreshold(amount(ASSETS_MATCH_THRESHOLD_DEFAULT)(stored)),
@@ -116,8 +116,13 @@ export class AssetsForm {
     return [...this.movieLibraries, ...this.showLibraries];
   }
 
-  /** Catalog sources stay chosen while OvertureDB is off; they are only left out. */
-  readonly disabledSources = $derived.by(() => disabledSources(this.source.catalogEnabled()));
+  /** Sources that are off stay chosen; they are only left out of the run. */
+  readonly unavailableSources = $derived.by(() =>
+    unavailableSources({
+      catalog: this.source.catalogEnabled(),
+      mediux: this.source.mediuxEnabled(),
+    }),
+  );
 
   /** The saved library choice, less libraries the server no longer has. */
   readonly selectedLibraries = $derived.by(() =>
@@ -173,7 +178,7 @@ export class AssetsForm {
     enabledSources(
       this.config.artSourceOrder,
       this.config.selectedArtSources,
-      this.source.catalogEnabled(),
+      this.unavailableSources,
     ),
   );
 
@@ -181,7 +186,7 @@ export class AssetsForm {
     enabledSources(
       this.config.themeSourceOrder,
       this.config.selectedThemeSources,
-      this.source.catalogEnabled(),
+      this.unavailableSources,
     ),
   );
 
@@ -272,10 +277,10 @@ export class AssetsForm {
     );
   }
 
-  /** Whether a source cannot be turned on or off: OvertureDB's while it is off, or a required one. */
+  /** Whether a source cannot be turned on or off: one that is unavailable, or a required one. */
   private fixed(source: string): boolean {
     return (
-      this.disabledSources.includes(source) ||
+      this.unavailableSources[source] !== undefined ||
       this.requiredSources.some((required) => required === source)
     );
   }
@@ -309,13 +314,10 @@ export class AssetsForm {
     config.enableThemes = !!saved.themes;
     if (saved.art) {
       config.artTypes = saved.art.art_types;
-      config.artSourceOrder = normaliseSourceOrder(
-        saved.art.source_order,
-        DEFAULT_ART_SOURCE_ORDER,
-      );
+      config.artSourceOrder = normaliseSourceOrder(saved.art.source_order, ART_SOURCES);
       config.selectedArtSources = normaliseSelectedSources(
         saved.art.source_order,
-        DEFAULT_ART_SOURCE_ORDER,
+        ART_SOURCES,
         REQUIRED_SOURCES,
       );
       config.threshold = clampThreshold(saved.art.threshold);
@@ -324,13 +326,10 @@ export class AssetsForm {
       return;
     }
 
-    config.themeSourceOrder = normaliseSourceOrder(
-      saved.themes.source_order,
-      DEFAULT_THEME_SOURCE_ORDER,
-    );
+    config.themeSourceOrder = normaliseSourceOrder(saved.themes.source_order, THEME_SOURCES);
     config.selectedThemeSources = normaliseSelectedSources(
       saved.themes.source_order,
-      DEFAULT_THEME_SOURCE_ORDER,
+      THEME_SOURCES,
       REQUIRED_SOURCES,
     );
   }

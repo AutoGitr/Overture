@@ -56,7 +56,7 @@
       selectedSources={config.selectedArtSources}
       required={form.requiredSources}
       labels={ART_SOURCE_LABELS}
-      disabledSources={form.disabledSources}
+      unavailable={form.unavailableSources}
       storageKey="art"
       ontoggle={(source) => form.toggleArtSource(source)}
       onmove={(source, target) => form.moveArtSource(source, target)}

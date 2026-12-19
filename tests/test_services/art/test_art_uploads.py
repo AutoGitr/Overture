@@ -39,6 +39,7 @@ lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.utils.errors import ConflictError, UnsupportedMediaError
 lazy from tests.helpers.factories import file_hash_of
+lazy from tests.helpers.mediux import no_mediux
 lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
     Downloads,
@@ -93,6 +94,7 @@ def _service(
             database=database,
             provider_registry=registry,
             tmdb_client=unused(TMDBClient),
+            mediux=no_mediux(),
             app_config=app_config,
         ),
         image_clients=unused(ProxyClientManager),
