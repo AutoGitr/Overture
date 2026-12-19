@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 COPY frontend/ .
 RUN bun run build
 
-FROM python:3.15.3-slim@sha256:0a41d7ddcf80fe0a01c788863258a6694f6dfe0d642560c6600931e5770dc600 AS python-base
+FROM python:3.15.3-slim@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f AS python-base
 
 FROM astral/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
 
