@@ -338,7 +338,7 @@ jobs:
       - name: Compare the API with the latest release
         env:
           # renovate: datasource=docker depName=tufin/oasdiff
-          OASDIFF: tufin/oasdiff:v1.45.0@sha256:735f2507ec8d680b28d4d156b1d6597165b7100bbad077c01e3c2bc8f39c4831
+          OASDIFF: tufin/oasdiff:v1.46.0@sha256:67581554d27e2ea46d16723da327be473d4d5480541f57dabb91fee8a7ae06cf
         run: scripts/api-compat.sh
 
       # Overture vendors the catalog contract; a change made only in
