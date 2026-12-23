@@ -5,7 +5,7 @@ set -euo pipefail
 # anything, except the browser tests and the container and native builds; it
 # compares the API with the latest release only where Docker is available.
 # --quick is the git pre-commit hook: it checks the staged changes without
-# tests, builds or audits. --fix brings the lockfiles in line with their
+# tests or builds. --fix brings the lockfiles in line with their
 # manifests (never upgrading anything), formats and regenerates contracts first.
 QUICK=false
 FIX=false
@@ -194,11 +194,5 @@ if [ "$CONTRACTS_CHANGED" = true ]; then
         echo "Docker is not available; CI compares the API with the latest release."
     fi
 fi
-
-# Advisories are published without any change here, so every full check audits.
-echo "=== Auditing Locked Dependencies ==="
-uv audit --locked
-(cd "$ROOT_DIR/frontend" && bun audit)
-(cd "$ROOT_DIR/docs" && bun audit)
 
 echo "All checks passed successfully."

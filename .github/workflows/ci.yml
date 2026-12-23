@@ -189,9 +189,6 @@ jobs:
       - name: Declared dependencies match the imports
         run: uv run --locked deptry src
 
-      - name: Audit locked backend dependencies
-        run: uv audit --locked
-
       - name: Cache pinned provider specifications
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -252,9 +249,6 @@ jobs:
 
       - name: Install frontend dependencies
         run: bun install --frozen-lockfile
-
-      - name: Audit locked frontend dependencies
-        run: bun audit
 
       - name: Verify (typecheck, lint, format, coverage, build)
         run: bun run ci

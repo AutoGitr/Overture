@@ -6,13 +6,13 @@ name: Trivy
 # inside the built image (e.g. apt packages, or whatever the python/bun
 # base images pull in). Trivy covers both and blocks fixed High or Critical
 # findings while still uploading the complete result to the Security tab.
-# CI audits locked dependencies and scans every image it builds whenever they
-# change; this weekly run catches what was disclosed since, in the repository
-# and in the image users run.
+# An advisory appears without any change here, so no pull request waits for one:
+# CI scans only the images it builds, and this daily run reports the rest, in
+# the lockfiles and in the image users run.
 
 on:
   schedule:
-    - cron: "43 3 * * 1"
+    - cron: "43 3 * * *"
   workflow_dispatch:
 
 concurrency:

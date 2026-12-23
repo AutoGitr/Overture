@@ -48,7 +48,7 @@ If the run fails before that, fix the workflow on `main` and run **Release**
 from `main` with the tag as input; it rebuilds the tagged source. Never move
 or reuse a published version: publish a patch release to fix a bad one.
 
-The weekly **Trivy** run scans the published `latest` image. It fails when
+The daily **Trivy** run scans the published `latest` image. It fails when
 Debian has fixed a High or Critical package since that image was built: each
 release build applies Debian's security updates, and a published image is
 never rebuilt, so the fix ships with the next release. Publish one, a patch

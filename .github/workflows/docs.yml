@@ -58,10 +58,6 @@ jobs:
         working-directory: docs
         run: bun install --frozen-lockfile
 
-      - name: Audit locked docs dependencies
-        working-directory: docs
-        run: bun audit
-
       - name: Typecheck, check formatting and build
         working-directory: docs
         env:
