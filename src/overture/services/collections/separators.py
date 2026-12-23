@@ -20,9 +20,12 @@ lazy from overture.services.collection_policy.locks import COLLECTIONS_LOCK
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.editor import CollectionEditor
 lazy from overture.services.collections.rule_sync import RuleSync
-lazy from overture.services.collections.rules import apply_libraries, title_taken
+lazy from overture.services.collections.rules import (
+    apply_libraries,
+    managed_rule,
+    refuse_taken,
+)
 lazy from overture.services.collections.sync_outcome import SyncOutcome
-lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.time import utc_now
 
 #: What a separator selects in each library: nothing, as it holds no members.
@@ -53,27 +56,22 @@ class CollectionSeparators:
         Returns what that did on the servers; ``None`` when it has none to keep.
 
         Raises:
+            NotFoundError: When there is no such group.
             ConflictError: When another collection in one of its libraries
                 already has the group's name.
         """
         async with self._access.asset_locks.acquire(COLLECTIONS_LOCK):
             async with self._access.database.read_session() as session:
-                repo = CollectionRepository(session)
-                group = await repo.group(name)
-                rows = await repo.group_members(group) if group else []
+                group = await self._access.require_group(session, name)
+                rows = await CollectionRepository(session).group_members(group)
                 policy = await self._access.policy(session, group)
-                if group is not None:
-                    await self.refuse_taken(session, group)
+                await self.refuse_taken(session, group)
             separator = next(
                 (row for row in rows if row.kind is CollectionKind.SEPARATOR), None
             )
             libraries = self._plex_libraries(rows)
-            head = (
-                separator_sort_title(policy.sort_title_format, group.name)
-                if group is not None
-                else None
-            )
-            if group is None or not group.separator or not libraries or head is None:
+            head = separator_sort_title(policy.sort_title_format, group.name)
+            if not group.separator or not libraries or head is None:
                 if separator is None:
                     return None
                 async with self._access.asset_locks.acquire(
@@ -87,18 +85,9 @@ class CollectionSeparators:
                 )
                 outcome.deleted(deleted, "its group has no separator to keep")
                 return outcome
-            sort_title_format = literal_template(head)
-            if separator is None:
-                collection_id = await self._save(
-                    group, None, libraries, sort_title_format
-                )
-            else:
-                async with self._access.asset_locks.acquire(
-                    f"collection:{separator.id}"
-                ):
-                    collection_id = await self._save(
-                        group, separator, libraries, sort_title_format
-                    )
+            collection_id = await self._save(
+                group, separator, libraries, literal_template(head)
+            )
         return await self._rules.sync(collection_id)
 
     def _plex_libraries(self, rows: Sequence[MediaCollection]) -> dict[str, MediaType]:
@@ -108,9 +97,7 @@ class CollectionSeparators:
             for row in rows
             if row.kind is not CollectionKind.SEPARATOR
             for part in row.libraries
-            if part.criteria is not None
-            and self._access.servers.configured(part.server_id)
-            and self._access.servers.plex(part.library_id)
+            if part.criteria is not None and self._access.servers.plex(part.library_id)
         }
 
     async def refuse_taken(self, session: AsyncSession, group: CollectionGroup) -> None:
@@ -122,32 +109,22 @@ class CollectionSeparators:
         if not group.separator:
             return
         repo = CollectionRepository(session)
-        libraries = self._plex_libraries(await repo.group_members(group))
-        if any(
-            row.kind is not CollectionKind.SEPARATOR
-            and row.title.casefold() == group.name.casefold()
-            and not libraries.keys().isdisjoint(row.library_ids)
-            for row in await repo.list_listed()
-        ):
-            raise ConflictError(title_taken(group.name))
-
-    async def discard(self, rows: Sequence[MediaCollection]) -> None:
-        """Delete the separator among a group's *rows*.
-
-        A separator heads its own group only, so it never moves to another.
-        The caller holds the listing lock.
-        """
-        for row in rows:
-            if row.kind is CollectionKind.SEPARATOR:
-                async with self._access.asset_locks.acquire(f"collection:{row.id}"):
-                    await self._editor.delete_locked(row)
+        refuse_taken(
+            group.name,
+            self._plex_libraries(await repo.group_members(group)),
+            [
+                row
+                for row in await repo.list_listed()
+                if row.kind is not CollectionKind.SEPARATOR
+            ],
+        )
 
     async def _save(
         self,
         group: CollectionGroup,
         separator: MediaCollection | None,
         libraries: dict[str, MediaType],
-        sort_title_format: str | None,
+        sort_title_format: str,
     ) -> int:
         """Store the separator as it should be, adding it if missing."""
         async with self._access.database.write_session() as session:
@@ -156,14 +133,17 @@ class CollectionSeparators:
                 if separator is not None
                 else None
             )
-            created = row is None
             if row is None:
                 row = MediaCollection(
+                    title=group.name,
                     kind=CollectionKind.SEPARATOR,
+                    group_id=group.id,
                     last_synced_at=utc_now(),
                     libraries=[],
                 )
-                row.group_id = group.id
+                session.add(row)
+                await session.flush()
+                row.rule = CollectionRule(collection_id=stored_id(row))
             row.title = group.name
             row.updated_at = utc_now()
             apply_libraries(
@@ -174,9 +154,6 @@ class CollectionSeparators:
                 ],
                 libraries,
             )
+            managed_rule(row).sort_title_format = sort_title_format
             session.add(row)
-            await session.flush()
-            if created or row.rule is None:
-                row.rule = CollectionRule(collection_id=stored_id(row))
-            row.rule.sort_title_format = sort_title_format
             return stored_id(row)

@@ -443,7 +443,7 @@ async def test_where_collection_themes_go_follows_the_servers(
     )
     for reason, deleting in (
         (file, remover.delete_collection_theme_file(Path("/gone"), Path("/gone"))),
-        (on_server, remover.delete_collection_theme(row)),
+        (on_server, remover.delete_collection_theme(row, set())),
     ):
         if reason is None:
             deleting.close()
@@ -517,7 +517,10 @@ async def test_a_server_that_keeps_no_theme_uploads_is_left_alone(
         id=1, server_item_id="c1", media_type=MediaType.MOVIE, title="Saga"
     )
 
-    await remover.delete_collection_theme(row)
+    deleted: set[tuple[int, str]] = set()
+    await remover.delete_collection_theme(row, deleted)
+
+    assert not deleted
 
 
 async def test_collection_art_can_be_forgotten_though_no_file_holds_it(

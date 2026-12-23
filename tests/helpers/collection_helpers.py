@@ -1,17 +1,28 @@
 """Rows and rules that make a stored collection, in one library unless a test says."""
 
+lazy from collections.abc import Mapping
 lazy from typing import Any
 
 lazy from overture.db.ledger import Destination, Evidence, observe, place
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
-lazy from overture.domain import DeliveryChannel, MediaType, ServerAsset
+lazy from overture.domain import (
+    DeliveryChannel,
+    MediaType,
+    ServerAsset,
+    library_server,
+)
 lazy from overture.schemas.collections import (
     CollectionLibraryCriteria,
     CollectionRuleWrite,
 )
-lazy from overture.schemas.criteria import FilterGroup, SourceCondition, TmdbItemSource
+lazy from overture.schemas.criteria import (
+    CollectionSource,
+    FilterGroup,
+    SourceCondition,
+    TmdbItemSource,
+)
 lazy from tests.helpers.factories import build
 
 _CRITERIA = FilterGroup(
@@ -33,7 +44,7 @@ def stored_collection(
     *,
     server_item_id: str | None = None,
     media_type: MediaType = MediaType.MOVIE,
-    library_id: str | None = None,
+    library_id: str = "1:library",
     group: str | None = None,
     **fields: Any,
 ) -> MediaCollection:
@@ -44,9 +55,9 @@ def stored_collection(
         row.group = CollectionGroup(name=group)
     row.libraries = [
         CollectionLibrary(
-            server_id=1,
+            server_id=library_server(library_id),
             collection_id=0,
-            library_id=library_id or "1:library",
+            library_id=library_id,
             media_type=media_type,
             server_item_id=server_item_id,
             server_path=server_path,
@@ -56,14 +67,34 @@ def stored_collection(
     return row
 
 
+def sources(*selected: CollectionSource) -> FilterGroup:
+    """Criteria matching what any of the sources holds."""
+    return FilterGroup(
+        mode="any", conditions=[SourceCondition(source=source) for source in selected]
+    )
+
+
+def titles(*tmdb_ids: int) -> FilterGroup:
+    """Criteria naming exactly these titles by their TMDB IDs."""
+    return sources(TmdbItemSource(tmdb_ids=list(tmdb_ids)))
+
+
 def library_rule(
-    *, criteria: FilterGroup, library_id: str = "1:movies", **fields: object
+    criteria: FilterGroup, library_id: str = "1:movies", **fields: object
 ) -> CollectionRuleWrite:
     """A rule selecting *criteria* from one library."""
+    return spanning_rule({library_id: criteria}, **fields)
+
+
+def spanning_rule(
+    criteria: Mapping[str, FilterGroup], **fields: object
+) -> CollectionRuleWrite:
+    """A rule selecting each library's *criteria* from it."""
     return CollectionRuleWrite.model_validate(
         {
             "libraries": [
-                CollectionLibraryCriteria(library_id=library_id, criteria=criteria)
+                CollectionLibraryCriteria(library_id=library_id, criteria=selected)
+                for library_id, selected in criteria.items()
             ],
             **fields,
         }

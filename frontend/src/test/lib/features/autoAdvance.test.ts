@@ -30,6 +30,7 @@ import { showInSidebar } from "../../helpers/sidebar";
 const { preloadImages } = vi.hoisted(() => ({ preloadImages: vi.fn() }));
 vi.mock("../../../lib/utils/sidebar/imagePreload", () => ({ preloadImages }));
 const { prefetchItemPage } = vi.hoisted(() => ({ prefetchItemPage: vi.fn() }));
+const { started } = vi.hoisted(() => ({ started: { navigations: 0 } }));
 vi.mock("../../../lib/features/itemPrefetch", () => ({ prefetchItemPage }));
 
 vi.mock("../../../lib/router/routes", () => {
@@ -41,6 +42,7 @@ vi.mock("../../../lib/router/routes", () => {
     goToSeason: vi.fn(),
     routedItemView: () => ({ mode: "art", artSubTab: "poster", drillSeasonNum: null }),
     route: shown,
+    navigationCount: () => started.navigations,
     routeScope: () => ({ source: "library", tab: "movie", mode: "items" }),
     routedItem: () => {
       const id = /^\/\w+\/(\d+)-/.exec(shown.pathname)?.[1];
@@ -431,6 +433,15 @@ describe("asynchronous navigation safety", () => {
     const action = vi.fn<() => void>();
     scheduleAutoAdvance(action, beginAutoAdvance(), 300);
     route.pathname = "/movies/100-current/themes";
+    vi.runAllTimers();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("does not override a navigation whose page is still loading", () => {
+    vi.useFakeTimers();
+    const action = vi.fn<() => void>();
+    scheduleAutoAdvance(action, beginAutoAdvance(), 300);
+    started.navigations++;
     vi.runAllTimers();
     expect(action).not.toHaveBeenCalled();
   });

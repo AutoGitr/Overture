@@ -2,6 +2,7 @@
 
 lazy import re
 lazy import unicodedata
+lazy from collections.abc import Collection
 lazy from datetime import date
 lazy from string import Formatter
 lazy from typing import Annotated
@@ -29,7 +30,6 @@ SUMMARY_FORMAT_LENGTH = MAX_COLLECTION_SUMMARY_LENGTH * 2
 _SUMMARY_FIELDS = frozenset(
     {"title", "group", "start_date", "end_date", "summary", "source_summary"}
 )
-_DAYS_IN_MONTH = (0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
 
 def literal_template(value: str) -> str:
@@ -37,14 +37,21 @@ def literal_template(value: str) -> str:
     return value.replace("{", "{{").replace("}", "}}")
 
 
-def validate_sort_title_format(value: str) -> str:
-    """Allow literal text and named fields without attribute access or formats."""
+def _only_fields(value: str, allowed: Collection[str], refusal: str) -> str:
+    """Allow literal text and *allowed* fields, without attributes or formats."""
     for _, name, spec, conversion in Formatter().parse(value):
-        if name is not None and (name not in {"title", "group"} or spec or conversion):
-            raise InvalidFormatError(
-                "Use only {title} and {group} in sort-title templates"
-            )
+        if name is not None and (name not in allowed or spec or conversion):
+            raise InvalidFormatError(refusal)
     return value
+
+
+def validate_sort_title_format(value: str) -> str:
+    """Allow literal text, the title and the group."""
+    return _only_fields(
+        value,
+        ("title", "group"),
+        "Use only {title} and {group} in sort-title templates",
+    )
 
 
 # Escaped literal braces can double expression length without growing the output.
@@ -75,11 +82,7 @@ def format_sort_title(template: str, *, title: str, group: str | None) -> str:
     leading articles here, as Plex drops them from titles it sorts itself, and
     the result loses the spaces a field left empty leaves at either end.
     """
-    result = (
-        validate_sort_title_format(template)
-        .format(title=sortable(title), group=sortable(group or ""))
-        .strip()
-    )
+    result = template.format(title=sortable(title), group=sortable(group or "")).strip()
     if len(result) > _MAX_SORT_TITLE:
         raise InvalidFormatError(
             f"The formatted sort title must be at most {_MAX_SORT_TITLE} characters"
@@ -102,7 +105,7 @@ def separator_sort_title(template: str | None, group: str) -> str | None:
     if not template:
         return None
     head = ""
-    for literal, name, _, _ in Formatter().parse(validate_sort_title_format(template)):
+    for literal, name, _, _ in Formatter().parse(template):
         head += literal
         if name == "title":
             break
@@ -122,7 +125,7 @@ def format_member_tag(template: str, *, title: str, group: str | None) -> str:
     result = template.format(title=title, group=group or "").strip()
     if not result:
         raise InvalidFormatError("The member tag renders empty")
-    return result[:200]
+    return result[:200].rstrip()
 
 
 def format_arr_tag(template: str, *, title: str, group: str | None) -> str:
@@ -134,7 +137,7 @@ def format_arr_tag(template: str, *, title: str, group: str | None) -> str:
         .encode("ascii", "ignore")
         .decode()
     )
-    result = re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")[:200]
+    result = re.sub(r"[^a-z0-9]+", "-", ascii_text.lower())[:200].strip("-")
     if not result:
         raise InvalidFormatError("The Radarr or Sonarr tag has no letters or digits")
     if result == ARR_ADDED_TAG:
@@ -164,18 +167,17 @@ type SetTitleFormat = Annotated[
 
 def format_set_title(template: str, value: str) -> str:
     """Render a validated set title template."""
-    return validate_set_title_format(template).format(value=value).strip()
+    return template.format(value=value).strip()
 
 
 def validate_summary_format(value: str) -> str:
-    """Allow literal text and summary fields without attribute access or formats."""
-    for _, name, spec, conversion in Formatter().parse(value):
-        if name is not None and (name not in _SUMMARY_FIELDS or spec or conversion):
-            raise InvalidFormatError(
-                "Use only {title}, {group}, {start_date}, {end_date}, {summary} "
-                "and {source_summary} in summary templates"
-            )
-    return value
+    """Allow literal text and the summary fields."""
+    return _only_fields(
+        value,
+        _SUMMARY_FIELDS,
+        "Use only {title}, {group}, {start_date}, {end_date}, {summary} "
+        "and {source_summary} in summary templates",
+    )
 
 
 type SummaryFormat = Annotated[
@@ -196,7 +198,7 @@ def format_summary(
     source_summary: str | None = None,
 ) -> str:
     """Render a validated summary template."""
-    result = validate_summary_format(template).format(
+    result = template.format(
         title=title,
         group=group or "",
         start_date=start_date or "",
@@ -214,14 +216,15 @@ def format_summary(
 
 def validate_seasonal_mmdd(value: str) -> str:
     """Validate an ``MM-DD`` calendar date."""
-    value = value.strip()
     if not re.fullmatch(r"[0-9]{2}-[0-9]{2}", value):
         raise InvalidFormatError(
             "Use MM-DD format for seasonal dates (for example 12-01)"
         )
-    month, day = int(value[:2]), int(value[3:])
-    if not 1 <= month < len(_DAYS_IN_MONTH) or not 1 <= day <= _DAYS_IN_MONTH[month]:
-        raise InvalidFormatError(f"{value!r} is not a valid calendar date")
+    try:
+        # A leap year, so 02-29 is one of its dates.
+        date.fromisoformat(f"2000-{value}")
+    except ValueError as exc:
+        raise InvalidFormatError(f"{value!r} is not a valid calendar date") from exc
     return value
 
 
@@ -241,12 +244,10 @@ def is_within_active_window(
     """
     if not start_mmdd or not end_mmdd:
         return True
-    start = validate_seasonal_mmdd(start_mmdd)
-    end = validate_seasonal_mmdd(end_mmdd)
-    current = f"{today.month:02d}-{today.day:02d}"
-    if start <= end:
-        return start <= current <= end
-    return current >= start or current <= end
+    current = f"{today:%m-%d}"
+    if start_mmdd <= end_mmdd:
+        return start_mmdd <= current <= end_mmdd
+    return current >= start_mmdd or current <= end_mmdd
 
 
 def strip_affixes(title: str, *, prefix: str, suffix: str) -> str:

@@ -5,7 +5,7 @@ lazy from collections.abc import Mapping
 lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.stored import stored_id
-lazy from overture.domain import UNMANAGED_REFUSAL, CollectionKind, SyncMode
+lazy from overture.domain import CollectionKind, SyncMode
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.repositories.collection_items import (
     CollectionItem,
@@ -20,19 +20,20 @@ lazy from overture.services.collection_policy.copies import (
 lazy from overture.services.collection_policy.destinations import place_collection
 lazy from overture.services.collection_policy.effective import CollectionPolicy
 lazy from overture.services.collections.access import CollectionAccess, LibraryScope
-lazy from overture.services.collections.display import saved_identity
 lazy from overture.services.collections.editor import (
     CollectionEditor,
     Held,
     save_placement,
-    store_placement,
 )
 lazy from overture.services.collections.membership import Membership
 lazy from overture.services.collections.post_sync import PostSync
-lazy from overture.services.collections.rules import criteria_of, library_criteria
+lazy from overture.services.collections.rules import (
+    criteria_of,
+    library_criteria,
+    managed_rule,
+)
 lazy from overture.services.collections.sources import SourceResolver
 lazy from overture.services.collections.sync_outcome import CopyChange, SyncOutcome
-lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.failures import Failure, attempt, failure_reason
 lazy from overture.utils.time import utc_now
 
@@ -56,70 +57,81 @@ class RuleSync:
         self._sources = sources
 
     async def sync(self, collection_id: int) -> SyncOutcome:
-        """Resolve every source before changing any server membership.
+        """Make the servers' copies what the rule selects, then run its other steps.
 
         Returns what the sync did on each server.
         """
         async with self._access.locked(collection_id):
             async with self._access.database.read_session() as session:
                 items = CollectionItemRepository(session)
-                row = await self._access.require(session, collection_id)
-                rule = row.rule
+                row = await self._access.require_managed(session, collection_id)
+                rule = managed_rule(row)
                 policy = await self._access.policy(session, row.group, rule)
-                if rule is None:
-                    raise ConflictError(UNMANAGED_REFUSAL)
-                current = await items.members(collection_id)
                 scopes = [
-                    await self._access.libraries.scope(
+                    await LibraryScope.read(
                         items,
                         part.library_id,
                         part.media_type,
                         criteria_of(part),
                         collection_id=collection_id,
-                        smart=rule.smart,
                     )
                     for part in row.libraries
                     if part.criteria is not None
                 ]
-            await self._refresh_source_summary(rule, row)
-            if await self._forget_gone_copies(row):
-                async with self._access.database.read_session() as session:
-                    current = await CollectionItemRepository(session).members(
-                        collection_id
-                    )
-            await self._take_over_copies(row)
-            # Read before the sync retires the libraries it leaves.
-            library_names = await self._access.libraries.library_names(row.library_ids)
-            error = None
+            # The sync retires the libraries the collection leaves.
+            parts = list(row.libraries)
+            # Labels go unused when a rule changes, and stay until a sync takes it.
+            changed = row.unsynced or not rule.last_synced_at or rule.last_error
             try:
-                result = await self._apply(row, rule, policy, current, scopes)
-                result.library_names = library_names
-                error = result.errors
+                await self._refresh_source_summary(rule, row)
+                await self._forget_gone_copies(row)
+                await self._take_over_copies(row)
+                result = await self._apply(row, rule, policy, scopes)
+                result.library_names = await self._access.libraries.library_names(
+                    part.library_id for part in parts
+                )
+                # A skipped or refused server copy still lacks the changes; a
+                # collection without one is withheld until it is active or
+                # large enough.
+                synced = not result.errors and (not result.skipped or not row.copies)
+                if synced and changed:
+                    await self._membership.prune_labels(parts)
+                await self._record(collection_id, result.errors, synced=synced)
             except Exception as exc:
-                error = failure_reason(exc)
+                await self._record(collection_id, failure_reason(exc), synced=False)
                 raise
             finally:
-                async with self._access.database.write_session() as session:
-                    saved = await session.get_one(CollectionRule, rule.id)
-                    saved.last_synced_at = utc_now()
-                    saved.last_error = error
-                    session.add(saved)
                 await self._access.updated(collection_id, titles=True)
-            # A skipped or refused server copy still lacks the changes; a
-            # collection without one is withheld until it is active or large
-            # enough.
-            if (not result.skipped or not row.copies) and error is None:
-                await self._mark_synced(collection_id)
         if not result.skipped and not result.withheld:
-            await self._post_sync.run(collection_id)
+            result.failed_steps = await self._post_sync.run(collection_id)
+            if result.failed_steps:
+                await self._record(collection_id, result.errors, synced=False)
+                await self._access.updated(collection_id, titles=False)
         return result
+
+    async def _record(
+        self, collection_id: int, error: str | None, *, synced: bool
+    ) -> None:
+        """Record how a sync ended; *synced* once the servers hold every change.
+
+        The steps after membership run without the collection's lock, so it can
+        be gone by then.
+        """
+        async with self._access.database.write_session() as session:
+            row = await CollectionRepository(session).get(collection_id)
+            if row is None or row.rule is None:
+                return
+            row.rule.last_synced_at = utc_now()
+            row.rule.last_error = error
+            if synced:
+                row.unsynced = row.unsynced_members = False
+            session.add(row)
 
     async def _apply(
         self,
         row: MediaCollection,
         rule: CollectionRule,
         policy: CollectionPolicy,
-        current: list[CollectionItem],
         scopes: list[LibraryScope],
     ) -> SyncOutcome:
         """Withhold a collection its set or season leaves out, else sync it."""
@@ -136,35 +148,33 @@ class RuleSync:
             await self._editor.retire_libraries(row),
             "the collection no longer spans that library",
         )
-        if row.deselected or inactive:
-            reason = (
-                "its group's set no longer selects it"
-                if row.deselected
-                else f"out of season, as it runs {start} to {end}"
+        if row.deselected:
+            await self._withhold(row, outcome, "its group's set no longer selects it")
+        elif inactive:
+            await self._withhold(
+                row, outcome, f"out of season, as it runs {start} to {end}"
             )
-            return await self._withhold(row, outcome, reason)
-        if row.kind is CollectionKind.SEPARATOR:
-            return await self._sync_separator(row, outcome)
-        if rule.smart:
-            return await self._sync_smart(row, rule, policy, scopes, outcome)
-        return await self._sync_regular(
-            row, rule, policy, current=current, scopes=scopes, outcome=outcome
-        )
+        elif row.kind is CollectionKind.SEPARATOR:
+            await self._sync_separator(row, outcome)
+        elif rule.smart:
+            await self._sync_smart(row, rule, policy, scopes, outcome)
+        else:
+            await self._sync_regular(row, rule, policy, scopes, outcome)
+        if not outcome.skipped and not outcome.withheld:
+            outcome.record(await self._editor.send_locked(row, policy))
+        return outcome
 
     async def _withhold(
         self, row: MediaCollection, outcome: SyncOutcome, reason: str
-    ) -> SyncOutcome:
+    ) -> None:
         """Take the collection off every server for *reason*, keeping it in Overture."""
         outcome.withheld = True
         if row.copies:
             outcome.deleted(await self._editor.withhold_locked(row), reason)
         else:
             outcome.held_back = f"kept off the servers: {reason}"
-        return outcome
 
-    async def _sync_separator(
-        self, row: MediaCollection, outcome: SyncOutcome
-    ) -> SyncOutcome:
+    async def _sync_separator(self, row: MediaCollection, outcome: SyncOutcome) -> None:
         """Keep an empty copy in each library, whatever the minimum."""
         for copy in self._access.servers.copies(row):
             created = copy.server_item_id is None
@@ -173,7 +183,7 @@ class RuleSync:
                 try:
                     created = not await self._editor.existing(row, copy, smart=False)
                     if created:
-                        server = await self._access.servers.collections(
+                        server = await self._access.provider_registry.collections(
                             copy.server_id
                         ).create(lead.library_id, row.title, lead.media_type, [])
                         copy.place(server.id, server.path)
@@ -183,11 +193,7 @@ class RuleSync:
             outcome.changes.append(
                 CopyChange(copy.server_id, copy.library_order, created=created)
             )
-        await self._save_placement(row)
-        outcome.record(
-            await self._editor.update_locked(row, saved_identity(row), push=True)
-        )
-        return outcome
+        await self._editor.record_placement(row)
 
     async def _sync_smart(
         self,
@@ -196,7 +202,7 @@ class RuleSync:
         policy: CollectionPolicy,
         scopes: list[LibraryScope],
         outcome: SyncOutcome,
-    ) -> SyncOutcome:
+    ) -> None:
         """Have Plex evaluate its copies; Overture evaluates other servers' copies.
 
         Only Plex keeps smart collections, so on another server the collection
@@ -227,20 +233,12 @@ class RuleSync:
                 limit=rule.item_limit,
             )
             placed, changes = await self._editor.place_members(
-                row, regular, wanted, policy.order_type
+                row, regular, wanted, policy.order_type, append=False
             )
             members += placed
             outcome.changes += changes
         kind = CollectionKind.SMART if smart else CollectionKind.REGULAR
         await self._editor.store_members(row, members, policy.order_type, kind=kind)
-        outcome.record(
-            await self._editor.update_locked(row, saved_identity(row), push=True)
-        )
-        # Labels go unused only when criteria change, which clears the last sync.
-        if rule.last_synced_at is None:
-            for scope in scopes:
-                await self._membership.prune_labels(scope.library_id, scope.media_type)
-        return outcome
 
     async def _place_smart(
         self,
@@ -250,7 +248,7 @@ class RuleSync:
         outcome: SyncOutcome,
     ) -> list[Held]:
         """Make Plex's smart *copy* select by *query*; return what it holds."""
-        collections = self._access.servers.collections(copy.server_id)
+        collections = self._access.provider_registry.collections(copy.server_id)
         lead = copy.lead
         smart = self._access.servers.smart(lead.library_id)
         before: set[str] = set()
@@ -286,19 +284,23 @@ class RuleSync:
         row: MediaCollection,
         rule: CollectionRule,
         policy: CollectionPolicy,
-        *,
-        current: list[CollectionItem],
         scopes: list[LibraryScope],
         outcome: SyncOutcome,
-    ) -> SyncOutcome:
-        was_smart = row.kind is CollectionKind.SMART
+    ) -> None:
+        """Make the servers' copies hold the members Overture selects."""
         wanted = await self._membership.wanted_in(
             scopes, order=policy.order_type, limit=rule.item_limit
         )
-        append = policy.sync_mode is SyncMode.APPEND and not was_smart
+        append = (
+            policy.sync_mode is SyncMode.APPEND and row.kind is not CollectionKind.SMART
+        )
         if append and row.unsynced_members:
             # Members chosen in Overture since the last sync replace the server's.
             chosen = {item.id for items in wanted.values() for item in items}
+            async with self._access.database.read_session() as session:
+                current = await CollectionItemRepository(session).members(
+                    stored_id(row)
+                )
             for item in current:
                 if item.id not in chosen and item.library_id in wanted:
                     wanted[item.library_id].append(item)
@@ -311,24 +313,25 @@ class RuleSync:
                 f"{member_count} of the {policy.minimum_items} titles its minimum needs"
             )
             if policy.delete_below_minimum and row.copies:
-                return await self._withhold(row, outcome, below)
+                await self._withhold(row, outcome, below)
+                return
             outcome.skipped = True
             outcome.held_back = f"{below}; " + (
                 "left on the servers as it is" if row.copies else "not created"
             )
-            return outcome
+            return
         await self._editor.replace_kind(row, smart=False)
-        await self._save_placement(row)
-        outcome.changes += await self._editor.set_members_locked(
-            row, wanted, policy.order_type, append=append
+        members, changes = await self._editor.place_members(
+            row,
+            self._access.servers.copies(row),
+            wanted,
+            policy.order_type,
+            append=append,
         )
-        outcome.record(
-            await self._editor.update_locked(row, saved_identity(row), push=True)
+        outcome.changes += changes
+        await self._editor.store_members(
+            row, members, policy.order_type, kind=CollectionKind.REGULAR
         )
-        if was_smart:
-            for scope in scopes:
-                await self._membership.prune_labels(scope.library_id, scope.media_type)
-        return outcome
 
     async def _appended_count(
         self, row: MediaCollection, wanted: Mapping[str, list[CollectionItem]]
@@ -336,18 +339,13 @@ class RuleSync:
         """How many titles *wanted* and what the servers hold make together."""
         titles: set[Held] = {item.id for items in wanted.values() for item in items}
         for server_id, server_item_id in copy_keys(row.copies):
-            if not self._access.servers.configured(server_id):
+            if not self._access.provider_registry.configured_server_id(server_id):
                 continue
-            held = await self._access.servers.collections(server_id).member_ids(
-                server_item_id
-            )
+            held = await self._access.provider_registry.collections(
+                server_id
+            ).member_ids(server_item_id)
             titles.update(await self._editor.held(server_id, held))
         return len(titles)
-
-    async def _save_placement(self, row: MediaCollection) -> None:
-        async with self._access.database.write_session() as session:
-            saved = await self._access.require(session, stored_id(row))
-            await store_placement(session, saved, row, self._access.provider_registry)
 
     async def _refresh_source_summary(
         self, rule: CollectionRule, row: MediaCollection
@@ -368,39 +366,27 @@ class RuleSync:
             saved.source_summary = summary
             session.add(saved)
 
-    async def _forget_gone_copies(self, row: MediaCollection) -> bool:
+    async def _forget_gone_copies(self, row: MediaCollection) -> None:
         """Forget the copies deleted on their server, so this sync makes them anew.
 
         A server sync forgets them too, but a collection's own sync may come
         first. Only a server's answer forgets a copy: one that cannot answer
-        keeps it, and the sync's write to it reports why. Returns whether any
-        were gone.
+        keeps it, and the sync's write to it reports why.
         """
         gone: set[CopyKey] = set()
         for key in copy_keys(row.copies):
-            if not self._access.servers.configured(key.server_id):
+            if not self._access.provider_registry.configured_server_id(key.server_id):
                 continue
             try:
-                held = await self._access.servers.collections(key.server_id).exists(
-                    key.server_item_id
-                )
+                held = await self._access.provider_registry.collections(
+                    key.server_id
+                ).exists(key.server_item_id)
             except MediaServerError:
                 continue
             if not held:
                 gone.add(key)
-        if not gone:
-            return False
-        async with self._access.database.write_session() as session:
-            saved = await CollectionRepository(session).clear_server_copies(
-                stored_id(row), utc_now(), gone
-            )
-            place_collection(saved, self._access.provider_registry)
-            session.add(saved)
-        for part in row.libraries:
-            if (part.server_id, part.server_item_id) in gone:
-                part.server_item_id = None
-                part.server_path = None
-        return True
+        if gone:
+            await self._editor.forget_copies(row, gone)
 
     async def _take_over_copies(self, row: MediaCollection) -> None:
         """Hold, where the collection has no copy, the server's one of it.
@@ -448,15 +434,13 @@ class RuleSync:
                 for part in saved.libraries:
                     if part.library_id in held:
                         part.server_item_id, part.server_path = held[part.library_id]
+                if row.kind is not CollectionKind.SEPARATOR and any(
+                    map(self._access.servers.plex, held)
+                ):
+                    # Plex's one of the other kind is replaced, not converted.
+                    row.kind = saved.kind = other.kind
                 place_collection(saved, self._access.provider_registry)
                 session.add(saved)
                 await CollectionRepository(session).delete_ids([stored_id(other)])
                 save_placement(row, saved)
             waiting -= held.keys()
-
-    async def _mark_synced(self, collection_id: int) -> None:
-        async with self._access.database.write_session() as session:
-            current = await CollectionRepository(session).get(collection_id)
-            if current is not None and (current.unsynced or current.unsynced_members):
-                current.unsynced = current.unsynced_members = False
-                session.add(current)

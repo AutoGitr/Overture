@@ -245,7 +245,7 @@ async def delete_collection_group(
 async def get_collection_group_policy(
     groups: CollectionGroupsDep, name: GroupPath
 ) -> CollectionGroupPolicy:
-    """Read a group's nullable overrides for the active media server."""
+    """Read what a group sets for its collections; null inherits the settings."""
     return await groups.policy(name)
 
 

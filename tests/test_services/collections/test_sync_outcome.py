@@ -2,9 +2,10 @@
 
 lazy import pytest
 
+lazy from overture.config import Settings
 lazy from overture.domain import JobOutcome
-lazy from overture.schemas.job_log import LogServer
 lazy from overture.services.collections.sync_outcome import CopyChange, SyncOutcome
+lazy from tests.helpers.collection_fakes import JellyfinProvider, Provider, TwoServers
 lazy from tests.helpers.sync_helpers import RecordedReport
 
 
@@ -29,7 +30,9 @@ def test_a_copys_entry_says_what_changed(
     assert change.entry("Movies") == (outcome, reason)
 
 
-async def test_a_failure_joins_the_entry_of_the_copy_it_happened_to() -> None:
+async def test_a_failure_joins_the_entry_of_the_copy_it_happened_to(
+    app_config: Settings,
+) -> None:
     outcome = SyncOutcome(
         changes=[CopyChange(1, ("1:a",), added=1, held=1)],
         held_back="left as it is",
@@ -45,5 +48,6 @@ async def test_a_failure_joins_the_entry_of_the_copy_it_happened_to() -> None:
 
     assert outcome.errors == "refused; unreachable"
     report = RecordedReport()
-    await outcome.report(report, "Saga", lambda server_id: LogServer(server_id, "Plex"))
+    servers = TwoServers(app_config, Provider(app_config), JellyfinProvider(app_config))
+    await outcome.report(report, "Saga", servers)
     assert (report[JobOutcome.ERROR], report[JobOutcome.SKIPPED]) == (2, 1)

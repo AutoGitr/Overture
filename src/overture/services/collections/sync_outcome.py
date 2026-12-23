@@ -1,13 +1,13 @@
 """What one collection's sync did on each media server, as its job log tells it."""
 
-lazy from collections.abc import Callable, Iterable
+lazy from collections.abc import Iterable
 lazy from dataclasses import dataclass, field
 lazy from typing import Self
 
 lazy from overture.domain import JobOutcome
 lazy from overture.jobs.progress_log import Report
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.schemas.job_log import LogServer
+lazy from overture.media_servers.registry import ProviderRegistry, log_server
 lazy from overture.services.collection_policy.copies import CollectionCopy
 
 
@@ -75,13 +75,16 @@ class SyncOutcome:
     skipped: bool = False
     #: The collection is off the servers, below its minimum or out of season.
     withheld: bool = False
+    #: The steps after membership that failed, each with why.
+    failed_steps: list[str] = field(default_factory=list[str])
     #: The names of the libraries its changes name, by ID.
     library_names: dict[str, str] = field(default_factory=dict[str, str])
 
     @property
     def errors(self) -> str | None:
-        """Why servers refused their copies' sync; ``None`` when none did."""
-        return "; ".join(c.error for c in self.changes if c.error is not None) or None
+        """Why servers refused their copies' sync and steps failed, if any did."""
+        refused = [change.error for change in self.changes if change.error is not None]
+        return "; ".join([*refused, *self.failed_steps]) or None
 
     def record(self, changes: Iterable[CopyChange]) -> None:
         """Add *changes*; a failure joins the entry of the copy it happened to."""
@@ -113,12 +116,9 @@ class SyncOutcome:
         self,
         report: Report,
         title: str,
-        servers: Callable[[int], LogServer],
+        registry: ProviderRegistry,
     ) -> None:
-        """Write one entry for each server collection the sync touched.
-
-        *servers* names a server by its database number.
-        """
+        """Write an entry for each server collection it touched and step that failed."""
         for change in self.changes:
             outcome, reason = change.entry(
                 ", ".join(self.library_names.get(i, i) for i in change.library_ids)
@@ -128,7 +128,9 @@ class SyncOutcome:
                 title,
                 reason,
                 finished=False,
-                server=servers(change.server_id),
+                server=log_server(registry.get(change.server_id)),
             )
+        for reason in self.failed_steps:
+            await report(JobOutcome.ERROR, title, reason, finished=False)
         if self.held_back is not None:
             await report(JobOutcome.SKIPPED, title, self.held_back, finished=False)

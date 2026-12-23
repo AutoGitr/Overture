@@ -235,8 +235,12 @@ class AssetRemover:
             await copy.provider.delete_art(copy.server_item_id, art_type)
             deleted.add((copy.provider.server_id, copy.server_item_id))
 
-    async def delete_collection_theme(self, row: MediaCollection) -> None:
+    async def delete_collection_theme(
+        self, row: MediaCollection, deleted: set[tuple[int, str]]
+    ) -> None:
         """Delete the theme Plex keeps for each of the collection's Plex copies.
+
+        *deleted* receives each copy as :meth:`delete_collection_art` fills it.
 
         Raises:
             ConflictError: When no server keeps themes to delete.
@@ -249,6 +253,7 @@ class AssetRemover:
                 themes := copy.provider.collections.themes, UploadThemes
             ):
                 await themes.delete(copy.server_item_id)
+                deleted.add((copy.provider.server_id, copy.server_item_id))
 
     async def delete_collection_theme_file(self, folder: Path, root: Path) -> bool:
         """Delete the theme file Jellyfin plays from the collection's folder.

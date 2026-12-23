@@ -1,9 +1,9 @@
 """Fakes of what collections work with: servers, sources, art and downloads."""
 
 lazy from collections.abc import Mapping, Sequence
-lazy from dataclasses import dataclass, field
+lazy from dataclasses import dataclass, field, replace
 lazy from datetime import date
-lazy from typing import override
+lazy from typing import Any, ClassVar, override
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -17,6 +17,7 @@ lazy from overture.domain import (
     CollectionOrder,
     FilterField,
     FilterOperator,
+    Integration,
     MediaType,
     ServerType,
     TmdbChart,
@@ -30,6 +31,7 @@ lazy from overture.integrations.arr import (
     ArrTitle,
 )
 lazy from overture.integrations.mdblist import MDBListClient, MdblistList
+lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import (
     TMDBClient,
     TmdbCollection,
@@ -51,17 +53,13 @@ lazy from overture.media_servers.plex.provider import (
     PlexProvider,
     PlexSmartCollections,
 )
+lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.art import (
     ArtCandidate,
     ArtSourcesResponse,
     SaveCollectionArtRequest,
 )
-lazy from overture.schemas.collections import (
-    ArrTagRead,
-    CollectionDetail,
-    CollectionRuleWrite,
-    CollectionUpdate,
-)
+lazy from overture.schemas.collections import ArrTagRead
 lazy from overture.schemas.common import Status, StatusResponse
 lazy from overture.schemas.criteria import (
     FieldCondition,
@@ -71,7 +69,9 @@ lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.collections.service import CollectionsService
 lazy from overture.services.downloads.queue import DownloadQueue, JobTarget, QueuedJob
+lazy from overture.services.needs import AssetNeeds
 lazy from overture.utils.errors import (
+    ConflictError,
     UpstreamError,
 )
 lazy from overture.utils.locks import KeyedLock
@@ -79,7 +79,12 @@ lazy from tests.helpers.media_servers import (
     TEST_SERVER_ID,
     server_of,
 )
-lazy from tests.helpers.runtime_helpers import RecordingPublisher
+lazy from tests.helpers.runtime_helpers import (
+    NoopProviderRegistry,
+    RecordingPublisher,
+    make_remover,
+    unused,
+)
 
 
 class FakeDownloads(DownloadQueue):
@@ -122,6 +127,9 @@ class Provider(PlexProvider):
         self.summaries: dict[str, str | None] = {}
         self.smart_filters: dict[str, str] = {}
         self.synced_labels: list[tuple[str, list[str], list[str]]] = []
+        #: The labels each item holds, by its ID.
+        self.labels: dict[str, set[str]] = {}
+        self.refuses_labels = False
         self.choices: dict[str, list[tuple[str, str]]] = {}
         #: The values each item holds per filter field, which a section's list
         #: of the field's values can leave out.
@@ -147,6 +155,32 @@ class Provider(PlexProvider):
             ),
             ServerSection("shows", "Shows", MediaType.SHOW, library_id="1:shows"),
         ]
+
+
+class JellyfinProvider(Provider):
+    """The fake server as Jellyfin, which keeps one collection for every library."""
+
+    server_type: ClassVar[ServerType] = ServerType.JELLYFIN
+    collections_span_libraries: ClassVar[bool] = True
+
+
+class TwoServers(ProviderRegistry):
+    """A registry serving the fixture's Plex server and a Jellyfin server beside it."""
+
+    def __init__(
+        self, app_config: Settings, plex: Provider, jellyfin: JellyfinProvider
+    ) -> None:
+        lead, second = plex.server, jellyfin.server
+        jellyfin.server_id = 2
+        super().__init__(
+            app_config=app_config.model_copy(update={"MEDIA_SERVERS": (lead, second)})
+        )
+        self.attach({lead.key: TEST_SERVER_ID, second.key: 2})
+        self._fakes = {TEST_SERVER_ID: plex, 2: jellyfin}
+
+    @override
+    def get(self, server_id: int) -> Provider:
+        return self._fakes[server_id]
 
 
 class FakeCollections(PlexCollections):
@@ -403,6 +437,7 @@ class Art(CollectionArtService):
 
 class FakeArrClient(ArrClient):
     def __init__(self, tag_id: int, label: str) -> None:
+        self._kind = Integration.RADARR if tag_id == 1 else Integration.SONARR
         self._tag = ArrTagRead(id=tag_id, label=label)
         self._configured = True
         self.closed = False
@@ -422,6 +457,8 @@ class FakeArrClient(ArrClient):
 
     @override
     async def titles(self) -> list[ArrTitle]:
+        if not self.configured:
+            raise ConflictError(self._kind.setup)
         return self.held
 
     @override
@@ -479,26 +516,58 @@ class Manager:
     ids: list[int] = field(default_factory=list[int])
 
 
-async def save_choices(
-    service: CollectionsService,
-    collection_id: int,
+def collections_service(
+    database: Database,
+    app_config: Settings,
+    provider: Provider,
     *,
-    title: str,
-    collection_group: str,
-    **choices: object,
-) -> CollectionDetail:
-    """Save the collection's page with these *choices* changed in its rule."""
-    saved = (await service.reader.get(collection_id)).rule
-    assert saved is not None
-    return await service.editor.update(
-        collection_id,
-        CollectionUpdate(
-            title=title,
-            collection_group=collection_group,
-            rule=CollectionRuleWrite.model_validate(
-                saved.model_dump(include=set(CollectionRuleWrite.model_fields))
-                | choices
-            ),
+    registry: ProviderRegistry | None = None,
+    **parts: Any,
+) -> CollectionsService:
+    """The collections service over *provider*, its other *parts* faked unless given."""
+    registry = registry or NoopProviderRegistry(provider)
+    collaborators: dict[str, Any] = {
+        "database": database,
+        "app_config": app_config,
+        "provider_registry": registry,
+        "needs": AssetNeeds(database=database, provider_registry=registry),
+        "publisher": RecordingPublisher(),
+        "downloads": FakeDownloads(),
+        "asset_locks": KeyedLock[int | str](),
+        "proxy_clients": unused(ProxyClientManager),
+        "tmdb": Tmdb(),
+        "mdblist": Lists(),
+        "remover": make_remover(provider, app_config=app_config, database=database),
+        "art": Art(),
+        "radarr": FakeArrClient(1, "4k"),
+        "sonarr": FakeArrClient(2, "anime"),
+        **parts,
+    }
+    return CollectionsService(**collaborators)
+
+
+def beside(
+    manager: Manager,
+    app_config: Settings,
+    provider: Provider | None = None,
+    registry: ProviderRegistry | None = None,
+) -> Manager:
+    """The fixture's collections, served by another *provider*: Jellyfin by default."""
+    provider = provider or JellyfinProvider(app_config)
+    return replace(
+        manager,
+        provider=provider,
+        service=collections_service(
+            manager.database,
+            app_config,
+            provider,
+            registry=registry,
+            publisher=manager.publisher,
+            downloads=manager.downloads,
+            asset_locks=manager.asset_locks,
+            tmdb=manager.tmdb,
+            mdblist=manager.lists,
+            art=manager.art,
         ),
     )
 
@@ -591,7 +660,14 @@ class FakeSmart(PlexSmartCollections):
         add: Mapping[str, Sequence[str]],
         remove_ids: list[str],
     ) -> None:
+        if self._server.refuses_labels:
+            raise MediaServerError("Label refused")
         self._server.synced_labels.append((label, sorted(add), remove_ids))
+        # Plex replaces an item's labels with those it is sent.
+        for item_id, others in add.items():
+            self._server.labels[item_id] = {*others, label}
+        for item_id in remove_ids:
+            self._server.labels[item_id].discard(label)
 
 
 #: The collection policy these tests are written against.

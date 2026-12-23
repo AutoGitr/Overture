@@ -245,20 +245,16 @@ class SourceResolver:
                 self._radarr if isinstance(source, RadarrTagSource) else self._sonarr
             )
             matches = await client.external_ids_for_tags(source.tags)
-            tmdb, tvdb, imdb = (
-                set(matches.tmdb_ids),
-                set(matches.tvdb_ids),
-                set(matches.imdb_ids),
-            )
+            tmdb = set(matches.tmdb_ids)
+            tvdb = set(matches.tvdb_ids)
+            imdb = set(matches.imdb_ids)
             return [
                 item.id
                 for item in items
                 if item.tmdb_id in tmdb or item.tvdb_id in tvdb or item.imdb_id in imdb
             ]
         ranked = await self.tmdb_ids(source, media_type, region=region)
-        rank: dict[int, int] = {}
-        for index, tmdb_id in enumerate(ranked):
-            rank.setdefault(tmdb_id, index)
+        rank = {tmdb_id: index for index, tmdb_id in enumerate(dict.fromkeys(ranked))}
         return [
             item.id
             for item in sorted(

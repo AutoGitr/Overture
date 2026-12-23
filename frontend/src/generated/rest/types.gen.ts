@@ -2786,7 +2786,7 @@ export type CollectionDownloadTarget = {
 /**
  * CollectionFieldRead
  *
- * A criteria field as the active server offers it.
+ * A criteria field as the servers offer it.
  */
 export type CollectionFieldRead = {
     /**

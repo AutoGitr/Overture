@@ -10,9 +10,7 @@ lazy from overture.collection_rules.fields import (
     dimension_available,
     field_available,
     field_label,
-    labelled_field,
     library_field_available,
-    plex_tests,
 )
 lazy from overture.config import Settings
 lazy from overture.domain import (
@@ -104,7 +102,8 @@ class CollectionDiscovery:
         return CollectionCapabilities(
             server_types=servers,
             spans_libraries=all(
-                self._access.servers.spans_libraries(server) for server in servers
+                self._access.provider_registry.spans_libraries(server)
+                for server in servers
             ),
             smart=plex,
             visibility=plex,
@@ -170,47 +169,43 @@ class CollectionDiscovery:
         Overture tests synced metadata; Plex smart collections also test what
         Plex itself filters on.
         """
-        tmdb = self._app_config.tmdb_configured
         plex = ServerType.PLEX in servers
         found: list[CollectionFieldRead] = []
         for field, spec in FIELDS.items():
-            if spec.tmdb and not tmdb:
+            if spec.tmdb and not self._app_config.tmdb_configured:
                 continue
             local_on = [
                 server
                 for server in servers
                 if field_available(field, server, media_type, smart=False)
             ]
-            tested = plex and plex_tests(field, ServerType.PLEX, media_type)
-            smart = plex and (ServerType.PLEX in local_on or tested)
-            if not (local_on or smart):
-                continue
-            found.append(
-                CollectionFieldRead.of(
-                    field,
-                    next(iter(local_on or servers)),
-                    media_type=media_type,
-                    local=bool(local_on),
-                    smart=smart,
-                    labelled=smart and not tested,
-                )
+            smart = plex and field_available(
+                field, ServerType.PLEX, media_type, smart=True
             )
+            if local_on or smart:
+                found.append(
+                    CollectionFieldRead.of(
+                        field,
+                        (local_on or servers)[0],
+                        media_type=media_type,
+                        local=bool(local_on),
+                        smart=smart,
+                    )
+                )
         return sorted(found, key=_by_label)
 
-    def filter_fields(
-        self, media_type: MediaType, servers: Sequence[ServerType]
-    ) -> list[CollectionFieldRead]:
-        """The fields a library filter of the media type can test on *servers*.
+    def filter_fields(self, media_type: MediaType) -> list[CollectionFieldRead]:
+        """The fields a library filter of the media type can test.
 
-        They are the synced metadata any of the servers holds and each title's
-        library status.
+        They are the synced metadata any configured server holds and each
+        title's library status.
         """
-        tmdb = self._app_config.tmdb_configured
+        servers = sorted(self._access.servers.configured_types())
         return sorted(
             (
                 CollectionFieldRead.of(field, available[0], media_type=media_type)
                 for field, spec in FIELDS.items()
-                if (tmdb or not spec.tmdb)
+                if (self._app_config.tmdb_configured or not spec.tmdb)
                 and (
                     available := [
                         server
@@ -373,7 +368,6 @@ class CollectionDiscovery:
         advice = [
             recommend_kind(
                 library.criteria,
-                self.capabilities(types[library.library_id], [library.library_id]),
                 media_type=types[library.library_id],
                 order=policy.order_type,
             )
@@ -395,9 +389,7 @@ class CollectionDiscovery:
     async def preview(self, body: CollectionPreviewRequest) -> CollectionPreview:
         """What each library's criteria select."""
         rule = body.rule
-        scopes = await self._access.libraries.scopes(
-            rule.libraries, body.collection_id, smart=rule.smart
-        )
+        scopes = await self._access.libraries.scopes(rule.libraries, body.collection_id)
         async with self._access.database.read_session() as session:
             group = (
                 (await self._access.require(session, body.collection_id)).group
@@ -428,11 +420,7 @@ class CollectionDiscovery:
         # Plex answers for a smart collection, so the preview is what it shows;
         # lists and fields Plex lacks only become labels Plex can test once the
         # collection is saved.
-        plex_native = not criteria.source_conditions() and not any(
-            labelled_field(condition.field, server, media_type)
-            for condition in criteria.field_conditions()
-        )
-        if smart and plex_native:
+        if smart and not self._membership.labels(library_id, media_type, criteria):
             total, ids = await self._access.servers.smart(library_id).find_matching(
                 library_id,
                 media_type,

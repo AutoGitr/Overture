@@ -61,6 +61,7 @@ vi.mock("../../../../lib/router/routes", () => ({
   goToItemThemes: vi.fn(),
   goToSeason: vi.fn(),
   route: { pathname: "/movies/1-alien/themes" },
+  navigationCount: () => 0,
   routedItemId: () => routed.itemId,
   routedItem: () => ({ kind: "item", id: routed.itemId }),
   routeScope: () => ({ source: "library", tab: "movie", mode: "items" }),

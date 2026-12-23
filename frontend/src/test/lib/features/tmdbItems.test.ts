@@ -32,6 +32,7 @@ vi.mock("../../../lib/router/routes", () => ({
   goToItemView: vi.fn(),
   goToSeason: vi.fn(),
   route: { pathname: "/movies/tmdb-603-matrix/art/poster" },
+  navigationCount: () => 0,
   routedItemId: () => null,
   routedItem: () => ({ kind: "tmdb", tmdbId: 603 }),
   routedItemView: () => routed.view,

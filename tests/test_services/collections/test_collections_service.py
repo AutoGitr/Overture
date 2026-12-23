@@ -1,6 +1,7 @@
 """Coverage for collection listing, theme, matching, monitoring and image actions."""
 
 lazy from collections.abc import Collection
+lazy from contextlib import nullcontext
 lazy from datetime import date
 lazy from pathlib import Path
 lazy from typing import Any, get_args, override
@@ -29,9 +30,6 @@ lazy from overture.domain import (
     ThemeIdSource,
     ThemeRunSource,
 )
-lazy from overture.integrations.mdblist import MDBListClient
-lazy from overture.integrations.proxy import ProxyClientManager
-lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.media_servers.adapters import ProviderImageRequest
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.jellyfin import JellyfinProvider
@@ -49,21 +47,22 @@ lazy from overture.schemas.collections import (
 lazy from overture.schemas.common import Status
 lazy from overture.schemas.criteria import FilterGroup, MdblistSource, SourceCondition
 lazy from overture.schemas.removal import AssetRemoval
-lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.collections import reader
-lazy from overture.services.collections import service as module
+lazy from overture.services.collections.service import CollectionsService
 lazy from overture.services.downloads.queue import JobTarget
-lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.served import ServedBytes
 lazy from overture.utils.art_urls import PublicArtUrl
 lazy from overture.utils.errors import (
     ConflictError,
     NotFoundError,
 )
-lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.asset_run_helpers import disable_catalog, enable_catalog
-lazy from tests.helpers.collection_fakes import FakeDownloads, Manager
+lazy from tests.helpers.collection_fakes import (
+    FakeDownloads,
+    Manager,
+    collections_service,
+)
 lazy from tests.helpers.collection_helpers import (
     library_rule,
     managing_rule,
@@ -80,8 +79,6 @@ lazy from tests.helpers.media_servers import TEST_SERVER_ID, configure, server_o
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
     RecordingPublisher,
-    make_remover,
-    unused,
 )
 
 
@@ -134,31 +131,12 @@ def _service(
     app_config: Settings,
     database: Database,
     provider: Any | None = None,
-    publisher: RecordingPublisher | None = None,
-    downloads: FakeDownloads | None = None,
     supported: bool = True,
-) -> module.CollectionsService:
-    registry = NoopProviderRegistry(
-        provider or FakePlex(app_config=app_config), collections=supported
-    )
-    return module.CollectionsService(
-        asset_locks=KeyedLock[int | str](),
-        needs=AssetNeeds(database=database, provider_registry=registry),
-        tmdb=unused(TMDBClient),
-        mdblist=unused(MDBListClient),
-        remover=make_remover(
-            provider or FakePlex(app_config=app_config),
-            app_config=app_config,
-            database=database,
-        ),
-        art=unused(CollectionArtService),
-        database=database,
-        provider_registry=registry,
-        publisher=publisher or RecordingPublisher(),
-        downloads=downloads or FakeDownloads(),
-        proxy_clients=unused(ProxyClientManager),
-        app_config=app_config,
-    )
+    **parts: Any,
+) -> CollectionsService:
+    served: Any = provider or FakePlex(app_config=app_config)
+    registry = NoopProviderRegistry(served, collections=supported)
+    return collections_service(database, app_config, served, registry=registry, **parts)
 
 
 async def _collection(
@@ -491,8 +469,9 @@ async def test_proxy_collection_image_delegates_to_proxy_provider_image(
 FOLDER = Destination(TEST_SERVER_ID, "opaque-id", DeliveryChannel.FILE)
 
 
+@pytest.mark.parametrize("refused", [False, True])
 async def test_jellyfin_detail_validates_the_mount_and_deleting_clears_file_facts(
-    tmp_path: Path, *, app_config: Settings, database: Database
+    tmp_path: Path, *, app_config: Settings, database: Database, refused: bool
 ) -> None:
     refreshed: list[str] = []
 
@@ -538,15 +517,22 @@ async def test_jellyfin_detail_validates_the_mount_and_deleting_clears_file_fact
     folder.mkdir()
     (folder / "theme.mp3").write_bytes(b"ID3audio")
     assert (await service.reader.get(1)).theme_writable
-    await service.themes.remove(1, AssetRemoval(delete_file=True))
+    # A server refusing afterwards keeps the choice, though the file is gone.
+    with pytest.raises(ConflictError) if refused else nullcontext():
+        await service.themes.remove(
+            1, AssetRemoval(delete_file=True, delete_from_server=refused)
+        )
     assert not (folder / "theme.mp3").exists()
     assert refreshed == ["opaque-id"]
     async with database.read_session() as session:
         row = await session.get(MediaCollection, 1)
         assert row is not None
-        assert theme_of(row).youtube_id is None
+        assert theme_of(row).youtube_id == ("a" * 11 if refused else None)
         found = delivery(theme_of(row), FOLDER)
         assert found is None or found.observed_hash is None
+    # With no file left to delete, the server has nothing to read again.
+    await service.themes.remove(1, AssetRemoval(delete_file=True, forget=False))
+    assert refreshed == ["opaque-id"]
 
 
 @pytest.mark.parametrize(
@@ -568,7 +554,7 @@ async def test_every_bulk_operation_has_a_handler(
         }
     )
     result = await _service(app_config=app_config, database=database).bulk.run(body)
-    assert list(result.errors) == [404]
+    assert [*result.errors, *result.collection_ids] == [404]
 
 
 async def test_a_source_two_conditions_name_is_read_once(

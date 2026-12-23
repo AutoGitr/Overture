@@ -39,15 +39,9 @@ class LibraryFilters:
         self._discovery = discovery
 
     def capabilities(self, media_type: MediaType) -> LibraryFilterCapabilities:
-        """The fields and sources a custom filter of the media type can test.
-
-        A filter tests the titles of every library, so it offers what any
-        configured server's titles hold.
-        """
+        """The fields and sources a custom filter of the media type can test."""
         return LibraryFilterCapabilities(
-            fields=self._discovery.filter_fields(
-                media_type, sorted(self._access.servers.configured_types())
-            ),
+            fields=self._discovery.filter_fields(media_type),
             sources=self._discovery.capabilities(media_type).sources,
         )
 

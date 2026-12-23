@@ -17,6 +17,7 @@ import {
   goToSeason,
   seasonView,
   navigate,
+  navigationCount,
   route,
   routedCollectionId,
   routedItem,
@@ -53,6 +54,17 @@ describe("route helpers", () => {
 
     goToCollectionsList();
     await expectPath("/collections");
+  });
+
+  it("counts a navigation while the page being left still shows", async () => {
+    const before = navigationCount();
+
+    goToLibrary("show");
+
+    expect(navigationCount()).toBe(before + 1);
+    expect(route.pathname).toBe("/movies");
+    await expectPath("/shows");
+    expect(navigationCount()).toBe(before + 1);
   });
 
   it("closes a collection without leaving the group the sidebar is in", async () => {

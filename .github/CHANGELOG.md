@@ -10,6 +10,22 @@
 
 - **Artwork and themes:** Deleting an image or theme no longer ends in an error when its file is gone but a media server could not be told to refresh, and open pages show it gone.
 - **Audit:** The reason a fix failed never shows a credential.
+- **Collections:** A title that several conditions of Plex smart collections pick through Overture's own labels keeps all of those labels, instead of only the last, so it no longer drops out of the other collections. Labels no collection uses are removed.
+- **Collections:** Collections that give their titles the same **Member label**, such as `{group}`, no longer take it from each other's titles at every sync.
+- **Collections:** A collection that spans a server taken out of `MEDIA_SERVERS` can be synced, edited and deleted on the others, alone or with its group, and its missing titles requested.
+- **Collections:** A collection that takes over a Plex collection with its title syncs when one is smart and the other regular, instead of failing every time.
+- **Collections:** A set can merge TMDB franchises, and give merged values the name one of them had. It goes on past a collection it cannot save, names it in the log, and never gives a collection a title another one has.
+- **Collections:** A group whose set cannot run, such as while TMDB is down, is saved without an error, and its collections still sync.
+- **Collections:** An adoption that is refused changes nothing, instead of leaving the collection half adopted. An adopted collection shows as unsynced until its first sync.
+- **Collections:** **Request missing** goes on when one library's titles cannot be requested, and names what failed. A sync reports it too.
+- **Collections:** When a step after a sync fails, such as automatic art, the log still says what the sync did on each server and what a server refused.
+- **Collections:** One collection whose title gives no Radarr or Sonarr tag, such as a title in Japanese, no longer keeps the others from being tagged.
+- **Collections:** A sync stopped halfway is no longer shown as done.
+- **Collections:** Moving a collection to another group and editing its criteria in one save follows the new group's settings.
+- **Collections:** Deleting a collection's theme shows what was deleted when a server refuses the rest.
+- **Collections:** Deleting a group whose separator the server keeps says so, and shows at once what became of its collections.
+- **Collections:** Exporting leaves out a collection or set whose library is gone, and says so, instead of failing.
+- **Interface:** Auto-advance no longer takes you back when you open another page right after choosing art or a theme.
 - **Live updates:** Overture stays connected with thousands of downloads queued, instead of dropping every browser as it opens.
 - **Notifications:** A rule for scheduled runs only is told of scheduled backups and OvertureDB syncs too.
 - **Notifications:** Renaming or deleting files the Renamer found, or fixing audit results, no longer sends the notification of the finished run again.

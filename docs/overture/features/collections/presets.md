@@ -66,9 +66,9 @@ it:
 ```
 
 Export leaves out, saying why, collections that test folders or collection
-IDs, those whose libraries of one media type have different criteria, those a
-set makes, and uploaded or generated art. It warns about label conditions
-another install may lack.
+IDs, those that use a library that is gone, those whose libraries of one media
+type have different criteria, those a set makes, and uploaded or generated art.
+It warns about label conditions another install may lack.
 
 ## Contributing a preset
 

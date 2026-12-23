@@ -1,6 +1,6 @@
 """Conversions between stored collection rules and the criteria they hold."""
 
-lazy from collections.abc import Mapping, Sequence
+lazy from collections.abc import Iterable, Mapping, Sequence
 lazy from itertools import batched
 
 lazy from overture.db.models.collection_group import CollectionGroup
@@ -10,7 +10,6 @@ lazy from overture.domain import (
     FilterField,
     FilterOperator,
     MediaType,
-    SourceType,
     library_server,
 )
 lazy from overture.repositories.collection_items import CollectionItem
@@ -32,27 +31,39 @@ lazy from overture.schemas.criteria import (
     TmdbItemSource,
 )
 lazy from overture.schemas.validators import check_group_name
-lazy from overture.utils.errors import InvalidRequestError
+lazy from overture.utils.errors import ConflictError, InvalidRequestError
 lazy from overture.utils.present import present
 
 
-def title_taken(title: str) -> str:
-    """Why a collection cannot be titled *title*: a library of it has one so titled."""
-    return f"One of its libraries already has a collection titled {title}"
+def refuse_taken(
+    title: str, library_ids: Iterable[str], others: Iterable[MediaCollection]
+) -> None:
+    """Refuse a title one of the *others* has in one of these libraries.
 
+    A title names one collection in a library on the server, so two would
+    become one there. A collection its set deselected leaves the server, so
+    its title is free, as for the value it was merged into.
 
-#: Sources whose order is meaningful, which a new rule keeps by default.
-ORDERED_SOURCES = frozenset(
-    {SourceType.MDBLIST, SourceType.TMDB_LIST, SourceType.TMDB_ITEM}
-)
+    Raises:
+        ConflictError: When the title is taken.
+    """
+    libraries = set(library_ids)
+    if any(
+        not row.deselected
+        and row.title.casefold() == title.casefold()
+        and not libraries.isdisjoint(row.library_ids)
+        for row in others
+    ):
+        raise ConflictError(
+            f"One of its libraries already has a collection titled {title}"
+        )
 
 
 def library_criteria(row: MediaCollection) -> list[CollectionLibraryCriteria]:
     """What each library selects; a library on its way out selects nothing."""
     return [
         CollectionLibraryCriteria(
-            library_id=part.library_id,
-            criteria=FilterGroup.model_validate(part.criteria),
+            library_id=part.library_id, criteria=criteria_of(part)
         )
         for part in row.libraries
         if part.criteria is not None
@@ -105,8 +116,9 @@ def managed_rule(row: MediaCollection) -> CollectionRule:
     return present(row.rule, f"The rule of {row.title}")
 
 
-def rule_read(rule: CollectionRule, row: MediaCollection) -> CollectionRuleRead:
-    """Return *rule* as the API reads it, with *row*'s libraries."""
+def rule_read(row: MediaCollection) -> CollectionRuleRead:
+    """Return the rule of a collection Overture manages as the API reads it."""
+    rule = managed_rule(row)
     return CollectionRuleRead(
         **rule.model_dump(exclude={"id", "collection_id", "smart", "item_limit"}),
         libraries=library_criteria(row),

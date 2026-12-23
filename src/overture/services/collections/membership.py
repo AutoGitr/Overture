@@ -1,12 +1,10 @@
 """Which items criteria select, and the labels and queries Plex evaluates them by."""
 
-lazy from collections.abc import Sequence
+lazy from collections.abc import Iterable, Mapping, Sequence
 lazy from itertools import batched
 
-lazy from sqlmodel import col, select
-
 lazy from overture.collection_rules.fields import labelled_field
-lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.media_collection import CollectionLibrary
 lazy from overture.db.session import CHUNK_SIZE
 lazy from overture.domain import (
     CollectionOrder,
@@ -15,6 +13,7 @@ lazy from overture.domain import (
     MediaType,
     ServerType,
     TermKind,
+    library_server,
 )
 lazy from overture.media_servers.plex.query import (
     choice_keys,
@@ -47,6 +46,7 @@ lazy from overture.services.collections.sources import (
     source_label,
 )
 lazy from overture.utils.errors import InvalidRequestError
+lazy from overture.utils.failures import attempt
 lazy from overture.utils.time import local_now
 
 
@@ -74,6 +74,9 @@ def display_order(
         return items
     return order_items(items, order)
 
+
+#: Every label of a library's items.
+_LABELS = TermSelection(frozenset({TermKind.LABEL}))
 
 #: The fields that test which other collections hold a title.
 _COLLECTION_FIELDS = frozenset({FilterField.COLLECTION, FilterField.IN_COLLECTION})
@@ -179,78 +182,64 @@ class Membership:
             for scope in scopes
         }
 
-    async def sync_label(
+    async def sync_labels(
         self,
         library_id: str,
         media_type: MediaType,
-        label: str,
-        wanted_ids: set[int],
-        items: list[CollectionItem],
+        wanted: Mapping[str, set[int]],
     ) -> None:
-        """Put the label on exactly the wanted items, on Plex and locally.
+        """Put each label on exactly its *wanted* items of a library, on Plex and here.
 
-        The label is the library's server's; the title keeps it too where that
-        server leads, as a sync would.
+        Plex replaces an item's labels with those it is sent, so each label
+        goes beside what the item holds by then, the labels before it included.
         """
-        folded = label.casefold()
-        labeled = {
-            item.id
-            for item in items
-            if any(
-                existing.casefold() == folded
-                for existing in item.values(TermKind.LABEL)
+        async with self._access.database.read_session() as session:
+            items = await CollectionItemRepository(session).library_items(
+                media_type, library_id, _LABELS
             )
-        }
-        by_id = {item.id: item for item in items}
-        add = {
-            server_id: list(by_id[i].values(TermKind.LABEL))
-            for i in wanted_ids - labeled
-            if i in by_id and (server_id := by_id[i].server_item_id)
-        }
-        remove = sorted(
-            server_id
-            for i in labeled - wanted_ids
-            if (server_id := by_id[i].server_item_id)
-        )
-        if not add and not remove:
-            return
-        provider = self._access.servers.library_provider(library_id)
-        await self._access.servers.smart(library_id).sync_labels(
-            library_id, media_type, label, add=add, remove_ids=remove
-        )
-        changed = sorted(
-            ((wanted_ids - labeled) & by_id.keys()) | (labeled - wanted_ids)
-        )
-        for batch in batched(changed, CHUNK_SIZE, strict=False):
+        server_ids = {item.id: item.server_item_id for item in items}
+        held = {item.id: list(item.values(TermKind.LABEL)) for item in items}
+        for label, ids in wanted.items():
+            folded = label.casefold()
+            labeled = {
+                item_id
+                for item_id, labels in held.items()
+                if folded in map(str.casefold, labels)
+            }
+            add, remove = (held.keys() & ids) - labeled, labeled - ids
+            if not add and not remove:
+                continue
+            await self._access.servers.smart(library_id).sync_labels(
+                library_id,
+                media_type,
+                label,
+                add={server_ids[item_id]: held[item_id] for item_id in add},
+                remove_ids=sorted(server_ids[item_id] for item_id in remove),
+            )
+            await self._store_label(library_id, label, add=add, remove=remove)
+            for item_id in add | remove:
+                others = [
+                    entry for entry in held[item_id] if entry.casefold() != folded
+                ]
+                held[item_id] = [*others, label] if item_id in add else others
+
+    async def _store_label(
+        self, library_id: str, label: str, *, add: set[int], remove: set[int]
+    ) -> None:
+        """Record a label Plex now holds on *add*, and holds no more on *remove*.
+
+        The title keeps it too where its library's server leads, as a sync would.
+        """
+        server_id = library_server(library_id)
+        for batch in batched(sorted(add | remove), CHUNK_SIZE, strict=False):
             async with self._access.database.write_session() as session:
                 copies = CopyRepository(session)
-                await copies.relabel(library_id, batch, label, wanted_ids)
-                leads = await copies.leads(batch)
-                led = [
-                    item_id
-                    for item_id in batch
-                    if (lead := leads.get(item_id)) is not None
-                    and lead.server_id == provider.server_id
-                ]
-                terms = TermRepository(session)
-                held = await terms.values_by_item(led, TermKind.LABEL)
-                stored = await session.exec(
-                    select(col(MediaItem.id)).where(col(MediaItem.id).in_(led))
-                )
-                await terms.assign_many(
+                await copies.relabel(library_id, batch, label, add)
+                await TermRepository(session).assign_many(
                     {
-                        item_id: {
-                            TermKind.LABEL: [
-                                *(
-                                    entry
-                                    for entry in held.get(item_id, ())
-                                    if entry.casefold() != folded
-                                ),
-                                *([label] if item_id in wanted_ids else []),
-                            ]
-                        }
-                        for item_id in stored.all()
-                        if item_id is not None
+                        item_id: {TermKind.LABEL: lead.labels}
+                        for item_id, lead in (await copies.leads(batch)).items()
+                        if lead.server_id == server_id
                     }
                 )
 
@@ -263,31 +252,44 @@ class Membership:
         items Overture finds them to match. Only Plex libraries have smart
         collections, so a library on another server needs none.
         """
-        server = self._access.servers.server_type(library_id)
-        if server is not ServerType.PLEX:
+        if not self._access.servers.plex(library_id):
             return {}
-        labels = {
+        return {
             condition.key: source_label(condition)
             for condition in criteria.source_conditions()
+        } | {
+            condition.key: condition_label(condition)
+            for condition in criteria.field_conditions()
+            if labelled_field(condition.field, ServerType.PLEX, media_type)
         }
-        labels.update(
-            {
-                condition.key: condition_label(condition)
-                for condition in criteria.field_conditions()
-                if labelled_field(condition.field, server, media_type)
-            }
-        )
-        return labels
 
-    async def prune_labels(self, library_id: str, media_type: MediaType) -> None:
-        """Remove Overture's labels no smart collection in the library filters on."""
-        if not self._access.servers.plex(library_id):
-            return
+    async def prune_labels(self, parts: Iterable[CollectionLibrary]) -> None:
+        """Remove Overture's labels no smart collection filters on from *parts*.
+
+        A library whose server refuses keeps them until the next change to a
+        collection there, as an unused label changes no collection.
+        """
+        for part in parts:
+            if self._access.servers.plex(part.library_id):
+                await attempt(
+                    f"Removing unused labels from library {part.library_id}",
+                    self._prune_library(part.library_id, part.media_type),
+                )
+
+    async def _prune_library(self, library_id: str, media_type: MediaType) -> None:
         async with self._access.database.read_session() as session:
-            repo = CollectionRepository(session)
-            used = {
+            kept = [
                 label
-                for row in await repo.list_all()
+                for label in await CollectionItemRepository(session).term_counts(
+                    media_type, [library_id], TermKind.LABEL
+                )
+                if label.casefold().startswith(SOURCE_LABEL_PREFIX)
+            ]
+            if not kept:
+                return
+            used = {
+                label.casefold()
+                for row in await CollectionRepository(session).list_all()
                 if row.rule is not None and row.rule.smart
                 for part in row.libraries
                 if part.library_id == library_id and part.criteria is not None
@@ -295,17 +297,11 @@ class Membership:
                     library_id, media_type, criteria_of(part)
                 ).values()
             }
-            items = await CollectionItemRepository(session).library_items(
-                media_type, library_id, TermSelection(frozenset({TermKind.LABEL}))
-            )
-        stale = {
-            label
-            for item in items
-            for label in item.values(TermKind.LABEL)
-            if label.startswith(SOURCE_LABEL_PREFIX) and label not in used
-        }
-        for label in sorted(stale):
-            await self.sync_label(library_id, media_type, label, set(), items)
+        await self.sync_labels(
+            library_id,
+            media_type,
+            {label: set() for label in kept if label.casefold() not in used},
+        )
 
     async def smart_query(
         self, scope: LibraryScope, order: CollectionOrder, limit: int | None
@@ -325,9 +321,11 @@ class Membership:
             fields = {
                 condition.key: condition for condition in criteria.field_conditions()
             }
-            for key, label in labels.items():
-                wanted = (
-                    {
+            await self.sync_labels(
+                library_id,
+                media_type,
+                {
+                    label: {
                         item.id
                         for item in evaluate(
                             items, FilterGroup(conditions=[fields[key]]), context
@@ -335,16 +333,11 @@ class Membership:
                     }
                     if key in fields
                     else set(resolved[key])
-                )
-                await self.sync_label(library_id, media_type, label, wanted, items)
-        return await self._compile(
-            library_id,
-            media_type,
-            criteria=criteria,
-            order=order,
-            limit=limit,
-            labels=labels,
-            items=items,
+                    for key, label in labels.items()
+                },
+            )
+        return await self.plex_filter(
+            library_id, media_type, criteria, items, order, limit=limit, labels=labels
         )
 
     async def plex_filter(
@@ -354,32 +347,15 @@ class Membership:
         criteria: FilterGroup,
         items: Sequence[CollectionItem],
         order: CollectionOrder,
-    ) -> str:
-        """Compile criteria Plex tests itself into the query Plex evaluates.
-
-        *items* are the library's, holding the values the criteria test.
-        """
-        return await self._compile(
-            library_id,
-            media_type,
-            criteria=criteria,
-            order=order,
-            limit=None,
-            labels={},
-            items=items,
-        )
-
-    async def _compile(
-        self,
-        library_id: str,
-        media_type: MediaType,
         *,
-        criteria: FilterGroup,
-        order: CollectionOrder,
-        limit: int | None,
-        labels: dict[str, str],
-        items: Sequence[CollectionItem],
+        limit: int | None = None,
+        labels: Mapping[str, str] = frozendict(),
     ) -> str:
+        """Compile criteria into the query Plex evaluates.
+
+        *items* are the library's, holding the values the criteria test, and
+        *labels* stand for the conditions Plex cannot test (see :meth:`labels`).
+        """
         smart = self._access.servers.smart(library_id)
         choices = {
             key: choice_keys(

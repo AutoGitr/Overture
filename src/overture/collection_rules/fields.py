@@ -729,7 +729,7 @@ def field_label(field: FilterField, server: ServerType) -> str:
     return _SERVER_LABELS.get((server, field), FIELDS[field].label)
 
 
-def plex_tests(field: FilterField, server: ServerType, media_type: MediaType) -> bool:
+def plex_tests(field: FilterField, media_type: MediaType) -> bool:
     """Whether Plex smart collections test the field themselves.
 
     Overture reads a TMDB fact from TMDB, and offers TMDB's values for it, so
@@ -740,8 +740,7 @@ def plex_tests(field: FilterField, server: ServerType, media_type: MediaType) ->
     spec = FIELDS[field]
     plex = spec.plex
     return (
-        server is ServerType.PLEX
-        and not spec.tmdb
+        not spec.tmdb
         and plex is not None
         and plex.filterable
         and (
@@ -762,9 +761,7 @@ def field_available(
     spec = FIELDS[field]
     local = media_type in spec.media_types and server in spec.local
     if smart:
-        return server is ServerType.PLEX and (
-            local or plex_tests(field, server, media_type)
-        )
+        return server is ServerType.PLEX and (local or plex_tests(field, media_type))
     return local
 
 
@@ -783,7 +780,7 @@ def labelled_field(
 ) -> bool:
     """Whether smart collections test the field through Overture's labels."""
     return field_available(field, server, media_type, smart=True) and not plex_tests(
-        field, server, media_type
+        field, media_type
     )
 
 
@@ -882,7 +879,7 @@ def dimension_available(
 
 
 #: Orders Overture computes from synced metadata for regular collections.
-_LOCAL_ORDER_FIELDS: frozendict[str, FilterField | None] = frozendict(
+_LOCAL_ORDER_FIELDS: frozendict[str, FilterField] = frozendict(
     {
         "release": FilterField.RELEASED,
         "title": FilterField.TITLE,
@@ -895,7 +892,6 @@ _LOCAL_ORDER_FIELDS: frozendict[str, FilterField | None] = frozendict(
         "last_played": FilterField.LAST_PLAYED,
         "episode_added": FilterField.EPISODE_ADDED,
         "unplayed_episodes": FilterField.UNPLAYED_EPISODES,
-        "random": None,
     }
 )
 
@@ -929,22 +925,18 @@ def available_orders(
         return [
             order for order in CollectionOrder if order in SERVER_NATIVE_ORDERS[server]
         ]
-    return [
-        order
-        for order in CollectionOrder
-        if (order is CollectionOrder.CUSTOM and not smart)
-        or (
-            order is not CollectionOrder.CUSTOM
-            and (
-                (field := order_field(order)) is None
-                or (
-                    _plex_sorts_by(field, media_type)
-                    if smart
-                    else field_available(field, server, media_type, smart=False)
-                )
-            )
-        )
-    ]
+
+    def keeps(order: CollectionOrder) -> bool:
+        if order is CollectionOrder.CUSTOM:
+            return not smart
+        field = order_field(order)
+        if field is None:
+            return True
+        if smart:
+            return _plex_sorts_by(field, media_type)
+        return field_available(field, server, media_type, smart=False)
+
+    return [order for order in CollectionOrder if keeps(order)]
 
 
 def kept_order(

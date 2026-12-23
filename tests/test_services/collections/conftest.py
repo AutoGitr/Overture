@@ -8,10 +8,7 @@ lazy from pydantic import SecretStr
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.domain import MediaType
-lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.repositories.libraries import LibraryRepository
-lazy from overture.services.collections.service import CollectionsService
-lazy from overture.services.needs import AssetNeeds
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_fakes import (
@@ -22,18 +19,14 @@ lazy from tests.helpers.collection_fakes import (
     Manager,
     Provider,
     Tmdb,
+    collections_service,
     settings_row,
 )
 lazy from tests.helpers.media_servers import (
     TEST_SERVER_ID,
     served_item,
 )
-lazy from tests.helpers.runtime_helpers import (
-    NoopProviderRegistry,
-    RecordingPublisher,
-    make_remover,
-    unused,
-)
+lazy from tests.helpers.runtime_helpers import RecordingPublisher
 lazy from tests.helpers.term_helpers import assign
 
 
@@ -57,6 +50,7 @@ async def manager(database: Database, keyed_config: Settings) -> Manager:
     art = Art()
     downloads = FakeDownloads()
     radarr = FakeArrClient(1, "4k")
+    asset_locks = KeyedLock[int | str]()
     async with database.write_session() as session:
         # A sync records the server's libraries before anything else.
         await LibraryRepository(session).record(
@@ -95,23 +89,17 @@ async def manager(database: Database, keyed_config: Settings) -> Manager:
         await assign(session, show, genre=["Animation"])
         await session.flush()
         ids = [item.id or 0 for item in items]
-    registry = NoopProviderRegistry(provider)
-    asset_locks = KeyedLock[int | str]()
-    service = CollectionsService(
-        needs=AssetNeeds(database=database, provider_registry=registry),
-        database=database,
-        provider_registry=registry,
+    service = collections_service(
+        database,
+        keyed_config,
+        provider,
         publisher=publisher,
         downloads=downloads,
         asset_locks=asset_locks,
-        proxy_clients=unused(ProxyClientManager),
-        app_config=keyed_config,
         tmdb=tmdb,
         mdblist=lists,
-        remover=make_remover(provider, app_config=keyed_config, database=database),
         art=art,
         radarr=radarr,
-        sonarr=FakeArrClient(2, "anime"),
     )
     return Manager(
         service,

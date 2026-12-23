@@ -5,32 +5,36 @@ step is a new :class:`PostSyncStep`, not a change to the sync itself.
 """
 
 lazy from collections.abc import Sequence
+lazy from contextlib import suppress
 lazy from dataclasses import dataclass
 lazy from typing import ClassVar, Protocol, override
 
-lazy from overture.collection_rules.formats import format_arr_tag, format_member_tag
+lazy from overture.collection_rules.formats import (
+    InvalidFormatError,
+    format_arr_tag,
+    format_member_tag,
+)
 lazy from overture.db.ledger import missing_deliveries, read_asset, selection
-lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.media_collection import MediaCollection
-lazy from overture.db.models.settings import AppSettings, get_app_settings
+lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     ITEM_ART_TYPES,
     ArtSource,
     ArtType,
     CollectionKind,
-    MediaType,
     ServerAsset,
-    TermKind,
 )
 lazy from overture.repositories.collection_items import (
     CollectionItem,
     CollectionItemRepository,
-    TermSelection,
 )
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.art import ArtCandidate, SaveCollectionArtRequest
-lazy from overture.schemas.collections import SetCollectionThemeRequest
+lazy from overture.schemas.collections import (
+    CollectionRequest,
+    SetCollectionThemeRequest,
+)
 lazy from overture.services.art.collection_art import (
     CollectionArtService,
     chosen_poster_style,
@@ -47,7 +51,6 @@ lazy from overture.services.collections.access import (
 lazy from overture.services.collections.arr_requests import CollectionArr
 lazy from overture.services.collections.member_effects import MemberEffects
 lazy from overture.services.collections.membership import Membership
-lazy from overture.services.collections.rules import criteria_of
 lazy from overture.services.collections.sources import SourceResolver
 lazy from overture.services.collections.themes import CollectionThemes
 lazy from overture.services.needs import apply_needs
@@ -60,10 +63,8 @@ class SyncedCollection:
     """A collection whose members were just synced, with what its steps read."""
 
     row: MediaCollection
-    rule: CollectionRule | None
     policy: CollectionPolicy
     members: list[CollectionItem]
-    settings: AppSettings
     #: The collection's libraries on Plex servers, which keep labels and Home rows.
     plex_libraries: frozenset[str]
 
@@ -81,10 +82,6 @@ class SyncedCollection:
     def plex(self) -> bool:
         """Whether a Plex server holds any of the collection's libraries."""
         return bool(self.plex_libraries)
-
-    def members_of(self, media_type: MediaType) -> list[CollectionItem]:
-        """Return the members of *media_type*."""
-        return [item for item in self.members if item.media_type is media_type]
 
 
 class PostSyncStep(Protocol):
@@ -232,7 +229,41 @@ class AutoAssets(PostSyncStep):
             )
 
 
-class MemberLabel(PostSyncStep):
+class MemberMark(PostSyncStep, Protocol):
+    """Mark the members for other apps.
+
+    Collections whose marks render alike share the mark, so it goes on the
+    members of all of them and none takes it from another's members.
+    """
+
+    _access: CollectionAccess
+
+    def mark(self, row: MediaCollection, policy: CollectionPolicy) -> str:
+        """The mark *row*'s members take; empty for none.
+
+        Raises:
+            InvalidFormatError: When its template renders none.
+        """
+        ...
+
+    async def sharing(self, synced: SyncedCollection, mark: str) -> list[int]:
+        """The IDs of the other managed collections giving their members *mark*."""
+        async with self._access.database.read_session() as session:
+            defaults = await get_app_settings(session)
+            rows = await CollectionRepository(session).list_listed()
+        sharing: list[int] = []
+        for row in rows:
+            if row.rule is None or row.id == synced.collection_id:
+                continue
+            # One whose template renders none marks no members.
+            with suppress(InvalidFormatError):
+                theirs = self.mark(row, resolve_policy(defaults, row.group, row.rule))
+                if theirs.casefold() == mark.casefold():
+                    sharing.append(stored_id(row))
+        return sharing
+
+
+class MemberLabel(MemberMark):
     """Label the members on Plex, so smart filters and users can find them."""
 
     name = "Member label"
@@ -242,40 +273,46 @@ class MemberLabel(PostSyncStep):
         self._membership = membership
 
     @override
+    def mark(self, row: MediaCollection, policy: CollectionPolicy) -> str:
+        template = policy.member_label
+        return (
+            format_member_tag(template, title=row.title, group=row.group_name)
+            if template
+            else ""
+        )
+
+    @override
     def applies(self, synced: SyncedCollection) -> bool:
         return bool(synced.policy.member_label) and synced.plex and synced.on_server
 
     @override
     async def run(self, synced: SyncedCollection) -> None:
-        label = format_member_tag(
-            synced.policy.member_label or "",
-            title=synced.row.title,
-            group=synced.row.group_name,
-        )
+        label = self.mark(synced.row, synced.policy)
+        sharing = await self.sharing(synced, label)
+        async with self._access.database.read_session() as session:
+            items = CollectionItemRepository(session)
+            members = [
+                *synced.members,
+                *[
+                    member
+                    for collection_id in sharing
+                    for member in await items.members(collection_id)
+                ],
+            ]
         for part in synced.row.libraries:
-            if part.library_id not in synced.plex_libraries:
-                continue
-            await self._membership.sync_label(
-                part.library_id,
-                part.media_type,
-                label,
-                {
+            if part.library_id in synced.plex_libraries:
+                labelled = {
                     member.id
-                    for member in synced.members
+                    for member in members
                     if member.library_id == part.library_id
-                },
-                await self._access.libraries.part_items(
-                    part, TermSelection(frozenset({TermKind.LABEL}))
-                ),
-            )
+                }
+                await self._membership.sync_labels(
+                    part.library_id, part.media_type, {label: labelled}
+                )
 
 
-class MemberTag(PostSyncStep):
-    """Tag the members in Radarr or Sonarr.
-
-    Collections whose tags render alike share the tag, so it marks the members
-    of all of them and none takes it from another's members.
-    """
+class MemberTag(MemberMark):
+    """Tag the members in Radarr or Sonarr."""
 
     name = "Member tag"
 
@@ -291,6 +328,15 @@ class MemberTag(PostSyncStep):
         self._effects = effects
 
     @override
+    def mark(self, row: MediaCollection, policy: CollectionPolicy) -> str:
+        template = policy.arr_tag
+        return (
+            format_arr_tag(template, title=row.title, group=row.group_name)
+            if template
+            else ""
+        )
+
+    @override
     def applies(self, synced: SyncedCollection) -> bool:
         return bool(synced.policy.arr_tag) and any(
             self._sources.arr(media_type).configured
@@ -299,39 +345,20 @@ class MemberTag(PostSyncStep):
 
     @override
     async def run(self, synced: SyncedCollection) -> None:
-        tag = _arr_tag(synced.row, synced.policy.arr_tag or "")
-        sharing = await self._sharing_members(synced.collection_id, tag)
+        tag = self.mark(synced.row, synced.policy)
+        sharing = await self.sharing(synced, tag)
+        async with self._access.database.read_session() as session:
+            members = [
+                *synced.members,
+                *await CollectionItemRepository(session).members_of(sharing),
+            ]
         for media_type in synced.row.media_types:
             if self._sources.arr(media_type).configured:
                 await self._effects.tag(
                     media_type,
                     tag,
-                    [
-                        *synced.members_of(media_type),
-                        *(item for item in sharing if item.media_type is media_type),
-                    ],
+                    [item for item in members if item.media_type is media_type],
                 )
-
-    async def _sharing_members(
-        self, collection_id: int, tag: str
-    ) -> list[CollectionItem]:
-        """The stored members of the other managed collections with *tag*."""
-        async with self._access.database.read_session() as session:
-            repo = CollectionRepository(session)
-            defaults = await get_app_settings(session)
-            sharing = [
-                stored_id(row)
-                for row in await repo.list_listed()
-                if row.id != collection_id
-                and row.rule is not None
-                and (template := resolve_policy(defaults, row.group, row.rule).arr_tag)
-                and _arr_tag(row, template) == tag
-            ]
-            return await CollectionItemRepository(session).members_of(sharing)
-
-
-def _arr_tag(row: MediaCollection, template: str) -> str:
-    return format_arr_tag(template, title=row.title, group=row.group_name)
 
 
 class RequestMissing(PostSyncStep):
@@ -339,38 +366,24 @@ class RequestMissing(PostSyncStep):
 
     name = "Request missing"
 
-    def __init__(
-        self,
-        *,
-        access: CollectionAccess,
-        sources: SourceResolver,
-        arr: CollectionArr,
-    ) -> None:
-        self._access = access
+    def __init__(self, *, sources: SourceResolver, arr: CollectionArr) -> None:
         self._sources = sources
         self._arr = arr
 
     @override
     def applies(self, synced: SyncedCollection) -> bool:
-        return (
-            synced.policy.request_missing
-            and synced.rule is not None
-            and any(
-                self._sources.arr(media_type).configured
-                for media_type in synced.row.media_types
-            )
+        return synced.policy.request_missing and any(
+            self._sources.arr(media_type).configured
+            for media_type in synced.row.media_types
         )
 
     @override
     async def run(self, synced: SyncedCollection) -> None:
-        for part in synced.row.libraries:
-            if self._sources.arr(part.media_type).configured:
-                await self._arr.request(
-                    part.media_type,
-                    criteria_of(part),
-                    await self._access.libraries.part_items(part),
-                    synced.settings,
-                )
+        done = await self._arr.request_missing(
+            synced.collection_id, CollectionRequest()
+        )
+        if done.errors:
+            raise UpstreamError("; ".join(done.errors[:3]))
 
 
 class HomeOrder(PostSyncStep):
@@ -392,9 +405,9 @@ class HomeOrder(PostSyncStep):
 
     async def _order_library(self, library_id: str) -> None:
         async with self._access.database.read_session() as session:
-            repo = CollectionRepository(session)
+            defaults = await get_app_settings(session)
             ordered: list[tuple[int, str, str]] = []
-            for row in await repo.list_listed():
+            for row in await CollectionRepository(session).list_listed():
                 held = next(
                     (
                         part.server_item_id
@@ -405,7 +418,7 @@ class HomeOrder(PostSyncStep):
                 )
                 if held is None:
                     continue
-                policy = await self._access.policy(session, row.group, row.rule)
+                policy = resolve_policy(defaults, row.group, row.rule)
                 if policy.home_order is not None and (
                     row.visible_home or row.visible_shared or row.visible_library
                 ):
@@ -424,13 +437,12 @@ class PostSync:
         self._access = access
         self._steps = steps
 
-    async def run(self, collection_id: int) -> None:
+    async def run(self, collection_id: int) -> list[str]:
         """Run what a sync does beyond membership, each step whatever the others do.
 
         The collection's assets are placed on the copies it has now, so each
-        step delivers to every copy that lacks its content. Members are already
-        synced, so a failed step is recorded on the rule and reported rather
-        than undone.
+        step delivers to every copy that lacks its content. Returns the steps
+        that failed, each with why.
         """
         async with self._access.database.write_session() as session:
             row = await self._access.require(session, collection_id)
@@ -439,18 +451,14 @@ class PostSync:
             session.add(row)
         async with self._access.database.read_session() as session:
             row = await self._access.require(session, collection_id)
-            rule = row.rule
             synced = SyncedCollection(
                 row=row,
-                rule=rule,
-                policy=await self._access.policy(session, row.group, rule),
+                policy=await self._access.policy(session, row.group, row.rule),
                 members=await CollectionItemRepository(session).members(collection_id),
-                settings=await get_app_settings(session),
                 plex_libraries=frozenset(
                     part.library_id
                     for part in row.libraries
-                    if self._access.servers.configured(part.server_id)
-                    and self._access.servers.plex(part.library_id)
+                    if self._access.servers.plex(part.library_id)
                 ),
             )
         failures: list[str] = []
@@ -462,13 +470,4 @@ class PostSync:
             )
             if isinstance(done, Failure):
                 failures.append(f"{step.name} failed: {done.reason}")
-        if not failures:
-            return
-        message = "Members synced; " + "; ".join(failures)
-        async with self._access.database.write_session() as session:
-            saved = await CollectionRepository(session).rule(collection_id)
-            if saved is not None:
-                saved.last_error = message
-                session.add(saved)
-        await self._access.updated(collection_id, titles=False)
-        raise UpstreamError(message)
+        return failures

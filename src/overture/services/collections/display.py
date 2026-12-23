@@ -4,7 +4,6 @@ lazy from dataclasses import dataclass
 
 lazy from overture.collection_rules.fields import kept_order
 lazy from overture.collection_rules.formats import format_sort_title, format_summary
-lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.domain import (
     CollectionFiltering,
@@ -14,7 +13,7 @@ lazy from overture.domain import (
 )
 lazy from overture.media_servers.adapters import CollectionDetails
 lazy from overture.media_servers.errors import MediaServerError
-lazy from overture.schemas.collections import CollectionIdentity, CollectionRuleWrite
+lazy from overture.schemas.collections import CollectionIdentity
 lazy from overture.services.collection_policy.effective import CollectionPolicy
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.sync_outcome import CopyChange
@@ -45,22 +44,18 @@ class ShownCollection:
 
 
 def shown_collection(
-    identity: CollectionIdentity,
-    policy: CollectionPolicy,
-    *,
-    kind: CollectionKind,
-    summary: str | None = None,
-    source_summary: str | None = None,
+    row: MediaCollection, identity: CollectionIdentity, policy: CollectionPolicy
 ) -> ShownCollection:
-    """Return what the servers show for a collection named by *identity*.
+    """Return what the servers show for *row* once *identity* names it.
 
-    *policy* is the collection's own, with its rule's choices. *summary* is the
-    one the server had, and *source_summary* its list's description, which
-    stands in without one.
+    *policy* is the collection's own, with its rule's choices. The summary its
+    server had stands in without a template, else its list's description.
 
     Raises:
         InvalidFormatError: A template cannot be filled in.
     """
+    summary = row.summary_source
+    source_summary = row.rule.source_summary if row.rule else None
     title, group = identity.title, identity.collection_group
     filtering = policy.collection_filtering
     return ShownCollection(
@@ -83,7 +78,8 @@ def shown_collection(
         collection_mode=policy.collection_mode,
         # Plex filters every collection for its owner, so only a smart one says so.
         collection_filtering=filtering
-        if kind is CollectionKind.SMART or filtering is not CollectionFiltering.ADMIN
+        if row.kind is CollectionKind.SMART
+        or filtering is not CollectionFiltering.ADMIN
         else None,
         visible_home=policy.visible_home,
         visible_shared=policy.visible_shared,
@@ -92,35 +88,10 @@ def shown_collection(
 
 
 class CollectionDisplay:
-    """Resolve a collection's display options and send them to its servers."""
+    """Send what a collection shows to its servers."""
 
     def __init__(self, *, access: CollectionAccess) -> None:
         self._access = access
-
-    async def shown(
-        self,
-        row: MediaCollection,
-        identity: CollectionIdentity,
-        rule: CollectionRule | CollectionRuleWrite | None,
-    ) -> ShownCollection:
-        """Return what the servers show for *row* once it has *identity* and *rule*.
-
-        Raises:
-            InvalidFormatError: A template cannot be filled in.
-        """
-        async with self._access.database.read_session() as session:
-            policy = await self._access.policy(
-                session,
-                await self._access.group(session, identity.collection_group),
-                rule,
-            )
-        return shown_collection(
-            identity,
-            policy,
-            kind=row.kind,
-            summary=row.summary_source,
-            source_summary=row.rule.source_summary if row.rule else None,
-        )
 
     async def push(
         self, row: MediaCollection, shown: ShownCollection
@@ -142,7 +113,9 @@ class CollectionDisplay:
                 copy.lead.library_id
             )
             try:
-                await self._access.servers.collections(copy.server_id).update_details(
+                await self._access.provider_registry.collections(
+                    copy.server_id
+                ).update_details(
                     copy.server_item_id,
                     copy.lead.library_id,
                     CollectionDetails(

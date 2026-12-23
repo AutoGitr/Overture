@@ -65,9 +65,7 @@ def _plex_media(field: FilterField | None) -> list[str]:
     """Where a Plex smart collection tests the field itself, without labels."""
     if field is None:
         return []
-    return _media_types(
-        lambda media_type: plex_tests(field, ServerType.PLEX, media_type)
-    )
+    return _media_types(lambda media_type: plex_tests(field, media_type))
 
 
 def _dimension_plex(dimension: SetDimension) -> list[str]:

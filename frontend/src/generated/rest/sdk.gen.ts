@@ -572,7 +572,7 @@ export const deleteCollectionGroup = <ThrowOnError extends boolean = true>(optio
 /**
  * Get Collection Group Policy
  *
- * Read a group's nullable overrides for the active media server.
+ * Read what a group sets for its collections; null inherits the settings.
  */
 export const getCollectionGroupPolicy = <ThrowOnError extends boolean = true>(options: Options<GetCollectionGroupPolicyData, ThrowOnError>): RequestResult<GetCollectionGroupPolicyResponses, GetCollectionGroupPolicyErrors, ThrowOnError, 'data'> => (options.client ?? client).get<GetCollectionGroupPolicyResponses, GetCollectionGroupPolicyErrors, ThrowOnError, 'data'>({
     responseStyle: 'data',

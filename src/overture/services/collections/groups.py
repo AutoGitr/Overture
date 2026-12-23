@@ -25,6 +25,7 @@ lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.repositories.saved_schedules import SavedScheduleRepository
 lazy from overture.schemas.collections import (
     BulkCollectionOperationResult,
+    CollectionGenerator,
     CollectionGroupDelete,
     CollectionGroupPolicy,
     CollectionGroupRead,
@@ -44,7 +45,6 @@ lazy from overture.services.needs import apply_needs
 lazy from overture.utils.errors import (
     ConflictError,
     InvalidRequestError,
-    NotFoundError,
 )
 lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.time import utc_now
@@ -94,16 +94,14 @@ class CollectionGroups:
 
     async def rename(self, name: str, replacement: str) -> StatusResponse:
         """Rename a group; its collections hold it by key, so they follow."""
-        name, replacement = name.strip(), group_name(replacement)
+        replacement = group_name(replacement)
         async with (
             self._access.asset_locks.acquire(COLLECTIONS_LOCK),
             self._access.database.write_session() as session,
         ):
             repo = CollectionRepository(session)
-            group = await repo.group(name)
-            if group is None:
-                raise NotFoundError("Collection group not found")
-            if replacement != name and await repo.group(replacement):
+            group = await self._access.require_group(session, name)
+            if replacement != group.name and await repo.group(replacement):
                 raise ConflictError("A collection group with this name already exists")
             # Schedules name the groups they run, and keep running this one.
             await SavedScheduleRepository(session).rename_group(group.name, replacement)
@@ -125,29 +123,31 @@ class CollectionGroups:
             InvalidRequestError: For a move into itself, or for a group
                 holding collections when nothing says what happens to them.
         """
-        name = name.strip()
-        if body.group is not None and body.group.casefold() == name.casefold():
+        if body.group is not None and body.group.casefold() == name.strip().casefold():
             raise InvalidRequestError("Move the collections to another group")
         result = BulkCollectionOperationResult()
         async with self._access.asset_locks.acquire(COLLECTIONS_LOCK):
             async with self._access.database.read_session() as session:
-                repo = CollectionRepository(session)
-                group = await repo.group(name)
-                rows = await repo.group_members(group) if group else []
-            if group is None:
-                raise NotFoundError("Collection group not found")
-            # The separator goes with the group, so only once the group does.
+                group = await self._access.require_group(session, name)
+                rows = await CollectionRepository(session).group_members(group)
             held = [row for row in rows if row.kind is not CollectionKind.SEPARATOR]
             if held and body.collections is None:
                 raise InvalidRequestError(
                     "Choose what happens to the group's collections"
                 )
             if body.collections in ("orphan", "both"):
-                await self._release(held, body.collections, result)
-            else:
-                result.collection_ids.extend(stored_id(row) for row in held)
+                await self._release(held, body.collections, result.errors)
             if not result.errors:
-                await self._separators.discard(rows)
+                # A separator heads its own group only, so it goes with it, but
+                # not before the rest has.
+                separators = [r for r in rows if r.kind is CollectionKind.SEPARATOR]
+                await self._release(separators, "both", result.errors)
+            result.collection_ids = [
+                collection_id
+                for row in held
+                if (collection_id := stored_id(row)) not in result.errors
+            ]
+            if not result.errors:
                 await self._drop(stored_id(group), body.group)
         await self._access.changed()
         return result
@@ -156,9 +156,9 @@ class CollectionGroups:
         self,
         rows: list[MediaCollection],
         how: Literal["orphan", "both"],
-        result: BulkCollectionOperationResult,
+        errors: dict[int, str],
     ) -> None:
-        """Orphan or delete each collection, recording which succeeded."""
+        """Orphan or delete each collection, recording why in *errors* if it stays."""
         for row in rows:
             identity = stored_id(row)
             async with self._access.asset_locks.acquire(f"collection:{identity}"):
@@ -169,9 +169,7 @@ class CollectionGroups:
                     else self._editor.delete_locked(row),
                 )
             if isinstance(released, Failure):
-                result.errors[identity] = released.reason
-            else:
-                result.collection_ids.append(identity)
+                errors[identity] = released.reason
 
     @staticmethod
     async def _free_set_collections(
@@ -209,20 +207,17 @@ class CollectionGroups:
     async def read_all(self) -> list[CollectionGroupRead]:
         """Return the groups by name, each with its set."""
         async with self._access.database.read_session() as session:
-            rows = {
-                group.name: group
-                for group in await CollectionRepository(session).groups()
-            }
+            groups = await CollectionRepository(session).groups()
         return [
             CollectionGroupRead(
-                name=name,
+                name=group.name,
                 set=CollectionGroupSet(
                     dimension=saved.dimension, library_ids=saved.library_ids
                 )
-                if (saved := generator(rows.get(name))) is not None
+                if (saved := generator(group)) is not None
                 else None,
             )
-            for name in sorted(rows, key=lambda name: name.casefold())
+            for group in sorted(groups, key=lambda group: group.name.casefold())
         ]
 
     async def policy(self, name: str) -> CollectionGroupPolicy:
@@ -276,14 +271,16 @@ class CollectionGroups:
                 )
             body = body.model_copy(update={"sort_title_format": GROUPED_SORT_TITLE})
         if body.generator is not None:
-            held |= set(
-                (
-                    await self._access.libraries.library_types(
-                        body.generator.library_ids
-                    )
-                ).values()
+            types = await self._access.libraries.library_types(
+                body.generator.library_ids
             )
-            libraries |= set(body.generator.library_ids)
+            self._validator.smart(types, smart=body.generator.smart)
+            for library_id, media_type in types.items():
+                self._validator.generator(library_id, media_type, body.generator)
+            if body.generator.smart and body.order_type is CollectionOrder.CUSTOM:
+                raise InvalidRequestError(SMART_CUSTOM_ORDER)
+            held |= set(types.values())
+            libraries |= types.keys()
         # An empty group may come to hold either, on any server, so it offers
         # what each can use.
         self._validator.display(
@@ -293,15 +290,6 @@ class CollectionGroups:
             servers=self._access.servers.server_types(libraries)
             or self._access.servers.configured_types(),
         )
-        if body.generator is not None:
-            types = await self._access.libraries.library_types(
-                body.generator.library_ids
-            )
-            self._validator.smart_set(types, smart=body.generator.smart)
-            for library_id, media_type in types.items():
-                self._validator.generator(library_id, media_type, body.generator)
-            if body.generator.smart and body.order_type is CollectionOrder.CUSTOM:
-                raise InvalidRequestError(SMART_CUSTOM_ORDER)
         async with (
             self._access.asset_locks.acquire(COLLECTIONS_LOCK),
             self._access.database.write_session() as session,
@@ -327,10 +315,31 @@ class CollectionGroups:
             await session.flush()
             await self._separators.refuse_taken(session, row)
         if body.generator is not None:
-            await self._sets.run(row, body.generator, _logged)
+            await self._run_set(row, body.generator, _logged)
         await self._access.needs.apply_collections()
         await self._access.changed()
         return body
+
+    async def _run_set(
+        self, group: CollectionGroup, saved: CollectionGenerator, report: Report
+    ) -> set[int]:
+        """Run the group's set as :meth:`CollectionSets.run` does.
+
+        One that cannot run, as while TMDB does not answer, leaves its
+        collections as they are for the next sync to run it again.
+        """
+        ran = await attempt(
+            f"Running the set of {group.name}", self._sets.run(group, saved, report)
+        )
+        if isinstance(ran, Failure):
+            await report(
+                JobOutcome.ERROR,
+                f"Group {group.name}",
+                f"its set could not run: {ran.reason}",
+                finished=False,
+            )
+            return set()
+        return ran
 
     async def sync(
         self, name: str, report: Report, *, library_ids: list[str] | None = None
@@ -341,19 +350,14 @@ class CollectionGroups:
         whole, because a value's collection spans its libraries. Each
         collection's outcome on each server goes to *report*.
         """
-        name = name.strip()
         async with self._access.database.read_session() as session:
-            group = await CollectionRepository(session).group(name)
-        set_generator = generator(group)
+            group = await self._access.require_group(session, name)
+        made = generator(group)
         stale: set[int] = set()
-        if (
-            group is not None
-            and set_generator is not None
-            and (
-                library_ids is None or set(library_ids) & set(set_generator.library_ids)
-            )
+        if made is not None and (
+            library_ids is None or set(library_ids) & set(made.library_ids)
         ):
-            stale = await self._sets.run(group, set_generator, report)
+            stale = await self._run_set(group, made, report)
         async with self._access.database.read_session() as session:
             rows = [
                 row
@@ -381,7 +385,7 @@ class CollectionGroups:
             )
         elif outcome is not None:
             await outcome.report(
-                report, f"{name} separator", servers=self._access.servers.log_server
+                report, f"{name} separator", self._access.provider_registry
             )
 
     async def sync_collections(self, collection_ids: list[int], report: Report) -> None:
@@ -411,6 +415,4 @@ class CollectionGroups:
                     JobOutcome.ERROR, row.title, outcome.reason, finished=False
                 )
                 continue
-            await outcome.report(
-                report, row.title, servers=self._access.servers.log_server
-            )
+            await outcome.report(report, row.title, self._access.provider_registry)

@@ -1,6 +1,9 @@
 """A collection's theme: its status, queuing a new one and removing it."""
 
+lazy from collections.abc import Collection, Sequence
+
 lazy from overture.db.ledger import (
+    Destination,
     Evidence,
     clear_selection,
     observe,
@@ -9,7 +12,7 @@ lazy from overture.db.ledger import (
     select_theme,
 )
 lazy from overture.db.models.media_collection import MediaCollection
-lazy from overture.domain import AssetScope, DeliveryChannel, ServerAsset, ThemeIdSource
+lazy from overture.domain import AssetScope, ServerAsset, ThemeIdSource
 lazy from overture.schemas.assets import AssetRead
 lazy from overture.schemas.collections import (
     DeleteCollectionThemeResponse,
@@ -19,9 +22,6 @@ lazy from overture.schemas.collections import (
 lazy from overture.schemas.common import Status
 lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.services.asset_reads import asset_read
-lazy from overture.services.collection_policy.destinations import (
-    collection_destinations,
-)
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.downloads.collection_theme import (
     ThemeFolder,
@@ -132,63 +132,83 @@ class CollectionThemes:
         """
         async with self._access.database.read_session() as session:
             row = await self._access.require_managed(session, collection_id)
-        scope = AssetScope(collection_id=collection_id)
-        async with self._access.asset_locks.acquire(scope.lock_key):
-            # Overture's own files go first, as for a title's theme.
-            deleted = await self._delete_files(row) if removal.delete_file else []
-            if removal.delete_from_server:
-                await self._remover.delete_collection_theme(row)
-            async with self._access.database.write_session() as db:
-                row = await self._access.require_managed(db, collection_id)
-                now = utc_now()
-                if removal.forget:
-                    clear_selection(row, ServerAsset.THEME)
-                    await self._downloads.cancel_assets(db, scope)
+        async with self._access.asset_locks.acquire(
+            AssetScope(collection_id=collection_id).lock_key
+        ):
+            files: list[ThemeFolder] = []
+            uploads: set[tuple[int, str]] = set()
+            forget = False
+            try:
+                # Overture's own files go first, as for a title's theme.
+                if removal.delete_file:
+                    await self._delete_files(row, files)
                 if removal.delete_from_server:
-                    for destination in collection_destinations(
-                        row, ServerAsset.THEME, self._access.provider_registry
-                    ):
-                        if destination.channel is DeliveryChannel.UPLOAD:
-                            observe(
-                                row,
-                                ServerAsset.THEME,
-                                destination,
-                                Evidence.DIFFERENT,
-                                ref=None,
-                                at=now,
-                            )
-                for folder in deleted:
-                    record_file(
-                        row,
-                        ServerAsset.THEME,
-                        None,
-                        destination=folder.destination,
-                        at=now,
-                    )
-                row.updated_at = now
-                db.add(row)
-                theme = asset_read(read_asset(row, ServerAsset.THEME))
-            await self._downloads.committed(db)
-            for folder in deleted:
-                copy = ServerCopy(folder.provider, folder.part.copy_id)
-                await copy.refresh(row.title, unlock=())
-        await self._access.updated(collection_id, titles=False)
+                    await self._remover.delete_collection_theme(row, uploads)
+                forget = removal.forget
+            finally:
+                # What is deleted is gone, whatever failed after it.
+                theme = await self._record_removal(
+                    collection_id, files, uploads, forget=forget
+                )
         return DeleteCollectionThemeResponse(status=Status.OK, theme=theme)
 
-    async def _delete_files(self, row: MediaCollection) -> list[ThemeFolder]:
+    async def _record_removal(
+        self,
+        collection_id: int,
+        files: Sequence[ThemeFolder],
+        uploads: Collection[tuple[int, str]],
+        *,
+        forget: bool,
+    ) -> AssetRead:
+        """Record the theme gone from *files* and from the copies in *uploads*.
+
+        *uploads* names each by its server ID and server item ID. With *forget*
+        the collection's choice of theme goes too.
+        """
+        now = utc_now()
+        async with self._access.database.write_session() as db:
+            row = await self._access.require_managed(db, collection_id)
+            if forget:
+                clear_selection(row, ServerAsset.THEME)
+                await self._downloads.cancel_assets(
+                    db, AssetScope(collection_id=collection_id)
+                )
+            for server_id, server_item_id in uploads:
+                observe(
+                    row,
+                    ServerAsset.THEME,
+                    Destination(server_id, server_item_id),
+                    Evidence.DIFFERENT,
+                    ref=None,
+                    at=now,
+                )
+            for folder in files:
+                record_file(
+                    row, ServerAsset.THEME, None, destination=folder.destination, at=now
+                )
+            row.updated_at = now
+            db.add(row)
+            theme = asset_read(read_asset(row, ServerAsset.THEME))
+        await self._downloads.committed(db)
+        for folder in files:
+            copy = ServerCopy(folder.provider, folder.part.copy_id)
+            await copy.refresh(row.title, unlock=())
+        await self._access.updated(collection_id, titles=False)
+        return theme
+
+    async def _delete_files(
+        self, row: MediaCollection, deleted: list[ThemeFolder]
+    ) -> None:
         """Delete the theme file in each Jellyfin server's folder for the collection.
 
-        Returns the folders that had one.
+        *deleted* receives each folder that had one as it goes.
 
         Raises:
             ConflictError: When a server's folder cannot be used.
         """
-        folders = await theme_folders(row, self._access.provider_registry)
-        return [
-            folder
-            for folder in folders
-            if folder.provider.server.collections_path is not None
-            and await self._remover.delete_collection_theme_file(
-                folder.path, folder.provider.server.collections_path
-            )
-        ]
+        for folder in await theme_folders(row, self._access.provider_registry):
+            root = folder.provider.server.collections_path
+            if root is not None and await self._remover.delete_collection_theme_file(
+                folder.path, root
+            ):
+                deleted.append(folder)

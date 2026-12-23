@@ -65,6 +65,7 @@ vi.mock("../../../../lib/router/routes", () => ({
   goToSeason: vi.fn(),
   seasonView: vi.fn(),
   route: { pathname: "/movies/1-test/art/poster" },
+  navigationCount: () => 0,
   routedItemId: () => routed.itemId,
   routedItem: () => ({ kind: "item", id: routed.itemId }),
   routeScope: () => ({ source: "library", tab: "movie", mode: "items" }),

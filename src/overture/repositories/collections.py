@@ -259,9 +259,9 @@ class CollectionRepository:
         self,
         collection_id: int,
         timestamp: datetime,
-        copies: Collection[tuple[int, str]] | None,
+        copies: Collection[tuple[int, str]],
     ) -> MediaCollection:
-        """Record that servers no longer hold these copies, or any of them.
+        """Record that servers no longer hold these copies.
 
         *copies* names each by ``(server, server collection ID)``. The
         collection keeps its row and the members of the copies that remain;
@@ -271,12 +271,11 @@ class CollectionRepository:
         gone = {
             part.library_id
             for part in row.libraries
-            if part.server_item_id
-            and (copies is None or (part.server_id, part.server_item_id) in copies)
+            if (part.server_id, part.server_item_id) in copies
         }
         for part in row.libraries:
             if part.library_id in gone:
-                part.server_item_id = None
+                part.server_item_id = part.server_path = None
                 self.session.add(part)
         kept = await self.member_ids_in(
             collection_id, {part.library_id for part in row.libraries} - gone

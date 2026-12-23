@@ -32,6 +32,7 @@ import { searchInSidebar, showInSidebar } from "../../helpers/sidebar";
 
 vi.mock("../../../lib/router/routes", () => ({
   route: { pathname: "/overturedb/collections/tmdb-1/art/poster" },
+  navigationCount: () => 0,
   routedItem: () => null,
   routedItemId: () => null,
   routedCollectionId: () => null,

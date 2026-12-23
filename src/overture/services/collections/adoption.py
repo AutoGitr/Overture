@@ -1,11 +1,10 @@
 """Adopting unmanaged server collections and orphaning managed ones."""
 
 lazy import urllib.parse
-lazy from collections.abc import Awaitable, Callable
 
 lazy from overture.collection_rules.formats import literal_template
 lazy from overture.db.models.media_collection import MediaCollection
-lazy from overture.domain import CollectionKind
+lazy from overture.domain import CollectionKind, CollectionOrder
 lazy from overture.media_servers.plex.query import (
     decompile_plex_query,
     plex_field,
@@ -13,13 +12,12 @@ lazy from overture.media_servers.plex.query import (
     plex_term_key,
 )
 lazy from overture.repositories.collection_items import CollectionItemRepository
-lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.collections import (
     CollectionAdoptionPlan,
     CollectionAdoptionRequest,
     CollectionDetail,
+    CollectionIdentity,
     CollectionLibraryCriteria,
-    CollectionRuleRead,
     CollectionRuleWrite,
 )
 lazy from overture.services.collection_policy.destinations import place_collection
@@ -28,6 +26,7 @@ lazy from overture.services.collections.access import (
     SEPARATOR_KEPT,
     CollectionAccess,
 )
+lazy from overture.services.collections.editor import CollectionEditor
 lazy from overture.services.collections.membership import Membership
 lazy from overture.services.collections.reader import CollectionReader
 lazy from overture.services.collections.rules import (
@@ -39,10 +38,6 @@ lazy from overture.services.needs import apply_needs
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.time import utc_now
 
-type SaveRuleCallback = Callable[
-    [MediaCollection, CollectionRuleWrite], Awaitable[CollectionRuleRead]
-]
-
 
 class CollectionAdoption:
     """Manage adoption of external server collections and orphaning of managed ones."""
@@ -53,12 +48,12 @@ class CollectionAdoption:
         access: CollectionAccess,
         membership: Membership,
         reader: CollectionReader,
-        save_rule: SaveRuleCallback,
+        editor: CollectionEditor,
     ) -> None:
         self._access = access
         self._membership = membership
         self._reader = reader
-        self._save_rule = save_rule
+        self._editor = editor
 
     async def adoption_plan(self, collection_id: int) -> CollectionAdoptionPlan:
         """What adopting a collection made outside Overture would keep.
@@ -93,7 +88,13 @@ class CollectionAdoption:
                         ),
                     )
                     for part in row.libraries
-                ]
+                ],
+                # Members named one by one keep their order where a server can.
+                order_type=CollectionOrder.CUSTOM
+                if kept is None
+                and any(member.tmdb_id is not None for member in members)
+                and any(map(self._access.servers.plex, row.library_ids))
+                else None,
             )
         )
         return CollectionAdoptionPlan(
@@ -115,15 +116,20 @@ class CollectionAdoption:
         self, collection_id: int, body: CollectionAdoptionRequest
     ) -> CollectionDetail:
         """Give a collection made outside Overture the rule its plan keeps."""
-        plan = await self.adoption_plan(collection_id)
-        group = body.group
         async with self._access.locked(collection_id):
-            async with self._access.database.write_session() as session:
-                stored = await self._access.require(session, collection_id)
-                stored.group = await CollectionRepository(session).ensure_group(group)
-                stored.tmdb_collection_id = plan.tmdb_collection_id
-                session.add(stored)
-            await self._save_rule(stored, plan.rule)
+            plan = await self.adoption_plan(collection_id)
+            async with self._access.database.read_session() as session:
+                row = await self._access.require(session, collection_id)
+            await self._editor.save_locked(
+                row,
+                CollectionIdentity(
+                    title=row.title,
+                    collection_group=body.group,
+                    tmdb_collection_id=plan.tmdb_collection_id,
+                ),
+                rule=plan.rule,
+            )
+        await self._access.updated(collection_id, titles=True)
         return await self._reader.get(collection_id)
 
     async def orphan(self, collection_id: int) -> CollectionDetail:

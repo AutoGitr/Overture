@@ -101,8 +101,13 @@ function catalogTypeRoutes<T>(entryRoutes: T) {
   return { "/": loadCatalogPage, "/:entrySlug": entryRoutes };
 }
 
+let navigations = 0;
+
 const router = createRouter({
   hooks: {
+    beforeLoad() {
+      navigations++;
+    },
     // A page whose code cannot be loaded leaves the one shown in place, so say
     // so rather than leaving a click without an answer.
     onError() {
@@ -131,6 +136,14 @@ const router = createRouter({
 export const { navigate, route } = router;
 // eslint-disable-next-line @typescript-eslint/unbound-method -- see above
 const { p } = router;
+
+/**
+ * How many navigations have started. One counts at once, while `route` shows
+ * the page being left until the next has loaded.
+ */
+export function navigationCount(): number {
+  return navigations;
+}
 
 /** Whether a navigation replaces the current history entry. */
 type NavigateOptions = { replace?: boolean };

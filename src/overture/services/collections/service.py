@@ -107,7 +107,7 @@ class CollectionsService:
             access=access,
             membership=membership,
             reader=self.reader,
-            save_rule=self.editor.save_rule_locked,
+            editor=self.editor,
         )
         self.themes = CollectionThemes(
             access=access, downloads=downloads, remover=remover
@@ -119,7 +119,7 @@ class CollectionsService:
                 AutoAssets(access=access, art=art, themes=self.themes),
                 MemberLabel(access=access, membership=membership),
                 MemberTag(access=access, sources=self._sources, effects=effects),
-                RequestMissing(access=access, sources=self._sources, arr=self.arr),
+                RequestMissing(sources=self._sources, arr=self.arr),
                 HomeOrder(access=access),
             ),
         )

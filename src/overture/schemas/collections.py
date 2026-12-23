@@ -13,6 +13,7 @@ lazy from overture.collection_rules.fields import (
     FIELDS,
     field_label,
     field_operators,
+    plex_tests,
 )
 lazy from overture.collection_rules.formats import (
     MAX_COLLECTION_SUMMARY_LENGTH,
@@ -653,7 +654,7 @@ class FieldChoice(StrictBaseModel):
 
 
 class CollectionFieldRead(StrictBaseModel):
-    """A criteria field as the active server offers it."""
+    """A criteria field as the servers offer it."""
 
     field: FilterField
     label: str
@@ -690,7 +691,6 @@ class CollectionFieldRead(StrictBaseModel):
         media_type: MediaType,
         local: bool = True,
         smart: bool = False,
-        labelled: bool = False,
     ) -> Self:
         """Describe *field* as *server* names it, with how it can be tested."""
         spec = FIELDS[field]
@@ -704,7 +704,7 @@ class CollectionFieldRead(StrictBaseModel):
             else [],
             local=local,
             smart=smart,
-            labelled=labelled,
+            labelled=smart and not plex_tests(field, media_type),
             library_status=spec.library_only,
             choices=[
                 FieldChoice(value=value, label=label) for value, label in spec.choices

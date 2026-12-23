@@ -10,6 +10,7 @@ lazy from hypothesis import strategies as st
 lazy from overture.collection_rules.formats import (
     InvalidFormatError,
     format_arr_tag,
+    format_member_tag,
     format_sort_title,
     format_summary,
     is_within_active_window,
@@ -139,6 +140,14 @@ def test_arr_tags_are_rendered_as_radarr_accepts_and_never_overtures_own() -> No
         format_arr_tag("{title}", title="!!!", group=None)
     with pytest.raises(ValueError, match="titles it adds"):
         format_arr_tag("{title}", title="Overture", group=None)
+
+
+def test_a_long_member_tag_ends_in_a_character_the_server_keeps() -> None:
+    title = "a" * 199 + " b"
+    assert format_member_tag("{title}", title=title, group=None) == "a" * 199
+    # A character that decomposes into several makes the text longer again.
+    ligatures = "\ufb03" * 66 + "a \ufb03"
+    assert format_arr_tag("{title}", title=ligatures, group=None) == "ffi" * 66 + "a"
 
 
 @pytest.mark.parametrize(

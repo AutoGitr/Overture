@@ -1,13 +1,12 @@
 """Collection sets: one generated collection per value of a dimension."""
 
-lazy from collections.abc import Collection, Mapping
+lazy from collections.abc import Collection, Iterable
 lazy from dataclasses import dataclass
 
-lazy from overture.collection_rules.fields import (
-    DIMENSIONS,
-)
+lazy from pydantic import ValidationError
+
+lazy from overture.collection_rules.fields import DIMENSIONS
 lazy from overture.db.models.collection_group import CollectionGroup
-lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import JobOutcome, MediaType, SetDimension
@@ -17,18 +16,24 @@ lazy from overture.schemas.collections import (
     CollectionCreate,
     CollectionGenerator,
     CollectionGeneratorBase,
+    CollectionIdentity,
     CollectionLibraryCriteria,
+    CollectionPolicyBase,
     CollectionRuleWrite,
     CollectionSetEntry,
     CollectionSetPreview,
 )
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.criteria import TERM_FIELDS, criteria_terms
-lazy from overture.services.collections.display import saved_identity
 lazy from overture.services.collections.editor import CollectionEditor
 lazy from overture.services.collections.membership import Membership
-lazy from overture.services.collections.rules import rule_read, title_taken
-lazy from overture.services.collections.sets import SetValue, count_values, set_values
+lazy from overture.services.collections.rules import rule_read
+lazy from overture.services.collections.sets import (
+    SetValue,
+    alias_names,
+    count_values,
+    set_values,
+)
 lazy from overture.services.collections.sources import SourceResolver
 lazy from overture.services.collections.validation import CollectionValidator
 lazy from overture.utils.failures import EXPECTED_ERRORS, failure_reason
@@ -69,22 +74,17 @@ class CollectionSets:
                 body.minimum_items
                 or (
                     await self._access.policy(
-                        session, await self._access.group(session, body.group)
+                        session, await CollectionRepository(session).group(body.group)
                     )
                 ).minimum_items
             )
             listed = await CollectionRepository(session).list_listed()
-        existing = {
-            row.generated_value: row.id
-            for row in listed
-            if body.group
-            and row.group_name == body.group
-            and row.generated_value is not None
-        }
+        made = _made_by_set(listed, body.group)
         taken = {
             (library_id, row.title.casefold()): row.id
             for row in listed
-            if row.generated_value is None or row.group_name != body.group
+            if not row.deselected
+            and (row.generated_value is None or row.group_name != body.group)
             for library_id in row.library_ids
         }
         types = await self._access.libraries.library_types(body.generator.library_ids)
@@ -95,9 +95,9 @@ class CollectionSets:
                 title=value.title,
                 member_count=value.count,
                 below_minimum=below,
-                collection_id=existing.get(value.value),
+                collection_id=made[value.value].id if value.value in made else None,
                 title_taken_by=None
-                if value.value in existing
+                if value.value in made
                 else taken.get((library_id, value.title.casefold())),
             )
             for library_id, media_type in types.items()
@@ -107,7 +107,7 @@ class CollectionSets:
                 library_id,
                 group=body.group,
                 minimum=minimum,
-                existing=set(existing),
+                made=made,
             )
         ]
 
@@ -130,22 +130,7 @@ class CollectionSets:
         async with self._access.database.read_session() as session:
             policy = await self._access.policy(session, group)
             listed = await CollectionRepository(session).list_listed()
-            rules = {
-                row.id: row.rule
-                for row in listed
-                if row.id is not None and row.rule is not None
-            }
-        members = {
-            row.generated_value: row
-            for row in listed
-            if row.group_id == group.id and row.generated_value is not None
-        }
-        titles = {
-            (library_id, row.title.casefold())
-            for row in listed
-            if row.generated_value is None or row.group_id != group.id
-            for library_id in row.library_ids
-        }
+        made = _made_by_set(listed, group.name)
         types = await self._access.libraries.library_types(generator.library_ids)
         selected: dict[str, _SetCollection] = {}
         for library_id, media_type in types.items():
@@ -155,7 +140,7 @@ class CollectionSets:
                 library_id,
                 group=group.name,
                 minimum=policy.minimum_items,
-                existing=set(members),
+                made=made,
             ):
                 found = selected.setdefault(
                     value.value, _SetCollection(value.title, [], 0)
@@ -167,22 +152,28 @@ class CollectionSets:
                 )
                 found.count += value.count
         await self._deselect(
-            [row for value, row in members.items() if value not in selected],
-            [row for value, row in members.items() if value in selected],
+            [row for value, row in made.items() if value not in selected],
+            [row for value, row in made.items() if value in selected],
         )
         for value, collection in selected.items():
             # An existing collection below the minimum is the minimum
             # policy's to withhold or keep when it syncs.
-            if collection.count >= policy.minimum_items or value in members:
-                await self._apply_value(
-                    group,
-                    generator,
-                    value,
-                    collection,
-                    members=members,
-                    titles=titles,
-                    rules=rules,
-                    report=report,
+            if collection.count >= policy.minimum_items or value in made:
+                try:
+                    await self._save_value(
+                        group, generator, value, collection, made.get(value)
+                    )
+                except EXPECTED_ERRORS as exc:
+                    reason = failure_reason(exc)
+                except ValidationError as exc:
+                    reason = "; ".join(error["msg"] for error in exc.errors())
+                else:
+                    continue
+                await report(
+                    JobOutcome.ERROR,
+                    collection.title,
+                    f"its group's set could not save it: {reason}",
+                    finished=False,
                 )
         async with self._access.database.write_session() as session:
             saved = await session.get(CollectionGroup, group.id)
@@ -192,7 +183,7 @@ class CollectionSets:
         await self._access.changed()
         return {
             stored_id(row)
-            for value, row in members.items()
+            for value, row in made.items()
             if value not in selected and row.copies
         }
 
@@ -224,14 +215,13 @@ class CollectionSets:
         *,
         group: str | None,
         minimum: int,
-        existing: Collection[str],
+        made: Collection[str],
     ) -> list[tuple[SetValue, bool]]:
         """The set's values in one library, and whether each is below the minimum.
 
         Franchises that collections outside the group are, and new ones below
-        the minimum, are left out rather than looked up on TMDB; a franchise
-        with a collection in *existing* stays, for the minimum policy to
-        decide.
+        the minimum, are left out rather than looked up on TMDB; a value whose
+        collection the set *made* stays, for the minimum policy to decide.
         """
         self._validator.generator(library_id, media_type, generator)
         field = DIMENSIONS[generator.dimension].field
@@ -264,13 +254,17 @@ class CollectionSets:
         names: dict[str, str] = {}
         if generator.dimension is SetDimension.FRANCHISE:
             elsewhere = await self._franchises_elsewhere(group)
+            aliased = alias_names(generator)
             for value, count in list(counts.items()):
-                name = (
-                    await self._sources.franchise_name(int(value))
-                    if (count >= minimum or value in existing)
-                    and int(value) not in elsewhere
-                    else None
-                )
+                name = None
+                if count >= minimum or value in made:
+                    # Merged franchises make a collection of its own, as a
+                    # universe does, under the name their alias gives it.
+                    name = aliased.get(value)
+                    if "|" not in value and int(value) in elsewhere:
+                        name = None
+                    elif name is None:
+                        name = await self._sources.franchise_name(int(value))
                 if name is None:
                     del counts[value]
                 else:
@@ -293,76 +287,54 @@ class CollectionSets:
                 if row.group_name != group and row.tmdb_collection_id is not None
             }
 
-    async def _apply_value(
+    async def _save_value(
         self,
         group: CollectionGroup,
         generator: CollectionGenerator,
         value: str,
         collection: _SetCollection,
-        *,
-        members: Mapping[str, MediaCollection],
-        titles: set[tuple[str, str]],
-        rules: Mapping[int, CollectionRule],
-        report: Report,
+        made: MediaCollection | None,
     ) -> None:
-        """Create the value's collection, or bring the existing one up to date."""
+        """Create the value's collection, or bring the one *made* before up to date."""
         rule = CollectionRuleWrite(
             libraries=collection.libraries, smart=generator.smart
         )
-        title = collection.title.casefold()
-        library_ids = [entry.library_id for entry in collection.libraries]
-        row = members.get(value)
-        try:
-            if row is not None:
-                await self._refresh(row, rules.get(stored_id(row)), collection, rule)
-                return
-            if not any((library_id, title) in titles for library_id in library_ids):
-                await self._editor.create(
-                    CollectionCreate(
-                        title=collection.title, collection_group=group.name, rule=rule
-                    ),
-                    generated_value=value,
-                )
-                titles.update((library_id, title) for library_id in library_ids)
-                return
-            reason = title_taken(collection.title)
-        except EXPECTED_ERRORS as exc:
-            reason = failure_reason(exc)
-        await report(
-            JobOutcome.ERROR,
-            collection.title,
-            f"its group's set could not save it: {reason}",
-            finished=False,
-        )
-
-    async def _refresh(
-        self,
-        row: MediaCollection,
-        saved: CollectionRule | None,
-        collection: _SetCollection,
-        rule: CollectionRuleWrite,
-    ) -> None:
-        """Bring a set's collection in line with the set's current definition."""
-        async with self._access.locked(stored_id(row)):
-            if row.title != collection.title:
-                await self._editor.update_locked(
-                    row,
-                    saved_identity(row).model_copy(update={"title": collection.title}),
-                    push=False,
-                )
-            current = rule_read(saved, row) if saved else None
+        if made is None:
+            await self._editor.create(
+                CollectionCreate(
+                    title=collection.title, collection_group=group.name, rule=rule
+                ),
+                generated_value=value,
+            )
+            return
+        collection_id = stored_id(made)
+        async with self._access.locked(collection_id):
+            async with self._access.database.read_session() as session:
+                row = await self._access.require_managed(session, collection_id)
+            current = rule_read(row)
             if (
-                current is None
-                or current.libraries != rule.libraries
-                or current.smart != rule.smart
+                row.title == collection.title
+                and current.libraries == rule.libraries
+                and current.smart == rule.smart
             ):
-                overrides = (
-                    current.model_dump(exclude={"libraries", "smart", "limit"})
-                    if current
-                    else {}
-                )
-                overrides.pop("last_synced_at", None)
-                overrides.pop("last_error", None)
-                await self._editor.save_rule_locked(
-                    row, rule.model_copy(update=overrides)
-                )
+                return
+            choices = current.model_dump(include=set(CollectionPolicyBase.model_fields))
+            relinked = await self._editor.save_locked(
+                row,
+                CollectionIdentity(
+                    title=collection.title, collection_group=row.group_name
+                ),
+                rule=rule.model_copy(update=choices),
+            )
+        await self._access.updated(collection_id, titles=relinked)
+
+
+def _made_by_set(
+    rows: Iterable[MediaCollection], group: str | None
+) -> dict[str, MediaCollection]:
+    """The collections the set of the group named *group* made, by value."""
+    return {
+        row.generated_value: row
+        for row in rows
+        if row.generated_value is not None and row.group_name == group
+    }

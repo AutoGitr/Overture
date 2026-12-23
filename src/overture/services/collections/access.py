@@ -3,6 +3,7 @@
 lazy from collections.abc import AsyncGenerator, Iterable, Sequence
 lazy from contextlib import asynccontextmanager
 lazy from dataclasses import dataclass
+lazy from typing import Self
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -21,11 +22,10 @@ lazy from overture.domain import (
     TermKind,
     library_server,
 )
-lazy from overture.media_servers.collections import ServerCollections, SmartCollections
+lazy from overture.media_servers.collections import SmartCollections
 lazy from overture.media_servers.registry import (
     CollectionProvider,
     ProviderRegistry,
-    log_server,
 )
 lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.repositories.collection_items import (
@@ -40,7 +40,6 @@ lazy from overture.schemas.collections import (
     CollectionLibraryCriteria,
 )
 lazy from overture.schemas.criteria import FilterGroup
-lazy from overture.schemas.job_log import LogServer
 lazy from overture.services.collection_policy.copies import (
     CollectionCopy,
     held_copies,
@@ -83,6 +82,27 @@ class LibraryScope:
     #: collection holding an item; none for one not saved yet.
     collection_id: int | None = None
 
+    @classmethod
+    async def read(
+        cls,
+        repo: CollectionItemRepository,
+        library_id: str,
+        media_type: MediaType,
+        criteria: FilterGroup,
+        *,
+        collection_id: int | None,
+    ) -> Self:
+        """A library's criteria, with its items holding the values they test."""
+        return cls(
+            library_id=library_id,
+            media_type=media_type,
+            criteria=criteria,
+            items=await repo.library_items(
+                media_type, library_id, criteria_terms([criteria])
+            ),
+            collection_id=collection_id,
+        )
+
 
 async def catalog_collections(
     session: AsyncSession, tmdb_ids: set[int]
@@ -97,12 +117,7 @@ class CollectionServers:
     """The configured servers with collections, and the copies one needs there."""
 
     def __init__(self, provider_registry: ProviderRegistry) -> None:
-        self.provider_registry = provider_registry
-
-    @property
-    def supported(self) -> bool:
-        """Whether any configured server has collections at all."""
-        return self.provider_registry.collections_supported
+        self._registry = provider_registry
 
     def require_collections(self) -> None:
         """Refuse to serve collections where no server has any.
@@ -110,7 +125,7 @@ class CollectionServers:
         Raises:
             ConflictError: When no configured server has collections.
         """
-        if not self.supported:
+        if not self._registry.collections_supported:
             raise ConflictError("No configured media server supports collections.")
 
     def provider(self, server_id: int) -> CollectionProvider:
@@ -120,17 +135,8 @@ class CollectionServers:
             ConflictError: When that server is not configured or has no
                 collections.
         """
-        self.collections(server_id)
-        return self.provider_registry.get(server_id)
-
-    def collections(self, server_id: int) -> ServerCollections:
-        """Return the collections of a configured server that keeps them.
-
-        Raises:
-            OvertureError: When that server is not configured or has no
-                collections.
-        """
-        return self.provider_registry.collections(server_id)
+        self._registry.collections(server_id)
+        return self._registry.get(server_id)
 
     def smart(self, library_id: str) -> SmartCollections:
         """Return the filters of the server holding a library.
@@ -138,15 +144,11 @@ class CollectionServers:
         Raises:
             ConflictError: When its server evaluates no filters of its own.
         """
-        smart = self.collections(self._server_of(library_id)).smart
+        smart = self._registry.collections(self._server_of(library_id)).smart
         if smart is None:
             title = self.library_provider(library_id).server.title
             raise ConflictError(f"{title} has no smart filters.")
         return smart
-
-    def log_server(self, server_id: int) -> LogServer:
-        """A configured server, as job log entries about it name it."""
-        return log_server(self.provider_registry.get(server_id))
 
     def library_provider(self, library_id: str) -> CollectionProvider:
         """Return the provider of the server holding a library.
@@ -159,39 +161,35 @@ class CollectionServers:
 
     def server_type(self, library_id: str) -> ServerType:
         """Return the kind of server holding a library."""
-        return self.provider_registry.type_of(self._server_of(library_id))
+        return self._registry.type_of(self._server_of(library_id))
 
     def plex(self, library_id: str) -> bool:
-        """Whether a library is on a Plex server."""
-        return self.server_type(library_id) is ServerType.PLEX
+        """Whether a library is on a configured Plex server."""
+        return ServerType.PLEX in self.server_types([library_id])
 
     def server_types(self, library_ids: Iterable[str]) -> set[ServerType]:
-        """The kinds of server holding these libraries."""
-        return {self.server_type(library_id) for library_id in library_ids}
+        """The kinds of the configured servers holding these libraries.
+
+        A managed collection keeps its libraries on a server that left
+        MEDIA_SERVERS, for its return.
+        """
+        return {
+            self.server_type(library_id)
+            for library_id in library_ids
+            if self._registry.configured_server_id(self._server_of(library_id))
+        }
 
     def configured_types(self) -> set[ServerType]:
         """The kinds of every configured server."""
-        return {server.type for server in self.provider_registry.servers}
-
-    def server_order(self) -> list[int]:
-        """The configured servers' database numbers, the lead first."""
-        return self.provider_registry.server_ids()
-
-    def spans_libraries(self, server_type: ServerType) -> bool:
-        """Whether a kind of server keeps one collection for several libraries."""
-        return self.provider_registry.spans_libraries(server_type)
-
-    def configured(self, server_id: int) -> bool:
-        """Whether the database's server *server_id* is configured."""
-        return self.provider_registry.configured_server_id(server_id)
+        return {server.type for server in self._registry.servers}
 
     def lead(self, row: MediaCollection) -> CollectionLibrary | None:
         """The part whose copy, on the earliest configured server, stands for it."""
-        return lead_part(row, self.server_order())
+        return lead_part(row, self._registry.server_ids())
 
     def held_copies(self, row: MediaCollection) -> list[CollectionLibrary]:
         """A part for each copy on the configured servers, the lead first."""
-        return held_copies(row, self.server_order())
+        return held_copies(row, self._registry.server_ids())
 
     def copies(self, row: MediaCollection) -> list[CollectionCopy]:
         """The server collections this collection needs on the configured servers.
@@ -204,11 +202,11 @@ class CollectionServers:
             for copy in server_copies(
                 row,
                 spans_libraries=lambda server_id: (
-                    self.configured(server_id)
+                    self._registry.configured_server_id(server_id)
                     and self.provider(server_id).collections_span_libraries
                 ),
             )
-            if self.configured(copy.server_id)
+            if self._registry.configured_server_id(copy.server_id)
         ]
 
     @staticmethod
@@ -299,50 +297,22 @@ class CollectionLibraries:
                 media_type, library_ids, kind
             )
 
-    async def scope(
-        self,
-        repo: CollectionItemRepository,
-        library_id: str,
-        media_type: MediaType,
-        criteria: FilterGroup,
-        *,
-        collection_id: int | None,
-        smart: bool,
-    ) -> LibraryScope:
-        """A library's criteria, with its items holding the values they test.
-
-        Syncing a smart collection compares every label on Plex too.
-        """
-        labels = (TermKind.LABEL,) if smart and self._servers.plex(library_id) else ()
-        return LibraryScope(
-            library_id=library_id,
-            media_type=media_type,
-            criteria=criteria,
-            items=await repo.library_items(
-                media_type, library_id, criteria_terms([criteria], labels)
-            ),
-            collection_id=collection_id,
-        )
-
     async def scopes(
         self,
         libraries: Sequence[CollectionLibraryCriteria],
         collection_id: int | None = None,
-        *,
-        smart: bool = False,
     ) -> list[LibraryScope]:
         """Each library's criteria with the items it selects from."""
         types = await self.library_types(entry.library_id for entry in libraries)
         async with self.database.read_session() as session:
             repo = CollectionItemRepository(session)
             return [
-                await self.scope(
+                await LibraryScope.read(
                     repo,
                     entry.library_id,
                     types[entry.library_id],
                     entry.criteria,
                     collection_id=collection_id,
-                    smart=smart,
                 )
                 for entry in libraries
             ]
@@ -412,7 +382,7 @@ class CollectionAccess:
         self.asset_locks = asset_locks
         #: The configured servers' providers.
         self.provider_registry = provider_registry
-        self._publisher = publisher
+        self.publisher = publisher
         self.servers = CollectionServers(provider_registry)
         self.libraries = CollectionLibraries(database, self.servers)
 
@@ -453,9 +423,16 @@ class CollectionAccess:
         return row
 
     @staticmethod
-    async def group(session: AsyncSession, name: str | None) -> CollectionGroup | None:
-        """Return the group named *name*, if there is one."""
-        return await CollectionRepository(session).group(name)
+    async def require_group(session: AsyncSession, name: str) -> CollectionGroup:
+        """Return the group named *name*.
+
+        Raises:
+            NotFoundError: When there is none.
+        """
+        group = await CollectionRepository(session).group(name.strip())
+        if group is None:
+            raise NotFoundError("Collection group not found")
+        return group
 
     @staticmethod
     async def policy(
@@ -473,14 +450,10 @@ class CollectionAccess:
 
     async def updated(self, collection_id: int | None, *, titles: bool) -> None:
         """Tell clients a collection changed; *titles* when the titles it links did."""
-        await self._publisher.broadcast(
+        await self.publisher.broadcast(
             "collection.updated", {"collection_id": collection_id, "titles": titles}
         )
 
     async def changed(self) -> None:
         """Tell clients the list of collections changed."""
-        await self._publisher.broadcast("collections.changed")
-
-    async def broadcast(self, event: str, payload: object) -> None:
-        """Publish *event* with *payload* to clients."""
-        await self._publisher.broadcast(event, payload)
+        await self.publisher.broadcast("collections.changed")

@@ -16,11 +16,8 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from overture.collection_rules.formats import literal_template
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.preset_use import PresetUse
-lazy from overture.db.stored import stored_id
-lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.catalog import ContributionIssue
 lazy from overture.schemas.collection_presets import (
-    CollectionPresetFile,
     PortableCollection,
     PortableGroup,
     PresetExportRequest,
@@ -43,7 +40,7 @@ lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.editor import CollectionEditor
 lazy from overture.services.collections.groups import CollectionGroups
 lazy from overture.services.collections.presets import CollectionPresets
-lazy from overture.services.collections.rules import managed_rule, rule_read
+lazy from overture.services.collections.rules import rule_read
 lazy from overture.utils.errors import NotFoundError, UpstreamError
 lazy from overture.utils.present import present
 
@@ -98,16 +95,20 @@ def _changed(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
     ]
 
 
+def _title(listing: PresetListing | None) -> str | None:
+    """The title of a preset OvertureDB has and this Overture can read."""
+    return listing.preset.title if listing and listing.preset else None
+
+
 def _item(
     listing: PresetListing | None, name: str, *, group: bool
 ) -> PortableCollection | PortableGroup | None:
     """The preset's set (a *group*) or collection of *name*, if OvertureDB has it."""
-    file: CollectionPresetFile | None = listing.file if listing else None
-    if file is None:
+    if listing is None or listing.file is None:
         return None
     if group:
-        return next((row for row in file.groups if row.name == name), None)
-    return next((row for row in file.collections if row.title == name), None)
+        return next((row for row in listing.file.groups if row.name == name), None)
+    return next((row for row in listing.file.collections if row.title == name), None)
 
 
 class PresetUseTracker:
@@ -150,15 +151,21 @@ class PresetUseTracker:
     async def read_all(self) -> PresetUses:
         """Return every use, each with what OvertureDB has changed in its item since."""
         async with self._access.database.read_session() as session:
-            rows = list((await session.exec(select(PresetUse))).all())
-            names = await self._group_names(session, rows)
+            rows = (
+                await session.exec(
+                    select(PresetUse, col(CollectionGroup.name)).outerjoin(
+                        CollectionGroup,
+                        col(CollectionGroup.id) == col(PresetUse.group_id),
+                    )
+                )
+            ).all()
         if not rows:
             return PresetUses()
         gallery = await self._presets.gallery()
         listings = {listing.id: listing for listing in gallery.presets}
         uses = [
-            self._read(row, names, listings.get(row.preset_id), known=not gallery.error)
-            for row in rows
+            self._read(row, group, listings.get(row.preset_id), known=not gallery.error)
+            for row, group in rows
         ]
         return PresetUses(uses=uses, error=gallery.error)
 
@@ -181,13 +188,14 @@ class PresetUseTracker:
                 if isinstance(body.owner, int):
                     row.collection_id = body.owner
                 else:
-                    row.group_id = await self._group_id(session, body.owner)
+                    group = await self._access.require_group(session, body.owner)
+                    row.group_id = group.id
             row.preset_id, row.item = body.preset_id, body.item
             row.definition = current.model_dump(mode="json")
             session.add(row)
         return PresetUseRead(
             **body.model_dump(),
-            preset_title=listing.preset.title if listing and listing.preset else None,
+            preset_title=_title(listing),
         )
 
     async def review(self, body: PresetUseReview) -> PresetUseRead | None:
@@ -235,7 +243,7 @@ class PresetUseTracker:
             **body.model_dump(exclude={"take"}),
             preset_id=row.preset_id,
             item=row.item,
-            preset_title=listing.preset.title if listing and listing.preset else None,
+            preset_title=_title(listing),
         )
 
     async def _take_collection(
@@ -245,7 +253,7 @@ class PresetUseTracker:
         rule = _rule_changes(item, changed)
         async with self._access.database.read_session() as session:
             row = await self._access.require_managed(session, collection_id)
-            saved = rule_read(managed_rule(row), row)
+            saved = rule_read(row)
         if "criteria" in changed:
             types = await self._access.libraries.library_types(
                 library.library_id for library in saved.libraries
@@ -300,21 +308,22 @@ class PresetUseTracker:
     @staticmethod
     def _read(
         row: PresetUse,
-        names: Mapping[int, str],
+        group: str | None,
         listing: PresetListing | None,
         *,
         known: bool,
     ) -> PresetUseRead:
-        """A use as it reads: *known* says whether OvertureDB's presets were read."""
-        current = (
-            _item(listing, row.item, group=row.group_id is not None) if known else None
-        )
+        """A use, of *group*'s set or a collection, as it reads.
+
+        *known* says whether OvertureDB's presets were read.
+        """
+        current = _item(listing, row.item, group=row.group_id is not None)
         return PresetUseRead(
             preset_id=row.preset_id,
             item=row.item,
             collection_id=row.collection_id,
-            group=names.get(row.group_id or 0),
-            preset_title=listing.preset.title if listing and listing.preset else None,
+            group=group,
+            preset_title=_title(listing),
             changes=list(
                 dict.fromkeys(
                     _PARTS[key]
@@ -337,23 +346,5 @@ class PresetUseTracker:
         if isinstance(subject.owner, int):
             await self._access.require_managed(session, subject.owner)
             return col(PresetUse.collection_id) == subject.owner
-        return col(PresetUse.group_id) == await self._group_id(session, subject.owner)
-
-    @staticmethod
-    async def _group_id(session: AsyncSession, name: str) -> int:
-        group = await CollectionRepository(session).group(name.strip())
-        if group is None:
-            raise NotFoundError("Collection group not found")
-        return stored_id(group)
-
-    @staticmethod
-    async def _group_names(
-        session: AsyncSession, rows: list[PresetUse]
-    ) -> dict[int, str]:
-        ids = [row.group_id for row in rows if row.group_id is not None]
-        if not ids:
-            return {}
-        groups = await session.exec(
-            select(CollectionGroup).where(col(CollectionGroup.id).in_(ids))
-        )
-        return {group.id: group.name for group in groups.all() if group.id is not None}
+        group = await self._access.require_group(session, subject.owner)
+        return col(PresetUse.group_id) == group.id

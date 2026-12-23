@@ -103,6 +103,7 @@ lazy from overture.services.sync.engine import SyncEngine
 lazy from overture.services.sync.tmdb_enrichment import TmdbEnrichment
 lazy from overture.services.themes import ThemesService
 lazy from overture.services.tmdb_items import TmdbItemsService
+lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.security import Redactor
 lazy from overture.ws.connection_manager import ConnectionManager
 lazy from overture.ws.events import EventPublisher, event_model, validate_event_payload
@@ -327,6 +328,8 @@ class NoopProviderRegistry(ProviderRegistry):
 
     @override
     def type_of(self, server_id: int) -> ServerType:
+        if not self.configured_server_id(server_id):
+            raise ConflictError("That media server is not configured")
         return self._test_server.type
 
     @override

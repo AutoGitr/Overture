@@ -23,7 +23,6 @@ lazy from overture.domain import (
 lazy from overture.integrations.tmdb import chart_available
 lazy from overture.schemas.collections import (
     CollectionGeneratorBase,
-    CollectionMembersUpdate,
     CollectionPolicyBase,
     CollectionRuleWrite,
 )
@@ -61,27 +60,34 @@ class CollectionValidator:
         self._access = access
         self._sources = sources
 
-    @staticmethod
     def display(
-        options: CollectionPolicyBase | CollectionMembersUpdate,
+        self,
+        options: CollectionPolicyBase,
         media_types: Collection[MediaType],
         *,
         smart: bool,
         servers: Collection[ServerType],
     ) -> None:
         """Require each display choice to be one some of *servers* can keep."""
-        plex = ServerType.PLEX in servers
-        if (
-            not isinstance(options, CollectionMembersUpdate)
-            and not plex
-            and _sets_plex_display(options)
-        ):
+        if ServerType.PLEX not in servers and _sets_plex_display(options):
             raise InvalidRequestError("Visibility and home promotion require Plex")
-        if smart and options.order_type is CollectionOrder.CUSTOM and plex:
+        if options.order_type is not None:
+            self.order(options.order_type, media_types, smart=smart, servers=servers)
+
+    @staticmethod
+    def order(
+        order: CollectionOrder,
+        media_types: Collection[MediaType],
+        *,
+        smart: bool,
+        servers: Collection[ServerType],
+    ) -> None:
+        """Require some of *servers* to keep collections of *media_types* in *order*."""
+        if smart and order is CollectionOrder.CUSTOM and ServerType.PLEX in servers:
             raise InvalidRequestError(SMART_CUSTOM_ORDER)
-        if options.order_type is not None and not any(
+        if not any(
             all(
-                options.order_type
+                order
                 in available_orders(
                     server, media_type, smart=smart and server is ServerType.PLEX
                 )
@@ -140,12 +146,10 @@ class CollectionValidator:
                 tested with, or a source that is unavailable.
         """
         for condition in criteria.field_conditions():
-            available = [
-                server
+            if not any(
+                library_field_available(condition.field, server, media_type)
                 for server in servers
-                if library_field_available(condition.field, server, media_type)
-            ]
-            if not available:
+            ):
                 label = field_label(condition.field, next(iter(servers)))
                 raise InvalidRequestError(
                     f"{label} is not available for {media_type.plural} on "
@@ -169,7 +173,7 @@ class CollectionValidator:
         title = self._access.servers.library_provider(library_id).server.title
         return f"{media_type.plural} on {title}"
 
-    def smart_set(self, library_ids: Iterable[str], *, smart: bool) -> None:
+    def smart(self, library_ids: Iterable[str], *, smart: bool) -> None:
         """Require a smart set to span a Plex library, which alone keeps it smart."""
         if smart and ServerType.PLEX not in self._access.servers.server_types(
             library_ids
@@ -183,9 +187,7 @@ class CollectionValidator:
         policy: CollectionPolicy,
     ) -> None:
         """Check each library's criteria against what that library holds."""
-        servers = self._access.servers.server_types(types)
-        if rule.smart and ServerType.PLEX not in servers:
-            raise InvalidRequestError(_PLEX_ONLY_SMART)
+        self.smart(types, smart=rule.smart)
         for library in rule.libraries:
             self.criteria(
                 library.library_id,
@@ -197,7 +199,7 @@ class CollectionValidator:
             rule.model_copy(update={"order_type": policy.order_type}),
             set(types.values()),
             smart=rule.smart,
-            servers=servers,
+            servers=self._access.servers.server_types(types),
         )
 
     def generator(
@@ -205,7 +207,7 @@ class CollectionValidator:
     ) -> None:
         """Require a set's dimension and criteria to suit one of its libraries.
 
-        A smart set is smart on Plex libraries; see :meth:`smart_set`.
+        A smart set is smart on Plex libraries; see :meth:`smart`.
         """
         server = self._access.servers.server_type(library_id)
         smart = generator.smart and server is ServerType.PLEX

@@ -8,7 +8,7 @@ lazy from overture.collection_rules.fields import DIMENSIONS
 lazy from overture.collection_rules.formats import format_set_title, strip_affixes
 lazy from overture.domain import FilterOperator, MediaType, SetDimension
 lazy from overture.repositories.collection_items import CollectionItem
-lazy from overture.schemas.collections import CollectionGeneratorBase
+lazy from overture.schemas.collections import CollectionGeneratorBase, SetValueAlias
 lazy from overture.schemas.criteria import (
     FieldCondition,
     FilterGroup,
@@ -32,26 +32,26 @@ class SetValue:
     criteria: FilterGroup
 
 
+def _alias_key(alias: SetValueAlias) -> str:
+    return "|".join(sorted(alias.values, key=str.casefold))
+
+
 def alias_keys(generator: CollectionGeneratorBase) -> dict[str, str]:
     """The key each aliased value counts under, by its folded name.
 
     A renamed value keeps its own key, so its collection is renamed rather
     than replaced; merged values share a key naming them all.
     """
-    keys: dict[str, str] = {}
-    for alias in generator.aliases:
-        key = "|".join(sorted(alias.values, key=str.casefold))
-        for value in alias.values:
-            keys[value.casefold()] = key
-    return keys
+    return {
+        value.casefold(): _alias_key(alias)
+        for alias in generator.aliases
+        for value in alias.values
+    }
 
 
 def alias_names(generator: CollectionGeneratorBase) -> dict[str, str]:
     """The name each aliased key's collection takes."""
-    return {
-        "|".join(sorted(alias.values, key=str.casefold)): alias.name
-        for alias in generator.aliases
-    }
+    return {_alias_key(alias): alias.name for alias in generator.aliases}
 
 
 def count_values(

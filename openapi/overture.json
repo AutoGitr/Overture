@@ -5961,7 +5961,7 @@
       },
       "CollectionFieldRead": {
         "additionalProperties": false,
-        "description": "A criteria field as the active server offers it.",
+        "description": "A criteria field as the servers offer it.",
         "properties": {
           "by_id": {
             "default": false,
@@ -19919,7 +19919,7 @@
         ]
       },
       "get": {
-        "description": "Read a group's nullable overrides for the active media server.",
+        "description": "Read what a group sets for its collections; null inherits the settings.",
         "operationId": "get_collection_group_policy",
         "parameters": [
           {

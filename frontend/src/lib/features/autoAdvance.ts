@@ -13,6 +13,7 @@ import {
   goToItemThemes,
   goToItemView,
   goToSeason,
+  navigationCount,
   route,
   routeScope,
   routedCatalogEntry,
@@ -289,6 +290,7 @@ let advanceGeneration = 0;
 export type AutoAdvanceContext = {
   generation: number;
   itemId: number | null;
+  navigations: number;
   pathname: string;
   order: readonly AdvanceEntry[];
   records: AdvanceWalk["records"];
@@ -307,14 +309,20 @@ export function beginAutoAdvance(): AutoAdvanceContext {
   return {
     generation: advanceGeneration,
     itemId: routedItemId(),
+    navigations: navigationCount(),
     pathname: route.pathname,
     order: items,
     records,
   };
 }
 
+/** Whether nothing was selected since, and the user stays where the selection was made. */
 export function isCurrent(context: AutoAdvanceContext): boolean {
-  return context.generation === advanceGeneration && context.pathname === route.pathname;
+  return (
+    context.generation === advanceGeneration &&
+    context.navigations === navigationCount() &&
+    context.pathname === route.pathname
+  );
 }
 
 export function scheduleAutoAdvance(

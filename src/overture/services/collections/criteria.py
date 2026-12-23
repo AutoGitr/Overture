@@ -41,49 +41,19 @@ class CriteriaContext:
 _NEVER = datetime.min.replace(tzinfo=UTC)
 
 
-def _last_played(item: CollectionItem) -> datetime:
-    """A title never played was last played before any date."""
-    return item.last_played_at or _NEVER
-
-
-def _minutes(item: CollectionItem) -> int | None:
-    seconds = item.duration_seconds
-    return seconds // 60 if seconds is not None else None
-
-
 def _whole_units(value: int | None, scale: int) -> int | None:
     return value // scale if value is not None else None
 
 
-def _one(value: str | None) -> list[str]:
-    return [value] if value else []
+def _one(value: str | int | None) -> list[str]:
+    return [str(value)] if value else []
 
 
 type _Getter = Callable[[CollectionItem], FieldValue]
 
-#: The kind of value each tag field reads from an item's terms.
+#: The kind of value each tag field reads from an item's terms, named alike.
 TERM_FIELDS: Mapping[FilterField, TermKind] = frozendict(
-    {
-        FilterField.GENRE: TermKind.GENRE,
-        FilterField.ACTOR: TermKind.ACTOR,
-        FilterField.DIRECTOR: TermKind.DIRECTOR,
-        FilterField.WRITER: TermKind.WRITER,
-        FilterField.PRODUCER: TermKind.PRODUCER,
-        FilterField.COUNTRY: TermKind.COUNTRY,
-        FilterField.LABEL: TermKind.LABEL,
-        FilterField.NETWORK: TermKind.NETWORK,
-        FilterField.ORIGIN_COUNTRY: TermKind.ORIGIN_COUNTRY,
-        FilterField.TMDB_KEYWORD: TermKind.TMDB_KEYWORD,
-        FilterField.COMPANY: TermKind.COMPANY,
-        FilterField.STREAMING: TermKind.STREAMING,
-        FilterField.RESOLUTION: TermKind.RESOLUTION,
-        FilterField.AUDIO_LANGUAGE: TermKind.AUDIO_LANGUAGE,
-        FilterField.SUBTITLE_LANGUAGE: TermKind.SUBTITLE_LANGUAGE,
-        FilterField.VIDEO_CODEC: TermKind.VIDEO_CODEC,
-        FilterField.AUDIO_CODEC: TermKind.AUDIO_CODEC,
-        FilterField.SUBTITLE_CODEC: TermKind.SUBTITLE_CODEC,
-        FilterField.AUDIO_LAYOUT: TermKind.AUDIO_LAYOUT,
-    }
+    {FilterField(kind.value): kind for kind in TermKind}
 )
 
 
@@ -111,48 +81,45 @@ def criteria_terms(
 
 
 #: Each field's synced value; fields missing here only Plex evaluates.
-_GETTERS: dict[FilterField, _Getter] = {
-    **{field: _terms_of(kind) for field, kind in TERM_FIELDS.items()},
-    FilterField.TITLE: lambda item: item.title,
-    FilterField.TMDB_ID: lambda item: _one(
-        str(item.tmdb_id) if item.tmdb_id is not None else None
-    ),
-    FilterField.TVDB_ID: lambda item: _one(
-        str(item.tvdb_id) if item.tvdb_id is not None else None
-    ),
-    FilterField.IMDB_ID: lambda item: _one(item.imdb_id),
-    FilterField.STUDIO: lambda item: item.studio,
-    FilterField.EDITION: lambda item: item.edition,
-    FilterField.CONTENT_RATING: lambda item: _one(item.content_rating),
-    FilterField.YEAR: lambda item: item.year,
-    FilterField.DECADE: lambda item: item.year // 10 * 10 if item.year else None,
-    FilterField.CRITIC_RATING: lambda item: item.critic_rating,
-    FilterField.AUDIENCE_RATING: lambda item: item.audience_rating,
-    FilterField.USER_RATING: lambda item: item.user_rating,
-    FilterField.DURATION: _minutes,
-    FilterField.PLAYS: lambda item: item.plays,
-    FilterField.ADDED: lambda item: item.server_added_at,
-    FilterField.RELEASED: lambda item: item.release_date,
-    FilterField.LAST_PLAYED: _last_played,
-    FilterField.UNPLAYED: lambda item: item.unplayed,
-    FilterField.IN_PROGRESS: lambda item: item.in_progress,
-    FilterField.VERSIONS: lambda item: item.versions,
-    FilterField.FILE_SIZE: lambda item: _whole_units(
-        item.file_size_bytes, 1_000_000_000
-    ),
-    FilterField.BITRATE: lambda item: _whole_units(item.bitrate_kbps, 1000),
-    FilterField.HDR: lambda item: item.hdr,
-    FilterField.DOLBY_VISION: lambda item: item.dolby_vision,
-    FilterField.HDR10_PLUS: lambda item: item.hdr10_plus,
-    FilterField.ATMOS: lambda item: item.atmos,
-    FilterField.FOLDER: lambda item: item.folder_path,
-    FilterField.ORIGINAL_LANGUAGE: lambda item: _one(item.original_language),
-    FilterField.TMDB_RATING: lambda item: item.tmdb_rating,
-    FilterField.TMDB_VOTES: lambda item: item.tmdb_votes,
-    FilterField.SHOW_STATUS: lambda item: _one(item.show_status),
-    FilterField.LAST_AIRED: lambda item: item.last_aired,
-}
-_VALUES: frozendict[FilterField, _Getter] = frozendict(_GETTERS)
+_GETTERS: frozendict[FilterField, _Getter] = frozendict(
+    {
+        **{field: _terms_of(kind) for field, kind in TERM_FIELDS.items()},
+        FilterField.TITLE: lambda item: item.title,
+        FilterField.TMDB_ID: lambda item: _one(item.tmdb_id),
+        FilterField.TVDB_ID: lambda item: _one(item.tvdb_id),
+        FilterField.IMDB_ID: lambda item: _one(item.imdb_id),
+        FilterField.STUDIO: lambda item: item.studio,
+        FilterField.EDITION: lambda item: item.edition,
+        FilterField.CONTENT_RATING: lambda item: _one(item.content_rating),
+        FilterField.YEAR: lambda item: item.year,
+        FilterField.DECADE: lambda item: item.year // 10 * 10 if item.year else None,
+        FilterField.CRITIC_RATING: lambda item: item.critic_rating,
+        FilterField.AUDIENCE_RATING: lambda item: item.audience_rating,
+        FilterField.USER_RATING: lambda item: item.user_rating,
+        FilterField.DURATION: lambda item: _whole_units(item.duration_seconds, 60),
+        FilterField.PLAYS: lambda item: item.plays,
+        FilterField.ADDED: lambda item: item.server_added_at,
+        FilterField.RELEASED: lambda item: item.release_date,
+        FilterField.LAST_PLAYED: lambda item: item.last_played_at or _NEVER,
+        FilterField.UNPLAYED: lambda item: item.unplayed,
+        FilterField.IN_PROGRESS: lambda item: item.in_progress,
+        FilterField.VERSIONS: lambda item: item.versions,
+        FilterField.FILE_SIZE: lambda item: _whole_units(
+            item.file_size_bytes, 1_000_000_000
+        ),
+        FilterField.BITRATE: lambda item: _whole_units(item.bitrate_kbps, 1000),
+        FilterField.HDR: lambda item: item.hdr,
+        FilterField.DOLBY_VISION: lambda item: item.dolby_vision,
+        FilterField.HDR10_PLUS: lambda item: item.hdr10_plus,
+        FilterField.ATMOS: lambda item: item.atmos,
+        FilterField.FOLDER: lambda item: item.folder_path,
+        FilterField.ORIGINAL_LANGUAGE: lambda item: _one(item.original_language),
+        FilterField.TMDB_RATING: lambda item: item.tmdb_rating,
+        FilterField.TMDB_VOTES: lambda item: item.tmdb_votes,
+        FilterField.SHOW_STATUS: lambda item: _one(item.show_status),
+        FilterField.LAST_AIRED: lambda item: item.last_aired,
+    }
+)
 
 
 def field_value(
@@ -163,7 +130,7 @@ def field_value(
         return collections
     if field is FilterField.IN_COLLECTION:
         return bool(collections)
-    getter = _VALUES.get(field)
+    getter = _GETTERS.get(field)
     return getter(item) if getter else None
 
 
@@ -204,36 +171,6 @@ def _text(candidate: str, operator: FilterOperator, target: str) -> bool:
     return _TEXT_TESTS[operator](candidate.casefold(), target.casefold())
 
 
-def _number(candidate: float | None, operator: FilterOperator, target: float) -> bool:
-    return candidate is not None and _NUMBER_TESTS[operator](candidate, target)
-
-
-def _date(
-    candidate: date | None, operator: FilterOperator, target: str | float, now: datetime
-) -> bool:
-    """Test a date, or a time as Plex does: days back from this very moment."""
-    # Like Plex, an unknown date matches no date condition.
-    if candidate is None:
-        return False
-    if candidate == _NEVER:
-        # The first moment has no day before it to fall on west of UTC.
-        day = date.min
-    elif isinstance(candidate, datetime):
-        day = candidate.astimezone(now.tzinfo).date()
-    else:
-        day = candidate
-    if operator in {FilterOperator.IN_LAST, FilterOperator.NOT_IN_LAST}:
-        span = timedelta(days=float(target))
-        within = (
-            candidate >= now - span
-            if isinstance(candidate, datetime)
-            else day >= now.date() - span
-        )
-        return within is (operator is FilterOperator.IN_LAST)
-    bound = date.fromisoformat(str(target))
-    return day < bound if operator is FilterOperator.BEFORE else day > bound
-
-
 def _text_kind(
     value: FieldValue, operator: FilterOperator, target: _Target, _now: datetime
 ) -> bool:
@@ -251,14 +188,35 @@ def _tag_kind(
 def _number_kind(
     value: FieldValue, operator: FilterOperator, target: _Target, _now: datetime
 ) -> bool:
-    number = value if isinstance(value, int | float) else None
-    return _number(number, operator, float(target))
+    return isinstance(value, int | float) and _NUMBER_TESTS[operator](
+        value, float(target)
+    )
 
 
 def _date_kind(
     value: FieldValue, operator: FilterOperator, target: _Target, now: datetime
 ) -> bool:
-    return _date(value if isinstance(value, date) else None, operator, target, now)
+    """Test a date, or a time as Plex does: days back from this very moment."""
+    # Like Plex, an unknown date matches no date condition.
+    if not isinstance(value, date):
+        return False
+    if value == _NEVER:
+        # The first moment has no day before it to fall on west of UTC.
+        day = date.min
+    elif isinstance(value, datetime):
+        day = value.astimezone(now.tzinfo).date()
+    else:
+        day = value
+    if operator in {FilterOperator.IN_LAST, FilterOperator.NOT_IN_LAST}:
+        span = timedelta(days=float(target))
+        within = (
+            value >= now - span
+            if isinstance(value, datetime)
+            else day >= now.date() - span
+        )
+        return within is (operator is FilterOperator.IN_LAST)
+    bound = date.fromisoformat(str(target))
+    return day < bound if operator is FilterOperator.BEFORE else day > bound
 
 
 def _boolean_kind(

@@ -1,8 +1,8 @@
 """Missing titles of a collection's lists, and requesting them from Radarr or Sonarr."""
 
+lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
 lazy from overture.db.models.settings import AppSettings, get_app_settings
 lazy from overture.domain import MediaType
-lazy from overture.repositories.collection_items import CollectionItem
 lazy from overture.schemas.collections import (
     ArrTagRead,
     CollectionArrOptions,
@@ -11,12 +11,11 @@ lazy from overture.schemas.collections import (
     CollectionRequest,
     CollectionRequestResult,
 )
-lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.member_effects import MemberEffects
 lazy from overture.services.collections.rules import criteria_of
 lazy from overture.services.collections.sources import SourceResolver
-lazy from overture.utils.errors import InvalidRequestError, UpstreamError
+lazy from overture.utils.errors import OvertureError, UpstreamError
 
 
 class CollectionArr:
@@ -43,6 +42,15 @@ class CollectionArr:
             quality_profiles=await self._sources.arr(media_type).quality_profiles()
         )
 
+    def _lists(self, row: MediaCollection) -> list[CollectionLibrary]:
+        """The libraries the collection selects from, on the configured servers."""
+        return [
+            part
+            for part in row.libraries
+            if part.criteria is not None
+            and self._access.provider_registry.configured_server_id(part.server_id)
+        ]
+
     async def missing(self, collection_id: int) -> CollectionMissing:
         """Titles the collection's lists hold that its libraries lack.
 
@@ -58,15 +66,11 @@ class CollectionArr:
         found: dict[tuple[MediaType, int], CollectionMissingTitle] = {}
         truncated = False
         region = await self._access.libraries.region()
-        for part in row.libraries:
-            if part.criteria is None:
-                continue
+        for part in self._lists(row):
             missing = await self._effects.missing(
                 criteria_of(part),
                 part.media_type,
-                await self._access.libraries.library_items(
-                    part.library_id, part.media_type
-                ),
+                await self._access.libraries.part_items(part),
                 region=region,
             )
             truncated = truncated or missing.truncated
@@ -79,57 +83,54 @@ class CollectionArr:
     async def request_missing(
         self, collection_id: int, body: CollectionRequest
     ) -> CollectionRequestResult:
-        """Ask Radarr or Sonarr for missing titles, or for the chosen ones."""
+        """Ask Radarr or Sonarr for missing titles, or for the chosen ones.
+
+        A library whose titles cannot be requested leaves the others to go on.
+
+        Raises:
+            OvertureError: When nothing could be requested and something failed.
+        """
         async with self._access.database.read_session() as session:
             row = await self._access.require(session, collection_id)
             settings = await get_app_settings(session)
-        titles = body.titles
-        wanted = {title.media_type for title in titles or ()}
+        chosen = {
+            media_type: [
+                t.tmdb_id for t in body.titles or () if t.media_type is media_type
+            ]
+            for media_type in row.media_types
+        }
+        failure: OvertureError | None = None
         result = CollectionRequestResult()
-        for part in row.libraries:
-            media_type = part.media_type
-            if part.criteria is None or (
-                titles is not None and media_type not in wanted
-            ):
+        for part in self._lists(row):
+            tmdb_ids: list[int] | None = None
+            if body.titles is not None:
+                # A title is requested once, however many libraries could hold it.
+                tmdb_ids = chosen.pop(part.media_type, None)
+                if not tmdb_ids:
+                    continue
+            elif not self._sources.arr(part.media_type).configured:
                 continue
-            if not self._sources.arr(media_type).configured:
-                if titles is not None:
-                    raise InvalidRequestError(
-                        "Set up Radarr to request movies"
-                        if media_type is MediaType.MOVIE
-                        else "Set up Sonarr to request shows",
-                    )
+            try:
+                done = await self._request(part, tmdb_ids, settings)
+            except OvertureError as exc:
+                failure = failure or exc
+                result.errors.append(str(exc))
                 continue
-            done = await self.request(
-                media_type,
-                criteria_of(part),
-                await self._access.libraries.library_items(part.library_id, media_type),
-                settings,
-                [t.tmdb_id for t in titles if t.media_type is media_type]
-                if titles is not None
-                else None,
-            )
             result.requested += done.requested
             result.present += done.present
             result.errors += done.errors
-            # A title is requested once, however many libraries could hold it.
-            wanted.discard(media_type)
+        if result.errors and not result.requested:
+            raise failure or UpstreamError("; ".join(result.errors[:3]))
         return result
 
-    async def request(
-        self,
-        media_type: MediaType,
-        criteria: FilterGroup,
-        items: list[CollectionItem],
-        settings: AppSettings,
-        tmdb_ids: list[int] | None = None,
+    async def _request(
+        self, part: CollectionLibrary, tmdb_ids: list[int] | None, settings: AppSettings
     ) -> CollectionRequestResult:
-        """Request the given titles, or every missing one, from Radarr or Sonarr."""
+        """Request the given titles, or every missing one, for one library."""
+        media_type = part.media_type
+        items = await self._access.libraries.part_items(part)
         if tmdb_ids is None:
             tmdb_ids = await self._effects.missing_ids(
-                criteria, media_type, items, region=settings.tmdb_region
+                criteria_of(part), media_type, items, region=settings.tmdb_region
             )
-        result = await self._effects.request(media_type, tmdb_ids, items, settings)
-        if result.errors and not result.requested:
-            raise UpstreamError("; ".join(result.errors[:3]))
-        return result
+        return await self._effects.request(media_type, tmdb_ids, items, settings)

@@ -27,5 +27,9 @@ collection keeps its first copy; the next sync lists the others as unmanaged.
 When a library disappears and a sync finds its titles in another, collections,
 sets and schedules move to it, as after
 [replacing a server](../../install/media-servers.mdx#add-remove-or-replace-a-server).
+While a server is out of `MEDIA_SERVERS`, its copy of a collection stays as it
+is, and the collection keeps syncing, and can be edited or deleted, on the
+others.
+
 A collection missing from a server takes over an unmanaged collection with the
 same title there instead of making a second one.

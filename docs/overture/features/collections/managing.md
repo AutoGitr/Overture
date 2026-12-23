@@ -48,9 +48,15 @@ requests fail and ask you to add one there first.
 
 A **member tag** goes on each member in Radarr or Sonarr, in lowercase letters,
 digits and dashes (`{title}` gives `star-wars-collection`), and comes off
-titles that leave. Collections whose tags come out the same share it.
+titles that leave.
 
-On Plex, a **Member label** labels each member on the server. Overture's own
+On Plex, a **Member label** labels each member on the server, and comes off
+titles that leave.
+
+Collections whose tags or labels come out the same share them, so `{group}`
+marks the members of the whole group.
+
+Overture's own
 `overture:` labels carry conditions Plex cannot filter by; see
 [Criteria](criteria.md#regular-and-smart-collections-on-plex).
 

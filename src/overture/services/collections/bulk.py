@@ -3,8 +3,6 @@
 lazy from collections.abc import Awaitable, Callable, Mapping
 
 lazy from overture.db.models.media_collection import MediaCollection
-lazy from overture.domain import UNMANAGED_REFUSAL
-lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.schemas.collections import (
     BulkCollectionOperation,
     BulkCollectionOperationResult,
@@ -16,7 +14,7 @@ lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.adoption import CollectionAdoption
 lazy from overture.services.collections.display import saved_identity
-lazy from overture.services.collections.editor import CollectionEditor, relinks
+lazy from overture.services.collections.editor import CollectionEditor
 lazy from overture.services.collections.themes import CollectionThemes
 lazy from overture.utils.failures import Failure, attempt
 
@@ -84,19 +82,7 @@ class CollectionBulk:
         """Use the single-collection workflows, committing each target independently."""
         handler = self._handlers[body.operation]
         result = BulkCollectionOperationResult()
-        async with self._access.database.read_session() as session:
-            managed = await CollectionRepository(session).managed_ids(
-                body.collection_ids
-            )
         for collection_id in body.collection_ids:
-            # Adoption is the one change a collection Overture does not manage accepts.
-            if (collection_id in managed) == (body.operation == "adopt"):
-                result.errors[collection_id] = (
-                    "Overture already manages it"
-                    if body.operation == "adopt"
-                    else UNMANAGED_REFUSAL
-                )
-                continue
             done = await attempt(
                 f"{body.operation} of collection {collection_id}",
                 handler(collection_id, body),
@@ -113,5 +99,5 @@ class CollectionBulk:
             async with self._access.database.read_session() as session:
                 row = await self._access.require_managed(session, collection_id)
             identity, choices = _edited(row, body)
-            await self._editor.update_locked(row, identity, push=False, choices=choices)
-        await self._access.updated(collection_id, titles=relinks(row, identity))
+            await self._editor.save_locked(row, identity, choices=choices)
+        await self._access.updated(collection_id, titles=False)

@@ -774,7 +774,7 @@ export const getCollectionGroupPolicyQueryKey = (options: Options<GetCollectionG
 /**
  * Get Collection Group Policy
  *
- * Read a group's nullable overrides for the active media server.
+ * Read what a group sets for its collections; null inherits the settings.
  */
 export const getCollectionGroupPolicyOptions = (options: Options<GetCollectionGroupPolicyData>) => queryOptions<GetCollectionGroupPolicyResponse, GetCollectionGroupPolicyError, GetCollectionGroupPolicyResponse, ReturnType<typeof getCollectionGroupPolicyQueryKey>>({
     queryFn: async ({ queryKey, signal }) => await getCollectionGroupPolicy({

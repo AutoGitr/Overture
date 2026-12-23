@@ -36,7 +36,8 @@ collection has.
 
 Edit a set on its group's page. Saving makes or updates its collections in
 Overture at once; a sync puts them on the server, and after the first sync the
-set runs on its schedule.
+set runs on its schedule. When it cannot run as you save, such as while TMDB is
+down, its settings are saved and the next sync runs it.
 
 A franchise set skips a franchise another collection already is. A universe
 that gathers several franchises is none of them, so the Franchises and

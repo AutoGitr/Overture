@@ -1,7 +1,7 @@
 """What a sync does beyond membership: requests, Radarr and Sonarr tags, Home order."""
 
 lazy from collections import Counter
-lazy from collections.abc import Sequence
+lazy from collections.abc import Iterable, Sequence
 
 lazy from overture.db.models.settings import AppSettings
 lazy from overture.domain import ARR_ADDED_TAG, MediaType
@@ -38,14 +38,15 @@ class MemberEffects:
     ) -> list[int]:
         """TMDB IDs the criteria's lists hold and the library lacks, in list order."""
         have = {item.tmdb_id for item in items if item.tmdb_id is not None}
-        found: dict[int, None] = {}
-        for source in criteria.listing_sources():
+        listed = [
+            tmdb_id
+            for source in criteria.listing_sources()
             for tmdb_id in await self._sources.tmdb_ids(
                 source, media_type, region=region
-            ):
-                if tmdb_id not in have:
-                    found.setdefault(tmdb_id, None)
-        return list(found)
+            )
+            if tmdb_id not in have
+        ]
+        return list(dict.fromkeys(listed))
 
     async def missing(
         self,
@@ -135,16 +136,7 @@ class MemberEffects:
         """Give the tag to exactly the members among Radarr's or Sonarr's titles."""
         arr = self._sources.arr(media_type)
         tag_id = await arr.tag_id(tag)
-        wanted = {
-            external
-            for item in members
-            if (
-                external := item.tmdb_id
-                if media_type is MediaType.MOVIE
-                else item.tvdb_id
-            )
-            is not None
-        }
+        wanted = _external_ids(members, media_type)
         titles = await arr.titles()
         add = [
             title.id
@@ -184,7 +176,7 @@ async def _arr_request(
     if profile is None:
         raise InvalidRequestError(f"Choose a {name} quality profile in Settings")
     folder = library_root_folder(
-        await arr.root_folders(), titles, _library_ids(library, media_type), media_type
+        await arr.root_folders(), titles, _external_ids(library, media_type), media_type
     )
     if folder is None:
         kind = "movies" if movie else "shows"
@@ -242,21 +234,14 @@ def _root_folder(path: str, folders: Sequence[str]) -> str | None:
     return max(within, key=len, default=None)
 
 
-def _library_ids(library: Sequence[CollectionItem], media_type: MediaType) -> set[int]:
-    """The IDs Radarr (TMDB) or Sonarr (TVDB) knows the library's titles by."""
-    return {
-        external
-        for item in library
-        if (external := item.tmdb_id if media_type is MediaType.MOVIE else item.tvdb_id)
-        is not None
-    }
-
-
-def _external_id(title: ArrTitle, media_type: MediaType) -> int | None:
+def _external_id(title: ArrTitle | CollectionItem, media_type: MediaType) -> int | None:
+    """The ID Radarr (TMDB) or Sonarr (TVDB) knows a title by."""
     return title.tmdb_id if media_type is MediaType.MOVIE else title.tvdb_id
 
 
-def _external_ids(titles: Sequence[ArrTitle], media_type: MediaType) -> set[int]:
+def _external_ids(
+    titles: Iterable[ArrTitle | CollectionItem], media_type: MediaType
+) -> set[int]:
     return {
         external
         for title in titles

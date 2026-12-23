@@ -16,6 +16,7 @@ lazy from sqlmodel import select
 
 lazy from overture.collection_rules.formats import literal_template
 lazy from overture.db.models.collection_group import CollectionGroup
+lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.preset_use import PresetUse
 lazy from overture.domain import (
@@ -56,10 +57,10 @@ lazy from overture.utils.errors import InvalidRequestError, NotFoundError, Upstr
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_fakes import (
     Manager,
-    save_choices,
     where,
 )
 lazy from tests.helpers.collection_helpers import library_rule, stored_collection
+lazy from tests.helpers.collection_workflows import choose, save
 lazy from tests.helpers.factories import seed_asset
 lazy from tests.helpers.sync_helpers import RecordedReport
 
@@ -460,13 +461,7 @@ async def test_a_collection_from_a_preset_takes_only_what_overturedb_changed(
         (collection.id, [])
     ]
     # The person picks a sort title of their own, which OvertureDB never sets.
-    await save_choices(
-        service,
-        collection.id,
-        title="Action Night",
-        collection_group="Holidays",
-        sort_title_format="~{title}",
-    )
+    await choose(manager, collection.id, sort_title_format="~{title}")
 
     [changed] = holidays(groups=[]).collections
     newer = holidays(
@@ -660,6 +655,26 @@ async def test_an_export_names_what_cannot_travel(manager: Manager) -> None:
     file = CollectionPresetFile.model_validate_json(exported.text)
     assert [(group.name, group.generator) for group in file.groups] == [("Films", None)]
     assert [collection.title for collection in file.collections] == ["Uploaded"]
+
+
+async def test_a_library_that_is_gone_keeps_only_its_collection_out_of_a_file(
+    manager: Manager,
+) -> None:
+    kept = await save(manager, library_rule(criteria=ACTION), title="Kept")
+    lost = await save(manager, library_rule(ACTION, "1:shows"), title="Lost")
+    async with manager.database.write_session() as session:
+        library = await session.get_one(Library, ("1:shows", MediaType.SHOW))
+        library.removed_at = utc_now()
+        session.add(library)
+
+    exported = await manager.service.presets.export(
+        PresetExportRequest(collection_ids=[kept.id, lost.id])
+    )
+
+    assert exported.count == 1
+    assert [(refusal.title, refusal.reason) for refusal in exported.refused] == [
+        ("Lost", "It uses a library that is gone")
+    ]
 
 
 async def test_collections_sharing_a_title_cannot_share_a_file(

@@ -56,19 +56,16 @@ lazy from overture.utils.errors import NotFoundError
 lazy from overture.utils.image import has_incorrect_aspect_ratio
 
 
-def _server_image_version(
+def _server_image(
     row: MediaCollection, kind: ServerAsset, lead: CollectionLibrary | None
 ) -> str | None:
-    """Name the lead copy's current image without revealing its URL."""
-    found = (
-        delivery(
-            read_asset(row, kind),
-            Destination(lead.server_id, lead.server_item_id),
-        )
-        if lead
-        else None
+    """The server's own reference to the image the lead copy shows."""
+    if lead is None:
+        return None
+    seen = delivery(
+        read_asset(row, kind), Destination(lead.server_id, lead.server_item_id)
     )
-    return image_version(found.observed_ref if found else None)
+    return seen.observed_ref if seen else None
 
 
 def collection_metadata_issues(row: MediaCollection) -> list[MetadataIssue]:
@@ -126,9 +123,11 @@ def collection_read(
         sync_failed=bool(rule and rule.last_error),
         last_rule_sync=rule.last_synced_at if rule else None,
         generated_value=row.generated_value,
-        server_poster_version=_server_image_version(row, ServerAsset.POSTER, lead),
-        server_background_version=_server_image_version(
-            row, ServerAsset.BACKGROUND, lead
+        server_poster_version=image_version(
+            _server_image(row, ServerAsset.POSTER, lead)
+        ),
+        server_background_version=image_version(
+            _server_image(row, ServerAsset.BACKGROUND, lead)
         ),
         child_count=row.child_count,
         below_minimum=row.child_count < policy.minimum_items,
@@ -186,7 +185,7 @@ class CollectionReader:
     @property
     def supported(self) -> bool:
         """Whether any configured server has collections at all."""
-        return self._access.servers.supported
+        return self._access.provider_registry.collections_supported
 
     async def listed(self) -> list[CollectionRead]:
         """Return the collections the last sync listed.
@@ -273,7 +272,7 @@ class CollectionReader:
                 if part.criteria is not None
             ),
             member_ids=[member.id for member in members],
-            rule=rule_read(row.rule, row) if row.rule else None,
+            rule=rule_read(row) if row.rule else None,
             theme_unavailable=reason,
             theme_writable=reason is None,
             catalog_entry_key=entry_file_stem({"tmdb_id": entry.tmdb_id})
@@ -288,7 +287,7 @@ class CollectionReader:
         """Expose resolved defaults for form placeholders without duplicating rules."""
         async with self._access.database.read_session() as session:
             policy = await self._access.policy(
-                session, await self._access.group(session, name)
+                session, await CollectionRepository(session).group(name)
             )
         return CollectionDefaults.model_validate(
             {key: getattr(policy, key) for key in CollectionDefaults.model_fields}
@@ -298,19 +297,13 @@ class CollectionReader:
         self, collection_id: int, art_type: ArtType, size: ImageSize | None
     ) -> ServedBytes:
         """Proxy the lead copy's poster or background with bounded response size."""
-        self._access.servers.require_collections()
         if art_type.owned_by_season:
             raise NotFoundError("Collection image not found")
         async with self._access.database.read_session() as session:
-            row = await CollectionRepository(session).get(collection_id)
-        lead = self._access.servers.lead(row) if row is not None else None
-        if row is None or row.last_synced_at is None or lead is None:
-            raise NotFoundError("Collection not found")
-        seen = delivery(
-            read_asset(row, art_type.server_asset),
-            Destination(lead.server_id, lead.server_item_id),
-        )
-        if seen is None or (current_url := seen.observed_ref) is None:
+            row = await self._access.require(session, collection_id)
+        lead = self._access.servers.lead(row)
+        current_url = _server_image(row, art_type.server_asset, lead)
+        if lead is None or current_url is None:
             raise NotFoundError("Collection image not found")
         request = await self._access.servers.provider(
             lead.server_id

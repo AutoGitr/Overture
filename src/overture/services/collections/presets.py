@@ -254,6 +254,12 @@ class CollectionPresets:
             warnings=warnings,
         )
 
+    async def _media_types(self, library_ids: Iterable[str]) -> dict[str, MediaType]:
+        try:
+            return await self._access.libraries.library_types(library_ids)
+        except InvalidRequestError as exc:
+            raise _RefusedError("It uses a library that is gone") from exc
+
     async def _export_group(self, name: str) -> PortableGroup:
         policy = await self._groups.policy(name)
         portable_set: PortableSet | None = None
@@ -268,7 +274,7 @@ class CollectionPresets:
                     ),
                 ]
             )
-            types = await self._access.libraries.library_types(generator.library_ids)
+            types = await self._media_types(generator.library_ids)
             portable_set = PortableSet(
                 **generator.model_dump(exclude={"library_ids"}),
                 media_types=sorted(set(types.values())),
@@ -285,7 +291,7 @@ class CollectionPresets:
         rule = detail.rule
         if rule is None:
             raise _RefusedError("Overture does not manage it")
-        types = await self._access.libraries.library_types(
+        types = await self._media_types(
             library.library_id for library in rule.libraries
         )
         criteria: dict[MediaType, FilterGroup] = {}
