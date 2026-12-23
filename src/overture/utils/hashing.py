@@ -56,23 +56,10 @@ def text_digest(text: str, length: int | None = None) -> str:
     return sha256_digest(text.encode())[:length]
 
 
+#: A running SHA-256 digest, for bytes that arrive in chunks.
+sha256 = hashlib.sha256
+
+
 def sha256_digest(data: bytes) -> str:
     """Return the lowercase hexadecimal SHA-256 digest of *data*."""
-    return hashlib.sha256(data).hexdigest()
-
-
-class Sha256:
-    """Incremental SHA-256 digest over streamed byte chunks."""
-
-    __slots__ = ("_hasher",)
-
-    def __init__(self) -> None:
-        self._hasher = hashlib.sha256()
-
-    def update(self, data: bytes | bytearray) -> None:
-        """Feed *data* into the running SHA-256 state."""
-        self._hasher.update(data)
-
-    def hexdigest(self) -> str:
-        """Return the lowercase hexadecimal SHA-256 digest."""
-        return self._hasher.hexdigest()
+    return sha256(data).hexdigest()

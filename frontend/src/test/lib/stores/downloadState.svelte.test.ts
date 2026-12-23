@@ -20,7 +20,7 @@ function itemEvent(
     stage: null,
     step: null,
     steps: null,
-    unchanged: null,
+    unchanged: false,
     job: {
       id,
       kind: "download",
@@ -83,7 +83,7 @@ describe("downloadState", () => {
       stage: null,
       step: null,
       steps: null,
-      unchanged: null,
+      unchanged: false,
       job: { id, kind: "download", status, target, error: null },
     });
     for (const jobId of ["cancelled", "completed"]) {
@@ -315,7 +315,7 @@ describe("downloadState", () => {
       stage: null,
       step: null,
       steps: null,
-      unchanged: null,
+      unchanged: false,
       job: {
         id: "old",
         kind: "download",

@@ -3,7 +3,7 @@
 lazy from collections.abc import Mapping, Sequence
 lazy from dataclasses import dataclass, field
 lazy from datetime import date
-lazy from typing import Any, override
+lazy from typing import override
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -25,9 +25,7 @@ lazy from overture.domain import (
 )
 lazy from overture.integrations.arr import (
     ArrClient,
-    ArrOptions,
     ArrRequest,
-    ArrTag,
     ArrTagMatches,
     ArrTitle,
 )
@@ -59,6 +57,7 @@ lazy from overture.schemas.art import (
     SaveCollectionArtRequest,
 )
 lazy from overture.schemas.collections import (
+    ArrTagRead,
     CollectionDetail,
     CollectionRuleWrite,
     CollectionUpdate,
@@ -76,11 +75,11 @@ lazy from overture.utils.errors import (
     UpstreamError,
 )
 lazy from overture.utils.locks import KeyedLock
-lazy from overture.ws.events import EventPublisher
 lazy from tests.helpers.media_servers import (
     TEST_SERVER_ID,
     server_of,
 )
+lazy from tests.helpers.runtime_helpers import RecordingPublisher
 
 
 class FakeDownloads(DownloadQueue):
@@ -103,19 +102,6 @@ class FakeDownloads(DownloadQueue):
     @override
     async def committed(self, session: AsyncSession) -> None:
         pass
-
-
-class FakePublisher(EventPublisher):
-    def __init__(self) -> None:
-        self.broadcasts: list[tuple[str, Any]] = []
-
-    @override
-    async def broadcast(self, event: str, payload: Any = None, **_kwargs: Any) -> None:
-        self.broadcasts.append((event, payload))
-
-    @override
-    async def broadcast_built(self, builder: Any) -> bool:
-        raise AssertionError("Collections broadcast their events directly")
 
 
 class Provider(PlexProvider):
@@ -417,7 +403,7 @@ class Art(CollectionArtService):
 
 class FakeArrClient(ArrClient):
     def __init__(self, tag_id: int, label: str) -> None:
-        self._tag = ArrTag(id=tag_id, label=label)
+        self._tag = ArrTagRead(id=tag_id, label=label)
         self._configured = True
         self.closed = False
         self.held = [
@@ -454,15 +440,15 @@ class FakeArrClient(ArrClient):
         self.tag_edits.append((tag_id, list(title_ids), add))
 
     @override
-    async def options(self) -> ArrOptions:
-        return ArrOptions((ArrTag(id=4, label="HD"),))
+    async def quality_profiles(self) -> list[ArrTagRead]:
+        return [ArrTagRead(id=4, label="HD")]
 
     @override
     async def root_folders(self) -> list[str]:
         return ["/data/kids/", "/data/movies/"]
 
     @override
-    async def list_tags(self) -> list[ArrTag]:
+    async def list_tags(self) -> list[ArrTagRead]:
         return [self._tag]
 
     @override
@@ -484,7 +470,7 @@ class Manager:
     provider: Provider
     lists: Lists
     tmdb: Tmdb
-    publisher: FakePublisher
+    publisher: RecordingPublisher
     art: Art
     downloads: FakeDownloads
     asset_locks: KeyedLock[int | str]

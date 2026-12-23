@@ -107,13 +107,7 @@
 
 <PopupShell title="OvertureDB" onclose={() => uiState.closePopup()}>
   <CardColumn>
-    <DataStatus
-      label="OvertureDB status"
-      error={catalogQuery.error}
-      loading={catalogQuery.isFetching}
-      hasData={!!catalogStatus}
-      onretry={async () => catalogQuery.refetch()}
-    />
+    <DataStatus label="OvertureDB status" query={catalogQuery} />
     {#if catalogStatus}
       <div class="option-card">
         <span class="form-label">Status</span>
@@ -210,13 +204,7 @@
               : "collections"}</span
           >{/if}
         {#if draftCount !== null}<span class="hint">{countOf(draftCount, "local draft")}</span>{/if}
-        {#if countsQuery.isError}<DataStatus
-            label="draft count"
-            error={countsQuery.error}
-            hasData={false}
-            loading={false}
-            onretry={async () => countsQuery.refetch()}
-          />{/if}
+        <DataStatus label="draft count" query={countsQuery} />
         <div class="flex gap-2 self-start">
           <PendingButton
             class="btn btn-secondary btn-sm"
@@ -239,13 +227,8 @@
         </div>
       </div>
     </div>
-  </CardColumn>
-  {#snippet footer()}
-    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}
-      >Close</button
-    >
-  {/snippet}
-</PopupShell>
+  </CardColumn></PopupShell
+>
 
 <style>
   .catalog-meta {

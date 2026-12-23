@@ -92,9 +92,9 @@ def message_for(
     """Return what *rule* announces for a run that ended with *status*, if anything."""
     if rule.scheduled_only and envelope.schedule is None:
         return None
-    error = envelope.job.error.message if envelope.job and envelope.job.error else None
-    detail = sanitise_error(error, secrets=secrets) if error else None
-    outcomes = envelope.log_targets or {}
+    error = envelope.job.error
+    detail = None if error is None else sanitise_error(error.message, secrets=secrets)
+    outcomes = envelope.log_targets
     errors = outcomes.get(JobOutcome.ERROR, 0)
     match status:
         case LifecycleStatus.FAILED if rule.failed:
@@ -252,7 +252,7 @@ class NotifyingPublisher:
         event: str,
         payload: object = None,
         *,
-        before_publish: Callable[[str, object], None] | None = None,
+        before_publish: Callable[[], None] | None = None,
     ) -> None:
         """Publish *event*, then let the notifier announce the run it ends."""
         await self._inner.broadcast(event, payload, before_publish=before_publish)
@@ -260,17 +260,6 @@ class NotifyingPublisher:
 
     async def broadcast_built(
         self, builder: Callable[[], tuple[str, object] | None]
-    ) -> bool:
-        """Publish what *builder* builds, then let the notifier see it."""
-        built: list[tuple[str, object]] = []
-
-        def recording() -> tuple[str, object] | None:
-            event = builder()
-            if event is not None:
-                built.append(event)
-            return event
-
-        published = await self._inner.broadcast_built(recording)
-        for event, payload in built if published else ():
-            self._notifier.observe(event, payload)
-        return published
+    ) -> None:
+        """Publish what *builder* builds: a change to a run's result, not its end."""
+        await self._inner.broadcast_built(builder)

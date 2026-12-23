@@ -158,15 +158,8 @@
 </script>
 
 <PopupShell title="Settings" onclose={() => uiState.closePopup()}>
-  <DataStatus
-    label="settings"
-    error={settingsQuery.error}
-    loading={settingsQuery.isFetching}
-    hasData={settingsQuery.data !== undefined}
-    onretry={async () => settingsQuery.refetch()}
-  />
+  <DataStatus label="settings" query={settingsQuery} />
   <fieldset
-    class="settings-fields"
     disabled={!canEdit || showSaving.current}
     inert={saving}
     aria-label="Application settings"
@@ -323,13 +316,7 @@
       </PopupSection>
 
       <PopupSection label="OvertureDB">
-        <DataStatus
-          label="OvertureDB status"
-          error={catalogQuery.error}
-          loading={catalogQuery.isFetching}
-          hasData={catalogQuery.data !== undefined}
-          onretry={async () => catalogQuery.refetch()}
-        />
+        <DataStatus label="OvertureDB status" query={catalogQuery} />
         {#if catalogQuery.data}
           <OvertureDbSettings
             {draft}
@@ -399,13 +386,6 @@
 </PopupShell>
 
 <style>
-  .settings-fields {
-    border: 0;
-    margin: 0;
-    padding: 0;
-    min-width: 0;
-  }
-
   .duration-range {
     display: flex;
     flex-flow: row wrap;

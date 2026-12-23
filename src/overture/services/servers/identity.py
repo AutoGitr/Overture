@@ -1,23 +1,43 @@
 """Find the media servers' IDs of titles and seasons, outside transactions."""
 
+lazy import logging
+lazy from collections.abc import Collection
 lazy from dataclasses import dataclass
 
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.db.stored import stored_id
-lazy from overture.domain import ArtType
+lazy from overture.domain import ArtType, ServerAsset
+lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.registry import Provider, ProviderRegistry
 lazy from overture.repositories.copies import CopyRepository
 lazy from overture.repositories.seasons import SeasonRepository
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass(slots=True, frozen=True)
 class ServerCopy:
-    """One configured server's ID of a title, or of one of its seasons."""
+    """One configured server's ID of a title, a season or a collection."""
 
     provider: Provider
     server_item_id: str
+
+    async def refresh(self, name: str, *, unlock: Collection[ServerAsset]) -> None:
+        """Have the server read the copy of *name* again after its files changed.
+
+        One that cannot be asked finds the change on its next library scan.
+        """
+        try:
+            await self.provider.refresh_item(self.server_item_id, unlock=unlock)
+        except MediaServerError as exc:
+            logger.warning(
+                "Could not refresh %s on %s: %s",
+                name,
+                self.provider.server.title,
+                exc,
+            )
 
 
 async def resolve_art_owners(

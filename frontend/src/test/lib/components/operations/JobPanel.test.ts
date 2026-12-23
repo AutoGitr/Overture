@@ -3,15 +3,13 @@ import { tick } from "svelte";
 import { describe, expect, it } from "vitest";
 import JobPanel from "../../../../lib/components/operations/JobPanel.svelte";
 import { JobLogFeed } from "../../../../lib/stores/jobLogFeed.svelte";
-import { jobEvent } from "../../../helpers/fixtures";
+import { syncEvent } from "../../../helpers/fixtures";
 
 describe("JobPanel", () => {
   it("spans exactly the grid rows it renders, so no part covers another", async () => {
     const log = new JobLogFeed();
     log.apply(
-      jobEvent({
-        run_id: "run",
-        log_total: 2,
+      syncEvent("progress", {
         log_outcomes: { Added: 2 },
         log_servers: { "1": { Added: 1 }, "2": { Added: 1 } },
       }),

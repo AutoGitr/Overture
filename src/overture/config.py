@@ -13,7 +13,7 @@ lazy from ipaddress import (
     ip_address,
     ip_network,
 )
-lazy from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
+lazy from pathlib import Path
 lazy from typing import Annotated, Any, Literal, NamedTuple, Self, override
 lazy from urllib.parse import unquote, urlsplit, urlunsplit
 
@@ -47,6 +47,7 @@ lazy from overture.domain import AuthMode, ServerType
 lazy from overture.utils.file import staged_file
 lazy from overture.utils.hashing import compute_bytes_hash
 lazy from overture.utils.passwords import validate_hash
+lazy from overture.utils.path import server_path
 lazy from overture.utils.ssrf import LOOPBACK_HOSTS, is_plex_direct_host
 
 API_PREFIX = "/api"
@@ -109,7 +110,7 @@ def _password_hash(value: SecretStr) -> SecretStr:
 
 def _timezone_name(value: str) -> str:
     """Default blank timezones to UTC and reject unknown IANA names."""
-    value = (value or "").strip() or "UTC"
+    value = value.strip() or "UTC"
     try:
         zoneinfo.ZoneInfo(value)
     except zoneinfo.ZoneInfoNotFoundError as exc:
@@ -151,14 +152,9 @@ def _service_url(value: str, setting_name: str) -> str:
     return f"{normalise_origin(candidate)}{parsed.path.rstrip('/')}"
 
 
-def _radarr_url(value: str) -> str:
-    """Normalize RADARR_URL."""
-    return _service_url(value, "RADARR_URL")
-
-
-def _sonarr_url(value: str) -> str:
-    """Normalize SONARR_URL."""
-    return _service_url(value, "SONARR_URL")
+def _setting_url(value: str, info: ValidationInfo) -> str:
+    """Normalize the URL a setting holds."""
+    return _service_url(value, str(info.field_name))
 
 
 def _proxy_networks(value: object) -> object:
@@ -203,15 +199,6 @@ class PathMapping(NamedTuple):
 
     server: str
     local: str
-
-
-def _pure_server_path(path: str) -> PurePath:
-    """Interpret a server path by its syntax, independent of Overture's OS."""
-    return (
-        PureWindowsPath(path)
-        if "\\" in path or path[1:2] == ":"
-        else (PurePosixPath(path))
-    )
 
 
 def _path_map(value: object) -> object:
@@ -308,7 +295,7 @@ class MediaServerConfig(BaseModel):
     def local_path(self, path: str) -> str:
         """Return where Overture sees a path the server reports."""
         for mapping in self.path_map:
-            prefix = _pure_server_path(mapping.server)
+            prefix = server_path(mapping.server)
             try:
                 rest = type(prefix)(path).relative_to(prefix).parts
             except ValueError:
@@ -366,11 +353,6 @@ class MediaServerConfig(BaseModel):
         return self.verify_tls
 
 
-def _server_value(variables: Mapping[str, str], name: str) -> str | None:
-    value = variables.get(name)
-    return value or None
-
-
 def _server_variable(name: str, field: str) -> str:
     """Return the variable that sets *field* of the server named *name*."""
     return f"{_SERVER_VARIABLE_PREFIX}_{name.upper()}_{field.upper()}"
@@ -381,8 +363,7 @@ def _configured_server(name: str, variables: Mapping[str, str]) -> MediaServerCo
     values = {
         field: value
         for field in _SERVER_FIELDS
-        if (value := _server_value(variables, _server_variable(name, field)))
-        is not None
+        if (value := variables.get(_server_variable(name, field)))
     }
     if "type" not in values:
         raise ValueError(
@@ -416,7 +397,7 @@ def parse_media_servers(variables: Mapping[str, str]) -> tuple[MediaServerConfig
             one server listed twice, or a listed server's variable names no
             setting.
     """
-    listed = _server_value(variables, "MEDIA_SERVERS")
+    listed = variables.get("MEDIA_SERVERS")
     if not listed:
         raise ValueError(
             "MEDIA_SERVERS is required: list the names of your media servers, "
@@ -629,10 +610,10 @@ class Settings(RuntimeSettings):
 
     TMDB_READ_ACCESS_TOKEN: SecretStr = SecretStr("")
     MDBLIST_API_KEY: SecretStr = SecretStr("")
-    RADARR_URL: Annotated[str, AfterValidator(_radarr_url)] = ""
+    RADARR_URL: Annotated[str, AfterValidator(_setting_url)] = ""
     RADARR_API_KEY: SecretStr = SecretStr("")
     RADARR_VERIFY_TLS: bool = True
-    SONARR_URL: Annotated[str, AfterValidator(_sonarr_url)] = ""
+    SONARR_URL: Annotated[str, AfterValidator(_setting_url)] = ""
     SONARR_API_KEY: SecretStr = SecretStr("")
     SONARR_VERIFY_TLS: bool = True
     #: Where a failed run is announced: one webhook or Apprise API URL, which

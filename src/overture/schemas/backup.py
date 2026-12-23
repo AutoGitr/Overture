@@ -1,4 +1,4 @@
-"""Backup REST and WebSocket schemas."""
+"""Backup REST schemas."""
 
 lazy from datetime import datetime
 lazy from typing import Annotated
@@ -6,7 +6,6 @@ lazy from typing import Annotated
 lazy from pydantic import Field
 
 lazy from overture.schemas.base import StrictBaseModel
-lazy from overture.schemas.common import JobEnvelope
 lazy from overture.schemas.validators import CronExpression
 
 #: The most backups one retention rule may keep.
@@ -70,10 +69,3 @@ class BackupScheduleResponse(StrictBaseModel):
     retention: BackupRetention
     next_run: datetime | None = None
     updated_at: datetime | None = None
-
-
-class BackupJobEvent(JobEnvelope):
-    """WebSocket payload for backup lifecycle events."""
-
-    filename: str | None = None
-    scheduled: bool | None = None

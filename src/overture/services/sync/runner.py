@@ -1,7 +1,6 @@
 """Sync execution isolated from the scheduler and job lifecycle manager."""
 
 lazy import asyncio
-lazy import logging
 lazy from collections import Counter
 lazy from collections.abc import Sequence
 lazy from contextlib import AsyncExitStack
@@ -22,8 +21,6 @@ lazy from overture.services.sync.tmdb_enrichment import TmdbEnrichment
 lazy from overture.services.sync.tmdb_seasons import TmdbSeasonSync
 lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.temporary import operation_directory
-
-logger = logging.getLogger(__name__)
 
 
 class CollectionGroupRunner(Protocol):

@@ -48,7 +48,7 @@
     --segmented-width: var(--field-segmented-width, auto);
     display: flex;
     flex-direction: var(--field-direction, row);
-    flex-wrap: var(--field-wrap, wrap);
+    flex-wrap: wrap;
     align-items: var(--field-align, center);
     justify-content: space-between;
     gap: var(--space-2) var(--space-3);

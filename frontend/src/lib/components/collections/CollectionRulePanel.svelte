@@ -86,7 +86,7 @@
     {const name = $derived(libraryName(entry.library_id))}
     {const library = $derived(libraries.find((each) => each.id === entry.library_id))}
     <fieldset
-      class="criteria"
+      class="control-box criteria"
       disabled={editor.generated}
       data-server={settingsState.multipleServers && library
         ? settingsState.server(library.server_id)?.type
@@ -145,15 +145,7 @@
   }
 
   .criteria {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    min-width: 0;
-    margin: 0;
-    padding: var(--space-3);
-    border: var(--border-subtle);
     border-inline-start: 3px solid var(--server-colour, transparent);
-    border-radius: var(--radius-md);
   }
 
   .criteria legend {

@@ -15,7 +15,11 @@ lazy from overture.utils.hashing import compute_bytes_hash
 lazy from overture.utils.image_fetch import FetchedImage
 lazy from tests.helpers.factories import png_header
 lazy from tests.helpers.media_servers import attached_registry, configure, server_of
-lazy from tests.helpers.runtime_helpers import NoopProviderRegistry, StaticImageClients
+lazy from tests.helpers.runtime_helpers import (
+    NoopProviderRegistry,
+    StaticImageClients,
+    unused,
+)
 
 LOCAL_BYTES = b"identical-bytes"
 
@@ -128,12 +132,13 @@ async def test_only_the_media_server_is_fetched_as_trusted_with_its_headers(
 
     monkeypatch.setattr(matcher_cache, "fetch_image", fetch_image)
 
-    await matcher_cache.fetch_art(
-        url,
+    cache = ArtMatcherCache(
+        image_workers=unused(ImageWorkers),
         provider_registry=NoopProviderRegistry(_HeaderProvider(server_of(app_config))),
         image_clients=StaticImageClients(),
         app_config=app_config,
     )
+    await cache.fetch(url)
 
     assert calls == [
         {

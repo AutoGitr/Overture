@@ -115,11 +115,7 @@ class ArtMatcher:
         filtered = [
             candidate
             for candidate in candidates
-            if not (
-                reference_width
-                and (width := candidate.width or 0)
-                and width < reference_width
-            )
+            if not 0 < (candidate.width or 0) < reference_width
         ]
         compared = 0
         pending = iter(filtered)
@@ -303,7 +299,11 @@ class ArtMatcher:
         """
         errors = list(comparison.errors)
         if held is not None:
-            errors.extend(await self.annotate_perfect(held, comparison.matches))
+            errors.extend(
+                await annotate_perfect_matches(
+                    held, comparison.matches, cache=self._cache
+                )
+            )
         return ArtMatchResponse(
             # Python's sort is stable, so matches keep their distance order.
             matches=sorted(
@@ -315,15 +315,6 @@ class ArtMatcher:
             errors=errors,
             reference=reference,
         )
-
-    async def annotate_perfect(
-        self, content_hash: str, matches: list[ArtCandidate]
-    ) -> list[str]:
-        """Mark the close *matches* whose original bytes *content_hash* names.
-
-        Returns the failures that kept a match from being verified.
-        """
-        return await annotate_perfect_matches(content_hash, matches, cache=self._cache)
 
     async def match_item_art(
         self,

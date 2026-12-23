@@ -4,7 +4,7 @@ lazy import asyncio
 lazy import os
 lazy import sqlite3
 lazy import time
-lazy from collections.abc import Callable, Coroutine, Mapping
+lazy from collections.abc import Callable, Coroutine
 lazy from pathlib import Path
 lazy from typing import Any, cast
 
@@ -15,17 +15,16 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.db import metadata
 lazy from overture.db.models.media_item import MediaItem
-lazy from overture.db.session import as_writer, configure_sqlite
+lazy from overture.db.session import Database, as_writer, configure_sqlite
 lazy from overture.domain import JobKind, MediaType
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import JobContext, run_managed_job
 lazy from overture.jobs.slot import ManagedBackgroundJob
 lazy from overture.jobs.tally import JobTally
 lazy from overture.schemas.backup import BackupRetention
 lazy from overture.services.backup.files import BackupStore
-lazy from overture.utils.types import JsonValue
 lazy from overture.ws.connection_manager import ClientConnection, ConnectionManager
 lazy from tests.helpers.media_servers import seed_test_server, served_item
+lazy from tests.helpers.realtime import snapshot_capture
 lazy from tests.helpers.runtime_helpers import RecordingPublisher, database_for
 
 pytestmark = pytest.mark.serial
@@ -118,13 +117,12 @@ async def test_concurrent_writes_reads_and_live_backups_remain_consistent(
         await engine.dispose()
 
 
-async def test_managed_jobs_release_their_slots_through_repeated_cancellation() -> None:
+async def test_managed_jobs_release_their_slots_through_repeated_cancellation(
+    database: Database,
+) -> None:
     for _ in range(_rounds(50)):
         publisher = RecordingPublisher()
-        slot = ManagedBackgroundJob(
-            ManagedJobLifecycle(JobKind.SYNC),
-            publisher=publisher,
-        )
+        slot = ManagedBackgroundJob(JobKind.SYNC, publisher, database=database)
         running = asyncio.Event()
 
         assert slot.start_with_context(_cooperative_job(running))
@@ -160,24 +158,6 @@ class _Client:
         self.messages.append(data)
 
 
-class _Snapshot:
-    def capture(self) -> Mapping[str, Any]:
-        return {}
-
-    async def gather(self) -> Mapping[str, Any]:
-        return {}
-
-    def finish(
-        self,
-        captured: Mapping[str, Any],
-        gathered: Mapping[str, Any],
-        epoch: str,
-        sequence: int,
-    ) -> dict[str, JsonValue]:
-        _ = captured, gathered
-        return {"epoch": epoch, "sequence": sequence, "jobs": []}
-
-
 async def test_broadcast_and_reconnect_soak_drops_only_failed_clients() -> None:
     manager = ConnectionManager()
     clients = [_Client(fail_after=5 if index % 7 == 0 else None) for index in range(24)]
@@ -190,14 +170,13 @@ async def test_broadcast_and_reconnect_soak_drops_only_failed_clients() -> None:
         await asyncio.sleep(0)
 
     healthy = [client for client in clients if client.fail_after is None]
-    assert manager.sequence == broadcasts
-    assert manager.active_connections == len(healthy)
     assert all(len(client.messages) == broadcasts for client in healthy)
+    assert all(len(client.messages) == 5 for client in clients if client.fail_after)
 
     reconnected = _Client()
     await manager.connect(cast("ClientConnection", reconnected))
-    await manager.send_realtime_snapshot(
-        cast("ClientConnection", reconnected), _Snapshot()
+    await manager.send_snapshot(
+        cast("ClientConnection", reconnected), snapshot_capture()
     )
     await asyncio.sleep(0)
     assert '"event": "realtime.snapshot"' in reconnected.messages[-1]
@@ -205,7 +184,6 @@ async def test_broadcast_and_reconnect_soak_drops_only_failed_clients() -> None:
     for client in [*clients, reconnected]:
         manager.disconnect(cast("ClientConnection", client))
     await manager.close()
-    assert manager.active_connections == 0
 
 
 def _cooperative_job(
@@ -213,7 +191,7 @@ def _cooperative_job(
 ) -> Callable[[JobContext], Coroutine[Any, Any, None]]:
     async def body(context: JobContext) -> None:
         async with run_managed_job(context, JobTally()) as job:
-            await job.started(total=1)
+            await job.started()
             running.set()
             await context.stop_event.wait()
 

@@ -132,7 +132,7 @@ async def test_a_saved_poster_is_restored_unless_its_file_is_the_one_overture_wr
     await db_session.commit()
     queued = _capture_queue(monkeypatch, asset_run)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_art(
         as_job_context(context),
         ArtRunRequest(
@@ -175,7 +175,7 @@ async def test_a_saved_theme_is_restored_unless_its_file_is_the_one_overture_wro
     await db_session.commit()
     queued = _capture_queue(monkeypatch, asset_run)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_themes(
         as_job_context(context),
         ThemeRunRequest(

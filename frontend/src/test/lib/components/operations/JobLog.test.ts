@@ -1,21 +1,21 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { describe, expect, it, vi } from "vitest";
 import JobLog from "../../../../lib/components/operations/JobLog.svelte";
 import { JobLogFeed } from "../../../../lib/stores/jobLogFeed.svelte";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
-import { appSettings, jobEvent, logEntry, mediaServers } from "../../../helpers/fixtures";
+import { appSettings, syncEvent, logEntry, mediaServers } from "../../../helpers/fixtures";
 
 describe("JobLog", () => {
   it("shows each entry's time, outcome, target and reason apart", async () => {
     const entry = logEntry("Error", "Alien (poster)", "lookup failed");
     const feed = new JobLogFeed();
-    feed.apply(jobEvent({ log: entry }));
+    feed.apply(syncEvent("progress", { log: entry }));
 
     render(JobLog, { feed });
     await tick();
 
-    const outcome = screen.getByText("Error");
+    const outcome = within(screen.getByRole("log")).getByText("Error");
     expect(outcome).toHaveClass("log-outcome", "danger");
     expect(screen.getByText("Alien (poster)")).toHaveClass("log-target");
     expect(screen.getByText("lookup failed")).toHaveClass("log-reason");
@@ -32,7 +32,7 @@ describe("JobLog", () => {
 
   it("offers a retry over the lines when a page fails to load", async () => {
     const feed = new JobLogFeed();
-    feed.apply(jobEvent({ log: logEntry("Added", "Alien", "new") }));
+    feed.apply(syncEvent("progress", { log: logEntry("Added", "Alien", "new") }));
     feed.error = "Could not load the log. Please retry.";
     const retry = vi.spyOn(feed, "retry");
 
@@ -46,9 +46,7 @@ describe("JobLog", () => {
 
   it("fills two rows of its panel, filtering by server only across several", async () => {
     const feed = new JobLogFeed();
-    const event = jobEvent({
-      run_id: "run",
-      log_total: 3,
+    const event = syncEvent("progress", {
       log_outcomes: { Added: 2, Started: 1 },
       log_servers: { "1": { Added: 1 } },
     });
@@ -62,7 +60,9 @@ describe("JobLog", () => {
     expect(screen.getByRole("group", { name: "Show log lines by outcome" })).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Show log lines by media server" })).toBeNull();
 
-    feed.apply(jobEvent({ ...event, log_servers: { "1": { Added: 1 }, "2": { Added: 1 } } }));
+    feed.apply(
+      syncEvent("progress", { ...event, log_servers: { "1": { Added: 1 }, "2": { Added: 1 } } }),
+    );
     await tick();
 
     expect(container.children).toHaveLength(2);
@@ -75,10 +75,8 @@ describe("JobLog", () => {
     settingsState.load(appSettings({ media_servers: mediaServers("plex", "jellyfin") }));
     const feed = new JobLogFeed();
     feed.apply(
-      jobEvent({
-        run_id: "run",
+      syncEvent("progress", {
         log: logEntry("Added", "Alien", "new", undefined, settingsState.servers[0]),
-        log_total: 1,
         log_outcomes: { Added: 1, Started: 1 },
         log_servers: { "1": { Added: 1 }, "2": { Started: 1 } },
       }),
@@ -100,7 +98,8 @@ describe("JobLog", () => {
 
   it("says when the filters hide every line", async () => {
     const feed = new JobLogFeed();
-    vi.spyOn(feed, "filtered", "get").mockReturnValue(true);
+    feed.apply(syncEvent("progress", { log: logEntry("Added", "Alien", "new") }));
+    feed.toggleOutcome("Added");
     render(JobLog, { feed });
 
     expect(screen.getByRole("log")).toHaveTextContent("No lines match the filters above");

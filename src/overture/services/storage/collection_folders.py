@@ -5,11 +5,10 @@ lazy from pathlib import Path
 
 lazy from overture.config import MediaServerConfig
 lazy from overture.db.ledger import FileFacts
-lazy from overture.media_servers.adapters import server_path
 lazy from overture.utils.assets import THEME_FILENAME
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.hashing import compute_file_hash
-lazy from overture.utils.path import same_revision
+lazy from overture.utils.path import same_revision, server_path
 
 
 def collection_folder(server: MediaServerConfig, collection_path: str | None) -> Path:

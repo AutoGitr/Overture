@@ -97,26 +97,12 @@ export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig
     this.options = options;
   }
 
+  get list(): ScheduleList<TSchedule> {
+    return this.options.list;
+  }
+
   get schedules(): TSchedule[] {
-    return this.options.list.data ?? [];
-  }
-
-  get loading(): boolean {
-    return this.options.list.isPending;
-  }
-
-  get fetching(): boolean {
-    return this.options.list.isFetching;
-  }
-
-  /** Why the list could not be loaded, or `null`. */
-  get error(): unknown {
-    return this.options.list.error;
-  }
-
-  /** Load the list again, as after each change made here. */
-  async reload() {
-    await this.options.list.refetch();
+    return this.list.data ?? [];
   }
 
   /** The schedule the form edits, while it is still listed: one deleted elsewhere is gone. */
@@ -167,7 +153,7 @@ export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig
         this.feedback.success("Schedule updated.");
       }
       this.clearEdit();
-      await this.reload();
+      await this.list.refetch();
     } catch (error) {
       this.feedback.error(errorMessage(error, "Failed to save schedule"));
     }
@@ -198,7 +184,7 @@ export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig
         },
         path: { schedule_id: schedule.id },
       });
-      await this.reload();
+      await this.list.refetch();
       return true;
     } catch (error) {
       this.feedback.error(errorMessage(error, "Failed to update schedule"));
@@ -219,7 +205,7 @@ export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig
       await this.options.remove.mutateAsync({ path: { schedule_id: schedule.id } });
       this.expandedIds.delete(schedule.id);
       if (this.editingId === schedule.id) this.clearEdit();
-      await this.reload();
+      await this.list.refetch();
     } catch (error) {
       this.feedback.error(errorMessage(error, "Failed to remove schedule"));
     }
@@ -230,7 +216,7 @@ export class ScheduleController<TConfig, TSchedule extends SavedSchedule<TConfig
     try {
       await this.options.run.mutateAsync({ path: { schedule_id: schedule.id } });
       this.feedback.success(`"${schedule.name}" queued.`);
-      await this.reload();
+      await this.list.refetch();
     } catch (error) {
       this.feedback.error(errorMessage(error, "Failed to run schedule"));
     }

@@ -9,7 +9,7 @@ payloads through untouched.
 lazy from collections.abc import Callable
 
 lazy from overture.utils.types import JsonValue
-lazy from overture.ws.connection_manager import ConnectionManager, ProjectionUpdater
+lazy from overture.ws.connection_manager import ConnectionManager
 lazy from overture.ws.events import validate_event_payload
 
 
@@ -24,20 +24,19 @@ class WebSocketEventEmitter:
         event: str,
         payload: object = None,
         *,
-        before_publish: ProjectionUpdater | None = None,
+        before_publish: Callable[[], None] | None = None,
     ) -> None:
         """Broadcast a registered event to all clients."""
-        data = validate_event_payload(event, payload)
         await self._manager.broadcast(
             event,
-            data,
+            validate_event_payload(event, payload),
             before_publish=before_publish,
         )
 
     async def broadcast_built(
         self,
         builder: Callable[[], tuple[str, object] | None],
-    ) -> bool:
+    ) -> None:
         """Build a projection mutation and its validated event under one lock."""
 
         def validated_builder() -> tuple[str, JsonValue] | None:
@@ -47,4 +46,4 @@ class WebSocketEventEmitter:
             event, data = built
             return event, validate_event_payload(event, data)
 
-        return await self._manager.broadcast_built(validated_builder)
+        await self._manager.broadcast_built(validated_builder)

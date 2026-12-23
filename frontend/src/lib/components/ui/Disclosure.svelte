@@ -56,7 +56,6 @@
 
 <style>
   .disclosure-heading {
-    margin: 0;
     font: inherit;
   }
 
@@ -115,7 +114,7 @@
     flex-shrink: 0;
     color: var(--text-tertiary);
     transform: rotate(-90deg);
-    transition: transform var(--transition-fast, 0.15s);
+    transition: transform 0.15s;
   }
 
   .toggle :global(.chevron.open) {

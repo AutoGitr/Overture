@@ -1,39 +1,28 @@
 """Catalog service: scheduling, sync lifecycle, and status.
 
-Catalog I/O lives in ``remote``. Candidate and record lookup lives in ``lookup``.
+Catalog I/O lives in ``remote``.
 """
 
 lazy import logging
 lazy from datetime import datetime
-lazy from functools import partial
 lazy from pathlib import Path
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import CatalogMediaType, JobKind, JobOutcome, LifecycleStatus
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
+lazy from overture.domain import JobKind, JobOutcome, LifecycleStatus
 lazy from overture.jobs.progress_log import log_entry
-lazy from overture.jobs.runner import JobContext
+lazy from overture.jobs.runner import JobContext, scheduled
 lazy from overture.jobs.slot import ManagedBackgroundJob
 lazy from overture.schemas.catalog import (
-    CatalogRecord,
-    CatalogSources,
     CatalogStatus,
     CatalogSyncStats,
-    ContributionIssue,
 )
 lazy from overture.schemas.common import Status, StatusResponse
-lazy from overture.schemas.job_log import JobLogEntry
 lazy from overture.services.catalog import remote, staging
 lazy from overture.services.catalog.browse import CatalogBrowser
 lazy from overture.services.catalog.export import export_archive
-lazy from overture.services.catalog.issue import collection_issue, item_issue
-lazy from overture.services.catalog.lookup import (
-    get_record_for_collection,
-    get_record_for_entry,
-    get_record_for_item,
-    get_sources_for_item,
-)
+lazy from overture.services.catalog.issue import CatalogIssues
+lazy from overture.services.catalog.lookup import CatalogRecords
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.schedules.scheduler import SchedulerService
 lazy from overture.services.schedules.store import (
@@ -60,7 +49,7 @@ _SCHEDULED_SYNC_JOB = "catalog_sync"
 class CatalogService:
     """Scheduling, sync lifecycle, and status for the catalog.
 
-    Heavy lifting is split across ``remote``, ``lookup`` and ``browse``.
+    Reading the catalog is left to its ``browser``, ``records`` and ``issues``.
     """
 
     def __init__(
@@ -83,14 +72,10 @@ class CatalogService:
         self._publisher = publisher
         self.scheduler = scheduler
         self.browser = CatalogBrowser(database=database)
+        self.records = CatalogRecords(database=database)
+        self.issues = CatalogIssues(database=database)
         self.job = ManagedBackgroundJob(
-            ManagedJobLifecycle(
-                JobKind.CATALOG_SYNC,
-                event_job_id="catalog:sync",
-                target={"catalog_url": remote.CATALOG_URL},
-            ),
-            publisher,
-            database=database,
+            JobKind.CATALOG_SYNC, publisher, database=database
         )
 
     async def start(self) -> None:
@@ -155,7 +140,8 @@ class CatalogService:
             logger.info("Scheduled OvertureDB sync disabled")
 
     async def _run_scheduled_sync(self) -> None:
-        if not self.start_background_sync(scheduled=True):
+        body = scheduled(self.run_sync, "Automatic sync")
+        if self.job.start_with_context(body) is None:
             logger.info("Skipped a scheduled OvertureDB sync: one is already running")
 
     async def sync_now(self) -> StatusResponse:
@@ -163,29 +149,6 @@ class CatalogService:
         if not (await self.get_status()).enabled:
             return StatusResponse(status=Status.DISABLED)
         return StatusResponse.start(started=self.start_background_sync())
-
-    @staticmethod
-    async def _publish_sync_event(
-        status: LifecycleStatus,
-        *,
-        context: JobContext,
-        stats: CatalogSyncStats,
-        log: JobLogEntry | None = None,
-        error: str | None = None,
-        snapshot: bool = False,
-    ) -> None:
-        await context.publish_lifecycle(
-            status,
-            {
-                "finished_at": utc_now()
-                if status in {LifecycleStatus.COMPLETED, LifecycleStatus.FAILED}
-                else None,
-                "stats": stats.model_dump(),
-                "log": log,
-                "error": error,
-            },
-            snapshot=snapshot,
-        )
 
     async def _imported_sha256(self) -> str | None:
         """Return the SHA-256 of the catalog this release last imported whole."""
@@ -206,36 +169,31 @@ class CatalogService:
     async def _record_unchanged(self, context: JobContext, synced_at: datetime) -> None:
         """Record a scheduled check that found the published catalog unchanged."""
         async with self._database.write_session() as session:
-            schedule = await load_schedule(session, CATALOG_SCHEDULE)
-            stats = schedule.payload.last_stats or CatalogSyncStats()
             await patch_payload(
                 session,
                 CATALOG_SCHEDULE,
                 last_status="success",
                 last_synced_at=synced_at,
             )
-        await self._publish_sync_event(
+        await context.publish_lifecycle(
             LifecycleStatus.COMPLETED,
-            context=context,
-            stats=stats,
             log=log_entry(
                 JobOutcome.UNCHANGED, "OvertureDB catalog", "already up to date"
             ),
-            snapshot=True,
         )
 
-    async def run_sync(self, context: JobContext, *, scheduled: bool = False) -> None:
+    async def run_sync(self, context: JobContext) -> None:
         """Download, validate, and persist the catalog."""
         synced_at = utc_now()
         stats = CatalogSyncStats()
 
         async def replace_catalog() -> bool:
             """Import the published catalog; ``False`` when it is the one in use."""
-            previous_sha256 = await self._imported_sha256() if scheduled else None
-            await self._publish_sync_event(
+            previous_sha256 = (
+                None if context.schedule is None else await self._imported_sha256()
+            )
+            await context.publish_lifecycle(
                 LifecycleStatus.STARTED,
-                context=context,
-                stats=stats,
                 log=log_entry(
                     JobOutcome.STARTED, "OvertureDB sync", "downloading the catalog"
                 ),
@@ -251,10 +209,8 @@ class CatalogService:
                 stats.entries = await staging.prepare(
                     source, snapshot, app_config=self._app_config
                 )
-                await self._publish_sync_event(
+                await context.publish_lifecycle(
                     LifecycleStatus.PROGRESS,
-                    context=context,
-                    stats=stats,
                     log=log_entry(
                         JobOutcome.CHECKED,
                         "OvertureDB catalog",
@@ -262,7 +218,7 @@ class CatalogService:
                     ),
                 )
                 async with self._database.write_session() as session:
-                    await staging.replace(session, snapshot, synced_at, stats)
+                    await staging.replace(session, snapshot, stats)
                     await patch_payload(
                         session,
                         CATALOG_SCHEDULE,
@@ -295,22 +251,16 @@ class CatalogService:
                     last_status="failed",
                     last_stats=stats,
                 )
-            await self._publish_sync_event(
-                LifecycleStatus.FAILED,
-                context=context,
-                stats=stats,
-                error=replaced.reason,
-                snapshot=True,
+            await context.publish_lifecycle(
+                LifecycleStatus.FAILED, error=replaced.reason
             )
         elif not replaced:
             await self._record_unchanged(context, synced_at)
         else:
             # OvertureDB's No theme flags decide which themes are wanted.
             await self._needs.apply_all()
-            await self._publish_sync_event(
+            await context.publish_lifecycle(
                 LifecycleStatus.COMPLETED,
-                context=context,
-                stats=stats,
                 log=log_entry(
                     JobOutcome.UPDATED,
                     "OvertureDB catalog",
@@ -318,43 +268,13 @@ class CatalogService:
                     f"({stats.movies} movies, {stats.shows} shows, "
                     f"{stats.seasons} seasons) and {stats.collections} collections",
                 ),
-                snapshot=True,
             )
         await self._publisher.broadcast("catalog.updated", await self.get_status())
 
-    def start_background_sync(self, *, scheduled: bool = False) -> bool:
+    def start_background_sync(self) -> bool:
         """Kick off a background sync task; returns False if already running."""
-        run = partial(self.run_sync, scheduled=scheduled)
-        return self.job.start_with_context(run) is not None
+        return self.job.start_with_context(self.run_sync) is not None
 
     async def export_selections(self) -> ServedFile:
         """Export saved selections as an archive for an OvertureDB contribution."""
         return await export_archive(self._database, self._config_dir)
-
-    async def get_sources_for_item(self, item_id: int) -> CatalogSources:
-        """Look up catalog candidates for an item."""
-        return await get_sources_for_item(item_id, database=self._database)
-
-    async def get_issue_for_item(self, item_id: int) -> ContributionIssue:
-        """Return the issue contributing one item's saved selections."""
-        return await item_issue(item_id, database=self._database)
-
-    async def get_issue_for_collection(self, collection_id: int) -> ContributionIssue:
-        """Return the issue contributing one collection's art and theme."""
-        return await collection_issue(collection_id, database=self._database)
-
-    async def get_record_for_item(self, item_id: int) -> CatalogRecord:
-        """Look up catalog record for an item."""
-        return await get_record_for_item(item_id, database=self._database)
-
-    async def get_record_for_collection(self, collection_id: int) -> CatalogRecord:
-        """Look up the catalog record of a library collection."""
-        return await get_record_for_collection(collection_id, database=self._database)
-
-    async def get_record_for_entry(
-        self, media_type: CatalogMediaType, entry_key: str
-    ) -> CatalogRecord:
-        """Look up the catalog record an entry name identifies."""
-        return await get_record_for_entry(
-            media_type, entry_key, database=self._database
-        )

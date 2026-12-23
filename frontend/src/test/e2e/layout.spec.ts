@@ -5,6 +5,7 @@ import {
   collectionRule,
   logEntry,
   mediaServers,
+  syncEvent,
 } from "../helpers/fixtures";
 import { epoch, expect, logIn, test } from "./fixtures";
 
@@ -41,17 +42,14 @@ test("a sync log about several servers offers a filter for each, above its lines
       epoch,
       sequence: index + 1,
       event: index ? "sync.progress" : "sync.started",
-      data: {
-        job: { kind: "sync", status: index ? "progress" : "started" },
-        run_id: "run",
+      data: syncEvent(index ? "progress" : "started", {
         log,
-        log_total: index + 1,
         log_outcomes: Object.fromEntries(lines.slice(0, index + 1).map((l) => [l.outcome, 1])),
         log_targets: Object.fromEntries(lines.slice(0, index + 1).map((l) => [l.outcome, 1])),
         log_servers: Object.fromEntries(
           lines.slice(0, index + 1).map((l) => [String(l.server_id), { [l.outcome]: 1 }]),
         ),
-      },
+      }),
     });
   }
   await page.getByRole("button", { name: "Sync", exact: true }).click();
@@ -159,15 +157,10 @@ test("the sync panel looks as it should", async ({ page, realtime }, testInfo) =
     epoch,
     sequence: 1,
     event: "sync.started",
-    data: {
-      job: { kind: "sync", status: "started" },
-      run_id: "run",
+    data: syncEvent("started", {
       log: logEntry("Added", "Alien", "created in Movies with 3 titles", undefined, PLEX),
-      log_total: 1,
-      log_outcomes: { Added: 1 },
-      log_targets: { Added: 1 },
       log_servers: { [String(PLEX!.id)]: { Added: 1 } },
-    },
+    }),
   });
   await page.getByRole("button", { name: "Sync", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Operations", exact: true });

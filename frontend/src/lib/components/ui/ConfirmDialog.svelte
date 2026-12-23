@@ -13,10 +13,10 @@
   // Nothing is picked for the user unless the request ticks it: a destructive
   // choice must be made on purpose.
   let chosen = $derived<string[]>(request.initial ?? []);
-  let picked = $derived(chosen[0] ?? null);
 
-  function toggle(value: string, on: boolean) {
-    chosen = on ? [...chosen, value] : chosen.filter((entry) => entry !== value);
+  function choose(value: string, on: boolean) {
+    const others = request.multiple ? chosen.filter((entry) => entry !== value) : [];
+    chosen = on ? [...others, value] : others;
   }
 
   onMount(() => {
@@ -50,28 +50,16 @@
       {#each request.choices as choice, index (choice.value)}
         {const detail = $derived(choice.unavailable ?? choice.description)}
         <label class={["choice", { unavailable: !!choice.unavailable }]}>
-          {#if request.multiple}
-            <input
-              type="checkbox"
-              value={choice.value}
-              checked={chosen.includes(choice.value)}
-              onchange={(event) => toggle(choice.value, event.currentTarget.checked)}
-              disabled={!!choice.unavailable}
-              aria-label={choice.label}
-              aria-describedby={detail ? `${name}-${index}` : undefined}
-            />
-          {:else}
-            <input
-              type="radio"
-              {name}
-              value={choice.value}
-              checked={picked === choice.value}
-              onchange={() => (chosen = [choice.value])}
-              disabled={!!choice.unavailable}
-              aria-label={choice.label}
-              aria-describedby={detail ? `${name}-${index}` : undefined}
-            />
-          {/if}
+          <input
+            type={request.multiple ? "checkbox" : "radio"}
+            {name}
+            value={choice.value}
+            checked={chosen.includes(choice.value)}
+            onchange={(event) => choose(choice.value, event.currentTarget.checked)}
+            disabled={!!choice.unavailable}
+            aria-label={choice.label}
+            aria-describedby={detail ? `${name}-${index}` : undefined}
+          />
           <span class="choice-text">
             <span class="choice-label">{choice.label}</span>
             {#if detail}<span class="hint" id="{name}-{index}">{detail}</span>{/if}

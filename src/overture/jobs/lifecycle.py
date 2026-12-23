@@ -1,17 +1,16 @@
 """Publishing and logging the lifecycle events of jobs."""
 
 lazy import logging
-lazy from collections.abc import Awaitable, Callable, Mapping
-lazy from dataclasses import dataclass
+lazy from collections.abc import Callable
 
 lazy from pydantic import BaseModel
 
-lazy from overture.domain import DownloadStatus, JobKind, JobOutcome, LifecycleStatus
+lazy from overture.domain import JobOutcome, LifecycleStatus
 lazy from overture.schemas.common import JobEnvelope
+lazy from overture.utils.present import present
 lazy from overture.utils.text import sentence_case
 lazy from overture.utils.time import format_duration
-lazy from overture.utils.types import JsonValue, as_json_object
-lazy from overture.ws.events import EventPublisher, event_model
+lazy from overture.ws.events import EventPublisher
 
 #: Why a run the application stopped did not finish.
 INTERRUPTED_MESSAGE = "Interrupted by application restart or shutdown"
@@ -20,65 +19,23 @@ INTERRUPTED_MESSAGE = "Interrupted by application restart or shutdown"
 logger = logging.getLogger(__name__)
 
 #: Integer payload fields a run's end line does not list: the progress it
-#: reports first, and the sizes of its persisted log and results.
-_NOT_SUMMARISED = frozenset({"done", "total", "log_total", "results_total"})
+#: reports first, and the number of its findings.
+_NOT_SUMMARISED = frozenset({"done", "total", "results_total"})
 
 
-def build_job_payload(
-    kind: JobKind,
-    status: LifecycleStatus | DownloadStatus,
-    *,
-    event_job_id: str | None = None,
-    target: Mapping[str, JsonValue] | None = None,
-    payload: Mapping[str, object],
-) -> dict[str, JsonValue]:
-    """Return a websocket payload with a stable top-level ``job`` envelope.
-
-    Values may be schema models (a log entry, collected results); they become
-    plain JSON here, so the payload can be published and stored alike.
-    """
-    job: dict[str, JsonValue] = {"kind": kind, "status": status}
-    if event_job_id:
-        job["id"] = event_job_id
-    if target:
-        job["target"] = dict(target)
-
-    data = as_json_object(payload)
-    error = data.pop("error", None)
-    if isinstance(error, str) and error:
-        job["error"] = {"message": error}
-    data["job"] = job
-    return data
-
-
-@dataclass(slots=True, frozen=True)
-class ManagedJobLifecycle:
-    """What a managed job slot's events say about the job they come from."""
-
-    kind: JobKind
-    event_job_id: str | None = None
-    target: Mapping[str, JsonValue] | None = None
-
-
-def _run_ending(status: LifecycleStatus, event: JobEnvelope) -> str:
+def _run_ending(event: JobEnvelope) -> str:
     """Say how a run ended, how long it took, why it failed and what it counted."""
-    text = status
-    started, finished = event.started_at, event.finished_at
-    if started is not None and finished is not None:
-        duration = format_duration((finished - started).total_seconds())
-        text += (
-            f" {'in' if status is LifecycleStatus.COMPLETED else 'after'} {duration}"
-        )
-    if event.job is not None and event.job.error is not None:
+    status = event.job.status
+    finished_at = present(event.finished_at, "The end of a finished run")
+    duration = format_duration((finished_at - event.started_at).total_seconds())
+    took = "in" if status is LifecycleStatus.COMPLETED else "after"
+    text = f"{status} {took} {duration}"
+    if event.job.error is not None:
         text += f": {event.job.error.message}"
-    counts: list[str] = []
-    if (done := event.done) is not None:
-        total = event.total
-        counts.append(f"{done}/{total} done" if total is not None else f"{done} done")
-    targets = event.log_targets or {}
+    counts = [] if event.total is None else [f"{event.done}/{event.total} done"]
     counts += [
         f"{outcome.lower()} {count}"
-        for outcome, count in targets.items()
+        for outcome, count in event.log_targets.items()
         if count and outcome != JobOutcome.STARTED
     ]
     counts += [
@@ -89,21 +46,15 @@ def _run_ending(status: LifecycleStatus, event: JobEnvelope) -> str:
     return f"{text} - {', '.join(counts)}" if counts else text
 
 
-def log_job_event(
-    name: str,
-    status: LifecycleStatus,
-    event: JobEnvelope,
-    *,
-    exc: BaseException | None = None,
-) -> None:
-    """Write one lifecycle event of the run *name* to the container log.
+def log_job_event(event: JobEnvelope, *, exc: BaseException | None = None) -> None:
+    """Write one lifecycle event of a run to the container log.
 
     The run's start and end are one line each; the end line sums the run up.
     A progress entry is one line at its outcome's level, so the container log
     and the web UI tell the same story. A failed event's entry repeats the
     error its end line carries, so it is not written twice.
     """
-    run = sentence_case(name)
+    run, status = sentence_case(event.job.kind.label), event.job.status
     if status is LifecycleStatus.STARTED:
         logger.info("%s started", run)
     if event.log is not None and status is not LifecycleStatus.FAILED:
@@ -113,75 +64,25 @@ def log_job_event(
             logging.ERROR if status is LifecycleStatus.FAILED else logging.INFO,
             "%s %s",
             run,
-            _run_ending(status, event),
+            _run_ending(event),
             exc_info=exc,
         )
 
 
-async def publish_job_lifecycle[EventT: BaseModel](
-    kind: JobKind,
-    status: LifecycleStatus | DownloadStatus,
-    event_type: type[EventT],
-    *,
+async def publish_job_event(
     publisher: EventPublisher,
-    event_job_id: str | None = None,
-    target: Mapping[str, JsonValue] | None = None,
-    save_snapshot: Callable[[str, EventT], None] | None = None,
-    save_resume_snapshot: Callable[[str, EventT], None] | None = None,
-    before_publish: Callable[[EventT], None] | None = None,
-    persist: Callable[[str, EventT], Awaitable[None]] | None = None,
-    payload: Mapping[str, object],
-) -> EventT:
-    """Publish a standard job lifecycle event with a stable job envelope.
+    event: str,
+    payload: BaseModel,
+    remember: Callable[[], None],
+) -> None:
+    """Publish a job's *event*, which never fails the job.
 
-    The event is validated once, as the schema its name registers, and that
-    one model is stored, projected and sent.
+    *remember* keeps the event for clients that connect later. It runs as the
+    event is sent, and once more when delivery failed, as that may have been
+    before it ran.
     """
-    name = f"{kind.event_prefix}.{status}"
-    event = event_model(
-        name,
-        build_job_payload(
-            kind, status, event_job_id=event_job_id, target=target, payload=payload
-        ),
-        event_type,
-    )
-    resume_name = f"{kind.event_prefix}.{LifecycleStatus.PROGRESS}"
-    resume = (
-        event_model(
-            resume_name,
-            build_job_payload(
-                kind,
-                LifecycleStatus.PROGRESS,
-                event_job_id=event_job_id,
-                target=target,
-                payload=payload,
-            ),
-            event_type,
-        )
-        if save_resume_snapshot is not None and status.running
-        else None
-    )
-
-    if persist is not None:
-        await persist(name, event)
-
-    projected = False
-
-    def update_projection(_event: str, _data: object) -> None:
-        nonlocal projected
-        if projected:
-            return
-        projected = True
-        if save_snapshot is not None:
-            save_snapshot(name, event)
-        if save_resume_snapshot is not None and resume is not None:
-            save_resume_snapshot(resume_name, resume)
-        if before_publish is not None:
-            before_publish(event)
-
     try:
-        await publisher.broadcast(name, event, before_publish=update_projection)
+        await publisher.broadcast(event, payload, before_publish=remember)
     except Exception:
-        logger.exception("Could not deliver the %s %s event", kind, status)
-        update_projection(name, event)
-    return event
+        logger.exception("Could not deliver the %s event", event)
+        remember()

@@ -1,11 +1,11 @@
 """Runs one library operation at a time."""
 
 lazy import asyncio
-lazy from collections.abc import Callable, Coroutine
+lazy from collections.abc import Callable
 lazy from dataclasses import dataclass
-lazy from typing import Any, Literal
+lazy from typing import Literal
 
-lazy from overture.jobs.runner import JobContext
+lazy from overture.jobs.runner import JobBody
 lazy from overture.jobs.slot import ManagedBackgroundJob
 lazy from overture.utils.errors import ConflictError
 
@@ -46,7 +46,7 @@ class LibraryGate:
         self,
         side: GateSide,
         job: ManagedBackgroundJob,
-        job_factory: Callable[[JobContext], Coroutine[Any, Any, None]],
+        body: JobBody,
     ) -> bool:
         """Start a run in *job* now, returning ``False`` when the slot is busy.
 
@@ -55,7 +55,7 @@ class LibraryGate:
         """
         if (blocker := self.blocker(side)) is not None:
             raise ConflictError(f"Wait for {blocker} to finish")
-        task = job.start_with_context(job_factory)
+        task = job.start_with_context(body)
         if task is None:
             return False
         self._hold_until_done(self._enter(side, job), task)
@@ -65,7 +65,7 @@ class LibraryGate:
         self,
         side: GateSide,
         job: ManagedBackgroundJob,
-        job_factory: Callable[[JobContext], Coroutine[Any, Any, None]],
+        body: JobBody,
         *,
         report: WaitReporter,
     ) -> None:
@@ -89,7 +89,7 @@ class LibraryGate:
         try:
             if job.running:
                 report(job.name)
-            await job.run_when_idle(job_factory, on_start=on_start)
+            await job.run_when_idle(body, on_start=on_start)
         finally:
             if not started:
                 self._leave(lease)

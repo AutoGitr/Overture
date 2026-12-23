@@ -90,13 +90,7 @@
 
 <div class="art-panel">
   {#if artType === "season_poster" && item}
-    <DataStatus
-      label="season"
-      error={seasonsQuery.error}
-      loading={seasonsQuery.isFetching}
-      hasData={seasonsQuery.data !== undefined}
-      onretry={async () => seasonsQuery.refetch()}
-    />
+    <DataStatus label="season" query={seasonsQuery} />
   {/if}
   {#if subject && drillSeason}
     <div class="header-row">

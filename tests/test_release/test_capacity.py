@@ -109,7 +109,7 @@ async def test_large_realtime_snapshot_has_a_serialization_budget() -> None:
         await scenario.close()
     envelope = json.loads(socket.message)
     assert envelope["event"] == "realtime.snapshot"
-    assert len(envelope["data"]["jobs"]) == snapshot_count
+    assert len(envelope["data"]["downloads"]) == snapshot_count
     assert elapsed <= 2
     assert peak <= 64 * 1024 * 1024
     assert len(socket.message.encode()) <= 2 * 1024 * 1024

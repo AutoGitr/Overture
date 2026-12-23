@@ -49,7 +49,6 @@ lazy from overture.services.servers import copies as server_copies
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.hashing import compute_bytes_hash
 lazy from overture.utils.time import utc_now
-lazy from overture.ws.events import EventPublisher
 lazy from tests.helpers.collection_helpers import stored_collection
 lazy from tests.helpers.factories import seed_theme
 lazy from tests.helpers.http_mock import mock_client_factory
@@ -62,6 +61,7 @@ lazy from tests.helpers.media_servers import (
 lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
+    RecordingPublisher,
     StaticImageClients,
     make_local_assets,
     make_server_copies,
@@ -333,7 +333,7 @@ async def test_a_theme_played_from_the_local_path_matches_without_reading_it(
         tmp_path,
         app_config=app_config,
         database=database,
-        themes=[ServerTheme(id="t1", title="Theme", path=str(local), duration=9.0)],
+        themes=[ServerTheme(id="t1", path=str(local), duration=9.0)],
     )
 
     assert actionable == []
@@ -350,7 +350,7 @@ async def test_a_theme_played_from_another_path_differs_whatever_its_length(
         tmp_path,
         app_config=app_config,
         database=database,
-        themes=[ServerTheme(id="t1", title="Extra", path=str(other), duration=61.0)],
+        themes=[ServerTheme(id="t1", path=str(other), duration=61.0)],
     )
 
     assert actionable == [result]
@@ -371,7 +371,7 @@ async def test_a_theme_without_a_reported_file_is_unknown(
         tmp_path,
         app_config=app_config,
         database=database,
-        themes=[ServerTheme(id="t1", title="Theme", path=None, duration=60.0)],
+        themes=[ServerTheme(id="t1", path=None, duration=60.0)],
     )
 
     assert actionable == [result]
@@ -421,21 +421,6 @@ async def test_a_file_changed_since_it_was_recorded_is_probed(
 
     assert result.local_duration == pytest.approx(60.0)
     assert probed == [LOCAL_AUDIO]
-
-
-class _RecordingPublisher(EventPublisher):
-    def __init__(self) -> None:
-        self.events: list[tuple[str, object]] = []
-
-    @override
-    async def broadcast(
-        self, event: str, payload: object = None, *, before_publish: object = None
-    ) -> None:
-        self.events.append((event, payload))
-
-    @override
-    async def broadcast_built(self, builder: object) -> bool:
-        return False
 
 
 @pytest.mark.parametrize(
@@ -541,7 +526,7 @@ async def test_plex_collection_theme_audit_checks_served_audio_and_updates_deliv
         today=date(2026, 1, 1),
     ) == [CollectionAuditTarget(1, ServerAsset.THEME)]
 
-    publisher = _RecordingPublisher()
+    publisher = RecordingPublisher()
     factory, _ = mock_client_factory(lambda _req: httpx2.Response(200, content=served))
     image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     context = AuditContext(
@@ -639,7 +624,7 @@ async def test_jellyfin_collection_theme_audit_inspects_folder_and_updates_deliv
     elif disk_bytes != LOCAL_AUDIO:
         theme_path.write_bytes(disk_bytes)
 
-    publisher = _RecordingPublisher()
+    publisher = RecordingPublisher()
     factory, _ = mock_client_factory(lambda _req: httpx2.Response(404))
     image_workers = ImageWorkers(app_config.IMAGE_WORKERS)
     context = AuditContext(

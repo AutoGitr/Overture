@@ -13,7 +13,6 @@ lazy from overture.config import Settings
 lazy from overture.db.ledger import FileFacts
 lazy from overture.db.session import Database
 lazy from overture.domain import ArtType, JobKind, MediaServerState, ServerAsset
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.schemas.audit import (
     AuditRequest,
@@ -38,8 +37,6 @@ lazy from tests.helpers.runtime_helpers import (
     make_server_copies,
     unused,
 )
-
-LIFECYCLE = ManagedJobLifecycle(JobKind.AUDIT)
 
 
 def _audit_context(
@@ -104,7 +101,7 @@ async def test_audit_reports_overlapping_targets_in_plan_order(
 
     monkeypatch.setattr(audit, "plan_audit", fake_plan)
     monkeypatch.setattr(audit, "audit_item_art", fake_audit)
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.AUDIT, database)
 
     await audit.run_audit(
         AuditRequest(),
@@ -198,7 +195,7 @@ async def test_audit_fails_at_once_while_the_media_server_is_down(
     registry.get(1).health.record(
         MediaServerState.REJECTED, "check MEDIA_SERVER_PLEX_API_KEY"
     )
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.AUDIT, database)
 
     await audit.run_audit(
         AuditRequest(),
@@ -240,7 +237,7 @@ async def test_a_target_the_server_fails_to_answer_for_leaves_the_rest_audited(
 
     monkeypatch.setattr(audit, "plan_audit", fake_plan)
     monkeypatch.setattr(audit, "audit_item_art", fake_audit)
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.AUDIT, database)
 
     await audit.run_audit(
         AuditRequest(),

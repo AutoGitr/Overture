@@ -25,7 +25,7 @@ const activeJob: DownloadJobEvent = {
   stage: "downloading",
   step: 1,
   steps: 3,
-  unchanged: null,
+  unchanged: false,
 };
 
 describe("AssetDownloads", () => {

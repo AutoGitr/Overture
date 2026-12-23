@@ -24,7 +24,6 @@ lazy from overture.domain import (
     ServerType,
     ThemeRunSource,
 )
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.media_servers.jellyfin import JellyfinProvider
 lazy from overture.media_servers.plex import PlexProvider
 lazy from overture.repositories.collections import CollectionRepository
@@ -118,7 +117,7 @@ async def _queued(
 
     monkeypatch.setattr(asset_run, "queue_download", record)
     await asset_run.run_themes(
-        JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_THEMES)).context,
+        JobProbe(JobKind.ASSETS_THEMES, database).context,
         params,
         **downloads,
         youtube_resolver=unused(YouTubeResolver),
@@ -351,7 +350,7 @@ async def test_a_run_leaves_generated_art_missing_from_a_copy_to_the_sync(
         return True
 
     monkeypatch.setattr(asset_run, "queue_download", record)
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
+    probe = JobProbe(JobKind.ASSETS_ART, database)
     await asset_run.run_art(
         probe.context,
         ArtRunRequest(collection_ids=[1], source_order=[CURRENT_SELECTION]),

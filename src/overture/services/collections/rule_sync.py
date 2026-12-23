@@ -1,6 +1,5 @@
 """Bringing one managed collection's server copies in line with its rule."""
 
-lazy import logging
 lazy from collections.abc import Mapping
 
 lazy from overture.db.models.collection_rule import CollectionRule
@@ -36,8 +35,6 @@ lazy from overture.services.collections.sync_outcome import CopyChange, SyncOutc
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.failures import Failure, attempt, failure_reason
 lazy from overture.utils.time import utc_now
-
-logger = logging.getLogger(__name__)
 
 
 class RuleSync:

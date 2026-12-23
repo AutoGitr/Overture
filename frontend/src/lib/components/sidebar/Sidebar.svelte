@@ -319,13 +319,7 @@
     </div>
   {/if}
   {#if uiState.sidebarSource === "library" && uiState.sidebarMode === "collections" && collectionsQuery.isError}
-    <DataStatus
-      label="collections"
-      error={collectionsQuery.error}
-      hasData={collectionsQuery.data !== undefined}
-      loading={collectionsQuery.isFetching}
-      onretry={async () => collectionsQuery.refetch()}
-    />
+    <DataStatus label="collections" query={collectionsQuery} />
   {/if}
 
   <div class="sidebar-list" onscrollcapture={rememberScroll}>
@@ -349,13 +343,7 @@
           onOpen={openDetail}
         />
       {:else if uiState.sidebarSource === "overturedb"}
-        <DataStatus
-          label="catalog"
-          error={catalogQuery.error}
-          loading={catalogQuery.isFetching}
-          hasData={catalogQuery.data !== undefined}
-          onretry={async () => catalogQuery.refetch()}
-        />
+        <DataStatus label="catalog" query={catalogQuery} />
         <SidebarList
           rows={catalogRows}
           loading={catalogQuery.isPending}

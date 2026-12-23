@@ -11,10 +11,11 @@ import { mediaServerState } from "../stores/mediaServerState.svelte";
 import { invalidateSchedules } from "../rest/cache";
 import { storeCatalogStatus } from "./cache";
 import {
+  announceEnding,
   clearJobSnapshot,
+  followedKind,
   JOB_PROJECTION_HANDLERS,
-  jobEventAnnouncement,
-  jobLifecycleOf,
+  JOB_STATES,
   resetJobStates,
 } from "./jobs";
 
@@ -51,11 +52,16 @@ const PROJECTION_HANDLERS: WebSocketHandlerMap = {
   "media-server.status": (data) => mediaServerState.store(data),
 };
 
-/** Apply a live message, and announce a run's ending once it is applied. */
+/**
+ * Apply a live message, and announce the run it ends. A finished run's last
+ * event is sent again whenever its findings change, such as a Renamer file
+ * renamed or an audit row fixed, which ends no run.
+ */
 export function projectRealtimeMessage(message: ServerWebSocketDataMessage): void {
-  const announcement = jobEventAnnouncement(message.event, message.data);
+  const kind = followedKind(message.event);
+  const lastEnding = kind && JOB_STATES[kind].finished_at;
   routeServerWebSocketMessage(message, PROJECTION_HANDLERS);
-  announcement?.();
+  if (kind && JOB_STATES[kind].finished_at !== lastEnding) announceEnding(kind);
 }
 
 export function resetRealtimeProjection(): void {
@@ -73,7 +79,7 @@ export function resetRealtimeProjection(): void {
  */
 export function projectRealtimeSnapshot(snapshot: RealtimeSnapshot, continuing: boolean): void {
   if (continuing) {
-    resetJobStates(new Set(snapshot.jobs.map((job) => jobLifecycleOf(job.event)?.kind ?? null)));
+    resetJobStates(new Set(snapshot.jobs.map((job) => followedKind(job.event))));
   } else {
     resetRealtimeProjection();
   }

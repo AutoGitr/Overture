@@ -51,26 +51,6 @@ def _patch_apply_provider_art_url(
     return calls
 
 
-async def test_returns_immediately_when_item_has_no_id(
-    db_session: AsyncSession,
-    media_item_factory: MediaItemFactory,
-) -> None:
-    item = media_item_factory(id=None)
-    # Deliberately do not persist, so item.id stays None.
-
-    await module.upsert_seasons(
-        db_session,
-        item,
-        [ServerSeason(num=1)],
-        {},
-        server_id=1,
-        lead=True,
-        only_missing_art=False,
-    )
-
-    assert (await db_session.exec(select(module.Season))).all() == []
-
-
 async def test_creates_new_seasons_and_applies_art_urls_without_filesystem_io(
     db_session: AsyncSession,
     media_item_factory: MediaItemFactory,

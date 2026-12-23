@@ -33,7 +33,6 @@ lazy from overture.schemas.removal import AssetRemoval, ItemArtAsset
 lazy from overture.services.art.candidates import (
     ArtCandidates,
     CandidatePolicy,
-    CandidateSources,
 )
 lazy from overture.services.art.choice import ArtSelection, ArtSelector
 lazy from overture.services.art.collection_art import CollectionArtService
@@ -83,11 +82,6 @@ async def _require_art_target(
             f"{art_type.value} needs a season_id naming a season of this item"
         )
     return target
-
-
-def _forget(target: MediaItem | Season, art_type: ArtType) -> None:
-    """Forget an asset's selection and its content; a local file stays."""
-    clear_selection(target, art_type.server_asset)
 
 
 async def _art_owners(
@@ -149,25 +143,6 @@ class ArtService:
         self.selector = selector
         self.collections = collections
 
-    async def _gather(
-        self,
-        item: MediaItem,
-        art_type: ArtType,
-        *,
-        season_id: int | None,
-        season_num: int | None,
-        policy: CandidatePolicy,
-    ) -> CandidateSources:
-        """Return every source's options for one slot under *policy*."""
-        return await self._candidates.gather(
-            item,
-            art_type,
-            season_id=season_id,
-            season_num=season_num,
-            policy=policy,
-            include_overturedb=True,
-        )
-
     async def get_sources(
         self,
         item_id: int,
@@ -194,7 +169,7 @@ class ArtService:
                 and not media_servers
                 and bool(await CopyRepository(db).leads_first(item_id))
             )
-        sources = await self._gather(
+        sources = await self._candidates.gather(
             item,
             art_type,
             season_id=season_id,
@@ -217,7 +192,7 @@ class ArtService:
         """Fetch artwork options for an unsaved item, which no server holds."""
         async with self._database.read_session() as db:
             policy = CandidatePolicy.of(await get_app_settings(db))
-        sources = await self._gather(
+        sources = await self._candidates.gather(
             item, art_type, season_id=None, season_num=season_num, policy=policy
         )
         return ArtSourcesResponse(sources=sources.by_source)
@@ -378,7 +353,7 @@ class ArtService:
                 ):
                     for owner in group:
                         if removal.forget:
-                            _forget(owner, art_type)
+                            clear_selection(owner, art_type.server_asset)
                         if (art_type, type(owner), owner.id) in deleted:
                             record_file(
                                 owner, art_type.server_asset, None, at=utc_now()

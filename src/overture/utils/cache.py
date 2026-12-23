@@ -1,11 +1,14 @@
-"""Provide backend support for cache."""
+"""Bounded in-memory caches, and one computation for callers that share it."""
 
 lazy import asyncio
 lazy import logging
 lazy import time
 lazy from collections import OrderedDict
 lazy from collections.abc import Awaitable, Callable, Hashable
+lazy from functools import partial
 lazy from typing import Any, NamedTuple
+
+logger = logging.getLogger(__name__)
 
 #: Returned for an absent key, so a legitimately cached ``None`` stays a hit.
 MISSING = sentinel("MISSING")
@@ -22,7 +25,6 @@ class LRUCache[KeyT: Hashable, ValueT]:
     """Simple LRU cache backed by an OrderedDict."""
 
     def __init__(self, maxsize: int) -> None:
-        """Initialize instance state."""
         self._maxsize = maxsize
         self._data: OrderedDict[KeyT, ValueT] = OrderedDict()
 
@@ -34,7 +36,7 @@ class LRUCache[KeyT: Hashable, ValueT]:
         return self._data[key]
 
     def set(self, key: KeyT, value: ValueT) -> None:
-        """Persist set."""
+        """Store *value*, dropping the key used longest ago when full."""
         if key in self._data:
             self._data.move_to_end(key)
         elif len(self._data) >= self._maxsize:
@@ -42,7 +44,7 @@ class LRUCache[KeyT: Hashable, ValueT]:
         self._data[key] = value
 
     def clear(self) -> None:
-        """Release cached values."""
+        """Forget every value."""
         self._data.clear()
 
     def __contains__(self, key: KeyT) -> bool:
@@ -59,11 +61,11 @@ class AsyncMemoizer[KeyT: Hashable]:
     """
 
     def __init__(self, maxsize: int = 2000, *, ttl_seconds: float = 300) -> None:
-        """Initialize instance state."""
         self._cache: LRUCache[KeyT, _Entry] = LRUCache(maxsize)
         self._inflight: dict[KeyT, asyncio.Task[Any]] = {}
         #: Every computation still running, joinable or not, for ``close``.
         self._running: set[asyncio.Task[Any]] = set()
+        #: At most this many compute at once; the others wait their turn.
         self._admission = asyncio.Semaphore(32)
         self._ttl = ttl_seconds
         self._closed = False
@@ -76,7 +78,7 @@ class AsyncMemoizer[KeyT: Hashable]:
         *args: P.args,
         **kwargs: P.kwargs,
     ) -> ValueT:
-        """Return or compute."""
+        """Return the value under *key*, computed once however many ask for it."""
         if self._closed:
             raise RuntimeError("Cache is closed")
         cached = self._cache.get(key)
@@ -84,47 +86,33 @@ class AsyncMemoizer[KeyT: Hashable]:
             value: ValueT = cached.value
             return value
         task = self._inflight.get(key)
-        if task is not None:
-            return await asyncio.shield(task)
-        await self._admission.acquire()
-        if self._closed:
-            self._admission.release()
-            raise RuntimeError("Cache is closed")
-        task = self._inflight.get(key)
-        cached = self._cache.get(key)
-        if task is not None:
-            self._admission.release()
-            return await asyncio.shield(task)
-        if cached is not MISSING and time.monotonic() < cached.expires_at:
-            self._admission.release()
-            value: ValueT = cached.value
-            return value
-        generation = self._generation
-
-        async def fetch() -> ValueT:
-            try:
-                data = await coro_func(*args, **kwargs)
-                if generation == self._generation:
-                    self._cache.set(key, _Entry(time.monotonic() + self._ttl, data))
-                return data
-            finally:
-                if self._inflight.get(key) is asyncio.current_task():
-                    del self._inflight[key]
-                self._admission.release()
-
-        task = asyncio.create_task(fetch())
-        task.add_done_callback(self._observe)
-        task.add_done_callback(self._running.discard)
-        self._running.add(task)
-        self._inflight[key] = task
+        if task is None:
+            task = asyncio.create_task(
+                self._compute(key, partial(coro_func, *args, **kwargs))
+            )
+            task.add_done_callback(self._ended)
+            self._running.add(task)
+            self._inflight[key] = task
         return await asyncio.shield(task)
 
-    @staticmethod
-    def _observe(task: asyncio.Task[Any]) -> None:
+    async def _compute[ValueT](
+        self, key: KeyT, compute: Callable[[], Awaitable[ValueT]]
+    ) -> ValueT:
+        generation = self._generation
+        try:
+            async with self._admission:
+                value = await compute()
+            if generation == self._generation:
+                self._cache.set(key, _Entry(time.monotonic() + self._ttl, value))
+            return value
+        finally:
+            if self._inflight.get(key) is asyncio.current_task():
+                del self._inflight[key]
+
+    def _ended(self, task: asyncio.Task[Any]) -> None:
+        self._running.discard(task)
         if not task.cancelled() and (failure := task.exception()) is not None:
-            logging.getLogger(__name__).debug(
-                "Memoized operation failed", exc_info=failure
-            )
+            logger.debug("Memoized operation failed", exc_info=failure)
 
     def invalidate(self) -> None:
         """Invalidate cached and still-computing pre-mutation values.
@@ -143,30 +131,15 @@ class AsyncMemoizer[KeyT: Hashable]:
         tasks = tuple(self._running)
         for task in tasks:
             task.cancel()
-        for task in tasks:
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
-            except Exception:
-                logging.getLogger(__name__).debug(
-                    "Cache operation failed at shutdown", exc_info=True
-                )
-        self._inflight.clear()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 class TimedRegistry[KeyT: Hashable, ValueT]:
     """A bounded, self-expiring key registry.
 
-    Two places needed the same thing - login attempts per IP, and the last
-    request time per outbound host - and each hand-rolled its own eviction: a
-    sweep for stale entries, then a second pass to enforce a size cap, over
-    plain dicts that had to be kept in step. Both are the same structure: keep
-    an entry while it is fresh, keep at most ``maxsize`` of them, and drop the
-    least recently touched first.
-
-    Entries are ordered by last touch, so eviction is a pop from the front
-    rather than a scan.
+    It keeps an entry while it is fresh and at most ``maxsize`` of them,
+    dropping the least recently touched first. Entries are ordered by last
+    touch, so eviction is a pop from the front rather than a scan.
     """
 
     def __init__(self, maxsize: int, ttl_seconds: float) -> None:

@@ -11,13 +11,14 @@ lazy from overture.media_servers.adapters import ServerTheme
 lazy from overture.media_servers.registry import Provider
 lazy from overture.schemas.audit import AuditResult, AuditStatus
 lazy from overture.services.audit.context import (
+    NO_SERVER_COPY,
     AuditContext,
     finding,
     for_server,
     on_server,
 )
 lazy from overture.services.audit.work import AuditTarget
-lazy from overture.services.servers.identity import ServerCopy, resolve_owners
+lazy from overture.services.servers.identity import ServerCopy
 lazy from overture.utils.audio import audio_hash, ffprobe_duration
 lazy from overture.utils.failures import EXPECTED_ERRORS
 lazy from overture.utils.threads import owned_thread
@@ -55,22 +56,13 @@ async def audit_item_theme(
     result.local_path = str(local_path)
     local = _LocalTheme(local_path, local_file(read_asset(item, ServerAsset.THEME)))
 
-    owners = [
-        server_copy
-        for server_copy in await resolve_owners(
-            target.item_id,
-            None,
-            database=context.database,
-            provider_registry=context.provider_registry,
-        )
-        if context.compared(server_copy.provider)
-    ]
+    owners = await context.owners(target.item_id, None)
     if not owners:
         return [
             finding(
                 result,
                 AuditStatus.UNRESOLVED_SERVER_ID,
-                "Could not resolve media-server item ID",
+                NO_SERVER_COPY,
                 local_duration=await local.duration(),
             )
         ]
@@ -103,10 +95,13 @@ async def _compare_server_themes(
                 local_duration=await local.duration(),
             )
         ]
-    return [
-        await _compare_theme(result, theme, local, provider, context=context)
-        for theme in server_themes
-    ]
+    results: list[AuditResult] = []
+    for theme in server_themes:
+        found = await _compare_theme(result, theme, local, provider, context=context)
+        if not found.status.matched:
+            found = with_local_duration(found, await local.duration())
+        results.append(found)
+    return results
 
 
 @dataclass(slots=True)
@@ -180,42 +175,44 @@ async def _compare_theme(
         update={
             "server_duration": theme.duration,
             "theme_id": theme.id,
-            "theme_title": theme.title,
         }
     )
     if theme.url is not None:
-        return await _compare_served_theme(
-            result, theme.url, local, provider, context=context
+        local_hash = await local.audio_hash()
+        if local_hash is None:
+            return finding(
+                result,
+                AuditStatus.THEME_UNKNOWN,
+                "Could not read the local theme audio",
+            )
+        return await compare_served_theme(
+            result, theme.url, local_hash, provider, context=context
         )
     if theme.path is None:
         return finding(
             result,
             AuditStatus.THEME_UNKNOWN,
             "Media server did not report the theme's file",
-            local_duration=await local.duration(),
         )
     if Path(theme.path) == local.path:
         return finding(result, AuditStatus.THEME_MATCH, "Same file")
-    return await _different_file(result, theme.duration, local)
+    return finding(
+        result, AuditStatus.THEME_MISMATCH, "Media server plays a different file"
+    )
 
 
-async def _compare_served_theme(
+async def compare_served_theme(
     result: AuditResult,
     url: str,
-    local: _LocalTheme,
+    fingerprint: str,
     provider: Provider,
     *,
     context: AuditContext,
 ) -> AuditResult:
-    """Compare the audio a server serves for a theme with the local file's."""
-    local_hash = await local.audio_hash()
-    if local_hash is None:
-        return finding(
-            result, AuditStatus.THEME_UNKNOWN, "Could not read the local theme audio"
-        )
+    """Compare the audio a server serves for a theme with that of *fingerprint*."""
     try:
         served = await context.server_copies.served_theme(
-            provider, url, compared_with=local_hash
+            provider, url, compared_with=fingerprint
         )
     except EXPECTED_ERRORS as exc:
         logger.debug("Could not download the server theme: %s", exc)
@@ -223,44 +220,35 @@ async def _compare_served_theme(
             result,
             AuditStatus.THEME_UNKNOWN,
             "Could not download the media-server theme",
-            local_duration=await local.duration(),
         )
     if served.audio_hash is None:
         return finding(
             result,
             AuditStatus.THEME_UNKNOWN,
             "Could not read the media-server theme audio",
-            local_duration=await local.duration(),
         )
-    if served.audio_hash == local_hash:
+    if served.audio_hash == fingerprint:
         return finding(result, AuditStatus.THEME_MATCH, "Same audio")
-    server_duration = served.duration
-    return await _different_file(result, server_duration, local)
-
-
-async def _different_file(
-    result: AuditResult,
-    server_duration: float | None,
-    local: _LocalTheme,
-) -> AuditResult:
-    """Return the mismatch for a server theme that is not the local file."""
-    local_duration = await local.duration()
     return finding(
         result,
         AuditStatus.THEME_MISMATCH,
-        different_file_reason(server_duration, local_duration),
-        local_duration=local_duration,
-        server_duration=server_duration,
+        "Media server plays a different file",
+        server_duration=served.duration,
     )
 
 
-def different_file_reason(
-    server_duration: float | None, local_duration: float | None
-) -> str:
-    """Describe a server theme whose bytes differ from the local file."""
-    if server_duration is None or local_duration is None:
-        return "Media server plays a different file"
-    delta = abs(server_duration - local_duration)
-    if delta <= THEME_AUDIO_DURATION_TOLERANCE_SECONDS:
-        return "Media server plays a different file of the same length"
-    return f"Media server plays a different file; duration differs by {delta:.1f}s"
+def with_local_duration(result: AuditResult, duration: float | None) -> AuditResult:
+    """Return *result* with the local theme's length, and how a mismatch differs."""
+    result.local_duration = duration
+    if (
+        result.status is AuditStatus.THEME_MISMATCH
+        and result.server_duration is not None
+        and duration is not None
+    ):
+        delta = abs(result.server_duration - duration)
+        result.reason = (
+            f"{result.reason} of the same length"
+            if delta <= THEME_AUDIO_DURATION_TOLERANCE_SECONDS
+            else f"{result.reason}; duration differs by {delta:.1f}s"
+        )
+    return result

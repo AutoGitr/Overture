@@ -104,12 +104,10 @@ describe("schedule writes and dates", () => {
 
 describe("ScheduleController", () => {
   it("reads the list it was given", () => {
-    const { schedules } = controller({ data: undefined, isPending: true, isFetching: true });
+    const { options, schedules } = controller({ data: undefined, isPending: true });
 
     expect(schedules.schedules).toEqual([]);
-    expect(schedules.loading).toBe(true);
-    expect(schedules.fetching).toBe(true);
-    expect(schedules.error).toBeNull();
+    expect(schedules.list).toBe(options.list);
   });
 
   it("saves a new schedule enabled, clears the form and reloads the list", async () => {

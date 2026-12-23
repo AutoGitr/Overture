@@ -1,7 +1,7 @@
 import { answerConfirmation } from "../../../helpers/notifications";
 import { fireEvent, screen, waitFor, within } from "@testing-library/svelte";
 import { assetIssue, renamerEvent } from "../../../helpers/fixtures";
-import type { AssetIssue } from "../../../../generated/ws";
+import type { AssetIssue, RenamerProgressEvent } from "../../../../generated/ws";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import OperationsPopup from "../../../../lib/popups/OperationsPopup.svelte";
 import { queryClient } from "../../../../lib/rest/queryClient";
@@ -9,23 +9,46 @@ import { renamerState } from "../../../../lib/stores/renamerState.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
 import { renderWithQueryClient } from "../../../helpers/render";
 
-const { startScan, stopScan, clearJobSnapshot, deleteAssets, getFolderRoots, renameAssets } =
-  vi.hoisted(() => ({
-    clearJobSnapshot: vi.fn(),
-    startScan: vi.fn(),
-    stopScan: vi.fn(),
-    deleteAssets: vi.fn(),
-    getFolderRoots: vi.fn(),
-    renameAssets: vi.fn(),
-  }));
+const {
+  startScan,
+  stopScan,
+  clearJobSnapshot,
+  deleteAssets,
+  getFolderRoots,
+  getJobResults,
+  renameAssets,
+} = vi.hoisted(() => ({
+  clearJobSnapshot: vi.fn(),
+  startScan: vi.fn(),
+  stopScan: vi.fn(),
+  deleteAssets: vi.fn(),
+  getFolderRoots: vi.fn(),
+  getJobResults: vi.fn(),
+  renameAssets: vi.fn(),
+}));
 vi.mock("../../../../generated/rest/sdk.gen", () => ({
   startScan,
   stopScan,
   clearJobSnapshot,
   deleteAssets,
   getFolderRoots,
+  getJobResults,
   renameAssets,
 }));
+
+const FINISHED_AT = "2026-09-05T12:00:00Z";
+
+/** Finish a scan that found *issues*. */
+function finishScan(issues: AssetIssue[], overrides: Partial<RenamerProgressEvent> = {}) {
+  getJobResults.mockResolvedValue({ run_id: "run", items: issues });
+  renamerState.apply(
+    renamerEvent("completed", {
+      finished_at: FINISHED_AT,
+      results_total: issues.length,
+      ...overrides,
+    }),
+  );
+}
 
 describe("RenamerTab results", () => {
   beforeEach(() => {
@@ -36,26 +59,21 @@ describe("RenamerTab results", () => {
   });
 
   it("applies successful asset renames to the completed scan", async () => {
-    renamerState.handleCompleted(
-      renamerEvent({
-        finished_at: "2026-09-05T12:00:00Z",
-        issues: [
-          {
-            ...assetIssue(),
-            conflict: false,
-            current_filename: "movie.jpg",
-            current_path: "/movies/Movie/movie.jpg",
-            folder: "/movies/Movie",
-            height: 1500,
-            suggested_filename: "poster.jpg",
-            potential_false_positive: false,
-            suggested_path: "/movies/Movie/poster.jpg",
-            type: "poster",
-            width: 1000,
-          },
-        ],
-      }),
-    );
+    finishScan([
+      {
+        ...assetIssue(),
+        conflict: false,
+        current_filename: "movie.jpg",
+        current_path: "/movies/Movie/movie.jpg",
+        folder: "/movies/Movie",
+        height: 1500,
+        suggested_filename: "poster.jpg",
+        potential_false_positive: false,
+        suggested_path: "/movies/Movie/poster.jpg",
+        type: "poster",
+        width: 1000,
+      },
+    ]);
     renameAssets.mockResolvedValue({
       results: [{ current_path: "/movies/Movie/movie.jpg", status: "renamed" }],
     });
@@ -73,30 +91,25 @@ describe("RenamerTab results", () => {
               suggested_path: "/movies/Movie/poster.jpg",
             },
           ],
-          snapshot_finished_at: "2026-09-05T12:00:00Z",
+          snapshot_finished_at: FINISHED_AT,
         },
       }),
     );
   });
 
   it("deletes a conflicting file it cannot rename, once confirmed", async () => {
-    renamerState.handleCompleted(
-      renamerEvent({
-        finished_at: "2026-09-05T12:00:00Z",
-        issues: [
-          assetIssue({
-            conflict: true,
-            conflict_with: "poster.jpg",
-            current_filename: "folder.jpg",
-            current_path: "/movies/Movie/folder.jpg",
-            folder: "/movies/Movie",
-            suggested_filename: "poster.jpg",
-            suggested_path: "/movies/Movie/poster.jpg",
-            potential_false_positive: false,
-          }),
-        ],
+    finishScan([
+      assetIssue({
+        conflict: true,
+        conflict_with: "poster.jpg",
+        current_filename: "folder.jpg",
+        current_path: "/movies/Movie/folder.jpg",
+        folder: "/movies/Movie",
+        suggested_filename: "poster.jpg",
+        suggested_path: "/movies/Movie/poster.jpg",
+        potential_false_positive: false,
       }),
-    );
+    ]);
     deleteAssets.mockResolvedValue({
       results: [{ current_path: "/movies/Movie/folder.jpg", status: "deleted" }],
     });
@@ -113,7 +126,7 @@ describe("RenamerTab results", () => {
       expect.objectContaining({
         body: {
           paths: ["/movies/Movie/folder.jpg"],
-          snapshot_finished_at: "2026-09-05T12:00:00Z",
+          snapshot_finished_at: FINISHED_AT,
         },
       }),
     );
@@ -130,17 +143,14 @@ describe("RenamerTab results", () => {
       type: "poster",
       width: 1000,
     });
-    renamerState.handleCompleted(
-      renamerEvent({
-        finished_at: "2026-09-05T12:00:00Z",
-        issues: ["a", "b", "c", "d"].map((name, index) => ({
-          ...issue,
-          current_filename: `${name}.jpg`,
-          current_path: `/movies/Movie/${name}.jpg`,
-          suggested_path: `/movies/Movie/${name}-poster.jpg`,
-          type: index === 3 ? "background" : "poster",
-        })),
-      }),
+    finishScan(
+      ["a", "b", "c", "d"].map((name, index) => ({
+        ...issue,
+        current_filename: `${name}.jpg`,
+        current_path: `/movies/Movie/${name}.jpg`,
+        suggested_path: `/movies/Movie/${name}-poster.jpg`,
+        type: index === 3 ? "background" : "poster",
+      })),
     );
     renderWithQueryClient(OperationsPopup);
     const header = await screen.findByRole("checkbox", { name: "Deselect all issues" });
@@ -177,16 +187,11 @@ describe("RenamerTab results", () => {
   it("says what each issue needs before it is renamed, and what became of it", async () => {
     const issue = (name: string, overrides: Partial<AssetIssue>) =>
       assetIssue({ current_filename: name, current_path: `/media/Movie/${name}`, ...overrides });
-    renamerState.handleCompleted(
-      renamerEvent({
-        finished_at: "2026-09-05T12:00:00Z",
-        issues: [
-          issue("a.jpg", { potential_false_positive: true, width: undefined, height: undefined }),
-          issue("b.jpg", { conflict: true }),
-          issue("c.jpg", { rename_error: "Permission denied" }),
-        ],
-      }),
-    );
+    finishScan([
+      issue("a.jpg", { potential_false_positive: true, width: undefined, height: undefined }),
+      issue("b.jpg", { conflict: true }),
+      issue("c.jpg", { rename_error: "Permission denied" }),
+    ]);
     renderWithQueryClient(OperationsPopup);
 
     expect(await screen.findByText(/^Warning: /)).toBeInTheDocument();
@@ -223,9 +228,7 @@ describe("RenamerTab results", () => {
   });
 
   it("says why files could not be renamed or deleted, and deletes none unconfirmed", async () => {
-    renamerState.handleCompleted(
-      renamerEvent({ finished_at: "2026-09-05T12:00:00Z", issues: [assetIssue()] }),
-    );
+    finishScan([assetIssue()]);
     const renaming = Promise.withResolvers<never>();
     const deleting = Promise.withResolvers<never>();
     renameAssets.mockReturnValue(renaming.promise);
@@ -252,9 +255,7 @@ describe("RenamerTab results", () => {
 
   it("clears a finished scan's results", async () => {
     clearJobSnapshot.mockResolvedValue({ cleared: true });
-    renamerState.handleCompleted(
-      renamerEvent({ finished_at: "2026-09-05T12:00:00Z", issues: [], total: 4 }),
-    );
+    finishScan([], { total: 4 });
     renderWithQueryClient(OperationsPopup);
     expect(await screen.findByRole("button", { name: "Clear results" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Rename/ })).toBeNull();

@@ -2,9 +2,8 @@
 
 lazy import os
 lazy import re
-lazy import sqlite3
 lazy from collections import defaultdict
-lazy from collections.abc import Callable, Collection, Iterator, Sequence
+lazy from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 lazy from contextlib import aclosing
 lazy from dataclasses import dataclass
 lazy from itertools import batched
@@ -18,10 +17,11 @@ lazy from overture.domain import (
     JobOutcome,
     MediaType,
     ServerAsset,
+    media_sort_key,
     text_sort_key,
 )
 lazy from overture.jobs.runner import JobContext, ManagedJob, run_managed_job
-lazy from overture.jobs.tally import RenamerTally
+lazy from overture.jobs.tally import FindingsTally
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.schemas.renamer import AssetIssue, ScanRequest
 lazy from overture.services.local_assets.service import LocalAssets
@@ -39,8 +39,6 @@ lazy from overture.utils.assets import (
 lazy from overture.utils.concurrency import in_order
 lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.image import get_local_image_size
-lazy from overture.utils.scratch import scratch_database
-lazy from overture.utils.temporary import operation_directory
 lazy from overture.utils.text import count_label
 lazy from overture.utils.threads import owned_thread
 
@@ -314,15 +312,19 @@ def scan_media_folder(
 #: image headers, which overlaps well; results are still reported in order.
 _SCAN_CONCURRENCY = 8
 
+#: The path of one folder to scan, and what it holds.
+type ScanFolder = tuple[str, MediaType]
+
 #: Issues carried by one progress event.
 _ISSUE_BATCH = 100
 
 
 async def _scan_folder(
-    work: tuple[Path, MediaType], params: ScanRequest, *, app_config: Settings
+    work: ScanFolder, params: ScanRequest, *, app_config: Settings
 ) -> tuple[Path, list[AssetIssue] | Failure]:
     """Return a folder with its issues, or with the error that stopped its scan."""
-    folder, media_type = work
+    path, media_type = work
+    folder = Path(path)
     return folder, await attempt(
         f"Scanning {folder}",
         owned_thread(
@@ -342,21 +344,13 @@ async def run_scan(
     app_config: Settings,
     local_assets: LocalAssets,
     database: Database,
-    config_dir: Path,
 ) -> None:
     """Scan the selected roots' item folders, or the selected items' folders.
 
-    Planning refreshes the scope's recorded file state and stages every folder,
+    Planning refreshes the scope's recorded file state and lists every folder,
     so the total is fixed before the first folder is scanned.
     """
-    tally = RenamerTally()
-
-    async with run_managed_job(
-        context,
-        tally,
-        database=database,
-        terminal_extras=lambda t: {"total_folders": t.total},
-    ) as job:
+    async with run_managed_job(context, FindingsTally()) as job:
         await job.started()
         await local_assets.reconcile(
             item_ids=params.item_ids,
@@ -369,39 +363,15 @@ async def run_scan(
             source="renamer.scan",
             read=job.read,
         )
-        with operation_directory(config_dir) as directory:
-            work_path = directory / "scan.sqlite"
-            if params.item_ids is None:
-                total = await owned_thread(
-                    build_scan_work,
-                    params.movie_folders,
-                    params.show_folders,
-                    work_path,
-                )
-            else:
-                async with database.read_session() as session:
-                    item_folders = await MediaItemRepository(session).item_folders(
-                        params.item_ids
-                    )
-                total = await owned_thread(stage_item_folders, item_folders, work_path)
-            await job.planned(total)
-            await _scan_staged(job, tally, work_path, params, app_config=app_config)
-
-
-async def _scan_staged(
-    job: ManagedJob[RenamerTally],
-    tally: RenamerTally,
-    work_path: Path,
-    params: ScanRequest,
-    *,
-    app_config: Settings,
-) -> None:
-    """Scan the staged folders a batch at a time, until done or stopped."""
-    done = 0
-    while not job.stop_requested():
-        work = await owned_thread(scan_work_batch, work_path, done)
-        if not work:
-            return
+        if params.item_ids is None:
+            work = await owned_thread(
+                folders_in_roots, params.movie_folders, params.show_folders
+            )
+        else:
+            async with database.read_session() as session:
+                found = await MediaItemRepository(session).item_folders(params.item_ids)
+            work = item_folders(found)
+        await job.planned(len(work))
         async with aclosing(
             in_order(
                 work,
@@ -409,117 +379,58 @@ async def _scan_staged(
                 limit=_SCAN_CONCURRENCY,
             )
         ) as scanned:
-            async for folder, found in scanned:
+            async for folder, issues in scanned:
                 if job.stop_requested():
                     break
-                await _report_folder(job, tally, folder, found)
-        done += len(work)
+                await _report_folder(job, folder, issues)
 
 
 async def _report_folder(
-    job: ManagedJob[RenamerTally],
-    tally: RenamerTally,
-    folder: Path,
-    found: list[AssetIssue] | Failure,
+    job: ManagedJob[FindingsTally], folder: Path, found: list[AssetIssue] | Failure
 ) -> None:
     """Report one scanned folder: its error, or its issues a batch at a time."""
     if isinstance(found, Failure):
-        await job.report(JobOutcome.ERROR, folder.name, found.reason, issues=[])
+        await job.report(JobOutcome.ERROR, folder.name, found.reason)
         return
     first, *rest = list(batched(found, _ISSUE_BATCH, strict=False)) or [()]
+    job.tally.collect(*first)
     await job.report(
         JobOutcome.CHECKED,
         folder.name,
         f"{count_label(len(found), 'issue')} found" if found else "no issues found",
-        issues=tally.collect(*first),
     )
     for issues in rest:
-        await job.progress(issues=tally.collect(*issues))
+        job.tally.collect(*issues)
+        await job.progress()
 
 
-def _create_scan_work(connection: sqlite3.Connection) -> None:
-    connection.execute(
-        "CREATE TABLE staged (path TEXT, kind TEXT, root_order INTEGER, name TEXT)"
+def item_folders(folders: Iterable[ScanFolder]) -> list[ScanFolder]:
+    """Order titles' folders for a scan: movies first, then by folder name."""
+    return sorted(
+        folders, key=lambda folder: media_sort_key(folder[1], *_name(folder[0]))
     )
 
 
-def _order_scan_work(connection: sqlite3.Connection) -> None:
-    """Number the staged folders in the order they are scanned, sorting once.
-
-    Each batch then reads the next numbers by primary key, rather than sorting
-    every folder again to skip those already scanned.
-    """
-    connection.execute(
-        "CREATE TABLE folders (position INTEGER PRIMARY KEY, path TEXT, kind TEXT)"
-    )
-    connection.execute(
-        "INSERT INTO folders (path, kind) SELECT path, kind FROM staged "
-        "ORDER BY root_order, name, path"
-    )
-    connection.execute("DROP TABLE staged")
-    connection.commit()
-
-
-def stage_item_folders(
-    item_folders: list[tuple[str, MediaType]], database: Path
-) -> int:
-    """Stage item folders on disk, movies first, then by folder name."""
-    with scratch_database(database) as connection:
-        _create_scan_work(connection)
-        connection.executemany(
-            "INSERT INTO staged VALUES (?, ?, ?, ?)",
-            (
-                (
-                    path,
-                    kind,
-                    0 if kind is MediaType.MOVIE else 1,
-                    Path(path).name.casefold(),
-                )
-                for path, kind in item_folders
-            ),
-        )
-        _order_scan_work(connection)
-        return len(item_folders)
-
-
-def build_scan_work(
-    movie_folders: list[str], show_folders: list[str], database: Path
-) -> int:
-    """Stage directory names on disk, preserving stable presentation order."""
-    with scratch_database(database) as connection:
-        _create_scan_work(connection)
-        count = 0
-        roots = [
-            (root, MediaType.MOVIE) for root in sorted(movie_folders, key=text_sort_key)
-        ]
-        roots.extend(
-            (root, MediaType.SHOW) for root in sorted(show_folders, key=text_sort_key)
-        )
-        for order, (root, kind) in enumerate(roots):
+def folders_in_roots(
+    movie_folders: Iterable[str], show_folders: Iterable[str]
+) -> list[ScanFolder]:
+    """List the folders in each root: the movie roots first, each by folder name."""
+    work: list[ScanFolder] = []
+    for roots, kind in (
+        (movie_folders, MediaType.MOVIE),
+        (show_folders, MediaType.SHOW),
+    ):
+        for root in sorted(roots, key=text_sort_key):
             try:
-                children = os.scandir(root)
+                with os.scandir(root) as children:
+                    paths = [child.path for child in children if child.is_dir()]
             except FileNotFoundError, NotADirectoryError:
                 continue
-            with children:
-                for child in children:
-                    if child.is_dir():
-                        connection.execute(
-                            "INSERT INTO staged VALUES (?, ?, ?, ?)",
-                            (child.path, kind, order, child.name.casefold()),
-                        )
-                        count += 1
-        _order_scan_work(connection)
-        return count
+            paths.sort(key=lambda path: text_sort_key(*_name(path)))
+            work += [(path, kind) for path in paths]
+    return work
 
 
-def scan_work_batch(database: Path, done: int) -> list[tuple[Path, MediaType]]:
-    """Read at most one hundred staged folders, after the *done* scanned already."""
-    with scratch_database(database) as connection:
-        return [
-            (Path(path), MediaType(kind))
-            for path, kind in connection.execute(
-                "SELECT path, kind FROM folders WHERE position > ? "
-                "ORDER BY position LIMIT 100",
-                (done,),
-            )
-        ]
+def _name(path: str) -> tuple[str, str]:
+    """A folder's name, and the path that tells apart two of the same name."""
+    return Path(path).name, path

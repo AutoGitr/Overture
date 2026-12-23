@@ -136,7 +136,6 @@ class MediaServerHttpClient(ABC):
         client_factory: ClientFactory = create_client,
         health: MediaServerHealthTracker | None = None,
     ) -> None:
-        """Initialize the lazily created client and its response memoizer."""
         self.server = server
         self._client_factory = client_factory
         self._client = LazyClient(self._create_client, name="Media-server")

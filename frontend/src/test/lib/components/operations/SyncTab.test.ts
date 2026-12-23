@@ -479,7 +479,7 @@ describe("Sync tab", () => {
     expect(screen.getByRole("button", { name: "Run now" })).toBeDisabled();
     expect(screen.getByText("Wait for Assets to finish.")).toBeInTheDocument();
 
-    assetsArtState.handleCompleted(assetsArtEvent({}));
+    assetsArtState.apply(assetsArtEvent("completed"));
     await waitFor(() => expect(screen.getByRole("button", { name: "Run now" })).toBeEnabled());
     expect(run).not.toHaveBeenCalled();
   });
@@ -548,12 +548,12 @@ describe("Sync tab", () => {
       "/api/sync/stop": { status: "stopping" },
       "/api/job-snapshots/sync": { status: "ok", cleared: true },
     });
-    syncState.handleStarted(syncEvent());
+    syncState.apply(syncEvent("started"));
     renderWithQueryClient(OperationsPopup);
     await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     await waitFor(() => expect(syncState.stopping).toBe(true));
 
-    syncState.handleCompleted(syncEvent({ finished_at: "2026-09-09T12:00:00Z" }));
+    syncState.apply(syncEvent("completed", { finished_at: "2026-09-09T12:00:00Z" }));
     await fireEvent.click(await screen.findByRole("button", { name: "Clear results" }));
     await waitFor(() =>
       expect(calls.some((call) => call.url.includes("/job-snapshots/sync"))).toBe(true),

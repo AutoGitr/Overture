@@ -83,36 +83,15 @@
 {:else if !target}
   <p role="alert">Invalid catalog entry.</p>
 {:else}
-  <DataStatus
-    label="catalog entry"
-    error={query.error ?? status.error}
-    loading={query.isFetching || status.isFetching}
-    hasData={query.data !== undefined}
-    onretry={() => {
-      void status.refetch();
-      void query.refetch();
-    }}
-  />
+  <DataStatus label="catalog entry" query={[status, query]} />
   {#if entry?.media_type === "show" && view.artSubTab === "seasons"}
-    <DataStatus
-      label="TMDB seasons"
-      error={seasonsQuery.error}
-      loading={seasonsQuery.isFetching}
-      hasData={seasonsQuery.data !== undefined}
-      onretry={async () => seasonsQuery.refetch()}
-    />
+    <DataStatus label="TMDB seasons" query={seasonsQuery} />
   {/if}
   <DetailPanel {catalog} {view}>
     {#snippet members()}
       {#if target.media_type === "collection"}
         {#if settingsState.current.tmdb_configured}
-          <DataStatus
-            label="collection members"
-            error={membersQuery.error}
-            loading={membersQuery.isFetching}
-            hasData={membersQuery.data !== undefined}
-            onretry={async () => membersQuery.refetch()}
-          />
+          <DataStatus label="collection members" query={membersQuery} />
           {#if membersQuery.data}<CatalogMembers members={membersQuery.data.items} />{/if}
         {:else}<p class="text-muted">Configure TMDB to see this collection's members.</p>{/if}
       {/if}

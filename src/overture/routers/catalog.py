@@ -76,13 +76,13 @@ async def get_catalog_sources(
     item_id: ItemIdPath, catalog: CatalogDep
 ) -> CatalogSources:
     """Return catalog sources, including a normal not-found result."""
-    return await catalog.get_sources_for_item(item_id)
+    return await catalog.records.sources_for_item(item_id)
 
 
 @router.get("/items/{item_id}/record")
 async def get_catalog_record(item_id: ItemIdPath, catalog: CatalogDep) -> CatalogRecord:
     """Return catalog record."""
-    return await catalog.get_record_for_item(item_id)
+    return await catalog.records.for_item(item_id)
 
 
 @router.get("/collections/{collection_id}/record")
@@ -90,7 +90,7 @@ async def get_catalog_collection_record(
     collection_id: CollectionIdPath, catalog: CatalogDep
 ) -> CatalogRecord:
     """Return the catalog record of a library collection."""
-    return await catalog.get_record_for_collection(collection_id)
+    return await catalog.records.for_collection(collection_id)
 
 
 # The issue carries the title's selections, so it refreshes with the library.
@@ -99,7 +99,7 @@ async def get_catalog_item_issue(
     item_id: ItemIdPath, catalog: CatalogDep
 ) -> ContributionIssue:
     """Return a prefilled issue contributing an item's saved selections."""
-    return await catalog.get_issue_for_item(item_id)
+    return await catalog.issues.for_item(item_id)
 
 
 # The issue carries the collection's art and theme, so it refreshes with them.
@@ -108,7 +108,7 @@ async def get_catalog_collection_issue(
     collection_id: CollectionIdPath, catalog: CatalogDep
 ) -> ContributionIssue:
     """Return a prefilled issue contributing a collection's art and theme."""
-    return await catalog.get_issue_for_collection(collection_id)
+    return await catalog.issues.for_collection(collection_id)
 
 
 @router.get("/catalog/{media_type}/{entry_key}/record")
@@ -116,7 +116,7 @@ async def get_catalog_entry_record(
     media_type: CatalogMediaTypePath, entry_key: EntryKeyPath, catalog: CatalogDep
 ) -> CatalogRecord:
     """Return the catalog record an entry name identifies."""
-    return await catalog.get_record_for_entry(media_type, entry_key)
+    return await catalog.records.for_entry(media_type, entry_key)
 
 
 @router.get("/catalog/counts", responses=_CATALOG_OFF)

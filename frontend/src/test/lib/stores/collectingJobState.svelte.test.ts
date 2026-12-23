@@ -1,150 +1,26 @@
-import { describe, expect, it, vi } from "vitest";
-import {
-  CollectingJobState,
-  type CollectingJobEvent,
-} from "../../../lib/stores/collectingJobState.svelte";
-import { jobEvent, jobMetadata } from "../../helpers/fixtures";
+import { describe, expect, it } from "vitest";
+import { CollectingJobState } from "../../../lib/stores/collectingJobState.svelte";
+import { findingsEvent } from "../../helpers/fixtures";
 
 type Finding = {
   id: number;
-  score?: number;
   kind?: string;
   done?: boolean;
 };
 
-type FindingEvent = {
-  findings: Finding[] | null;
-  findings_found: number | null;
-} & CollectingJobEvent;
-
-function event(overrides: Partial<FindingEvent> = {}): FindingEvent {
-  return { ...jobEvent(), results_total: null, findings: null, findings_found: null, ...overrides };
-}
-
-function makeState(actionable?: (item: Finding) => boolean) {
-  return new CollectingJobState<FindingEvent, Finding>({
-    items: ({ findings }) => findings,
-    found: (job) => job.findings_found,
-    failureMessage: "Findings job failed",
+/** A run that found *findings* so far, where finished ones can no longer be acted on. */
+function selectionState(findings: Finding[]) {
+  const state = new CollectingJobState<Finding>({
     groupsOf: (finding) => [[`kind:${finding.kind}`, `Kind ${finding.kind}`]],
     groupOrder: ["kind:b"],
-    actionable,
+    actionable: (finding) => !finding.done,
   });
-}
-
-/** A state holding *findings*, where finished ones can no longer be acted on. */
-function selectionState(findings: Finding[]) {
-  const state = makeState((finding) => !finding.done);
-  state.handleCompleted(event({ findings }));
+  state.apply(findingsEvent("audit", "progress", { results: findings }));
   return state;
 }
 
-const selectedIds = (state: ReturnType<typeof makeState>) =>
+const selectedIds = (state: CollectingJobState<Finding>) =>
   state.selectedItems.map((item) => item.id);
-
-describe("CollectingJobState", () => {
-  it("appends each streamed batch and marks findings selected", () => {
-    const state = makeState();
-
-    state.handleStarted(event({ total: 3 }));
-    state.handleProgress(event({ done: 1, findings: [{ id: 1 }], findings_found: 1 }));
-    state.handleProgress(event({ done: 2, findings: [{ id: 2 }], findings_found: 2 }));
-
-    expect(state.items).toEqual([
-      { id: 1, selected: true },
-      { id: 2, selected: true },
-    ]);
-    expect(state.found).toBe(2);
-    expect(state.done).toBe(2);
-  });
-
-  it("clears previous findings when a new run starts", () => {
-    const state = makeState();
-    state.handleProgress(event({ findings: [{ id: 1 }], findings_found: 1 }));
-
-    state.handleStarted(event({ total: 5 }));
-
-    expect(state.items).toEqual([]);
-    expect(state.found).toBe(0);
-    expect(state.total).toBe(5);
-  });
-
-  it("replaces the streamed findings with the terminal list", () => {
-    const state = makeState();
-    state.handleStarted(event({ total: 2 }));
-    state.handleProgress(event({ findings: [{ id: 1 }], findings_found: 1 }));
-
-    state.handleCompleted(
-      event({
-        done: 2,
-        findings: [{ id: 1 }, { id: 2 }],
-        findings_found: 2,
-        finished_at: "finish",
-      }),
-    );
-
-    expect(state.items.map((item) => item.id)).toEqual([1, 2]);
-    expect(state.running).toBe(false);
-    expect(state.finished_at).toBe("finish");
-  });
-
-  it("keeps the findings it already has when a terminal event omits them", () => {
-    const state = makeState();
-    state.handleProgress(event({ findings: [{ id: 1 }], findings_found: 1 }));
-
-    state.handleStopped(event({ done: 1 }));
-
-    expect(state.items.map((item) => item.id)).toEqual([1]);
-    expect(state.found).toBe(1);
-    expect(state.status).toBe("stopped");
-  });
-
-  it("falls back to the collected count when a failure reports none", () => {
-    const state = makeState();
-    state.handleProgress(event({ findings: [{ id: 1 }, { id: 2 }], findings_found: 2 }));
-
-    state.handleFailed(
-      event({ job: jobMetadata("audit", "failed", { error: { message: "boom" } }) }),
-    );
-
-    expect(state.status).toBe("failed");
-    expect(state.error).toBe("boom");
-    expect(state.found).toBe(2);
-  });
-
-  it("uses the configured message when a failure carries none", () => {
-    const state = makeState();
-
-    state.handleFailed(event());
-
-    expect(state.error).toBe("Findings job failed");
-  });
-
-  it("resets back to an idle, empty state", () => {
-    const state = makeState();
-    state.handleStarted(event({ total: 2 }));
-    state.handleProgress(event({ findings: [{ id: 1 }], findings_found: 1 }));
-
-    state.reset();
-
-    expect(state.status).toBe("idle");
-    expect(state.items).toEqual([]);
-    expect(state.found).toBe(0);
-    expect(state.total).toBeNull();
-  });
-
-  it("fetches nothing for a run that stores no findings", () => {
-    const fetchMock = vi.fn<typeof fetch>();
-    vi.stubGlobal("fetch", fetchMock);
-    const state = makeState();
-    state.handleCompleted(event({ findings: [{ id: 1 }] }));
-
-    state.retry();
-
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(state.loading).toBe(false);
-  });
-});
 
 describe("CollectingJobState selection", () => {
   it("toggles one finding, or a range from the one toggled last", () => {
@@ -238,13 +114,13 @@ describe("CollectingJobState selection", () => {
     expect(selectedIds(state)).toEqual([2, 4]);
   });
 
-  it("forgets where a range starts when a new page of findings arrives", () => {
+  it("forgets where a range starts when more findings arrive", () => {
     const state = selectionState([{ id: 1 }, { id: 2 }, { id: 3 }]);
     state.toggle(0);
 
-    state.handleCompleted(event({ findings: [{ id: 4 }, { id: 5 }, { id: 6 }] }));
+    state.apply(findingsEvent("audit", "progress", { results: [{ id: 4 }], results_total: 4 }));
     state.toggle(2, true);
 
-    expect(selectedIds(state)).toEqual([4, 5]);
+    expect(selectedIds(state)).toEqual([2, 4]);
   });
 });

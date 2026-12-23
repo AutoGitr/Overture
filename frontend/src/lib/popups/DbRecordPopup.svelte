@@ -130,13 +130,7 @@
 <PopupShell title={recordTitle} onclose={() => uiState.closePopup()}>
   <CardColumn>
     {#if !catalogEntry}
-      <DataStatus
-        label="database record"
-        error={recordQuery.error}
-        loading={recordQuery.isFetching}
-        hasData={record !== null}
-        onretry={async () => recordQuery.refetch()}
-      />
+      <DataStatus label="database record" query={recordQuery} />
     {/if}
     {#if record}
       {const [own, ...related] = $derived(record.stored)}
@@ -165,13 +159,7 @@
       </section>
     {/if}
     {#if catalogEntry ?? record}
-      <DataStatus
-        label="OvertureDB record"
-        error={catalogRecordQuery.error}
-        loading={catalogRecordQuery.isFetching}
-        hasData={catalogRecordQuery.data !== undefined}
-        onretry={async () => catalogRecordQuery.refetch()}
-      />
+      <DataStatus label="OvertureDB record" query={catalogRecordQuery} />
       {#if catalogRecordQuery.data && !catalogRecord}
         <p class="hint">OvertureDB has no entry for this.</p>
       {/if}
@@ -208,12 +196,6 @@
       {/if}
     {/if}
   </CardColumn>
-
-  {#snippet footer()}
-    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}
-      >Close</button
-    >
-  {/snippet}
 </PopupShell>
 
 <style>

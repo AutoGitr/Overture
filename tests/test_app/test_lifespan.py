@@ -14,7 +14,6 @@ lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.domain import JobKind, LifecycleStatus, MediaServerState, ServerType
 lazy from overture.integrations.tmdb import TMDBClient
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.slot import JobContext, ManagedBackgroundJob
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.runtime import build_runtime
@@ -365,9 +364,7 @@ async def test_startup_restores_each_jobs_last_run(
     app_config: Settings,
     database: Database,
 ) -> None:
-    before = ManagedBackgroundJob(
-        ManagedJobLifecycle(JobKind.SYNC), NullEventPublisher(), database=database
-    )
+    before = ManagedBackgroundJob(JobKind.SYNC, NullEventPublisher(), database=database)
     running = asyncio.Event()
 
     async def body(context: JobContext) -> None:

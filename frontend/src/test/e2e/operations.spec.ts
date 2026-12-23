@@ -5,10 +5,10 @@ import {
   renamerEvent,
   assetsArtEvent,
   collection,
-  jobMetadata,
   logEntry,
   mediaSummary,
   mediaServers,
+  syncEvent,
   auditEvent,
   auditResult,
 } from "../helpers/fixtures";
@@ -28,14 +28,12 @@ test("assets keeps every part of its results in place while downloads come and g
   const emitRun = (status: "progress" | "completed", settled: number, log?: string) =>
     emit(
       `assets.art.${status}`,
-      assetsArtEvent({
-        job: jobMetadata("assets_art", status),
+      assetsArtEvent(status, {
         total: 3,
         done: 3,
         settled,
-        run_id: "run",
-        log_total: settled + 1,
         log_targets: { Queued: 3, Downloaded: settled },
+        log_outcomes: { Downloaded: settled + 1 },
         log: log ? logEntry("Downloaded", log, "written") : null,
       }),
     );
@@ -124,7 +122,7 @@ test("the operations popup stays centred, as tall as each tab needs", async ({
     epoch,
     sequence: 1,
     event: "sync.started",
-    data: { job: { kind: "sync", status: "started" }, run_id: "run", log_total: 0 },
+    data: syncEvent("started"),
   });
   await dialog.getByRole("tab", { name: "Sync" }).click();
   await expect(dialog.getByRole("log")).toBeVisible();
@@ -143,19 +141,7 @@ test("restart restores stopped results and an active download leaves sync free",
     jobs: [
       {
         event: "assets.art.stopped",
-        data: {
-          job: {
-            kind: "assets_art",
-            status: "stopped",
-            error: {
-              message: "Interrupted by application restart or shutdown",
-            },
-          },
-          done: 1,
-          total: 3,
-          started_at: "2026-01-01T00:00:00Z",
-          finished_at: "2026-01-01T00:01:00Z",
-        },
+        data: assetsArtEvent("stopped", { done: 1, total: 3 }),
       },
     ],
   };
@@ -283,7 +269,7 @@ test("assets waits for a running full sync and says why", async ({ page, realtim
     epoch,
     sequence: 1,
     event: "sync.started",
-    data: { job: { kind: "sync", status: "running" }, total: 10 },
+    data: syncEvent("started", { total: 10 }),
   });
   const dialog = await openSidebarAssets(page);
   await expect(dialog.getByRole("button", { name: "Run now" })).toBeDisabled();
@@ -293,7 +279,7 @@ test("assets waits for a running full sync and says why", async ({ page, realtim
     epoch,
     sequence: 2,
     event: "sync.completed",
-    data: { job: { kind: "sync", status: "completed" }, total: 10, done: 10 },
+    data: syncEvent("completed", { total: 10, done: 10 }),
   });
   await expect(dialog.getByRole("button", { name: "Run now" })).toBeEnabled();
   await expect(dialog.getByText("Wait for the full sync to finish.")).toHaveCount(0);
@@ -380,18 +366,12 @@ test("long findings and a long log share the popup without making it scroll", as
     "Audit",
     {
       event: "audit.completed",
-      data: auditEvent({
-        job: jobMetadata("audit", "completed"),
-        run_id: "run",
+      data: auditEvent("completed", {
         done: lines,
         total: lines,
         results_total: findings.length,
-        results_found: findings.length,
-        log_total: lines,
         log_targets: { Matched: lines },
         log_outcomes: { Matched: lines },
-        started_at: "2026-01-01T00:00:00Z",
-        finished_at: "2026-01-01T00:01:00Z",
       }),
     },
     findings,
@@ -412,15 +392,10 @@ test("an audit finding opens what it is about, and does not tick its row", async
     "Audit",
     {
       event: "audit.completed",
-      data: auditEvent({
-        job: jobMetadata("audit", "completed"),
-        run_id: "run",
+      data: auditEvent("completed", {
         done: 1,
         total: 1,
         results_total: 1,
-        results_found: 1,
-        started_at: "2026-01-01T00:00:00Z",
-        finished_at: "2026-01-01T00:01:00Z",
       }),
     },
     [auditResult({ item_id: 1, art_type: "background", hamming: 16 })],
@@ -444,15 +419,10 @@ test("a finding's outcome stays inside its row", async ({ page, realtime }) => {
     "Renamer",
     {
       event: "renamer.completed",
-      data: renamerEvent({
-        job: jobMetadata("renamer", "completed"),
-        run_id: "run",
+      data: renamerEvent("completed", {
         done: 1,
         total: 1,
         results_total: 1,
-        issues_found: 1,
-        started_at: "2026-01-01T00:00:00Z",
-        finished_at: "2026-01-01T00:01:00Z",
       }),
     },
     [assetIssue({ deleted: true, potential_false_positive: true })],

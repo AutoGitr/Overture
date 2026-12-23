@@ -37,24 +37,19 @@ lazy from overture.utils.errors import ConflictError, UnavailableError, Upstream
 lazy from tests.helpers.http_mock import mock_client_factory
 lazy from tests.helpers.media_servers import configure
 lazy from tests.helpers.publishers import NullEventPublisher
+lazy from tests.helpers.runtime_helpers import RecordingPublisher, job_payload
 
-_FAILED_SYNC = {
-    "job": {
-        "kind": "sync",
-        "status": "failed",
-        "error": {"message": "Plex refused the key secret-key"},
-    }
-}
+_FAILED_SYNC = job_payload(
+    "sync.failed", {"job": {"error": {"message": "Plex refused the key secret-key"}}}
+)
 
 
 def _completed(
     outcomes: dict[str, int], *, schedule: str | None = None
 ) -> dict[str, object]:
-    return {
-        "job": {"kind": "sync", "status": "completed"},
-        "log_targets": outcomes,
-        "schedule": schedule,
-    }
+    return job_payload(
+        "sync.completed", {"log_targets": outcomes, "schedule": schedule}
+    )
 
 
 @pytest.fixture
@@ -87,9 +82,7 @@ async def test_by_default_only_a_failed_run_is_sent_with_its_redacted_error(
     publisher = NotifyingPublisher(NullEventPublisher(), notifier)
 
     await publisher.broadcast("sync.completed", _completed({"Added": 2}))
-    await publisher.broadcast(
-        "sync.stopped", {"job": {"kind": "sync", "status": "stopped"}}
-    )
+    await publisher.broadcast("sync.stopped", job_payload("sync.stopped", {}))
     await publisher.broadcast("sync.failed", _FAILED_SYNC)
     await notifier.close()
 
@@ -187,7 +180,7 @@ async def test_nothing_is_sent_without_a_url_and_a_failing_service_is_only_logge
 
     app_config.NOTIFY_URL = SecretStr("http://apprise.test/notify/overture?token=x")
     failing = RunNotifier(app_config=app_config, database=database)
-    failing.observe("backup.failed", {"job": {"kind": "backup", "status": "failed"}})
+    failing.observe("backup.failed", job_payload("backup.failed", {}))
     await failing.close()
     assert transport.call_count == 1
     assert "token=x" not in caplog.text
@@ -323,21 +316,33 @@ def test_only_http_notify_urls_are_accepted(app_config: Settings) -> None:
 async def test_a_stopped_run_is_sent_when_its_rule_says_so(
     sent: list[httpx2.Request], *, app_config: Settings, database: Database
 ) -> None:
-    """Events the hub builds itself reach the notifier too; others end no run."""
     app_config.NOTIFY_URL = SecretStr("http://apprise.test/notify")
     notifier = RunNotifier(app_config=app_config, database=database)
     await _save(database, notifier, stopped=True)
-    publisher = NotifyingPublisher(NullEventPublisher(), notifier)
 
-    assert await publisher.broadcast_built(
-        lambda: ("sync.stopped", {"job": {"kind": "sync", "status": "stopped"}})
-    )
-    assert not await publisher.broadcast_built(lambda: None)
+    notifier.observe("sync.stopped", job_payload("sync.stopped", {}))
     await notifier.close()
 
     assert [json.loads(request.content)["body"] for request in sent] == [
         "Stopped before it finished."
     ]
+
+
+async def test_a_result_sent_again_after_its_findings_changed_is_not_announced(
+    sent: list[httpx2.Request], *, app_config: Settings, database: Database
+) -> None:
+    app_config.NOTIFY_URL = SecretStr("http://apprise.test/notify")
+    notifier = RunNotifier(app_config=app_config, database=database)
+    await _save(database, notifier, completed=NotifyCompleted.ALWAYS)
+    hub = RecordingPublisher()
+
+    await NotifyingPublisher(hub, notifier).broadcast_built(
+        lambda: ("sync.completed", _completed({"Added": 1}))
+    )
+    await notifier.close()
+
+    assert hub.names() == ["sync.completed"]
+    assert sent == []
 
 
 async def test_a_service_that_takes_a_test_notification_says_so_and_one_away_is_named(

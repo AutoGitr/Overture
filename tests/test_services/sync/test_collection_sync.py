@@ -43,7 +43,6 @@ lazy from overture.domain import (
 )
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient, TmdbFacts
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import run_managed_job
 lazy from overture.jobs.tally import JobTally
 lazy from overture.media_servers.adapters import ServerCollection
@@ -100,8 +99,6 @@ lazy from tests.helpers.media_servers import (
 )
 lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import JobProbe, NoopProviderRegistry, unused
-
-LIFECYCLE = ManagedJobLifecycle(JobKind.SYNC)
 
 
 def _jellyfin(collections: Path) -> MediaServerConfig:
@@ -270,7 +267,7 @@ async def _run(
         database=database,
         checks=ServedImages(getattr(server, "images", {}), app_config=app_config),
     )
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
     async with run_managed_job(probe.context, JobTally()) as job:
         await sync.run(job, registry.providers(), library_ids=library_ids)
     return probe
@@ -497,7 +494,7 @@ async def test_enrichment_reads_new_rematched_and_old_titles_once(
     )
 
     async with run_managed_job(
-        JobProbe(lifecycle=LIFECYCLE).context, JobTally()
+        JobProbe(JobKind.SYNC, database).context, JobTally()
     ) as job:
         assert await enrichment.run(job) == 4
         assert await enrichment.run(job) == 0
@@ -546,7 +543,7 @@ async def test_enrichment_reports_titles_tmdb_could_not_read(
 
     async with database.write_session() as session:
         session.add(MediaItem(media_type=MediaType.MOVIE, title="A", tmdb_id=1))
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
     enrichment = TmdbEnrichment(
         app_config=app_config, database=database, tmdb_client=Tmdb()
     )
@@ -571,7 +568,7 @@ async def test_enrichment_does_nothing_without_a_tmdb_key(
         app_config=app_config, database=database, tmdb_client=unused(TMDBClient)
     )
     async with run_managed_job(
-        JobProbe(lifecycle=LIFECYCLE).context, JobTally()
+        JobProbe(JobKind.SYNC, database).context, JobTally()
     ) as job:
         assert await enrichment.run(job) == 0
 
@@ -612,7 +609,7 @@ async def test_enrichment_reads_the_titles_in_the_sync_scope(
             )
             for n in range(1, 4)
         )
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
     enrichment = TmdbEnrichment(
         app_config=app_config, database=database, tmdb_client=Tmdb()
     )
@@ -1110,7 +1107,7 @@ async def test_a_stopped_enrichment_asks_no_more_titles(
 ) -> None:
     monkeypatch.setattr(tmdb_enrichment, "_CONCURRENCY", 1)
     app_config.TMDB_READ_ACCESS_TOKEN = SecretStr("key")
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
     asked: list[int] = []
 
     class Tmdb(TMDBClient):
@@ -1151,7 +1148,7 @@ async def test_a_stopped_sync_reads_no_collection(
         database=database,
         checks=ServedImages({}, app_config=app_config),
     )
-    probe = JobProbe(lifecycle=LIFECYCLE, stop_requested=True)
+    probe = JobProbe(JobKind.SYNC, database, stop_requested=True)
     async with run_managed_job(probe.context, JobTally()) as job:
         await sync.run(job, registry.providers(), library_ids=None)
 
@@ -1162,7 +1159,7 @@ async def test_a_sync_stopped_while_listing_stores_no_collection(
     app_config: Settings, database: Database
 ) -> None:
     await _seed_movies(database)
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
 
     class Stopping(Server):
         def __init__(self) -> None:

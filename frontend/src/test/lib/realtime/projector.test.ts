@@ -16,7 +16,7 @@ import {
   catalogStatus,
   catalogSyncEvent,
   itemDownload,
-  jobMetadata,
+  jobSnapshot,
   realtimeSnapshot,
   syncEvent,
   wsMessage as event,
@@ -45,8 +45,8 @@ describe("realtime projection", () => {
   });
 
   it("forgets a job's result once the server cleared it", () => {
-    syncState.handleCompleted(
-      syncEvent({ done: 1, total: 1, finished_at: "2026-01-01T00:00:00Z" }),
+    syncState.apply(
+      syncEvent("completed", { done: 1, total: 1, finished_at: "2026-01-01T00:00:00Z" }),
     );
 
     projectRealtimeMessage(
@@ -67,12 +67,7 @@ describe("realtime projection", () => {
 
     projectRealtimeSnapshot(
       realtimeSnapshot({
-        jobs: [
-          {
-            event: "sync.completed",
-            data: { done: 1, total: 1, finished_at: "2026-01-01T00:00:00Z" },
-          },
-        ],
+        jobs: [jobSnapshot("sync.completed", syncEvent("completed"))],
       }),
       false,
     );
@@ -87,7 +82,7 @@ describe("realtime projection", () => {
     projectRealtimeMessage(
       event(
         "sync.completed",
-        syncEvent({ done: 1, total: 1, finished_at: "2026-01-01T00:00:00Z" }),
+        syncEvent("completed", { done: 1, total: 1, finished_at: "2026-01-01T00:00:00Z" }),
       ),
     );
 
@@ -96,8 +91,7 @@ describe("realtime projection", () => {
 
   it("announces a run's ending once, though its findings change after it", () => {
     const success = vi.spyOn(notify, "success");
-    const ending = renamerEvent({
-      job: jobMetadata("renamer", "completed"),
+    const ending = renamerEvent("completed", {
       run_id: "run",
       finished_at: "2026-01-01T00:00:00Z",
     });
@@ -110,13 +104,13 @@ describe("realtime projection", () => {
   });
 
   it("resumes the jobs a continuing snapshot names and forgets the others", () => {
-    syncState.handleStarted(syncEvent({ total: 5 }));
-    catalogSyncState.handleStarted(catalogSyncEvent({}));
+    syncState.apply(syncEvent("started", { total: 5 }));
+    catalogSyncState.apply(catalogSyncEvent("started"));
 
     projectRealtimeSnapshot(
       realtimeSnapshot({
         sequence: 4,
-        jobs: [{ event: "sync.progress", data: { done: 2, total: 5 } }],
+        jobs: [jobSnapshot("sync.progress", syncEvent("progress", { done: 2, total: 5 }))],
         downloads: [download],
       }),
       true,
@@ -132,14 +126,24 @@ describe("realtime projection", () => {
     const info = vi.spyOn(notify, "info");
 
     projectRealtimeMessage(
-      event("sync.stopped", syncEvent({ finished_at: "2026-01-01T00:00:00Z" })),
+      event("sync.stopped", syncEvent("stopped", { finished_at: "2026-01-01T00:00:00Z" })),
     );
 
     expect(info).toHaveBeenCalledWith("Library sync stopped.");
   });
 
+  it("points to the log of a run that failed without saying why", () => {
+    const error = vi.spyOn(notify, "error");
+
+    projectRealtimeMessage(event("sync.failed", syncEvent("failed")));
+
+    expect(error).toHaveBeenCalledWith("See its log in Operations.", {
+      title: "Library sync failed",
+    });
+  });
+
   it("keeps every result when the server cleared a job no popup follows", () => {
-    syncState.handleCompleted(syncEvent({ finished_at: "2026-01-01T00:00:00Z" }));
+    syncState.apply(syncEvent("completed", { finished_at: "2026-01-01T00:00:00Z" }));
 
     projectRealtimeMessage(
       event("job.snapshot.cleared", { kind: "download", finished_at: "2026-01-01T00:00:00Z" }),
@@ -158,7 +162,7 @@ describe("realtime projection", () => {
     "item.updated",
     "realtime.snapshot",
   ] as const)("leaves %s to the query cache", (name) => {
-    syncState.handleStarted(syncEvent({ total: 5 }));
+    syncState.apply(syncEvent("started", { total: 5 }));
 
     projectRealtimeMessage({
       epoch: "epoch",
@@ -172,15 +176,15 @@ describe("realtime projection", () => {
   });
 
   it("skips what a newer server's snapshot names that this client does not know", () => {
-    syncState.handleStarted(syncEvent({ total: 5 }));
+    syncState.apply(syncEvent("started", { total: 5 }));
 
     projectRealtimeSnapshot(
       realtimeSnapshot({
         jobs: [
           { event: "sync.paused", data: {} },
           { event: "ping", data: {} },
-          { event: "renamer.progress", data: { done: 1, total: 2 } },
-        ] as never,
+          jobSnapshot("renamer.progress", renamerEvent("progress")),
+        ],
       }),
       true,
     );
@@ -194,19 +198,13 @@ describe("OvertureDB sync liveness", () => {
   beforeEach(() => catalogSyncState.reset());
 
   it("stays released once the sync ends, whatever the status broadcast says", () => {
-    projectRealtimeMessage(
-      event(
-        "catalog.sync.started",
-        catalogSyncEvent({ job: jobMetadata("catalog_sync", "started") }),
-      ),
-    );
+    projectRealtimeMessage(event("catalog.sync.started", catalogSyncEvent("started")));
     expect(catalogSyncState.running).toBe(true);
 
     projectRealtimeMessage(
       event(
         "catalog.sync.completed",
-        catalogSyncEvent({
-          job: jobMetadata("catalog_sync", "completed"),
+        catalogSyncEvent("completed", {
           finished_at: "2026-01-01T00:00:00+00:00",
         }),
         2,
@@ -232,19 +230,16 @@ describe("OvertureDB sync liveness", () => {
   });
 
   it("reports the failure and releases the button", () => {
-    projectRealtimeMessage(
-      event(
-        "catalog.sync.started",
-        catalogSyncEvent({ job: jobMetadata("catalog_sync", "started") }),
-      ),
-    );
+    projectRealtimeMessage(event("catalog.sync.started", catalogSyncEvent("started")));
     projectRealtimeMessage(
       event(
         "catalog.sync.failed",
-        catalogSyncEvent({
-          job: jobMetadata("catalog_sync", "failed", {
+        catalogSyncEvent("failed", {
+          job: {
+            kind: "catalog_sync",
+            status: "failed",
             error: { message: "catalog unreachable" },
-          }),
+          },
         }),
         2,
       ),

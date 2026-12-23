@@ -52,7 +52,7 @@
       dimensions={form.dimensions}
       onchoose={(dimension) => form.chooseDimension(dimension)}
     />
-    <fieldset class="libraries">
+    <fieldset class="options-col">
       <LibraryOptions
         {libraries}
         selected={generator.library_ids}
@@ -71,15 +71,5 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-  }
-
-  .libraries {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
   }
 </style>

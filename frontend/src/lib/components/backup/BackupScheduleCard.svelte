@@ -63,15 +63,8 @@
 </script>
 
 <BackupSection icon={Clock} title="Scheduled backups">
-  <DataStatus
-    label="backup schedule"
-    error={scheduleQuery.error}
-    loading={scheduleQuery.isFetching}
-    hasData={scheduleQuery.data !== undefined}
-    onretry={async () => scheduleQuery.refetch()}
-  />
+  <DataStatus label="backup schedule" query={scheduleQuery} />
   <fieldset
-    class="schedule-form"
     disabled={!canEdit || saveScheduleRequest.isPending}
     inert={saveScheduleRequest.isPending}
   >
@@ -88,7 +81,7 @@
           onchange={(value) => (schedule.cron_expression = value)}
         />
 
-        <fieldset class="retention">
+        <fieldset>
           <legend>Backups to keep</legend>
           <p class="hint">
             The latest backups, plus the newest backup of each recent day, week and month, and the
@@ -136,14 +129,6 @@
 </BackupSection>
 
 <style>
-  .schedule-form,
-  .retention {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-
   .schedule-fields {
     --field-label-flex: 0 0 8.5em;
     --field-control-flex: 1 1 0;
@@ -152,10 +137,6 @@
     flex-direction: column;
     gap: var(--space-3);
     margin-bottom: var(--space-3);
-  }
-
-  .retention legend {
-    padding: 0;
   }
 
   .retention-fields {

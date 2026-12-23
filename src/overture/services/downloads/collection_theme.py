@@ -1,6 +1,5 @@
 """Store collection themes through the provider's declared capability."""
 
-lazy import logging
 lazy from collections.abc import Sequence
 lazy from dataclasses import dataclass
 lazy from datetime import datetime
@@ -33,7 +32,6 @@ lazy from overture.media_servers.collections import (
     UploadThemes,
     theme_support,
 )
-lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.registry import CollectionProvider, ProviderRegistry
 lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.repositories.collections import CollectionRepository
@@ -44,6 +42,7 @@ lazy from overture.services.downloads.queue import complete_running_job
 lazy from overture.services.downloads.results import DownloadedTheme
 lazy from overture.services.downloads.theme import DownloadThemeHandler
 lazy from overture.services.downloads.youtube import DownloadError
+lazy from overture.services.servers.identity import ServerCopy
 lazy from overture.services.storage import media_files
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.collection_folders import (
@@ -56,8 +55,6 @@ lazy from overture.utils.hashing import compute_bytes_hash
 lazy from overture.utils.threads import owned_thread
 lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
-
-logger = logging.getLogger(__name__)
 
 
 def _storage_unavailable(provider: CollectionProvider) -> str | None:
@@ -196,17 +193,8 @@ async def _deliver_collection_theme(
                 ),
             )
         )
-        # The theme is in place; a server that does not refresh now finds
-        # it on its next library scan.
-        try:
-            await folder.provider.refresh_item(folder.part.copy_id, unlock=())
-        except MediaServerError as exc:
-            logger.warning(
-                "Could not refresh %s on %s: %s",
-                row.title,
-                folder.provider.server.title,
-                exc,
-            )
+        copy = ServerCopy(folder.provider, folder.part.copy_id)
+        await copy.refresh(row.title, unlock=())
     return delivered
 
 

@@ -34,7 +34,6 @@
 <style>
   .poster-card {
     overflow: hidden;
-    padding: 0;
     text-align: left;
   }
   .poster {

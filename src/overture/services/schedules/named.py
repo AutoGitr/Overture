@@ -95,10 +95,10 @@ def job_run_summary(
     """
     ran = [snapshot for snapshot in snapshots if snapshot is not None]
     failed = any(snapshot.failed for snapshot in ran)
-    starts = [start for snapshot in ran if (start := snapshot.payload.started_at)]
+    starts = [snapshot.payload.started_at for snapshot in ran]
     ends = [end for snapshot in ran if (end := snapshot.payload.finished_at)]
-    duration = (max(ends) - min(starts)).total_seconds() if starts and ends else None
-    targets = [snapshot.payload.log_targets or {} for snapshot in ran]
+    duration = (max(ends) - min(starts)).total_seconds() if ends else None
+    targets = [snapshot.payload.log_targets for snapshot in ran]
     counts = {
         name: total
         for outcome, name in counters.items()

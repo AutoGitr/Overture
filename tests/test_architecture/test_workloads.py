@@ -62,7 +62,6 @@ lazy from tests.helpers.collection_fakes import (
     Art,
     FakeArrClient,
     FakeDownloads,
-    FakePublisher,
     Lists,
     Provider,
     Tmdb,
@@ -77,7 +76,8 @@ lazy from tests.helpers.runtime_helpers import (
     FINISHED,
     NoopDownloads,
     NoopProviderRegistry,
-    job_event,
+    RecordingPublisher,
+    finish_run,
     make_local_assets,
     make_remover,
     scan_issue,
@@ -186,7 +186,7 @@ async def bed(
         needs=AssetNeeds(database=database, provider_registry=registry),
         database=database,
         provider_registry=registry,
-        publisher=FakePublisher(),
+        publisher=RecordingPublisher(),
         downloads=FakeDownloads(),
         asset_locks=KeyedLock[int | str](),
         proxy_clients=unused(ProxyClientManager),
@@ -199,12 +199,11 @@ async def bed(
         sonarr=FakeArrClient(2, "anime"),
     )
     _forbid_inside_writes(provider)
-    jobs = BackgroundJobRegistry(NullEventPublisher())
+    jobs = BackgroundJobRegistry(NullEventPublisher(), database=database)
     renamer = RenamerService(
         background_jobs=jobs,
         publisher=NullEventPublisher(),
         app_config=app_config,
-        config_dir=tmp_path / "config",
         local_assets=make_local_assets(app_config=app_config, database=database),
         provider_registry=registry,
         database=database,
@@ -308,7 +307,7 @@ async def _collection_set(bed: Bed) -> object:
     return held
 
 
-def _misnamed(bed: Bed) -> list[tuple[Path, Path]]:
+async def _misnamed(bed: Bed) -> list[tuple[Path, Path]]:
     """Put a misnamed poster in three titles' folders, as a Renamer scan lists them.
 
     Returns:
@@ -321,15 +320,10 @@ def _misnamed(bed: Bed) -> list[tuple[Path, Path]]:
         (folder / "poster.jpg").unlink(missing_ok=True)
         (folder / "cover.jpg").write_bytes(JPEG)
         found.append((folder / "cover.jpg", folder / "poster.jpg"))
-    bed.jobs.renamer.save_snapshot(
-        "renamer.completed",
-        job_event(
-            "renamer.completed",
-            {
-                "finished_at": FINISHED,
-                "issues": [scan_issue(str(file), str(name)) for file, name in found],
-            },
-        ),
+    await finish_run(
+        bed.jobs.renamer,
+        bed.database,
+        *(scan_issue(str(file), str(name)) for file, name in found),
     )
     return found
 
@@ -337,7 +331,7 @@ def _misnamed(bed: Bed) -> list[tuple[Path, Path]]:
 async def _renamer_rename(bed: Bed) -> None:
     renames = [
         RenameItem(current_path=str(file), suggested_path=str(name))
-        for file, name in _misnamed(bed)
+        for file, name in await _misnamed(bed)
     ]
     response = await bed.renamer.rename_assets(
         RenameRequest(renames=renames, snapshot_finished_at=FINISHED)
@@ -346,7 +340,7 @@ async def _renamer_rename(bed: Bed) -> None:
 
 
 async def _renamer_delete(bed: Bed) -> None:
-    paths = [str(file) for file, _ in _misnamed(bed)]
+    paths = [str(file) for file, _ in await _misnamed(bed)]
     response = await bed.renamer.delete_assets(
         DeleteRequest(paths=paths, snapshot_finished_at=FINISHED)
     )
@@ -372,8 +366,9 @@ OPERATIONS: dict[str, tuple[Operation, int]] = {
         12,
     ),
     "collection Set": (_collection_set, 13),
-    "renamer rename": (_renamer_rename, 24),
-    "renamer delete": (_renamer_delete, 5),
+    # Both store the scan they act on first.
+    "renamer rename": (_renamer_rename, 33),
+    "renamer delete": (_renamer_delete, 14),
 }
 
 #: Operations that load titles, and how many rows of them each loads. One on

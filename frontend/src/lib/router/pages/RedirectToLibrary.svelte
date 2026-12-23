@@ -41,14 +41,4 @@
   });
 </script>
 
-<DataStatus
-  label="libraries"
-  error={settings.error ?? movies.error ?? shows.error}
-  loading={settings.isFetching || movies.isFetching || shows.isFetching}
-  hasData={settings.isSuccess && movies.isSuccess && shows.isSuccess}
-  onretry={() => {
-    void settings.refetch();
-    void movies.refetch();
-    void shows.refetch();
-  }}
-/>
+<DataStatus label="libraries" query={[settings, movies, shows]} />

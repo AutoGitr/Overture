@@ -30,6 +30,7 @@ lazy from overture.domain import (
     text_sort_key,
 )
 lazy from overture.repositories.copies import in_libraries, on_server
+lazy from overture.utils.path import folder_key
 lazy from overture.utils.present import present
 
 
@@ -46,11 +47,6 @@ def _matching(*, for_update: bool) -> SelectOfScalar[MediaItem]:
 def _without_assets() -> ExecutableOption:
     """Leave a title's assets unloaded: reading them raises rather than finds none."""
     return raiseload(related(MediaItem.assets))
-
-
-def _folder_key(path: str) -> str:
-    """Return a folder path with one separator style and no trailing separator."""
-    return path.rstrip("/\\").replace("\\", "/")
 
 
 def _folder_variants(path: str) -> set[str]:
@@ -270,7 +266,7 @@ class MediaItemRepository:
         Separators and trailing slashes do not matter. A visible item wins
         over a removed one at the same folder.
         """
-        wanted = {_folder_key(folder): folder for folder in folders}
+        wanted = {folder_key(folder): folder for folder in folders}
         if not wanted:
             return {}
         rows = await self.session.exec(
@@ -289,7 +285,7 @@ class MediaItemRepository:
         found: dict[str, MediaItem] = {}
         for item in rows.all():
             folder = present(item.folder_path, "The item's folder")
-            found.setdefault(wanted[_folder_key(folder)], item)
+            found.setdefault(wanted[folder_key(folder)], item)
         return found
 
     async def list_run_targets(
@@ -372,63 +368,34 @@ class MediaItemRepository:
             item_id for item_id in await self.session.exec(stmt.limit(limit)) if item_id
         ]
 
-    async def list_monitored_with_folder_paths(
+    async def list_with_folder_paths(
         self,
         *,
-        item_ids: Collection[int] | None = None,
-        after_id: int = 0,
-        limit: int | None = None,
+        item_ids: Collection[int] | None,
+        after_id: int,
+        limit: int,
+        monitored: bool = False,
     ) -> list[MediaItem]:
-        """Return monitored, still-present media items with local folder paths."""
-        stmt = select(MediaItem).where(
-            col(MediaItem.monitored).is_(True),
-            col(MediaItem.folder_path).is_not(None),
-            col(MediaItem.server_removed_at).is_(None),
-        )
-        if item_ids is not None:
-            stmt = stmt.where(id_in(MediaItem.id, item_ids))
-        stmt = stmt.where(col(MediaItem.id) > after_id).order_by(col(MediaItem.id))
-        if limit is not None:
-            stmt = stmt.limit(limit)
-        result = await self.session.exec(stmt)
-        return sorted(
-            result.all(),
-            key=lambda item: media_sort_key(item.media_type, item.title, item.id),
-        )
+        """Return a page of visible items, whose local files can be inspected.
 
-    async def list_visible_with_folder_paths(
-        self,
-        *,
-        after_id: int = 0,
-        limit: int | None = None,
-        media_type: MediaType | None = None,
-        library_id: str | None = None,
-        library_ids: list[str] | None = None,
-        item_ids: Collection[int] | None = None,
-    ) -> list[MediaItem]:
-        """Return visible items whose local files can be inspected."""
+        Only the monitored ones with *monitored*.
+        """
         stmt = select(MediaItem).where(
             col(MediaItem.folder_path).is_not(None),
             col(MediaItem.server_removed_at).is_(None),
+            col(MediaItem.id) > after_id,
         )
         if item_ids is not None:
             stmt = stmt.where(id_in(MediaItem.id, item_ids))
-        if media_type is not None:
-            stmt = stmt.where(col(MediaItem.media_type) == media_type)
-        if library_id is not None:
-            stmt = stmt.where(in_libraries([library_id]))
-        if library_ids is not None:
-            stmt = stmt.where(in_libraries(library_ids))
-        stmt = stmt.where(col(MediaItem.id) > after_id).order_by(col(MediaItem.id))
-        if limit is not None:
-            stmt = stmt.limit(limit)
-        result = await self.session.exec(stmt)
-        return list(result.all())
+        if monitored:
+            stmt = stmt.where(col(MediaItem.monitored).is_(True))
+        rows = await self.session.exec(stmt.order_by(col(MediaItem.id)).limit(limit))
+        return list(rows.all())
 
     async def visible_ids_by_identity(
         self,
         media_type: MediaType,
-        identities: list[tuple[str, int | str]] | None = None,
+        identities: list[tuple[str, int | str]] | None,
     ) -> dict[tuple[str, int | str], tuple[int, dict[str, int | str]]]:
         """Return visible items keyed by each ``(field, value)`` they carry.
 

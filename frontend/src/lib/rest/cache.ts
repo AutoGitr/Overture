@@ -202,6 +202,14 @@ export async function invalidateArtSets(): Promise<void> {
   });
 }
 
+/** Replace each collection of the loaded lists by what *update* makes of it. */
+function patchListedCollections(update: (collection: CollectionRead) => CollectionRead): void {
+  queryClient.setQueriesData<CollectionRead[]>(
+    { predicate: ({ queryKey }) => isTaggedQuery(queryKey, "listCollections") },
+    (collections) => collections?.map(update),
+  );
+}
+
 export function patchCollection(
   collectionId: number,
   update: Partial<CollectionRead> | ((collection: CollectionRead) => Partial<CollectionRead>),
@@ -210,14 +218,8 @@ export function patchCollection(
     ...collection,
     ...(typeof update === "function" ? update(collection) : update),
   });
-  queryClient.setQueriesData<CollectionRead[]>(
-    {
-      predicate: ({ queryKey }) => isTaggedQuery(queryKey, "listCollections"),
-    },
-    (collections) =>
-      collections?.map((collection) =>
-        collection.id === collectionId ? apply(collection) : collection,
-      ),
+  patchListedCollections((collection) =>
+    collection.id === collectionId ? apply(collection) : collection,
   );
   queryClient.setQueriesData<CollectionDetail>(
     { predicate: ({ queryKey }) => isTaggedQuery(queryKey, "getCollection") },
@@ -339,14 +341,8 @@ export function bulkSetCollectionMonitoredInCache(
   monitored: boolean,
 ): void {
   const ids = new Set(collectionIds);
-  queryClient.setQueriesData<CollectionRead[]>(
-    {
-      predicate: ({ queryKey }) => isTaggedQuery(queryKey, "listCollections"),
-    },
-    (collections) =>
-      collections?.map((collection) =>
-        ids.has(collection.id) ? { ...collection, monitored } : collection,
-      ),
+  patchListedCollections((collection) =>
+    ids.has(collection.id) ? { ...collection, monitored } : collection,
   );
 }
 

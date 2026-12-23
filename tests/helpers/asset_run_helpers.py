@@ -21,7 +21,6 @@ lazy from overture.domain import (
     ServerAsset,
 )
 lazy from overture.integrations.proxy import ProxyClientManager
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import JobContext
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.job_log import JobLogEntry
@@ -59,8 +58,8 @@ lazy from tests.helpers.runtime_helpers import (
 
 
 class Context(JobProbe):
-    def __init__(self, kind: JobKind = JobKind.ASSETS_ART) -> None:
-        super().__init__(lifecycle=ManagedJobLifecycle(kind))
+    def __init__(self, database: Database, kind: JobKind = JobKind.ASSETS_ART) -> None:
+        super().__init__(kind, database)
 
     @property
     @override
@@ -68,7 +67,7 @@ class Context(JobProbe):
         return [
             (event.rsplit(".", 1)[1], payload)
             for event, payload in super().events
-            if event.startswith(f"{self.context.lifecycle.kind.event_prefix}.")
+            if event.startswith(f"{self.context.persistence.kind.event_prefix}.")
         ]
 
 

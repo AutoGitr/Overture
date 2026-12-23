@@ -81,9 +81,7 @@
 
 <DataStatus
   label={tmdbId ? "TMDB title" : "item"}
-  error={activeQuery.error}
-  loading={activeQuery.isFetching}
+  query={activeQuery}
   hasData={!!(item ?? summary ?? checkedPreview)}
-  onretry={async () => activeQuery.refetch()}
 />
 <DetailPanel {item} {summary} {preview} {view} />

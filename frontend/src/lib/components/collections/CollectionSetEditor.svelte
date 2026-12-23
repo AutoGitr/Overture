@@ -161,7 +161,7 @@
   <div class="custom-values">
     <span class="form-label">Collections</span>
     {#each generator.custom_values as value, index (value)}
-      <fieldset class="custom-value">
+      <fieldset class="control-box custom-value">
         <legend class="sr-only">Collection {index + 1}</legend>
         <div class="custom-head">
           <input
@@ -341,15 +341,7 @@
   }
 
   .custom-value {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
     width: 100%;
-    min-width: 0;
-    margin: 0;
-    padding: var(--space-3);
-    border: var(--border-subtle);
-    border-radius: var(--radius-md);
   }
 
   .aliases .pair {
@@ -368,8 +360,6 @@
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
     gap: var(--space-1) var(--space-4);
     width: 100%;
-    margin: 0;
-    padding: 0;
     list-style: none;
   }
 

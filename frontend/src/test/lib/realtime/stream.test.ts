@@ -11,6 +11,7 @@ import { serverZone } from "../../../lib/stores/serverZone.svelte";
 import { syncState } from "../../../lib/stores/jobStates.svelte";
 import {
   catalogStatus,
+  jobSnapshot,
   logEntry,
   loggedLines,
   realtimeSnapshot,
@@ -64,17 +65,17 @@ describe("realtime stream reconciliation", () => {
     realtimeStream.applySnapshot(snapshot(1));
     const added = logEntry("Added", "Alien", "new");
     realtimeStream.applyEvent(
-      wsMessage("sync.progress", syncEvent({ done: 1, total: 3, log: added }), 2),
+      wsMessage("sync.progress", syncEvent("progress", { done: 1, total: 3, log: added }), 2),
     );
     const resumed = logEntry("Updated", "Aliens", "changed");
 
     realtimeStream.applySnapshot({
       ...snapshot(5),
       jobs: [
-        {
-          event: "sync.progress",
-          data: { done: 2, total: 3, log: { ...resumed } },
-        },
+        jobSnapshot(
+          "sync.progress",
+          syncEvent("progress", { done: 2, log: resumed, log_outcomes: { Added: 1, Updated: 1 } }),
+        ),
       ],
     });
 
@@ -86,7 +87,7 @@ describe("realtime stream reconciliation", () => {
     const observeServer = vi.spyOn(appUpdate, "observeServer").mockImplementation(() => {});
     const version = snapshot(1).app_version;
     realtimeStream.applySnapshot(snapshot(1));
-    syncState.handleProgress(syncEvent({ done: 1, log: logEntry("Added", "Alien", "new") }));
+    syncState.apply(syncEvent("progress", { done: 1, log: logEntry("Added", "Alien", "new") }));
     expect(observeServer).toHaveBeenLastCalledWith(version, false);
 
     // A disconnect clears the connection watermark before the restarted server answers.
@@ -105,7 +106,11 @@ describe("realtime stream reconciliation", () => {
     const applied = realtimeStream.applyEvent(
       wsMessage(
         "sync.progress",
-        syncEvent({ done: 3, total: 10, log: logEntry("Added", "Alien", "still arriving") }),
+        syncEvent("progress", {
+          done: 3,
+          total: 10,
+          log: logEntry("Added", "Alien", "still arriving"),
+        }),
         2,
       ),
     );
@@ -161,7 +166,7 @@ describe("realtime stream reconciliation", () => {
     realtimeStream.applyEvent(
       wsMessage(
         "sync.progress",
-        syncEvent({ log: logEntry("Matched", "Alien", "", "2026-06-02T10:00:09Z") }),
+        syncEvent("progress", { log: logEntry("Matched", "Alien", "", "2026-06-02T10:00:09Z") }),
         3,
         snapshot(2).epoch,
       ),
@@ -183,7 +188,7 @@ describe("realtime stream ordering for any arrival order", () => {
         let watermark = start;
         for (const { epoch, sequence } of arrivals) {
           const expected = epoch === "epoch-1" && sequence > watermark;
-          const message = wsMessage("sync.progress", syncEvent(), sequence, epoch);
+          const message = wsMessage("sync.progress", syncEvent("progress"), sequence, epoch);
           expect(realtimeStream.applyEvent(message)).toBe(expected);
           if (expected) watermark = sequence;
         }

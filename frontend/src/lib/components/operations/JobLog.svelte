@@ -75,7 +75,7 @@
     </VirtualList>
   {:else}
     <span class="log-empty">
-      {feed.filtered ? "No lines match the filters above" : "Nothing logged yet"}
+      {feed.groups.length > 0 ? "No lines match the filters above" : "Nothing logged yet"}
     </span>
   {/if}
   {#if feed.error}

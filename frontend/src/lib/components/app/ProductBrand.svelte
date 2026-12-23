@@ -90,7 +90,6 @@
     font-size: inherit;
     font-weight: inherit;
     line-height: inherit;
-    margin: 0;
   }
 
   a.product-brand {

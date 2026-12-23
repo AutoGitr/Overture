@@ -15,6 +15,7 @@ lazy from datetime import UTC, datetime
 lazy from pathlib import Path
 lazy from tempfile import mkdtemp
 lazy from typing import Any, NamedTuple, Protocol, cast, override
+lazy from uuid import uuid4
 
 lazy import httpx2
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
@@ -26,6 +27,7 @@ lazy from overture.domain import (
     ArtType,
     CatalogMediaType,
     JobKind,
+    LifecycleStatus,
     MediaType,
     ServerAsset,
     ServerType,
@@ -34,9 +36,9 @@ lazy from overture.integrations.mdblist import MDBListClient
 lazy from overture.integrations.mediux import MediuxClient
 lazy from overture.integrations.proxy import ProxyClientManager
 lazy from overture.integrations.tmdb import TMDBClient
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
+lazy from overture.jobs import results as job_results
 lazy from overture.jobs.registry import BackgroundJobRegistry
-lazy from overture.jobs.runner import JobContext
+lazy from overture.jobs.runner import JobContext, JobPersistence
 lazy from overture.jobs.slot import JobSnapshot, ManagedBackgroundJob
 lazy from overture.media_servers.adapters import ServerItem, ServerSection
 lazy from overture.media_servers.health import (
@@ -50,9 +52,8 @@ lazy from overture.runtime_paths import (
     uploads_path,
 )
 lazy from overture.schemas.art import ArtCandidate
+lazy from overture.schemas.base import StrictBaseModel
 lazy from overture.schemas.catalog import (
-    CatalogRecord,
-    CatalogSources,
     CatalogStatus,
 )
 lazy from overture.schemas.common import JobEnvelope, Status, StatusResponse
@@ -71,7 +72,6 @@ lazy from overture.services.art_sets import ArtSets
 lazy from overture.services.assets import AssetsService
 lazy from overture.services.audit.service import AuditService
 lazy from overture.services.auth.service import AuthService
-lazy from overture.services.backup.events import BackupEvents
 lazy from overture.services.backup.files import BackupStore
 lazy from overture.services.backup.service import BackupService
 lazy from overture.services.catalog.browse import CatalogBrowser
@@ -433,7 +433,7 @@ class NoopSync(SyncEngine):
 
     def __init__(self, *, app_config: Settings) -> None:
         self.job = ManagedBackgroundJob(
-            ManagedJobLifecycle(JobKind.SYNC), NullEventPublisher()
+            JobKind.SYNC, NullEventPublisher(), database=unused(Database)
         )
         self.schedules = NoopSchedules(app_config=app_config)
 
@@ -451,16 +451,15 @@ class NoopSync(SyncEngine):
         return running
 
     @override
-    def start_background_sync(self, body: SyncRunRequest | None = None) -> bool:
-        if self.running:
-            return False
+    def run_sync(self, body: SyncRunRequest) -> StatusResponse:
+        started = not self.running
         self._running = True
-        return True
+        return StatusResponse.start(started=started)
 
 
 class NoopBackgroundJobs(BackgroundJobRegistry):
     def __init__(self) -> None:
-        super().__init__(NullEventPublisher())
+        super().__init__(NullEventPublisher(), database=unused(Database))
 
     @override
     def values(self) -> tuple[ManagedBackgroundJob, ...]:
@@ -481,7 +480,7 @@ class NoopAssets(AssetsService):
 class NoopCatalog(CatalogService):
     def __init__(self, *, app_config: Settings) -> None:
         self.job = ManagedBackgroundJob(
-            ManagedJobLifecycle(JobKind.CATALOG_SYNC), NullEventPublisher()
+            JobKind.CATALOG_SYNC, NullEventPublisher(), database=unused(Database)
         )
         self.scheduler = SchedulerService(app_config=app_config)
         self._running = False
@@ -511,15 +510,7 @@ class NoopCatalog(CatalogService):
         )
 
     @override
-    async def get_sources_for_item(self, item_id: int) -> CatalogSources:
-        raise NotImplementedError("Provide a catalog service for item lookup tests")
-
-    @override
-    async def get_record_for_item(self, item_id: int) -> CatalogRecord:
-        raise NotImplementedError("Provide a catalog service for item lookup tests")
-
-    @override
-    def start_background_sync(self, *, scheduled: bool = False) -> bool:
+    def start_background_sync(self) -> bool:
         if self._running:
             return False
         self._running = True
@@ -624,7 +615,9 @@ def make_runtime(
     websockets = unused(ConnectionManager) if websockets is None else websockets
     events = NullEventPublisher() if events is None else events
     background_jobs = (
-        BackgroundJobRegistry(events) if background_jobs is None else background_jobs
+        BackgroundJobRegistry(events, database=database)
+        if background_jobs is None
+        else background_jobs
     )
     if provider_registry is None:
         provider_registry = attached_registry(app_config)
@@ -639,7 +632,7 @@ def make_runtime(
     backups = (
         BackupService(
             scheduler=scheduler,
-            events=BackupEvents(events),
+            publisher=events,
             store=BackupStore(
                 database_path(config_dir),
                 config_dir / "backups",
@@ -774,7 +767,6 @@ def make_runtime(
     )
     renamer = (
         RenamerService(
-            config_dir=config_dir,
             background_jobs=background_jobs,
             publisher=events,
             app_config=app_config,
@@ -864,7 +856,7 @@ class RecordingPublisher(NullEventPublisher):
         event: str,
         payload: Any = None,
         *,
-        before_publish: Callable[[str, Any], None] | None = None,
+        before_publish: Callable[[], None] | None = None,
     ) -> None:
         """Record one broadcast as the hub sends it, after its projection updates."""
         await super().broadcast(event, payload, before_publish=before_publish)
@@ -876,12 +868,10 @@ class RecordingPublisher(NullEventPublisher):
     async def broadcast_built(
         self,
         builder: Callable[[], tuple[str, Any] | None],
-    ) -> bool:
+    ) -> None:
         """Record the event the builder makes, as the hub would send it."""
-        if (built := builder()) is None:
-            return False
-        await self.broadcast(*built)
-        return True
+        if (built := builder()) is not None:
+            await self.broadcast(*built)
 
     async def wait_until(self, condition: Callable[[], Awaitable[bool]]) -> None:
         """Wait, one broadcast at a time, until *condition* holds.
@@ -906,7 +896,7 @@ class RecordingPublisher(NullEventPublisher):
         return [payload for name, payload in self.events if name == event]
 
 
-def scan_issue(current: str, suggested: str) -> dict[str, Any]:
+def scan_issue(current: str, suggested: str) -> AssetIssue:
     """Return a scan finding that suggests renaming *current* to *suggested*."""
     return AssetIssue(
         folder=str(Path(current).parent),
@@ -919,7 +909,7 @@ def scan_issue(current: str, suggested: str) -> dict[str, Any]:
         height=1500,
         conflict=False,
         potential_false_positive=False,
-    ).model_dump(mode="json")
+    )
 
 
 #: When a test's job finished, as events and stored results write it.
@@ -930,9 +920,47 @@ FINISHED = datetime.fromisoformat(FINISHED_TEXT)
 EARLIER = datetime(2025, 12, 31, tzinfo=UTC)
 
 
+def job_payload(event: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """Return *payload* with what every event of a run names, for the event *event*."""
+    prefix, status = event.rsplit(".", 1)
+    [kind] = [kind for kind in JobKind if kind.event_prefix == prefix]
+    return {
+        "run_id": f"{kind}-run",
+        "started_at": EARLIER,
+        **payload,
+        "job": {"kind": kind, "status": status, **payload.get("job", {})},
+    }
+
+
 def job_event(event: str, payload: dict[str, Any]) -> JobEnvelope:
     """Return *payload* as the model of the job event *event*."""
-    return event_model(event, payload, JobEnvelope)
+    return event_model(event, job_payload(event, payload), JobEnvelope)
+
+
+async def finish_run(
+    job: ManagedBackgroundJob, database: Database, *findings: StrictBaseModel
+) -> None:
+    """Leave *findings* as the result of a run of *job* that ended at FINISHED."""
+    event = f"{job.kind.event_prefix}.{LifecycleStatus.COMPLETED}"
+    ended = job_event(
+        event,
+        {
+            "run_id": uuid4().hex,
+            "finished_at": FINISHED,
+            "results_total": len(findings),
+        },
+    )
+    await job_results.persist(database, event, ended, results=findings)
+    job.remember(event, ended)
+
+
+async def run_findings(
+    job: ManagedBackgroundJob, database: Database
+) -> list[dict[str, Any]]:
+    """Return the stored findings of the finished run *job* shows."""
+    assert job.final_snapshot is not None
+    run_id = job.final_snapshot.payload.run_id
+    return (await job_results.results(database, run_id)).items
 
 
 class JobProbe:
@@ -943,20 +971,15 @@ class JobProbe:
     """
 
     def __init__(
-        self,
-        *,
-        lifecycle: ManagedJobLifecycle,
-        stop_requested: bool = False,
+        self, kind: JobKind, database: Database, *, stop_requested: bool = False
     ) -> None:
         self.publisher = RecordingPublisher()
         self.snapshots: list[JobSnapshot] = []
         self.resume_snapshots: list[JobSnapshot] = []
         self.context = JobContext(
-            lifecycle=lifecycle,
-            started_at=datetime(2026, 1, 1, tzinfo=UTC),
-            save_snapshot=self._save_snapshot,
-            save_resume_snapshot=self._save_resume_snapshot,
+            persistence=JobPersistence(database, kind),
             publisher=self.publisher,
+            remember=self._remember,
         )
         if stop_requested:
             self.request_stop()
@@ -965,13 +988,11 @@ class JobProbe:
         """Ask the job to stop, as the slot does when a client stops it."""
         self.context.stop_event.set()
 
-    def _save_snapshot(self, event: str, payload: JobEnvelope) -> None:
-        """Record a terminal snapshot."""
-        self.snapshots.append(JobSnapshot(event, payload))
-
-    def _save_resume_snapshot(self, event: str, payload: JobEnvelope) -> None:
-        """Record a running-state snapshot."""
-        self.resume_snapshots.append(JobSnapshot(event, payload))
+    def _remember(self, event: str, payload: JobEnvelope) -> None:
+        """Record a snapshot, of the run's end or of where it stands."""
+        ended = payload.job.status.terminal
+        snapshots = self.snapshots if ended else self.resume_snapshots
+        snapshots.append(JobSnapshot(event, payload))
 
     @property
     def events(self) -> list[tuple[str, Any]]:

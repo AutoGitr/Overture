@@ -310,8 +310,6 @@ _CHART_PATHS: frozendict[tuple[MediaType, TmdbChart], str] = frozendict(
         (MediaType.SHOW, TmdbChart.TRENDING_WEEK): "/trending/tv/week",
     }
 )
-#: TMDB pages hold 20 titles.
-CHART_PAGE_SIZE = 20
 
 
 def chart_available(media_type: MediaType, chart: TmdbChart) -> bool:
@@ -363,7 +361,6 @@ class TMDBClient:
         client_factory: ClientFactory = create_client,
         limiter: RequestLimiter | None = None,
     ) -> None:
-        """Initialize instance state."""
         self._app_config = app_config
         self._limiter = limiter if limiter is not None else RequestLimiter()
         self._cache: AsyncMemoizer[tuple[str | int, ...]] = AsyncMemoizer(maxsize=2_000)

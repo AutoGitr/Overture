@@ -22,46 +22,13 @@ class AuditRequest(MediaFolderScope):
     check_collections: bool = False
 
 
-class AuditRefreshTarget(StrictBaseModel):
-    """One image target selected from audit results.
-
-    An item's image is refreshed from its local file; a collection's is
-    uploaded again from the image Overture kept.
-    """
+class _AuditTarget(StrictBaseModel):
+    """The owner of a target selected from audit results: an item or a collection."""
 
     item_id: PositiveId | None = None
     collection_id: PositiveId | None = None
-    season_id: PositiveId | None = None
-    art_type: ArtType
     #: The database's number of the server whose copy is fixed.
     server_id: int
-
-    @model_validator(mode="after")
-    def require_one_owner(self) -> Self:
-        """Name an item or a collection; only an item has seasons."""
-        if (self.item_id is None) == (self.collection_id is None):
-            raise ValueError("Name an item or a collection")
-        if self.collection_id is not None and (
-            self.season_id is not None or self.art_type.owned_by_season
-        ):
-            raise ValueError("Collections have posters and backgrounds only")
-        return self
-
-
-class AuditThemeDeleteTarget(StrictBaseModel):
-    """One theme delete target selected from audit results.
-
-    Without a ``theme_id`` the server has no theme to delete, so the item is
-    only refreshed to pick up the local file. Collections name
-    ``collection_id`` instead and re-deliver their saved or downloaded theme.
-    """
-
-    item_id: PositiveId | None = None
-    collection_id: PositiveId | None = None
-    #: The database's number of the server whose theme it is.
-    server_id: int
-    server_item_id: str = Field(min_length=1)
-    theme_id: str | None = None
 
     @model_validator(mode="after")
     def require_one_owner(self) -> Self:
@@ -69,6 +36,38 @@ class AuditThemeDeleteTarget(StrictBaseModel):
         if (self.item_id is None) == (self.collection_id is None):
             raise ValueError("Name an item or a collection")
         return self
+
+
+class AuditRefreshTarget(_AuditTarget):
+    """One image target selected from audit results.
+
+    An item's image is refreshed from its local file; a collection's is
+    uploaded again from the image Overture kept.
+    """
+
+    season_id: PositiveId | None = None
+    art_type: ArtType
+
+    @model_validator(mode="after")
+    def require_seasons_of_items(self) -> Self:
+        """Refuse a season of a collection; only an item has seasons."""
+        if self.collection_id is not None and (
+            self.season_id is not None or self.art_type.owned_by_season
+        ):
+            raise ValueError("Collections have posters and backgrounds only")
+        return self
+
+
+class AuditThemeDeleteTarget(_AuditTarget):
+    """One theme delete target selected from audit results.
+
+    Without a ``theme_id`` the server has no theme to delete, so the item is
+    only refreshed to pick up the local file. Collections name
+    ``collection_id`` instead and re-deliver their saved or downloaded theme.
+    """
+
+    server_item_id: str = Field(min_length=1)
+    theme_id: str | None = None
 
 
 class FixAuditRequest(StrictBaseModel):
@@ -179,7 +178,6 @@ class AuditResult(StrictBaseModel):
     server: str | None = None
     server_item_id: str | None = None
     theme_id: str | None = None
-    theme_title: str | None = None
     refreshed: bool | None = Field(
         default=None,
         description="A fix ran and the media server now matches the local file.",
@@ -200,16 +198,5 @@ class AuditResult(StrictBaseModel):
 class AuditProgressEvent(JobEnvelope):
     """WebSocket payload for audit lifecycle events."""
 
-    results_total: int | None = None
-    results_found: int | None = None
-    results: list[AuditResult] | None = None
-
-
-class AuditFixEvent(JobEnvelope):
-    """WebSocket payload for the job that fixes audit findings and checks them.
-
-    ``done`` counts the fixes that have settled: **Matched** once the server
-    shows Overture's file or content again, **Mismatch** when it still differs
-    after the server stopped picking up changes, **Error** when the fix itself
-    failed.
-    """
+    results_total: int = 0
+    results: list[AuditResult] = Field(default_factory=list[AuditResult])

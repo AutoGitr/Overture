@@ -25,11 +25,6 @@ class KeyedLock[KeyT: Hashable]:
         self._waiters: dict[KeyT, int] = {}
         self._holders: dict[KeyT, asyncio.Task[object] | None] = {}
 
-    @property
-    def tracked_keys(self) -> int:
-        """How many keys currently have a lock, for tests and metrics."""
-        return len(self._locks)
-
     @asynccontextmanager
     async def acquire(self, key: KeyT) -> AsyncGenerator[None]:
         """Hold the lock for *key* for the duration of the block.

@@ -2,18 +2,19 @@
 
 lazy import asyncio
 lazy import logging
+lazy from dataclasses import replace
 lazy from datetime import datetime
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import LifecycleStatus
+lazy from overture.domain import JobKind, LifecycleStatus
+lazy from overture.jobs.slot import ManagedBackgroundJob
 lazy from overture.schemas.backup import (
     BackupCreatedResponse,
     BackupListResponse,
     BackupScheduleResponse,
     BackupScheduleUpdate,
 )
-lazy from overture.services.backup.events import BackupEvents
 lazy from overture.services.backup.files import BackupStore
 lazy from overture.services.retention import run_retention_pass
 lazy from overture.services.schedules.scheduler import (
@@ -30,7 +31,7 @@ lazy from overture.services.schedules.store import (
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.failures import attempt, failure_reason
-lazy from overture.utils.time import utc_now
+lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +62,7 @@ class BackupService:
         self,
         *,
         scheduler: SchedulerService,
-        events: BackupEvents,
+        publisher: EventPublisher,
         store: BackupStore,
         image_cache: ImageCache,
         app_config: Settings,
@@ -71,7 +72,7 @@ class BackupService:
         self._database = database
         self._image_cache = image_cache
         self.scheduler = scheduler
-        self.events = events
+        self.job = ManagedBackgroundJob(JobKind.BACKUP, publisher, database=database)
         self.store = store
         self._lock = asyncio.Lock()
 
@@ -87,46 +88,24 @@ class BackupService:
             return await self._create_backup(scheduled=scheduled)
 
     async def _create_backup(self, *, scheduled: bool) -> BackupCreatedResponse:
-        context = self.events.context(
-            scheduled=scheduled, started_at=utc_now(), database=self._database
+        context = replace(
+            self.job.new_run(), schedule="Automatic backups" if scheduled else None
         )
         try:
             async with self._database.read_session() as session:
                 schedule = await load_schedule(session, BACKUP_SCHEDULE)
-            await context.publish_lifecycle(
-                LifecycleStatus.STARTED, {"scheduled": scheduled}
-            )
-            created = await self.store.create(
-                retention=schedule.payload.retention, reject_if_busy=not scheduled
-            )
+            await context.publish_lifecycle(LifecycleStatus.STARTED)
+            created = await self.store.create(retention=schedule.payload.retention)
         except asyncio.CancelledError:
             context.shutdown_event.set()
-            await context.publish_lifecycle(
-                LifecycleStatus.STOPPED,
-                {"scheduled": scheduled, "finished_at": utc_now()},
-                snapshot=True,
-            )
+            await context.publish_lifecycle(LifecycleStatus.STOPPED)
             raise
         except Exception as exc:
             await context.publish_lifecycle(
-                LifecycleStatus.FAILED,
-                {
-                    "scheduled": scheduled,
-                    "finished_at": utc_now(),
-                    "error": failure_reason(exc),
-                },
-                snapshot=True,
+                LifecycleStatus.FAILED, error=failure_reason(exc)
             )
             raise
-        await context.publish_lifecycle(
-            LifecycleStatus.COMPLETED,
-            {
-                "scheduled": scheduled,
-                "finished_at": utc_now(),
-                "filename": created.filename,
-            },
-            snapshot=True,
-        )
+        await context.publish_lifecycle(LifecycleStatus.COMPLETED)
         return created
 
     async def backup_now(self) -> BackupCreatedResponse:
@@ -142,10 +121,11 @@ class BackupService:
         created = await self.store.create(retention=None, revision=revision)
         logger.info("Backed up the database before upgrading it: %s", created.filename)
 
-    def list_backups(self) -> BackupListResponse:
+    async def list_backups(self) -> BackupListResponse:
         """Return all existing backups, newest first."""
         return BackupListResponse(
-            directory=str(self.store.directory), backups=self.store.list_backups()
+            directory=str(self.store.directory),
+            backups=await self.store.list_backups(),
         )
 
     async def get_schedule(self) -> BackupScheduleResponse:

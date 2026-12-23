@@ -31,41 +31,29 @@ async def upsert_seasons(
     ID of each. Each season's poster goes in the show's folder; *moved*
     says the show's folder changed.
     """
-    if not item.id:
-        return
-
-    existing_seasons = await SeasonRepository(session).map_by_number_for_item(item.id)
-    listed: dict[int, Season] = {}
-    poster_urls_by_season_num: dict[int, str | None] = {}
-
-    for s in season_data:
-        season_num = s.num
-        poster_urls_by_season_num[season_num] = s.poster_url
-        season = existing_seasons.get(season_num)
-        season_title = s.title or (
-            f"Season {season_num}" if season_num > 0 else "Specials"
-        )
-        if not season:
-            season = Season(
-                media_item_id=item.id,
-                season_num=season_num,
-                title=season_title,
-                episode_count=s.episode_count,
+    item_id = stored_id(item)
+    seasons = await SeasonRepository(session).map_by_number_for_item(item_id)
+    found_by_num = {found.num: found for found in season_data}
+    for num, found in found_by_num.items():
+        title = found.title or (f"Season {num}" if num > 0 else "Specials")
+        season = seasons.get(num)
+        if season is None:
+            seasons[num] = Season(
+                media_item_id=item_id,
+                season_num=num,
+                title=title,
+                episode_count=found.episode_count,
             )
+            session.add(seasons[num])
         elif lead:
-            season.title = season_title
-            season.episode_count = s.episode_count
-        listed[season_num] = season
-        session.add(season)
-
+            season.title = title
+            season.episode_count = found.episode_count
     if lead:
-        for season_num, season in existing_seasons.items():
-            if season_num not in listed:
-                season.episode_count = 0
-                session.add(season)
+        for num in seasons.keys() - found_by_num.keys():
+            seasons[num].episode_count = 0
 
     await session.flush()
-    for season in {**existing_seasons, **listed}.values():
+    for season in seasons.values():
         place_local(
             season,
             (ServerAsset.SEASON_POSTER,),
@@ -74,23 +62,22 @@ async def upsert_seasons(
         )
 
     copies = CopyRepository(session)
-    by_num = {s.num: s for s in season_data}
-    for season_num, season in {**existing_seasons, **listed}.items():
-        found = by_num.get(season_num)
+    for num, season in seasons.items():
+        listed = found_by_num.get(num)
         await copies.set_season_copy(
             stored_id(season),
             server_id,
-            found.server_item_id if found else None,
-            image_version(found.poster_url) if found else None,
+            listed.server_item_id if listed else None,
+            image_version(listed.poster_url) if listed else None,
         )
 
     if not lead:
         return
-    for season in listed.values():
+    for num, found in found_by_num.items():
         apply_provider_art_url(
-            season,
+            seasons[num],
             ArtType.SEASON_POSTER,
-            poster_urls_by_season_num[season.season_num],
+            found.poster_url,
             resolved,
             only_missing=only_missing_art,
         )

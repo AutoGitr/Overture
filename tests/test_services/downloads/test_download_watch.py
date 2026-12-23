@@ -1,13 +1,13 @@
 """The download watch, and what an Assets run reports while it drains."""
 
 lazy import asyncio
-lazy from typing import cast, override
+lazy from typing import Any, cast, override
 
 lazy import pytest
 
-lazy from overture.jobs.runner import JobContext, ManagedJob
+lazy from overture.db.session import Database
+lazy from overture.jobs.runner import ManagedJob
 lazy from overture.jobs.tally import AssetsTally
-lazy from overture.schemas.job_log import JobLogEntry
 lazy from overture.services.asset_runs.support import (
     SelectionChangedError,
     queue_and_report,
@@ -15,32 +15,8 @@ lazy from overture.services.asset_runs.support import (
 )
 lazy from overture.services.downloads.queue import DownloadQueue
 lazy from overture.services.downloads.watch import DownloadOutcome, DownloadWatch
-
-
-class _Context:
-    """The slice of a job context that publishing a progress event uses."""
-
-    def __init__(self, *, stop_after: int | None = None) -> None:
-        self.logs: list[str] = []
-        self.stop_after = stop_after
-        self.stop_event = asyncio.Event()
-        self.shutdown_event = asyncio.Event()
-        self.persistence = None
-
-    def stop_requested(self) -> bool:
-        if self.stop_after is not None and len(self.logs) >= self.stop_after:
-            self.stop_event.set()
-            return True
-        return self.stop_event.is_set()
-
-    async def publish_lifecycle(
-        self,
-        _status: str,
-        payload: dict[str, object],
-        **_options: object,
-    ) -> None:
-        if "log" in payload:
-            self.logs.append(JobLogEntry.model_validate(payload["log"]).format())
+lazy from tests.helpers.asset_run_helpers import Context, progress_logs
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 class _Downloads:
@@ -53,16 +29,15 @@ class _Downloads:
         self.cancelled.set()
 
 
-def _job(context: _Context) -> ManagedJob[AssetsTally]:
-    return ManagedJob(
-        cast("JobContext", context),
-        AssetsTally(),
-    )
+def _job(context: Context) -> ManagedJob[AssetsTally]:
+    return ManagedJob(context.context, AssetsTally())
 
 
 @pytest.mark.parametrize("queue_state", ["new", "existing", "changed", "failed"])
-async def test_queue_outcome_is_one_counted_line(queue_state: str) -> None:
-    context = _Context()
+async def test_queue_outcome_is_one_counted_line(
+    queue_state: str, database: Database
+) -> None:
+    context = Context(database)
     job = _job(context)
 
     async def queue() -> bool:
@@ -76,7 +51,7 @@ async def test_queue_outcome_is_one_counted_line(queue_state: str) -> None:
 
     assert succeeded is (queue_state in {"new", "existing"})
     assert job.tally.done == 1
-    assert context.logs == [
+    assert progress_logs(context) == [
         {
             "new": "Queued Movie - OvertureDB theme",
             "existing": (
@@ -127,8 +102,10 @@ async def test_watch_waits_for_a_job_that_has_not_settled_yet() -> None:
     assert outcomes == [DownloadOutcome("Alien (poster)", None)]
 
 
-async def test_report_downloads_counts_what_landed_and_what_failed() -> None:
-    context = _Context()
+async def test_report_downloads_counts_what_landed_and_what_failed(
+    database: Database,
+) -> None:
+    context = Context(database)
     job = _job(context)
     watch = DownloadWatch()
     watch.tracking("Alien (poster)")("job-1")
@@ -148,7 +125,7 @@ async def test_report_downloads_counts_what_landed_and_what_failed() -> None:
     assert job.tally.settled == 4
     # A download's outcome follows the target's decision; it is not a new target.
     assert job.tally.done == 0
-    assert context.logs == [
+    assert progress_logs(context) == [
         "Downloaded Alien (poster) - written to disk",
         "Error Firefly - download failed: disk full",
         (
@@ -159,8 +136,17 @@ async def test_report_downloads_counts_what_landed_and_what_failed() -> None:
     ]
 
 
-async def test_report_downloads_gives_up_the_wait_when_the_run_is_stopped() -> None:
-    context = _Context(stop_after=1)
+async def test_report_downloads_gives_up_the_wait_when_the_run_is_stopped(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    context = Context(database)
+    broadcast = context.publisher.broadcast
+
+    async def broadcast_and_stop(event: str, payload: object, **options: Any) -> None:
+        await broadcast(event, payload, **options)
+        context.request_stop()
+
+    monkeypatch.setattr(context.publisher, "broadcast", broadcast_and_stop)
     job = _job(context)
     watch = DownloadWatch()
     watch.tracking("Alien (poster)")("job-1")
@@ -172,11 +158,13 @@ async def test_report_downloads_gives_up_the_wait_when_the_run_is_stopped() -> N
     ):
         pass
 
-    assert context.logs == ["Downloaded Alien (poster) - written to disk"]
+    assert progress_logs(context) == ["Downloaded Alien (poster) - written to disk"]
 
 
-async def test_report_downloads_publishes_before_matching_finishes() -> None:
-    context = _Context()
+async def test_report_downloads_publishes_before_matching_finishes(
+    database: Database,
+) -> None:
+    context = Context(database)
     job = _job(context)
     watch = DownloadWatch()
 
@@ -185,13 +173,17 @@ async def test_report_downloads_publishes_before_matching_finishes() -> None:
     ):
         watch.tracking("Alien (poster)")("job-1")
         watch.settle("job-1", None)
-        await asyncio.sleep(0)
 
-        assert context.logs == ["Downloaded Alien (poster) - written to disk"]
+        async def reported() -> bool:
+            return bool(progress_logs(context))
+
+        async with asyncio.timeout(HANG_GUARD):
+            await context.publisher.wait_until(reported)
+        assert progress_logs(context) == ["Downloaded Alien (poster) - written to disk"]
 
 
-async def test_report_downloads_cancels_watch_when_stopped() -> None:
-    context = _Context()
+async def test_report_downloads_cancels_watch_when_stopped(database: Database) -> None:
+    context = Context(database)
     job = _job(context)
     watch = DownloadWatch()
     watch.tracking("Alien (poster)")("job-1")
@@ -199,14 +191,16 @@ async def test_report_downloads_cancels_watch_when_stopped() -> None:
 
     downloads = _Downloads()
     async with report_downloads(job, watch, downloads=cast("DownloadQueue", downloads)):
-        context.stop_event.set()
+        context.request_stop()
         await downloads.cancelled.wait()
 
     assert watch.active_job_ids == []
 
 
-async def test_stop_cancels_downloads_after_matching_finishes() -> None:
-    context = _Context()
+async def test_stop_cancels_downloads_after_matching_finishes(
+    database: Database,
+) -> None:
+    context = Context(database)
     job = _job(context)
     watch = DownloadWatch()
     watch.tracking("Alien (poster)")("job-1")
@@ -222,15 +216,17 @@ async def test_stop_cancels_downloads_after_matching_finishes() -> None:
     async with asyncio.timeout(2):
         task = asyncio.create_task(run())
         await matching_finished.wait()
-        context.stop_event.set()
+        context.request_stop()
         await task
 
     assert downloads.cancelled.is_set()
     assert watch.active_job_ids == []
 
 
-async def test_stop_cancels_jobs_queued_while_matching_winds_down() -> None:
-    context = _Context()
+async def test_stop_cancels_jobs_queued_while_matching_winds_down(
+    database: Database,
+) -> None:
+    context = Context(database)
     job = _job(context)
     watch = DownloadWatch()
     watch.tracking("Alien (poster)")("job-1")
@@ -240,15 +236,17 @@ async def test_stop_cancels_jobs_queued_while_matching_winds_down() -> None:
         async with report_downloads(
             job, watch, downloads=cast("DownloadQueue", downloads)
         ):
-            context.stop_event.set()
+            context.request_stop()
             await downloads.cancelled.wait()
             watch.tracking("Firefly (theme)")("job-2")
 
     assert watch.active_job_ids == []
 
 
-async def test_cancellation_failure_does_not_leave_reporter_waiting() -> None:
-    context = _Context()
+async def test_cancellation_failure_does_not_leave_reporter_waiting(
+    database: Database,
+) -> None:
+    context = Context(database)
     watch = DownloadWatch()
     watch.tracking("Alien (poster)")("job-1")
 
@@ -266,7 +264,7 @@ async def test_cancellation_failure_does_not_leave_reporter_waiting() -> None:
                 watch,
                 downloads=cast("DownloadQueue", FailingDownloads()),
             ):
-                context.stop_event.set()
+                context.request_stop()
 
 
 def test_a_closed_watch_takes_no_more_jobs() -> None:

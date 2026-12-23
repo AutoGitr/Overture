@@ -1,7 +1,7 @@
 /** State for the Asset Renamer scan job. */
 import { ASSET_LABELS } from "../../generated/settings";
 import type { AssetDeleteResult, AssetRenameResult } from "../../generated/rest/types.gen";
-import type { AssetIssue, RenamerProgressEvent } from "../../generated/ws";
+import type { AssetIssue } from "../../generated/ws";
 
 import { CollectingJobState, type Selectable } from "./collectingJobState.svelte";
 
@@ -27,11 +27,9 @@ function issueStatus(issue: AssetIssue): keyof typeof ISSUE_STATUSES {
 
 export type SelectableAssetIssue = Selectable<AssetIssue>;
 
-class RenamerState extends CollectingJobState<RenamerProgressEvent, AssetIssue> {
+class RenamerState extends CollectingJobState<AssetIssue> {
   constructor() {
     super({
-      items: (event) => event.issues,
-      found: (event) => event.issues_found,
       groupsOf: (issue) => {
         const status = issueStatus(issue);
         return [
@@ -43,7 +41,6 @@ class RenamerState extends CollectingJobState<RenamerProgressEvent, AssetIssue> 
         ...Object.keys(ASSET_LABELS).map((type) => `type:${type}`),
         ...Object.keys(ISSUE_STATUSES).map((status) => `status:${status}`),
       ],
-      failureMessage: "Asset scan failed",
       // Only a suggestion named for its slot, with the slot free, is renamed
       // without a second look. A conflict can still be chosen, to delete it.
       preselect: (issue) => !issue.potential_false_positive && !issue.conflict,

@@ -46,33 +46,24 @@ ALL_KINDS: frozenset[ServerAsset] = frozenset(ServerAsset)
 def _in_scope(
     items: list[MediaItem],
     *,
-    real_roots_by_media_type: Mapping[MediaType, tuple[str, ...]] | None,
-    folder_paths: set[str] | None,
+    real_roots_by_media_type: Mapping[MediaType, tuple[str, ...]],
 ) -> list[MediaItem]:
     """Keep the items whose folders are in scope, in one worker-thread call."""
     return [
         item
         for item in items
         if item.folder_path
-        and (folder_paths is None or real_path(item.folder_path) in folder_paths)
-        and (
-            real_roots_by_media_type is None
-            or is_within_roots(
-                item.folder_path, real_roots_by_media_type.get(item.media_type, ())
-            )
+        and is_within_roots(
+            item.folder_path, real_roots_by_media_type.get(item.media_type, ())
         )
     ]
-
-
-def _real_paths(paths: Collection[str | Path]) -> set[str]:
-    return {real_path(path) for path in paths}
 
 
 def _real_roots(
     roots_by_media_type: Mapping[MediaType, Collection[str | Path]],
 ) -> dict[MediaType, tuple[str, ...]]:
     return {
-        media_type: tuple(_real_paths(roots))
+        media_type: tuple({real_path(root) for root in roots})
         for media_type, roots in roots_by_media_type.items()
     }
 
@@ -154,7 +145,7 @@ class LocalAssets:
         item_id: int,
         *,
         source: LibraryChangeSource,
-        kinds: Collection[ServerAsset] = ALL_KINDS,
+        kinds: Collection[ServerAsset],
     ) -> bool:
         """Refresh one item under its asset lock and publish a visible change."""
         async with self.asset_storage.asset_locks.acquire(item_id):
@@ -170,24 +161,14 @@ class LocalAssets:
         *,
         source: LibraryChangeSource,
         kinds: Collection[ServerAsset] = ALL_KINDS,
-        media_type: MediaType | None = None,
-        library_id: str | None = None,
-        library_ids: list[str] | None = None,
         item_ids: Collection[int] | None = None,
         roots_by_media_type: Mapping[MediaType, Collection[str | Path]] | None = None,
-        folder_paths: Collection[str | Path] | None = None,
         read: Callable[[int], Awaitable[None]] | None = None,
     ) -> None:
         """Refresh every visible item in scope and publish each changed record.
 
         *read* is told how many items each page refreshed, as it is refreshed.
         """
-        selected_ids = list(dict.fromkeys(item_ids)) if item_ids is not None else None
-        selected_paths = (
-            await owned_thread(_real_paths, folder_paths)
-            if folder_paths is not None
-            else None
-        )
         real_roots = (
             await owned_thread(_real_roots, roots_by_media_type)
             if roots_by_media_type is not None
@@ -196,21 +177,15 @@ class LocalAssets:
         after_id = 0
         while True:
             async with self._database.read_session() as session:
-                candidates = await MediaItemRepository(
-                    session
-                ).list_visible_with_folder_paths(
-                    after_id=after_id,
-                    limit=PAGE_SIZE,
-                    media_type=media_type,
-                    library_id=library_id,
-                    library_ids=library_ids,
-                    item_ids=selected_ids,
+                candidates = await MediaItemRepository(session).list_with_folder_paths(
+                    item_ids=item_ids, after_id=after_id, limit=PAGE_SIZE
                 )
-            items = await owned_thread(
-                _in_scope,
-                candidates,
-                real_roots_by_media_type=real_roots,
-                folder_paths=selected_paths,
+            items = (
+                candidates
+                if real_roots is None
+                else await owned_thread(
+                    _in_scope, candidates, real_roots_by_media_type=real_roots
+                )
             )
             seasons_by_item = await self._seasons_by_item(items, kinds)
             work = [

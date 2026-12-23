@@ -37,7 +37,7 @@ function collectionDownload(id: string): DownloadJobEvent {
     stage: null,
     step: null,
     steps: null,
-    unchanged: null,
+    unchanged: false,
     job: {
       id,
       kind: "download",
@@ -79,7 +79,7 @@ describe("realtime REST cache policy", () => {
     expect(rest.invalidateTags).toHaveBeenCalledExactlyOnceWith(["collections", "catalog"]);
     expect(rest.invalidateCollectionLinks).toHaveBeenCalledOnce();
     rest.invalidateTags.mockClear();
-    syncState.handleStarted(syncEvent({}));
+    syncState.apply(syncEvent("started"));
     applyRestCachePolicy(message("collection.updated", { collection_id: 2, titles: true }));
     expect(rest.invalidateTags).not.toHaveBeenCalled();
     applyRestCachePolicy(message("collections.changed", null));
@@ -164,13 +164,13 @@ describe("realtime REST cache policy", () => {
     ["assets.themes.stopped", ["library", "collections"]],
     ["assets.themes.failed", ["library", "collections"]],
   ] as const)("marks the data a %s event changes stale", (event, tags) => {
-    applyRestCachePolicy(message(event, syncEvent()));
+    applyRestCachePolicy(message(event, syncEvent("completed")));
 
     expect(rest.invalidateTags).toHaveBeenCalledExactlyOnceWith(tags);
   });
 
   it("leaves the caches alone for progress events", () => {
-    applyRestCachePolicy(message("sync.progress", syncEvent({ done: 1 })));
+    applyRestCachePolicy(message("sync.progress", syncEvent("progress", { done: 1 })));
 
     expect(Object.values(rest).every((fn) => fn.mock.calls.length === 0)).toBe(true);
   });

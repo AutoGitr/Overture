@@ -12,5 +12,4 @@ async def get_realtime_snapshot(
     websockets: WebSocketsDep, snapshot: RealtimeSnapshotDep
 ) -> RealtimeSnapshot:
     """Return the current process-local realtime state."""
-    payload = await websockets.build_snapshot(snapshot)
-    return RealtimeSnapshot.model_validate(payload)
+    return await websockets.build_snapshot(snapshot.capture)

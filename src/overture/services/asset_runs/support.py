@@ -5,7 +5,6 @@ date before planning, so planning keeps only those still on disk.
 """
 
 lazy import asyncio
-lazy import logging
 lazy from collections.abc import AsyncGenerator, Awaitable, Callable
 lazy from contextlib import asynccontextmanager
 
@@ -32,7 +31,12 @@ lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.schemas.asset_runs import ThemeRunRequest
-lazy from overture.services.asset_runs.plan import RunParams, holds, kinds
+lazy from overture.services.asset_runs.plan import (
+    RunParams,
+    collections_in_scope,
+    holds,
+    kinds,
+)
 lazy from overture.services.downloads.collection_theme import theme_folders
 lazy from overture.services.downloads.queue import DownloadQueue, JobTarget
 lazy from overture.services.downloads.watch import DownloadWatch
@@ -44,8 +48,6 @@ lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.threads import owned_thread
 lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
-
-logger = logging.getLogger(__name__)
 
 #: Targets whose sources are asked at once. Asking mostly waits on image
 #: downloads or a yt-dlp search, so a few overlap without flooding providers.
@@ -124,17 +126,7 @@ async def _refresh_collection_theme_folders(
         for provider in provider_registry.collection_providers()
     ):
         return
-    after = 0
-    while True:
-        async with database.read_session() as session:
-            rows = await CollectionRepository(session).run_targets(
-                after=after,
-                collection_ids=params.collection_ids,
-                collection_groups=params.collection_groups,
-                include_unmonitored=params.include_unmonitored,
-            )
-        if not rows:
-            return
+    async for rows in collections_in_scope(params, database=database):
         for row in rows:
             if holds(read_asset(row, ServerAsset.THEME)):
                 # A failure is met again, and reported, when the target is visited.
@@ -148,7 +140,6 @@ async def _refresh_collection_theme_folders(
                         database=database,
                     ),
                 )
-        after = rows[-1].id or after
 
 
 async def refresh_scope(
@@ -315,36 +306,17 @@ async def report_downloads(
     """
 
     async def publish() -> None:
-        async for outcome in watch.stream():
+        async for download in watch.stream():
             job.tally.settled += 1
-            if outcome.cancelled:
-                await job.report(
-                    JobOutcome.SKIPPED,
-                    outcome.target,
-                    "download cancelled before it finished",
-                    finished=False,
-                )
-            elif outcome.error:
-                await job.report(
-                    JobOutcome.ERROR,
-                    outcome.target,
-                    f"download failed: {outcome.error}",
-                    finished=False,
-                )
-            elif outcome.unchanged:
-                await job.report(
-                    JobOutcome.DOWNLOADED,
-                    outcome.target,
-                    "download is identical to the local file; kept on disk",
-                    finished=False,
-                )
-            else:
-                await job.report(
-                    JobOutcome.DOWNLOADED,
-                    outcome.target,
-                    outcome.destination,
-                    finished=False,
-                )
+            outcome, reason = JobOutcome.DOWNLOADED, download.destination
+            if download.cancelled:
+                outcome = JobOutcome.SKIPPED
+                reason = "download cancelled before it finished"
+            elif download.error:
+                outcome, reason = JobOutcome.ERROR, f"download failed: {download.error}"
+            elif download.unchanged:
+                reason = "download is identical to the local file; kept on disk"
+            await job.report(outcome, download.target, reason, finished=False)
             if job.stop_requested():
                 return
 
@@ -359,13 +331,8 @@ async def report_downloads(
             yield
         finally:
             watch.close()
+            await asyncio.wait((reporter, stopper), return_when=asyncio.FIRST_COMPLETED)
             if job.stop_requested():
-                job.context.stop_event.set()
-            done, _ = await asyncio.wait(
-                (reporter, stopper), return_when=asyncio.FIRST_COMPLETED
-            )
-            if stopper in done or job.stop_requested():
-                job.context.stop_event.set()
                 await stopper
                 # A match already in flight may queue a job after the first
                 # cancellation. Matching is over, so this is the final set.

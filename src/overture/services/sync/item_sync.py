@@ -35,6 +35,7 @@ lazy from overture.services.sync.art_urls import (
 )
 lazy from overture.services.sync.season_sync import upsert_seasons
 lazy from overture.services.sync.tmdb_enrichment import record_tmdb_facts
+lazy from overture.utils.path import folder_key
 lazy from overture.utils.time import utc_now
 
 
@@ -122,7 +123,7 @@ async def find_existing_item(
     server_id: int,
     server_item: ServerItem,
     *,
-    exclude_item_ids: set[int] | None = None,
+    exclude_item_ids: set[int] | None,
     for_update: bool = True,
 ) -> MediaItem | None:
     """Find the title a server's item is a copy of.
@@ -332,9 +333,8 @@ class ItemUpdate:
 
 @dataclass(slots=True, frozen=True)
 class RecordedCopy:
-    """A server's copy as a sync recorded it."""
+    """What recording a server's copy found of the copy it had recorded before."""
 
-    copy: MediaItemCopy
     #: The server held the title under another item: what it shows for it
     #: replaces what it showed.
     replaced: bool
@@ -382,7 +382,7 @@ async def record_copy(
     copy.credits_etag = server_item.credits_etag
     session.add(copy)
     await session.flush()
-    return RecordedCopy(copy, replaced, left)
+    return RecordedCopy(replaced, left)
 
 
 async def apply_server_metadata(
@@ -479,14 +479,10 @@ def _ids_conflict(item: MediaItem, server_item: ServerItem) -> bool:
 
 
 def _has_metadata_conflict(item: MediaItem, server_item: ServerItem) -> bool:
-    """Return True if item has conflicting external GUIDs or folder paths."""
-    if _ids_conflict(item, server_item):
-        return True
-
-    if server_item.folder_path and item.folder_path:
-        p1 = server_item.folder_path.rstrip("/\\").replace("\\", "/").lower()
-        p2 = item.folder_path.rstrip("/\\").replace("\\", "/").lower()
-        if p1 != p2:
-            return True
-
-    return False
+    """Whether the server names an ID or a folder the title holds a different one of."""
+    return _ids_conflict(item, server_item) or bool(
+        server_item.folder_path
+        and item.folder_path
+        and folder_key(server_item.folder_path).lower()
+        != folder_key(item.folder_path).lower()
+    )

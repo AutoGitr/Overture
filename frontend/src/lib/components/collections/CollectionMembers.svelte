@@ -233,7 +233,6 @@
 <style>
   .server-heading {
     display: flex;
-    margin: 0;
   }
 
   .add-member {
@@ -250,8 +249,6 @@
   }
   .member-list {
     list-style: none;
-    padding: 0;
-    margin: 0;
   }
   .member-row {
     display: flex;

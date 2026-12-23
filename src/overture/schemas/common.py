@@ -10,7 +10,6 @@ lazy from overture.domain import JobKind, JobOutcome, LifecycleStatus
 lazy from overture.schemas.base import PositiveId, PublicText, StrictBaseModel
 lazy from overture.schemas.job_log import JobLogEntry
 lazy from overture.schemas.validators import UniqueList
-lazy from overture.utils.types import JsonValue
 
 
 class MediaFolderScope(StrictBaseModel):
@@ -134,54 +133,45 @@ class JobMetadata(StrictBaseModel):
 
     kind: JobKind
     status: LifecycleStatus
-    id: str | None = None
-    target: dict[str, JsonValue] | None = None
     error: PublicError | None = None
 
 
 class JobEnvelope(StrictBaseModel):
-    """Optional top-level job envelope for long-running work events."""
+    """What every event of a background run says about the run."""
 
-    job: JobMetadata | None = None
-    done: int | None = Field(
-        default=None, description="Targets the run has finished with."
+    job: JobMetadata
+    run_id: str = Field(
+        description="The persisted run whose log and findings the job pages."
     )
+    started_at: datetime
+    finished_at: datetime | None = None
+    done: int = Field(default=0, description="Targets the run has finished with.")
     total: int | None = Field(
         default=None,
         description="Targets the run will report on; unset while it plans.",
     )
-    read: int | None = Field(
-        default=None,
+    read: int = Field(
+        default=0,
         description="Targets the run has read so far while it plans its work.",
     )
-    started_at: datetime | None = None
-    finished_at: datetime | None = None
     log: JobLogEntry | None = Field(
         default=None, description="The entry this event adds to the job's log."
-    )
-    run_id: str | None = Field(
-        default=None,
-        description="The persisted run whose log and findings the job pages.",
     )
     schedule: str | None = Field(
         default=None,
         description="The saved schedule that started the run; none if started by hand.",
     )
-    log_total: int | None = Field(
-        default=None,
-        description="Lines in the run's log, including the one this event adds.",
-    )
-    log_outcomes: dict[JobOutcome, int] | None = Field(
-        default=None,
+    log_outcomes: dict[JobOutcome, int] = Field(
+        default_factory=dict[JobOutcome, int],
         description="The run's log lines per outcome, with the one this event adds.",
     )
-    log_targets: dict[JobOutcome, int] | None = Field(
-        default=None,
+    log_targets: dict[JobOutcome, int] = Field(
+        default_factory=dict[JobOutcome, int],
         description="The targets the run's log lines name per outcome, with the "
         "ones this event adds; a line can sum up several.",
     )
-    log_servers: dict[int, dict[JobOutcome, int]] | None = Field(
-        default=None,
+    log_servers: dict[int, dict[JobOutcome, int]] = Field(
+        default_factory=dict[int, dict[JobOutcome, int]],
         description="The run's log lines about each media server, by its "
         "number and outcome, with the one this event adds.",
     )

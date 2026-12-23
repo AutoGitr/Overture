@@ -8,29 +8,16 @@ lazy from datetime import datetime
 lazy from functools import partial
 lazy from typing import Any
 
-lazy from sqlmodel import col, select
-
 lazy from overture.db.models.job_result import JobRun
 lazy from overture.db.session import Database
-lazy from overture.domain import LifecycleStatus, SnapshotClearStatus
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
-lazy from overture.jobs.runner import JOB_STREAMED_KEYS, JobContext, JobPersistence
+lazy from overture.domain import JobKind, LifecycleStatus, SnapshotClearStatus
+lazy from overture.jobs.results import STREAMED_KEYS
+lazy from overture.jobs.runner import JobBody, JobContext, JobPersistence
 lazy from overture.schemas.common import JobEnvelope
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.text import sentence_case
-lazy from overture.utils.time import utc_now
 lazy from overture.utils.waiting import background_context
 lazy from overture.ws.events import EventPublisher
-
-#: What a run keeps in its payload for itself, which a client never reads.
-JOB_INTERNAL_KEYS = JOB_STREAMED_KEYS | {
-    "log",
-    "job",
-    "error",
-    "started_at",
-    "finished_at",
-}
-
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +32,7 @@ class JobSnapshot:
     @property
     def failed(self) -> bool:
         """Whether the event reports a failed run."""
-        return self.event.endswith(".failed")
+        return self.payload.job.status is LifecycleStatus.FAILED
 
 
 #: How long a stopped job may keep its slot before the task is cancelled.
@@ -53,16 +40,6 @@ class JobSnapshot:
 #: cooperative run is never cut short; short enough that one stuck in a call
 #: that never returns still frees the slot while the user is watching.
 STOP_GRACE_SECONDS = 60.0
-
-
-def _summary_payload(snapshot: JobSnapshot | None) -> dict[str, object]:
-    """Keep counters and result references without replaying a streamed batch."""
-    if snapshot is None:
-        return {}
-    payload: dict[str, object] = snapshot.payload.model_dump(
-        mode="json", exclude=set(JOB_INTERNAL_KEYS)
-    )
-    return payload
 
 
 class ManagedBackgroundJob:
@@ -78,23 +55,17 @@ class ManagedBackgroundJob:
     """
 
     def __init__(
-        self,
-        lifecycle: ManagedJobLifecycle,
-        publisher: EventPublisher,
-        *,
-        database: Database | None = None,
+        self, kind: JobKind, publisher: EventPublisher, *, database: Database
     ) -> None:
-        """Bind one job slot to the lifecycle events its runs publish."""
-        self.lifecycle = lifecycle
-        self.name = lifecycle.kind.label
+        self.kind = kind
+        self.name = kind.label
         self.publisher = publisher
         self._database = database
         self.task: asyncio.Task[None] | None = None
         #: The latest run's terminal event, until it is cleared or a run starts.
         self.final_snapshot: JobSnapshot | None = None
-        #: The running run's latest progress event.
+        #: The running run's latest event, as progress.
         self.resume_snapshot: JobSnapshot | None = None
-        self.started_at: datetime | None = None
         self._stop_event = asyncio.Event()
         self._shutdown_event = asyncio.Event()
         self._teardown: set[asyncio.Task[None]] = set()
@@ -102,11 +73,6 @@ class ManagedBackgroundJob:
         self._idle = asyncio.Event()
         self._idle.set()
         self._closed = False
-
-    @property
-    def stop_requested(self) -> bool:
-        """Whether the current run has been asked to stop."""
-        return self._stop_event.is_set()
 
     @property
     def running(self) -> bool:
@@ -138,18 +104,15 @@ class ManagedBackgroundJob:
         while pending := {task for task in self._teardown if not task.done()}:
             await asyncio.wait(pending)
 
-    async def start_when_idle(
-        self,
-        job_factory: Callable[[JobContext], Coroutine[Any, Any, None]],
-    ) -> asyncio.Task[None]:
+    async def start_when_idle(self, body: JobBody) -> asyncio.Task[None]:
         """Wait for the slot, start the job in it, and return its task."""
-        while (task := self.start_with_context(job_factory)) is None:
+        while (task := self.start_with_context(body)) is None:
             await self.wait_idle()
         return task
 
     async def run_when_idle(
         self,
-        job_factory: Callable[[JobContext], Coroutine[Any, Any, None]],
+        body: JobBody,
         *,
         on_start: Callable[[asyncio.Task[None]], None] | None = None,
     ) -> None:
@@ -160,7 +123,7 @@ class ManagedBackgroundJob:
         cancellation raises :class:`RuntimeError` here instead of cancelling
         the caller.
         """
-        task = await self.start_when_idle(job_factory)
+        task = await self.start_when_idle(body)
         if on_start is not None:
             on_start(task)
         await asyncio.wait([task])
@@ -169,38 +132,33 @@ class ManagedBackgroundJob:
         if (failure := task.exception()) is not None:
             raise RuntimeError(f"{self.name} failed") from failure
 
-    def start_with_context(
-        self,
-        job_factory: Callable[[JobContext], Coroutine[Any, Any, None]],
-    ) -> asyncio.Task[None] | None:
+    def start_with_context(self, body: JobBody) -> asyncio.Task[None] | None:
         """Start the job and return its task, or ``None`` while one is running."""
         if self._closed:
             raise ConflictError(f"{self.name} is stopping")
         if self.running:
             return None
 
+        self._idle.clear()
+        context = self.new_run()
+        task = asyncio.create_task(body(context), context=background_context())
+        self.task = task
+        task.add_done_callback(partial(self._on_done, context))
+        return task
+
+    def new_run(self) -> JobContext:
+        """Return the context of a run that starts now and replaces the last one."""
         self._stop_event = asyncio.Event()
         self._shutdown_event = asyncio.Event()
         self.final_snapshot = None
         self.resume_snapshot = None
-        self._idle.clear()
-        self.started_at = utc_now()
-        context = JobContext(
-            lifecycle=self.lifecycle,
-            started_at=self.started_at,
+        return JobContext(
+            persistence=JobPersistence(self._database, self.kind),
+            publisher=self.publisher,
+            remember=self.remember,
             stop_event=self._stop_event,
             shutdown_event=self._shutdown_event,
-            save_snapshot=self.save_snapshot,
-            save_resume_snapshot=self.save_resume_snapshot,
-            publisher=self.publisher,
-            persistence=JobPersistence(self._database, self.lifecycle, self.started_at)
-            if self._database is not None
-            else None,
         )
-        task = asyncio.create_task(job_factory(context), context=background_context())
-        self.task = task
-        task.add_done_callback(partial(self._on_done, context))
-        return task
 
     def request_stop(self) -> bool:
         """Ask the running job to stop, and return whether one was running.
@@ -230,14 +188,23 @@ class ManagedBackgroundJob:
         )
         task.cancel()
 
-    def save_snapshot(self, event: str, payload: JobEnvelope) -> None:
-        """Remember the latest final payload so clients can restore after reload."""
-        self.final_snapshot = JobSnapshot(event, payload)
-        self.resume_snapshot = None
+    def remember(self, event: str, payload: JobEnvelope) -> None:
+        """Keep a run's latest event, so a page loaded now shows where it stands.
 
-    def save_resume_snapshot(self, event: str, payload: JobEnvelope) -> None:
-        """Remember the latest running payload so clients can resume after reload."""
-        self.resume_snapshot = JobSnapshot(event, payload)
+        A run under way is resumed from its figures, whichever event had them,
+        so its first event is kept as progress too.
+        """
+        if payload.job.status.terminal:
+            self.final_snapshot = JobSnapshot(event, payload)
+            self.resume_snapshot = None
+            return
+        progress = LifecycleStatus.PROGRESS
+        self.resume_snapshot = JobSnapshot(
+            f"{self.kind.event_prefix}.{progress}",
+            payload.model_copy(
+                update={"job": payload.job.model_copy(update={"status": progress})}
+            ),
+        )
 
     def final_for(self, expected_finished_at: datetime) -> JobSnapshot | None:
         """Return the terminal snapshot a client token names, if it is current."""
@@ -246,10 +213,6 @@ class ManagedBackgroundJob:
             return None
         return final
 
-    def has_final_snapshot(self, expected_finished_at: datetime) -> bool:
-        """Return whether the current terminal snapshot matches a client token."""
-        return self.final_for(expected_finished_at) is not None
-
     def clear_final_snapshot(
         self,
         expected_finished_at: datetime,
@@ -257,27 +220,16 @@ class ManagedBackgroundJob:
         """Clear a matching terminal snapshot without discarding a newer result."""
         if self.final_snapshot is None:
             return "empty"
-        if not self.has_final_snapshot(expected_finished_at):
+        if self.final_for(expected_finished_at) is None:
             return "stale"
         self.final_snapshot = None
         return "cleared"
 
     async def clear_result(self, expected_finished_at: datetime) -> SnapshotClearStatus:
         """Retire the named result, stored and in memory, and tell the clients."""
-        final = self.final_for(expected_finished_at)
-        if final is not None and self._database is not None:
+        if (final := self.final_for(expected_finished_at)) is not None:
             async with self._database.write_session() as session:
-                if final.payload.run_id is not None:
-                    run = await session.get(JobRun, final.payload.run_id)
-                else:
-                    run = (
-                        await session.exec(
-                            select(JobRun).where(
-                                JobRun.kind == self.lifecycle.kind,
-                                col(JobRun.finished_at) == expected_finished_at,
-                            )
-                        )
-                    ).one_or_none()
+                run = await session.get(JobRun, final.payload.run_id)
                 if run is not None:
                     run.cleared = True
                     session.add(run)
@@ -289,7 +241,7 @@ class ManagedBackgroundJob:
             if status != "cleared":
                 return None
             return "job.snapshot.cleared", {
-                "kind": self.lifecycle.kind,
+                "kind": self.kind,
                 "finished_at": expected_finished_at,
             }
 
@@ -306,46 +258,16 @@ class ManagedBackgroundJob:
         if snapshot is not None and snapshot.payload.finished_at is not None:
             await self.clear_result(snapshot.payload.finished_at)
 
-    def patch_final_snapshot(
-        self,
-        expected_finished_at: datetime,
-        patcher: Callable[[dict[str, object]], dict[str, object]],
-    ) -> tuple[str, JobEnvelope] | None:
-        """Patch a matching terminal snapshot's JSON; return its event and payload."""
-        final = self.final_for(expected_finished_at)
-        if final is None:
-            return None
-        payload = type(final.payload).model_validate(
-            patcher(final.payload.model_dump(mode="json"))
-        )
-        self.save_snapshot(final.event, payload)
-        return final.event, payload
-
     def _on_done(self, context: JobContext, task: asyncio.Task[None]) -> None:
         """Observe completion while retaining the slot through finalization."""
-        failure = None if task.cancelled() else task.exception()
-        self._spawn(self._finalize(context, task, failure))
+        self._spawn(self._finalize(context, task))
 
-    async def _finalize(
-        self,
-        context: JobContext,
-        task: asyncio.Task[None],
-        failure: BaseException | None,
-    ) -> None:
+    async def _finalize(self, context: JobContext, task: asyncio.Task[None]) -> None:
+        failure = None if task.cancelled() else task.exception()
         try:
             if self.final_snapshot is None:
-                status = (
-                    LifecycleStatus.STOPPED
-                    if task.cancelled()
-                    else LifecycleStatus.FAILED
-                    if failure
-                    else LifecycleStatus.COMPLETED
-                )
                 await self._publish_unfinished(
-                    context,
-                    status,
-                    error="Background operation failed" if failure else None,
-                    exc=failure,
+                    context, failure, cancelled=task.cancelled()
                 )
             elif failure is not None:
                 logger.error(
@@ -361,12 +283,7 @@ class ManagedBackgroundJob:
             self._idle.set()
 
     async def _publish_unfinished(
-        self,
-        context: JobContext,
-        status: LifecycleStatus,
-        *,
-        error: str | None = None,
-        exc: BaseException | None = None,
+        self, context: JobContext, failure: BaseException | None, *, cancelled: bool
     ) -> None:
         """Publish the terminal event for a run whose body never sent one.
 
@@ -374,17 +291,22 @@ class ManagedBackgroundJob:
         result itself (an incremental sync poll does), so only a run that was
         stopped or failed is written to the container log here.
         """
+        if failure is not None:
+            status, error = LifecycleStatus.FAILED, "Background operation failed"
+        elif cancelled:
+            status, error = LifecycleStatus.STOPPED, None
+        else:
+            status, error = LifecycleStatus.COMPLETED, None
+        latest = self.resume_snapshot
         try:
             await context.publish_lifecycle(
                 status,
-                {
-                    **_summary_payload(self.resume_snapshot),
-                    "error": error,
-                    "finished_at": utc_now(),
-                },
+                {}
+                if latest is None
+                else latest.payload.model_dump(exclude=STREAMED_KEYS),
+                error=error,
+                exc=failure,
                 quiet=status is LifecycleStatus.COMPLETED,
-                exc=exc,
-                snapshot=True,
             )
         except Exception:
             logger.exception("Could not publish the %s %s event", self.name, status)

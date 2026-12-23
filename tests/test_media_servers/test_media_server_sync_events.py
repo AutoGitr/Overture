@@ -1,7 +1,7 @@
 """Media-server sync library event behavior."""
 
 lazy import os
-lazy from collections.abc import AsyncIterator, Callable, Collection
+lazy from collections.abc import AsyncIterator, Collection
 lazy from datetime import UTC, datetime
 lazy from pathlib import Path
 lazy from typing import Any, override
@@ -39,7 +39,11 @@ lazy from tests.helpers.media_servers import (
     server_of,
 )
 lazy from tests.helpers.publishers import NullEventPublisher
-lazy from tests.helpers.runtime_helpers import NoopDownloads, make_local_assets
+lazy from tests.helpers.runtime_helpers import (
+    NoopDownloads,
+    RecordingPublisher,
+    make_local_assets,
+)
 lazy from tests.helpers.sync_helpers import RecordedReport, sync_full
 lazy from tests.helpers.term_helpers import assign
 
@@ -434,23 +438,7 @@ async def test_sync_emits_targeted_upserts_and_removals(
     app_config: Settings,
     database: Database,
 ) -> None:
-    events: list[tuple[str, object]] = []
-
-    class RecordingPublisher:
-        async def broadcast(
-            self, event: str, payload: Any = None, **_kwargs: object
-        ) -> None:
-            events.append((event, payload))
-
-        async def broadcast_built(
-            self, builder: Callable[[], tuple[str, Any] | None]
-        ) -> bool:
-            built = builder()
-            if built is None:
-                return False
-            event, payload = built
-            events.append((event, payload))
-            return True
+    publisher = RecordingPublisher()
 
     async with isolated_session_factory() as session:
         session.add_all(
@@ -572,12 +560,12 @@ async def test_sync_emits_targeted_upserts_and_removals(
     assert out_of_scope is not None
     assert out_of_scope.server_removed_at is None
 
-    event_names = [event for event, _ in events]
+    event_names = [event for event, _ in publisher.events]
     assert event_names.count("library.item.upserted") == 3
     assert event_names.count("library.item.removed") == 1
     upserted_titles: list[str] = []
     removed_ids: list[int] = []
-    for event, payload in events:
+    for event, payload in publisher.events:
         assert is_object(payload)
         if event == "library.item.upserted":
             item_payload = payload["item"]
@@ -599,7 +587,7 @@ async def test_sync_emits_upsert_when_only_asset_state_changes(
     app_config: Settings,
     database: Database,
 ) -> None:
-    events: list[tuple[str, object]] = []
+    publisher = RecordingPublisher()
 
     async def probe(_path: Path) -> ThemeAudioMetadata:
         assert not database.write_lock.locked()
@@ -608,22 +596,6 @@ async def test_sync_emits_upsert_when_only_asset_state_changes(
     monkeypatch.setattr(
         "overture.services.local_assets.theme.ffprobe_theme_metadata", probe
     )
-
-    class RecordingPublisher:
-        async def broadcast(
-            self, event: str, payload: Any = None, **_kwargs: object
-        ) -> None:
-            events.append((event, payload))
-
-        async def broadcast_built(
-            self, builder: Callable[[], tuple[str, Any] | None]
-        ) -> bool:
-            built = builder()
-            if built is None:
-                return False
-            event, payload = built
-            events.append((event, payload))
-            return True
 
     movie_dir = tmp_path / "Movie"
     movie_dir.mkdir()
@@ -664,7 +636,7 @@ async def test_sync_emits_upsert_when_only_asset_state_changes(
     assert outcomes[JobOutcome.ERROR] == 0, outcomes.lines
     upserts: list[dict[str, Any]] = [
         payload
-        for event, payload in events
+        for event, payload in publisher.events
         if event == "library.item.upserted" and isinstance(payload, dict)
     ]
     assert len(upserts) == 1
@@ -680,21 +652,25 @@ async def test_sync_emits_upsert_when_only_asset_state_changes(
 
     # Replacing only the theme must publish its new hash, even when presence
     # and saved provenance have not changed.
-    events.clear()
+    publisher.events.clear()
     (movie_dir / "theme.mp3").write_bytes(b"replacement theme audio")
     _, outcomes = await sync_full(reconciler, server_items, library_ids=["1:lib1"])
     assert outcomes[JobOutcome.ERROR] == 0, outcomes.lines
     replacements = [
-        payload for event, payload in events if event == "library.item.upserted"
+        payload
+        for event, payload in publisher.events
+        if event == "library.item.upserted"
     ]
     [replacement] = replacements
     assert is_object(replacement)
     replaced_hash = replacement["item"]["assets"]["theme"]["file"]["hash"]
     assert replaced_hash != original_hash
 
-    events.clear()
+    publisher.events.clear()
     await sync_full(reconciler, server_items, library_ids=["1:lib1"])
-    assert not [event for event, _ in events if event == "library.item.upserted"]
+    assert not [
+        event for event, _ in publisher.events if event == "library.item.upserted"
+    ]
 
     # A different folder can contain a different file with identical stat data.
     moved_dir = tmp_path / "Moved"

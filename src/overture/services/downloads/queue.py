@@ -76,6 +76,11 @@ class JobTarget:
     #: Which OvertureDB poster a collection poster link is contributed as.
     poster_style: CollectionPosterStyle | None = None
 
+    def __post_init__(self) -> None:
+        """Refuse a target that names not exactly one source."""
+        if (self.target_url is None) == (self.upload_hash is None):
+            raise ValueError("A download comes from a link or an upload")
+
     @classmethod
     def art(
         cls,
@@ -91,13 +96,10 @@ class JobTarget:
         The artwork comes from *url*, or from the uploaded image *upload_hash*.
 
         Raises:
-            ValueError: When a season slot names no season, or an item slot
-                one, or the target names not exactly one source.
+            ValueError: When a season slot names no season, or an item slot one.
         """
         if art_type.owned_by_season != (season_id is not None):
             raise ValueError("Season artwork requires a season belonging to the item")
-        if (url is None) == (upload_hash is None):
-            raise ValueError("Artwork comes from a link or an upload")
         return cls(
             JobType.ART,
             url,
@@ -120,16 +122,10 @@ class JobTarget:
         art_type: ArtType,
         url: str | None,
         *,
-        upload_hash: str | None = None,
+        upload_hash: str | None,
         poster_style: CollectionPosterStyle | None = None,
     ) -> Self:
-        """Target a collection's poster or background on each server's copy.
-
-        Raises:
-            ValueError: When the target names not exactly one source.
-        """
-        if (url is None) == (upload_hash is None):
-            raise ValueError("Artwork comes from a link or an upload")
+        """Target a collection's poster or background on each server's copy."""
         return cls(
             JobType.COLLECTION_ART,
             url,

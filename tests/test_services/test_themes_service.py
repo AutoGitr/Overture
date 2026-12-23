@@ -1,6 +1,6 @@
 """Theme search, selection and clearing through the owning service."""
 
-lazy from collections.abc import Callable, Sequence
+lazy from collections.abc import Sequence
 lazy from pathlib import Path
 lazy from typing import Any, override
 
@@ -30,6 +30,7 @@ lazy from tests.helpers.runtime_helpers import (
     NoopDownloads,
     NoopProviderRegistry,
     NoopYoutube,
+    RecordingPublisher,
     database_for,
     make_downloads,
     make_runtime,
@@ -215,27 +216,11 @@ async def test_theme_clear_forgets_the_selection_keeps_the_file_and_broadcasts(
     app_config: Settings,
 ) -> None:
     refreshed: list[str] = []
-    events: list[tuple[str, object]] = []
+    publisher = RecordingPublisher()
 
     class Provider:
         async def refresh_item(self, item_id: str, **_: object) -> None:
             refreshed.append(item_id)
-
-    class RecordingPublisher:
-        async def broadcast(
-            self, event: str, payload: Any = None, **_kwargs: object
-        ) -> None:
-            events.append((event, payload))
-
-        async def broadcast_built(
-            self, builder: Callable[[], tuple[str, Any] | None]
-        ) -> bool:
-            built = builder()
-            if built is None:
-                return False
-            event, payload = built
-            events.append((event, payload))
-            return True
 
     media_folder = tmp_path / "Movie"
     media_folder.mkdir()
@@ -256,7 +241,7 @@ async def test_theme_clear_forgets_the_selection_keeps_the_file_and_broadcasts(
     database = database_for(one_session(db_session))
     runtime = make_runtime(
         config_dir=tmp_path,
-        events=RecordingPublisher(),
+        events=publisher,
         provider_registry=NoopProviderRegistry(Provider()),
         app_config=app_config,
         database=database,
@@ -275,9 +260,9 @@ async def test_theme_clear_forgets_the_selection_keeps_the_file_and_broadcasts(
     assert theme_path.read_bytes() == b"theme"
     # Only the selection changed; nothing on disk or on the server did.
     assert refreshed == []
-    assert len(events) == 1
-    assert events[0][0] == "library.item.upserted"
-    payload = events[0][1]
+    assert len(publisher.events) == 1
+    assert publisher.events[0][0] == "library.item.upserted"
+    payload = publisher.events[0][1]
     assert is_object(payload)
     item_payload = payload["item"]
     assert is_object(item_payload)

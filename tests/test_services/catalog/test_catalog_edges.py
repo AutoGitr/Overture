@@ -33,7 +33,6 @@ lazy from overture.services.catalog.lookup import (
 )
 lazy from overture.utils.errors import UpstreamError
 lazy from overture.utils.hashing import sha256_digest
-lazy from overture.utils.time import utc_now
 lazy from tests.helpers.asset_run_helpers import disable_catalog
 lazy from tests.helpers.catalog_payloads import catalog_jsonl, catalog_payload
 lazy from tests.helpers.collection_helpers import stored_collection
@@ -273,7 +272,7 @@ async def test_replace_catalog_persists_entries_field_for_field(
     stage = tmp_path / "catalog.sqlite"
     source.write_bytes(catalog_jsonl(catalog_payload()))
     await staging.prepare(source, stage, app_config=app_config)
-    await staging.replace(db_session, stage, utc_now(), stats)
+    await staging.replace(db_session, stage, stats)
     await db_session.commit()
 
     assert stats.items == 2

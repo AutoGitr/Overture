@@ -1,18 +1,12 @@
-import type { AssetsArtJobEvent, AssetsThemesJobEvent } from "../../generated/ws";
+import type { AssetsJobEvent } from "../../generated/ws";
 import { JobLifecycleState } from "./jobLifecycleState.svelte";
 
 /**
  * An Assets art or theme run: what it decided for each item, and the downloads
  * it queued. `settled` counts the queued downloads that have ended.
  */
-export class AssetsJobState<
-  T extends AssetsArtJobEvent | AssetsThemesJobEvent,
-> extends JobLifecycleState<T> {
+export class AssetsJobState extends JobLifecycleState {
   settled = $state(0);
-
-  constructor(failureMessage: string) {
-    super({ failureMessage });
-  }
 
   /** The queued downloads that are still waiting or running. */
   get unsettled(): number {
@@ -29,15 +23,16 @@ export class AssetsJobState<
     return this.running && this.total !== null && this.done >= this.total && this.unsettled > 0;
   }
 
-  protected override absorb(data: T): void {
-    this.settled = data.settled ?? this.settled;
+  override apply(event: AssetsJobEvent) {
+    super.apply(event);
+    this.settled = event.settled;
   }
 
-  protected override resetLifecycle() {
-    super.resetLifecycle();
+  override reset() {
+    super.reset();
     this.settled = 0;
   }
 }
 
-export const assetsArtState = new AssetsJobState<AssetsArtJobEvent>("Art matching failed");
-export const assetsThemesState = new AssetsJobState<AssetsThemesJobEvent>("Theme matching failed");
+export const assetsArtState = new AssetsJobState();
+export const assetsThemesState = new AssetsJobState();

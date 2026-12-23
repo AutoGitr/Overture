@@ -224,35 +224,27 @@ async def test_run_targets_apply_scope_monitoring_and_id_pagination(
     assert await repo.list_run_targets(item_ids=[]) == []
     assert [
         item.id
-        for item in await repo.list_monitored_with_folder_paths(
-            item_ids=[1, 3], after_id=1, limit=1
+        for item in await repo.list_with_folder_paths(
+            item_ids=[1, 2, 3], after_id=1, limit=1, monitored=True
         )
     ] == [3]
-    assert await repo.list_monitored_with_folder_paths(item_ids=[]) == []
 
 
-async def test_visible_folder_queries_intersect_filters_and_include_unmonitored(
+async def test_folder_queries_page_through_their_scope_and_include_unmonitored(
     populated_repository: MediaItemRepository,
 ) -> None:
     repo = populated_repository
-    assert [item.id for item in await repo.list_visible_with_folder_paths()] == [
-        1,
-        2,
-        3,
+    pages: list[tuple[list[int] | None, int, list[int]]] = [
+        (None, 0, [1, 2]),
+        (None, 2, [3]),
+        ([2, 3], 0, [2, 3]),
+        ([], 0, []),
     ]
-    assert [
-        item.id
-        for item in await repo.list_visible_with_folder_paths(
-            media_type=MediaType.MOVIE,
-            library_id="1:movies",
-            library_ids=["1:movies"],
-            item_ids=[1, 2, 3],
-            after_id=1,
-            limit=1,
+    for item_ids, after_id, expected in pages:
+        page = await repo.list_with_folder_paths(
+            item_ids=item_ids, after_id=after_id, limit=2
         )
-    ] == [2]
-    assert await repo.list_visible_with_folder_paths(library_ids=[]) == []
-    assert await repo.list_visible_with_folder_paths(item_ids=[]) == []
+        assert [item.id for item in page] == expected
     assert [
         copy.item_id
         for copy in await CopyRepository(repo.session).identities(

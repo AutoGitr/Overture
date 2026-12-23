@@ -76,7 +76,7 @@ class RefusingPublisher(NullEventPublisher):
         event: str,
         payload: Any = None,
         *,
-        before_publish: Callable[[str, Any], None] | None = None,
+        before_publish: Callable[[], None] | None = None,
     ) -> None:
         raise RuntimeError("the hub is closed")
 

@@ -1,6 +1,7 @@
 """Download lifecycle event publishing."""
 
 lazy import logging
+lazy from functools import partial
 
 lazy from overture.catalog_contract.contract import ART_SOURCE_LABELS
 lazy from overture.db.models.download_job import DownloadJob
@@ -11,7 +12,7 @@ lazy from overture.domain import (
     JobOutcome,
     JobStatus,
 )
-lazy from overture.jobs.lifecycle import build_job_payload, publish_job_lifecycle
+lazy from overture.jobs.lifecycle import publish_job_event
 lazy from overture.jobs.progress_log import asset_target, log_entry
 lazy from overture.repositories.downloads import TitledJob
 lazy from overture.schemas.downloads import DownloadJobEvent
@@ -66,6 +67,29 @@ def job_target(job: DownloadJob, title: str | None) -> dict[str, int | str | Non
     }
 
 
+def _event(
+    job: DownloadJob,
+    status: DownloadStatus,
+    title: str | None,
+    *,
+    error: str | None = None,
+    **fields: object,
+) -> DownloadJobEvent:
+    """Return the event that reports *job* at *status*."""
+    return DownloadJobEvent.model_validate(
+        {
+            "job": {
+                "kind": JobKind.DOWNLOAD,
+                "status": status,
+                "id": job.id,
+                "target": job_target(job, title),
+                "error": {"message": error} if error else None,
+            },
+            **fields,
+        }
+    )
+
+
 def _download_label(job: DownloadJob, title: str | None) -> str:
     """Name a download the way job logs name their targets."""
     asset = job.art_type or "theme"
@@ -78,18 +102,14 @@ def _download_label(job: DownloadJob, title: str | None) -> str:
     return asset_target(title or f"item {job.media_item_id}", asset)
 
 
-def _log_outcome(
-    job: DownloadJob,
-    status: DownloadStatus,
-    title: str | None,
-    payload: dict[str, object],
-) -> None:
+def _log_outcome(job: DownloadJob, title: str | None, event: DownloadJobEvent) -> None:
     """Write a finished download's outcome to the container log as one line.
 
     The download service owns every file write, so a written file is info here
     while the Assets run that queued it mirrors the write at debug.
     """
-    if status is DownloadStatus.COMPLETED and payload.get("unchanged"):
+    status = event.job.status
+    if status is DownloadStatus.COMPLETED and event.unchanged:
         level, outcome = logging.DEBUG, JobOutcome.DOWNLOADED
         reason = "download is identical to the local file; kept on disk"
     elif status is DownloadStatus.COMPLETED:
@@ -97,7 +117,8 @@ def _log_outcome(
         reason = UPLOADED if job.job_type.for_collection else WRITTEN
     elif status is DownloadStatus.FAILED:
         level, outcome = logging.WARNING, JobOutcome.ERROR
-        reason = f"download failed: {payload.get('error') or 'unknown error'}"
+        error = event.job.error
+        reason = f"download failed: {error.message if error else 'unknown error'}"
     elif status is DownloadStatus.CANCELLED:
         level, outcome, reason = logging.INFO, JobOutcome.SKIPPED, "download cancelled"
     else:
@@ -119,18 +140,13 @@ class DownloadEventPublisher:
     ) -> list[DownloadJobEvent]:
         """Return named persisted job views merged with live progress events."""
         snapshots = {
-            job.id: DownloadJobEvent.model_validate(
-                build_job_payload(
-                    JobKind.DOWNLOAD,
-                    _STATUSES[job.status],
-                    event_job_id=job.id,
-                    target=job_target(job, title),
-                    payload={
-                        "percent": job.progress_percent,
-                        "stage": job.status,
-                        "error": job.error_message,
-                    },
-                )
+            job.id: _event(
+                job,
+                _STATUSES[job.status],
+                title,
+                error=job.error_message,
+                percent=job.progress_percent,
+                stage=job.status,
             )
             for job, title in jobs
         }
@@ -149,7 +165,8 @@ class DownloadEventPublisher:
         status: DownloadStatus,
         *,
         title: str | None,
-        **payload: object,
+        error: str | None = None,
+        **fields: object,
     ) -> None:
         """Publish a typed download lifecycle event.
 
@@ -157,16 +174,13 @@ class DownloadEventPublisher:
         a caller that cannot name one says so. A finished download is also
         written to the container log as one outcome line.
         """
-        _log_outcome(job, status, title, payload)
-        await publish_job_lifecycle(
-            JobKind.DOWNLOAD,
-            status,
-            DownloadJobEvent,
-            event_job_id=job.id,
-            target=job_target(job, title),
-            before_publish=self.remember_job_event,
-            publisher=self._publisher,
-            payload=payload,
+        event = _event(job, status, title, error=error, **fields)
+        _log_outcome(job, title, event)
+        await publish_job_event(
+            self._publisher,
+            f"{JobKind.DOWNLOAD.event_prefix}.{status}",
+            event,
+            partial(self.remember_job_event, event),
         )
 
     def remember_job_event(self, job_event: DownloadJobEvent) -> None:

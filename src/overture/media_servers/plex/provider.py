@@ -30,7 +30,6 @@ lazy from overture.media_servers.adapters import (
     ServerWebLinks,
     StreamMetadata,
     audio_layout_label,
-    server_path,
     stream_codec_label,
     stream_language_label,
 )
@@ -56,6 +55,7 @@ lazy from overture.media_servers.wire import (
     PlexMetadata,
     PlexStream,
 )
+lazy from overture.utils.path import server_path
 lazy from overture.utils.security import remove_sensitive_url_params
 lazy from overture.utils.time import parse_calendar_date, parse_utc_datetime
 

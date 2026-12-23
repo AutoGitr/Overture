@@ -17,7 +17,6 @@ Downloads report a second line when they settle: ``Downloaded``, ``Skipped``
 """
 
 lazy import dataclasses
-lazy import logging
 lazy from collections.abc import Awaitable, Callable
 lazy from contextlib import aclosing
 lazy from dataclasses import dataclass, field
@@ -97,8 +96,6 @@ lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.text import count_label
 
-logger = logging.getLogger(__name__)
-
 #: Why a run leaves a target that already holds the art or theme a source chose.
 ALREADY_IN_PLACE = "the saved selection is already in place"
 
@@ -156,7 +153,7 @@ class _Run:
         value: str | None,
         *,
         upload_hash: str | None = None,
-        poster_style: CollectionPosterStyle | None = None,
+        poster_style: CollectionPosterStyle | None,
     ) -> Callable[[], Awaitable[bool]]:
         """Return how to queue the download that makes *value* the target's asset."""
         return lambda: queue_download(
@@ -520,7 +517,7 @@ async def _run(
     """
     themes = isinstance(params, ThemeRunRequest)
     with downloads.watch() as watch:
-        async with run_managed_job(context, AssetsTally(), database=database) as job:
+        async with run_managed_job(context, AssetsTally()) as job:
             run = _Run(
                 job=job,
                 params=params,

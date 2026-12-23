@@ -12,7 +12,6 @@ lazy from overture.db.session import Database
 lazy from overture.domain import JobKind
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.jobs.gate import GateSide, LibraryGate
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import JobContext
 lazy from overture.jobs.slot import ManagedBackgroundJob
 lazy from overture.schemas.sync import (
@@ -37,8 +36,8 @@ lazy from tests.helpers.runtime_helpers import (
 lazy from tests.helpers.waits import HANG_GUARD
 
 
-def _job(kind: JobKind) -> ManagedBackgroundJob:
-    return ManagedBackgroundJob(ManagedJobLifecycle(kind), NullEventPublisher())
+def _job(kind: JobKind, database: Database) -> ManagedBackgroundJob:
+    return ManagedBackgroundJob(kind, NullEventPublisher(), database=database)
 
 
 def _held(release: asyncio.Event) -> Callable[[JobContext], Any]:
@@ -53,14 +52,16 @@ async def _finish(*jobs: ManagedBackgroundJob) -> None:
         await job.wait_idle()
 
 
-async def test_one_operation_runs_at_a_time_and_shares_the_gate_with_its_jobs() -> None:
+async def test_one_operation_runs_at_a_time_and_shares_the_gate_with_its_jobs(
+    database: Database,
+) -> None:
     gate = LibraryGate()
     art, themes, scan, audit, sync = (
-        _job(JobKind.ASSETS_ART),
-        _job(JobKind.ASSETS_THEMES),
-        _job(JobKind.RENAMER),
-        _job(JobKind.AUDIT),
-        _job(JobKind.SYNC),
+        _job(JobKind.ASSETS_ART, database),
+        _job(JobKind.ASSETS_THEMES, database),
+        _job(JobKind.RENAMER, database),
+        _job(JobKind.AUDIT, database),
+        _job(JobKind.SYNC, database),
     )
     release = asyncio.Event()
 
@@ -87,9 +88,9 @@ async def test_one_operation_runs_at_a_time_and_shares_the_gate_with_its_jobs() 
     await sync.shutdown()
 
 
-async def test_a_busy_slot_returns_the_gate_it_never_used() -> None:
+async def test_a_busy_slot_returns_the_gate_it_never_used(database: Database) -> None:
     gate = LibraryGate()
-    scan = _job(JobKind.RENAMER)
+    scan = _job(JobKind.RENAMER, database)
     release = asyncio.Event()
     assert gate.start("renamer", scan, _held(release))
 
@@ -100,9 +101,11 @@ async def test_a_busy_slot_returns_the_gate_it_never_used() -> None:
     assert gate.blocker("sync") is None
 
 
-async def test_a_scheduled_run_waits_for_the_other_side_and_reports_it() -> None:
+async def test_a_scheduled_run_waits_for_the_other_side_and_reports_it(
+    database: Database,
+) -> None:
     gate = LibraryGate()
-    scan, sync = _job(JobKind.RENAMER), _job(JobKind.SYNC)
+    scan, sync = _job(JobKind.RENAMER, database), _job(JobKind.SYNC, database)
     release_scan = asyncio.Event()
     reports: list[str | None] = []
     ran: list[str] = []
@@ -127,10 +130,12 @@ async def test_a_scheduled_run_waits_for_the_other_side_and_reports_it() -> None
     assert gate.blocker("renamer") is None
 
 
-async def test_a_waiting_run_holds_the_gate_while_its_slot_is_busy() -> None:
+async def test_a_waiting_run_holds_the_gate_while_its_slot_is_busy(
+    database: Database,
+) -> None:
     """Once the gate is free, the other side cannot slip in during the wait."""
     gate = LibraryGate()
-    art, sync = _job(JobKind.ASSETS_ART), _job(JobKind.SYNC)
+    art, sync = _job(JobKind.ASSETS_ART, database), _job(JobKind.SYNC, database)
     release_manual = asyncio.Event()
     reports: list[str | None] = []
 
@@ -153,9 +158,9 @@ async def test_a_waiting_run_holds_the_gate_while_its_slot_is_busy() -> None:
     assert gate.blocker("sync") is None
 
 
-async def test_a_cancelled_wait_releases_the_gate() -> None:
+async def test_a_cancelled_wait_releases_the_gate(database: Database) -> None:
     gate = LibraryGate()
-    art = _job(JobKind.ASSETS_ART)
+    art = _job(JobKind.ASSETS_ART, database)
     assert art.start_with_context(_held(asyncio.Event()))
     waiting = asyncio.create_task(
         gate.run("assets", art, _held(asyncio.Event()), report=lambda _reason: None)
@@ -207,7 +212,7 @@ async def test_manual_full_sync_is_refused_while_an_item_job_runs(
         database=database,
         config_dir=tmp_path,
     )
-    scan = _job(JobKind.RENAMER)
+    scan = _job(JobKind.RENAMER, database)
     release = asyncio.Event()
     assert gate.start("renamer", scan, _held(release))
 
@@ -255,7 +260,7 @@ async def test_queued_and_waiting_schedules_report_why_and_announce_changes(
             for name in ("First", "Second")
         )
     ]
-    scan = _job(JobKind.RENAMER)
+    scan = _job(JobKind.RENAMER, database)
     release = asyncio.Event()
     assert gate.start("renamer", scan, _held(release))
 

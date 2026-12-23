@@ -16,7 +16,6 @@ lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.domain import ArtType, JobKind, MediaType, ServerAsset, ServerType
 lazy from overture.integrations.tmdb import TMDBClient, TmdbDetails, TmdbSeason
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import run_managed_job
 lazy from overture.jobs.tally import JobTally
 lazy from overture.media_servers.adapters import ServerItem, ServerSection
@@ -38,8 +37,6 @@ lazy from tests.helpers.sync_helpers import (
     NoCollections,
     NoGroups,
 )
-
-LIFECYCLE = ManagedJobLifecycle(JobKind.SYNC)
 
 
 class TmdbStub(TMDBClient):
@@ -149,7 +146,7 @@ async def test_full_sync_without_server_refreshes_only_unconnected_shows(
             return SyncResult()
 
     for run in range(2):
-        probe = JobProbe(lifecycle=LIFECYCLE)
+        probe = JobProbe(JobKind.SYNC, database)
         await run_sync(
             probe.context,
             provider_registry=NoopProviderRegistry(EmptyServer()),
@@ -210,7 +207,7 @@ async def test_unconfigured_tmdb_and_show_linked_after_planning_are_skipped(
                 library_id="1:1",
             )
         )
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
     async with run_managed_job(probe.context, JobTally()) as job:
         await job.started()
         await job.planned(1)
@@ -254,7 +251,7 @@ async def test_a_show_tmdb_lost_or_changed_while_read_keeps_its_seasons(
                 for n in (1, 2)
             ]
         )
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
     async with run_managed_job(probe.context, JobTally()) as job:
         await service.run(await service.targets(), job)
         probe.request_stop()

@@ -89,31 +89,19 @@ async def test_an_item_scope_may_name_more_titles_than_sqlite_binds(
     repo = MediaItemRepository(db_session)
 
     assert await repo.item_folders(selected) == [("/media/movies/Alien", "movie")]
-    assert [
-        item.id for item in await repo.list_visible_with_folder_paths(item_ids=selected)
-    ] == [row_id(movie)]
+    page = await repo.list_with_folder_paths(item_ids=selected, after_id=0, limit=2)
+    assert [item.id for item in page] == [row_id(movie)]
 
 
-def test_item_folder_work_lists_movies_then_shows_by_name(tmp_path: Path) -> None:
-    work_path = tmp_path / "scan.sqlite"
-
-    count = scan.stage_item_folders(
-        [
-            ("/media/tv/Twin Peaks", MediaType.SHOW),
-            ("/media/movies/Zodiac", MediaType.MOVIE),
-            ("/media/tv/Atlanta", MediaType.SHOW),
-            ("/media/movies/Alien", MediaType.MOVIE),
-        ],
-        work_path,
-    )
-
-    assert count == 4
-    assert scan.scan_work_batch(work_path, 0) == [
-        (Path("/media/movies/Alien"), "movie"),
-        (Path("/media/movies/Zodiac"), "movie"),
-        (Path("/media/tv/Atlanta"), "show"),
-        (Path("/media/tv/Twin Peaks"), "show"),
+def test_selected_folders_are_scanned_movies_first_then_by_name() -> None:
+    folders = [
+        ("/media/movies/Alien", MediaType.MOVIE),
+        ("/media/movies/Zodiac", MediaType.MOVIE),
+        ("/media/tv/Atlanta", MediaType.SHOW),
+        ("/media/tv/Twin Peaks", MediaType.SHOW),
     ]
+
+    assert scan.item_folders(reversed(folders)) == folders
 
 
 async def test_audit_work_covers_only_the_selected_items(
@@ -145,22 +133,3 @@ async def test_audit_work_covers_only_the_selected_items(
     )
 
     assert targets == [AuditTarget(selected, ArtType.POSTER)]
-
-
-def test_scan_work_pages_every_folder_once_in_order(tmp_path: Path) -> None:
-    work_path = tmp_path / "scan.sqlite"
-    folders = [
-        (f"/media/movies/Film {index:03}", MediaType.MOVIE) for index in range(250)
-    ]
-    scan.stage_item_folders(list(reversed(folders)), work_path)
-
-    pages: list[list[tuple[Path, MediaType]]] = []
-    done = 0
-    while page := scan.scan_work_batch(work_path, done):
-        pages.append(page)
-        done += len(page)
-
-    assert [len(page) for page in pages] == [100, 100, 50]
-    assert [entry for page in pages for entry in page] == [
-        (Path(path), kind) for path, kind in folders
-    ]

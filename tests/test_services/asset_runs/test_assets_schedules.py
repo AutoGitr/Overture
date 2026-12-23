@@ -24,7 +24,6 @@ lazy from overture.domain import (
     ThemeRunSource,
 )
 lazy from overture.integrations.proxy import ProxyClientManager
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.registry import BackgroundJobRegistry
 lazy from overture.jobs.runner import JobContext
 lazy from overture.jobs.slot import ManagedBackgroundJob
@@ -120,7 +119,8 @@ def _assets_schedule_service(
         database=database,
     ).queue
     return AssetsService(
-        background_jobs=background_jobs or BackgroundJobRegistry(publisher),
+        background_jobs=background_jobs
+        or BackgroundJobRegistry(publisher, database=database),
         downloads=downloads,
         asset_locks=asset_storage.asset_locks,
         provider_registry=provider_registry,
@@ -150,19 +150,25 @@ def _assets_schedule_service(
 
 
 class FakeManagedJob(ManagedBackgroundJob):
-    def __init__(self, kind: JobKind, *, running: bool) -> None:
-        super().__init__(ManagedJobLifecycle(kind), NullEventPublisher())
-        self._running = running
+    """A slot that says whether it runs, and keeps whether it was asked to stop."""
 
-    @property
+    def __init__(self, kind: JobKind, *, running: bool) -> None:
+        super().__init__(kind, NullEventPublisher(), database=unused(Database))
+        self._running = running
+        self.stopped = False
+
     @override
-    def running(self) -> bool:
+    def request_stop(self) -> bool:
+        self.stopped = self._running
         return self._running
 
 
 class FakeBackgroundJobs(BackgroundJobRegistry):
+    art_match: FakeManagedJob
+    theme_match: FakeManagedJob
+
     def __init__(self, *, art_running: bool, themes_running: bool) -> None:
-        super().__init__(NullEventPublisher())
+        super().__init__(NullEventPublisher(), database=unused(Database))
         self.art_match = FakeManagedJob(JobKind.ASSETS_ART, running=art_running)
         self.theme_match = FakeManagedJob(JobKind.ASSETS_THEMES, running=themes_running)
 
@@ -186,8 +192,8 @@ async def test_stop_assets_run_stops_only_selected_running_jobs(
     response = service.stop_run(AssetsStopRequest(art=True, themes=False))
 
     assert response.status == Status.STOPPING
-    assert background_jobs.art_match.stop_requested is True
-    assert background_jobs.theme_match.stop_requested is False
+    assert background_jobs.art_match.stopped
+    assert not background_jobs.theme_match.stopped
 
 
 async def test_stop_assets_run_by_default_stops_all_running_jobs(
@@ -201,8 +207,8 @@ async def test_stop_assets_run_by_default_stops_all_running_jobs(
     response = service.stop_run(AssetsStopRequest())
 
     assert response.status == Status.STOPPING
-    assert background_jobs.art_match.stop_requested is True
-    assert background_jobs.theme_match.stop_requested is True
+    assert background_jobs.art_match.stopped
+    assert background_jobs.theme_match.stopped
 
 
 async def test_stop_assets_run_ignores_idle_or_unselected_jobs(
@@ -216,8 +222,8 @@ async def test_stop_assets_run_ignores_idle_or_unselected_jobs(
     response = service.stop_run(AssetsStopRequest(art=True, themes=False))
 
     assert response.status == Status.IDLE
-    assert background_jobs.art_match.stop_requested is False
-    assert background_jobs.theme_match.stop_requested is False
+    assert not background_jobs.art_match.stopped
+    assert not background_jobs.theme_match.stopped
 
 
 async def test_stop_assets_run_reports_no_selection(
@@ -231,8 +237,8 @@ async def test_stop_assets_run_reports_no_selection(
     response = service.stop_run(AssetsStopRequest(art=False, themes=False))
 
     assert response.status == Status.NO_JOBS_SELECTED
-    assert background_jobs.art_match.stop_requested is False
-    assert background_jobs.theme_match.stop_requested is False
+    assert not background_jobs.art_match.stopped
+    assert not background_jobs.theme_match.stopped
 
 
 async def test_stop_assets_run_keeps_downloads_owned_by_other_callers(
@@ -424,11 +430,11 @@ async def test_assets_run_now_is_refused_during_a_full_sync(
     app_config: Settings,
     database: Database,
 ) -> None:
-    background_jobs = BackgroundJobRegistry(NullEventPublisher())
+    background_jobs = BackgroundJobRegistry(NullEventPublisher(), database=database)
     service = _assets_schedule_service(
         background_jobs, app_config=app_config, database=database
     )
-    sync = ManagedBackgroundJob(ManagedJobLifecycle(JobKind.SYNC), NullEventPublisher())
+    sync = ManagedBackgroundJob(JobKind.SYNC, NullEventPublisher(), database=database)
     release = asyncio.Event()
 
     async def hold(_context: JobContext) -> None:
@@ -476,11 +482,11 @@ async def test_a_scheduled_assets_run_says_what_it_waits_for(
     monkeypatch.setattr(module, "run_art", finish)
     monkeypatch.setattr(module, "run_themes", finish)
     publisher = RecordingPublisher()
-    jobs = BackgroundJobRegistry(publisher)
+    jobs = BackgroundJobRegistry(publisher, database=database)
     service = _assets_schedule_service(
         jobs, app_config=app_config, database=database, publisher=publisher
     )
-    sync = ManagedBackgroundJob(ManagedJobLifecycle(JobKind.SYNC), NullEventPublisher())
+    sync = ManagedBackgroundJob(JobKind.SYNC, NullEventPublisher(), database=database)
     release = asyncio.Event()
 
     async def hold(_context: JobContext) -> None:

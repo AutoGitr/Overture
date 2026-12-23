@@ -3,7 +3,7 @@
 // Models that also appear in openapi.json are imported from the REST bundle
 // rather than redeclared, so both generators describe one type universe.
 
-import type { BulkItemOperationResult, CatalogStatus, CatalogSyncStats, DownloadJobEvent, JobKind, JobLogEntry, JobOutcome, JsonValue, MediaItemRead, MediaServerStatus, MediaType, PublicError, PublicText, RealtimeSnapshot, ServerAsset } from "./rest/types.gen";
+import type { BulkItemOperationResult, CatalogStatus, DownloadJobEvent, JobKind, JobLogEntry, JobOutcome, MediaItemRead, MediaServerStatus, MediaType, PublicError, PublicText, RealtimeSnapshot, ServerAsset } from "./rest/types.gen";
 
 export type { Agreement, ArtSource, ArtStyle, ArtType, AssetDeliveryRead, AssetFileRead, AssetRead, AssetStatus, BulkItemOperationKind, BulkItemOperationResult, CatalogSelections, CatalogStatus, CatalogSyncOutcome, CatalogSyncStats, CollectionDownloadTarget, CollectionPosterStyle, DeliveryChannel, DownloadJobEvent, DownloadJobMetadata, DownloadStatus, IdAgreement, ItemCopyRead, ItemDownloadTarget, ItemRecordOperation, JobKind, JobLogEntry, JobOutcome, JsonValue, MediaItemRead, MediaServerState, MediaServerStatus, MediaType, MetadataIssue, PublicError, PublicText, RealtimeJobSnapshot, RealtimeSnapshot, ServerAsset, ThemeIdSource, TitleAssets } from "./rest/types.gen";
 
@@ -12,67 +12,42 @@ export type LifecycleStatus = "started" | "progress" | "completed" | "stopped" |
 export interface JobMetadata {
   kind: JobKind;
   status: LifecycleStatus;
-  id: string | null;
-  target: {
-    [key: string]: JsonValue;
-  } | null;
   error: PublicError | null;
 }
 
-export interface SyncJobEvent {
-  job: JobMetadata | null;
-  done: number | null;
-  total: number | null;
-  read: number | null;
-  started_at: string | null;
+export interface JobEnvelope {
+  job: JobMetadata;
+  run_id: string;
+  started_at: string;
   finished_at: string | null;
+  done: number;
+  total: number | null;
+  read: number;
   log: JobLogEntry | null;
-  run_id: string | null;
   schedule: string | null;
-  log_total: number | null;
-  log_outcomes: Partial<Record<JobOutcome, number>> | null;
-  log_targets: Partial<Record<JobOutcome, number>> | null;
+  log_outcomes: Partial<Record<JobOutcome, number>>;
+  log_targets: Partial<Record<JobOutcome, number>>;
   log_servers: {
     [key: string]: Partial<Record<JobOutcome, number>>;
-  } | null;
+  };
 }
 
-export interface AssetsArtJobEvent {
-  job: JobMetadata | null;
-  done: number | null;
-  total: number | null;
-  read: number | null;
-  started_at: string | null;
+export interface AssetsJobEvent {
+  job: JobMetadata;
+  run_id: string;
+  started_at: string;
   finished_at: string | null;
+  done: number;
+  total: number | null;
+  read: number;
   log: JobLogEntry | null;
-  run_id: string | null;
   schedule: string | null;
-  log_total: number | null;
-  log_outcomes: Partial<Record<JobOutcome, number>> | null;
-  log_targets: Partial<Record<JobOutcome, number>> | null;
+  log_outcomes: Partial<Record<JobOutcome, number>>;
+  log_targets: Partial<Record<JobOutcome, number>>;
   log_servers: {
     [key: string]: Partial<Record<JobOutcome, number>>;
-  } | null;
-  settled: number | null;
-}
-
-export interface AssetsThemesJobEvent {
-  job: JobMetadata | null;
-  done: number | null;
-  total: number | null;
-  read: number | null;
-  started_at: string | null;
-  finished_at: string | null;
-  log: JobLogEntry | null;
-  run_id: string | null;
-  schedule: string | null;
-  log_total: number | null;
-  log_outcomes: Partial<Record<JobOutcome, number>> | null;
-  log_targets: Partial<Record<JobOutcome, number>> | null;
-  log_servers: {
-    [key: string]: Partial<Record<JobOutcome, number>>;
-  } | null;
-  settled: number | null;
+  };
+  settled: number;
 }
 
 export interface AssetIssue {
@@ -94,26 +69,22 @@ export interface AssetIssue {
 }
 
 export interface RenamerProgressEvent {
-  job: JobMetadata | null;
-  done: number | null;
-  total: number | null;
-  read: number | null;
-  started_at: string | null;
+  job: JobMetadata;
+  run_id: string;
+  started_at: string;
   finished_at: string | null;
+  done: number;
+  total: number | null;
+  read: number;
   log: JobLogEntry | null;
-  run_id: string | null;
   schedule: string | null;
-  log_total: number | null;
-  log_outcomes: Partial<Record<JobOutcome, number>> | null;
-  log_targets: Partial<Record<JobOutcome, number>> | null;
+  log_outcomes: Partial<Record<JobOutcome, number>>;
+  log_targets: Partial<Record<JobOutcome, number>>;
   log_servers: {
     [key: string]: Partial<Record<JobOutcome, number>>;
-  } | null;
-  results_total: number | null;
-  total_folders: number | null;
-  issues_found: number | null;
-  results_found: number | null;
-  issues: AssetIssue[] | null;
+  };
+  results_total: number;
+  results: AssetIssue[];
 }
 
 export type AuditStatus = "phash_match" | "phash_mismatch" | "server_missing" | "theme_match" | "theme_mismatch" | "theme_server_missing" | "theme_unknown" | "local_missing" | "unresolved_server_id" | "error";
@@ -138,48 +109,27 @@ export interface AuditResult {
   server: string | null;
   server_item_id: string | null;
   theme_id: string | null;
-  theme_title: string | null;
   refreshed: boolean | null;
   refresh_error: PublicText | null;
 }
 
 export interface AuditProgressEvent {
-  job: JobMetadata | null;
-  done: number | null;
-  total: number | null;
-  read: number | null;
-  started_at: string | null;
+  job: JobMetadata;
+  run_id: string;
+  started_at: string;
   finished_at: string | null;
+  done: number;
+  total: number | null;
+  read: number;
   log: JobLogEntry | null;
-  run_id: string | null;
   schedule: string | null;
-  log_total: number | null;
-  log_outcomes: Partial<Record<JobOutcome, number>> | null;
-  log_targets: Partial<Record<JobOutcome, number>> | null;
+  log_outcomes: Partial<Record<JobOutcome, number>>;
+  log_targets: Partial<Record<JobOutcome, number>>;
   log_servers: {
     [key: string]: Partial<Record<JobOutcome, number>>;
-  } | null;
-  results_total: number | null;
-  results_found: number | null;
-  results: AuditResult[] | null;
-}
-
-export interface AuditFixEvent {
-  job: JobMetadata | null;
-  done: number | null;
-  total: number | null;
-  read: number | null;
-  started_at: string | null;
-  finished_at: string | null;
-  log: JobLogEntry | null;
-  run_id: string | null;
-  schedule: string | null;
-  log_total: number | null;
-  log_outcomes: Partial<Record<JobOutcome, number>> | null;
-  log_targets: Partial<Record<JobOutcome, number>> | null;
-  log_servers: {
-    [key: string]: Partial<Record<JobOutcome, number>>;
-  } | null;
+  };
+  results_total: number;
+  results: AuditResult[];
 }
 
 export interface CollectionUpdatedEvent {
@@ -190,45 +140,6 @@ export interface CollectionUpdatedEvent {
 export interface CollectionMonitoredEvent {
   collection_id: number;
   monitored: boolean;
-}
-
-export interface CatalogSyncEvent {
-  job: JobMetadata | null;
-  done: number | null;
-  total: number | null;
-  read: number | null;
-  started_at: string | null;
-  finished_at: string | null;
-  log: JobLogEntry | null;
-  run_id: string | null;
-  schedule: string | null;
-  log_total: number | null;
-  log_outcomes: Partial<Record<JobOutcome, number>> | null;
-  log_targets: Partial<Record<JobOutcome, number>> | null;
-  log_servers: {
-    [key: string]: Partial<Record<JobOutcome, number>>;
-  } | null;
-  stats: CatalogSyncStats;
-}
-
-export interface BackupJobEvent {
-  job: JobMetadata | null;
-  done: number | null;
-  total: number | null;
-  read: number | null;
-  started_at: string | null;
-  finished_at: string | null;
-  log: JobLogEntry | null;
-  run_id: string | null;
-  schedule: string | null;
-  log_total: number | null;
-  log_outcomes: Partial<Record<JobOutcome, number>> | null;
-  log_targets: Partial<Record<JobOutcome, number>> | null;
-  log_servers: {
-    [key: string]: Partial<Record<JobOutcome, number>>;
-  } | null;
-  filename: string | null;
-  scheduled: boolean | null;
 }
 
 export type LibraryChangeSource = "sync" | "incremental_sync" | "download" | "art.save" | "art.remove" | "art.match" | "themes.select" | "themes.remove" | "library.monitored" | "library.deleted" | "assets.art" | "assets.themes" | "renamer.rename" | "renamer.delete" | "renamer.scan" | "audit" | "tmdb.art" | "tmdb.theme";
@@ -257,24 +168,6 @@ export type NamedScheduleKind = "assets" | "sync";
 
 export interface SchedulesChangedEvent {
   kind: NamedScheduleKind;
-}
-
-export interface JobEnvelope {
-  job: JobMetadata | null;
-  done: number | null;
-  total: number | null;
-  read: number | null;
-  started_at: string | null;
-  finished_at: string | null;
-  log: JobLogEntry | null;
-  run_id: string | null;
-  schedule: string | null;
-  log_total: number | null;
-  log_outcomes: Partial<Record<JobOutcome, number>> | null;
-  log_targets: Partial<Record<JobOutcome, number>> | null;
-  log_servers: {
-    [key: string]: Partial<Record<JobOutcome, number>>;
-  } | null;
 }
 
 /** A tag the REST query keys carry. */
@@ -314,21 +207,21 @@ export type ClearableJobKind = (typeof CLEARABLE_JOB_KINDS)[number];
 export interface WebSocketPayloadMap {
   'ping': null;
   'realtime.snapshot': RealtimeSnapshot;
-  'sync.started': SyncJobEvent;
-  'sync.progress': SyncJobEvent;
-  'sync.completed': SyncJobEvent;
-  'sync.stopped': SyncJobEvent;
-  'sync.failed': SyncJobEvent;
-  'assets.art.started': AssetsArtJobEvent;
-  'assets.art.progress': AssetsArtJobEvent;
-  'assets.art.completed': AssetsArtJobEvent;
-  'assets.art.stopped': AssetsArtJobEvent;
-  'assets.art.failed': AssetsArtJobEvent;
-  'assets.themes.started': AssetsThemesJobEvent;
-  'assets.themes.progress': AssetsThemesJobEvent;
-  'assets.themes.completed': AssetsThemesJobEvent;
-  'assets.themes.stopped': AssetsThemesJobEvent;
-  'assets.themes.failed': AssetsThemesJobEvent;
+  'sync.started': JobEnvelope;
+  'sync.progress': JobEnvelope;
+  'sync.completed': JobEnvelope;
+  'sync.stopped': JobEnvelope;
+  'sync.failed': JobEnvelope;
+  'assets.art.started': AssetsJobEvent;
+  'assets.art.progress': AssetsJobEvent;
+  'assets.art.completed': AssetsJobEvent;
+  'assets.art.stopped': AssetsJobEvent;
+  'assets.art.failed': AssetsJobEvent;
+  'assets.themes.started': AssetsJobEvent;
+  'assets.themes.progress': AssetsJobEvent;
+  'assets.themes.completed': AssetsJobEvent;
+  'assets.themes.stopped': AssetsJobEvent;
+  'assets.themes.failed': AssetsJobEvent;
   'renamer.started': RenamerProgressEvent;
   'renamer.progress': RenamerProgressEvent;
   'renamer.completed': RenamerProgressEvent;
@@ -339,11 +232,21 @@ export interface WebSocketPayloadMap {
   'audit.completed': AuditProgressEvent;
   'audit.stopped': AuditProgressEvent;
   'audit.failed': AuditProgressEvent;
-  'audit.fix.started': AuditFixEvent;
-  'audit.fix.progress': AuditFixEvent;
-  'audit.fix.completed': AuditFixEvent;
-  'audit.fix.stopped': AuditFixEvent;
-  'audit.fix.failed': AuditFixEvent;
+  'audit.fix.started': JobEnvelope;
+  'audit.fix.progress': JobEnvelope;
+  'audit.fix.completed': JobEnvelope;
+  'audit.fix.stopped': JobEnvelope;
+  'audit.fix.failed': JobEnvelope;
+  'catalog.sync.started': JobEnvelope;
+  'catalog.sync.progress': JobEnvelope;
+  'catalog.sync.completed': JobEnvelope;
+  'catalog.sync.stopped': JobEnvelope;
+  'catalog.sync.failed': JobEnvelope;
+  'backup.started': JobEnvelope;
+  'backup.progress': JobEnvelope;
+  'backup.completed': JobEnvelope;
+  'backup.stopped': JobEnvelope;
+  'backup.failed': JobEnvelope;
   'download.started': DownloadJobEvent;
   'download.progress': DownloadJobEvent;
   'download.completed': DownloadJobEvent;
@@ -352,16 +255,6 @@ export interface WebSocketPayloadMap {
   'collections.changed': null;
   'collection.updated': CollectionUpdatedEvent;
   'collection.monitored': CollectionMonitoredEvent;
-  'catalog.sync.started': CatalogSyncEvent;
-  'catalog.sync.progress': CatalogSyncEvent;
-  'catalog.sync.completed': CatalogSyncEvent;
-  'catalog.sync.stopped': CatalogSyncEvent;
-  'catalog.sync.failed': CatalogSyncEvent;
-  'backup.started': BackupJobEvent;
-  'backup.progress': BackupJobEvent;
-  'backup.completed': BackupJobEvent;
-  'backup.stopped': BackupJobEvent;
-  'backup.failed': BackupJobEvent;
   'library.item.upserted': LibraryItemUpsertedEvent;
   'library.item.removed': LibraryItemRemovedEvent;
   'library.items.changed': BulkItemOperationResult;
@@ -405,14 +298,6 @@ export const WEBSOCKET_EVENTS = [
   'audit.fix.completed',
   'audit.fix.stopped',
   'audit.fix.failed',
-  'download.started',
-  'download.progress',
-  'download.completed',
-  'download.failed',
-  'download.cancelled',
-  'collections.changed',
-  'collection.updated',
-  'collection.monitored',
   'catalog.sync.started',
   'catalog.sync.progress',
   'catalog.sync.completed',
@@ -423,6 +308,14 @@ export const WEBSOCKET_EVENTS = [
   'backup.completed',
   'backup.stopped',
   'backup.failed',
+  'download.started',
+  'download.progress',
+  'download.completed',
+  'download.failed',
+  'download.cancelled',
+  'collections.changed',
+  'collection.updated',
+  'collection.monitored',
   'library.item.upserted',
   'library.item.removed',
   'library.items.changed',

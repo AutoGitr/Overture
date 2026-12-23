@@ -13,7 +13,6 @@ lazy from overture.db.session import Database
 lazy from overture.domain import JobKind, JobOutcome, LifecycleStatus, ScheduleKind
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.jobs.gate import LibraryGate, WaitReporter
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.progress_log import OutcomeCounts
 lazy from overture.jobs.runner import JobContext
 lazy from overture.jobs.slot import ManagedBackgroundJob
@@ -139,7 +138,6 @@ class SyncEngine:
         groups: CollectionGroupRunner,
         server_copies: ServerCopies,
     ) -> None:
-        """Initialize instance state."""
         self._groups = groups
         self._database = database
         self._config_dir = config_dir
@@ -171,9 +169,7 @@ class SyncEngine:
             app_config=app_config,
             database=database,
         )
-        self.job = ManagedBackgroundJob(
-            ManagedJobLifecycle(JobKind.SYNC), publisher, database=database
-        )
+        self.job = ManagedBackgroundJob(JobKind.SYNC, publisher, database=database)
         self.schedules = NamedSchedules(
             ScheduleKind.SYNC,
             config_model=SyncScheduleConfig,
@@ -225,12 +221,7 @@ class SyncEngine:
         async def poll(context: JobContext) -> None:
             await context.publish_lifecycle(LifecycleStatus.STARTED, quiet=True)
             polled.append(await self._poll_new_media(config, state))
-            await context.publish_lifecycle(
-                LifecycleStatus.COMPLETED,
-                {"finished_at": utc_now()},
-                snapshot=True,
-                quiet=True,
-            )
+            await context.publish_lifecycle(LifecycleStatus.COMPLETED, quiet=True)
 
         if self.job.running:
             report(self.job.name)
@@ -328,16 +319,14 @@ class SyncEngine:
             ) from exc
         return tally.errors() == errors_before
 
-    def start_background_sync(self, body: SyncRunRequest | None = None) -> bool:
-        """Start a full sync now, of every library unless *body* says otherwise.
-
-        Returns False if the slot is busy.
+    def run_sync(self, body: SyncRunRequest) -> StatusResponse:
+        """Start the full sync *body* asks for, unless one is running.
 
         Raises:
             ConflictError: While Assets, Renamer or Audit is running.
         """
-        return self._library_gate.start(
-            "sync", self.job, self._full_sync(body or SyncRunRequest())
+        return StatusResponse.start(
+            started=self._library_gate.start("sync", self.job, self._full_sync(body))
         )
 
     def _full_sync(
@@ -359,7 +348,3 @@ class SyncEngine:
             collections=self._collections,
             groups=self._groups,
         )
-
-    def run_sync(self, body: SyncRunRequest) -> StatusResponse:
-        """Trigger a sync run."""
-        return StatusResponse.start(started=self.start_background_sync(body))

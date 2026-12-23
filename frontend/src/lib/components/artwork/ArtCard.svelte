@@ -73,7 +73,6 @@
 <style>
   .art-card {
     overflow: hidden;
-    padding: 0;
     text-align: left;
     width: 100%;
     height: fit-content;

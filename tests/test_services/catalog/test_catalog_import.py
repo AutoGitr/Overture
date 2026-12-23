@@ -3,6 +3,7 @@
 lazy import asyncio
 lazy import gzip
 lazy from collections import Counter
+lazy from dataclasses import replace
 lazy from pathlib import Path
 lazy from typing import Any
 
@@ -24,7 +25,6 @@ lazy from overture.services.schedules.scheduler import SchedulerService
 lazy from overture.services.schedules.store import CATALOG_SCHEDULE, load_schedule
 lazy from overture.utils.errors import UnavailableError, UpstreamError
 lazy from overture.utils.hashing import sha256_digest
-lazy from overture.utils.time import utc_now
 lazy from tests.helpers.catalog_payloads import (
     catalog_jsonl,
     catalog_payload,
@@ -153,7 +153,7 @@ async def test_catalog_replacement_is_atomic(
     original_path.write_bytes(catalog_jsonl(original))
     await staging.prepare(original_path, original_stage, app_config=app_config)
     async with isolated_session_factory() as session:
-        await staging.replace(session, original_stage, utc_now(), CatalogSyncStats())
+        await staging.replace(session, original_stage, CatalogSyncStats())
         await session.commit()
 
     incoming = catalog_payload()
@@ -196,11 +196,10 @@ async def test_catalog_replacement_is_atomic(
 
         monkeypatch.setattr(staging, "replace", failing_replace)
 
-    probe = JobProbe(lifecycle=service.job.lifecycle)
+    probe = JobProbe(service.job.kind, database)
     await service.run_sync(probe.context)
     terminal = probe.terminal()
     event = terminal.event
-    payload = terminal.payload.model_dump(mode="json")
     assert event == ("catalog.sync.failed" if failure else "catalog.sync.completed")
     async with isolated_session_factory() as session:
         rows = (await session.exec(select(CatalogItem))).all()
@@ -210,12 +209,9 @@ async def test_catalog_replacement_is_atomic(
         schedule = await load_schedule(session, CATALOG_SCHEDULE)
         assert schedule.payload.last_status == ("failed" if failure else "success")
         assert bool(schedule.payload.last_synced_at) is (failure is None)
-        imported = {name: payload["stats"][name] for name in ("items", "collections")}
-        assert imported == (
-            {"items": 0, "collections": 0}
-            if failure
-            else {"items": 2, "collections": 1}
-        )
+        stats = schedule.payload.last_stats
+        assert stats is not None
+        assert (stats.items, stats.collections) == ((0, 0) if failure else (2, 1))
 
 
 async def test_scheduled_sync_skips_a_catalog_this_release_imported(
@@ -258,30 +254,29 @@ async def test_scheduled_sync_skips_a_catalog_this_release_imported(
 
     monkeypatch.setattr(staging, "download", download)
 
-    first = JobProbe(lifecycle=service.job.lifecycle)
-    await service.run_sync(first.context, scheduled=True)
+    first = JobProbe(service.job.kind, database)
+    await service.run_sync(replace(first.context, schedule="Automatic sync"))
     assert first.terminal().event == "catalog.sync.completed"
     assert downloads == [None]
 
-    second = JobProbe(lifecycle=service.job.lifecycle)
-    await service.run_sync(second.context, scheduled=True)
+    second = JobProbe(service.job.kind, database)
+    await service.run_sync(replace(second.context, schedule="Automatic sync"))
     terminal = second.terminal()
     event = terminal.event
     payload = terminal.payload.model_dump(mode="json")
     assert event == "catalog.sync.completed"
     assert downloads == [None, digest]
-    assert payload["stats"]["items"] == 2
     assert payload["log"]["outcome"] == "Unchanged"
 
-    manual = JobProbe(lifecycle=service.job.lifecycle)
+    manual = JobProbe(service.job.kind, database)
     await service.run_sync(manual.context)
     assert manual.terminal().event == "catalog.sync.completed"
     assert downloads == [None, digest, None]
 
     # Another release reads the same catalog its own way, so imports it again.
     upgraded = release("1.1.0")
-    after_upgrade = JobProbe(lifecycle=upgraded.job.lifecycle)
-    await upgraded.run_sync(after_upgrade.context, scheduled=True)
+    after_upgrade = JobProbe(upgraded.job.kind, database)
+    await upgraded.run_sync(replace(after_upgrade.context, schedule="Automatic sync"))
     assert (
         after_upgrade.terminal().payload.model_dump(mode="json")["log"]["outcome"]
         != "Unchanged"

@@ -1,17 +1,13 @@
 <script lang="ts">
-  import type { ArtType } from "../../../generated/rest/types.gen";
   import {
     ART_SOURCE_LABELS,
-    ASSET_LABELS,
-    ITEM_ART_TYPES,
     MATCH_THRESHOLD_MAX,
     PERFECT_MATCH_ONLY,
-    SEASON_ART_TYPES,
   } from "../../../generated/settings";
-  import { SEASON_ONLY } from "../../utils/artTypes";
   import type { AssetsForm } from "../../features/operations/assetsForm.svelte";
   import { SOURCE_ORDER_NOTE } from "../../features/operations/assetsPopup";
   import { distanceBand } from "../../utils/artwork/matchStatus";
+  import ArtTypeOptions from "./ArtTypeOptions.svelte";
   import SourceOrderList from "./SourceOrderList.svelte";
   import WorkflowCard from "./WorkflowCard.svelte";
   import WorkflowSection from "./WorkflowSection.svelte";
@@ -19,35 +15,18 @@
   let { form }: { form: AssetsForm } = $props();
 
   let config = $derived(form.config);
-  let hasSelectedLibraries = $derived(form.hasSelectedLibraries);
-  let seasonTypesEnabled = $derived(form.hasShowLibraries && hasSelectedLibraries);
 </script>
-
-{#snippet typeOption(artType: ArtType, enabled: boolean, reason?: string)}
-  <label class="checkbox-group" title={enabled ? undefined : reason}>
-    <input
-      type="checkbox"
-      checked={enabled && config.artTypes.includes(artType)}
-      disabled={!enabled}
-      onchange={() => form.toggleArtType(artType)}
-    />
-    <span>{ASSET_LABELS[artType]}</span>
-  </label>
-{/snippet}
 
 <WorkflowCard title="Art" kind="art" bind:enabled={config.enableArt}>
   <WorkflowSection label="Types">
-    <div class="filter-options">
-      {#each ITEM_ART_TYPES as artType (artType)}
-        {@render typeOption(artType, hasSelectedLibraries)}
-      {/each}
-      <!-- Collections have no seasons, so only a show library offers season art. -->
-      {#if !form.collectionScope || form.hasShowLibraries}
-        {#each SEASON_ART_TYPES as artType (artType)}
-          {@render typeOption(artType, seasonTypesEnabled, SEASON_ONLY)}
-        {/each}
-      {/if}
-    </div>
+    <!-- Collections have no seasons, so only a show library offers season art. -->
+    <ArtTypeOptions
+      selected={config.artTypes}
+      enabled={form.hasSelectedLibraries}
+      hasShows={form.hasShowLibraries}
+      offersSeasons={!form.collectionScope || form.hasShowLibraries}
+      ontoggle={(artType) => form.toggleArtType(artType)}
+    />
   </WorkflowSection>
 
   <WorkflowSection label="Sources" note={SOURCE_ORDER_NOTE}>

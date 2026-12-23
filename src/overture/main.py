@@ -67,7 +67,6 @@ lazy from overture.web.security import (
     is_backend_path,
     origin_allowed,
 )
-lazy from overture.ws.resync import send_client_resync
 
 logger = logging.getLogger(__name__)
 
@@ -271,12 +270,12 @@ async def _authenticate_websocket(
 ) -> _WebSocketSession | None:
     """Validate a WebSocket's session cookie, closing it when it is rejected."""
     cookie = websocket.cookies.get(SESSION_COOKIE)
-    token = SecretStr(cookie) if cookie else None
-    if token is None:
+    if not cookie:
         logger.info("WebSocket rejected: not signed in")
         await websocket.close(code=4001, reason="Not authenticated")
         return None
 
+    token = SecretStr(cookie)
     expires = await runtime.auth.token_expiry(token)
     if expires is None:
         logger.info("WebSocket rejected: session expired or revoked")
@@ -323,8 +322,8 @@ async def websocket_endpoint(websocket: WebSocket, runtime: RuntimeDep) -> None:
                 data = await websocket.receive_json()
                 if data == {"event": "client.resync"}:
                     logger.debug("WebSocket client requested a state resync")
-                    await send_client_resync(
-                        websocket, runtime.websockets, runtime.realtime_snapshot()
+                    await runtime.websockets.send_snapshot(
+                        websocket, runtime.realtime_snapshot().capture
                     )
                 else:
                     logger.debug(
@@ -350,7 +349,7 @@ def _exclude_non_page_paths(request: Request) -> None:
         raise StarletteHTTPException(status_code=404, detail="Not Found")
 
 
-def _mount_static_frontend(app: FastAPI, frontend_dir: Path | None = None) -> None:
+def _mount_static_frontend(app: FastAPI, frontend_dir: Path | None) -> None:
     """Serve the built frontend when present in the runtime image."""
     static_dir = frontend_dir if frontend_dir is not None else FRONTEND_DIR
     if static_dir.is_dir():

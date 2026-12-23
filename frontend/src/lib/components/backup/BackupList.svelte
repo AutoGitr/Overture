@@ -11,13 +11,7 @@
 </script>
 
 <BackupSection icon={HardDrive} title="Existing backups" count={backups.length}>
-  <DataStatus
-    label="backups"
-    error={backupsQuery.error}
-    loading={backupsQuery.isFetching}
-    hasData={backupsQuery.data !== undefined}
-    onretry={async () => backupsQuery.refetch()}
-  />
+  <DataStatus label="backups" query={backupsQuery} />
   {#if backupsQuery.data}
     <p class="hint">Saved in <code>{backupsQuery.data.directory}</code>.</p>
   {/if}

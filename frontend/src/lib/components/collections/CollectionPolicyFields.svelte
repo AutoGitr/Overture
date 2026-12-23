@@ -369,10 +369,6 @@
 </div>
 
 <style>
-  h4 {
-    margin: 0;
-  }
-
   .summary-field {
     display: flex;
     flex-direction: column;

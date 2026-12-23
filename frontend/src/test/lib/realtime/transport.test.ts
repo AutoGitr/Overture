@@ -15,6 +15,7 @@ import {
   mediaItem,
   assetFile,
   realtimeSnapshot,
+  syncEvent,
 } from "../../helpers/fixtures";
 import { FakeWebSocket } from "../../helpers/websocket";
 
@@ -198,7 +199,9 @@ describe("realtimeTransport", () => {
     const current = FakeWebSocket.instances[1]!;
     openAndSync(current);
     previous.open();
-    previous.receive(serverEvent(99, "sync.progress", { done: 99, total: 100 }));
+    previous.receive(
+      serverEvent(99, "sync.progress", syncEvent("progress", { done: 99, total: 100 })),
+    );
     previous.dispatchEvent(new CloseEvent("close", { code: 4001 }));
     await vi.advanceTimersByTimeAsync(0);
     expect(syncState.done).toBe(0);
@@ -237,11 +240,15 @@ describe("realtimeTransport", () => {
     const socket = FakeWebSocket.instances[0]!;
     socket.open();
     socket.receive(
-      serverEvent(2, "sync.progress", {
-        done: 2,
-        total: 3,
-        log: logEntry("Added", "Replayed", "new"),
-      }),
+      serverEvent(
+        2,
+        "sync.progress",
+        syncEvent("progress", {
+          done: 2,
+          total: 3,
+          log: logEntry("Added", "Replayed", "new"),
+        }),
+      ),
     );
 
     expect(syncState.done).toBe(0);
@@ -259,11 +266,15 @@ describe("realtimeTransport", () => {
     const socket = FakeWebSocket.instances[0]!;
     socket.open();
     socket.receive(
-      serverEvent(1, "sync.progress", {
-        done: 1,
-        total: 3,
-        log: logEntry("Added", "Stale", "new"),
-      }),
+      serverEvent(
+        1,
+        "sync.progress",
+        syncEvent("progress", {
+          done: 1,
+          total: 3,
+          log: logEntry("Added", "Stale", "new"),
+        }),
+      ),
     );
     socket.receive(snapshot(1));
 
@@ -278,7 +289,13 @@ describe("realtimeTransport", () => {
     socket.open();
 
     for (let sequence = 1; sequence <= 501; sequence += 1) {
-      socket.receive(serverEvent(sequence, "sync.progress", { done: sequence, total: 501 }));
+      socket.receive(
+        serverEvent(
+          sequence,
+          "sync.progress",
+          syncEvent("progress", { done: sequence, total: 501 }),
+        ),
+      );
     }
 
     expect(socket.closed).toBe(true);
@@ -290,11 +307,15 @@ describe("realtimeTransport", () => {
     const socket = FakeWebSocket.instances[0]!;
     openAndSync(socket);
     socket.receive(
-      serverEvent(1, "sync.progress", {
-        done: 1,
-        total: 2,
-        log: logEntry("Added", "Fresh", "new"),
-      }),
+      serverEvent(
+        1,
+        "sync.progress",
+        syncEvent("progress", {
+          done: 1,
+          total: 2,
+          log: logEntry("Added", "Fresh", "new"),
+        }),
+      ),
     );
 
     socket.receive(snapshot());
@@ -320,7 +341,11 @@ describe("realtimeTransport", () => {
     const socket = FakeWebSocket.instances[0]!;
     openAndSync(socket);
     socket.receive(
-      serverEvent(1, "sync.progress", { done: 1, total: 2, log: logEntry("Added", "Old", "new") }),
+      serverEvent(
+        1,
+        "sync.progress",
+        syncEvent("progress", { done: 1, total: 2, log: logEntry("Added", "Old", "new") }),
+      ),
     );
 
     socket.receive(snapshot(0, "epoch-2"));
@@ -328,7 +353,7 @@ describe("realtimeTransport", () => {
       serverEvent(
         1,
         "sync.progress",
-        { done: 2, total: 2, log: logEntry("Added", "New", "new") },
+        syncEvent("progress", { done: 2, total: 2, log: logEntry("Added", "New", "new") }),
         "epoch-2",
       ),
     );
@@ -343,7 +368,9 @@ describe("realtimeTransport", () => {
     transport.connect();
     const first = FakeWebSocket.instances[0]!;
     openAndSync(first);
-    first.receive(serverEvent(1, "sync.progress", { done: 1, total: 3, log: null }));
+    first.receive(
+      serverEvent(1, "sync.progress", syncEvent("progress", { done: 1, total: 3, log: null })),
+    );
     first.close();
 
     // A snapshot with nothing new then refetches nothing.
@@ -357,7 +384,11 @@ describe("realtimeTransport", () => {
     transport.connect();
     const first = FakeWebSocket.instances[0]!;
     openAndSync(first);
-    const running = { done: 1, total: 3, log: logEntry("Added", "First", "new") };
+    const running = syncEvent("progress", {
+      done: 1,
+      total: 3,
+      log: logEntry("Added", "First", "new"),
+    });
     first.receive(serverEvent(1, "sync.progress", running));
     first.close();
 
@@ -373,11 +404,16 @@ describe("realtimeTransport", () => {
       },
     });
     second.receive(
-      serverEvent(2, "sync.progress", {
-        done: 2,
-        total: 3,
-        log: logEntry("Added", "Second", "new"),
-      }),
+      serverEvent(
+        2,
+        "sync.progress",
+        syncEvent("progress", {
+          done: 2,
+          total: 3,
+          log: logEntry("Added", "Second", "new"),
+          log_outcomes: { Added: 2 },
+        }),
+      ),
     );
 
     expect(loggedLines(syncState.log)).toEqual([
@@ -472,12 +508,7 @@ describe("realtimeTransport", () => {
     const socket = FakeWebSocket.instances[0]!;
     openAndSync(socket);
 
-    socket.receive(
-      serverEvent(1, "backup.completed", {
-        scheduled: false,
-        filename: "overture-manual.db",
-      }),
-    );
+    socket.receive(serverEvent(1, "backup.completed", syncEvent("completed")));
 
     expect(cache.invalidateTags).toHaveBeenCalledWith(["backups"]);
   });
@@ -643,8 +674,12 @@ describe("realtimeTransport", () => {
     await vi.advanceTimersByTimeAsync(20_000);
     socket.receive({ event: "ping" });
 
-    socket.receive(serverEvent(2, "sync.progress", { done: 2, total: 3 }, "epoch-2"));
-    socket.receive(serverEvent(1, "sync.progress", { done: 1, total: 3 }, "epoch-2"));
+    socket.receive(
+      serverEvent(2, "sync.progress", syncEvent("progress", { done: 2, total: 3 }), "epoch-2"),
+    );
+    socket.receive(
+      serverEvent(1, "sync.progress", syncEvent("progress", { done: 1, total: 3 }), "epoch-2"),
+    );
     expect(realtimeConnectionState.phase).toBe("syncing");
     // The new snapshot gets its own time to arrive.
     await vi.advanceTimersByTimeAsync(5000);

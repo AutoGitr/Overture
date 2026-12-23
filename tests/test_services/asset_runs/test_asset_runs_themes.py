@@ -70,7 +70,7 @@ async def test_source_failure_is_reported_even_when_a_later_source_matches(
     async def queue(*_args: Any, **_kwargs: Any) -> bool:
         return True
 
-    context = Context()
+    context = Context(database)
     downloads = make_run_downloads(app_config=app_config, database=database)
 
     class FailedSearch:
@@ -151,7 +151,7 @@ async def test_assets_themes_source_order_falls_back_to_youtube_search(
         async def search(self, query: str, limit: int = 10) -> list[ThemeSearchResult]:
             return await fake_search(query, limit=limit)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_themes(
         as_job_context(context),
         ThemeRunRequest(
@@ -201,7 +201,7 @@ async def test_assets_themes_existing_youtube_id_without_file_queues_download(
     monkeypatch.setattr(asset_run, "queue_download", fake_queue)
     bind_stamper(monkeypatch)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_themes(
         as_job_context(context),
         ThemeRunRequest(),
@@ -255,7 +255,7 @@ async def test_assets_themes_queue_failure_does_not_abort_remaining_items(
     monkeypatch.setattr(asset_run, "queue_download", fail_queue)
     bind_stamper(monkeypatch)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_themes(
         as_job_context(context),
         ThemeRunRequest(),
@@ -300,7 +300,7 @@ async def test_assets_themes_skip_recent_suppresses_source_lookup(
     monkeypatch.setattr(local_assets, "reconcile", unexpected)
     bind_stamper(monkeypatch)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_themes(
         as_job_context(context),
         ThemeRunRequest(skip_recent_val=1, skip_recent_unit=RecentUnit.DAYS),
@@ -346,7 +346,7 @@ async def test_assets_themes_items_without_catalog_theme_are_counted_in_one_step
     monkeypatch.setattr(local_assets, "reconcile", unexpected)
     bind_stamper(monkeypatch)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_themes(
         as_job_context(context),
         ThemeRunRequest(source_order=[CURRENT_SELECTION, ThemeRunSource(source)]),
@@ -390,7 +390,7 @@ async def test_assets_themes_says_why_an_item_with_a_theme_was_skipped(
     use_theme_work(monkeypatch, ThemeRunWork([item], "{title} theme"))
     bind_stamper(monkeypatch)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_themes(
         as_job_context(context),
         ThemeRunRequest(),
@@ -427,7 +427,7 @@ async def test_assets_themes_says_item_with_saved_youtube_id_was_already_downloa
     use_theme_work(monkeypatch, ThemeRunWork([item], "{title} theme"))
     bind_stamper(monkeypatch)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_themes(
         as_job_context(context),
         ThemeRunRequest(),
@@ -464,7 +464,7 @@ async def test_assets_themes_says_item_with_saved_youtube_title_was_already_down
     use_theme_work(monkeypatch, ThemeRunWork([item], "{title} theme"))
     bind_stamper(monkeypatch)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_themes(
         as_job_context(context),
         ThemeRunRequest(),
@@ -488,7 +488,7 @@ async def test_assets_themes_single_item_without_catalog_theme_has_singular_plur
     )
     await enable_catalog(db_session)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_themes(
         as_job_context(context),
         ThemeRunRequest(source_order=[CURRENT_SELECTION, ThemeRunSource.OVERTUREDB]),
@@ -560,7 +560,7 @@ async def test_assets_themes_names_the_sources_that_found_nothing(
     use_theme_work(monkeypatch, ThemeRunWork([item], "{title} theme"))
     bind_stamper(monkeypatch)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_themes(
         as_job_context(context),
         ThemeRunRequest(
@@ -599,7 +599,7 @@ async def test_assets_themes_selects_overturedb_or_themerrdb_by_configured_order
     bind_stamper(monkeypatch)
 
     # Order 1: overturedb first
-    context1 = Context()
+    context1 = Context(database)
     await asset_run.run_themes(
         as_job_context(context1),
         ThemeRunRequest(
@@ -623,7 +623,7 @@ async def test_assets_themes_selects_overturedb_or_themerrdb_by_configured_order
 
     # Order 2: themerrdb first
     queued.clear()
-    context2 = Context()
+    context2 = Context(database)
     await asset_run.run_themes(
         as_job_context(context2),
         ThemeRunRequest(
@@ -671,7 +671,7 @@ async def test_assets_themes_tries_a_theme_that_failed_to_download_before_again(
     monkeypatch.setattr(asset_run, "queue_download", fake_queue)
     bind_stamper(monkeypatch)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_themes(
         as_job_context(context),
         ThemeRunRequest(
@@ -720,7 +720,7 @@ async def test_theme_searches_overlap_but_items_are_reported_in_plan_order(
     async def queue(*_args: Any, **_kwargs: Any) -> bool:
         return True
 
-    context = Context()
+    context = Context(database)
     use_theme_work(monkeypatch, ThemeRunWork(items, "{title}"))
     monkeypatch.setattr(asset_run, "queue_download", queue)
     bind_stamper(monkeypatch)
@@ -751,7 +751,7 @@ async def test_assets_themes_persists_job_run(
     database: Database,
 ) -> None:
     item = movie_item()
-    context = Context(JobKind.ASSETS_THEMES)
+    context = Context(database, JobKind.ASSETS_THEMES)
     downloads = make_run_downloads(app_config=app_config, database=database)
 
     use_theme_work(monkeypatch, ThemeRunWork([item], "{title}"))

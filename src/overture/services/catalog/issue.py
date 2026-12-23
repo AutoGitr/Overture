@@ -154,57 +154,6 @@ def contribution_issue(
     return ContributionIssue(url=url, notes=notes)
 
 
-async def item_issue(item_id: int, *, database: Database) -> ContributionIssue:
-    """Return the issue contributing a library item's saved selections."""
-    async with database.read_session() as session:
-        item = (
-            await session.exec(
-                select(MediaItem)
-                .where(col(MediaItem.id) == item_id)
-                .options(selectinload(related(MediaItem.seasons)))
-            )
-        ).first()
-        if item is None:
-            raise NotFoundError("Item not found")
-        current = None
-        if (public := await find_public_item(session, item)) is not None:
-            seasons = await CatalogRepository(session).list_seasons(stored_id(public))
-            current = catalog_item_entry(
-                public,
-                {
-                    season.season_num: season.poster_url
-                    for season in seasons
-                    if season.poster_url
-                },
-            )
-    return contribution_issue(
-        item_entry(item), refusals(item.title, item), current=current
-    )
-
-
-async def collection_issue(
-    collection_id: int, *, database: Database
-) -> ContributionIssue:
-    """Return the issue contributing a library collection's art and theme."""
-    async with database.read_session() as session:
-        row = await session.get(MediaCollection, collection_id)
-        if row is None:
-            raise NotFoundError("Collection not found")
-        if row.tmdb_collection_id is None:
-            return ContributionIssue(
-                reason="Only collections matched to a TMDB collection are in OvertureDB"
-            )
-        catalog = await CatalogRepository(session).collections_by_tmdb_id(
-            {row.tmdb_collection_id}
-        )
-    held = catalog.get(row.tmdb_collection_id)
-    return contribution_issue(
-        collection_entry(row, held),
-        collection_refusals(row),
-        current=catalog_collection_entry(held) if held else None,
-    )
-
-
 def preset_issue(
     exported: PresetExport, *, title: str, source: str | None
 ) -> ContributionIssue:
@@ -247,3 +196,60 @@ def preset_issue(
             f"{source} as the Preset ID and explain why under Reason for modification"
         )
     return ContributionIssue(url=url, notes=notes)
+
+
+class CatalogIssues:
+    """The OvertureDB issues contributing what the library has selected."""
+
+    def __init__(self, *, database: Database) -> None:
+        self._database = database
+
+    async def for_item(self, item_id: int) -> ContributionIssue:
+        """Return the issue contributing a library item's saved selections."""
+        async with self._database.read_session() as session:
+            item = (
+                await session.exec(
+                    select(MediaItem)
+                    .where(col(MediaItem.id) == item_id)
+                    .options(selectinload(related(MediaItem.seasons)))
+                )
+            ).first()
+            if item is None:
+                raise NotFoundError("Item not found")
+            current = None
+            if (public := await find_public_item(session, item)) is not None:
+                seasons = await CatalogRepository(session).list_seasons(
+                    stored_id(public)
+                )
+                current = catalog_item_entry(
+                    public,
+                    {
+                        season.season_num: season.poster_url
+                        for season in seasons
+                        if season.poster_url
+                    },
+                )
+        return contribution_issue(
+            item_entry(item), refusals(item.title, item), current=current
+        )
+
+    async def for_collection(self, collection_id: int) -> ContributionIssue:
+        """Return the issue contributing a library collection's art and theme."""
+        async with self._database.read_session() as session:
+            row = await session.get(MediaCollection, collection_id)
+            if row is None:
+                raise NotFoundError("Collection not found")
+            if row.tmdb_collection_id is None:
+                return ContributionIssue(
+                    reason="Only collections matched to a TMDB collection are in "
+                    "OvertureDB"
+                )
+            catalog = await CatalogRepository(session).collections_by_tmdb_id(
+                {row.tmdb_collection_id}
+            )
+        held = catalog.get(row.tmdb_collection_id)
+        return contribution_issue(
+            collection_entry(row, held),
+            collection_refusals(row),
+            current=catalog_collection_entry(held) if held else None,
+        )

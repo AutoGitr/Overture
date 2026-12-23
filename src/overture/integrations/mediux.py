@@ -68,14 +68,6 @@ _CONNECTIONS = 4
 _INDEX_SECONDS = 3600.0
 #: Where a lookup's redirect leads: the title's own route.
 _TITLE_PATH = re.compile(r"/[a-z]+/(\d+)/?")
-#: The kind of Set a title of each family holds itself.
-_OWN_SETS = frozendict(
-    {
-        CatalogMediaType.MOVIE: "movieSet",
-        CatalogMediaType.SHOW: "showSet",
-        CatalogMediaType.COLLECTION: "collectionSet",
-    }
-)
 
 #: A Set's contents, by whichever kind it is.
 type MediuxSet = ShowSet | MovieSet | CollectionSet

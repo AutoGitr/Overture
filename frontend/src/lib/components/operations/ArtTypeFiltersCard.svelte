@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { ArtType, ServerAsset } from "../../../generated/rest/types.gen";
-  import { ASSET_LABELS, ITEM_ART_TYPES, SEASON_ART_TYPES } from "../../../generated/settings";
-  import { SEASON_ONLY } from "../../utils/artTypes";
+  import ArtTypeOptions from "./ArtTypeOptions.svelte";
 
   let {
     artTypes,
@@ -22,25 +21,12 @@
 
 <div class={["option-card", { "option-card-disabled": !hasSelectedFolders }]}>
   <span class="form-label">Check for</span>
-  {#snippet typeOption(artType: ArtType, enabled: boolean, reason?: string)}
-    <label class="checkbox-group" title={enabled ? undefined : reason}>
-      <input
-        type="checkbox"
-        checked={enabled && artTypes.includes(artType)}
-        disabled={!enabled}
-        onchange={() => ontoggletype(artType)}
-      />
-      <span>{ASSET_LABELS[artType]}</span>
-    </label>
-  {/snippet}
-  <div class="filter-options">
-    {#each ITEM_ART_TYPES as artType (artType)}
-      {@render typeOption(artType, hasSelectedFolders)}
-    {/each}
-    {#each SEASON_ART_TYPES as artType (artType)}
-      {@render typeOption(artType, hasSelectedFolders && hasShowFolders, SEASON_ONLY)}
-    {/each}
-  </div>
+  <ArtTypeOptions
+    selected={artTypes}
+    enabled={hasSelectedFolders}
+    hasShows={hasShowFolders}
+    ontoggle={ontoggletype}
+  />
   <label class="checkbox-group">
     <input
       type="checkbox"

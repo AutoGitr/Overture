@@ -151,7 +151,6 @@
     flex: none;
     width: 16px;
     height: 30px;
-    padding: 0;
     border: var(--border-subtle);
     border-radius: var(--radius-full);
     background: var(--track-bg);

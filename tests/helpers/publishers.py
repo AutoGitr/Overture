@@ -14,19 +14,17 @@ class NullEventPublisher:
         event: str,
         payload: Any = None,
         *,
-        before_publish: Callable[[str, Any], None] | None = None,
+        before_publish: Callable[[], None] | None = None,
     ) -> None:
         """Apply projection updates to the event as the hub sends it; send nothing."""
-        data = validate_event_payload(event, payload)
+        validate_event_payload(event, payload)
         if before_publish is not None:
-            before_publish(event, data)
+            before_publish()
 
     async def broadcast_built(
         self,
         builder: Callable[[], tuple[str, Any] | None],
-    ) -> bool:
+    ) -> None:
         """Run the projection builder and check its event, without sending it."""
-        if (built := builder()) is None:
-            return False
-        validate_event_payload(*built)
-        return True
+        if (built := builder()) is not None:
+            validate_event_payload(*built)

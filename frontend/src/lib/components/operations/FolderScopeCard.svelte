@@ -51,13 +51,7 @@
   <span class="hint">{scope.query.data ? "No media folders found." : "Loading folders..."}</span>
 {/snippet}
 
-<DataStatus
-  label="folders"
-  error={scope.query.error}
-  loading={scope.query.isFetching}
-  hasData={scope.query.data !== undefined}
-  onretry={async () => scope.query.refetch()}
-/>
+<DataStatus label="folders" query={scope.query} />
 <div class="option-card">
   <div style:opacity={scope.useSidebarItems ? 0.5 : undefined}>
     <Checklist

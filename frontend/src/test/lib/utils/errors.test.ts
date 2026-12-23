@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../../../lib/rest/transport";
-import { errorMessage, jobEventErrorMessage } from "../../../lib/utils/errors";
+import { errorMessage } from "../../../lib/utils/errors";
 
 describe("errorMessage", () => {
   it("shows an API error's message", () => {
@@ -17,17 +17,5 @@ describe("errorMessage", () => {
   it("falls back for empty or unknown errors", () => {
     expect(errorMessage("", "fallback")).toBe("fallback");
     expect(errorMessage({ detail: "hidden" }, "fallback")).toBe("fallback");
-  });
-
-  it("reads structured job error message", () => {
-    expect(jobEventErrorMessage({ job: { error: { message: "Disk full" } } }, "fallback")).toBe(
-      "Disk full",
-    );
-  });
-
-  it("falls back when job error is absent", () => {
-    expect(jobEventErrorMessage({}, "fallback")).toBe("fallback");
-    expect(jobEventErrorMessage({ job: null }, "fallback")).toBe("fallback");
-    expect(jobEventErrorMessage({ job: { error: null } }, "fallback")).toBe("fallback");
   });
 });

@@ -42,7 +42,6 @@ lazy from overture.services.art_sets import ArtSets
 lazy from overture.services.assets import AssetsService
 lazy from overture.services.audit.service import AuditService
 lazy from overture.services.auth.service import AuthService
-lazy from overture.services.backup.events import BackupEvents
 lazy from overture.services.backup.files import BackupStore
 lazy from overture.services.backup.service import BackupService
 lazy from overture.services.catalog.service import CatalogService
@@ -177,9 +176,9 @@ class RuntimeServices:
             self.sync.job,
             *self.background_jobs.values(),
             self.catalog.job,
-            self.backups.events.job,
+            self.backups.job,
         ]
-        return {slot.lifecycle.kind: slot for slot in slots}
+        return {slot.kind: slot for slot in slots}
 
     def server_listing(self) -> ServerListing:
         """Return what the media servers offer: their libraries and web links."""
@@ -280,7 +279,7 @@ class RuntimeServices:
         runs = await latest_runs(self.database)
         for kind, job in self.job_slots.items():
             if latest := runs.get(kind):
-                job.save_snapshot(
+                job.remember(
                     latest.event,
                     event_model(latest.event, latest.summary, JobEnvelope),
                 )
@@ -348,11 +347,9 @@ class RuntimeServices:
         """Stop runtime services in reverse dependency order."""
         logger.info("Overture shutting down")
         await self._cancel_background_task("websocket ping", self._ping_task)
-        self._ping_task = None
         await self._cancel_background_task(
             "connectivity check", self._connectivity_task
         )
-        self._connectivity_task = None
         for announcement in list(self._announcements):
             await self._cancel_background_task(
                 "media server announcement", announcement
@@ -613,7 +610,7 @@ def build_runtime(
     )
     backups = BackupService(
         scheduler=scheduler,
-        events=BackupEvents(events),
+        publisher=events,
         store=BackupStore(
             database_path(config_dir),
             config_dir / "backups",
@@ -773,7 +770,6 @@ def build_runtime(
             local_assets=local_assets,
             provider_registry=provider_registry,
             database=database,
-            config_dir=config_dir,
         ),
         stats=StatsService(
             database=database,

@@ -33,21 +33,17 @@ import type {
 import type {
   AssetIssue,
   RenamerProgressEvent,
-  AssetsArtJobEvent,
-  AssetsThemesJobEvent,
-  CatalogSyncEvent,
+  AssetsJobEvent,
   DownloadJobEvent,
   DownloadStatus,
   JobEnvelope,
   JobKind,
   JobLogEntry,
-  JobMetadata,
   JobOutcome,
   LifecycleStatus,
-  AuditFixEvent,
   AuditProgressEvent,
   AuditResult,
-  SyncJobEvent,
+  RealtimeJobSnapshot,
   RealtimeSnapshot,
   ServerWebSocketDataMessage,
   WebSocketDataEventName,
@@ -596,7 +592,6 @@ export function themeSearchResult(overrides: Partial<ThemeSearchResult> = {}): T
 export function catalogRecordItem(overrides: Partial<CatalogRecordItem> = {}): CatalogRecordItem {
   return {
     background_url: null,
-    catalog_synced_at: null,
     id: null,
     imdb_id: null,
     media_type: "movie",
@@ -675,6 +670,11 @@ export function realtimeSnapshot(overrides: Partial<RealtimeSnapshot> = {}): Rea
   };
 }
 
+/** A job's last event as a snapshot holds it. */
+export function jobSnapshot(event: string, data: JobEnvelope): RealtimeJobSnapshot {
+  return { event, data: { ...data, job: { ...data.job }, log: data.log && { ...data.log } } };
+}
+
 /** A download of one item's poster. */
 export function itemDownload(
   id: string,
@@ -687,7 +687,7 @@ export function itemDownload(
     stage: null,
     step: null,
     steps: null,
-    unchanged: null,
+    unchanged: false,
     job: {
       id,
       kind: "download",
@@ -795,87 +795,98 @@ export function assetsSchedule(
   };
 }
 
-/** What every job event carries, with nothing reported yet. */
-const JOB_ENVELOPE = {
-  job: null,
-  done: null,
-  total: null,
-  read: null,
-  started_at: null,
-  finished_at: null,
-  log: null,
-  run_id: null,
-  schedule: null,
-  log_total: null,
-  log_outcomes: null,
-  log_targets: null,
-  log_servers: null,
-} satisfies JobEnvelope;
-
-export function jobEvent(overrides: Partial<JobEnvelope> = {}): JobEnvelope {
-  return { ...JOB_ENVELOPE, ...overrides };
-}
-
-export function jobMetadata(
+/**
+ * What an event of a run says besides *overrides*: a run that ended says when,
+ * and a line it logs is counted as the run's first.
+ */
+function jobEnvelope(
   kind: JobKind,
   status: LifecycleStatus,
-  overrides: Partial<JobMetadata> = {},
-): JobMetadata {
-  return { kind, status, id: null, target: null, error: null, ...overrides };
+  overrides: Partial<JobEnvelope>,
+): JobEnvelope {
+  const logged = overrides.log ? { [overrides.log.outcome]: 1 } : {};
+  return {
+    job: { kind, status, error: null },
+    run_id: "run",
+    started_at: "2026-01-01T00:00:00Z",
+    finished_at: status === "started" || status === "progress" ? null : "2026-01-01T00:05:00Z",
+    done: 0,
+    total: null,
+    read: 0,
+    log: null,
+    schedule: null,
+    log_outcomes: logged,
+    log_targets: logged,
+    log_servers: {},
+    ...overrides,
+  };
 }
 
-export function syncEvent(overrides: Partial<SyncJobEvent> = {}): SyncJobEvent {
-  return { ...JOB_ENVELOPE, ...overrides };
+export function syncEvent(
+  status: LifecycleStatus,
+  overrides: Partial<JobEnvelope> = {},
+): JobEnvelope {
+  return jobEnvelope("sync", status, overrides);
 }
 
-export function assetsArtEvent(overrides: Partial<AssetsArtJobEvent> = {}): AssetsArtJobEvent {
-  return { ...JOB_ENVELOPE, settled: null, ...overrides };
+export function assetsArtEvent(
+  status: LifecycleStatus,
+  overrides: Partial<AssetsJobEvent> = {},
+): AssetsJobEvent {
+  return { settled: 0, ...jobEnvelope("assets_art", status, overrides), ...overrides };
 }
 
 export function assetsThemesEvent(
-  overrides: Partial<AssetsThemesJobEvent> = {},
-): AssetsThemesJobEvent {
-  return { ...JOB_ENVELOPE, settled: null, ...overrides };
+  status: LifecycleStatus,
+  overrides: Partial<AssetsJobEvent> = {},
+): AssetsJobEvent {
+  return { settled: 0, ...jobEnvelope("assets_themes", status, overrides), ...overrides };
 }
 
-export function renamerEvent(overrides: Partial<RenamerProgressEvent> = {}): RenamerProgressEvent {
+/** What the events of a run that collects findings say besides the shared envelope. */
+type Findings<TItem> = { results: TItem[]; results_total: number };
+
+/** An event bringing `results`, which are all the run found unless `results_total` says more. */
+export function findingsEvent<TItem>(
+  kind: JobKind,
+  status: LifecycleStatus,
+  overrides: Partial<JobEnvelope & Findings<TItem>> = {},
+): JobEnvelope & Findings<TItem> {
+  const results = overrides.results ?? [];
   return {
-    ...JOB_ENVELOPE,
-    results_total: null,
-    total_folders: null,
-    issues_found: null,
-    results_found: null,
-    issues: null,
+    ...jobEnvelope(kind, status, overrides),
+    results,
+    results_total: results.length,
     ...overrides,
   };
 }
 
-export function auditEvent(overrides: Partial<AuditProgressEvent> = {}): AuditProgressEvent {
-  return { ...JOB_ENVELOPE, results_total: null, results_found: null, results: null, ...overrides };
+export function renamerEvent(
+  status: LifecycleStatus,
+  overrides: Partial<RenamerProgressEvent> = {},
+): RenamerProgressEvent {
+  return findingsEvent("renamer", status, overrides);
 }
 
-export function auditFixEvent(overrides: Partial<AuditFixEvent> = {}): AuditFixEvent {
-  return { ...JOB_ENVELOPE, ...overrides };
+export function auditEvent(
+  status: LifecycleStatus,
+  overrides: Partial<AuditProgressEvent> = {},
+): AuditProgressEvent {
+  return findingsEvent("audit", status, overrides);
 }
 
-export function catalogSyncEvent(overrides: Partial<CatalogSyncEvent> = {}): CatalogSyncEvent {
-  return {
-    ...JOB_ENVELOPE,
-    stats: {
-      catalog_bytes: 0,
-      catalog_uncompressed_bytes: 0,
-      catalog_url: null,
-      collections: 0,
-      entries: 0,
-      errors: 0,
-      items: 0,
-      movies: 0,
-      schema_version: null,
-      seasons: 0,
-      shows: 0,
-    },
-    ...overrides,
-  };
+export function auditFixEvent(
+  status: LifecycleStatus,
+  overrides: Partial<JobEnvelope> = {},
+): JobEnvelope {
+  return jobEnvelope("audit_fix", status, overrides);
+}
+
+export function catalogSyncEvent(
+  status: LifecycleStatus,
+  overrides: Partial<JobEnvelope> = {},
+): JobEnvelope {
+  return jobEnvelope("catalog_sync", status, overrides);
 }
 
 export function auditResult(overrides: Partial<AuditResult> = {}): AuditResult {
@@ -899,7 +910,6 @@ export function auditResult(overrides: Partial<AuditResult> = {}): AuditResult {
     server: "Plex",
     server_item_id: null,
     theme_id: null,
-    theme_title: null,
     refreshed: null,
     refresh_error: null,
     ...overrides,

@@ -23,7 +23,7 @@ class SavedFilterRepository:
         )
         return list(result.all())
 
-    async def name_exists(self, name: str, *, exclude_id: int | None = None) -> bool:
+    async def name_exists(self, name: str, *, exclude_id: int | None) -> bool:
         """Return whether a filter is named *name*, ignoring case.
 
         Names are folded in Python: SQLite's ``NOCASE`` folds only ASCII letters.

@@ -7,7 +7,13 @@ its sources. Titles are visited before collections, each by title.
 """
 
 lazy from collections import Counter, defaultdict
-lazy from collections.abc import Awaitable, Callable, Iterator, Sequence
+lazy from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterator,
+    Sequence,
+)
 lazy from dataclasses import dataclass, field
 lazy from datetime import datetime, timedelta
 lazy from itertools import batched
@@ -46,6 +52,7 @@ lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.schemas.asset_runs import ArtRunRequest, ThemeRunRequest
 lazy from overture.services.art.targets import target_label
 lazy from overture.services.catalog.index import (
+    CATALOG_THEMES_ONLY,
     NO_THEME,
     THEME_NOT_NEEDED,
     CatalogIndex,
@@ -62,8 +69,6 @@ type RunParams = ArtRunRequest | ThemeRunRequest
 #: the season.
 type Slot = tuple[ServerAsset, int | None]
 
-#: Why collection themes need a catalog source.
-CATALOG_THEMES_ONLY = "Collection themes require an OvertureDB or ThemerrDB source"
 #: Why a target that holds nothing has no source to ask.
 NO_SOURCES = f"no source besides {CURRENT_SELECTION_LABEL} is chosen"
 
@@ -136,41 +141,23 @@ def planned_outcome(
        unless its saved selection is missing, which a visit downloads again.
     5. Everything else is visited.
     """
-    restore = saved is not None and selection_missing
-    if holding and not params.precedence.replacing:
-        return (
-            None
-            if restore
-            else (
-                JobOutcome.SKIPPED,
-                kept_reason(saved=saved is not None, said=None),
-            )
-        )
-    if catalog is not None and catalog.value is None:
-        if holding:
-            return (
-                None
-                if restore
-                else (
-                    JobOutcome.SKIPPED,
-                    kept_reason(saved=saved is not None, said=catalog.reason),
-                )
-            )
-        outcome = JobOutcome.NO_MATCH if catalog.enabled else JobOutcome.SKIPPED
-        return outcome, catalog.reason
     saved_url = saved and (saved.url or saved.youtube_id)
-    if catalog is not None and not selection_missing and saved_url == catalog.value:
-        return JobOutcome.SKIPPED, f"saved selection is already the {catalog.label}"
-    if checked_recently(last_checked, params):
-        return (
-            None
-            if restore
-            else (
-                JobOutcome.SKIPPED,
-                f"checked within the last {recent_window_label(params)}",
-            )
-        )
-    return None
+    if holding and not params.precedence.replacing:
+        reason = kept_reason(saved=saved is not None, said=None)
+    elif catalog is not None and catalog.value is None:
+        if not holding:
+            outcome = JobOutcome.NO_MATCH if catalog.enabled else JobOutcome.SKIPPED
+            return outcome, catalog.reason
+        reason = kept_reason(saved=saved is not None, said=catalog.reason)
+    elif catalog is not None and not selection_missing and saved_url == catalog.value:
+        reason = f"saved selection is already the {catalog.label}"
+    elif checked_recently(last_checked, params):
+        reason = f"checked within the last {recent_window_label(params)}"
+    else:
+        return None
+    if saved is not None and selection_missing:
+        return None
+    return JobOutcome.SKIPPED, reason
 
 
 def recent_window_label(params: RunParams) -> str:
@@ -237,8 +224,8 @@ class Target:
         self,
         value: str | None,
         *,
-        upload_hash: str | None = None,
-        poster_style: CollectionPosterStyle | None = None,
+        upload_hash: str | None,
+        poster_style: CollectionPosterStyle | None,
     ) -> JobTarget:
         """The download that makes the asset *value* (a link or video) or the upload."""
         owner, art_type = self.owner, self.kind.art_type
@@ -540,6 +527,25 @@ def _plan_targets(
         plan.visit(owner, slots)
 
 
+async def collections_in_scope(
+    params: RunParams, *, database: Database
+) -> AsyncIterator[list[MediaCollection]]:
+    """Yield the collections a run covers a page at a time, between sessions."""
+    after = 0
+    while True:
+        async with database.read_session() as session:
+            rows = await CollectionRepository(session).run_targets(
+                after=after,
+                collection_ids=params.collection_ids,
+                collection_groups=params.collection_groups,
+                include_unmonitored=params.include_unmonitored,
+            )
+        if not rows:
+            return
+        yield rows
+        after = stored_id(rows[-1])
+
+
 async def plan_run(
     params: RunParams,
     *,
@@ -605,17 +611,8 @@ async def plan_run(
                 break
             after_id = max(stored_id(item) for item in items)
     if params.collection_scope:
-        after = 0
-        while True:
+        async for rows in collections_in_scope(params, database=database):
             async with database.read_session() as session:
-                rows = await CollectionRepository(session).run_targets(
-                    after=after,
-                    collection_ids=params.collection_ids,
-                    collection_groups=params.collection_groups,
-                    include_unmonitored=params.include_unmonitored,
-                )
-                if not rows:
-                    break
                 index = await CatalogIndex.build_collections(session, rows)
             # A collection's sources are catalogs, unless local art matching
             # can compare its image; planning asks which apply to each.
@@ -627,5 +624,4 @@ async def plan_run(
                 catalog=True,
             )
             await report()
-            after = rows[-1].id or after
     return plan

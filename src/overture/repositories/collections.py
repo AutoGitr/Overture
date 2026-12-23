@@ -169,9 +169,9 @@ class CollectionRepository:
         self,
         *,
         after: int = 0,
-        collection_ids: list[int] | None = None,
+        collection_ids: list[int] | None,
         collection_groups: list[str] | None = None,
-        include_unmonitored: bool = False,
+        include_unmonitored: bool,
         limit: int = CHUNK_SIZE,
     ) -> list[MediaCollection]:
         """Return a bounded page of listed, managed collections in the scope.
@@ -259,7 +259,7 @@ class CollectionRepository:
         self,
         collection_id: int,
         timestamp: datetime,
-        copies: Collection[tuple[int, str]] | None = None,
+        copies: Collection[tuple[int, str]] | None,
     ) -> MediaCollection:
         """Record that servers no longer hold these copies, or any of them.
 

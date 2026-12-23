@@ -2742,8 +2742,8 @@
           }
         },
         "required": [
-          "art_type",
-          "server_id"
+          "server_id",
+          "art_type"
         ],
         "title": "AuditRefreshTarget",
         "type": "object"
@@ -4220,18 +4220,6 @@
             ],
             "title": "Background Url"
           },
-          "catalog_synced_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Catalog Synced At"
-          },
           "id": {
             "anyOf": [
               {
@@ -4322,8 +4310,7 @@
           "background_url",
           "youtube_id_overturedb",
           "youtube_id_themerrdb",
-          "no_theme",
-          "catalog_synced_at"
+          "no_theme"
         ],
         "title": "CatalogRecordCollection",
         "type": "object"
@@ -4342,18 +4329,6 @@
               }
             ],
             "title": "Background Url"
-          },
-          "catalog_synced_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Catalog Synced At"
           },
           "id": {
             "anyOf": [
@@ -4475,8 +4450,7 @@
           "background_url",
           "youtube_id_overturedb",
           "youtube_id_themerrdb",
-          "no_theme",
-          "catalog_synced_at"
+          "no_theme"
         ],
         "title": "CatalogRecordItem",
         "type": "object"
@@ -9563,9 +9537,6 @@
                 "type": "number"
               },
               {
-                "type": "integer"
-              },
-              {
                 "type": "null"
               }
             ],
@@ -9605,15 +9576,9 @@
             "title": "Steps"
           },
           "unchanged": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unchanged"
+            "default": false,
+            "title": "Unchanged",
+            "type": "boolean"
           }
         },
         "required": [

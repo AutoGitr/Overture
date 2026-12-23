@@ -4,7 +4,7 @@ Each builder stores what its workload reads and returns the work to measure, so
 a budget in CI and a benchmark run by hand time the same thing.
 """
 
-lazy from collections.abc import Awaitable, Callable, Mapping
+lazy from collections.abc import Awaitable, Callable
 lazy from dataclasses import dataclass
 lazy from itertools import batched
 lazy from pathlib import Path
@@ -41,6 +41,7 @@ lazy from overture.repositories.collection_items import (
 lazy from overture.repositories.terms import TermRepository
 lazy from overture.schemas.catalog import CatalogSyncStats
 lazy from overture.schemas.criteria import FieldCondition, FilterGroup
+lazy from overture.schemas.downloads import DownloadJobEvent
 lazy from overture.schemas.library import MediaItemSummary
 lazy from overture.services.catalog import remote, staging
 lazy from overture.services.collections.criteria import (
@@ -52,7 +53,6 @@ lazy from overture.services.collections.criteria import (
 lazy from overture.services.items.library import list_library_summaries
 lazy from overture.services.sync.reconciler import LibraryReconciler
 lazy from overture.utils.time import utc_now
-lazy from overture.utils.types import JsonValue
 lazy from overture.ws.connection_manager import ClientConnection, ConnectionManager
 lazy from tests.helpers.catalog_payloads import (
     catalog_jsonl,
@@ -61,6 +61,7 @@ lazy from tests.helpers.catalog_payloads import (
 lazy from tests.helpers.factories import seed_asset
 lazy from tests.helpers.media_servers import seed_test_server, served_item
 lazy from tests.helpers.publishers import NullEventPublisher
+lazy from tests.helpers.realtime import snapshot_capture
 lazy from tests.helpers.runtime_helpers import (
     NoopDownloads,
     database_for,
@@ -190,46 +191,10 @@ async def catalog_import(
         staged.unlink(missing_ok=True)
         await staging.prepare(source, staged, app_config=app_config)
         async with sessions() as session:
-            await staging.replace(session, staged, utc_now(), stats)
+            await staging.replace(session, staged, stats)
             await session.commit()
 
     return Scenario(run, engine.dispose, engine), resolved
-
-
-class SnapshotSource:
-    """A realtime snapshot naming *count* running downloads."""
-
-    def __init__(self, count: int) -> None:
-        self.count = count
-
-    def capture(self) -> Mapping[str, Any]:
-        return {}
-
-    async def gather(self) -> Mapping[str, Any]:
-        return {}
-
-    def finish(
-        self,
-        captured: Mapping[str, Any],
-        gathered: Mapping[str, Any],
-        epoch: str,
-        sequence: int,
-    ) -> dict[str, JsonValue]:
-        _ = captured, gathered
-        return {
-            "epoch": epoch,
-            "sequence": sequence,
-            "jobs": [
-                {
-                    "event": "download.progress",
-                    "data": {
-                        "job": {"id": f"job-{index}", "status": "progress"},
-                        "progress": index % 100,
-                    },
-                }
-                for index in range(self.count)
-            ],
-        }
 
 
 class RecordingSocket(ClientConnection):
@@ -256,10 +221,31 @@ async def realtime_snapshot(count: int) -> tuple[Scenario[None], RecordingSocket
     manager = ConnectionManager()
     socket = RecordingSocket()
     await manager.connect(socket)
-    source = SnapshotSource(count)
+    capture = snapshot_capture(
+        [
+            DownloadJobEvent.model_validate(
+                {
+                    "job": {
+                        "kind": "download",
+                        "status": "pending",
+                        "id": f"{index:032x}",
+                        "target": {
+                            "target_type": "item",
+                            "media_item_id": index,
+                            "title": f"Title {index}",
+                            "job_type": "art",
+                            "art_type": "poster",
+                            "source": "image.tmdb.org",
+                        },
+                    }
+                }
+            )
+            for index in range(count)
+        ]
+    )
 
     async def run() -> None:
-        await manager.send_realtime_snapshot(socket, source)
+        await manager.send_snapshot(socket, capture)
 
     return Scenario(run, manager.close), socket
 

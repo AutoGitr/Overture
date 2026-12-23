@@ -1,7 +1,7 @@
 """Coverage for sync route-facing service operations."""
 
 lazy from pathlib import Path
-lazy from typing import Any, override
+lazy from typing import Any
 
 lazy import pytest
 lazy from pydantic import ValidationError
@@ -11,7 +11,6 @@ lazy from overture.db.session import Database
 lazy from overture.domain import IncrementalThemeOrder
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.jobs.gate import LibraryGate
-lazy from overture.schemas.common import Status, StatusResponse
 lazy from overture.schemas.sync import (
     SyncRunRequest,
     SyncScheduleConfig,
@@ -45,67 +44,28 @@ def _schedule_request(**overrides: Any) -> SyncScheduleWrite:
     return SyncScheduleWrite.model_validate(values)
 
 
-class FakeSyncEngine(SyncEngine):
-    """A `SyncEngine` subclass whose state the test sets directly."""
-
-    def __init__(
-        self,
-        *,
-        can_start: bool = True,
-        app_config: Settings,
-        database: Database,
-    ) -> None:
-        super().__init__(
-            tmdb_client=unused(TMDBClient),
-            config_dir=unused(Path, "config_dir"),
-            downloads=unused(DownloadQueue),
-            asset_locks=KeyedLock[int | str](),
-            provider_registry=NoopProviderRegistry(),
-            scheduler=SchedulerService(app_config=app_config),
-            publisher=NullEventPublisher(),
-            library_gate=LibraryGate(),
-            local_assets=unused(LocalAssets),
-            app_config=app_config,
-            database=database,
-            groups=unused(CollectionGroupRunner),
-            server_copies=unused(ServerCopies),
-        )
-        self.can_start = can_start
-        self.started_with: SyncRunRequest | None = None
-
-    @override
-    def start_background_sync(self, body: SyncRunRequest | None = None) -> bool:
-        if not self.can_start:
-            return False
-        self.started_with = body
-        return True
-
-
-def test_run_sync_returns_started_when_engine_accepts(
-    *, app_config: Settings, database: Database
-) -> None:
-    engine = FakeSyncEngine(can_start=True, app_config=app_config, database=database)
-
-    result = engine.run_sync(SyncRunRequest(library_ids=["1:1"]))
-
-    assert result == StatusResponse(status=Status.STARTED)
-    assert engine.started_with == SyncRunRequest(library_ids=["1:1"])
-
-
-def test_run_sync_returns_already_running_when_engine_declines(
-    *, app_config: Settings, database: Database
-) -> None:
-    engine = FakeSyncEngine(can_start=False, app_config=app_config, database=database)
-
-    result = engine.run_sync(SyncRunRequest())
-
-    assert result == StatusResponse(status=Status.ALREADY_RUNNING)
+def _engine(*, app_config: Settings, database: Database) -> SyncEngine:
+    return SyncEngine(
+        tmdb_client=unused(TMDBClient),
+        config_dir=unused(Path, "config_dir"),
+        downloads=unused(DownloadQueue),
+        asset_locks=KeyedLock[int | str](),
+        provider_registry=NoopProviderRegistry(),
+        scheduler=SchedulerService(app_config=app_config),
+        publisher=NullEventPublisher(),
+        library_gate=LibraryGate(),
+        local_assets=unused(LocalAssets),
+        app_config=app_config,
+        database=database,
+        groups=unused(CollectionGroupRunner),
+        server_copies=unused(ServerCopies),
+    )
 
 
 async def test_sync_schedules_save_register_and_delete(
     *, app_config: Settings, database: Database
 ) -> None:
-    engine = FakeSyncEngine(app_config=app_config, database=database)
+    engine = _engine(app_config=app_config, database=database)
     schedules = engine.schedules
 
     created = await schedules.create(_schedule_request())
@@ -131,7 +91,7 @@ async def test_sync_schedules_save_register_and_delete(
 async def test_sync_schedules_reject_invalid_cron_and_duplicate_names(
     *, app_config: Settings, database: Database
 ) -> None:
-    engine = FakeSyncEngine(app_config=app_config, database=database)
+    engine = _engine(app_config=app_config, database=database)
     schedules = engine.schedules
     await schedules.create(_schedule_request())
 
@@ -150,15 +110,6 @@ def test_full_sync_schedules_reject_new_media_downloads() -> None:
         SyncScheduleConfig(
             mode="full", download_themes=IncrementalThemeOrder.THEMERRDB_OVERTUREDB
         )
-
-
-def test_full_sync_can_exclude_collections(
-    *, app_config: Settings, database: Database
-) -> None:
-    engine = FakeSyncEngine(app_config=app_config, database=database)
-    body = SyncRunRequest(library_ids=["1:1"], include_collections=False)
-    engine.run_sync(body)
-    assert engine.started_with == body
 
 
 def test_sync_collections_are_every_one_or_a_choice() -> None:

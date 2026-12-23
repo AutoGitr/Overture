@@ -14,16 +14,15 @@ const KEEP = 1000;
 /** The log fields every job event carries. */
 type JobLogEvent = Pick<
   JobEnvelope,
-  "run_id" | "log_total" | "log_outcomes" | "log_targets" | "log_servers" | "log"
+  "run_id" | "finished_at" | "log_outcomes" | "log_targets" | "log_servers" | "log"
 >;
 
 /**
  * One run's progress log.
  *
  * The whole log is stored with the run, so a view lists `total` lines and
- * holds only those near what it shows: live lines arrive numbered with the
- * run's events, and the rest are paged in as they scroll into view. A job
- * that is not persisted numbers its live lines itself.
+ * holds only those near what it shows: each event brings the line it adds,
+ * and the rest are paged in as they scroll into view.
  *
  * Hiding outcomes, or the lines about a media server, lists only the other
  * lines: `total` and the positions in `lines` then count among those, and the
@@ -31,7 +30,8 @@ type JobLogEvent = Pick<
  * server filter.
  */
 export class JobLogFeed {
-  runId = $state<string | null>(null);
+  /** The run followed; empty until an event names one. */
+  private runId = "";
   /** Lines listed: every line of the run, or those the filter shows. */
   total = $state(0);
   error = $state("");
@@ -50,12 +50,9 @@ export class JobLogFeed {
   private view: readonly [number, number] = [0, 0];
   /** The requests in flight, by page. */
   private readonly loading = new SvelteMap<number, AbortController>();
-  /** Every line of the run, shown or hidden. */
-  private logTotal = 0;
 
   /** Each outcome the run has logged, with its count, for the log's filters. */
   get groups(): ResultGroup<JobOutcome>[] {
-    if (!this.runId) return [];
     return OUTCOMES.filter((outcome) => this.counts[outcome]).map((outcome) => ({
       key: outcome,
       label: outcome,
@@ -67,7 +64,6 @@ export class JobLogFeed {
 
   /** Each media server the run's lines are about, with its count, for the log's filters. */
   get serverGroups(): ResultGroup[] {
-    if (!this.runId) return [];
     const groups = Object.entries(this.serverCounts).map(([key, outcomes]) => {
       const server = settingsState.server(Number(key));
       return {
@@ -91,11 +87,6 @@ export class JobLogFeed {
       Array.from({ length: end - start }, (_, offset) => this.lines.get(start + offset)),
   });
 
-  /** Whether any filter hides lines. */
-  get filtered(): boolean {
-    return this.hidden.size > 0 || this.hiddenServers.size > 0;
-  }
-
   /** Whether the filters show *entry*. */
   private shows(entry: JobLogEntry): boolean {
     return (
@@ -106,27 +97,27 @@ export class JobLogFeed {
 
   /** Take the line an event adds, and follow the run it names. */
   apply(event: JobLogEvent) {
-    if (event.run_id && event.run_id !== this.runId) {
+    if (event.run_id !== this.runId) {
       this.reset();
       this.runId = event.run_id;
     }
-    if (event.log_outcomes) this.counts = event.log_outcomes;
-    if (event.log_targets) this.targets = event.log_targets;
-    if (event.log_servers) this.serverCounts = event.log_servers;
-    this.logTotal = Math.max(
-      this.logTotal,
-      event.log_total ?? (event.log ? this.logTotal + 1 : this.logTotal),
-    );
-    if (this.filtered) {
-      // The counts include the line this event adds, so it is the last shown.
-      this.total = this.listed();
-      if (event.log && this.shows(event.log)) {
-        this.lines.set(this.total - 1, event.log);
-      }
-    } else {
-      if (event.log) this.lines.set(this.logTotal - 1, event.log);
-      this.total = Math.max(this.total, this.logTotal);
+    this.counts = event.log_outcomes;
+    this.targets = event.log_targets;
+    this.serverCounts = event.log_servers;
+    const listed = this.listed();
+    // The counts include the line this event adds, so it is the last listed.
+    if (event.log && this.shows(event.log)) this.lines.set(listed - 1, event.log);
+    if (event.finished_at) {
+      this.finished = true;
+      this.total = listed;
+      this.truncate();
+      // The stored log is whole now, unlike what a page still on its way read.
+      this.abortLoads();
+      this.retry();
+      return;
     }
+    // A page can be ahead of the events: it reads the log as it is written.
+    this.total = Math.max(this.total, listed);
     if (this.lines.size > 3 * KEEP) this.evict();
   }
 
@@ -146,7 +137,7 @@ export class JobLogFeed {
     this.abortLoads();
     this.lines.clear();
     this.error = "";
-    this.total = this.filtered ? this.listed() : this.logTotal;
+    this.total = this.listed();
     const [first, end] = this.view;
     const from = Math.max(0, Math.min(first, this.total - (end - first)));
     this.show(from, from + (end - first));
@@ -169,13 +160,11 @@ export class JobLogFeed {
   show(first: number, end: number) {
     this.view = [first, end];
     this.evict();
-    const runId = this.runId;
-    if (!runId) return;
     for (let page = Math.floor(first / PAGE_SIZE); page * PAGE_SIZE < end; page++) {
       const from = Math.max(first, page * PAGE_SIZE);
       const to = Math.min(end, (page + 1) * PAGE_SIZE);
       if (this.loading.has(page) || this.holds(from, to)) continue;
-      void this.load(runId, page);
+      void this.load(page);
     }
   }
 
@@ -185,31 +174,13 @@ export class JobLogFeed {
     this.show(...this.view);
   }
 
-  /** Take the run's terminal event: its counts are final, so fetch what is shown again. */
-  finish(event: JobLogEvent) {
-    this.finished = true;
-    if (event.log_outcomes) this.counts = event.log_outcomes;
-    if (event.log_targets) this.targets = event.log_targets;
-    if (event.log_servers) this.serverCounts = event.log_servers;
-    if (event.log_total != null) {
-      this.logTotal = event.log_total;
-      this.total = this.filtered ? this.listed() : this.logTotal;
-      this.truncate();
-    }
-    // A terminal event guarantees persistence. Discard any earlier page
-    // request that may have read the log before its final batch was saved.
-    this.abortLoads();
-    this.retry();
-  }
-
   reset() {
     this.abortLoads();
     this.lines.clear();
     this.hidden.clear();
     this.hiddenServers.clear();
-    this.runId = null;
+    this.runId = "";
     this.total = 0;
-    this.logTotal = 0;
     this.counts = {};
     this.targets = {};
     this.serverCounts = {};
@@ -244,7 +215,7 @@ export class JobLogFeed {
     }
   }
 
-  private async load(runId: string, page: number) {
+  private async load(page: number) {
     const request = new AbortController();
     this.loading.set(page, request);
     const outcome =
@@ -252,11 +223,11 @@ export class JobLogFeed {
     const hide_server = this.hiddenServers.size > 0 ? [...this.hiddenServers] : undefined;
     try {
       const result = await getJobLog({
-        path: { run_id: runId },
+        path: { run_id: this.runId },
         query: { offset: page * PAGE_SIZE, limit: PAGE_SIZE, outcome, hide_server },
         signal: request.signal,
       });
-      if (this.runId !== runId || request.signal.aborted) return;
+      if (request.signal.aborted) return;
       for (const [index, entry] of result.items.entries()) {
         const ordinal = result.offset + index;
         if (!this.lines.has(ordinal)) this.lines.set(ordinal, entry);
@@ -269,7 +240,7 @@ export class JobLogFeed {
         this.total = Math.max(this.total, result.total);
       }
     } catch (error) {
-      if (!request.signal.aborted && this.runId === runId) {
+      if (!request.signal.aborted) {
         this.error = errorMessage(error, "Could not load the log. Please retry.");
       }
     } finally {

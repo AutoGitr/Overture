@@ -218,10 +218,10 @@ async def test_options_name_the_profiles_in_order() -> None:
         ),
     )
     try:
-        options = await client.options()
+        profiles = await client.quality_profiles()
     finally:
         await client.close()
-    assert [profile.label for profile in options.quality_profiles] == ["HD", "ultra"]
+    assert [profile.label for profile in profiles] == ["HD", "ultra"]
 
 
 async def test_a_failure_says_whether_the_server_refused_or_never_answered() -> None:
@@ -260,7 +260,7 @@ async def test_a_tag_the_server_answers_unreadably_for_is_its_failure() -> None:
         client_factory=factory,
     )
     try:
-        with pytest.raises(UpstreamError, match="Radarr returned an unreadable tag"):
+        with pytest.raises(UpstreamError, match="Radarr returned an unreadable answer"):
             await client.tag_id("overture")
     finally:
         await client.close()

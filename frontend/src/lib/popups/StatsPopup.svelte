@@ -65,13 +65,7 @@
     </div>
   {/snippet}
 
-  <DataStatus
-    label="statistics"
-    error={statsQuery.error}
-    loading={statsQuery.isFetching && !data}
-    hasData={data !== undefined}
-    onretry={async () => statsQuery.refetch()}
-  />
+  <DataStatus label="statistics" query={statsQuery} />
 
   {#if data}
     <div

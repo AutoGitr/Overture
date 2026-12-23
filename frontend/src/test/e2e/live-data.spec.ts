@@ -1,3 +1,4 @@
+import { catalogSyncEvent } from "../helpers/fixtures";
 import { epoch, expect, logIn, realtimeSnapshot, test } from "./fixtures";
 
 test("shows and clears OvertureDB sync feedback from realtime state", async ({
@@ -28,10 +29,7 @@ test("shows and clears OvertureDB sync feedback from realtime state", async ({
     epoch,
     sequence: 1,
     event: "catalog.sync.completed",
-    data: {
-      job: { kind: "catalog_sync", status: "completed" },
-      finished_at: "2026-01-01T00:00:00+00:00",
-    },
+    data: catalogSyncEvent("completed"),
   });
 
   await expect(syncButton).toBeEnabled();

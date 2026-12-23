@@ -23,7 +23,11 @@ lazy from overture.schemas.collections import (
     CollectionRuleWrite,
 )
 lazy from overture.services.collection_policy.destinations import place_collection
-lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.access import (
+    MADE_BY_SET,
+    SEPARATOR_KEPT,
+    CollectionAccess,
+)
 lazy from overture.services.collections.membership import Membership
 lazy from overture.services.collections.reader import CollectionReader
 lazy from overture.services.collections.rules import (
@@ -159,13 +163,9 @@ class CollectionAdoption:
             if lead is None:
                 raise ConflictError("It is not on the media server; delete it instead")
             if row.kind is CollectionKind.SEPARATOR:
-                raise ConflictError(
-                    "Its group keeps the separator; change the group instead"
-                )
+                raise ConflictError(SEPARATOR_KEPT)
             if row.generated_value is not None and not set_removed:
-                raise ConflictError(
-                    "Its group's set made it; remove its value from the set"
-                )
+                raise ConflictError(MADE_BY_SET)
             if rule.smart and any(
                 self._membership.labels(
                     part.library_id, part.media_type, criteria_of(part)

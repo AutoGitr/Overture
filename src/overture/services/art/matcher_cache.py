@@ -18,28 +18,6 @@ lazy from overture.utils.image_fetch import FetchedImage, fetch_image
 logger = logging.getLogger(__name__)
 
 
-async def fetch_art(
-    url: str,
-    *,
-    provider_registry: ProviderRegistry,
-    image_clients: ProxyClientManager,
-    app_config: Settings,
-) -> FetchedImage:
-    """Fetch an artwork image for comparison.
-
-    Only the configured media server's own URLs may resolve to a private
-    address, and only they carry its credentials.
-    """
-    return await fetch_image(
-        url,
-        await image_clients.get_client(url),
-        # Mediux makes its smaller renditions in AVIF only.
-        allow_generic_image=True,
-        allow_private=app_config.is_trusted_media_server_url(url),
-        headers=provider_registry.download_headers(url),
-    )
-
-
 class ArtMatcherCache:
     """Bounded URL pHash cache with per-URL stampede protection."""
 
@@ -63,12 +41,18 @@ class ArtMatcherCache:
         await self._hashes.close()
 
     async def fetch(self, url: str) -> FetchedImage:
-        """Fetch an artwork image for comparison; see :func:`fetch_art`."""
-        return await fetch_art(
+        """Fetch an artwork image for comparison.
+
+        Only the configured media server's own URLs may resolve to a private
+        address, and only they carry its credentials.
+        """
+        return await fetch_image(
             url,
-            provider_registry=self._provider_registry,
-            image_clients=self._image_clients,
-            app_config=self._app_config,
+            await self._image_clients.get_client(url),
+            # Mediux makes its smaller renditions in AVIF only.
+            allow_generic_image=True,
+            allow_private=self._app_config.is_trusted_media_server_url(url),
+            headers=self._provider_registry.download_headers(url),
         )
 
     async def cached_url_phash(self, url: str, *, fresh: bool = False) -> str | None:

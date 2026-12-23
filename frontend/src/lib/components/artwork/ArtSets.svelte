@@ -125,13 +125,7 @@
 {#if setsQuery.data?.sets.length !== 0}
   <div class="art-sets">
     <GridHeading title="Mediux Sets" count={setsQuery.data?.sets.length} />
-    <DataStatus
-      label="Sets"
-      error={setsQuery.error}
-      loading={setsQuery.isFetching}
-      hasData={setsQuery.data !== undefined}
-      onretry={async () => setsQuery.refetch()}
-    />
+    <DataStatus label="Sets" query={setsQuery} />
     {#if setsQuery.isLoading}
       <p class="text-muted">Loading Sets...</p>
     {:else if sets.length > 0}

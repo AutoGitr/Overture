@@ -2,6 +2,7 @@
 
 lazy from collections.abc import Mapping, Sequence
 lazy from datetime import datetime
+lazy from functools import partial
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
@@ -21,12 +22,12 @@ lazy from overture.services.audit.fix import (
     AuditRowKey,
     RowFix,
     audit_row_key,
-    patch_audit_snapshot,
+    patch_audit_row,
     run_audit_fix,
 )
 lazy from overture.services.downloads.theme import DownloadThemeHandler
 lazy from overture.services.image_workers import ImageWorkers
-lazy from overture.services.job_snapshots import patch_snapshot, require_snapshot_keys
+lazy from overture.services.job_snapshots import patch_findings, require_findings
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.servers.copies import ServerCopies
 lazy from overture.services.storage.trusted_roots import (
@@ -128,13 +129,12 @@ class AuditService:
         targets: Sequence[AuditRefreshTarget | AuditThemeDeleteTarget],
     ) -> None:
         """Reject actions not present in the named audit result view."""
-        await require_snapshot_keys(
+        await require_findings(
             self._jobs.audit,
             snapshot_finished_at,
-            collection="results",
+            (audit_row_key(target) for target in targets),
+            key=audit_row_key,
             database=self._database,
-            requested=(audit_row_key(target) for target in targets),
-            row_key=audit_row_key,
             stale_message="Audit results are stale; reopen the popup",
         )
 
@@ -149,13 +149,12 @@ class AuditService:
 
         async def mark(fixes: Mapping[AuditRowKey, RowFix]) -> None:
             if fixes:
-                await patch_snapshot(
+                await patch_findings(
                     self._jobs.audit,
                     snapshot_finished_at,
-                    collection="results",
+                    partial(patch_audit_row, fixes=fixes),
                     database=self._database,
                     publisher=self._publisher,
-                    patcher=lambda payload: patch_audit_snapshot(payload, fixes),
                 )
 
         audit_context = self._audit_context()

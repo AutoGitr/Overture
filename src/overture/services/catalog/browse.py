@@ -351,9 +351,7 @@ class CatalogBrowser:
                         "entry": proposed,
                         # Lookup identities belong to the original entry, even
                         # when the contribution corrects an identifier.
-                        "tmdb_id": entry.get("tmdb_id"),
-                        "tvdb_id": entry.get("tvdb_id"),
-                        "imdb_id": entry.get("imdb_id"),
+                        **{field: entry.get(field) for field in IDENTITY_FIELDS},
                         "updated_at": utc_now(),
                     }
                 )

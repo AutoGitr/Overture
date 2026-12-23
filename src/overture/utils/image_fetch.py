@@ -165,7 +165,7 @@ async def _safe_redirect_url(
     current_url: str,
     response: httpx2.Response,
     *,
-    allowed_private_origin: tuple[str, str, int | None] | None = None,
+    allowed_private_origin: tuple[str, str, int | None] | None,
 ) -> str | None:
     """Return a validated redirect target, or None when redirecting is unsafe."""
     location = response.headers.get("location")

@@ -2,7 +2,6 @@ import { ASSET_LABELS } from "../../generated/settings";
 import { SvelteMap } from "svelte/reactivity";
 import type { DownloadJobEvent, ServerAsset } from "../../generated/ws";
 
-import { jobEventErrorMessage } from "../utils/errors";
 import { notify } from "./notificationState.svelte";
 
 /** How long a failed download stays listed after its notice. */
@@ -219,7 +218,7 @@ class DownloadState {
     this.rememberEnded(data);
     this.requested.delete(jobId);
     const failed = buildJob(data, "failed");
-    failed.stage = jobEventErrorMessage(data, "failed");
+    failed.stage = data.job.error?.message ?? "failed";
     this.put(failed);
     this.failureTimers.set(
       jobId,

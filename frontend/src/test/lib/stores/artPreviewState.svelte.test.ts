@@ -12,7 +12,7 @@ const preview = "https://images.test/preview.jpg";
 
 type DownloadEnd = "download.completed" | "download.failed" | "download.cancelled";
 
-function downloadEvent(event: DownloadEnd, jobId: string, unchanged: boolean | null = null) {
+function downloadEvent(event: DownloadEnd, jobId: string, unchanged = false) {
   const status =
     event === "download.completed"
       ? "completed"
@@ -53,8 +53,8 @@ describe("art previews", () => {
   });
 
   it.each([
-    ["download.failed", null],
-    ["download.cancelled", null],
+    ["download.failed", false],
+    ["download.cancelled", false],
     ["download.completed", true],
   ] as const)("goes when %s brings no new art", (event, unchanged) => {
     artPreviewState.show(before, "poster", preview, "job-1");
@@ -68,7 +68,7 @@ describe("art previews", () => {
     artPreviewState.show(before, "poster", preview, "job-1");
     artPreviewState.show(before, "background", preview, "job-2");
 
-    projectRealtimeMessage(downloadEvent("download.completed", "job-1", false));
+    projectRealtimeMessage(downloadEvent("download.completed", "job-1"));
     projectRealtimeMessage(downloadEvent("download.failed", "job-2"));
 
     expect(artPreviewState.previewFor(before, "poster")).toBe(preview);

@@ -62,7 +62,7 @@
       />
     {/if}
   {/if}
-  <fieldset class="libraries" disabled={editor.generated}>
+  <fieldset class="options-col" disabled={editor.generated}>
     <LibraryOptions
       {libraries}
       selected={editor.libraryIds}
@@ -106,7 +106,7 @@
         : (draft?.groupHint ??
           "Every collection belongs to a group, whose defaults it inherits; a new name makes a group of it.")}
   >
-    <fieldset class="group" disabled={editor.generated}>
+    <fieldset class="options-col" disabled={editor.generated}>
       <ValueCombobox
         id="{id}-group"
         maxlength={TEXT_LIMITS.groupName}
@@ -126,16 +126,3 @@
     />
   {/each}
 </DetailForm>
-
-<style>
-  .libraries,
-  .group {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-  }
-</style>

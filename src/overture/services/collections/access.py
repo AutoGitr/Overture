@@ -65,6 +65,11 @@ lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.time import local_now
 lazy from overture.ws.events import EventPublisher
 
+#: Why a separator cannot be changed on its own.
+SEPARATOR_KEPT = "Its group keeps the separator; change the group instead"
+#: Why a collection its group's set made cannot be taken from the set.
+MADE_BY_SET = "Its group's set made it; remove its value from the set"
+
 
 @dataclass(slots=True, frozen=True)
 class LibraryScope:
@@ -115,12 +120,8 @@ class CollectionServers:
             ConflictError: When that server is not configured or has no
                 collections.
         """
-        provider = self.provider_registry.get(server_id)
-        if provider.collections is None:
-            raise ConflictError(
-                f"{provider.server.title} does not support collections."
-            )
-        return provider
+        self.collections(server_id)
+        return self.provider_registry.get(server_id)
 
     def collections(self, server_id: int) -> ServerCollections:
         """Return the collections of a configured server that keeps them.

@@ -55,10 +55,10 @@ class DownloadJobEvent(StrictBaseModel):
     """Download manager lifecycle event."""
 
     job: DownloadJobMetadata
-    percent: float | int | None = None
+    percent: float | None = None
     stage: str | None = None
     #: While running: the step the download is on, counted from 1, of *steps*.
     step: int | None = None
     steps: int | None = None
     #: On completion: the download matched the local file, so nothing was written.
-    unchanged: bool | None = None
+    unchanged: bool = False

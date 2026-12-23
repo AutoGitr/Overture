@@ -48,7 +48,11 @@ lazy from overture.services.collection_policy.copies import (
 )
 lazy from overture.services.collection_policy.destinations import place_collection
 lazy from overture.services.collection_policy.locks import COLLECTIONS_LOCK
-lazy from overture.services.collections.access import CollectionAccess
+lazy from overture.services.collections.access import (
+    MADE_BY_SET,
+    SEPARATOR_KEPT,
+    CollectionAccess,
+)
 lazy from overture.services.collections.criteria import order_items
 lazy from overture.services.collections.display import (
     CollectionDisplay,
@@ -267,9 +271,7 @@ class CollectionEditor:
             async with self._access.database.read_session() as session:
                 row = await self._access.require_managed(session, collection_id)
             if row.kind is CollectionKind.SEPARATOR:
-                raise InvalidRequestError(
-                    "Its group keeps the separator; change the group instead"
-                )
+                raise InvalidRequestError(SEPARATOR_KEPT)
             if row.generated_value is not None:
                 if body.title != row.title:
                     raise InvalidRequestError(
@@ -481,9 +483,7 @@ class CollectionEditor:
             async with self._access.database.read_session() as session:
                 row = await self._access.require_managed(session, collection_id)
             if row.generated_value is not None:
-                raise ConflictError(
-                    "Its group's set made it; remove its value from the set"
-                )
+                raise ConflictError(MADE_BY_SET)
             if target == "server":
                 await self.withhold_locked(row)
             else:
@@ -498,7 +498,7 @@ class CollectionEditor:
         wanted: Mapping[str, list[CollectionItem]],
         order: CollectionOrder,
         *,
-        append: bool = False,
+        append: bool,
     ) -> list[CopyChange]:
         """Make the ordered items, by library, the regular collection's members.
 

@@ -20,6 +20,7 @@ lazy from overture.services.downloads.youtube import DownloadError
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.assets import AssetStorage, require_folder_path
 lazy from overture.services.storage.image_cache import ImageCache
+lazy from overture.services.storage.uploads import UPLOAD_GONE
 lazy from overture.utils.art_urls import PublicArtUrl, public_art_url
 lazy from overture.utils.image_fetch import (
     RATE_LIMIT_RETRIES,
@@ -102,7 +103,7 @@ class DownloadArtHandler:
         await progress.enter("downloading")
         original = await self._image_cache.original(upload_hash)
         if original is None:
-            raise DownloadError("The uploaded image is no longer kept; upload it again")
+            raise DownloadError(UPLOAD_GONE)
         return await owned_thread(original.path.read_bytes)
 
     async def _season(self, job: DownloadJob, item: MediaItem) -> Season | None:

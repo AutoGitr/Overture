@@ -19,9 +19,8 @@ lazy from overture.domain import (
 lazy from overture.schemas.collection_presets import PresetExport, PresetRefusal
 lazy from overture.services.catalog.issue import (
     MAX_ISSUE_URL_LENGTH,
-    collection_issue,
+    CatalogIssues,
     contribution_issue,
-    item_issue,
     preset_issue,
 )
 lazy from overture.utils.art_urls import PublicArtUrl
@@ -64,7 +63,7 @@ async def test_a_show_issue_fills_its_form_with_the_saved_selections(
     db_session.add(season)
     await db_session.commit()
 
-    issue = await item_issue(show.id, database=database)
+    issue = await CatalogIssues(database=database).for_item(show.id)
 
     assert _query(issue.url) == {
         "template": "show.yml",
@@ -87,11 +86,11 @@ async def test_an_item_without_selections_has_no_issue(
     await db_session.commit()
     assert movie.id is not None
 
-    issue = await item_issue(movie.id, database=database)
+    issue = await CatalogIssues(database=database).for_item(movie.id)
 
     assert (issue.url, issue.reason) == (None, "Nothing is selected to contribute")
     with pytest.raises(NotFoundError, match="Item not found"):
-        await item_issue(movie.id + 1, database=database)
+        await CatalogIssues(database=database).for_item(movie.id + 1)
 
 
 async def test_a_collection_issue_needs_its_tmdb_collection(
@@ -121,7 +120,9 @@ async def test_a_collection_issue_needs_its_tmdb_collection(
     assert matched.id is not None
     assert unmatched.id is not None
 
-    query = _query((await collection_issue(matched.id, database=database)).url)
+    query = _query(
+        (await CatalogIssues(database=database).for_collection(matched.id)).url
+    )
     assert (
         query["template"],
         query["title"],
@@ -130,7 +131,9 @@ async def test_a_collection_issue_needs_its_tmdb_collection(
         query["youtube_id"],
     ) == ("collection.yml", "[Collection]: Saga", "10", POSTER, "abcdefghijk")
     assert "year" not in query
-    assert (await collection_issue(unmatched.id, database=database)).url is None
+    assert (
+        await CatalogIssues(database=database).for_collection(unmatched.id)
+    ).url is None
 
 
 def test_a_no_theme_draft_asks_for_the_checkbox_a_link_cannot_tick() -> None:
@@ -279,7 +282,7 @@ async def test_an_item_in_the_catalog_names_what_its_issue_replaces(
     )
     await db_session.commit()
 
-    issue = await item_issue(1, database=database)
+    issue = await CatalogIssues(database=database).for_item(1)
 
     assert issue.url is not None
     assert any("oldoldoldol" in note or "theme" in note for note in issue.notes)

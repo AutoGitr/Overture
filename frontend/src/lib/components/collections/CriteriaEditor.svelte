@@ -99,7 +99,7 @@
   }
 </script>
 
-<fieldset class={["group", { nested: depth > 0 }]}>
+<fieldset class={["control-box", { nested: depth > 0 }]}>
   <legend class="sr-only">{label}</legend>
   <div class="head">
     <span class="mode"
@@ -207,17 +207,6 @@
 </fieldset>
 
 <style>
-  .group {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    min-width: 0;
-    margin: 0;
-    padding: var(--space-3);
-    border: var(--border-subtle);
-    border-radius: var(--radius-md);
-  }
-
   .nested {
     background: var(--bg-tertiary);
   }

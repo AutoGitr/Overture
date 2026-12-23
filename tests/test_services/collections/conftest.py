@@ -18,7 +18,6 @@ lazy from tests.helpers.collection_fakes import (
     Art,
     FakeArrClient,
     FakeDownloads,
-    FakePublisher,
     Lists,
     Manager,
     Provider,
@@ -31,6 +30,7 @@ lazy from tests.helpers.media_servers import (
 )
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
+    RecordingPublisher,
     make_remover,
     unused,
 )
@@ -53,7 +53,7 @@ async def manager(database: Database, keyed_config: Settings) -> Manager:
     provider = Provider(keyed_config)
     lists = Lists()
     tmdb = Tmdb()
-    publisher = FakePublisher()
+    publisher = RecordingPublisher()
     art = Art()
     downloads = FakeDownloads()
     radarr = FakeArrClient(1, "4k")

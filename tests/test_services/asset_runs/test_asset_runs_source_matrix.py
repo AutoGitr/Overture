@@ -409,7 +409,7 @@ async def test_art_source_matrix(
     matcher = art_matcher(app_config=app_config, database=database)
     monkeypatch.setattr(matcher, "compare", compare)
     monkeypatch.setattr(matcher, "match_item_art", match_item_art)
-    context = Context()
+    context = Context(database)
     await asset_run.run_art(
         as_job_context(context),
         ArtRunRequest(
@@ -662,7 +662,7 @@ async def test_theme_source_matrix(
     monkeypatch.setattr(
         "overture.services.local_assets.theme.ffprobe_theme_metadata", no_tags
     )
-    context = Context()
+    context = Context(database)
     await asset_run.run_themes(
         as_job_context(context),
         ThemeRunRequest(

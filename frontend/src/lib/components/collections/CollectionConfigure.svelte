@@ -72,20 +72,8 @@
 </script>
 
 <WorkflowSections>
-  <DataStatus
-    label="collection defaults"
-    error={editor.defaults.error}
-    loading={editor.defaults.isFetching}
-    hasData={editor.defaults.data !== undefined}
-    onretry={async () => editor.defaults.refetch()}
-  />
-  <DataStatus
-    label="collection options"
-    error={editor.capabilities.error}
-    loading={editor.capabilities.isFetching}
-    hasData={editor.capabilities.data !== undefined}
-    onretry={async () => editor.capabilities.refetch()}
-  />
+  <DataStatus label="collection defaults" query={editor.defaults} />
+  <DataStatus label="collection options" query={editor.capabilities} />
   <form
     id={formId}
     aria-label="Configure {noun.toLowerCase()}"

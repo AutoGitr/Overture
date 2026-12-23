@@ -19,6 +19,7 @@ lazy from overture.db.ledger import read_asset
 lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
+lazy from overture.db.models.media_server import MediaServer
 lazy from overture.db.models.saved_schedule import SavedSchedule
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
@@ -37,7 +38,6 @@ lazy from overture.domain import (
 lazy from overture.integrations.tmdb import TMDBClient, TmdbFacts
 lazy from overture.jobs import results as job_results
 lazy from overture.jobs.gate import LibraryGate
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.progress_log import Report
 lazy from overture.jobs.runner import JobContext, ManagedJob, run_managed_job
 lazy from overture.jobs.tally import JobTally
@@ -55,6 +55,7 @@ lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.health import MediaServerHealthTracker
 lazy from overture.media_servers.registry import Provider
 lazy from overture.repositories.copies import CopyRepository
+lazy from overture.schemas.common import Status
 lazy from overture.schemas.job_log import JobLogEntry
 lazy from overture.schemas.sync import (
     SyncRunRequest,
@@ -107,8 +108,6 @@ lazy from tests.helpers.sync_helpers import (
     sync_full,
 )
 lazy from tests.helpers.waits import HANG_GUARD
-
-LIFECYCLE = ManagedJobLifecycle(JobKind.SYNC)
 
 
 def normalized_items() -> list[ServerItem]:
@@ -470,7 +469,9 @@ async def test_staged_sync_stamps_items_and_reports_changes_stamped(
     assert upserted["item"]["last_synced_at"] is not None
 
 
-async def test_partial_provider_listing_cannot_reconcile(tmp_path: Path) -> None:
+async def test_partial_provider_listing_cannot_reconcile(
+    tmp_path: Path, database: Database
+) -> None:
     class PartialProvider(FakeProvider):
         @override
         async def iter_items(
@@ -484,7 +485,7 @@ async def test_partial_provider_listing_cannot_reconcile(tmp_path: Path) -> None
         async def sync_staged(self, *_args: Any, **_kwargs: Any) -> SyncResult:
             raise AssertionError("Partial provider listing reached reconciliation")
 
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
     await sync_runner_module.run_sync(
         probe.context,
         provider_registry=NoopProviderRegistry(PartialProvider()),
@@ -635,10 +636,11 @@ async def test_sync_schedule_waits_for_a_busy_slot(
 
 async def test_run_sync_broadcasts_progress_and_saves_completed_snapshot(
     tmp_path: Path,
+    database: Database,
 ) -> None:
     """run_sync drives its lifecycle through the managed job context."""
     provider = FakeProvider()
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
 
     await sync_runner_module.run_sync(
         probe.context,
@@ -720,9 +722,10 @@ class QuietReconciler(FakeReconciler):
 
 async def test_run_sync_reports_stopped_when_cancellation_is_requested(
     tmp_path: Path,
+    database: Database,
 ) -> None:
     """A cancelled run must end 'stopped', not 'completed'."""
-    probe = JobProbe(lifecycle=LIFECYCLE, stop_requested=True)
+    probe = JobProbe(JobKind.SYNC, database, stop_requested=True)
 
     await sync_runner_module.run_sync(
         probe.context,
@@ -740,7 +743,9 @@ async def test_run_sync_reports_stopped_when_cancellation_is_requested(
     assert payload["job"]["status"] == "stopped"
 
 
-async def test_run_sync_provider_error_fails_the_job(tmp_path: Path) -> None:
+async def test_run_sync_provider_error_fails_the_job(
+    tmp_path: Path, database: Database
+) -> None:
     """A provider error is reported as an error count, not a failed run.
 
     The reconciliation error is handled inside the run so partial progress is
@@ -756,7 +761,7 @@ async def test_run_sync_provider_error_fails_the_job(tmp_path: Path) -> None:
             raise ValueError("provider exploded")
             yield []
 
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
 
     await sync_runner_module.run_sync(
         probe.context,
@@ -776,6 +781,7 @@ async def test_run_sync_provider_error_fails_the_job(tmp_path: Path) -> None:
 
 async def test_run_sync_reports_failed_when_the_run_itself_raises(
     tmp_path: Path,
+    database: Database,
 ) -> None:
     """An error outside the reconciliation boundary ends the job 'failed'."""
 
@@ -784,7 +790,7 @@ async def test_run_sync_reports_failed_when_the_run_itself_raises(
         def providers(self) -> list[Any]:
             raise ValueError("registry unavailable")
 
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
 
     await sync_runner_module.run_sync(
         probe.context,
@@ -803,7 +809,7 @@ async def test_run_sync_reports_failed_when_the_run_itself_raises(
     assert payload["job"]["error"]["message"]
 
 
-async def test_start_background_sync_rejects_duplicate_running_task(
+async def test_run_sync_starts_no_second_sync_while_one_runs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -818,11 +824,11 @@ async def test_start_background_sync_rejects_duplicate_running_task(
     async def slow_sync(_context: JobContext, **_kwargs: Any) -> None:
         await release.wait()
 
-    # Patch the module-level _run_sync name that start_background_sync calls.
     monkeypatch.setattr(module, "_run_sync", slow_sync)
-    assert engine.start_background_sync(SyncRunRequest(library_ids=["1:1"])) is True
+    body = SyncRunRequest(library_ids=["1:1"])
+    assert engine.run_sync(body).status is Status.STARTED
     assert engine.job.running is True
-    assert engine.start_background_sync(SyncRunRequest(library_ids=["1:1"])) is False
+    assert engine.run_sync(body).status is Status.ALREADY_RUNNING
 
     release.set()
     task = engine.job.task
@@ -897,7 +903,7 @@ async def test_full_sync_stop_interrupts_collection_requests_and_frees_the_slot(
         server_copies=unused(ServerCopies),
     )
     try:
-        assert engine.start_background_sync()
+        engine.run_sync(SyncRunRequest())
         await asyncio.wait_for(entered.wait(), 3)
         assert engine.job.request_stop()
         await asyncio.wait_for(engine.job.wait_idle(), 2)
@@ -1068,14 +1074,14 @@ async def test_a_poll_replaces_a_manual_result_and_retires_its_own(
     database: Database,
 ) -> None:
     async def manual_sync(context: JobContext, **_kwargs: Any) -> None:
-        async with run_managed_job(context, JobTally(), database=database) as job:
+        async with run_managed_job(context, JobTally()) as job:
             await job.started()
 
     monkeypatch.setattr(module, "_run_sync", manual_sync)
     engine = make_engine(
         FakeProvider(), app_config=app_config, database=database, config_dir=tmp_path
     )
-    assert engine.start_background_sync(SyncRunRequest(library_ids=["1:1"]))
+    engine.run_sync(SyncRunRequest(library_ids=["1:1"]))
     await engine.job.wait_idle()
     # A run started by hand keeps its result.
     assert engine.job.final_snapshot is not None
@@ -1098,7 +1104,7 @@ async def test_a_poll_replaces_a_manual_result_and_retires_its_own(
 
 @pytest.mark.parametrize("boundary", ["fetch", "reconcile", "registry"])
 async def test_full_sync_oserror_has_one_terminal_event(
-    tmp_path: Path, boundary: str
+    tmp_path: Path, boundary: str, database: Database
 ) -> None:
     class Provider(FakeProvider):
         @override
@@ -1132,7 +1138,7 @@ async def test_full_sync_oserror_has_one_terminal_event(
                 raise OSError("registry failed")
             return super().providers()
 
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
     await sync_runner_module.run_sync(
         probe.context,
         library_ids=["1:1"],
@@ -1218,7 +1224,7 @@ async def test_full_engine_reconciles_normalized_items_only_after_successful_fet
         server_copies=unused(ServerCopies),
     )
     try:
-        assert engine.start_background_sync(SyncRunRequest(library_ids=["1:1"]))
+        engine.run_sync(SyncRunRequest(library_ids=["1:1"]))
         task = engine.job.task
         assert task is not None
         await asyncio.wait_for(task, 3)
@@ -1260,7 +1266,7 @@ async def test_full_engine_reconciles_normalized_items_only_after_successful_fet
     ("items", "include_collections"), [(True, True), (True, False), (False, True)]
 )
 async def test_full_sync_collection_phase_respects_target(
-    tmp_path: Path, *, items: bool, include_collections: bool
+    tmp_path: Path, *, items: bool, include_collections: bool, database: Database
 ) -> None:
     class CollectionsProbe(NoCollections):
         def __init__(self) -> None:
@@ -1282,7 +1288,7 @@ async def test_full_sync_collection_phase_respects_target(
     collections = CollectionsProbe()
     facts = FactsProbe()
     provider = FakeProvider()
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
     await sync_runner_module.run_sync(
         probe.context,
         library_ids=["1:1"],
@@ -1420,6 +1426,7 @@ async def test_a_clean_scheduled_full_sync_clears_its_own_result(
 
 async def test_full_sync_can_sync_chosen_groups_and_collections_instead(
     tmp_path: Path,
+    database: Database,
 ) -> None:
     class Groups:
         def __init__(self) -> None:
@@ -1451,7 +1458,7 @@ async def test_full_sync_can_sync_chosen_groups_and_collections_instead(
             raise AssertionError("Chosen groups must not refresh every collection")
 
     groups = Groups()
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
     await sync_runner_module.run_sync(
         probe.context,
         library_ids=["1:1"],
@@ -1476,6 +1483,7 @@ async def test_full_sync_can_sync_chosen_groups_and_collections_instead(
 
 async def test_syncing_every_collection_reads_the_server_then_syncs_every_group(
     tmp_path: Path,
+    database: Database,
 ) -> None:
     """Every collection Overture manages is sent its members and settings."""
     order: list[str] = []
@@ -1506,7 +1514,7 @@ async def test_syncing_every_collection_reads_the_server_then_syncs_every_group(
         async def run(self, *_args: object, **_kwargs: object) -> None:
             order.append("read")
 
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
     await sync_runner_module.run_sync(
         probe.context,
         items=False,
@@ -1540,13 +1548,14 @@ class DownProvider(FakeProvider):
 
 async def test_run_sync_fails_at_once_while_the_media_server_is_down(
     tmp_path: Path,
+    database: Database,
 ) -> None:
     provider = DownProvider()
     registry = NoopProviderRegistry(provider)
     registry.get(TEST_SERVER_ID).health.record(
         MediaServerState.UNREACHABLE, "Plex is not answering"
     )
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
 
     await sync_runner_module.run_sync(
         probe.context,
@@ -1566,6 +1575,7 @@ async def test_run_sync_fails_at_once_while_the_media_server_is_down(
 
 async def test_run_sync_leaves_out_a_server_that_fails_while_it_is_listed(
     tmp_path: Path,
+    database: Database,
 ) -> None:
     class Failing(FakeProvider):
         def __init__(self) -> None:
@@ -1626,7 +1636,17 @@ async def test_run_sync_leaves_out_a_server_that_fails_while_it_is_listed(
         ) -> None:
             read.append([provider.server_id for provider in providers])
 
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    async with database.write_session() as session:
+        session.add(
+            MediaServer(
+                id=failing.server_id,
+                key="jellyfin",
+                title="Jellyfin",
+                server_type=ServerType.JELLYFIN,
+                identity="jellyfin",
+            )
+        )
+    probe = JobProbe(JobKind.SYNC, database)
     await sync_runner_module.run_sync(
         probe.context,
         provider_registry=registry,
@@ -1708,12 +1728,14 @@ async def _run(
     )
 
 
-async def test_a_group_that_fails_leaves_the_next_to_sync(tmp_path: Path) -> None:
+async def test_a_group_that_fails_leaves_the_next_to_sync(
+    tmp_path: Path, database: Database
+) -> None:
     def broken() -> None:
         raise MediaServerError("Plex refused")
 
     groups = Sagas(broken)
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
 
     await _run(probe, tmp_path, groups=groups, items=False)
 
@@ -1723,8 +1745,10 @@ async def test_a_group_that_fails_leaves_the_next_to_sync(tmp_path: Path) -> Non
     assert terminal.payload.model_dump(mode="json")["log_targets"]["Error"] == 2
 
 
-async def test_a_stop_between_groups_leaves_the_rest(tmp_path: Path) -> None:
-    probe = JobProbe(lifecycle=LIFECYCLE)
+async def test_a_stop_between_groups_leaves_the_rest(
+    tmp_path: Path, database: Database
+) -> None:
+    probe = JobProbe(JobKind.SYNC, database)
     groups = Sagas(probe.request_stop)
 
     await _run(probe, tmp_path, groups=groups, items=False)
@@ -1735,9 +1759,10 @@ async def test_a_stop_between_groups_leaves_the_rest(tmp_path: Path) -> None:
 
 async def test_no_group_is_synced_where_no_server_has_collections(
     tmp_path: Path,
+    database: Database,
 ) -> None:
     groups = Sagas()
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
 
     await _run(probe, tmp_path, groups=groups, collections=False)
 
@@ -1745,8 +1770,10 @@ async def test_no_group_is_synced_where_no_server_has_collections(
     assert probe.names()[-1] == "sync.completed"
 
 
-async def test_a_stop_while_listing_reconciles_nothing(tmp_path: Path) -> None:
-    probe = JobProbe(lifecycle=LIFECYCLE)
+async def test_a_stop_while_listing_reconciles_nothing(
+    tmp_path: Path, database: Database
+) -> None:
+    probe = JobProbe(JobKind.SYNC, database)
 
     class Stopping(FakeProvider):
         @override
@@ -1764,9 +1791,9 @@ async def test_a_stop_while_listing_reconciles_nothing(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("stopped", [True, False])
 async def test_libraries_are_followed_only_once_every_item_was_seen(
-    tmp_path: Path, *, stopped: bool
+    tmp_path: Path, *, stopped: bool, database: Database
 ) -> None:
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
     followed: list[int] = []
 
     class Moving(QuietReconciler):
@@ -1799,6 +1826,7 @@ async def test_libraries_are_followed_only_once_every_item_was_seen(
 
 async def test_a_sync_cancelled_without_a_stop_stays_cancelled(
     tmp_path: Path,
+    database: Database,
 ) -> None:
     listing = asyncio.Event()
 
@@ -1811,7 +1839,7 @@ async def test_a_sync_cancelled_without_a_stop_stays_cancelled(
             await asyncio.Event().wait()
             yield []
 
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.SYNC, database)
     run = asyncio.create_task(_run(probe, tmp_path, provider=Waiting()))
     async with asyncio.timeout(HANG_GUARD):
         await listing.wait()

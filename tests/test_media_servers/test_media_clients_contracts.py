@@ -545,7 +545,6 @@ async def test_emby_client_supports_health_art_refresh_and_themes(
         assert await client.get_theme_songs("item") == [
             ServerTheme(
                 id="theme",
-                title="Theme",
                 path="/media/Movie/theme.mp3",
                 duration=30.0,
             )

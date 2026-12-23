@@ -33,22 +33,14 @@ class CollectionArr:
         self._sources = sources
         self._effects = effects
 
-    async def radarr_tags(self) -> list[ArrTagRead]:
-        """Return all tags configured in Radarr."""
-        return await self._sources.radarr_tags()
-
-    async def sonarr_tags(self) -> list[ArrTagRead]:
-        """Return all tags configured in Sonarr."""
-        return await self._sources.sonarr_tags()
+    async def tags(self, media_type: MediaType) -> list[ArrTagRead]:
+        """Return the tags configured in Radarr for movies, in Sonarr for shows."""
+        return await self._sources.arr(media_type).list_tags()
 
     async def options(self, media_type: MediaType) -> CollectionArrOptions:
         """The quality profiles Radarr or Sonarr offers."""
-        options = await self._sources.arr(media_type).options()
         return CollectionArrOptions(
-            quality_profiles=[
-                ArrTagRead(id=profile.id, label=profile.label)
-                for profile in options.quality_profiles
-            ],
+            quality_profiles=await self._sources.arr(media_type).quality_profiles()
         )
 
     async def missing(self, collection_id: int) -> CollectionMissing:

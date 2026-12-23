@@ -353,7 +353,7 @@ class Membership:
         media_type: MediaType,
         criteria: FilterGroup,
         items: Sequence[CollectionItem],
-        order: CollectionOrder = CollectionOrder.TITLE_ASC,
+        order: CollectionOrder,
     ) -> str:
         """Compile criteria Plex tests itself into the query Plex evaluates.
 

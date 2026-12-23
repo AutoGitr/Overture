@@ -71,7 +71,7 @@ const HOMES: Record<string, Home> = {
     },
   },
   "lists of checkboxes": {
-    pattern: /\{#each[^}]*\}(?:(?!\{\/each\})[\s\S])*?type="checkbox"/,
+    pattern: /\{#each[^}]*\}(?:(?!\{\/each\})[\s\S])*?type=(?:\{[^}]*)?"checkbox"/,
     homes: {
       "lib/components/ui/CheckboxList.svelte": "the list",
       "lib/components/ui/ConfirmDialog.svelte":

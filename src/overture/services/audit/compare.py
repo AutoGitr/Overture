@@ -1,13 +1,12 @@
 """Audit runs: planning every target, auditing each, and reporting them."""
 
-lazy import logging
 lazy from contextlib import aclosing
 lazy from dataclasses import replace
 lazy from datetime import date
 
 lazy from overture.domain import JobOutcome
 lazy from overture.jobs.runner import JobContext, run_managed_job
-lazy from overture.jobs.tally import AuditTally
+lazy from overture.jobs.tally import FindingsTally
 lazy from overture.schemas.audit import AuditRequest, AuditResult
 lazy from overture.services.audit.collection_assets import (
     audit_collection_art,
@@ -25,9 +24,6 @@ lazy from overture.services.audit.work import (
 lazy from overture.utils.concurrency import in_order
 lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.security import sanitise_error
-
-logger = logging.getLogger(__name__)
-
 
 #: Targets audited at once. A target mostly waits on the media server, so a
 #: few overlap well; fingerprinting stays bounded by the image workers.
@@ -49,13 +45,7 @@ async def run_audit(
     Every target is planned before the first comparison, so the total is fixed
     from the start.
     """
-    tally = AuditTally()
-
-    async with run_managed_job(
-        job_context,
-        tally,
-        database=audit_context.database,
-    ) as job:
+    async with run_managed_job(job_context, FindingsTally()) as job:
         await job.started()
         # Servers down now are left out rather than reported for every target.
         audit_context = replace(
@@ -99,13 +89,13 @@ async def run_audit(
                     continue
                 # One line per server compared; the last one finishes the target.
                 for index, result in enumerate(results, start=1):
+                    job.tally.collect(*differences([result]))
                     await job.report(
                         result.status.outcome,
                         f"{result.title or _owner(target)} ({target.asset})",
                         result.reason or result.status,
                         finished=index == len(results),
                         server=result.log_server,
-                        results=tally.collect(*differences([result])),
                     )
 
 

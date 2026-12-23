@@ -26,7 +26,6 @@ lazy from overture.media_servers.adapters import (
     ServerSection,
     ServerWebLinks,
     StreamMetadata,
-    server_path,
     video_resolution,
 )
 lazy from overture.media_servers.base import BaseMediaServerProvider
@@ -46,6 +45,7 @@ lazy from overture.media_servers.jellyfin.client import (
     provider_ids,
 )
 lazy from overture.media_servers.wire import MediaBrowserItem, MediaBrowserPerson
+lazy from overture.utils.path import server_path
 lazy from overture.utils.time import parse_calendar_date, parse_utc_datetime
 
 #: The media type each supported library collection type holds.

@@ -117,13 +117,7 @@
           })),
         )}
         {#if settingsState.current[`${key}_configured`]}
-          <DataStatus
-            label="{name} options"
-            error={options.error}
-            loading={options.isFetching}
-            hasData={options.data !== undefined}
-            onretry={async () => options.refetch()}
-          />
+          <DataStatus label="{name} options" query={options} />
           <div class="options-col">
             <FieldRow label="{name} quality profile" for="{id}-{key}-profile">
               <Select

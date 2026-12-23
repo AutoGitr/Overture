@@ -8,13 +8,7 @@
   let group = $derived(routedGroup());
 </script>
 
-<DataStatus
-  label="libraries"
-  error={libraries.error}
-  loading={libraries.isFetching}
-  hasData={libraries.data !== undefined}
-  onretry={async () => libraries.refetch()}
-/>
+<DataStatus label="libraries" query={libraries} />
 {#if group !== null}
   <!-- Each group gets its own form, so another's edits never carry over. -->
   {#key group}<CollectionGroupManager {group} libraries={libraries.data ?? []} />{/key}

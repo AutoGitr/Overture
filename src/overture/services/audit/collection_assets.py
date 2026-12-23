@@ -1,6 +1,5 @@
 """Audit comparison of the images and themes Overture holds for collections."""
 
-lazy import logging
 lazy from collections.abc import Callable
 
 lazy from overture.db.ledger import (
@@ -25,7 +24,10 @@ lazy from overture.services.audit.context import (
     image_finding,
     on_server,
 )
-lazy from overture.services.audit.themes import different_file_reason
+lazy from overture.services.audit.themes import (
+    compare_served_theme,
+    with_local_duration,
+)
 lazy from overture.services.audit.work import CollectionAuditTarget
 lazy from overture.services.collection_policy.destinations import (
     collection_destinations,
@@ -40,8 +42,6 @@ lazy from overture.utils.audio import ffprobe_duration
 lazy from overture.utils.failures import EXPECTED_ERRORS, failure_reason
 lazy from overture.utils.threads import owned_thread
 lazy from overture.utils.time import utc_now
-
-logger = logging.getLogger(__name__)
 
 
 def _compared_destinations(
@@ -135,37 +135,23 @@ async def _compare_collection_copy(
     """
     art_type = ArtType(result.art_type)
     result.server_item_id = server_item_id
-    copy = Destination(provider.server_id, server_item_id, DeliveryChannel.UPLOAD)
     server_url = await provider.get_collection_image_url(server_item_id, art_type)
-    if not server_url:
-        await _record(
-            context,
-            result,
-            copy,
-            Evidence.DIFFERENT,
-            expected_hash=expected_hash,
-            ref=None,
+    if server_url:
+        result.server_image_present = True
+        server_phash = await context.server_copies.collection_image(
+            provider, server_item_id, art_type, server_url
         )
-        return [
-            finding(
-                result,
-                AuditStatus.SERVER_MISSING,
-                f"{provider.server.title} has no {art_type.label} for it",
-            )
-        ]
-    result.server_image_present = True
-    server_phash = await context.server_copies.collection_image(
-        provider, server_item_id, art_type, server_url
-    )
-    found = image_finding(result, phash, server_phash)
-    evidence = (
-        Evidence.SAME if found.status is AuditStatus.PHASH_MATCH else Evidence.DIFFERENT
-    )
+        found = image_finding(result, phash, server_phash)
+    else:
+        found = finding(
+            result,
+            AuditStatus.SERVER_MISSING,
+            f"{provider.server.title} has no {art_type.label} for it",
+        )
     await _record(
         context,
-        result,
-        copy,
-        evidence,
+        found,
+        Destination(provider.server_id, server_item_id, DeliveryChannel.UPLOAD),
         expected_hash=expected_hash,
         ref=server_url,
     )
@@ -223,21 +209,21 @@ async def _record_collection(
 
 async def _record(
     context: AuditContext,
-    result: AuditResult,
+    found: AuditResult,
     copy: Destination,
-    evidence: Evidence,
     *,
     expected_hash: str,
     ref: str | None,
 ) -> None:
     """Record what a collection's copy was found to show, if content is unchanged."""
+    evidence = Evidence.SAME if found.status.matched else Evidence.DIFFERENT
     await _record_collection(
         context,
-        result.collection_id or 0,
-        result.art_type,
+        found.collection_id or 0,
+        found.art_type,
         expected_hash=expected_hash,
         apply=lambda row: observe(
-            row, result.art_type, copy, evidence, ref=ref, at=utc_now()
+            row, found.art_type, copy, evidence, ref=ref, at=utc_now()
         ),
     )
 
@@ -298,18 +284,16 @@ async def _compare_collection_theme(
 ) -> list[AuditResult]:
     """Compare the theme one server plays for a collection with Overture's."""
     if destination.channel is DeliveryChannel.UPLOAD:
-        return [
-            await _audit_uploaded_collection_theme(
-                result,
-                asset,
-                destination,
-                provider,
-                expected_hash=expected_hash,
-                context=context,
-            )
-        ]
-    return [
-        await _audit_folder_collection_theme(
+        found = await _audit_uploaded_collection_theme(
+            result,
+            asset,
+            destination,
+            provider,
+            expected_hash=expected_hash,
+            context=context,
+        )
+    else:
+        found = await _audit_folder_collection_theme(
             result,
             row,
             asset,
@@ -318,7 +302,9 @@ async def _compare_collection_theme(
             expected_hash=expected_hash,
             context=context,
         )
-    ]
+    if found.status.matched:
+        return [found]
+    return [with_local_duration(found, asset.duration)]
 
 
 async def _audit_uploaded_collection_theme(
@@ -330,86 +316,36 @@ async def _audit_uploaded_collection_theme(
     expected_hash: str,
     context: AuditContext,
 ) -> AuditResult:
-    server_themes = await provider.get_theme_songs(destination.server_copy[1])
-    if not server_themes:
-        await _record(
-            context,
-            result,
-            destination,
-            Evidence.DIFFERENT,
-            expected_hash=expected_hash,
-            ref=None,
-        )
-        return finding(
+    theme = next(iter(await provider.get_theme_songs(destination.server_copy[1])), None)
+    if theme is None:
+        found = finding(
             result,
             AuditStatus.THEME_SERVER_MISSING,
             f"{provider.server.title} has no theme for it",
-            local_duration=asset.duration,
         )
-    theme = server_themes[0]
-    result = result.model_copy(
-        update={
-            "server_duration": theme.duration,
-            "theme_id": theme.id,
-            "theme_title": theme.title,
-        }
-    )
-    if theme.url is None or asset.fingerprint is None:
-        reason = (
-            "Media server did not report the theme's URL"
-            if theme.url is None
-            else "The uploaded theme has no audio fingerprint"
+    else:
+        result = result.model_copy(
+            update={"server_duration": theme.duration, "theme_id": theme.id}
         )
-        return finding(
-            result,
-            AuditStatus.THEME_UNKNOWN,
-            reason,
-            local_duration=asset.duration,
+        if theme.url is None or asset.fingerprint is None:
+            reason = (
+                "Media server did not report the theme's URL"
+                if theme.url is None
+                else "The uploaded theme has no audio fingerprint"
+            )
+            return finding(result, AuditStatus.THEME_UNKNOWN, reason)
+        found = await compare_served_theme(
+            result, theme.url, asset.fingerprint, provider, context=context
         )
-    try:
-        served = await context.server_copies.served_theme(
-            provider, theme.url, compared_with=asset.fingerprint
-        )
-    except EXPECTED_ERRORS as exc:
-        logger.debug("Could not download the collection theme: %s", exc)
-        return finding(
-            result,
-            AuditStatus.THEME_UNKNOWN,
-            "Could not download the media-server theme",
-            local_duration=asset.duration,
-        )
-    if served.audio_hash is None:
-        return finding(
-            result,
-            AuditStatus.THEME_UNKNOWN,
-            "Could not read the media-server theme audio",
-            local_duration=asset.duration,
-        )
-    if served.audio_hash == asset.fingerprint:
+    if found.status is not AuditStatus.THEME_UNKNOWN:
         await _record(
             context,
-            result,
+            found,
             destination,
-            Evidence.SAME,
             expected_hash=expected_hash,
-            ref=theme.id,
+            ref=found.theme_id,
         )
-        return finding(result, AuditStatus.THEME_MATCH, "Same audio")
-    await _record(
-        context,
-        result,
-        destination,
-        Evidence.DIFFERENT,
-        expected_hash=expected_hash,
-        ref=theme.id,
-    )
-    return finding(
-        result,
-        AuditStatus.THEME_MISMATCH,
-        different_file_reason(served.duration, asset.duration),
-        local_duration=asset.duration,
-        server_duration=served.duration,
-    )
+    return found
 
 
 async def _audit_folder_collection_theme(
@@ -431,12 +367,7 @@ async def _audit_folder_collection_theme(
             inspect_theme_file, folder, file_facts(delivery(asset, destination))
         )
     except EXPECTED_ERRORS as exc:
-        return finding(
-            result,
-            AuditStatus.THEME_UNKNOWN,
-            failure_reason(exc),
-            local_duration=asset.duration,
-        )
+        return finding(result, AuditStatus.THEME_UNKNOWN, failure_reason(exc))
     await _record_collection(
         context,
         result.collection_id or 0,
@@ -451,7 +382,6 @@ async def _audit_folder_collection_theme(
             result,
             AuditStatus.THEME_SERVER_MISSING,
             f"{provider.server.title} has no theme file in {folder.name}",
-            local_duration=asset.duration,
         )
     if facts.file_hash == expected_hash:
         return finding(result, AuditStatus.THEME_MATCH, "Same file")
@@ -463,7 +393,6 @@ async def _audit_folder_collection_theme(
     return finding(
         result,
         AuditStatus.THEME_MISMATCH,
-        different_file_reason(server_duration, asset.duration),
-        local_duration=asset.duration,
+        "Media server plays a different file",
         server_duration=server_duration,
     )

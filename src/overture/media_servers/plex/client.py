@@ -326,7 +326,6 @@ class PlexClient(MediaServerHttpClient):
         client_factory: ClientFactory = create_client,
         health: MediaServerHealthTracker | None = None,
     ) -> None:
-        """Initialize instance state."""
         super().__init__(server=server, client_factory=client_factory, health=health)
         self._app_config = app_config
         self._machine_identifier: str | None = None
@@ -493,7 +492,7 @@ class PlexClient(MediaServerHttpClient):
         )
 
     async def _metadata(
-        self, path: str, params: QueryParams | None = None
+        self, path: str, params: QueryParams | None
     ) -> list[PlexMetadata]:
         return await self._pages(
             path,
@@ -848,27 +847,24 @@ class PlexClient(MediaServerHttpClient):
             return False
         return True
 
-    async def _collection_uri(self, member_ids: list[str]) -> str:
+    async def _library_uri(self, path: str) -> str:
+        """Return the URI naming *path* in this server's library."""
         machine_id = await self.get_machine_identifier()
         if not machine_id:
             raise MediaServerError("Plex returned no server identity")
-        items = f"/{','.join(member_ids)}" if member_ids else ""
+        return f"server://{machine_id}/com.plexapp.plugins.library/library/{path}"
+
+    async def _collection_uri(self, member_ids: list[str]) -> str:
         # Without items Plex makes an empty collection, as a separator is.
-        return (
-            f"server://{machine_id}/com.plexapp.plugins.library/library/metadata{items}"
-        )
+        items = f"/{','.join(member_ids)}" if member_ids else ""
+        return await self._library_uri(f"metadata{items}")
 
     async def _smart_collection_uri(
         self, section_key: str, media_type: MediaType, filter_query: str
     ) -> str:
-        machine_id = await self.get_machine_identifier()
-        if not machine_id:
-            raise MediaServerError("Plex returned no server identity")
-        type_num = _PLEX_TYPES[media_type]
         suffix = f"&{filter_query}" if filter_query else ""
-        return (
-            f"server://{machine_id}/com.plexapp.plugins.library"
-            f"/library/sections/{section_key}/all?type={type_num}{suffix}"
+        return await self._library_uri(
+            f"sections/{section_key}/all?type={_PLEX_TYPES[media_type]}{suffix}"
         )
 
     async def create_collection(

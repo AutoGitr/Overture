@@ -4,7 +4,7 @@ import { getJobResults } from "../../generated/rest/sdk.gen";
 import { errorMessage } from "../utils/errors";
 import { orderGroups, type ResultGroup } from "../utils/operations/resultGroups";
 import type { JobEnvelope } from "../../generated/ws";
-import { JobLifecycleState, type JobLifecycleConfig } from "./jobLifecycleState.svelte";
+import { JobLifecycleState } from "./jobLifecycleState.svelte";
 
 /** An item collected by a job, marked selected for follow-up actions. */
 export type Selectable<TItem> = TItem & { selected: boolean };
@@ -17,12 +17,8 @@ type ResultGroupsOf<TItem> = (
   item: TItem,
 ) => (readonly [key: string, label: string, server?: ServerType])[];
 
-/** How one collecting job names and selects its findings. */
-export type CollectingJobConfig<TEvent, TItem> = {
-  /** Selector for the collected batch from an event. */
-  items: (event: TEvent) => TItem[] | null | undefined;
-  /** Selector for the running total from an event. */
-  found: (event: TEvent) => number | null | undefined;
+/** How one collecting job groups and selects its findings. */
+type CollectingJobConfig<TItem> = {
   /** The kinds a finding is shown or hidden by, such as its type and status. */
   groupsOf: ResultGroupsOf<TItem>;
   /** Group keys in the order their filters are offered; others follow by label. */
@@ -34,19 +30,19 @@ export type CollectingJobConfig<TEvent, TItem> = {
    * by default. Settled findings stay listed but never count as selected.
    */
   actionable?: (item: TItem) => boolean;
-} & JobLifecycleConfig;
+};
 
-/** A collecting job's events also say how many findings its run has stored. */
-export type CollectingJobEvent = {
-  results_total: number | null;
-} & JobEnvelope;
+/**
+ * A collecting job's events bring the findings made since the last one, and
+ * say how many the run has stored with them.
+ */
+type CollectingJobEvent<TItem> = JobEnvelope & {
+  results_total: number;
+  results: TItem[];
+};
 
 /**
  * Shared state for jobs that stream a list of findings.
- *
- * Audit and asset scan differ only in the noun they collect
- * (`results` vs `issues`) and whether findings are filtered, so both are
- * instances of this class rather than two parallel implementations.
  *
  * Every finding of the run is held, so a selection and the actions on it
  * cover the whole run. Live batches continue the list while they follow on
@@ -57,13 +53,10 @@ export type CollectingJobEvent = {
  * what is selected is what is shown and checked, and a hidden finding keeps
  * its check for when it is shown again.
  */
-export class CollectingJobState<
-  TEvent extends CollectingJobEvent,
-  TItem,
-> extends JobLifecycleState<TEvent> {
+export class CollectingJobState<TItem> extends JobLifecycleState {
   /** Every finding of the run, in the order found. */
   items = $state.raw<Selectable<TItem>[]>([]);
-  /** Server-reported total, which can exceed `items` while a run is streaming. */
+  /** Findings the run has stored, which can exceed `items` until they are fetched. */
   found = $state(0);
   /** The stored findings are being fetched. */
   loading = $state(false);
@@ -85,22 +78,17 @@ export class CollectingJobState<
     return orderGroups(Object.values(groups), this.collecting.groupOrder);
   });
 
-  private runId: string | null = null;
-  /** Findings the run has stored so far; a live batch is the last of them. */
-  private stored = 0;
+  /** The run followed; empty until an event names one. */
+  private runId = "";
   private request: AbortController | null = null;
 
-  private readonly collecting: CollectingJobConfig<TEvent, TItem>;
+  private readonly collecting: CollectingJobConfig<TItem>;
   /** Index of the finding toggled last, where a range selection starts. */
   private anchor: number | null = null;
 
-  constructor(config: CollectingJobConfig<TEvent, TItem>) {
-    super(config);
+  constructor(config: CollectingJobConfig<TItem>) {
+    super();
     this.collecting = config;
-  }
-
-  override get hasRun(): boolean {
-    return super.hasRun || this.items.length > 0;
   }
 
   /** Whether a finding can still be acted on. */
@@ -163,31 +151,23 @@ export class CollectingJobState<
     );
   }
 
-  override handleStarted(data: TEvent) {
-    super.handleStarted(data);
-    this.clearFindings();
-    this.follow(data, null);
-  }
-
-  override handleProgress(data: TEvent) {
-    super.handleProgress(data);
-    this.found = this.collecting.found(data) ?? this.found;
-    this.follow(data, this.collecting.items(data));
-  }
-
-  override handleCompleted(data: TEvent) {
-    super.handleCompleted(data);
-    this.replaceFinalItems(data);
-  }
-
-  override handleStopped(data: TEvent) {
-    super.handleStopped(data);
-    this.replaceFinalItems(data);
-  }
-
-  override handleFailed(data: TEvent) {
-    super.handleFailed(data);
-    this.replaceFinalItems(data);
+  /** Take what an event says, and the findings it brings or leaves to fetch. */
+  override apply(event: CollectingJobEvent<TItem>) {
+    super.apply(event);
+    if (event.run_id !== this.runId) {
+      this.clearFindings();
+      this.runId = event.run_id;
+    }
+    this.found = event.results_total;
+    const missing = this.found - this.items.length;
+    if (!this.running) {
+      // What a run stored is final once it ended, and can have changed since.
+      void this.load();
+    } else if (!this.loading && missing > 0) {
+      if (missing === event.results.length) {
+        this.items = [...this.items, ...this.selectable(event.results)];
+      } else void this.load();
+    }
   }
 
   override reset() {
@@ -200,63 +180,28 @@ export class CollectingJobState<
     void this.load();
   }
 
-  private replaceFinalItems(data: TEvent) {
-    const batch = this.collecting.items(data);
-    if (batch && !data.run_id) this.items = this.selectable(batch);
-    this.follow(data, null, true);
-    this.found = this.collecting.found(data) ?? (this.found || this.items.length);
-  }
-
-  /**
-   * Take a live batch, or fetch the whole run: when the batch does not follow
-   * on from the findings held, or *settled* says the stored ones are final.
-   */
-  private follow(data: TEvent, batch: TItem[] | null | undefined, settled = false) {
-    if (data.run_id && data.run_id !== this.runId) {
-      this.clearFindings();
-      this.runId = data.run_id;
-    }
-    this.stored = data.results_total ?? this.stored;
-    if (!this.runId) {
-      if (batch) this.items = [...this.items, ...this.selectable(batch)];
-      return;
-    }
-    const start = this.stored - (batch?.length ?? 0);
-    if (batch && !settled && !this.loading && start === this.items.length) {
-      this.items = [...this.items, ...this.selectable(batch)];
-    } else if (settled || (!this.loading && this.items.length < this.stored)) {
-      void this.load();
-    }
-  }
-
   private async load() {
-    const runId = this.runId;
-    if (!runId) return;
     this.request?.abort();
-    const request = new AbortController();
-    this.request = request;
+    this.request = new AbortController();
+    const { signal } = this.request;
     this.loading = true;
     this.loadError = "";
     const held = this.items.length;
     try {
-      const result = await getJobResults({ path: { run_id: runId }, signal: request.signal });
-      if (request !== this.request) return;
+      const result = await getJobResults({ path: { run_id: this.runId }, signal });
+      if (signal.aborted) return;
       // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- The server stores each kind of run's rows as the models its typed events carry, in one untyped list.
       this.items = this.selectable(result.items as TItem[], this.items);
     } catch (error) {
-      if (request === this.request && !request.signal.aborted) {
-        this.loadError = errorMessage(error, "Could not load the results. Please retry.");
-      }
+      if (signal.aborted) return;
+      this.loadError = errorMessage(error, "Could not load the results. Please retry.");
+      return;
     } finally {
-      if (request === this.request) {
-        this.request = null;
-        this.loading = false;
-      }
+      if (!signal.aborted) this.loading = false;
     }
-    if (this.request !== null || this.loadError) return;
     // Batches stored while the request was answered are fetched too, as long
     // as each request still brings more.
-    if (this.running && this.items.length < this.stored && this.items.length > held) {
+    if (this.running && this.items.length < this.found && this.items.length > held) {
       void this.load();
     }
   }
@@ -264,8 +209,7 @@ export class CollectingJobState<
   private clearFindings() {
     this.request?.abort();
     this.request = null;
-    this.runId = null;
-    this.stored = 0;
+    this.runId = "";
     this.found = 0;
     this.items = [];
     this.hidden.clear();

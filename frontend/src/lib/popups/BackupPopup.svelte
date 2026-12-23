@@ -58,13 +58,8 @@
     </BackupSection>
     <BackupScheduleCard />
     <BackupList />
-  </CardColumn>
-  {#snippet footer()}
-    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}
-      >Close</button
-    >
-  {/snippet}
-</PopupShell>
+  </CardColumn></PopupShell
+>
 
 <style>
   .backup-now-row .btn {

@@ -81,9 +81,7 @@ class LibraryRepository:
             stmt = stmt.where(col(Library.id).in_(ids))
         return list((await self.session.exec(stmt)).all())
 
-    async def counts(
-        self, media_type: MediaType | None = None
-    ) -> list[tuple[Library, int]]:
+    async def counts(self, media_type: MediaType | None) -> list[tuple[Library, int]]:
         """Return the listed libraries with how many visible items each holds."""
         visible = (
             select(func.count())

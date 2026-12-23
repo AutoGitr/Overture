@@ -7,7 +7,6 @@ row behind. The item has no local folder, so it records selections only.
 """
 
 lazy import asyncio
-lazy import logging
 lazy from collections.abc import AsyncGenerator, Mapping
 lazy from contextlib import asynccontextmanager, nullcontext
 lazy from typing import Literal
@@ -23,6 +22,7 @@ lazy from overture.domain import (
     ArtSource,
     ArtType,
     CatalogMediaType,
+    Integration,
     MediaType,
     TmdbSearchBy,
 )
@@ -69,8 +69,6 @@ lazy from overture.utils.errors import (
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.tmdb_links import tmdb_page_id
 lazy from overture.ws.events import EventPublisher
-
-logger = logging.getLogger(__name__)
 
 
 def unsaved_item(details: TmdbDetails) -> MediaItem:
@@ -226,7 +224,7 @@ class TmdbItemsService:
             ConflictError: When TMDB is not configured.
         """
         if not self._config.tmdb_configured:
-            raise ConflictError("Set TMDB_READ_ACCESS_TOKEN to use TMDB")
+            raise ConflictError(Integration.TMDB.setup)
 
     async def _details(self, media_type: MediaType, tmdb_id: int) -> TmdbDetails:
         """Return a movie or show from TMDB.

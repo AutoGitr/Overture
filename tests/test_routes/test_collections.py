@@ -98,8 +98,7 @@ async def test_collection_routes_delegate_to_service() -> None:
         arr=False,
         charts=[],
     )
-    service.arr.radarr_tags = AsyncMock(return_value=[ArrTagRead(id=1, label="tag1")])
-    service.arr.sonarr_tags = AsyncMock(return_value=[ArrTagRead(id=2, label="tag2")])
+    service.arr.tags = AsyncMock(return_value=[ArrTagRead(id=1, label="tag1")])
     service.bulk.run = AsyncMock(
         return_value=BulkCollectionOperationResult(collection_ids=[1], errors={})
     )

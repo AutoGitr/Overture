@@ -256,7 +256,6 @@
     gap: var(--space-3);
     min-width: 0;
     height: 100%;
-    padding: 0;
     text-align: left;
     background: transparent;
     border: 0;

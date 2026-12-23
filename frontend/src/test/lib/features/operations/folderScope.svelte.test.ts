@@ -7,7 +7,6 @@ import { renamerState } from "../../../../lib/stores/renamerState.svelte";
 import { auditState } from "../../../../lib/stores/auditState.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
 import { renderWithQueryClient } from "../../../helpers/render";
-import { renamerEvent, auditEvent } from "../../../helpers/fixtures";
 import { showInSidebar } from "../../../helpers/sidebar";
 
 const { getFolderRoots, startScan, startAudit, stopScan, stopAudit } = vi.hoisted(() => ({
@@ -74,7 +73,7 @@ describe.each([
     });
 
     it("shows a failed stop request without claiming the job stopped and permits retry", async () => {
-      state.handleStarted({ ...renamerEvent(), ...auditEvent() });
+      state.markStartAccepted();
       stop.mockRejectedValueOnce(new ApiError("Stop unavailable", 503));
       renderWithQueryClient(OperationsPopup);
       await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));

@@ -15,16 +15,14 @@ lazy from overture.domain import MediaType, ServerAsset
 lazy from overture.jobs.registry import BackgroundJobRegistry
 lazy from overture.schemas.common import Status
 lazy from overture.schemas.renamer import (
-    AssetDeleteResult,
     DeleteRequest,
-    DeleteStatus,
     RenameItem,
     RenameRequest,
     ScanRequest,
 )
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.renamer import service
-lazy from overture.services.renamer.service import RenamerService, patch_rename_snapshot
+lazy from overture.services.renamer.service import RenamerService
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.time import utc_now
@@ -35,8 +33,9 @@ lazy from tests.helpers.runtime_helpers import (
     FINISHED,
     NoopProviderRegistry,
     RecordingPublisher,
-    job_event,
+    finish_run,
     make_local_assets,
+    run_findings,
     scan_issue,
 )
 lazy from tests.helpers.waits import HANG_GUARD
@@ -48,7 +47,6 @@ def _asset_service(
     *,
     app_config: Settings,
     database: Database,
-    config_dir: Path,
     local_assets: LocalAssets | None = None,
     provider: object | None = None,
 ) -> RenamerService:
@@ -56,7 +54,6 @@ def _asset_service(
         background_jobs=jobs,
         publisher=publisher,
         app_config=app_config,
-        config_dir=config_dir,
         local_assets=local_assets
         or make_local_assets(
             app_config=app_config,
@@ -71,6 +68,7 @@ def _asset_service(
 async def _rename(
     asset_service: RenamerService,
     jobs: BackgroundJobRegistry,
+    database: Database,
     *renames: tuple[Path, Path],
 ) -> list[str]:
     """Rename files the last scan suggested, returning each outcome's status."""
@@ -78,17 +76,10 @@ async def _rename(
         RenameItem(current_path=str(current), suggested_path=str(suggested))
         for current, suggested in renames
     ]
-    jobs.renamer.save_snapshot(
-        "renamer.completed",
-        job_event(
-            "renamer.completed",
-            {
-                "finished_at": FINISHED,
-                "issues": [
-                    scan_issue(item.current_path, item.suggested_path) for item in items
-                ],
-            },
-        ),
+    await finish_run(
+        jobs.renamer,
+        database,
+        *(scan_issue(item.current_path, item.suggested_path) for item in items),
     )
     response = await asset_service.rename_assets(
         RenameRequest(snapshot_finished_at=FINISHED, renames=items)
@@ -130,19 +121,12 @@ async def test_rename_batch_preserves_conflicts_and_records_success(
     background = tmp_path / "background.jpg"
     background.write_bytes(JPEG + b"existing")
     publisher = NullEventPublisher()
-    jobs = BackgroundJobRegistry(publisher)
-    jobs.renamer.save_snapshot(
-        "renamer.completed",
-        job_event(
-            "renamer.completed",
-            {
-                "finished_at": FINISHED,
-                "issues": [
-                    scan_issue(str(source), str(target)),
-                    scan_issue(str(conflict), str(background)),
-                ],
-            },
-        ),
+    jobs = BackgroundJobRegistry(publisher, database=database)
+    await finish_run(
+        jobs.renamer,
+        database,
+        scan_issue(str(source), str(target)),
+        scan_issue(str(conflict), str(background)),
     )
 
     asset_service = _asset_service(
@@ -150,7 +134,6 @@ async def test_rename_batch_preserves_conflicts_and_records_success(
         publisher,
         app_config=app_config,
         database=database,
-        config_dir=tmp_path,
     )
     response = await asset_service.rename_assets(
         RenameRequest(
@@ -167,13 +150,9 @@ async def test_rename_batch_preserves_conflicts_and_records_success(
     assert not source.exists()
     assert conflict.read_bytes() == JPEG + b"replacement"
     assert background.read_bytes() == JPEG + b"existing"
-    assert jobs.renamer.final_snapshot is not None
-    assert (
-        jobs.renamer.final_snapshot.payload.model_dump(mode="json")["issues"][0][
-            "renamed"
-        ]
-        is True
-    )
+    [renamed, conflicting] = await run_findings(jobs.renamer, database)
+    assert (renamed["renamed"], renamed["conflict"]) == (True, False)
+    assert (conflicting["renamed"], conflicting["conflict"]) == (None, True)
 
 
 @pytest.mark.parametrize(
@@ -208,27 +187,19 @@ async def test_invalid_renames_leave_files_untouched(
     source.write_bytes(JPEG + b"original")
     (tmp_path / "movie.mkv").write_bytes(b"media")
     publisher = NullEventPublisher()
-    jobs = BackgroundJobRegistry(publisher)
+    jobs = BackgroundJobRegistry(publisher, database=database)
     rename = RenameItem(
         current_path=str(tmp_path / current_name) if current_name else "",
         suggested_path=str(tmp_path / suggested_name) if suggested_name else "",
     )
-    jobs.renamer.save_snapshot(
-        "renamer.completed",
-        job_event(
-            "renamer.completed",
-            {
-                "finished_at": FINISHED,
-                "issues": [scan_issue(rename.current_path, rename.suggested_path)],
-            },
-        ),
+    await finish_run(
+        jobs.renamer, database, scan_issue(rename.current_path, rename.suggested_path)
     )
     asset_service = _asset_service(
         jobs,
         publisher,
         app_config=app_config,
         database=database,
-        config_dir=tmp_path,
     )
     response = await asset_service.rename_assets(
         RenameRequest(
@@ -261,27 +232,19 @@ async def test_rename_reports_filesystem_failure_without_changing_source(
     monkeypatch.setattr(service, "require_trusted_media_roots", roots)
     monkeypatch.setattr(type(source), "rename", fail)
     publisher = NullEventPublisher()
-    jobs = BackgroundJobRegistry(publisher)
+    jobs = BackgroundJobRegistry(publisher, database=database)
     rename = RenameItem(
         current_path=str(source),
         suggested_path=str(tmp_path / "poster.jpg"),
     )
-    jobs.renamer.save_snapshot(
-        "renamer.completed",
-        job_event(
-            "renamer.completed",
-            {
-                "finished_at": FINISHED,
-                "issues": [scan_issue(rename.current_path, rename.suggested_path)],
-            },
-        ),
+    await finish_run(
+        jobs.renamer, database, scan_issue(rename.current_path, rename.suggested_path)
     )
     asset_service = _asset_service(
         jobs,
         publisher,
         app_config=app_config,
         database=database,
-        config_dir=tmp_path,
     )
     response = await asset_service.rename_assets(
         RenameRequest(
@@ -322,24 +285,16 @@ async def test_rename_does_not_follow_source_or_destination_symlinks(
         pytest.skip("Filesystem does not allow symlink creation")
 
     publisher = NullEventPublisher()
-    jobs = BackgroundJobRegistry(publisher)
+    jobs = BackgroundJobRegistry(publisher, database=database)
     rename = RenameItem(current_path=str(source), suggested_path=str(target))
-    jobs.renamer.save_snapshot(
-        "renamer.completed",
-        job_event(
-            "renamer.completed",
-            {
-                "finished_at": FINISHED,
-                "issues": [scan_issue(rename.current_path, rename.suggested_path)],
-            },
-        ),
+    await finish_run(
+        jobs.renamer, database, scan_issue(rename.current_path, rename.suggested_path)
     )
     asset_service = _asset_service(
         jobs,
         publisher,
         app_config=app_config,
         database=database,
-        config_dir=tmp_path,
     )
     response = await asset_service.rename_assets(
         RenameRequest(
@@ -368,24 +323,14 @@ async def test_rename_rejects_paths_not_returned_by_the_scan(
     target = tmp_path / "poster.jpg"
     forged.write_bytes(JPEG + b"unchanged")
     publisher = NullEventPublisher()
-    jobs = BackgroundJobRegistry(publisher)
-    jobs.renamer.save_snapshot(
-        "renamer.completed",
-        job_event(
-            "renamer.completed",
-            {
-                "finished_at": FINISHED,
-                "issues": [scan_issue(str(authorised), str(target))],
-            },
-        ),
-    )
+    jobs = BackgroundJobRegistry(publisher, database=database)
+    await finish_run(jobs.renamer, database, scan_issue(str(authorised), str(target)))
 
     asset_service = _asset_service(
         jobs,
         publisher,
         app_config=app_config,
         database=database,
-        config_dir=tmp_path,
     )
     with pytest.raises(ConflictError):
         await asset_service.rename_assets(
@@ -415,18 +360,18 @@ async def test_a_case_only_rename_succeeds_on_any_filesystem(
     movie.mkdir()
     (movie / "Poster.jpg").write_bytes(JPEG + b"poster")
     (movie / "Theme.MP3").write_bytes(MP3 + b"theme")
-    jobs = BackgroundJobRegistry(NullEventPublisher())
+    jobs = BackgroundJobRegistry(NullEventPublisher(), database=database)
     asset_service = _asset_service(
         jobs,
         NullEventPublisher(),
         app_config=app_config,
         database=database,
-        config_dir=tmp_path,
     )
 
     statuses = await _rename(
         asset_service,
         jobs,
+        database,
         (movie / "Poster.jpg", movie / "poster.jpg"),
         (movie / "Theme.MP3", movie / "theme.mp3"),
     )
@@ -448,17 +393,16 @@ async def test_a_rename_never_leaves_a_slot_in_two_image_formats(
     monkeypatch.setattr(service, "require_trusted_media_roots", roots)
     (tmp_path / "cover.jpg").write_bytes(JPEG + b"cover")
     (tmp_path / "poster.png").write_bytes(JPEG + b"existing")
-    jobs = BackgroundJobRegistry(NullEventPublisher())
+    jobs = BackgroundJobRegistry(NullEventPublisher(), database=database)
     asset_service = _asset_service(
         jobs,
         NullEventPublisher(),
         app_config=app_config,
         database=database,
-        config_dir=tmp_path,
     )
 
     statuses = await _rename(
-        asset_service, jobs, (tmp_path / "cover.jpg", tmp_path / "poster.jpg")
+        asset_service, jobs, database, (tmp_path / "cover.jpg", tmp_path / "poster.jpg")
     )
 
     assert statuses == ["conflict"]
@@ -500,13 +444,12 @@ async def test_renames_refresh_the_owning_item_and_its_server_copy(
 
     monkeypatch.setattr(local_assets, "reconcile", reconcile)
     provider = RefreshingProvider()
-    jobs = BackgroundJobRegistry(NullEventPublisher())
+    jobs = BackgroundJobRegistry(NullEventPublisher(), database=database)
     asset_service = _asset_service(
         jobs,
         NullEventPublisher(),
         app_config=app_config,
         database=database,
-        config_dir=tmp_path,
         local_assets=local_assets,
         provider=provider,
     )
@@ -514,6 +457,7 @@ async def test_renames_refresh_the_owning_item_and_its_server_copy(
     statuses = await _rename(
         asset_service,
         jobs,
+        database,
         (show / "cover.jpg", show / "poster.jpg"),
         (season / "folder.jpg", season / "Season01.jpg"),
     )
@@ -539,31 +483,21 @@ async def _delete(
 
     monkeypatch.setattr(service, "require_trusted_media_roots", roots)
     publisher = NullEventPublisher()
-    jobs = BackgroundJobRegistry(publisher)
-    jobs.renamer.save_snapshot(
-        "renamer.completed",
-        job_event(
-            "renamer.completed",
-            {
-                "finished_at": FINISHED,
-                "issues": [
-                    scan_issue(str(path), str(path.with_name("poster.jpg")))
-                    for path in paths
-                ],
-            },
-        ),
+    jobs = BackgroundJobRegistry(publisher, database=database)
+    await finish_run(
+        jobs.renamer,
+        database,
+        *(scan_issue(str(path), str(path.with_name("poster.jpg"))) for path in paths),
     )
     asset_service = _asset_service(
-        jobs, publisher, app_config=app_config, database=database, config_dir=tmp_path
+        jobs, publisher, app_config=app_config, database=database
     )
     response = await asset_service.delete_assets(
         DeleteRequest(snapshot_finished_at=FINISHED, paths=[str(p) for p in paths])
     )
-    snapshot = jobs.renamer.final_snapshot
-    assert snapshot is not None
     return (
         [(result.status, result.reason) for result in response.results],
-        snapshot.payload.model_dump(mode="json")["issues"],
+        await run_findings(jobs.renamer, database),
     )
 
 
@@ -617,13 +551,10 @@ async def test_delete_refuses_files_the_last_scan_did_not_list(
     other = folder / "cover.jpg"
     other.write_bytes(JPEG + b"cover")
     publisher = NullEventPublisher()
-    jobs = BackgroundJobRegistry(publisher)
-    jobs.renamer.save_snapshot(
-        "renamer.completed",
-        job_event("renamer.completed", {"finished_at": FINISHED, "issues": []}),
-    )
+    jobs = BackgroundJobRegistry(publisher, database=database)
+    await finish_run(jobs.renamer, database)
     asset_service = _asset_service(
-        jobs, publisher, app_config=app_config, database=database, config_dir=tmp_path
+        jobs, publisher, app_config=app_config, database=database
     )
 
     with pytest.raises(ConflictError):
@@ -661,19 +592,6 @@ async def test_delete_says_which_files_it_could_not_remove(
     ]
 
 
-def test_a_scan_keeps_the_rows_no_outcome_is_for() -> None:
-    payload = {"issues": [{"current_path": "/a.jpg"}, {"current_path": "/b.jpg"}]}
-
-    patched = patch_rename_snapshot(
-        payload, [AssetDeleteResult(current_path="/b.jpg", status=DeleteStatus.DELETED)]
-    )
-
-    assert patched["issues"] == [
-        {"current_path": "/a.jpg"},
-        {"current_path": "/b.jpg", "deleted": True},
-    ]
-
-
 async def test_a_server_that_dropped_the_title_is_not_asked_to_reload_it(
     tmp_path: Path,
     database: Database,
@@ -704,19 +622,19 @@ async def test_a_server_that_dropped_the_title_is_not_asked_to_reload_it(
                 item.copies[0].removed_at = utc_now()
             session.add(item)
     provider = RefreshingProvider()
-    jobs = BackgroundJobRegistry(NullEventPublisher())
+    jobs = BackgroundJobRegistry(NullEventPublisher(), database=database)
     asset_service = _asset_service(
         jobs,
         NullEventPublisher(),
         app_config=app_config,
         database=database,
-        config_dir=tmp_path,
         provider=provider,
     )
 
     statuses = await _rename(
         asset_service,
         jobs,
+        database,
         *((folder / "one.jpg", folder / "Season01.jpg") for folder in folders.values()),
     )
 
@@ -737,13 +655,12 @@ async def test_a_scan_runs_in_the_background_over_trusted_folders(
             )
         )
     publisher = RecordingPublisher()
-    jobs = BackgroundJobRegistry(publisher)
+    jobs = BackgroundJobRegistry(publisher, database=database)
     asset_service = _asset_service(
         jobs,
         publisher,
         app_config=app_config,
         database=database,
-        config_dir=tmp_path,
     )
 
     started = await asset_service.start_scan(

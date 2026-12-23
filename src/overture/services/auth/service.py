@@ -98,6 +98,15 @@ class AuthService:
         attempts = self._login_attempts.get(ip, now) or []
         return [stamp for stamp in attempts if now - stamp < _RATE_WINDOW]
 
+    def _refuse_too_many(self, ip: str) -> None:
+        if len(self._recent_attempts(ip, self._clock())) >= _RATE_LIMIT:
+            logger.warning("Sign-in from %s refused: too many attempts", ip)
+            raise TooManyAttemptsError("Too many login attempts. Try again later.")
+
+    def _count_attempt(self, ip: str) -> None:
+        now = self._clock()
+        self._login_attempts.set(ip, [*self._recent_attempts(ip, now), now], now)
+
     async def token_expiry(self, token: SecretStr) -> datetime | None:
         """Look up a live session; never cache authorization across requests."""
         if len(token.get_secret_value()) != _TOKEN_LENGTH:
@@ -165,12 +174,9 @@ class AuthService:
 
     def check_oidc_rate(self, socket_ip: str, x_forwarded_for: str) -> None:
         """Bound login-start traffic before contacting the identity provider."""
-        key = self._client_ip(socket_ip, x_forwarded_for)
-        now = self._clock()
-        attempts = self._recent_attempts(key, now)
-        if len(attempts) >= _RATE_LIMIT:
-            raise TooManyAttemptsError("Too many login attempts. Try again later.")
-        self._login_attempts.set(key, [*attempts, now], now)
+        client_ip = self._client_ip(socket_ip, x_forwarded_for)
+        self._refuse_too_many(client_ip)
+        self._count_attempt(client_ip)
 
     def close(self) -> None:
         """Release transient authentication state owned by the runtime."""
@@ -220,20 +226,13 @@ class AuthService:
             raise NotFoundError("Password login is disabled")
         client_ip = self._client_ip(socket_ip, x_forwarded_for)
         async with self._login_locks.acquire(client_ip):
-            if len(self._recent_attempts(client_ip, self._clock())) >= _RATE_LIMIT:
-                logger.warning("Sign-in from %s refused: too many attempts", client_ip)
-                raise TooManyAttemptsError("Too many login attempts. Try again later.")
+            self._refuse_too_many(client_ip)
             async with self._password_slots:
                 password_valid = await owned_thread(
                     self._password_matches, body.password.get_secret_value()
                 )
             if not password_valid:
-                now = self._clock()
-                self._login_attempts.set(
-                    client_ip,
-                    [*self._recent_attempts(client_ip, now), now],
-                    now,
-                )
+                self._count_attempt(client_ip)
                 logger.warning("Sign-in from %s failed: wrong password", client_ip)
                 raise NotSignedInError("Invalid credentials")
         return await self.new_session()

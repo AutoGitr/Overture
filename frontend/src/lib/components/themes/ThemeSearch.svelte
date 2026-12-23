@@ -80,13 +80,7 @@
   }
 </script>
 
-<DataStatus
-  label="Theme search"
-  error={search.error}
-  loading={search.isFetching}
-  hasData={search.data !== undefined}
-  onretry={async () => search.refetch()}
-/>
+<DataStatus label="Theme search" query={search} />
 
 <div class="theme-search-row">
   <input

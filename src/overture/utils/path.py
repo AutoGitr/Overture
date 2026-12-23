@@ -2,12 +2,23 @@
 
 lazy import os
 lazy from collections.abc import Collection
-lazy from pathlib import Path
+lazy from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 
 def real_path(path: str | Path) -> str:
     """Resolve symlinks and relative components for a filesystem path."""
     return str(Path(path).resolve())
+
+
+def server_path(path: str) -> PurePath:
+    """Interpret a media server's path by its syntax, whatever Overture runs on."""
+    windows = "\\" in path or path[1:2] == ":"
+    return PureWindowsPath(path) if windows else PurePosixPath(path)
+
+
+def folder_key(path: str) -> str:
+    """Return a folder path with one separator style and no trailing separator."""
+    return path.rstrip("/\\").replace("\\", "/")
 
 
 def is_within_roots(path: str | Path, roots: Collection[str | Path]) -> bool:

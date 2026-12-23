@@ -15,8 +15,8 @@ lazy import pytest
 lazy from PIL import Image
 
 lazy from overture.config import Settings
+lazy from overture.db.session import Database
 lazy from overture.domain import ArtStyle, ArtType, JobKind
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.runner import JobContext
 lazy from overture.jobs.slot import ManagedBackgroundJob
 lazy from overture.services import image_workers as workers_module
@@ -182,7 +182,9 @@ async def test_phash_pool_recycles_workers(
         await service.close()
 
 
-async def test_finalization_holds_slot_until_terminal_projection_is_saved() -> None:
+async def test_finalization_holds_slot_until_terminal_projection_is_saved(
+    database: Database,
+) -> None:
     entering = asyncio.Event()
     release = asyncio.Event()
 
@@ -193,13 +195,13 @@ async def test_finalization_holds_slot_until_terminal_projection_is_saved() -> N
             event: str,
             payload: Any = None,
             *,
-            before_publish: Callable[[str, Any], None] | None = None,
+            before_publish: Callable[[], None] | None = None,
         ) -> None:
             entering.set()
             await release.wait()
             await super().broadcast(event, payload, before_publish=before_publish)
 
-    slot = ManagedBackgroundJob(ManagedJobLifecycle(JobKind.ASSETS_ART), Publisher())
+    slot = ManagedBackgroundJob(JobKind.ASSETS_ART, Publisher(), database=database)
 
     async def run(_context: JobContext) -> None:
         raise LookupError("unexpected")
@@ -265,7 +267,6 @@ async def test_slow_websocket_cannot_block_publish_and_overflow_disconnects(
         for index in range(130):
             await manager.broadcast("test", index)
         await closed.wait()
-    assert manager.active_connections == 0
     await manager.close()
 
 

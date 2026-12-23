@@ -11,10 +11,14 @@ lazy from overture.services.downloads.theme import DownloadThemeHandler
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.servers.copies import ServerCopies
+lazy from overture.services.servers.identity import ServerCopy, resolve_owners
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.phash import hamming_distance, same_image
 lazy from overture.ws.events import EventPublisher
+
+#: Why a title or season is not compared: no compared server is known to hold it.
+NO_SERVER_COPY = "Could not resolve media-server item ID"
 
 
 @dataclass(slots=True, frozen=True)
@@ -37,6 +41,19 @@ class AuditContext:
     def compared(self, provider: Provider) -> bool:
         """Return whether the run compares *provider*'s server."""
         return self.servers is None or provider.server_id in self.servers
+
+    async def owners(self, item_id: int, season_id: int | None) -> list[ServerCopy]:
+        """Return each compared server's ID of a title, or of one of its seasons."""
+        return [
+            owner
+            for owner in await resolve_owners(
+                item_id,
+                season_id,
+                database=self.database,
+                provider_registry=self.provider_registry,
+            )
+            if self.compared(owner.provider)
+        ]
 
 
 def for_server(result: AuditResult, provider: Provider) -> AuditResult:

@@ -28,12 +28,6 @@
 </DetailSection>
 
 <style>
-  fieldset {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    min-width: 0;
-  }
   .unavailable {
     opacity: 0.55;
   }

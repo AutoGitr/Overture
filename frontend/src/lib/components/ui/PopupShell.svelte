@@ -34,6 +34,7 @@
     /** What the popup is for, shown only when asked for from the header. */
     about?: Snippet;
     children: Snippet;
+    /** The popup's actions, when it has more than Close. */
     footer?: Snippet;
     onclose: () => void;
   } = $props();
@@ -124,11 +125,13 @@
       </div>
     </div>
 
-    {#if footer}
-      <div class="popup-footer">
+    <div class="popup-footer">
+      {#if footer}
         {@render footer()}
-      </div>
-    {/if}
+      {:else}
+        <button type="button" class="btn btn-secondary" onclick={onclose}>Close</button>
+      {/if}
+    </div>
   </div>
   <ToastRegion />
 </dialog>
@@ -147,7 +150,6 @@
     height: 100dvh;
     max-width: none;
     max-height: 100dvh;
-    margin: 0;
     border: 0;
     color: var(--text-primary);
     align-items: center;

@@ -1,6 +1,8 @@
 """KeyedLock: per-target mutual exclusion for downloads."""
 
 lazy import asyncio
+lazy import gc
+lazy import weakref
 
 lazy import pytest
 
@@ -45,13 +47,20 @@ async def test_different_keys_do_not_block_each_other() -> None:
 
 async def test_locks_are_dropped_once_nobody_wants_the_key() -> None:
     """A long-lived process must not accumulate a lock per key it has seen."""
-    locks = KeyedLock[int]()
 
-    for key in range(50):
-        async with locks.acquire(key):
-            pass
+    class Key:
+        """A key whose release shows once nothing holds it."""
 
-    assert locks.tracked_keys == 0
+    locks = KeyedLock[Key]()
+    key = Key()
+    held = weakref.ref(key)
+
+    async with locks.acquire(key):
+        pass
+    del key
+    gc.collect()
+
+    assert held() is None
 
 
 async def test_a_failing_holder_releases_the_key() -> None:
@@ -61,7 +70,6 @@ async def test_a_failing_holder_releases_the_key() -> None:
         async with locks.acquire("poster"):
             raise RuntimeError("boom")
 
-    assert locks.tracked_keys == 0
     async with locks.acquire("poster"):
         pass
 
@@ -78,4 +86,3 @@ async def test_a_task_taking_a_key_it_holds_is_refused_rather_than_hanging() -> 
 
     async with locks.acquire(1):
         pass
-    assert locks.tracked_keys == 0

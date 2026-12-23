@@ -1,8 +1,8 @@
 """Asset manager route-facing service operations."""
 
-lazy import logging
-lazy from collections.abc import Callable, Iterable, Sequence
+lazy from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 lazy from dataclasses import dataclass
+lazy from datetime import datetime
 lazy from functools import partial
 lazy from pathlib import Path
 lazy from typing import Any
@@ -11,7 +11,6 @@ lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.domain import ServerAsset
 lazy from overture.jobs.registry import BackgroundJobRegistry
-lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.repositories.copies import CopyRepository
 lazy from overture.repositories.media_items import MediaItemRepository
@@ -29,9 +28,10 @@ lazy from overture.schemas.renamer import (
     RenameStatus,
     ScanRequest,
 )
-lazy from overture.services.job_snapshots import patch_snapshot, require_snapshot_keys
+lazy from overture.services.job_snapshots import patch_findings, require_findings
 lazy from overture.services.local_assets.service import LocalAssets
 lazy from overture.services.renamer.scan import run_scan
+lazy from overture.services.servers.identity import ServerCopy
 lazy from overture.services.storage import media_files
 lazy from overture.services.storage.media_files import PathTraversalError
 lazy from overture.services.storage.trusted_roots import (
@@ -42,8 +42,6 @@ lazy from overture.utils.assets import is_safe_asset_target
 lazy from overture.utils.path import is_within_roots
 lazy from overture.utils.threads import owned_thread
 lazy from overture.ws.events import EventPublisher
-
-logger = logging.getLogger(__name__)
 
 #: What renaming or deleting one file came to.
 type FileOutcome = AssetRenameResult | AssetDeleteResult
@@ -111,27 +109,19 @@ def _delete_asset(path: str, allowed_roots: Sequence[str | Path]) -> AssetDelete
     return AssetDeleteResult(current_path=path, status=DeleteStatus.DELETED)
 
 
-def patch_rename_snapshot(
-    payload: dict[str, Any], results: Sequence[FileOutcome]
-) -> dict[str, Any]:
-    """Persist row-level asset rename outcomes in the terminal scan snapshot."""
-    status_by_path = {result.current_path: result for result in results}
-    issues: list[dict[str, Any]] = payload.get("issues") or []
-    for issue in issues:
-        result = status_by_path.get(issue["current_path"])
-        if not result:
-            continue
-        if result.status is RenameStatus.RENAMED:
-            issue["renamed"] = True
-            issue.pop("rename_error", None)
-        elif result.status is DeleteStatus.DELETED:
-            issue["deleted"] = True
-            issue.pop("rename_error", None)
-        elif result.status is RenameStatus.CONFLICT:
-            issue["conflict"] = True
-        else:
-            issue["rename_error"] = result.reason or "Rename failed"
-    return payload
+def patch_issue(issue: dict[str, Any], outcomes: Mapping[str, FileOutcome]) -> None:
+    """Apply the outcome *outcomes* has for the file of a scan's *issue*, if any."""
+    result = outcomes.get(issue["current_path"])
+    if result is None:
+        return
+    if result.status is RenameStatus.CONFLICT:
+        issue["conflict"] = True
+        return
+    issue["rename_error"] = result.reason
+    if result.status is RenameStatus.RENAMED:
+        issue["renamed"] = True
+    elif result.status is DeleteStatus.DELETED:
+        issue["deleted"] = True
 
 
 #: The item asset each canonical file name in the item's own folder holds.
@@ -164,7 +154,6 @@ class RenamerService:
         local_assets: LocalAssets,
         provider_registry: ProviderRegistry,
         database: Database,
-        config_dir: Path,
     ) -> None:
         self._jobs = background_jobs
         self._providers = provider_registry
@@ -173,7 +162,6 @@ class RenamerService:
         self._local_assets = local_assets
         self._asset_storage = local_assets.asset_storage
         self._database = database
-        self._config_dir = config_dir
 
     async def start_scan(
         self,
@@ -194,7 +182,6 @@ class RenamerService:
                     app_config=self._config,
                     local_assets=self._local_assets,
                     database=self._database,
-                    config_dir=self._config_dir,
                 ),
             )
         )
@@ -256,16 +243,10 @@ class RenamerService:
                     or not self._providers.configured_server_id(copy.server_id)
                 ):
                     continue
-                provider = self._providers.get(copy.server_id)
-                try:
-                    await provider.refresh_item(copy.server_item_id, unlock=unlock)
-                except MediaServerError as exc:
-                    logger.warning(
-                        "Could not refresh %s item %s after a rename: %s",
-                        provider.server.title,
-                        copy.server_item_id,
-                        exc,
-                    )
+                owner = ServerCopy(
+                    self._providers.get(copy.server_id), copy.server_item_id
+                )
+                await owner.refresh(f"item {item_id}", unlock=unlock)
 
     async def delete_assets(self, body: DeleteRequest) -> AssetDeleteResponse:
         """Delete files the last scan listed and persist the outcomes in it.
@@ -278,14 +259,8 @@ class RenamerService:
             ConflictError: When the scan named is not the last one, or did
                 not list a file.
         """
-        await require_snapshot_keys(
-            self._jobs.renamer,
-            body.snapshot_finished_at,
-            collection="issues",
-            database=self._database,
-            requested=body.paths,
-            row_key=lambda row: row.get("current_path"),
-            stale_message="Asset scan results are stale; reopen the popup",
+        await self._require_issues(
+            body.snapshot_finished_at, body.paths, lambda row: row["current_path"]
         )
         allowed_roots = await require_trusted_media_roots(self._database)
         owners = await self._owners(body.paths)
@@ -297,15 +272,37 @@ class RenamerService:
         ]
         await self._settle_files(outcomes, DeleteStatus.DELETED, "renamer.delete")
         results = [result for _, result in outcomes]
-        await patch_snapshot(
+        await self._mark_issues(body.snapshot_finished_at, results)
+        return AssetDeleteResponse(results=results)
+
+    async def _require_issues(
+        self,
+        finished_at: datetime,
+        requested: Iterable[Hashable],
+        key: Callable[[dict[str, Any]], Hashable],
+    ) -> None:
+        """Reject files the scan that ended at *finished_at* did not list."""
+        await require_findings(
             self._jobs.renamer,
-            body.snapshot_finished_at,
-            collection="issues",
+            finished_at,
+            requested,
+            key=key,
+            database=self._database,
+            stale_message="Asset scan results are stale; reopen the popup",
+        )
+
+    async def _mark_issues(
+        self, finished_at: datetime, results: Sequence[FileOutcome]
+    ) -> None:
+        """Keep what a rename or delete did to each issue in the scan's result."""
+        outcomes = {result.current_path: result for result in results}
+        await patch_findings(
+            self._jobs.renamer,
+            finished_at,
+            partial(patch_issue, outcomes=outcomes),
             database=self._database,
             publisher=self._publisher,
-            patcher=lambda payload: patch_rename_snapshot(payload, results),
         )
-        return AssetDeleteResponse(results=results)
 
     async def _settle_files(
         self,
@@ -331,17 +328,10 @@ class RenamerService:
         body: RenameRequest,
     ) -> AssetRenameResponse:
         """Rename selected assets and persist their outcomes in the scan snapshot."""
-        stale_message = "Asset scan results are stale; reopen the popup"
-        await require_snapshot_keys(
-            self._jobs.renamer,
+        await self._require_issues(
             body.snapshot_finished_at,
-            collection="issues",
-            database=self._database,
-            requested=(
-                (item.current_path, item.suggested_path) for item in body.renames
-            ),
-            row_key=lambda row: (row.get("current_path"), row.get("suggested_path")),
-            stale_message=stale_message,
+            ((item.current_path, item.suggested_path) for item in body.renames),
+            lambda row: (row["current_path"], row["suggested_path"]),
         )
         allowed_roots = await require_trusted_media_roots(self._database)
         owners = await self._owners(item.current_path for item in body.renames)
@@ -355,13 +345,5 @@ class RenamerService:
         ]
         results = [result for _, result in outcomes]
         await self._settle_files(outcomes, RenameStatus.RENAMED, "renamer.rename")
-        response = AssetRenameResponse(results=results)
-        await patch_snapshot(
-            self._jobs.renamer,
-            body.snapshot_finished_at,
-            collection="issues",
-            database=self._database,
-            publisher=self._publisher,
-            patcher=lambda payload: patch_rename_snapshot(payload, results),
-        )
-        return response
+        await self._mark_issues(body.snapshot_finished_at, results)
+        return AssetRenameResponse(results=results)

@@ -94,22 +94,6 @@ async def get_art_candidates(
     return [candidate] if candidate else []
 
 
-async def get_sources_for_item(item_id: int, *, database: Database) -> CatalogSources:
-    """Return available catalog art sources for a local media item.
-
-    Nothing is found when the catalog is disabled or holds no entry.
-    """
-    async with database.read_session() as session:
-        item = await session.get(MediaItem, item_id)
-        if not item:
-            return CatalogSources(found=False)
-        return await sources_for(
-            session,
-            item,
-            await SeasonRepository(session).list_for_item(item_id),
-        )
-
-
 async def sources_for(
     session: AsyncSession,
     item: MediaItem,
@@ -154,15 +138,6 @@ async def sources_for(
     )
 
 
-async def get_record_for_item(item_id: int, *, database: Database) -> CatalogRecord:
-    """Return the catalog DB rows for a local media item, if any."""
-    async with database.read_session() as session:
-        item = await session.get(MediaItem, item_id)
-        if not item:
-            return CatalogRecord(found=False)
-        return await _item_record(session, await find_public_item(session, item))
-
-
 async def _item_record(
     session: AsyncSession, public_item: CatalogItem | None
 ) -> CatalogRecord:
@@ -192,30 +167,58 @@ async def _collection_record(
     )
 
 
-async def get_record_for_collection(
-    collection_id: int, *, database: Database
-) -> CatalogRecord:
-    """Return the catalog row for a library collection's TMDB collection, if any."""
-    async with database.read_session() as session:
-        row = await session.get(MediaCollection, collection_id)
-        return await _collection_record(
-            session, row.tmdb_collection_id if row is not None else None
-        )
+class CatalogRecords:
+    """What the catalog holds of the library's titles and of its own entries."""
 
+    def __init__(self, *, database: Database) -> None:
+        self._database = database
 
-async def get_record_for_entry(
-    media_type: CatalogMediaType, entry_key: str, *, database: Database
-) -> CatalogRecord:
-    """Return the catalog rows an entry name identifies, if any."""
-    try:
-        field, value = parse_entry_file_stem(entry_key)
-    except ValueError:
-        return CatalogRecord(found=False)
-    async with database.read_session() as session:
-        if media_type is CatalogMediaType.COLLECTION:
-            tmdb_id = value if field == "tmdb_id" and isinstance(value, int) else None
-            return await _collection_record(session, tmdb_id)
-        public_item = await CatalogRepository(session).find_item(
-            MediaType(media_type), field, value
-        )
-        return await _item_record(session, public_item)
+    async def sources_for_item(self, item_id: int) -> CatalogSources:
+        """Return available catalog art sources for a local media item.
+
+        Nothing is found when the catalog is disabled or holds no entry.
+        """
+        async with self._database.read_session() as session:
+            item = await session.get(MediaItem, item_id)
+            if not item:
+                return CatalogSources(found=False)
+            return await sources_for(
+                session,
+                item,
+                await SeasonRepository(session).list_for_item(item_id),
+            )
+
+    async def for_item(self, item_id: int) -> CatalogRecord:
+        """Return the catalog DB rows for a local media item, if any."""
+        async with self._database.read_session() as session:
+            item = await session.get(MediaItem, item_id)
+            if not item:
+                return CatalogRecord(found=False)
+            return await _item_record(session, await find_public_item(session, item))
+
+    async def for_collection(self, collection_id: int) -> CatalogRecord:
+        """Return the catalog row for a library collection's TMDB collection, if any."""
+        async with self._database.read_session() as session:
+            row = await session.get(MediaCollection, collection_id)
+            return await _collection_record(
+                session, row.tmdb_collection_id if row is not None else None
+            )
+
+    async def for_entry(
+        self, media_type: CatalogMediaType, entry_key: str
+    ) -> CatalogRecord:
+        """Return the catalog rows an entry name identifies, if any."""
+        try:
+            field, value = parse_entry_file_stem(entry_key)
+        except ValueError:
+            return CatalogRecord(found=False)
+        async with self._database.read_session() as session:
+            if media_type is CatalogMediaType.COLLECTION:
+                tmdb_id = (
+                    value if field == "tmdb_id" and isinstance(value, int) else None
+                )
+                return await _collection_record(session, tmdb_id)
+            public_item = await CatalogRepository(session).find_item(
+                MediaType(media_type), field, value
+            )
+            return await _item_record(session, public_item)

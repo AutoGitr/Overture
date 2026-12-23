@@ -68,6 +68,7 @@ lazy from tests.helpers.media_servers import served_item
 lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
+    RecordingPublisher,
     StaticImageClients,
     make_local_assets,
     make_server_copies,
@@ -615,20 +616,6 @@ async def test_collection_audit_broadcasts_status_change_and_keeps_concurrent_up
     database: Database,
     image_workers: ImageWorkers,
 ) -> None:
-    class RecordingPublisher(EventPublisher):
-        def __init__(self) -> None:
-            self.events: list[tuple[str, object]] = []
-
-        @override
-        async def broadcast(
-            self, event: str, payload: object = None, *, before_publish: object = None
-        ) -> None:
-            self.events.append((event, payload))
-
-        @override
-        async def broadcast_built(self, builder: object) -> bool:
-            return False
-
     image_cache = ImageCache(
         tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
     )

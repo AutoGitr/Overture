@@ -18,7 +18,6 @@ lazy from overture.db.session import Database
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import ArtType, ServerAsset
 lazy from overture.media_servers.collections import (
-    CollectionSupport,
     FolderThemes,
     UploadThemes,
 )
@@ -49,6 +48,8 @@ ITEM_ART: frozendict[ItemArtAsset, tuple[ArtType, ...]] = frozendict(
 NO_COLLECTION_ART_FILE = (
     "Overture keeps no file of collection art: the media server holds it"
 )
+#: Why collection themes can be deleted nowhere: every server is an Emby one.
+_NO_COLLECTION_THEMES = "Emby keeps no collection themes"
 
 
 def _option(count: int, unavailable: str | None, none: str) -> RemovalOption:
@@ -92,7 +93,6 @@ class AssetRemover:
         async with self._database.read_session() as session:
             repo = RemovalRepository(session)
             asset = target.asset
-            theme = asset == "theme"
             kinds = (
                 [ServerAsset.THEME]
                 if asset == "theme"
@@ -103,38 +103,38 @@ class AssetRemover:
                     await repo.item_assets(target.item_ids, kinds, target.season_id)
                 )
             counts = await repo.collection_assets(target.collection_ids, kinds)
-            if theme:
+            if asset == "theme":
+                file_unavailable, server_unavailable = (
+                    self._collection_theme_unavailable()
+                )
                 return _options(
                     counts,
-                    file_unavailable=self._collection_theme_file_unavailable(),
-                    server_unavailable=self._collection_theme_server_unavailable(),
+                    file_unavailable=file_unavailable,
+                    server_unavailable=server_unavailable,
                 )
             return _options(counts, file_unavailable=NO_COLLECTION_ART_FILE)
 
-    def _collection_supports(self) -> list[CollectionSupport]:
-        return [
+    def _collection_theme_unavailable(self) -> tuple[str | None, str | None]:
+        """Why no server keeps a collection theme as a file, and why none on itself."""
+        themes = [
             collections.themes
             for provider in self._providers.collection_providers()
             if (collections := provider.collections) is not None
         ]
-
-    def _collection_theme_file_unavailable(self) -> str | None:
-        supports = self._collection_supports()
-        if any(isinstance(support, FolderThemes) for support in supports):
-            return None
-        if any(isinstance(support, UploadThemes) for support in supports):
-            return "Plex keeps collection themes itself: delete it from the server"
-        return "Emby keeps no collection themes"
-
-    def _collection_theme_server_unavailable(self) -> str | None:
-        supports = self._collection_supports()
-        if any(isinstance(support, UploadThemes) for support in supports):
-            return None
-        if any(isinstance(support, FolderThemes) for support in supports):
-            return (
+        as_file = any(isinstance(support, FolderThemes) for support in themes)
+        uploaded = any(isinstance(support, UploadThemes) for support in themes)
+        if not as_file and not uploaded:
+            return (_NO_COLLECTION_THEMES, _NO_COLLECTION_THEMES)
+        return (
+            None
+            if as_file
+            else "Plex keeps collection themes itself: delete it from the server",
+            None
+            if uploaded
+            else (
                 "Jellyfin plays the theme from the collection's folder: delete the file"
-            )
-        return "Emby keeps no collection themes"
+            ),
+        )
 
     async def _item_copies(self, item_id: int) -> list[ServerCopy]:
         """Each configured server's ID of a title its sync found there."""
@@ -209,7 +209,7 @@ class AssetRemover:
         if not assets:
             return
         for copy in await self._item_copies(stored_id(item)):
-            await copy.provider.refresh_item(copy.server_item_id, unlock=assets)
+            await copy.refresh(item.title, unlock=assets)
 
     def _collection_copies(self, row: MediaCollection) -> list[ServerCopy]:
         """Each configured server's copies of a collection."""
@@ -241,7 +241,8 @@ class AssetRemover:
         Raises:
             ConflictError: When no server keeps themes to delete.
         """
-        if reason := self._collection_theme_server_unavailable():
+        _, reason = self._collection_theme_unavailable()
+        if reason:
             raise ConflictError(reason)
         for copy in self._collection_copies(row):
             if copy.provider.collections is not None and isinstance(
@@ -255,6 +256,7 @@ class AssetRemover:
         Raises:
             ConflictError: When the server keeps no theme files.
         """
-        if reason := self._collection_theme_file_unavailable():
+        reason, _ = self._collection_theme_unavailable()
+        if reason:
             raise ConflictError(reason)
         return await media_files.delete_file_async(folder / THEME_FILENAME, str(root))

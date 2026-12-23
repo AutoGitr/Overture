@@ -390,7 +390,7 @@ class CollectionItemRepository:
         return dict(rows.all())
 
     async def memberships_by_item(
-        self, library_id: str, excluding: int | None = None
+        self, library_id: str, excluding: int | None
     ) -> dict[int, list[str]]:
         """The listed collections each item of a library belongs to, by ID."""
         stmt = (

@@ -54,6 +54,7 @@ lazy from tests.helpers.mediux import no_mediux
 lazy from tests.helpers.runtime_helpers import (
     NoopDownloads,
     NoopProviderRegistry,
+    RecordingPublisher,
     StaticImageClients,
     art_service,
     database_for,
@@ -64,22 +65,6 @@ lazy from tests.helpers.runtime_helpers import (
     unused,
 )
 lazy from tests.helpers.waits import HANG_GUARD
-
-
-class FakePublisher:
-    def __init__(self) -> None:
-        self.broadcasts: list[tuple[str, Any]] = []
-
-    async def broadcast(self, event: str, payload: Any = None, **_kwargs: Any) -> None:
-        self.broadcasts.append((event, payload))
-
-    async def broadcast_built(self, builder: Any) -> bool:
-        built = builder()
-        if built is None:
-            return False
-        event, payload = built
-        self.broadcasts.append((event, payload))
-        return True
 
 
 def _art_matcher(
@@ -133,7 +118,7 @@ def _art_service(
     database: Database,
     matcher: ArtMatcher | None = None,
     downloads: DownloadQueue | None = None,
-    publisher: FakePublisher | None = None,
+    publisher: RecordingPublisher | None = None,
     provider_registry: ProviderRegistry | None = None,
     tmdb_client: Any | None = None,
     image_clients: ProxyClientManager | None = None,
@@ -147,7 +132,7 @@ def _art_service(
         image_workers=unused(ImageWorkers),
         downloads=downloads
         or _download_service(app_config=app_config, database=database),
-        publisher=publisher or FakePublisher(),
+        publisher=publisher or RecordingPublisher(),
         provider_registry=registry,
         candidates=ArtCandidates(
             database=database,
@@ -246,7 +231,7 @@ async def test_clear_art_raises_404_for_missing_item(
 ) -> None:
     database = database_for(one_session(db_session))
     service = _art_service(
-        app_config=app_config, database=database, publisher=FakePublisher()
+        app_config=app_config, database=database, publisher=RecordingPublisher()
     )
     with pytest.raises(NotFoundError):
         await service.remove(99999, ArtType.POSTER, AssetRemoval())
@@ -274,7 +259,7 @@ async def test_clear_art_forgets_the_selection_keeps_file_facts_and_broadcasts(
     await db_session.commit()
 
     database = database_for(one_session(db_session))
-    publisher = FakePublisher()
+    publisher = RecordingPublisher()
     service = _art_service(
         app_config=app_config, database=database, publisher=publisher
     )
@@ -286,7 +271,7 @@ async def test_clear_art_forgets_the_selection_keeps_file_facts_and_broadcasts(
     assert poster.url is None
     assert file_hash_of(poster) == "h"
     assert file_of(poster).fingerprint == "p"
-    assert publisher.broadcasts[0][0] == "library.item.upserted"
+    assert publisher.events[0][0] == "library.item.upserted"
 
 
 async def test_clear_all_art_raises_404_for_missing_item(
@@ -294,7 +279,7 @@ async def test_clear_all_art_raises_404_for_missing_item(
 ) -> None:
     database = database_for(one_session(db_session))
     service = _art_service(
-        app_config=app_config, database=database, publisher=FakePublisher()
+        app_config=app_config, database=database, publisher=RecordingPublisher()
     )
     with pytest.raises(NotFoundError):
         await service.remove(99999, "art", AssetRemoval())
@@ -333,7 +318,7 @@ async def test_clear_all_art_forgets_item_and_season_selections(
     await db_session.commit()
 
     database = database_for(one_session(db_session))
-    publisher = FakePublisher()
+    publisher = RecordingPublisher()
     service = _art_service(
         app_config=app_config, database=database, publisher=publisher
     )
@@ -361,7 +346,7 @@ async def test_match_art_raises_404_for_missing_item(
         app_config=app_config,
         database=database,
         matcher=matcher,
-        publisher=FakePublisher(),
+        publisher=RecordingPublisher(),
     )
     with pytest.raises(NotFoundError):
         await service.match(
@@ -383,7 +368,7 @@ async def test_match_art_refuses_at_once_while_an_image_host_is_paused(
         app_config=app_config,
         database=database,
         matcher=matcher,
-        publisher=FakePublisher(),
+        publisher=RecordingPublisher(),
     )
     image_fetch.IMAGE_HOST_PAUSES.limited("theposterdb.com")
     with pytest.raises(UnavailableError) as exc_info:
@@ -406,7 +391,7 @@ async def test_match_art_updates_item_timestamp_and_broadcasts(
     await db_session.commit()
 
     database = database_for(one_session(db_session))
-    publisher = FakePublisher()
+    publisher = RecordingPublisher()
     matcher, _calls = _art_matcher(
         monkeypatch, ArtMatchResponse(), app_config=app_config, database=database
     )
@@ -424,7 +409,7 @@ async def test_match_art_updates_item_timestamp_and_broadcasts(
     assert response.matches == []
     await db_session.refresh(item)
     assert item.last_matched_at is not None
-    assert publisher.broadcasts[0][0] == "library.item.upserted"
+    assert publisher.events[0][0] == "library.item.upserted"
 
 
 async def test_match_art_updates_season_timestamp_for_season_poster(
@@ -452,7 +437,7 @@ async def test_match_art_updates_season_timestamp_for_season_poster(
         app_config=app_config,
         database=database,
         matcher=matcher,
-        publisher=FakePublisher(),
+        publisher=RecordingPublisher(),
     )
     await service.match(
         item_id=row_id(item),
@@ -638,7 +623,7 @@ async def test_save_art_returns_and_announces_the_item_as_stored(
     db_session.add(media_item_factory())
     await db_session.commit()
     database = database_for(one_session(db_session))
-    publisher = FakePublisher()
+    publisher = RecordingPublisher()
     service = _art_service(
         app_config=app_config, database=database, publisher=publisher
     )
@@ -654,7 +639,7 @@ async def test_save_art_returns_and_announces_the_item_as_stored(
     assert result.selection.status == "enqueued"
     assert result.item.id == 1
     assert result.item.assets.poster.url == "https://image.tmdb.org/t/p/original/a.jpg"
-    assert publisher.broadcasts == [
+    assert publisher.events == [
         (
             "library.item.upserted",
             {"item": result.item.model_dump(mode="json"), "source": "art.save"},
@@ -676,7 +661,7 @@ async def test_choices_for_several_slots_are_saved_together_or_not_at_all(
     monkeypatch.setattr(choice, "_validate_art_url", accept)
     db_session.add(media_item_factory())
     await db_session.commit()
-    publisher = FakePublisher()
+    publisher = RecordingPublisher()
     service = _art_service(
         app_config=app_config, database=database, publisher=publisher
     )
@@ -698,7 +683,7 @@ async def test_choices_for_several_slots_are_saved_together_or_not_at_all(
                 chosen(ArtType.SEASON_POSTER, "gone", season_id=404),
             ],
         )
-    assert publisher.broadcasts == []
+    assert publisher.events == []
 
     queued, item = await service.save_each(
         1, [chosen(ArtType.POSTER, "a"), chosen(ArtType.BACKGROUND, "b")]
@@ -708,7 +693,7 @@ async def test_choices_for_several_slots_are_saved_together_or_not_at_all(
     assert item.assets.poster.url == "https://image.tmdb.org/t/p/original/a.jpg"
     assert item.assets.background.url == "https://image.tmdb.org/t/p/original/b.jpg"
     # The title is announced once, however many of its slots changed.
-    assert [event for event, _ in publisher.broadcasts] == ["library.item.upserted"]
+    assert [event for event, _ in publisher.events] == ["library.item.upserted"]
 
 
 # --- get_art_sources guard clauses --------------------------------------------------
@@ -871,7 +856,7 @@ async def test_clear_season_posters_without_a_season_forgets_every_season(
     service = _art_service(
         app_config=app_config,
         database=database_for(one_session(db_session)),
-        publisher=FakePublisher(),
+        publisher=RecordingPublisher(),
     )
     result = await service.remove(row_id(item), ArtType.SEASON_POSTER, AssetRemoval())
 

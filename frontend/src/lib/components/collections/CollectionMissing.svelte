@@ -47,13 +47,7 @@
   title={TITLE}
   description="Titles the collection's lists hold that the library lacks."
 >
-  <DataStatus
-    label="missing titles"
-    error={missing.error}
-    loading={missing.isFetching}
-    hasData={missing.data !== undefined}
-    onretry={async () => missing.refetch()}
-  />
+  <DataStatus label="missing titles" query={missing} />
   {#if missing.data}
     {const data = $derived(missing.data)}
     {#if data.titles.length > 0}
@@ -104,8 +98,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-1) var(--space-5);
-    margin: 0;
-    padding: 0;
     list-style: none;
   }
 

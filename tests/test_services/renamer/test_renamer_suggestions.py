@@ -7,7 +7,6 @@ lazy import pytest
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
 lazy from overture.domain import JobKind, MediaType, ServerAsset, ServerType
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.schemas.renamer import AssetIssue, ScanRequest
 lazy from overture.services.renamer import scan
 lazy from tests.helpers.media_servers import configure, served_item
@@ -203,13 +202,12 @@ def test_a_scan_looks_only_for_the_assets_it_is_asked_for(
 
 
 async def test_a_scan_of_chosen_titles_reports_each_folder_until_stopped(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
     database: Database,
 ) -> None:
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.RENAMER))
+    probe = JobProbe(JobKind.RENAMER, database)
     async with database.write_session() as session:
         session.add_all(
             served_item(
@@ -237,7 +235,6 @@ async def test_a_scan_of_chosen_titles_reports_each_folder_until_stopped(
         app_config=app_config,
         local_assets=make_local_assets(app_config=app_config, database=database),
         database=database,
-        config_dir=tmp_path,
     )
 
     terminal = probe.terminal()

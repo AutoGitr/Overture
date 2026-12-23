@@ -9,6 +9,7 @@ lazy from sqlalchemy.orm import selectinload
 lazy from sqlmodel import col, select
 
 lazy from overture.catalog_contract.contract import (
+    IDENTITY_FIELDS,
     Entry,
     SeasonEntry,
     catalog_art_url,
@@ -289,7 +290,7 @@ async def export_selections(database: Database, directory: Path) -> Path:
         covered_identities=[
             (draft.media_type.value, name, str(value))
             for draft in drafts
-            for name in ("tmdb_id", "tvdb_id", "imdb_id")
+            for name in IDENTITY_FIELDS
             if (value := getattr(draft, name)) is not None
         ],
     )

@@ -36,7 +36,6 @@ DOW_NAMES: frozendict[str, int] = frozendict(
     }
 )
 
-
 #: Minute, hour, day of the month, month and day of the week.
 _FIELD_COUNT = 5
 
@@ -132,7 +131,7 @@ def parse_cron(expression: str) -> CronSchedule:
         raise ValueError("cron_expression is required")
 
     if len(parts) != _FIELD_COUNT:
-        raise ValueError("cron_expression must be a valid 5-field crontab expression")
+        raise ValueError(_INVALID_CRON)
 
     try:
         minutes, _ = _parse_field(parts[0], 0, 59)

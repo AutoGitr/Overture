@@ -3,7 +3,6 @@
 lazy from collections.abc import Callable, Sequence
 lazy from dataclasses import dataclass, field
 lazy from datetime import date, datetime
-lazy from pathlib import PurePath, PurePosixPath, PureWindowsPath
 lazy from typing import Protocol, Self
 
 lazy from overture.domain import (
@@ -45,11 +44,6 @@ class ItemIdentity(Protocol):
     def imdb_id(self) -> str | None:
         """The item's IMDb ID, if known."""
         ...
-
-
-def server_path(path: str) -> PurePath:
-    """Interpret a server path by its syntax, independent of Overture's OS."""
-    return PureWindowsPath(path) if "\\" in path else PurePosixPath(path)
 
 
 def image_version(ref: str | None) -> str | None:
@@ -396,7 +390,6 @@ class ServerTheme:
     """
 
     id: str
-    title: str = "theme"
     path: str | None = None
     url: str | None = None
     duration: float | None = None

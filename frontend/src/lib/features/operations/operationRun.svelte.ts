@@ -53,27 +53,24 @@ export class OperationRun {
   async start(request: () => Promise<void>, failure: string) {
     if (this.blocked || this.starting) return;
     this.starting = true;
-    this.feedback.clear();
-    try {
-      await request();
-    } catch (error) {
-      this.feedback.error(errorMessage(error, failure));
-    } finally {
-      this.starting = false;
-    }
+    await this.#send(request, failure);
+    this.starting = false;
   }
 
   /** Ask the run to stop with *request*; a refusal is reported as *failure*. */
   async stop(request: () => Promise<void>, failure: string) {
     if (this.#stopRequested) return;
     this.#stopRequested = true;
+    await this.#send(request, failure);
+    this.#stopRequested = false;
+  }
+
+  async #send(request: () => Promise<void>, failure: string) {
     this.feedback.clear();
     try {
       await request();
     } catch (error) {
       this.feedback.error(errorMessage(error, failure));
-    } finally {
-      this.#stopRequested = false;
     }
   }
 }

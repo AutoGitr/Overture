@@ -86,13 +86,7 @@
     <span class="hint">
       Read-only keys for dashboards and scripts. Send one as the <code>X-Api-Key</code> header.
     </span>
-    <DataStatus
-      label="API keys"
-      error={keysQuery.error}
-      loading={keysQuery.isFetching}
-      hasData={keysQuery.data !== undefined}
-      onretry={async () => keysQuery.refetch()}
-    />
+    <DataStatus label="API keys" query={keysQuery} />
     {#if keys.length > 0}
       <ul class="key-list" aria-label="API keys">
         {#each keys as key (key.id)}
@@ -152,13 +146,8 @@
         Create
       </button>
     </form>
-  </div>
-  {#snippet footer()}
-    <button type="button" class="btn btn-secondary" onclick={() => uiState.closePopup()}
-      >Close</button
-    >
-  {/snippet}
-</PopupShell>
+  </div></PopupShell
+>
 
 <style>
   .keys {

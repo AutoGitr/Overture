@@ -200,8 +200,8 @@ describe("AssetsPopup", () => {
     );
     await fireEvent.click(screen.getByRole("button", { name: "Run now" }));
     await waitFor(() => expect(assetsThemesState.running).toBe(true));
-    assetsThemesState.handleCompleted(
-      assetsThemesEvent({ total: 2, done: 2, finished_at: "2026-09-09T12:00:00Z" }),
+    assetsThemesState.apply(
+      assetsThemesEvent("completed", { total: 2, done: 2, finished_at: "2026-09-09T12:00:00Z" }),
     );
     popup.unmount();
 
@@ -264,7 +264,7 @@ describe("AssetsPopup", () => {
   });
 
   it("shows a failed stop request while retaining the running job for retry", async () => {
-    assetsArtState.handleStarted(assetsArtEvent({}));
+    assetsArtState.apply(assetsArtEvent("started"));
     stopAssets.mockRejectedValueOnce(new ApiError("Stop unavailable", 503));
     renderWithQueryClient(OperationsPopup);
     await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
@@ -342,7 +342,7 @@ describe("AssetsPopup", () => {
   });
 
   it("stops only the running asset workflow", async () => {
-    assetsArtState.handleStarted(assetsArtEvent({ total: 1 }));
+    assetsArtState.apply(assetsArtEvent("started", { total: 1 }));
     renderWithQueryClient(OperationsPopup);
 
     await screen.findByText("Running");
@@ -563,13 +563,13 @@ describe("AssetsPopup", () => {
     expect(screen.getByRole("button", { name: "Run now" })).toBeDisabled();
     expect(screen.getByRole("status")).toHaveTextContent("Wait for the full sync to finish.");
 
-    syncState.handleCompleted(syncEvent({}));
+    syncState.apply(syncEvent("completed"));
     await waitFor(() => expect(screen.getByRole("button", { name: "Run now" })).toBeEnabled());
     expect(screen.queryByText("Wait for the full sync to finish.")).not.toBeInTheDocument();
   });
 
   it("keeps showing Stopping from the accepted stop until the run ends", async () => {
-    assetsArtState.handleStarted(assetsArtEvent({ total: 1 }));
+    assetsArtState.apply(assetsArtEvent("started", { total: 1 }));
     renderWithQueryClient(OperationsPopup);
     await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     await waitFor(() => expect(stopAssets).toHaveBeenCalled());
@@ -582,7 +582,7 @@ describe("AssetsPopup", () => {
     expect(stopping).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
 
-    assetsArtState.handleStopped(assetsArtEvent({}));
+    assetsArtState.apply(assetsArtEvent("stopped"));
     expect(await screen.findByRole("button", { name: "Clear results" })).toBeEnabled();
   });
 
@@ -682,7 +682,7 @@ describe("AssetsPopup", () => {
     expect(await screen.findByText("Themes are already running.")).toBeInTheDocument();
 
     assetsThemesState.reset();
-    assetsArtState.handleCompleted(assetsArtEvent({ finished_at: "2026-09-09T12:00:00Z" }));
+    assetsArtState.apply(assetsArtEvent("completed", { finished_at: "2026-09-09T12:00:00Z" }));
     reads.clearJobSnapshot.mockClear();
     await fireEvent.click(await screen.findByRole("button", { name: "Clear results" }));
     await waitFor(() => expect(reads.clearJobSnapshot).toHaveBeenCalledTimes(1));
@@ -690,15 +690,17 @@ describe("AssetsPopup", () => {
 
   it("stops themes alone, then clears both workflows' results", async () => {
     startAssets.mockResolvedValue({ art: "not_requested", themes: "already_running" });
-    assetsArtState.handleCompleted(assetsArtEvent({ finished_at: "2026-09-09T12:00:00Z" }));
-    assetsThemesState.handleStarted(assetsThemesEvent());
+    assetsArtState.apply(assetsArtEvent("completed", { finished_at: "2026-09-09T12:00:00Z" }));
+    assetsThemesState.apply(assetsThemesEvent("started"));
     renderWithQueryClient(OperationsPopup);
     await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     await waitFor(() =>
       expect(stopAssets).toHaveBeenCalledWith({ body: { art: false, themes: true } }),
     );
     expect(assetsArtState.stopping).toBe(false);
-    assetsThemesState.handleCompleted(assetsThemesEvent({ finished_at: "2026-09-09T12:00:00Z" }));
+    assetsThemesState.apply(
+      assetsThemesEvent("completed", { finished_at: "2026-09-09T12:00:00Z" }),
+    );
     reads.clearJobSnapshot.mockClear();
     await fireEvent.click(await screen.findByRole("button", { name: "Clear results" }));
     await waitFor(() => expect(reads.clearJobSnapshot).toHaveBeenCalledTimes(2));

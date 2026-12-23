@@ -14,7 +14,7 @@ lazy from overture.integrations.arr import ArrClient
 lazy from overture.integrations.mdblist import MDBListClient, MdblistList
 lazy from overture.integrations.tmdb import TMDBClient
 lazy from overture.repositories.collection_items import CollectionItem
-lazy from overture.schemas.collections import ArrTagRead, CollectionLibraryCriteria
+lazy from overture.schemas.collections import CollectionLibraryCriteria
 lazy from overture.schemas.criteria import (
     CollectionSource,
     FieldCondition,
@@ -30,7 +30,6 @@ lazy from overture.schemas.criteria import (
     TmdbPersonSource,
 )
 lazy from overture.utils.errors import (
-    ConflictError,
     InvalidRequestError,
     NotFoundError,
 )
@@ -54,16 +53,6 @@ SOURCE_LABEL_PREFIX = "overture:"
 
 _MOVIE_SOURCES = frozenset({SourceType.TMDB_COLLECTION, SourceType.RADARR_TAG})
 _SHOW_SOURCES = frozenset({SourceType.SONARR_TAG})
-
-#: What to set up before a source that reads an integration can be used.
-_SETUP: frozendict[Integration, str] = frozendict(
-    {
-        Integration.TMDB: "Set TMDB_READ_ACCESS_TOKEN to use TMDB",
-        Integration.MDBLIST: "Set MDBLIST_API_KEY to use MDBList",
-        Integration.RADARR: "Set RADARR_URL and RADARR_API_KEY to use Radarr",
-        Integration.SONARR: "Set SONARR_URL and SONARR_API_KEY to use Sonarr",
-    }
-)
 
 
 def source_integration(source: SourceType) -> Integration | None:
@@ -175,7 +164,7 @@ class SourceResolver:
 
     def setup(self, integration: Integration) -> str | None:
         """What to set up before the integration can be used; None once it is."""
-        return None if self.configured(integration) else _SETUP[integration]
+        return None if self.configured(integration) else integration.setup
 
     def configured(self, integration: Integration) -> bool:
         """Whether the integration is set up."""
@@ -195,20 +184,6 @@ class SourceResolver:
         """Radarr for movies, Sonarr for shows."""
         return self._radarr if media_type is MediaType.MOVIE else self._sonarr
 
-    async def radarr_tags(self) -> list[ArrTagRead]:
-        """Return all tags configured in Radarr."""
-        return [
-            ArrTagRead(id=tag.id, label=tag.label)
-            for tag in await self._radarr.list_tags()
-        ]
-
-    async def sonarr_tags(self) -> list[ArrTagRead]:
-        """Return all tags configured in Sonarr."""
-        return [
-            ArrTagRead(id=tag.id, label=tag.label)
-            for tag in await self._sonarr.list_tags()
-        ]
-
     async def tmdb_keywords(self, query: str) -> tuple[str, ...]:
         """TMDB keywords named like *query*, none without a TMDB token."""
         if not self._config.tmdb_configured:
@@ -217,13 +192,7 @@ class SourceResolver:
         return tuple(keyword.name for keyword in found)
 
     async def mdblist_lists(self, query: str) -> list[MdblistList]:
-        """Public MDBList lists named like *query*.
-
-        Raises:
-            ConflictError: Without an MDBList key.
-        """
-        if not self._config.mdblist_configured:
-            raise ConflictError("Set MDBLIST_API_KEY to search MDBList")
+        """Public MDBList lists named like *query*."""
         return await self._mdblist.search_lists(query)
 
     async def summary(

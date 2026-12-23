@@ -78,46 +78,16 @@
 </script>
 
 {#if collectionId}
-  <DataStatus
-    label="collection"
-    error={collectionQuery.error}
-    loading={collectionQuery.isFetching}
-    hasData={collection !== null}
-    onretry={async () => collectionQuery.refetch()}
-  />
+  <DataStatus label="collection" query={collectionQuery} hasData={collection !== null} />
 {/if}
 {#if creating || collection}
   {#if creating || routedCollectionView() === "configure"}
-    <DataStatus
-      label="libraries"
-      error={libraries.error}
-      loading={libraries.isFetching}
-      hasData={libraries.data !== undefined}
-      onretry={async () => libraries.refetch()}
-    />
+    <DataStatus label="libraries" query={libraries} />
     {#each [movieItems, showItems] as items (items)}
-      <DataStatus
-        label="library items"
-        error={items.error}
-        loading={items.isFetching}
-        hasData={items.data !== undefined}
-        onretry={async () => items.refetch()}
-      />
+      <DataStatus label="library items" query={items} />
     {/each}
-    {#if seedId}<DataStatus
-        label="TMDB collection"
-        error={seed.error}
-        loading={seed.isFetching}
-        hasData={seed.data !== undefined}
-        onretry={async () => seed.refetch()}
-      />{/if}
-    <DataStatus
-      label="collection groups"
-      error={groupsQuery.error}
-      loading={groupsQuery.isFetching}
-      hasData={groupsQuery.data !== undefined}
-      onretry={async () => groupsQuery.refetch()}
-    />
+    {#if seedId}<DataStatus label="TMDB collection" query={seed} />{/if}
+    <DataStatus label="collection groups" query={groupsQuery} />
   {/if}
   {#key creating ? routedNewCollectionForm() : `${collectionId}:${collection?.managed}`}<CollectionManager
       {collection}

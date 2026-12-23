@@ -106,13 +106,7 @@ class ProviderRegistry:
         if (provider := self._providers.get(server_id)) is not None:
             return provider
         self.require_configured()
-        server = next(
-            (server for server in self.servers if self._id(server) == server_id), None
-        )
-        if server is None:
-            raise ConflictError(
-                "That media server is no longer configured in MEDIA_SERVERS"
-            )
+        server = self._server(server_id)
         provider = _PROVIDERS[server.type](
             server=server,
             server_id=server_id,

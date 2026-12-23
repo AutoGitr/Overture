@@ -92,7 +92,7 @@ async def test_source_failure_is_reported_even_when_a_later_source_matches(
     async def queue(*_args: Any, **_kwargs: Any) -> bool:
         return True
 
-    context = Context()
+    context = Context(database)
     downloads = make_run_downloads(app_config=app_config, database=database)
     matcher = art_matcher(app_config=app_config, database=database)
     use_art_work(monkeypatch, ArtRunWork([(item, ArtType.POSTER, None)], index))
@@ -159,7 +159,7 @@ async def test_assets_art_uses_source_order_and_skips_local_when_overturedb_matc
     monkeypatch.setattr(asset_run, "queue_download", fake_queue)
     bind_stamper(monkeypatch)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_art(
         as_job_context(context),
         ArtRunRequest(
@@ -184,7 +184,7 @@ async def test_assets_art_uses_source_order_and_skips_local_when_overturedb_matc
     assert completed["log_targets"].get("Queued", 0) == 1
     persisted = await log_page(database, str(completed["run_id"]), 0, 100)
     assert [entry.format() for entry in persisted.items] == progress_logs(context)
-    assert persisted.total == completed["log_total"]
+    assert persisted.total == sum(completed["log_outcomes"].values())
 
 
 async def test_assets_art_overturedb_only_no_matches_when_source_unavailable(
@@ -199,7 +199,7 @@ async def test_assets_art_overturedb_only_no_matches_when_source_unavailable(
     monkeypatch.setattr(ArtSources, "_match_title", unexpected_local)
     bind_stamper(monkeypatch)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_art(
         as_job_context(context),
         ArtRunRequest(source_order=[CURRENT_SELECTION, ArtRunSource.OVERTUREDB]),
@@ -249,7 +249,7 @@ async def test_assets_art_targets_without_catalog_art_are_counted_in_one_step(
     monkeypatch.setattr(ArtSources, "_match_title", unexpected)
     bind_stamper(monkeypatch)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_art(
         as_job_context(context),
         ArtRunRequest(source_order=[CURRENT_SELECTION, ArtRunSource.OVERTUREDB]),
@@ -293,7 +293,7 @@ async def test_assets_art_saved_incomplete_selection_queues_download_without_rem
     monkeypatch.setattr(asset_run, "queue_download", fake_queue)
     bind_stamper(monkeypatch)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_art(
         as_job_context(context),
         ArtRunRequest(),
@@ -342,7 +342,7 @@ async def test_assets_art_complete_targets_are_skipped_without_download(
     monkeypatch.setattr(ArtSources, "_match_title", unexpected_call)
     monkeypatch.setattr(asset_run, "queue_download", unexpected_call)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_art(
         as_job_context(context),
         ArtRunRequest(),
@@ -432,7 +432,7 @@ async def test_assets_art_states_why_local_matching_produced_nothing(
     monkeypatch.setattr(matcher, "match_item_art", fake_match)
     bind_stamper(monkeypatch)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_art(
         as_job_context(context),
         ArtRunRequest(
@@ -470,7 +470,7 @@ async def test_assets_art_says_a_recently_checked_target_was_skipped(
     monkeypatch.setattr(ArtSources, "_match_title", unexpected)
     bind_stamper(monkeypatch)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_art(
         as_job_context(context),
         ArtRunRequest(skip_recent_val=1, skip_recent_unit=RecentUnit.DAYS),
@@ -498,7 +498,7 @@ async def test_assets_art_single_target_without_catalog_art_has_singular_plurali
     )
     await enable_catalog(db_session)
 
-    context = Context()
+    context = Context(database)
     await asset_run.run_art(
         as_job_context(context),
         ArtRunRequest(
@@ -557,7 +557,7 @@ async def test_local_match_queues_best_candidate_and_reports_incomplete_comparis
     monkeypatch.setattr(asset_run, "queue_download", queue)
     use_art_work(monkeypatch, ArtRunWork([(item, ArtType.POSTER, None)]))
     stamper = bind_stamper(monkeypatch)
-    context = Context()
+    context = Context(database)
 
     await asset_run.run_art(
         as_job_context(context),
@@ -622,7 +622,7 @@ async def test_perfect_match_adoption_rechecks_the_file_before_saving_selection(
     monkeypatch.setattr(asset_run, "queue_download", queue)
     use_art_work(monkeypatch, ArtRunWork([(item, ArtType.POSTER, None)]))
     stamper = bind_stamper(monkeypatch)
-    context = Context()
+    context = Context(database)
 
     await asset_run.run_art(
         as_job_context(context),
@@ -682,7 +682,7 @@ async def test_failed_catalog_comparison_reports_error_without_stamping(
         ),
     )
     stamper = bind_stamper(monkeypatch)
-    context = Context()
+    context = Context(database)
 
     await asset_run.run_art(
         as_job_context(context),
@@ -744,7 +744,7 @@ async def test_overturedb_art_is_compared_with_the_local_file_as_local_matching_
         ),
     )
     bind_stamper(monkeypatch)
-    context = Context()
+    context = Context(database)
 
     await asset_run.run_art(
         as_job_context(context),
@@ -789,7 +789,7 @@ async def test_slot_failure_does_not_abort_later_targets(
         monkeypatch.setattr(
             type(index), "art_url", Mock(side_effect=[ValueError("invalid slot"), None])
         )
-    context = Context()
+    context = Context(database)
 
     await asset_run.run_art(
         as_job_context(context),
@@ -878,7 +878,7 @@ async def test_a_failed_source_beside_a_declined_one_leaves_the_target_unchecked
         ),
     )
     stamper = bind_stamper(monkeypatch)
-    context = Context()
+    context = Context(database)
 
     await asset_run.run_art(
         as_job_context(context),
@@ -973,7 +973,7 @@ async def test_a_season_gone_since_planning_is_counted_as_left(
         return plan
 
     monkeypatch.setattr(asset_run, "plan_run", planned)
-    context = Context()
+    context = Context(database)
     await asset_run.run_art(
         as_job_context(context),
         ArtRunRequest(
@@ -1007,7 +1007,7 @@ async def test_art_whose_slot_changed_meanwhile_is_left_unchecked(
     )
     monkeypatch.setattr(asset_run, "queue_download", declined)
     stamper = bind_stamper(monkeypatch)
-    context = Context()
+    context = Context(database)
 
     await asset_run.run_art(
         as_job_context(context),

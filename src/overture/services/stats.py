@@ -359,7 +359,7 @@ class StatsService:
             themes = self._themes(counts, library, collections)
             database = await self._database_stats(session, files)
 
-        backups = await owned_thread(self._backups.store.list_backups)
+        backups = await self._backups.store.list_backups()
         backup_bytes = sum(b.size_bytes for b in backups)
         cached = await self._image_cache.usage()
         image_cache = ImageCacheStats(

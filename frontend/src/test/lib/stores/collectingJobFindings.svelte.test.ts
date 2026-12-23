@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  CollectingJobState,
-  type CollectingJobEvent,
-} from "../../../lib/stores/collectingJobState.svelte";
-import { jobEvent, logEntry } from "../../helpers/fixtures";
+import { CollectingJobState } from "../../../lib/stores/collectingJobState.svelte";
+import { findingsEvent } from "../../helpers/fixtures";
 import type { JobResults } from "../../../generated/rest/types.gen";
+import type { LifecycleStatus } from "../../../generated/ws";
 
 const { fetchResults } = vi.hoisted(() => ({
   fetchResults: vi.fn<(options: { path: { run_id: string } }) => Promise<JobResults>>(),
@@ -18,28 +16,20 @@ type Finding = {
   id: number;
 };
 
-type FindingEvent = {
-  findings: Finding[] | null;
-  findings_found: number | null;
-} & CollectingJobEvent;
-
-function event(overrides: Partial<FindingEvent> = {}): FindingEvent {
-  return { ...jobEvent(), results_total: null, findings: null, findings_found: null, ...overrides };
-}
+const event = (
+  status: LifecycleStatus,
+  overrides: Parameters<typeof findingsEvent<Finding>>[2] = {},
+) => findingsEvent<Finding>("audit", status, overrides);
 
 const stored = (run: string, ids: number[]): JobResults => ({
   run_id: run,
   items: ids.map((id) => ({ id })),
 });
 const range = (count: number) => Array.from({ length: count }, (_, i) => i);
-const ids = (state: CollectingJobState<FindingEvent, Finding>) =>
-  state.items.map((item) => item.id);
+const ids = (state: CollectingJobState<Finding>) => state.items.map((item) => item.id);
 
 function makeState() {
-  return new CollectingJobState<FindingEvent, Finding>({
-    items: ({ findings }) => findings,
-    found: (job) => job.findings_found,
-    failureMessage: "Findings job failed",
+  return new CollectingJobState<Finding>({
     groupsOf: () => [],
     groupOrder: [],
   });
@@ -52,10 +42,10 @@ afterEach(() => {
 describe("a collecting job's findings", () => {
   it("keeps every streamed finding of a run without fetching any", () => {
     const state = makeState();
-    state.handleStarted(event({ run_id: "run", results_total: 0 }));
+    state.apply(event("started", { run_id: "run", results_total: 0 }));
 
     for (let id = 0; id < 1000; id++) {
-      state.handleProgress(event({ run_id: "run", results_total: id + 1, findings: [{ id }] }));
+      state.apply(event("progress", { run_id: "run", results_total: id + 1, results: [{ id }] }));
     }
 
     expect(ids(state)).toEqual(range(1000));
@@ -65,13 +55,13 @@ describe("a collecting job's findings", () => {
   it("keeps the findings unchecked during a run unchecked once the stored run is fetched", async () => {
     fetchResults.mockResolvedValueOnce(stored("run", range(3)));
     const state = makeState();
-    state.handleStarted(event({ run_id: "run", results_total: 0 }));
-    state.handleProgress(
-      event({ run_id: "run", results_total: 2, findings: [{ id: 0 }, { id: 1 }] }),
+    state.apply(event("started", { run_id: "run", results_total: 0 }));
+    state.apply(
+      event("progress", { run_id: "run", results_total: 2, results: [{ id: 0 }, { id: 1 }] }),
     );
     state.toggle(1);
 
-    state.handleCompleted(event({ run_id: "run", results_total: 3 }));
+    state.apply(event("completed", { run_id: "run", results_total: 3 }));
 
     await vi.waitFor(() => expect(ids(state)).toEqual(range(3)));
     expect(state.items.map((item) => item.selected)).toEqual([true, false, true]);
@@ -82,13 +72,13 @@ describe("a collecting job's findings", () => {
     const state = makeState();
 
     // Joining a run part way, after a reconnect.
-    state.handleProgress(event({ run_id: "run", results_total: 50, findings: [{ id: 49 }] }));
+    state.apply(event("progress", { run_id: "run", results_total: 50, results: [{ id: 49 }] }));
 
     await vi.waitFor(() => expect(ids(state)).toEqual(range(50)));
     expect(fetchResults).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ path: { run_id: "run" } }),
     );
-    state.handleProgress(event({ run_id: "run", results_total: 51, findings: [{ id: 50 }] }));
+    state.apply(event("progress", { run_id: "run", results_total: 51, results: [{ id: 50 }] }));
     expect(ids(state)).toEqual(range(51));
     expect(fetchResults).toHaveBeenCalledOnce();
   });
@@ -98,10 +88,10 @@ describe("a collecting job's findings", () => {
     fetchResults.mockImplementationOnce(async () => promise);
     fetchResults.mockResolvedValueOnce(stored("run", range(3)));
     const state = makeState();
-    state.handleStarted(event({ run_id: "run" }));
-    state.handleProgress(event({ run_id: "run", results_total: 2, findings: [{ id: 1 }] }));
+    state.apply(event("started", { run_id: "run" }));
+    state.apply(event("progress", { run_id: "run", results_total: 2, results: [{ id: 1 }] }));
     // A batch while the fetch is answered waits for it.
-    state.handleProgress(event({ run_id: "run", results_total: 3, findings: [{ id: 2 }] }));
+    state.apply(event("progress", { run_id: "run", results_total: 3, results: [{ id: 2 }] }));
 
     answer(stored("run", range(2)));
 
@@ -112,33 +102,24 @@ describe("a collecting job's findings", () => {
   it("replaces the findings with the stored ones once the run ends", async () => {
     fetchResults.mockResolvedValueOnce(stored("run", [7, 8]));
     const state = makeState();
-    state.handleStarted(event({ run_id: "run" }));
-    state.handleProgress(event({ run_id: "run", results_total: 1, findings: [{ id: 7 }] }));
+    state.apply(event("started", { run_id: "run" }));
+    state.apply(event("progress", { run_id: "run", results_total: 1, results: [{ id: 7 }] }));
 
-    state.handleCompleted(event({ run_id: "run", results_total: 2, findings_found: 2 }));
+    state.apply(event("completed", { run_id: "run", results_total: 2 }));
 
     await vi.waitFor(() => expect(ids(state)).toEqual([7, 8]));
     expect(state.items.every((item) => item.selected)).toBe(true);
     expect(state.found).toBe(2);
   });
 
-  it("takes the findings an unstored run reports on its terminal event", () => {
-    const state = makeState();
-
-    state.handleCompleted(event({ findings: [{ id: 1 }, { id: 2 }] }));
-
-    expect(ids(state)).toEqual([1, 2]);
-    expect(fetchResults).not.toHaveBeenCalled();
-  });
-
   it("drops a late answer for a run that was replaced", async () => {
     const { promise, resolve: answerOld } = Promise.withResolvers<JobResults>();
     fetchResults.mockImplementationOnce(async () => promise);
     const state = makeState();
-    state.handleCompleted(event({ run_id: "old", results_total: 1 }));
+    state.apply(event("completed", { run_id: "old", results_total: 1 }));
 
-    state.handleStarted(event({ run_id: "new", results_total: 0 }));
-    state.handleProgress(event({ run_id: "new", results_total: 1, findings: [{ id: 2 }] }));
+    state.apply(event("started", { run_id: "new", results_total: 0 }));
+    state.apply(event("progress", { run_id: "new", results_total: 1, results: [{ id: 2 }] }));
     answerOld(stored("old", [1]));
     await Promise.resolve();
     await Promise.resolve();
@@ -150,7 +131,7 @@ describe("a collecting job's findings", () => {
   it("offers a retry when the stored findings fail to load", async () => {
     fetchResults.mockRejectedValueOnce(new Error("Connection lost"));
     const state = makeState();
-    state.handleCompleted(event({ run_id: "run", results_total: 1 }));
+    state.apply(event("completed", { run_id: "run", results_total: 1 }));
     await vi.waitFor(() => expect(state.loadError).toBe("Connection lost"));
 
     fetchResults.mockResolvedValueOnce(stored("run", [1]));
@@ -158,29 +139,5 @@ describe("a collecting job's findings", () => {
 
     await vi.waitFor(() => expect(ids(state)).toEqual([1]));
     expect(state.loadError).toBe("");
-  });
-
-  it("keeps cumulative counters and the whole log beside its findings", () => {
-    const state = new CollectingJobState<FindingEvent, Finding>({
-      items: ({ findings }) => findings,
-      found: (job) => job.findings_found,
-      failureMessage: "Failed",
-      groupsOf: () => [],
-      groupOrder: [],
-    });
-    for (let id = 1; id <= 300; id++) {
-      state.handleProgress(
-        event({
-          findings: [{ id }],
-          findings_found: id,
-          log: logEntry("Checked", `Row ${id}`, "checked"),
-          done: id,
-        }),
-      );
-    }
-    expect(state.items).toHaveLength(300);
-    expect(state.log.total).toBe(300);
-    state.handleFailed(event());
-    expect(state.found).toBe(300);
   });
 });

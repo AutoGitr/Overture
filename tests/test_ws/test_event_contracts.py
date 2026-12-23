@@ -13,6 +13,7 @@ lazy from overture.schemas.common import JobEnvelope
 lazy from overture.schemas.library import LibraryItemUpsertedEvent
 lazy from overture.services.items.reads import ItemFacts, media_item_read_from_model
 lazy from overture.ws.events import EVENT_REGISTRY, event_model, validate_event_payload
+lazy from tests.helpers.runtime_helpers import job_payload
 
 
 def _validated_payload(event: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -54,62 +55,34 @@ def test_item_download_targets_reject_unknown_or_collection_asset_kinds(
         )
 
 
-def test_sync_events_use_domain_specific_contract() -> None:
-    payload = _validated_payload(
-        "sync.progress",
-        {
-            "job": {"kind": "sync", "status": "progress"},
-            "done": 1,
-            "total": 2,
-            "log_targets": {"Added": 1},
-        },
-    )
-    assert (payload["job"]["kind"], payload["job"]["status"]) == ("sync", "progress")
-    assert payload["log_targets"] == {"Added": 1}
+def test_an_event_carries_what_its_job_publishes() -> None:
+    for event in ("sync.progress", "assets.art.progress"):
+        fields = {"done": 1, "total": 2, "log_targets": {"Added": 1}, "read": 3}
 
-    with pytest.raises(ValidationError):
-        validate_event_payload("sync.progress", {"unexpected": True})
+        payload = _validated_payload(event, job_payload(event, fields))
+
+        assert payload["job"]["status"] == "progress"
+        assert {name: payload[name] for name in fields} == fields
+        with pytest.raises(ValidationError):
+            validate_event_payload(event, job_payload(event, {"unexpected": True}))
 
 
 def test_job_envelopes_accept_typed_public_error_metadata() -> None:
+    error = {"message": "failed safely"}
+
     payload = _validated_payload(
-        "sync.failed",
-        {
-            "job": {
-                "kind": "sync",
-                "status": "failed",
-                "error": {"message": "failed safely"},
-            },
-        },
+        "sync.failed", job_payload("sync.failed", {"job": {"error": error}})
     )
 
-    assert payload["job"]["error"] == {"message": "failed safely"}
-
-
-def test_assets_events_point_at_their_persisted_log() -> None:
-    payload = _validated_payload(
-        "assets.art.progress",
-        {
-            "job": {"kind": "assets_art", "status": "progress"},
-            "done": 1,
-            "total": 2,
-            "log_targets": {"Adopted": 1},
-            "run_id": "run-1",
-            "log_total": 3,
-        },
-    )
-    assert (payload["run_id"], payload["log_total"]) == ("run-1", 3)
-    with pytest.raises(ValidationError):
-        validate_event_payload("assets.art.progress", {"result": {"title": "Movie"}})
+    assert payload["job"]["error"] == error
 
 
 def test_every_registry_event_validates_payload_and_rejects_unknown_fields() -> None:
-    for event_name in EVENT_REGISTRY:
-        definition = EVENT_REGISTRY[event_name]
+    for event_name, payload_model in EVENT_REGISTRY.items():
         payload = _sample_payload(event_name)
         validated = validate_event_payload(event_name, payload)
 
-        if definition.payload_model is None:
+        if payload_model is None:
             # Null-payload events (e.g. ping) return None; there is no schema
             # to validate against so the unknown-field check does not apply.
             assert validated is None
@@ -123,35 +96,7 @@ def test_every_registry_event_validates_payload_and_rejects_unknown_fields() -> 
             validate_event_payload(event_name, bad_payload)
 
 
-def test_renamer_payload_contract_accepts_snapshots() -> None:
-    payload = _validated_payload(
-        "renamer.completed",
-        {
-            "issues": [
-                {
-                    "folder": "/media/Movie",
-                    "current_path": "/media/Movie/cover.jpg",
-                    "current_filename": "cover.jpg",
-                    "suggested_path": "/media/Movie/poster.jpg",
-                    "suggested_filename": "poster.jpg",
-                    "type": "poster",
-                    "conflict": False,
-                    "width": 1000,
-                    "height": 1500,
-                    "potential_false_positive": False,
-                }
-            ],
-            "total_folders": 1,
-            "finished_at": "2026-05-21T00:00:00+00:00",
-        },
-    )
-
-    assert payload["issues"][0]["suggested_filename"] == "poster.jpg"
-    assert payload["total_folders"] == 1
-
-
-# Sample payloads keyed the way the event registry is: exact event names first,
-# then the lifecycle prefix shared by every status of one job.
+#: What each event that is not a job's carries.
 _EXACT_SAMPLE_PAYLOADS: frozendict[str, dict[str, Any]] = frozendict(
     {
         "ping": {},
@@ -208,45 +153,15 @@ _EXACT_SAMPLE_PAYLOADS: frozendict[str, dict[str, Any]] = frozendict(
     }
 )
 
-_PREFIX_SAMPLE_PAYLOADS: tuple[tuple[str, dict[str, Any]], ...] = (
-    ("sync.", {"job": {"kind": "sync", "status": "progress"}, "done": 0}),
-    ("assets.art.", {"job": {"kind": "assets_art", "status": "progress"}, "done": 0}),
-    (
-        "assets.themes.",
-        {"job": {"kind": "assets_themes", "status": "progress"}, "done": 0},
-    ),
-    ("renamer.", {"done": 0, "total": 1}),
-    ("audit.", {"done": 0, "total": 1}),
-    (
-        "download.",
-        {
-            "job": {
-                "kind": "download",
-                "status": "progress",
-                "id": "download-1",
-                "target": {
-                    "target_type": "item",
-                    "media_item_id": 1,
-                    "job_type": "art",
-                },
-            },
+_DOWNLOAD_SAMPLE_PAYLOAD: frozendict[str, Any] = frozendict(
+    {
+        "job": {
+            "kind": "download",
+            "status": "progress",
+            "id": "download-1",
+            "target": {"target_type": "item", "media_item_id": 1, "job_type": "art"},
         },
-    ),
-    (
-        "catalog.sync.",
-        {
-            "job": {"kind": "catalog_sync", "status": "progress"},
-            "stats": {"entries": 1, "errors": 0},
-        },
-    ),
-    (
-        "backup.",
-        {
-            "job": {"kind": "backup", "status": "completed"},
-            "filename": "overture_20260522_000000.db",
-            "scheduled": False,
-        },
-    ),
+    }
 )
 
 
@@ -254,19 +169,18 @@ def _sample_payload(event_name: str) -> dict[str, Any]:
     """Return a valid sample payload for one registered event."""
     if event_name in _EXACT_SAMPLE_PAYLOADS:
         return deepcopy(_EXACT_SAMPLE_PAYLOADS[event_name])
-    for prefix, payload in _PREFIX_SAMPLE_PAYLOADS:
-        if event_name.startswith(prefix):
-            return deepcopy(payload)
-    raise AssertionError(f"Missing sample payload for {event_name}")
+    if event_name.startswith("download."):
+        return dict(_DOWNLOAD_SAMPLE_PAYLOAD)
+    return job_payload(event_name, {"done": 0, "total": 1})
 
 
 def test_every_event_carries_every_field_of_its_payload() -> None:
     """The generated types name every field, so none is left out, null or not."""
-    for event_name, definition in EVENT_REGISTRY.items():
-        if definition.payload_model is None:
+    for event_name, payload_model in EVENT_REGISTRY.items():
+        if payload_model is None:
             continue
         payload = _validated_payload(event_name, _sample_payload(event_name))
-        assert set(payload) == set(definition.payload_model.model_fields), event_name
+        assert set(payload) == set(payload_model.model_fields), event_name
 
 
 def test_a_download_event_names_the_step_it_has_not_reached() -> None:

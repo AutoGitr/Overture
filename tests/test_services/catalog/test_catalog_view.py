@@ -87,7 +87,7 @@ async def _import_catalog(
     path.write_bytes(catalog_jsonl(payload))
     await staging.prepare(path, stage, app_config=app_config)
     stats = CatalogSyncStats()
-    await staging.replace(session, stage, utc_now(), stats)
+    await staging.replace(session, stage, stats)
     await session.commit()
     return stats
 
@@ -512,7 +512,7 @@ async def test_no_theme_is_imported_drafted_and_skipped_by_theme_runs(
     path, stage = tmp_path / "catalog.jsonl", tmp_path / "stage.sqlite"
     path.write_bytes(catalog_jsonl(payload))
     await staging.prepare(path, stage, app_config=app_config)
-    await staging.replace(db_session, stage, utc_now(), CatalogSyncStats())
+    await staging.replace(db_session, stage, CatalogSyncStats())
     await enable_catalog(db_session)
     db_session.add(
         stored_collection(
@@ -668,7 +668,7 @@ async def test_a_catalog_of_collections_alone_replaces_the_stored_titles(
     await staging.prepare(path, stage, app_config=app_config)
 
     stats = CatalogSyncStats()
-    await staging.replace(db_session, stage, utc_now(), stats)
+    await staging.replace(db_session, stage, stats)
     await db_session.commit()
 
     assert (stats.movies, stats.shows, stats.seasons) == (0, 0, 0)

@@ -21,7 +21,6 @@ lazy from overture.domain import (
     MediaType,
     ServerAsset,
 )
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.schemas.art import (
     ArtCandidate,
     ArtMatchResponse,
@@ -236,7 +235,7 @@ async def _run(
             return plan
 
         monkeypatch.setattr(asset_run, "plan_run", planned)
-    probe = probe or JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
+    probe = probe or JobProbe(JobKind.ASSETS_ART, database)
     downloads, runner = make_run_workers(
         app_config=app_config, database=database, collection_art=art
     )
@@ -495,7 +494,7 @@ async def test_a_run_names_collection_slots_and_skips_those_that_left(
     async with database.write_session() as session:
         left = await session.get(MediaCollection, 2)
         await session.delete(left)
-    probe = Context()
+    probe = Context(database)
 
     tally = await _run(
         params,
@@ -589,7 +588,7 @@ async def test_a_stopped_run_visits_no_further_collection(
 ) -> None:
     await _seed(database)
     await _comparable(database, 1, 2)
-    probe = JobProbe(lifecycle=ManagedJobLifecycle(JobKind.ASSETS_ART))
+    probe = JobProbe(JobKind.ASSETS_ART, database)
 
     class Stopping(RecordingArt):
         @override

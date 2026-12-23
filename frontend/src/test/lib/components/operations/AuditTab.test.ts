@@ -13,26 +13,46 @@ import {
   auditFixEvent,
   auditResult,
 } from "../../../helpers/fixtures";
+import type { AuditResult } from "../../../../generated/ws";
 import { answerConfirmation } from "../../../helpers/notifications";
 import { renderWithQueryClient } from "../../../helpers/render";
 
-const { clearJobSnapshot, fixAuditFindings, getFolderRoots, startAudit, stopAudit, stopAuditFix } =
-  vi.hoisted(() => ({
-    clearJobSnapshot: vi.fn(),
-    stopAudit: vi.fn(),
-    stopAuditFix: vi.fn(),
-    fixAuditFindings: vi.fn(),
-    getFolderRoots: vi.fn(),
-    startAudit: vi.fn(),
-  }));
+const {
+  clearJobSnapshot,
+  fixAuditFindings,
+  getFolderRoots,
+  getJobResults,
+  startAudit,
+  stopAudit,
+  stopAuditFix,
+} = vi.hoisted(() => ({
+  clearJobSnapshot: vi.fn(),
+  stopAudit: vi.fn(),
+  stopAuditFix: vi.fn(),
+  fixAuditFindings: vi.fn(),
+  getFolderRoots: vi.fn(),
+  getJobResults: vi.fn(),
+  startAudit: vi.fn(),
+}));
 vi.mock("../../../../generated/rest/sdk.gen", () => ({
   clearJobSnapshot,
   stopAudit,
   stopAuditFix,
   fixAuditFindings,
   getFolderRoots,
+  getJobResults,
   startAudit,
 }));
+
+const FINISHED_AT = "2026-09-05T12:00:00Z";
+
+/** Finish an audit that found *results*. */
+function finishAudit(results: AuditResult[]) {
+  getJobResults.mockResolvedValue({ run_id: "run", items: results });
+  auditState.apply(
+    auditEvent("completed", { finished_at: FINISHED_AT, results_total: results.length }),
+  );
+}
 
 describe("AuditTab results", () => {
   beforeEach(() => {
@@ -63,35 +83,30 @@ describe("AuditTab results", () => {
   });
 
   it("starts a background fix and waits for the server before marking rows fixed", async () => {
-    auditState.handleCompleted(
-      auditEvent({
-        finished_at: "2026-09-05T12:00:00Z",
-        results: [
-          {
-            ...auditResult(),
-            art_type: "poster",
-            hamming: 5,
-            item_id: 1,
-            kind: "art",
-            server_id: 1,
-            refresh_error: "Still differs after refresh: d=5",
-            status: "phash_mismatch",
-            title: "Movie",
-          },
-          {
-            ...auditResult(),
-            art_type: "theme",
-            item_id: 1,
-            kind: "theme",
-            server_id: 1,
-            server_item_id: "server-1",
-            status: "theme_mismatch",
-            theme_id: "theme-1",
-            title: "Movie",
-          },
-        ],
-      }),
-    );
+    finishAudit([
+      {
+        ...auditResult(),
+        art_type: "poster",
+        hamming: 5,
+        item_id: 1,
+        kind: "art",
+        server_id: 1,
+        refresh_error: "Still differs after refresh: d=5",
+        status: "phash_mismatch",
+        title: "Movie",
+      },
+      {
+        ...auditResult(),
+        art_type: "theme",
+        item_id: 1,
+        kind: "theme",
+        server_id: 1,
+        server_item_id: "server-1",
+        status: "theme_mismatch",
+        theme_id: "theme-1",
+        title: "Movie",
+      },
+    ]);
     fixAuditFindings.mockResolvedValue({ status: "started" });
     renderWithQueryClient(OperationsPopup);
 
@@ -103,7 +118,7 @@ describe("AuditTab results", () => {
     expect(fixAuditFindings).toHaveBeenCalledWith(
       expect.objectContaining({
         body: {
-          snapshot_finished_at: "2026-09-05T12:00:00Z",
+          snapshot_finished_at: FINISHED_AT,
           targets: [
             { art_type: "poster", collection_id: null, item_id: 1, season_id: null, server_id: 1 },
           ],
@@ -126,12 +141,12 @@ describe("AuditTab results", () => {
       new Set(["art:1::poster:1", "theme:1:server-1:theme-1:1"]),
     );
 
-    auditFixState.handleStarted(auditFixEvent({ total: 1 }));
+    auditFixState.apply(auditFixEvent("started", { total: 1 }));
     expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Refresh/ })).not.toBeInTheDocument();
 
-    auditFixState.handleCompleted(
-      auditFixEvent({ done: 1, total: 1, log_targets: { Matched: 1 } }),
+    auditFixState.apply(
+      auditFixEvent("completed", { done: 1, total: 1, log_targets: { Matched: 1 } }),
     );
     expect(auditFixState.pending.size).toBe(0);
   });
@@ -153,25 +168,20 @@ describe("AuditTab results", () => {
     expect(screen.getByRole("checkbox", { name: "Themes" })).not.toBeDisabled();
     expect(screen.getByRole("checkbox", { name: "Season poster" })).toBeDisabled();
 
-    auditState.handleCompleted(
-      auditEvent({
-        finished_at: "2026-09-05T12:00:00Z",
-        results: [
-          {
-            ...auditResult(),
-            art_type: "theme",
-            collection_id: 4,
-            item_id: null,
-            kind: "theme",
-            server_id: 1,
-            server_item_id: "box",
-            status: "theme_server_missing",
-            theme_id: "box",
-            title: "Saga",
-          },
-        ],
-      }),
-    );
+    finishAudit([
+      {
+        ...auditResult(),
+        art_type: "theme",
+        collection_id: 4,
+        item_id: null,
+        kind: "theme",
+        server_id: 1,
+        server_item_id: "box",
+        status: "theme_server_missing",
+        theme_id: "box",
+        title: "Saga",
+      },
+    ]);
     fixAuditFindings.mockResolvedValue({ status: "started" });
 
     await fireEvent.click(await screen.findByRole("button", { name: "Refresh 1 Item" }));
@@ -181,7 +191,7 @@ describe("AuditTab results", () => {
     expect(fixAuditFindings).toHaveBeenCalledWith(
       expect.objectContaining({
         body: {
-          snapshot_finished_at: "2026-09-05T12:00:00Z",
+          snapshot_finished_at: FINISHED_AT,
           targets: [],
           themes: [
             {
@@ -212,21 +222,16 @@ describe("AuditTab results", () => {
       notice: "The audit has changed",
     },
   ])("frees the rows and says why when $name", async ({ answer, notice }) => {
-    auditState.handleCompleted(
-      auditEvent({
-        finished_at: "2026-09-05T12:00:00Z",
-        results: [
-          {
-            ...auditResult(),
-            art_type: "poster",
-            item_id: 1,
-            kind: "art",
-            server_id: 1,
-            status: "phash_mismatch",
-          },
-        ],
-      }),
-    );
+    finishAudit([
+      {
+        ...auditResult(),
+        art_type: "poster",
+        item_id: 1,
+        kind: "art",
+        server_id: 1,
+        status: "phash_mismatch",
+      },
+    ]);
     fixAuditFindings.mockImplementation(answer);
     renderWithQueryClient(OperationsPopup);
 
@@ -274,37 +279,32 @@ describe("AuditTab results", () => {
     stopAudit.mockResolvedValue({ status: "stopping" });
     stopAuditFix.mockResolvedValue({ status: "stopping" });
     clearJobSnapshot.mockResolvedValue({ cleared: true });
-    auditState.handleStarted(auditEvent());
+    auditState.apply(auditEvent("started"));
     renderWithQueryClient(OperationsPopup);
     await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     await waitFor(() => expect(auditState.stopping).toBe(true));
 
-    auditState.handleCompleted(auditEvent({ finished_at: "2026-09-05T12:00:00Z" }));
-    auditFixState.handleStarted(auditFixEvent({ total: 1 }));
+    finishAudit([]);
+    auditFixState.apply(auditFixEvent("started", { total: 1 }));
     await fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
     await waitFor(() => expect(auditFixState.stopping).toBe(true));
     expect(stopAudit).toHaveBeenCalledOnce();
 
-    auditFixState.handleCompleted(auditFixEvent({ done: 1, total: 1 }));
+    auditFixState.apply(auditFixEvent("completed", { done: 1, total: 1 }));
     await fireEvent.click(await screen.findByRole("button", { name: "Clear results" }));
     await waitFor(() => expect(clearJobSnapshot).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: /^Refresh/ })).toBeNull();
   });
 
   it("keeps a server's theme unless its deletion is confirmed", async () => {
-    auditState.handleCompleted(
-      auditEvent({
-        finished_at: "2026-09-05T12:00:00Z",
-        results: [
-          auditResult({
-            kind: "theme",
-            art_type: "theme",
-            status: "theme_mismatch",
-            server_item_id: "server-1",
-          }),
-        ],
+    finishAudit([
+      auditResult({
+        kind: "theme",
+        art_type: "theme",
+        status: "theme_mismatch",
+        server_item_id: "server-1",
       }),
-    );
+    ]);
     const fixing = Promise.withResolvers<{ status: string }>();
     fixAuditFindings.mockReset().mockReturnValue(fixing.promise);
     renderWithQueryClient(OperationsPopup);
@@ -322,27 +322,22 @@ describe("AuditTab results", () => {
   });
 
   it("says what differs in each row, and what its fix came to", async () => {
-    auditState.handleCompleted(
-      auditEvent({
-        finished_at: "2026-09-05T12:00:00Z",
-        results: [
-          auditResult({ title: "Fixed film", refreshed: true, local_path: "/movies/poster.jpg" }),
-          auditResult({ item_id: 2, title: "Gone", media_type: null, reason: "No such title" }),
-          auditResult({ item_id: 3, title: "Absent", server_id: null, status: "error" }),
-          auditResult({
-            item_id: 4,
-            title: "Song",
-            kind: "theme",
-            art_type: "theme",
-            status: "theme_mismatch",
-            server_item_id: "s4",
-            local_duration: 30.4,
-            server_duration: 59.6,
-          }),
-          auditResult({ item_id: 5, title: "Waiting", art_type: "background" }),
-        ],
+    finishAudit([
+      auditResult({ title: "Fixed film", refreshed: true, local_path: "/movies/poster.jpg" }),
+      auditResult({ item_id: 2, title: "Gone", media_type: null, reason: "No such title" }),
+      auditResult({ item_id: 3, title: "Absent", server_id: null, status: "error" }),
+      auditResult({
+        item_id: 4,
+        title: "Song",
+        kind: "theme",
+        art_type: "theme",
+        status: "theme_mismatch",
+        server_item_id: "s4",
+        local_duration: 30.4,
+        server_duration: 59.6,
       }),
-    );
+      auditResult({ item_id: 5, title: "Waiting", art_type: "background" }),
+    ]);
     vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(1000);
     renderWithQueryClient(OperationsPopup);
     expect(await screen.findByText("Fixed")).toBeInTheDocument();

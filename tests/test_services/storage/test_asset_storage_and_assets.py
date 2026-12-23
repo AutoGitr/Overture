@@ -383,7 +383,7 @@ class TestRenamerHelper:
         assert by_type[ServerAsset.THEME].suggested_filename == "theme.mp3"
         assert by_type[ServerAsset.SEASON_POSTER].suggested_filename == "Season01.jpg"
 
-    def test_scan_work_builder_expands_existing_child_directories_only(self) -> None:
+    def test_a_scan_covers_the_folders_directly_in_each_existing_root(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             a_movies = root / "A Movies"
@@ -398,19 +398,16 @@ class TestRenamerHelper:
             (z_shows / "Twin Peaks").mkdir()
             (a_movies / "not-a-folder.txt").write_text("skip")
 
-            count = scan.build_scan_work(
+            work = scan.folders_in_roots(
                 [str(z_movies), str(root / "missing"), str(a_movies)],
                 [str(z_shows), str(a_shows)],
-                root / "scan.sqlite",
             )
-            assert count == 4
-            work = scan.scan_work_batch(root / "scan.sqlite", 0)
 
         assert work == [
-            (a_movies / "Alien", "movie"),
-            (z_movies / "Zodiac", "movie"),
-            (a_shows / "Atlanta", "show"),
-            (z_shows / "Twin Peaks", "show"),
+            (str(a_movies / "Alien"), "movie"),
+            (str(z_movies / "Zodiac"), "movie"),
+            (str(a_shows / "Atlanta"), "show"),
+            (str(z_shows / "Twin Peaks"), "show"),
         ]
 
 

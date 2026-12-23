@@ -196,7 +196,6 @@
     justify-content: center;
     width: 24px;
     height: 24px;
-    padding: 0;
     border-radius: var(--radius-sm);
     color: var(--text-tertiary);
     cursor: grab;

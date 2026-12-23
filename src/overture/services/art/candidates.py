@@ -6,8 +6,9 @@ offer and compare the same images under the same settings.
 
 lazy import asyncio
 lazy import logging
-lazy from collections.abc import Coroutine, Mapping, Sequence
+lazy from collections.abc import Coroutine, Iterable, Mapping, Sequence
 lazy from dataclasses import dataclass, field
+lazy from operator import attrgetter
 lazy from typing import Any, Self
 
 lazy from overture.catalog_contract.contract import art_source
@@ -56,10 +57,6 @@ MEMBER_BACKGROUNDS_EACH = 10
 MEMBER_BACKGROUNDS_TOTAL = 100
 
 
-def _pixels(candidate: ArtCandidate) -> int:
-    return (candidate.width or 0) * (candidate.height or 0)
-
-
 @dataclass(slots=True, frozen=True)
 class CandidatePolicy:
     """The settings that decide which candidates are offered."""
@@ -89,6 +86,12 @@ class CandidatePolicy:
             art_type,
             self.aspect_ratio_tolerance,
         )
+
+    def usable(
+        self, candidates: Iterable[ArtCandidate], art_type: ArtType
+    ) -> list[ArtCandidate]:
+        """Return those of *candidates* it accepts, in their order."""
+        return [each for each in candidates if self.accepts(each, art_type)]
 
 
 @dataclass(slots=True, frozen=True)
@@ -187,7 +190,7 @@ class ArtCandidates:
         season_id: int | None,
         season_num: int | None,
         policy: CandidatePolicy,
-        include_overturedb: bool,
+        include_overturedb: bool = True,
         ranked: bool = True,
     ) -> CandidateSources:
         """Return the slot's candidates; a failing source is reported and skipped.
@@ -239,7 +242,7 @@ class ArtCandidates:
             season_num=season_num,
             language_filter=policy.art_language_filter,
         )
-        return [c for c in candidates if policy.accepts(c, art_type)]
+        return policy.usable(candidates, art_type)
 
     async def expect(
         self, titles: Mapping[CatalogMediaType, int], policy: CandidatePolicy
@@ -274,7 +277,7 @@ class ArtCandidates:
             language_filter=policy.art_language_filter,
             ranked=ranked,
         )
-        return [c for c in candidates if policy.accepts(c, art_type)]
+        return policy.usable(candidates, art_type)
 
     @staticmethod
     async def _server_art(
@@ -286,14 +289,13 @@ class ArtCandidates:
         candidates = await provider.get_art_candidates(server_item_id, art_type)
         accepted = [
             candidate
-            for candidate in candidates
-            if policy.accepts(candidate, art_type)
-            and not (
+            for candidate in policy.usable(candidates, art_type)
+            if not (
                 policy.skip_media_server_tmdb_urls
                 and art_source(candidate.url) == ArtSource.TMDB
             )
         ]
-        accepted.sort(key=lambda candidate: candidate.area, reverse=True)
+        accepted.sort(key=attrgetter("area"), reverse=True)
         return accepted
 
     async def _overturedb_candidates(
@@ -426,14 +428,14 @@ class ArtCandidates:
             if isinstance(result, Failure):
                 failed += 1
                 continue
-            accepted = [c for c in result if policy.accepts(c, ArtType.BACKGROUND)]
-            for candidate in sorted(accepted, key=_pixels, reverse=True)[
+            accepted = policy.usable(result, ArtType.BACKGROUND)
+            for candidate in sorted(accepted, key=attrgetter("area"), reverse=True)[
                 :MEMBER_BACKGROUNDS_EACH
             ]:
                 offered.setdefault(candidate.url, candidate)
         if failed:
             logger.warning("Backgrounds of %s members of %s failed", failed, title)
-        return sorted(offered.values(), key=_pixels, reverse=True)[
+        return sorted(offered.values(), key=attrgetter("area"), reverse=True)[
             :MEMBER_BACKGROUNDS_TOTAL
         ]
 
@@ -456,25 +458,20 @@ class ArtCandidates:
     async def _person_tmdb(
         self, person_id: int, policy: CandidatePolicy
     ) -> list[ArtCandidate]:
-        return [
-            candidate
-            for candidate in await self._tmdb.person_portraits(person_id)
-            if policy.accepts(candidate, ArtType.POSTER)
-        ]
+        return policy.usable(
+            await self._tmdb.person_portraits(person_id), ArtType.POSTER
+        )
 
     async def _collection_tmdb(
         self, tmdb_id: int, art_type: ArtType, policy: CandidatePolicy
     ) -> list[ArtCandidate]:
-        return [
-            candidate
-            for candidate in await self._tmdb.art_candidates(
-                CatalogMediaType.COLLECTION,
-                tmdb_id,
-                art_type,
-                language_filter=policy.art_language_filter,
-            )
-            if policy.accepts(candidate, art_type)
-        ]
+        candidates = await self._tmdb.art_candidates(
+            CatalogMediaType.COLLECTION,
+            tmdb_id,
+            art_type,
+            language_filter=policy.art_language_filter,
+        )
+        return policy.usable(candidates, art_type)
 
     async def _collection_entry(
         self, collection: MediaCollection
@@ -495,7 +492,8 @@ class ArtCandidates:
 async def _resolve(
     title: str, lookups: dict[str, Coroutine[Any, Any, list[ArtCandidate]]]
 ) -> CandidateSources:
-    sources = CandidateSources()
+    by_source: dict[str, list[ArtCandidate]] = {}
+    errors: list[str] = []
     results = await asyncio.gather(
         *(
             attempt(f"{name} artwork lookup for {title}", lookup)
@@ -505,12 +503,12 @@ async def _resolve(
     for name, result in zip(lookups, results, strict=True):
         if isinstance(result, Failure):
             # The source was asked, so it is listed, with nothing to offer.
-            sources.by_source[name] = []
-            sources.errors.append(f"{name} artwork lookup failed: {result.reason}")
+            by_source[name] = []
+            errors.append(f"{name} artwork lookup failed: {result.reason}")
             logger.warning("%s artwork for %s failed: %s", name, title, result.reason)
         else:
-            sources.by_source[name] = result
-    return CandidateSources(in_source_order(sources.by_source), sources.errors)
+            by_source[name] = result
+    return CandidateSources(in_source_order(by_source), errors)
 
 
 def _catalog_collection_candidates(

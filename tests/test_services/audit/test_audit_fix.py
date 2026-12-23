@@ -13,7 +13,6 @@ lazy from overture.db.ledger import read_asset
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
 lazy from overture.domain import ArtType, JobKind, MediaType, ServerAsset, ServerType
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.jellyfin import JellyfinProvider
 lazy from overture.media_servers.plex import PlexProvider
@@ -55,14 +54,13 @@ lazy from tests.helpers.runtime_helpers import (
     JobProbe,
     NoopProviderRegistry,
     StaticImageClients,
-    job_event,
+    finish_run,
     make_local_assets,
     make_runtime,
     make_server_copies,
+    run_findings,
     unused,
 )
-
-LIFECYCLE = ManagedJobLifecycle(JobKind.AUDIT_FIX)
 
 
 class FakeProvider:
@@ -211,7 +209,7 @@ async def test_art_rows_turn_verified_only_once_the_server_shows_the_local_file(
     server = ServerView({(1, "poster"): ["d=12", None], (1, "background"): [None]})
     monkeypatch.setattr(module, "audit_target", server.audit_target)
     provider = FakeProvider()
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.AUDIT_FIX, database)
     poster = ("art", 1, None, "poster", 1)
     background = ("art", 1, None, "background", 1)
 
@@ -257,7 +255,7 @@ async def test_rows_the_server_never_takes_end_unchanged_with_the_latest_differe
     monkeypatch.setattr(
         module, "audit_target", ServerView({(1, "poster"): ["d=12"]}).audit_target
     )
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.AUDIT_FIX, database)
 
     marks = await _run(
         probe,
@@ -288,7 +286,7 @@ async def test_a_stopped_fix_leaves_unsettled_rows_without_an_outcome(
     _resolve_to(monkeypatch, {1: "plex-1"})
     server = ServerView({(1, "poster"): ["d=12"]})
     monkeypatch.setattr(module, "audit_target", server.audit_target)
-    probe = JobProbe(lifecycle=LIFECYCLE, stop_requested=True)
+    probe = JobProbe(JobKind.AUDIT_FIX, database, stop_requested=True)
 
     marks = await _run(
         probe,
@@ -314,7 +312,7 @@ async def test_themes_are_deleted_before_one_refresh_that_unlocks_the_theme(
         module, "audit_target", ServerView({(1, "theme"): [None]}).audit_target
     )
     provider = FakeProvider()
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.AUDIT_FIX, database)
     first = ("theme", 1, "jf-1", "theme-a", 1)
     second = ("theme", 1, "jf-1", "theme-b", 1)
 
@@ -355,7 +353,7 @@ async def test_a_failed_theme_delete_skips_the_refresh_and_marks_its_rows(
     provider = FakeProvider(
         delete_error=MediaServerError("Media server returned an error")
     )
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.AUDIT_FIX, database)
 
     marks = await _run(
         probe,
@@ -393,7 +391,7 @@ async def test_fix_failures_settle_as_errors_without_a_check(
     server = ServerView({})
     monkeypatch.setattr(module, "audit_target", server.audit_target)
     provider = FakeProvider(refresh_error=MediaServerError("Media server is offline"))
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.AUDIT_FIX, database)
 
     marks = await _run(
         probe,
@@ -439,30 +437,27 @@ async def test_the_service_fixes_art_and_themes_in_one_run_and_marks_the_rows(
         provider_registry=NoopProviderRegistry(provider),
     )
     audit = runtime.background_jobs.audit
-    art = {
-        "kind": "art",
-        "item_id": 1,
-        "art_type": "poster",
-        "status": "phash_mismatch",
-        "title": "Movie",
-        "server_id": 1,
-        "refresh_error": "Still differs after refresh: d=12",
-    }
-    theme = {
-        "kind": "theme",
-        "item_id": 1,
-        "art_type": "theme",
-        "status": "theme_mismatch",
-        "title": "Movie",
-        "server_id": 1,
-        "server_item_id": "plex-1",
-        "theme_id": "plex-1",
-    }
-    audit.save_snapshot(
-        "audit.completed",
-        job_event(
-            "audit.completed",
-            {"finished_at": FINISHED, "results": [art, theme]},
+    await finish_run(
+        audit,
+        database,
+        AuditResult(
+            kind="art",
+            item_id=1,
+            art_type=ServerAsset.POSTER,
+            status=AuditStatus.PHASH_MISMATCH,
+            title="Movie",
+            server_id=1,
+            refresh_error="Still differs after refresh: d=12",
+        ),
+        AuditResult(
+            kind="theme",
+            item_id=1,
+            art_type=ServerAsset.THEME,
+            status=AuditStatus.THEME_MISMATCH,
+            title="Movie",
+            server_id=1,
+            server_item_id="plex-1",
+            theme_id="plex-1",
         ),
     )
 
@@ -487,18 +482,10 @@ async def test_the_service_fixes_art_and_themes_in_one_run_and_marks_the_rows(
         ("delete", "plex-1", "plex-1"),
         ("refresh", "plex-1", ["poster", "theme"]),
     ]
-    assert audit.final_snapshot is not None
-    assert audit.final_snapshot.payload.model_dump(
-        mode="json", include={"results"}, exclude_none=True
-    ) == {
-        "results": [
-            {
-                **{k: v for k, v in art.items() if k != "refresh_error"},
-                "refreshed": True,
-            },
-            {**theme, "refreshed": True},
-        ]
-    }
+    assert [
+        (row["kind"], row["refreshed"], row["refresh_error"])
+        for row in await run_findings(audit, database)
+    ] == [("art", True, None), ("theme", True, None)]
 
 
 class Reuploads(CollectionArtService):
@@ -550,7 +537,7 @@ async def test_a_collection_image_is_uploaded_again_then_verified(
     provider = FakeProvider()
 
     marks = await _run(
-        JobProbe(lifecycle=LIFECYCLE),
+        JobProbe(JobKind.AUDIT_FIX, database),
         art=[AuditRefreshTarget(server_id=1, collection_id=4, art_type=ArtType.POSTER)],
         provider=provider,
         context=replace(
@@ -604,7 +591,7 @@ async def test_a_collection_image_fixed_across_servers_uploads_once(
     reuploads = Reuploads()
 
     marks = await _run(
-        JobProbe(lifecycle=LIFECYCLE),
+        JobProbe(JobKind.AUDIT_FIX, database),
         art=[
             AuditRefreshTarget(
                 server_id=server_id, collection_id=4, art_type=ArtType.POSTER
@@ -712,7 +699,7 @@ async def test_a_plex_collection_theme_is_uploaded_again_then_verified(
         database=database,
     )
     marks = await _run(
-        JobProbe(lifecycle=LIFECYCLE),
+        JobProbe(JobKind.AUDIT_FIX, database),
         themes=[
             AuditThemeDeleteTarget(
                 server_id=1,
@@ -802,7 +789,7 @@ async def test_a_jellyfin_collection_theme_is_written_to_folder_then_verified(
         database=database,
     )
     marks = await _run(
-        JobProbe(lifecycle=LIFECYCLE),
+        JobProbe(JobKind.AUDIT_FIX, database),
         themes=[
             AuditThemeDeleteTarget(
                 server_id=1,
@@ -848,7 +835,7 @@ async def test_a_fix_keeps_checking_until_the_server_takes_it(
 
     monkeypatch.setattr(module, "audit_target", audit_target)
     provider = FakeProvider()
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.AUDIT_FIX, database)
 
     marks = await _run(
         probe,
@@ -866,7 +853,7 @@ async def test_a_fix_of_what_is_gone_fails_at_once(
     tmp_path: Path, *, app_config: Settings, database: Database
 ) -> None:
     await _add_items(database, "Movie")
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.AUDIT_FIX, database)
 
     marks = await _run(
         probe,

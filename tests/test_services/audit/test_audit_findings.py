@@ -30,7 +30,6 @@ lazy from overture.domain import (
     ServerAsset,
     ServerType,
 )
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.media_servers.adapters import ServerTheme
 lazy from overture.media_servers.jellyfin import JellyfinProvider
 lazy from overture.media_servers.plex import PlexProvider
@@ -73,7 +72,6 @@ lazy from tests.helpers.runtime_helpers import (
 )
 
 THEME_URL = "http://plex.local:32400/library/metadata/s1/theme"
-LIFECYCLE = ManagedJobLifecycle(JobKind.AUDIT)
 
 
 class Server:
@@ -285,10 +283,18 @@ async def test_a_theme_deleted_during_the_audit_still_gets_a_result(
     assert result.status is AuditStatus.THEME_SERVER_MISSING
 
 
-def test_a_theme_of_unknown_length_is_only_called_different() -> None:
-    assert themes.different_file_reason(None, 60) == (
-        "Media server plays a different file"
-    )
+async def test_a_theme_of_unknown_length_is_only_called_different(
+    tmp_path: Path, database: Database, make_context: MakeContext
+) -> None:
+    folder = tmp_path / "Movie"
+    await _store_movie(database, folder)
+    (folder / "theme.mp3").write_bytes(MP3)
+    server = Server([ServerTheme(id="a", path="/elsewhere/theme.mp3")])
+
+    [result] = await audit_target(AuditTarget(1), context=make_context(server))
+
+    assert result.status is AuditStatus.THEME_MISMATCH
+    assert result.reason == "Media server plays a different file"
 
 
 @pytest.mark.parametrize("readable", [True, False])
@@ -540,7 +546,7 @@ async def test_a_collection_the_audit_fails_on_leaves_the_run_going(
     stopped: bool,
 ) -> None:
     await _store_collection(database)
-    probe = JobProbe(lifecycle=LIFECYCLE)
+    probe = JobProbe(JobKind.AUDIT, database)
 
     async def fail(*_args: object, **_kwargs: object) -> None:
         if stopped:

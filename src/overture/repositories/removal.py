@@ -73,7 +73,7 @@ class RemovalRepository:
         self,
         item_ids: Sequence[int],
         kinds: Sequence[ServerAsset],
-        season_id: int | None = None,
+        season_id: int | None,
     ) -> RemovalCounts:
         """Count titles whose assets of *kinds* are selected or on disk.
 

@@ -276,13 +276,7 @@
         bind:value={targetGroup}
       />
     </FieldRow>
-    <DataStatus
-      label="collection groups"
-      error={groupsQuery.error}
-      loading={groupsQuery.isFetching}
-      hasData={groupsQuery.data !== undefined}
-      onretry={async () => groupsQuery.refetch()}
-    />
+    <DataStatus label="collection groups" query={groupsQuery} />
   {:else if collectionOperation === "orphan"}
     <p class="hint">
       Overture forgets their criteria, group and schedule and lists them under Unmanaged; the media

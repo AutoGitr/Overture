@@ -2041,10 +2041,6 @@ export type CatalogRecordCollection = {
      */
     background_url: string | null;
     /**
-     * Catalog Synced At
-     */
-    catalog_synced_at: string | null;
-    /**
      * Id
      */
     id: number | null;
@@ -2092,10 +2088,6 @@ export type CatalogRecordItem = {
      * Background Url
      */
     background_url: string | null;
-    /**
-     * Catalog Synced At
-     */
-    catalog_synced_at: string | null;
     /**
      * Id
      */
@@ -4252,7 +4244,7 @@ export type DownloadJobEvent = {
     /**
      * Percent
      */
-    percent: number | number | null;
+    percent: number | null;
     /**
      * Stage
      */
@@ -4268,7 +4260,7 @@ export type DownloadJobEvent = {
     /**
      * Unchanged
      */
-    unchanged: boolean | null;
+    unchanged: boolean;
 };
 
 /**

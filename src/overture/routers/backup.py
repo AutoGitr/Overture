@@ -21,9 +21,9 @@ async def create_backup(backups: BackupsDep) -> BackupCreatedResponse:
 
 
 @router.get("")
-def list_backups(backups: BackupsDep) -> BackupListResponse:
+async def list_backups(backups: BackupsDep) -> BackupListResponse:
     """Return all existing backups, newest first."""
-    return backups.list_backups()
+    return await backups.list_backups()
 
 
 @router.get("/schedule")

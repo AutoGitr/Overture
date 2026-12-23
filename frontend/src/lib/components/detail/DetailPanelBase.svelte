@@ -355,7 +355,6 @@
   .detail-title {
     font-size: clamp(var(--text-xl), 5cqi, var(--text-3xl));
     font-weight: 700;
-    margin: 0;
     line-height: 1.15;
     text-wrap: balance;
     overflow-wrap: anywhere;

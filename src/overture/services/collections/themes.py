@@ -32,6 +32,7 @@ lazy from overture.services.downloads.collection_theme import (
 )
 lazy from overture.services.downloads.queue import DownloadQueue, JobTarget
 lazy from overture.services.removal import AssetRemover
+lazy from overture.services.servers.identity import ServerCopy
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.time import utc_now
 
@@ -169,7 +170,8 @@ class CollectionThemes:
                 theme = asset_read(read_asset(row, ServerAsset.THEME))
             await self._downloads.committed(db)
             for folder in deleted:
-                await folder.provider.refresh_item(folder.part.copy_id, unlock=())
+                copy = ServerCopy(folder.provider, folder.part.copy_id)
+                await copy.refresh(row.title, unlock=())
         await self._access.updated(collection_id, titles=False)
         return DeleteCollectionThemeResponse(status=Status.OK, theme=theme)
 

@@ -292,7 +292,7 @@ def _matches_field(
 def _matches_source(
     item: CollectionItem, condition: SourceCondition, context: CriteriaContext
 ) -> bool:
-    found = (item.id) in context.sources.get(condition.key, ())
+    found = item.id in context.sources.get(condition.key, ())
     return found if condition.operator is FilterOperator.IS else not found
 
 

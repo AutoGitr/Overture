@@ -219,7 +219,7 @@ describe("Header", () => {
     const assets = screen.getByRole("button", { name: "Assets" });
     expect(assets.querySelector(".animate-spin")).toBeNull();
 
-    assetsArtState.handleStarted(assetsArtEvent());
+    assetsArtState.apply(assetsArtEvent("started"));
 
     await vi.waitFor(() => expect(assets.querySelector(".animate-spin")).not.toBeNull());
     assetsArtState.reset();
@@ -255,7 +255,7 @@ describe("Header", () => {
     await fireEvent.click(screen.getByLabelText("Open menu"));
     const audit = screen.getByTitle(OPERATIONS.audit.label);
     expect(audit.querySelector(".animate-spin")).toBeNull();
-    auditState.handleStarted(auditEvent());
+    auditState.apply(auditEvent("started"));
     await vi.waitFor(() => expect(audit.querySelector(".animate-spin")).not.toBeNull());
     auditState.reset();
 

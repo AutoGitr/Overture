@@ -18,6 +18,7 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.settings import SETTINGS_ROW_ID, AppSettings
 lazy from overture.db.session import Database
 lazy from overture.domain import ArtType, AssetStatus, MediaType, ServerAsset
+lazy from overture.jobs.runner import JobContext
 lazy from overture.schemas.art import ArtCandidate
 lazy from overture.schemas.catalog import CatalogSyncStats
 lazy from overture.services.catalog.lookup import (
@@ -345,8 +346,10 @@ async def test_a_scheduled_sync_is_skipped_while_one_runs(
         needs=AssetNeeds(database=database, provider_registry=NoopProviderRegistry()),
     )
     release = asyncio.Event()
+    started_by: list[str | None] = []
 
-    async def held(*_args: object, **_kwargs: object) -> None:
+    async def held(context: JobContext) -> None:
+        started_by.append(context.schedule)
         await release.wait()
 
     monkeypatch.setattr(service, "run_sync", held)
@@ -356,6 +359,8 @@ async def test_a_scheduled_sync_is_skipped_while_one_runs(
     assert "already running" not in caplog.text
     await scheduler.trigger_job("catalog_sync")
     assert "already running" in caplog.text
+    # Its events name the schedule, which "Scheduled runs only" rules look for.
+    assert started_by == ["Automatic sync"]
 
     release.set()
     await service.job.wait_idle()

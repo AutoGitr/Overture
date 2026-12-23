@@ -63,7 +63,7 @@ lazy from overture.utils.errors import (
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.asset_run_helpers import disable_catalog, enable_catalog
-lazy from tests.helpers.collection_fakes import FakeDownloads, FakePublisher, Manager
+lazy from tests.helpers.collection_fakes import FakeDownloads, Manager
 lazy from tests.helpers.collection_helpers import (
     library_rule,
     managing_rule,
@@ -79,6 +79,7 @@ lazy from tests.helpers.factories import (
 lazy from tests.helpers.media_servers import TEST_SERVER_ID, configure, server_of
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
+    RecordingPublisher,
     make_remover,
     unused,
 )
@@ -133,7 +134,7 @@ def _service(
     app_config: Settings,
     database: Database,
     provider: Any | None = None,
-    publisher: FakePublisher | None = None,
+    publisher: RecordingPublisher | None = None,
     downloads: FakeDownloads | None = None,
     supported: bool = True,
 ) -> module.CollectionsService:
@@ -153,7 +154,7 @@ def _service(
         art=unused(CollectionArtService),
         database=database,
         provider_registry=registry,
-        publisher=publisher or FakePublisher(),
+        publisher=publisher or RecordingPublisher(),
         downloads=downloads or FakeDownloads(),
         proxy_clients=unused(ProxyClientManager),
         app_config=app_config,
@@ -323,7 +324,7 @@ async def test_an_inactive_collection_keeps_its_theme_for_the_sync_that_restores
 ) -> None:
     await _collection(db_session, server_id=None)
     downloads = FakeDownloads()
-    publisher = FakePublisher()
+    publisher = RecordingPublisher()
     service = _service(
         app_config=app_config,
         database=database,
@@ -353,7 +354,7 @@ async def test_an_inactive_collection_keeps_its_theme_for_the_sync_that_restores
         ThemeRunSource.YOUTUBE_SEARCH,
         None,
     )
-    assert publisher.broadcasts[-1][0] == "collection.updated"
+    assert publisher.events[-1][0] == "collection.updated"
 
 
 async def test_set_collection_theme_says_why_jellyfin_cannot_store_it(
@@ -382,7 +383,7 @@ async def test_delete_collection_theme_clears_row_and_broadcasts(
 ) -> None:
     await _collection(db_session, uploaded_theme="/t/1")
     provider = FakePlex(app_config=app_config)
-    publisher = FakePublisher()
+    publisher = RecordingPublisher()
     service = _service(
         app_config=app_config,
         database=database,
@@ -401,7 +402,7 @@ async def test_delete_collection_theme_clears_row_and_broadcasts(
         None,
         None,
     )
-    assert publisher.broadcasts[0] == (
+    assert publisher.events[0] == (
         "collection.updated",
         {"collection_id": 1, "titles": False},
     )

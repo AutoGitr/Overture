@@ -20,6 +20,18 @@ describe("PopupShell", () => {
     opener.remove();
   });
 
+  it("offers Close, unless it is given its own actions", async () => {
+    const onclose = vi.fn();
+    const view = render(PopupShell, { title: "Test dialog", children, onclose });
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onclose).toHaveBeenCalledOnce();
+
+    const footer = createRawSnippet(() => ({ render: () => "<button>Save</button>" }));
+    await view.rerender({ footer });
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+  });
+
   it("handles cancellation through the owner", async () => {
     const onclose = vi.fn();
     render(PopupShell, { title: "Test dialog", children, onclose });

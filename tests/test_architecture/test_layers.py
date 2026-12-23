@@ -96,7 +96,6 @@ ALLOWED: dict[str, frozenset[str]] = {
             "utils",
             "version",
             "web",
-            "ws",
         ),
         "cli": (
             "config",

@@ -112,21 +112,15 @@
   <div class="saved">
     <div class="heading-row">
       <span class="form-label">Saved schedules</span>
-      {#if controller.loading}
+      {#if controller.list.isPending}
         <span class="hint">Loading...</span>
-      {:else if controller.schedules.length === 0 && !controller.error}
+      {:else if controller.schedules.length === 0 && !controller.list.error}
         <!-- Without a list, the status below says why. -->
         <span class="hint">{emptyMessage}</span>
       {/if}
     </div>
-    <DataStatus
-      label="Schedules"
-      error={controller.error}
-      loading={controller.fetching}
-      hasData={controller.schedules.length > 0}
-      onretry={async () => controller.reload()}
-    />
-    {#if !controller.loading && controller.schedules.length > 0}
+    <DataStatus label="Schedules" query={controller.list} />
+    {#if !controller.list.isPending && controller.schedules.length > 0}
       <div class="schedule-list">
         {#each controller.schedules as schedule (schedule.id)}
           {const running = $derived(schedule.run_status === "running")}

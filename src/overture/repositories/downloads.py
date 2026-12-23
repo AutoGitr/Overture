@@ -114,7 +114,7 @@ class DownloadJobRepository:
         return [TitledJob(job, title) for job, title in result.all()]
 
     async def claim_pending(
-        self, types: tuple[JobType, ...], *, first: Collection[str] = ()
+        self, types: tuple[JobType, ...], *, first: Collection[str]
     ) -> str | None:
         """Claim one durable job while the caller holds the writer lock.
 

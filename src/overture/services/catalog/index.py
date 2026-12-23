@@ -76,6 +76,9 @@ class CatalogPick:
 #: Why a theme run leaves a title OvertureDB flags as having no theme.
 NO_THEME = "OvertureDB: this title has no theme"
 
+#: Why collection themes need a catalog source.
+CATALOG_THEMES_ONLY = "Collection themes require an OvertureDB or ThemerrDB source"
+
 #: Why a theme run leaves a collection whose settings need no theme.
 THEME_NOT_NEEDED = "collection settings need no theme"
 
@@ -175,7 +178,7 @@ class CatalogIndex:
         item: MediaItem,
         art_type: ArtType,
         *,
-        season: Season | None = None,
+        season: Season | None,
     ) -> str | None:
         """Return the catalog's URL for one art slot, if it has one."""
         public_item = self.items.get(stored_id(item))
@@ -189,7 +192,7 @@ class CatalogIndex:
         )
 
     def art(
-        self, item: MediaItem, art_type: ArtType, *, season: Season | None = None
+        self, item: MediaItem, art_type: ArtType, *, season: Season | None
     ) -> CatalogPick:
         """Return OvertureDB's artwork for one slot, or why it has none."""
         if url := self.art_url(item, art_type, season=season):
@@ -255,7 +258,7 @@ class CatalogIndex:
             else:
                 return CatalogPick(youtube_id, f"{source.label} theme")
         if not notes and isinstance(item, MediaCollection):
-            notes.append("Collection themes require an OvertureDB or ThemerrDB source")
+            notes.append(CATALOG_THEMES_ONLY)
         return CatalogPick(None, notes=tuple(notes), enabled=self.enabled)
 
     def _missing(self, item: MediaItem | MediaCollection, what: str) -> str:

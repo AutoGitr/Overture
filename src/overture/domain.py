@@ -530,12 +530,10 @@ def text_sort_key(value: str, identity: object = "") -> tuple[str, str, str]:
 type MediaSortKey = tuple[int, str, str, str]
 
 
-def media_sort_key(
-    media_type: MediaType, title: str, identity: object = ""
-) -> MediaSortKey:
+def media_sort_key(media_type: MediaType, title: str, identity: object) -> MediaSortKey:
     """Order movies before shows, then alphabetically by title."""
     return (
-        _MEDIA_TYPE_ORDER.get(media_type, len(_MEDIA_TYPE_ORDER)),
+        _MEDIA_TYPE_ORDER[media_type],
         *text_sort_key(title, identity),
     )
 
@@ -662,6 +660,16 @@ class Integration(StrEnum):
     MDBLIST = "mdblist"
     RADARR = "radarr"
     SONARR = "sonarr"
+
+    @property
+    def setup(self) -> str:
+        """What to set up before anything that reads it can be used."""
+        return {
+            "tmdb": "Set TMDB_READ_ACCESS_TOKEN to use TMDB",
+            "mdblist": "Set MDBLIST_API_KEY to use MDBList",
+            "radarr": "Set RADARR_URL and RADARR_API_KEY to use Radarr",
+            "sonarr": "Set SONARR_URL and SONARR_API_KEY to use Sonarr",
+        }[self.value]
 
 
 class PresetCategory(StrEnum):

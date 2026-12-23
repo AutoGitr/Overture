@@ -246,13 +246,7 @@
   </div>
   {#if suggested && values.error}
     <div class="value-status">
-      <DataStatus
-        label="available values"
-        error={values.error}
-        loading={values.isFetching}
-        hasData={values.data !== undefined}
-        onretry={async () => values.refetch()}
-      />
+      <DataStatus label="available values" query={values} />
     </div>
   {/if}
 </div>

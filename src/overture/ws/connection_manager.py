@@ -1,27 +1,29 @@
 """WebSocket ConnectionManager - broadcasts events to all connected clients.
 
-This is the transport. Payloads arrive already redacted and validated: typed
-events pass through :class:`~overture.ws.emitter.WebSocketEventEmitter`, and
-realtime snapshots through :func:`~overture.services.realtime.build_realtime_snapshot`.
-Nothing here inspects a payload, so redaction happens once rather than on every
-hop it takes.
+This is the transport. Events arrive already validated and redacted by
+:class:`~overture.ws.emitter.WebSocketEventEmitter`, and the realtime snapshot
+redacts itself as it is serialised. Nothing here inspects a payload, so
+redaction happens once rather than on every hop it takes.
 """
 
 lazy import asyncio
 lazy import json
 lazy import logging
-lazy from collections.abc import Callable
+lazy from collections.abc import Awaitable, Callable
 lazy from dataclasses import dataclass, field
 lazy from typing import Protocol
 lazy from uuid import uuid4
 
 lazy from fastapi import WebSocketDisconnect
 
+lazy from overture.schemas.realtime import RealtimeSnapshot
 lazy from overture.utils.types import JsonValue
 
 logger = logging.getLogger(__name__)
 _SEND_TIMEOUT_SECONDS = 5.0
 _PING_INTERVAL_SECONDS = 30.0
+_PING = '{"event": "ping"}'
+#: The events that may wait for a slow client before it is dropped, to reconnect.
 _MAX_MESSAGES = 128
 _MAX_BYTES = 2 * 1024 * 1024
 
@@ -39,7 +41,7 @@ class ClientConnection(Protocol):
         """Accept the client's connection."""
         ...
 
-    async def close(self, code: int = 1000) -> None:
+    async def close(self, code: int) -> None:
         """Close the connection with *code*."""
         ...
 
@@ -52,7 +54,7 @@ class ClientConnection(Protocol):
 class _Connection:
     session_hash: str | None = None
     close_code: int = 1013
-    #: Frames waiting for the writer, each with its UTF-8 size.
+    #: Frames waiting for the writer, each with the bytes it counts for.
     queue: asyncio.Queue[tuple[str, int]] = field(
         default_factory=lambda: asyncio.Queue(_MAX_MESSAGES)
     )
@@ -60,37 +62,13 @@ class _Connection:
     writer: asyncio.Task[None] | None = None
 
 
-type ProjectionUpdater = Callable[[str, object], None]
 type EventBuilder = Callable[[], tuple[str, JsonValue] | None]
 
-
-class SnapshotBuilder[CapturedT, GatheredT](Protocol):
-    """Builds one realtime snapshot in three phases.
-
-    Process-local state and its watermark are captured under the event lock,
-    I/O is gathered after releasing it, and the two are assembled before the
-    response is sent. Events published during I/O therefore remain newer than
-    the snapshot and can be replayed by the client instead of being stamped as
-    already included.
-    """
-
-    def capture(self) -> CapturedT:
-        """Read process-local state while the event stream is paused."""
-        ...
-
-    async def gather(self) -> GatheredT:
-        """Read the parts of the snapshot that need I/O."""
-        ...
-
-    def finish(
-        self,
-        captured: CapturedT,
-        gathered: GatheredT,
-        epoch: str,
-        sequence: int,
-    ) -> dict[str, JsonValue]:
-        """Return the snapshot at one event-stream watermark."""
-        ...
+#: Builds the realtime snapshot at an event-stream epoch and sequence. The call
+#: reads process-local state while the stream is paused; awaiting what it
+#: returns reads the rest. Events published meanwhile are newer than the
+#: snapshot, so the client replays them instead of taking them as included.
+type SnapshotCapture = Callable[[str, int], Awaitable[RealtimeSnapshot]]
 
 
 class ConnectionManager:
@@ -102,7 +80,6 @@ class ConnectionManager:
         send_timeout: float = _SEND_TIMEOUT_SECONDS,
         ping_interval: float = _PING_INTERVAL_SECONDS,
     ) -> None:
-        """Initialize instance state."""
         self._connections: dict[ClientConnection, _Connection] = {}
         self._writers: set[asyncio.Task[None]] = set()
         self._closed = False
@@ -115,7 +92,7 @@ class ConnectionManager:
     async def connect(
         self, websocket: ClientConnection, *, session_hash: str | None = None
     ) -> None:
-        """Accept connect."""
+        """Accept a client and start sending it events."""
         if self._closed:
             raise RuntimeError("WebSocket service is stopping")
         await websocket.accept()
@@ -127,7 +104,7 @@ class ConnectionManager:
         logger.debug("WebSocket connected (%d open)", len(self._connections))
 
     def disconnect(self, websocket: ClientConnection) -> None:
-        """Remove disconnect."""
+        """Stop sending to a client."""
         state = self._connections.pop(websocket, None)
         if state is not None and state.writer is not None:
             state.writer.cancel()
@@ -145,62 +122,52 @@ class ConnectionManager:
         event: str,
         data: JsonValue = None,
         *,
-        before_publish: ProjectionUpdater | None = None,
+        before_publish: Callable[[], None] | None = None,
     ) -> None:
         """Send an event to all connected clients."""
         async with self._event_lock:
             if before_publish is not None:
-                before_publish(event, data)
+                before_publish()
             self._broadcast_unlocked(event, data)
 
-    async def broadcast_built(self, builder: EventBuilder) -> bool:
+    async def broadcast_built(self, builder: EventBuilder) -> None:
         """Mutate a projection and broadcast its resulting event under one lock."""
         async with self._event_lock:
-            built = builder()
-            if built is None:
-                return False
-            event, data = built
-            self._broadcast_unlocked(event, data)
-            return True
+            if (built := builder()) is not None:
+                self._broadcast_unlocked(*built)
 
-    async def build_snapshot[CapturedT, GatheredT](
-        self, builder: SnapshotBuilder[CapturedT, GatheredT]
-    ) -> dict[str, JsonValue]:
+    async def build_snapshot(self, capture: SnapshotCapture) -> RealtimeSnapshot:
         """Build a snapshot without covering events published during its I/O."""
         async with self._event_lock:
-            captured = builder.capture()
-            epoch = self._epoch
-            sequence = self._sequence
-        gathered = await builder.gather()
-        return builder.finish(captured, gathered, epoch, sequence)
+            snapshot = capture(self._epoch, self._sequence)
+        return await snapshot
 
-    async def send_realtime_snapshot[CapturedT, GatheredT](
-        self,
-        websocket: ClientConnection,
-        builder: SnapshotBuilder[CapturedT, GatheredT],
+    async def send_snapshot(
+        self, websocket: ClientConnection, capture: SnapshotCapture
     ) -> None:
-        """Send one coherent realtime snapshot to a reconnecting browser."""
-        async with self._event_lock:
-            captured = builder.capture()
-            epoch = self._epoch
-            sequence = self._sequence
-        gathered = await builder.gather()
-        async with self._event_lock:
-            payload = builder.finish(captured, gathered, epoch, sequence)
-            self._enqueue(
-                websocket,
-                self._event_message("realtime.snapshot", payload, sequence),
-            )
+        """Send one coherent realtime snapshot to a reconnecting browser.
 
-    def _enqueue(
-        self, websocket: ClientConnection, message: str, size: int | None = None
-    ) -> None:
-        """Queue one frame without waiting on a network operation."""
+        A client that never receives its snapshot cannot apply any event, so a
+        failure here is what leaves a browser silently stale. It is logged
+        rather than raised, and the client retries on its own backoff.
+        """
+        try:
+            snapshot = await self.build_snapshot(capture)
+        except Exception:
+            logger.exception("Could not send a realtime snapshot to a client")
+            return
+        message = self._event_message(
+            "realtime.snapshot", snapshot.model_dump(mode="json"), snapshot.sequence
+        )
+        # It lists every waiting download, so it can be larger than all the
+        # events a client may fall behind by, and counts for none of them.
+        self._enqueue(websocket, message, 0)
+
+    def _enqueue(self, websocket: ClientConnection, message: str, size: int) -> None:
+        """Queue one frame, counting for *size* bytes, without waiting to send it."""
         state = self._connections.get(websocket)
         if state is None:
             return
-        if size is None:
-            size = len(message.encode("utf-8"))
         if state.queue.full() or state.queued_bytes + size > _MAX_BYTES:
             self.disconnect(websocket)
             return
@@ -273,19 +240,4 @@ class ConnectionManager:
         while True:
             await asyncio.sleep(self._ping_interval)
             for websocket in tuple(self._connections):
-                self._enqueue(websocket, '{"event": "ping"}')
-
-    @property
-    def active_connections(self) -> int:
-        """The number of active WebSocket connections."""
-        return len(self._connections)
-
-    @property
-    def epoch(self) -> str:
-        """The process-local event stream epoch."""
-        return self._epoch
-
-    @property
-    def sequence(self) -> int:
-        """The latest event stream watermark."""
-        return self._sequence
+                self._enqueue(websocket, _PING, len(_PING))

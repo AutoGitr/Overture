@@ -83,7 +83,6 @@ class OutcomeCounts:
     totals, filters and notifications show, since one line can sum up several.
     """
 
-    lines: int = 0
     by_outcome: Counter[JobOutcome] = field(default_factory=Counter[JobOutcome])
     targets: Counter[JobOutcome] = field(default_factory=Counter[JobOutcome])
     by_server: defaultdict[int, Counter[JobOutcome]] = field(
@@ -92,7 +91,6 @@ class OutcomeCounts:
 
     def add(self, entry: JobLogEntry) -> None:
         """Count one entry of the run's log."""
-        self.lines += 1
         self.by_outcome[entry.outcome] += 1
         self.targets[entry.outcome] += entry.count
         if entry.server_id is not None:
@@ -118,7 +116,6 @@ class OutcomeCounts:
     def payload(self) -> dict[str, object]:
         """Return the counts as the ``log_*`` fields of a job event."""
         return {
-            "log_total": self.lines,
             "log_outcomes": dict(self.by_outcome),
             "log_targets": dict(self.targets),
             "log_servers": {

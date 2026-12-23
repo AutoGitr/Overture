@@ -8,15 +8,12 @@ Scratch files in an operation's own directory
 """
 
 lazy import errno
-lazy import logging
 lazy import os
 lazy import tempfile
 lazy from collections.abc import Generator
 lazy from contextlib import contextmanager
 lazy from pathlib import Path
 lazy from typing import BinaryIO
-
-logger = logging.getLogger(__name__)
 
 
 def process_owner() -> str:

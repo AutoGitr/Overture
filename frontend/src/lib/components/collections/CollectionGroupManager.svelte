@@ -96,13 +96,7 @@
     />
   {/snippet}
   {#snippet content()}
-    <DataStatus
-      label="group"
-      error={editor.saved.error}
-      loading={editor.saved.isFetching}
-      hasData={editor.saved.data !== undefined}
-      onretry={async () => editor.saved.refetch()}
-    />
+    <DataStatus label="group" query={editor.saved} />
     {#if editor.saved.data}
       <CollectionConfigure {editor} {formId} {libraries} />
     {/if}

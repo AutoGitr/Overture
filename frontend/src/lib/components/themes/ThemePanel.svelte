@@ -199,13 +199,7 @@
 
 <div class="theme-panel">
   {#if catalogEnabled && !catalog}
-    <DataStatus
-      label="OvertureDB theme"
-      error={publicSourcesQuery.error}
-      loading={publicSourcesQuery.isFetching}
-      hasData={publicSourcesQuery.data !== undefined}
-      onretry={async () => publicSourcesQuery.refetch()}
-    />
+    <DataStatus label="OvertureDB theme" query={publicSourcesQuery} />
   {/if}
 
   <!-- Active Downloads -->

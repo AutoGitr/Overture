@@ -3,7 +3,6 @@
 lazy import json
 lazy import sqlite3
 lazy import zlib
-lazy from datetime import datetime
 lazy from pathlib import Path
 lazy from typing import Any
 
@@ -29,7 +28,7 @@ lazy from overture.repositories.catalog import CatalogRepository
 lazy from overture.schemas.catalog import CatalogSyncStats
 lazy from overture.services.catalog import remote
 lazy from overture.utils.errors import UpstreamError
-lazy from overture.utils.hashing import Sha256
+lazy from overture.utils.hashing import sha256
 lazy from overture.utils.scratch import scratch_database
 lazy from overture.utils.threads import owned_thread
 
@@ -39,7 +38,7 @@ async def _stream_gzip(
 ) -> tuple[int, int, str]:
     """Stream one complete gzip member from *url* to *path*, returning sizes + hash."""
     decoder = zlib.decompressobj(zlib.MAX_WBITS | 16)
-    hasher = Sha256()
+    hasher = sha256()
     compressed = expanded = 0
     with path.open("wb") as stream:
         async with remote.download(client, url, name="The catalog") as chunks:
@@ -80,7 +79,7 @@ async def download(
     try:
         async with create_client(follow_redirects=True) as client:
             expected = await remote.fetch_expected_sha256(client, url)
-            if previous_sha256 is not None and expected == previous_sha256:
+            if expected == previous_sha256:
                 return None
             compressed, expanded, digest = await _stream_gzip(client, url, path)
     except zlib.error as exc:
@@ -147,10 +146,7 @@ async def prepare(path: Path, database: Path, *, app_config: Settings) -> int:
 
 
 async def replace(
-    session: AsyncSession,
-    database: Path,
-    synced_at: datetime,
-    stats: CatalogSyncStats,
+    session: AsyncSession, database: Path, stats: CatalogSyncStats
 ) -> None:
     """Atomically replace live rows using bounded bulk inserts."""
     await CatalogRepository(session).clear_catalog()
@@ -166,7 +162,6 @@ async def replace(
                 **values,
                 "no_theme": bool(entry.get("no_theme")),
                 "id": key,
-                "catalog_synced_at": synced_at,
             }
             if entry["media_type"] == "collection":
                 del row["media_type"]

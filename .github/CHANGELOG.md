@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### 🚨 Breaking Changes
+
+- **API:** The records of a title and a collection, at `/api/library/items/{item_id}/record` and `/api/collections/{collection_id}/record`, no longer give their OvertureDB rows a `catalog_synced_at`; `/api/catalog/status` says when OvertureDB last synced. The live `/ws` events of a run always carry their counts, name their findings `results` and `results_total`, and no longer repeat the number of log lines, which `log_outcomes` adds up to.
+
+### 🐛 Bug fixes
+
+- **Artwork and themes:** Deleting an image or theme no longer ends in an error when its file is gone but a media server could not be told to refresh, and open pages show it gone.
+- **Audit:** The reason a fix failed never shows a credential.
+- **Live updates:** Overture stays connected with thousands of downloads queued, instead of dropping every browser as it opens.
+- **Notifications:** A rule for scheduled runs only is told of scheduled backups and OvertureDB syncs too.
+- **Notifications:** Renaming or deleting files the Renamer found, or fixing audit results, no longer sends the notification of the finished run again.
+
 ## 0.9.0 - 2026-12-19
 
 ### 🚨 Breaking Changes

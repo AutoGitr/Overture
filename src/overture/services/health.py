@@ -1,14 +1,11 @@
 """System health and status services."""
 
 lazy import asyncio
-lazy import logging
 lazy from typing import Protocol
 
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.settings import ConnectivityStatusResponse
 lazy from overture.utils.failures import attempt
-
-logger = logging.getLogger(__name__)
 
 
 class ConnectivityProbe(Protocol):

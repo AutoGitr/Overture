@@ -5,7 +5,6 @@ lazy import asyncio
 lazy from overture.db.session import Database
 lazy from overture.domain import JobKind
 lazy from overture.jobs.gate import LibraryGate
-lazy from overture.jobs.lifecycle import ManagedJobLifecycle
 lazy from overture.jobs.slot import ManagedBackgroundJob
 lazy from overture.ws.events import EventPublisher
 
@@ -13,13 +12,9 @@ lazy from overture.ws.events import EventPublisher
 class BackgroundJobRegistry:
     """Named slots for long-running router-owned jobs."""
 
-    def __init__(
-        self, publisher: EventPublisher, *, database: Database | None = None
-    ) -> None:
+    def __init__(self, publisher: EventPublisher, *, database: Database) -> None:
         def slot(kind: JobKind) -> ManagedBackgroundJob:
-            return ManagedBackgroundJob(
-                ManagedJobLifecycle(kind), publisher, database=database
-            )
+            return ManagedBackgroundJob(kind, publisher, database=database)
 
         self.art_match = slot(JobKind.ASSETS_ART)
         self.theme_match = slot(JobKind.ASSETS_THEMES)

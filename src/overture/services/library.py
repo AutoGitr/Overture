@@ -1,6 +1,5 @@
 """The library's titles and seasons, as views read them."""
 
-lazy import logging
 lazy import math
 lazy from contextlib import AsyncExitStack
 lazy from pathlib import Path
@@ -69,8 +68,6 @@ lazy from overture.utils.image import UnsupportedImageFormatError
 lazy from overture.utils.security import sanitise_error
 lazy from overture.utils.threads import owned_thread
 lazy from overture.ws.events import EventPublisher
-
-logger = logging.getLogger(__name__)
 
 
 class LibraryService:
@@ -187,7 +184,7 @@ class LibraryService:
         async with self._database.read_session() as db:
             return folder_roots_response(await MediaItemRepository(db).folder_roots())
 
-    async def list_items(self, *, media_type: MediaType | None = None) -> ServedBytes:
+    async def list_items(self, *, media_type: MediaType | None) -> ServedBytes:
         """List all visible media items, optionally of one type, as JSON.
 
         The client filters, searches and sorts the full list itself, so each

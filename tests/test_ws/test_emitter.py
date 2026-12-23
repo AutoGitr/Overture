@@ -1,22 +1,21 @@
 """Coverage for WebSocketEventEmitter payload validation delegation."""
 
+lazy from collections.abc import Callable
 lazy from typing import Any
 
 lazy import pytest
+lazy from pydantic import ValidationError
 
 lazy from overture.domain import JobOutcome
 lazy from overture.jobs.progress_log import log_entry
 lazy from overture.utils.types import JsonValue
-lazy from overture.ws.connection_manager import (
-    ConnectionManager,
-    EventBuilder,
-    ProjectionUpdater,
-)
+lazy from overture.ws.connection_manager import ConnectionManager, EventBuilder
 lazy from overture.ws.emitter import WebSocketEventEmitter
+lazy from tests.helpers.runtime_helpers import job_payload
 
 
 def _emitter(
-    monkeypatch: pytest.MonkeyPatch, *, broadcast_built_result: bool = True
+    monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[WebSocketEventEmitter, dict[str, Any]]:
     """Build a real ConnectionManager with its network-facing methods stubbed.
 
@@ -25,23 +24,20 @@ def _emitter(
     under static type checking.
     """
     manager = ConnectionManager()
-    recorded: dict[str, Any] = {"broadcast": []}
+    recorded: dict[str, Any] = {"broadcast": [], "built": []}
 
     async def fake_broadcast(
         event: str,
         data: JsonValue = None,
         *,
-        before_publish: ProjectionUpdater | None = None,
+        before_publish: Callable[[], None] | None = None,
     ) -> None:
         recorded["broadcast"].append(
             {"event": event, "data": data, "before_publish": before_publish}
         )
 
-    async def fake_broadcast_built(builder: EventBuilder) -> bool:
-        built = builder()
-        if built is None:
-            return False
-        return broadcast_built_result
+    async def fake_broadcast_built(builder: EventBuilder) -> None:
+        recorded["built"].append(builder())
 
     monkeypatch.setattr(manager, "broadcast", fake_broadcast)
     monkeypatch.setattr(manager, "broadcast_built", fake_broadcast_built)
@@ -61,24 +57,17 @@ async def test_broadcast_validates_payload_and_delegates_to_manager(
     ]
 
 
-async def test_broadcast_built_returns_false_when_builder_returns_none(
+async def test_a_built_event_is_validated_as_it_is_built(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    emitter, _recorded = _emitter(monkeypatch)
+    emitter, recorded = _emitter(monkeypatch)
 
-    result = await emitter.broadcast_built(lambda: None)
+    await emitter.broadcast_built(lambda: None)
+    await emitter.broadcast_built(lambda: ("schedules.changed", {"kind": "sync"}))
+    with pytest.raises(ValidationError):
+        await emitter.broadcast_built(lambda: ("schedules.changed", {"kind": "x"}))
 
-    assert result is False
-
-
-async def test_broadcast_built_validates_and_returns_manager_result(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    emitter, _recorded = _emitter(monkeypatch, broadcast_built_result=True)
-
-    result = await emitter.broadcast_built(lambda: ("ping", None))
-
-    assert result is True
+    assert recorded["built"] == [None, ("schedules.changed", {"kind": "sync"})]
 
 
 async def test_emitter_is_the_redaction_boundary_for_typed_events(
@@ -93,10 +82,10 @@ async def test_emitter_is_the_redaction_boundary_for_typed_events(
 
     await emitter.broadcast(
         "assets.art.progress",
-        {
-            "job": {"kind": "assets_art", "status": "progress"},
-            "log": log_entry(JobOutcome.ERROR, "Movie", "token=hunter2"),
-        },
+        job_payload(
+            "assets.art.progress",
+            {"log": log_entry(JobOutcome.ERROR, "Movie", "token=hunter2")},
+        ),
     )
 
     delivered = recorded["broadcast"][0]["data"]

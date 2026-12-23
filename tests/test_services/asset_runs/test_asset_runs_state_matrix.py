@@ -161,7 +161,7 @@ async def test_catalog_only_state_matrix(
 
     monkeypatch.setattr(asset_run, "queue_download", queue)
     monkeypatch.setattr(asset_run, "queue_download", queue)
-    context = Context()
+    context = Context(database)
     downloads = make_run_downloads(app_config=app_config, database=database)
     local_assets = make_local_assets(
         app_config=app_config,

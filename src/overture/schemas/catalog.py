@@ -8,7 +8,6 @@ lazy from pydantic import AwareDatetime, Field
 lazy from overture.domain import Agreement, CatalogMediaType, MediaType
 lazy from overture.schemas.art import ArtCandidate
 lazy from overture.schemas.base import PublicText, StrictBaseModel
-lazy from overture.schemas.common import JobEnvelope
 
 
 class CatalogSelections(StrictBaseModel):
@@ -62,12 +61,6 @@ class CatalogStatus(StrictBaseModel):
     next_run: datetime | None = None
 
 
-class CatalogSyncEvent(JobEnvelope):
-    """WebSocket payload for catalog sync lifecycle events."""
-
-    stats: CatalogSyncStats = Field(default_factory=CatalogSyncStats)
-
-
 class CatalogSeasonSource(StrictBaseModel):
     """One catalog season source."""
 
@@ -113,7 +106,6 @@ class CatalogRecordItem(StrictBaseModel):
     youtube_id_overturedb: str | None = None
     youtube_id_themerrdb: str | None = None
     no_theme: bool = False
-    catalog_synced_at: datetime | None = None
 
 
 class CatalogRecordSeason(StrictBaseModel):
@@ -138,7 +130,6 @@ class CatalogRecordCollection(StrictBaseModel):
     youtube_id_overturedb: str | None = None
     youtube_id_themerrdb: str | None = None
     no_theme: bool = False
-    catalog_synced_at: datetime | None = None
 
 
 class CatalogRecord(StrictBaseModel):

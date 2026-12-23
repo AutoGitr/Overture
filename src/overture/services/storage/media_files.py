@@ -117,25 +117,21 @@ def validate_target(target_path: str, trusted_root: str) -> tuple[Path, Path, Pa
         PathTraversalError: When the target escapes the root, is not an image
             or theme name, or names anything but a regular file.
     """
+    missing = TargetDirectoryMissingError(
+        f"Target directory does not exist: {Path(target_path).parent!r}. "
+        "Download the media first so the folder is created by your media manager."
+    )
     try:
         root = Path(trusted_root).resolve(strict=True)
         parent = Path(target_path).parent.resolve(strict=True)
     except OSError as exc:
-        raise TargetDirectoryMissingError(
-            f"Target directory does not exist: {Path(target_path).parent!r}. "
-            "Download the media first so the folder is created by your "
-            "media manager."
-        ) from exc
+        raise missing from exc
 
     target = parent / Path(target_path).name
     if not is_safe_asset_target(target):
         raise PathTraversalError(f"Not an image or theme file name: {target}")
     if not root.is_dir() or not parent.is_dir():
-        raise TargetDirectoryMissingError(
-            f"Target directory does not exist: {Path(target_path).parent!r}. "
-            "Download the media first so the folder is created by your "
-            "media manager."
-        )
+        raise missing
     if not target.is_relative_to(root):
         raise PathTraversalError(f"Path {target} escapes show root {root}")
     if target.is_symlink() or (target.exists() and not target.is_file()):

@@ -84,6 +84,3 @@ class RemovalOptions(StrictBaseModel):
     forget: RemovalOption
     delete_file: RemovalOption
     delete_from_server: RemovalOption
-
-
-type RemovalChoice = Literal["forget", "delete_file", "delete_from_server"]

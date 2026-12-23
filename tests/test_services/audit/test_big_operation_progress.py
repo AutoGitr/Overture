@@ -9,7 +9,7 @@ lazy import pytest
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import ArtType, JobKind, ServerAsset
+lazy from overture.domain import ArtType, JobKind, MediaType, ServerAsset
 lazy from overture.schemas.audit import (
     AuditRequest,
     AuditResult,
@@ -50,8 +50,11 @@ def _issue(path: str) -> AssetIssue:
     )
 
 
+def _one_folder(*_roots: list[str]) -> list[renamer.ScanFolder]:
+    return [("/media/Movie", MediaType.MOVIE)]
+
+
 async def test_renamer_streams_new_issues_and_terminal_counts(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
@@ -59,24 +62,15 @@ async def test_renamer_streams_new_issues_and_terminal_counts(
 ) -> None:
     issue = _issue("/media/Movie/cover.jpg")
 
-    def fake_build_scan_work(
-        _movie_folders: list[str], _show_folders: list[str], _database: Path
-    ) -> int:
-        return 1
-
-    def fake_scan_work_batch(_database: Path, offset: int) -> list[tuple[Path, str]]:
-        return [(Path("/media/Movie"), "movie")] if offset == 0 else []
-
     def fake_scan_media_folder(
         _folder: Path, _media_type: str, _art_types: list[str], **_: object
     ) -> list[AssetIssue]:
         return [issue]
 
-    monkeypatch.setattr(renamer, "build_scan_work", fake_build_scan_work)
-    monkeypatch.setattr(renamer, "scan_work_batch", fake_scan_work_batch)
+    monkeypatch.setattr(renamer, "folders_in_roots", _one_folder)
     monkeypatch.setattr(renamer, "scan_media_folder", fake_scan_media_folder)
 
-    context = Context(JobKind.RENAMER)
+    context = Context(database, JobKind.RENAMER)
     await renamer.run_scan(
         ScanRequest(),
         as_job_context(context),
@@ -87,43 +81,32 @@ async def test_renamer_streams_new_issues_and_terminal_counts(
             asset_storage=AssetStorage(app_config=app_config),
         ),
         database=database,
-        config_dir=tmp_path,
     )
 
     progress = context.events[-2][1]
     completed = context.events[-1][1]
-    assert progress["issues"] == [issue.model_dump(mode="json")]
+    assert progress["results"] == [issue.model_dump(mode="json")]
     assert completed["done"] == 1
     assert completed["total"] == 1
-    assert completed["issues_found"] == 1
+    assert completed["results_total"] == 1
 
 
 async def test_renamer_batches_many_issues_in_one_folder(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
     database: Database,
 ) -> None:
-    def fake_build_scan_work(
-        _movie_folders: list[str], _show_folders: list[str], _database: Path
-    ) -> int:
-        return 1
-
-    def fake_scan_work_batch(_database: Path, offset: int) -> list[tuple[Path, str]]:
-        return [(Path("/media/Movie"), "movie")] if offset == 0 else []
-
     def fake_scan_media_folder(
         _folder: Path, _media_type: str, _art_types: list[str], **_: object
     ) -> Iterator[AssetIssue]:
         for index in range(250):
             yield _issue(f"/media/Movie/{index}.jpg")
 
-    monkeypatch.setattr(renamer, "build_scan_work", fake_build_scan_work)
-    monkeypatch.setattr(renamer, "scan_work_batch", fake_scan_work_batch)
+    monkeypatch.setattr(renamer, "folders_in_roots", _one_folder)
     monkeypatch.setattr(renamer, "scan_media_folder", fake_scan_media_folder)
 
-    context = Context(JobKind.RENAMER)
+    context = Context(database, JobKind.RENAMER)
     await renamer.run_scan(
         ScanRequest(),
         as_job_context(context),
@@ -134,16 +117,14 @@ async def test_renamer_batches_many_issues_in_one_folder(
             asset_storage=AssetStorage(app_config=app_config),
         ),
         database=database,
-        config_dir=tmp_path,
     )
     progress = [payload for event, payload in context.events if event == "progress"]
-    batches = [payload["issues"] for payload in progress if payload.get("issues")]
+    batches = [payload["results"] for payload in progress if payload["results"]]
     assert [len(batch) for batch in batches] == [100, 100, 50]
-    assert context.events[-1][1]["issues_found"] == 250
+    assert context.events[-1][1]["results_total"] == 250
 
 
 async def test_audit_streams_actionable_results_and_terminal_counts(
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
     app_config: Settings,
@@ -167,7 +148,7 @@ async def test_audit_streams_actionable_results_and_terminal_counts(
     monkeypatch.setattr(audit, "plan_audit", fake_plan)
     monkeypatch.setattr(audit, "audit_item_art", fake_audit)
 
-    context = Context(JobKind.AUDIT)
+    context = Context(database, JobKind.AUDIT)
     registry = NoopProviderRegistry(SimpleNamespace())
     audit_context = AuditContext(
         collection_art=unused(CollectionArtService),
@@ -179,7 +160,6 @@ async def test_audit_streams_actionable_results_and_terminal_counts(
         server_copies=make_server_copies(
             app_config=app_config,
             image_clients=StaticImageClients(),
-            config_dir=tmp_path,
             image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         ),
         theme_handler=unused(DownloadThemeHandler),
@@ -200,4 +180,4 @@ async def test_audit_streams_actionable_results_and_terminal_counts(
     assert progress["results"] == [result.model_dump(mode="json")]
     assert completed["done"] == 1
     assert completed["total"] == 1
-    assert completed["results_found"] == 1
+    assert completed["results_total"] == 1

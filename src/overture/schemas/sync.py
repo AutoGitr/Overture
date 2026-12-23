@@ -7,7 +7,6 @@ lazy from pydantic import Field, model_validator
 
 lazy from overture.domain import IncrementalThemeOrder, ScheduleKind
 lazy from overture.schemas.base import StrictBaseModel
-lazy from overture.schemas.common import JobEnvelope
 lazy from overture.schemas.schedules import ScheduleResponseBase, ScheduleWrite
 lazy from overture.schemas.validators import CollectionIds, GroupNames, LibraryIds
 
@@ -109,7 +108,3 @@ class SyncStatusResponse(StrictBaseModel):
     """Sync status response."""
 
     running: bool
-
-
-class SyncJobEvent(JobEnvelope):
-    """WebSocket payload for sync lifecycle events."""

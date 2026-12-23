@@ -1,7 +1,6 @@
 """Refresh seasons for saved TMDB shows that have no media-server item."""
 
 lazy import asyncio
-lazy import logging
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -23,8 +22,6 @@ lazy from overture.utils.failures import Failure, attempt
 lazy from overture.utils.present import present
 lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
-
-logger = logging.getLogger(__name__)
 
 #: How many shows' seasons are fetched from TMDB at once.
 _CONCURRENCY = 4

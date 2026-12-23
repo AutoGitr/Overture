@@ -265,13 +265,7 @@
     <p class="matched">Titles of <strong>{resultsQuery.data.matched}</strong></p>
   {/if}
   {#if search.current}
-    <DataStatus
-      label={collection ? "TMDB collection" : "TMDB results"}
-      error={activeQuery.error}
-      hasData={activeQuery.data !== undefined}
-      loading={activeQuery.isFetching}
-      onretry={async () => activeQuery.refetch()}
-    />
+    <DataStatus label={collection ? "TMDB collection" : "TMDB results"} query={activeQuery} />
   {/if}
   <div class="tmdb-list">
     <SidebarGroupBrowser
@@ -332,7 +326,6 @@
 
 <style>
   .matched {
-    margin: 0;
     padding: var(--space-2) var(--space-3) 0;
     font-size: var(--text-sm);
     color: var(--text-secondary);

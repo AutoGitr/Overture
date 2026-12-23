@@ -69,11 +69,8 @@ class AssetIssue(StrictBaseModel):
 class RenamerProgressEvent(JobEnvelope):
     """WebSocket payload for asset scan lifecycle events."""
 
-    results_total: int | None = None
-    total_folders: int | None = None
-    issues_found: int | None = None
-    results_found: int | None = None
-    issues: list[AssetIssue] | None = None
+    results_total: int = 0
+    results: list[AssetIssue] = Field(default_factory=list[AssetIssue])
 
 
 class RenameStatus(StrEnum):

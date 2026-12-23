@@ -418,7 +418,6 @@ class LibraryReconciler:
         turn: ServerTurn,
         *,
         report: Report,
-        stop_check: SyncStopCheck | None = None,
     ) -> SyncResult:
         """Reconcile a partial provider snapshot without removing missing items.
 
@@ -444,7 +443,7 @@ class LibraryReconciler:
             stats=stats,
             event_source="incremental_sync",
             report=report,
-            stop_check=stop_check,
+            stop_check=None,
         )
         return stats
 

@@ -167,8 +167,8 @@ async def plan_audit(
     after_id = 0
     while True:
         async with database.read_session() as session:
-            items = await MediaItemRepository(session).list_monitored_with_folder_paths(
-                item_ids=params.item_ids, after_id=after_id, limit=chunk
+            items = await MediaItemRepository(session).list_with_folder_paths(
+                item_ids=params.item_ids, after_id=after_id, limit=chunk, monitored=True
             )
         selected = (
             items

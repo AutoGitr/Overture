@@ -7,7 +7,6 @@ lazy from typing import Any, Literal, Unpack
 lazy import httpx2
 lazy from pydantic import (
     BaseModel,
-    ConfigDict,
     Field,
     SecretStr,
     TypeAdapter,
@@ -23,20 +22,13 @@ lazy from overture.integrations.http import (
     create_client,
     request_with_retry,
 )
+lazy from overture.schemas.collections import ArrTagRead
 lazy from overture.utils.errors import (
     ConflictError,
     NotFoundError,
     UnavailableError,
     UpstreamError,
 )
-
-
-@dataclass(frozen=True, slots=True)
-class ArrTag:
-    """One tag configured in Radarr or Sonarr."""
-
-    id: int
-    label: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,13 +54,6 @@ class ArrTitle:
 
 
 @dataclass(frozen=True, slots=True)
-class ArrOptions:
-    """How a requested title is downloaded."""
-
-    quality_profiles: tuple[ArrTag, ...]
-
-
-@dataclass(frozen=True, slots=True)
 class ArrRequest:
     """How titles are added."""
 
@@ -80,15 +65,11 @@ class ArrRequest:
 
 
 class _TagRecord(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
     id: int = Field(gt=0)
     label: str = Field(min_length=1)
 
 
 class _MediaRecord(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
     id: int = 0
     tmdb_id: int | None = Field(default=None, validation_alias="tmdbId")
     tvdb_id: int | None = Field(default=None, validation_alias="tvdbId")
@@ -97,19 +78,16 @@ class _MediaRecord(BaseModel):
     path: str | None = None
 
 
+_TAG = TypeAdapter(_TagRecord)
 _TAG_LIST = TypeAdapter(list[_TagRecord])
 _MEDIA_LIST = TypeAdapter(list[_MediaRecord])
 
 
 class _FolderRecord(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
     path: str = Field(min_length=1)
 
 
 class _ProfileRecord(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
     id: int = Field(gt=0)
     name: str = Field(min_length=1)
 
@@ -164,25 +142,21 @@ class ArrClient:
 
     async def _request(
         self, method: str, path: str, **options: Unpack[RequestOptions]
-    ) -> object:
-        """Send one request and return the JSON it answers, ``None`` for no body.
+    ) -> bytes:
+        """Send one request and return the body it is answered with.
 
         Raises:
             ConflictError: When the server has no URL or API key.
-            UpstreamError: When the server refuses the request, or answers no JSON.
+            UpstreamError: When the server refuses the request.
             UnavailableError: When the server does not answer.
         """
         if not self._configured:
-            setting = self._kind.value.upper()
-            raise ConflictError(
-                f"Set {setting}_URL and {setting}_API_KEY to use {self._label}"
-            )
+            raise ConflictError(self._kind.setup)
         try:
             response = await request_with_retry(
                 await self._client.get(), method, path, limiter=self._limiter, **options
             )
             response.raise_for_status()
-            return response.json() if response.content else None
         except httpx2.HTTPStatusError as exc:
             raise UpstreamError(
                 f"{self._label} refused the request (HTTP {exc.response.status_code})"
@@ -191,24 +165,28 @@ class ArrClient:
             raise UnavailableError(
                 f"Could not reach {self._label}: {type(exc).__name__}"
             ) from exc
-        except ValueError as exc:
-            raise UpstreamError(f"{self._label} returned an unreadable answer") from exc
+        return response.content
 
     async def _read[T](
-        self, answer: TypeAdapter[T], path: str, **options: Unpack[RequestOptions]
+        self,
+        answer: TypeAdapter[T],
+        path: str,
+        *,
+        method: str = "GET",
+        **options: Unpack[RequestOptions],
     ) -> T:
-        """Return what the server holds at *path*, checked to be an *answer*."""
-        data = await self._request("GET", path, **options)
+        """Return what the server answers at *path*, checked to be an *answer*."""
+        body = await self._request(method, path, **options)
         try:
-            return answer.validate_python(data)
+            return answer.validate_json(body)
         except ValidationError as exc:
             raise UpstreamError(f"{self._label} returned an unreadable answer") from exc
 
-    async def list_tags(self) -> list[ArrTag]:
+    async def list_tags(self) -> list[ArrTagRead]:
         """Return all tags configured on the Arr server, sorted by label."""
         return sorted(
             (
-                ArrTag(id=record.id, label=record.label.strip())
+                ArrTagRead(id=record.id, label=record.label.strip())
                 for record in await self._read(_TAG_LIST, "/api/v3/tag")
             ),
             key=lambda tag: tag.label.casefold(),
@@ -229,16 +207,12 @@ class ArrClient:
             imdb_ids=_known(title.imdb_id for title in tagged),
         )
 
-    async def options(self) -> ArrOptions:
+    async def quality_profiles(self) -> list[ArrTagRead]:
         """The quality profiles requests can use, by name."""
         profiles = await self._read(_PROFILE_LIST, "/api/v3/qualityprofile")
-        return ArrOptions(
-            quality_profiles=tuple(
-                sorted(
-                    (ArrTag(id=profile.id, label=profile.name) for profile in profiles),
-                    key=lambda profile: profile.label.casefold(),
-                )
-            ),
+        return sorted(
+            (ArrTagRead(id=profile.id, label=profile.name) for profile in profiles),
+            key=lambda profile: profile.label.casefold(),
         )
 
     async def root_folders(self) -> list[str]:
@@ -302,12 +276,9 @@ class ArrClient:
         for tag in await self.list_tags():
             if tag.label.casefold() == label.casefold():
                 return tag.id
-        try:
-            created = _TagRecord.model_validate(
-                await self._request("POST", "/api/v3/tag", json={"label": label})
-            )
-        except ValidationError as exc:
-            raise UpstreamError(f"{self._label} returned an unreadable tag") from exc
+        created = await self._read(
+            _TAG, "/api/v3/tag", method="POST", json={"label": label}
+        )
         return created.id
 
     async def edit_tag(

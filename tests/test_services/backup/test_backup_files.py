@@ -9,8 +9,7 @@ lazy from typing import Self, override
 
 lazy import pytest
 
-lazy from overture.schemas.backup import BackupCreatedResponse, BackupRetention
-lazy from overture.services.backup import files
+lazy from overture.schemas.backup import BackupRetention
 lazy from overture.services.backup.files import (
     BackupStore,
     DatedBackup,
@@ -164,7 +163,7 @@ async def test_create_backup_honors_configured_timezone(
     assert created.filename == "overture_20260919_030000_018122.db"
 
 
-def test_list_backups_returns_newest_first_and_ignores_other_files(
+async def test_list_backups_returns_newest_first_and_ignores_other_files(
     tmp_path: Path,
 ) -> None:
     store = _store(tmp_path)
@@ -176,7 +175,7 @@ def test_list_backups_returns_newest_first_and_ignores_other_files(
     second.write_bytes(b"22")
     ignored.write_text("ignore")
 
-    result = store.list_backups()
+    result = await store.list_backups()
 
     assert [entry.filename for entry in result] == [
         "overture_20000101_000002.db",
@@ -278,35 +277,16 @@ async def test_a_database_that_is_damaged_is_not_kept_as_a_backup(
 
     with pytest.raises(OvertureError, match="integrity check failed"):
         await store.create(retention=None)
-    assert store.list_backups() == []
+    assert await store.list_backups() == []
 
     store.database_path.write_bytes(b"no database at all" * 100)
     with pytest.raises(OvertureError, match="Could not write the backup"):
         await store.create(retention=None)
 
 
-def test_backups_that_cannot_be_read_are_not_listed(tmp_path: Path) -> None:
+async def test_backups_that_cannot_be_read_are_not_listed(tmp_path: Path) -> None:
     store = _store(tmp_path)
     store.directory.mkdir()
     (store.directory / "overture_20260101_030000.db").symlink_to(tmp_path / "gone")
 
-    assert store.list_backups() == []
-
-
-async def test_a_second_backup_is_refused_while_one_is_written(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    store = _store(tmp_path)
-    refused: list[str] = []
-
-    async def writing(*_args: object) -> BackupCreatedResponse:
-        with pytest.raises(ConflictError, match="already in progress"):
-            await store.create(retention=None, reject_if_busy=True)
-        refused.append("second")
-        raise OSError("disk full")
-
-    monkeypatch.setattr(files, "owned_thread", writing)
-
-    with pytest.raises(OvertureError, match="disk full"):
-        await store.create(retention=None, reject_if_busy=True)
-    assert refused == ["second"]
+    assert await store.list_backups() == []

@@ -88,7 +88,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2) var(--space-5);
-    margin: 0;
     flex: none;
   }
 
@@ -107,10 +106,6 @@
   .elapsed {
     margin-left: auto;
     text-align: right;
-  }
-
-  dd {
-    margin: 0;
   }
 
   .stat-value {

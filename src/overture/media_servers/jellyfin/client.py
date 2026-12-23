@@ -7,7 +7,6 @@ lazy from collections.abc import AsyncIterator
 lazy from dataclasses import dataclass, field
 lazy from http import HTTPStatus
 lazy from itertools import batched
-lazy from pathlib import PurePath, PurePosixPath, PureWindowsPath
 lazy from typing import Any, ClassVar, override
 lazy from urllib.parse import urlencode
 
@@ -46,6 +45,7 @@ lazy from overture.media_servers.wire import (
 )
 lazy from overture.schemas.art import ArtCandidate
 lazy from overture.utils.art_urls import art_preview_url, art_source_label
+lazy from overture.utils.path import server_path
 
 #: The MediaBrowser image type that holds each art type.
 IMAGE_TYPES = frozendict(
@@ -182,11 +182,6 @@ def mediabrowser_stream_metadata(item: MediaBrowserItem) -> StreamMetadata:
     for stream in streams:
         _record_mediabrowser_stream(meta, stream)
     return meta
-
-
-def _server_path(path: str) -> PurePath:
-    """Return a path as the server spells it, which may be a Windows one."""
-    return PureWindowsPath(path) if "\\" in path else PurePosixPath(path)
 
 
 def provider_ids(item: MediaBrowserItem) -> dict[str, str]:
@@ -602,7 +597,6 @@ class JellyfinClient(MediaServerHttpClient):
             results.append(
                 ServerTheme(
                     id=theme["Id"],
-                    title=theme.get("Name") or "theme",
                     path=theme.get("Path"),
                     duration=ticks / 10_000_000 if ticks is not None else None,
                 )
@@ -624,7 +618,7 @@ class JellyfinClient(MediaServerHttpClient):
         item = await self.get_item(item_id)
         if not (path := item.get("Path")):
             return
-        media = _server_path(path)
+        media = server_path(path)
         folder = media if item.get("IsFolder") else media.parent
         images = parse_wire(_IMAGES, await self._get(f"/Items/{item_id}/Images"))
         downloaded = sorted(
@@ -633,7 +627,7 @@ class JellyfinClient(MediaServerHttpClient):
                 for image in images
                 if image["ImageType"] == "Backdrop"
                 and (kept := image.get("Path"))
-                and not _server_path(kept).is_relative_to(folder)
+                and not server_path(kept).is_relative_to(folder)
             ),
             reverse=True,
         )

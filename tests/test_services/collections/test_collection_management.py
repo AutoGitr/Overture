@@ -885,7 +885,7 @@ async def test_create_edit_order_and_delete_preserve_media(
             )
             == 3
         )
-    assert manager.publisher.broadcasts[-1][0] == "collections.changed"
+    assert manager.publisher.events[-1][0] == "collections.changed"
 
 
 async def test_edits_say_whether_the_titles_a_collection_links_changed(
@@ -894,7 +894,7 @@ async def test_edits_say_whether_the_titles_a_collection_links_changed(
     identity = await create(manager)
 
     def titles() -> bool:
-        event, payload = manager.publisher.broadcasts[-1]
+        event, payload = manager.publisher.events[-1]
         assert event == "collection.updated"
         return payload["titles"]
 
@@ -2141,12 +2141,12 @@ async def test_keyword_values_list_the_common_first_and_add_tmdb_matches(
 
 
 async def test_list_arr_tags(manager: Manager) -> None:
-    radarr_tags = await manager.service.arr.radarr_tags()
+    radarr_tags = await manager.service.arr.tags(MediaType.MOVIE)
     assert len(radarr_tags) == 1
     assert radarr_tags[0].id == 1
     assert radarr_tags[0].label == "4k"
 
-    sonarr_tags = await manager.service.arr.sonarr_tags()
+    sonarr_tags = await manager.service.arr.tags(MediaType.SHOW)
     assert len(sonarr_tags) == 1
     assert sonarr_tags[0].id == 2
     assert sonarr_tags[0].label == "anime"
@@ -4475,11 +4475,11 @@ async def test_a_group_takes_a_sort_every_collection_it_holds_can_use(
 
 async def test_monitoring_tells_clients_only_the_new_flag(manager: Manager) -> None:
     identity = await create(manager)
-    manager.publisher.broadcasts.clear()
+    manager.publisher.events.clear()
 
     await manager.service.editor.set_monitored(identity, monitored=False)
 
-    assert manager.publisher.broadcasts == [
+    assert manager.publisher.events == [
         ("collection.monitored", {"collection_id": identity, "monitored": False})
     ]
 

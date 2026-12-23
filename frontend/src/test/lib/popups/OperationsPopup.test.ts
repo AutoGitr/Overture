@@ -119,8 +119,8 @@ describe("OperationsPopup tab navigation", () => {
   });
 
   it("shows running spinner badges on tab buttons when jobs are active", async () => {
-    assetsArtState.handleStarted(assetsArtEvent({}));
-    syncState.handleStarted(syncEvent({}));
+    assetsArtState.apply(assetsArtEvent("started"));
+    syncState.apply(syncEvent("started"));
 
     uiState.openOperations("renamer");
     renderWithQueryClient(OperationsPopup);

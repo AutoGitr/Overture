@@ -1,6 +1,5 @@
 """Artwork of media-server collections: candidates, uploads and matching."""
 
-lazy import logging
 lazy from collections.abc import Callable, Mapping
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
@@ -89,8 +88,6 @@ lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.threads import owned_thread
 lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
-
-logger = logging.getLogger(__name__)
 
 
 def chosen_poster_style(

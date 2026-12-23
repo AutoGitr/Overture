@@ -26,7 +26,6 @@ lazy from overture.domain import (
     JobType,
     ServerAsset,
 )
-lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.repositories.downloads import DownloadJobRepository
 lazy from overture.schemas.art import SaveCollectionArtRequest
@@ -310,17 +309,7 @@ class DownloadRunner:
         if job.status is not JobStatus.DONE or not written:
             return
         for copy in copies:
-            try:
-                await copy.provider.refresh_item(
-                    copy.server_item_id, unlock=_replaced_assets(job)
-                )
-            except MediaServerError as exc:
-                logger.warning(
-                    "Could not refresh %s on %s: %s",
-                    item.title,
-                    copy.provider.server.title,
-                    exc,
-                )
+            await copy.refresh(item.title, unlock=_replaced_assets(job))
 
     async def _start_job(
         self, job_id: str

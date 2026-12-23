@@ -13,10 +13,11 @@ lazy from pydantic import (
 )
 
 lazy from overture.config import Settings
-lazy from overture.domain import MediaType
+lazy from overture.domain import Integration, MediaType
 lazy from overture.integrations.http import (
     ClientFactory,
     LazyClient,
+    QueryParams,
     RequestLimiter,
     create_client,
     request_with_retry,
@@ -46,6 +47,9 @@ class _ListPage(BaseModel):
         return self
 
 
+_LIST_PAGE = TypeAdapter(_ListPage)
+
+
 class MdblistList(BaseModel):
     """A public MDBList list that a search found."""
 
@@ -56,7 +60,7 @@ class MdblistList(BaseModel):
     mediatype: str | None = None
 
 
-_LIST_RESULTS: TypeAdapter[list[MdblistList]] = TypeAdapter(list[MdblistList])
+_LIST_RESULTS = TypeAdapter(list[MdblistList])
 
 
 class _ListInfo(BaseModel):
@@ -64,7 +68,7 @@ class _ListInfo(BaseModel):
 
 
 # MDBList answers a list lookup with a one-element array.
-_LIST_INFO: TypeAdapter[list[_ListInfo]] = TypeAdapter(list[_ListInfo])
+_LIST_INFO = TypeAdapter(list[_ListInfo])
 
 
 class MDBListClient:
@@ -91,77 +95,75 @@ class MDBListClient:
         """Close the owned HTTP client."""
         await self._client.close()
 
-    async def search_lists(self, query: str) -> list[MdblistList]:
-        """Return the public lists MDBList names like *query*.
+    async def _read[T](
+        self,
+        answer: TypeAdapter[T],
+        path: str,
+        params: QueryParams | None = None,
+        *,
+        failure: str,
+    ) -> T:
+        """Return what MDBList holds at *path*, checked to be an *answer*.
 
         Raises:
-            UpstreamError: When MDBList cannot answer.
-        """
-        try:
-            response = await request_with_retry(
-                await self._client.get(),
-                "GET",
-                "/lists/search",
-                params={"query": query},
-                limiter=self._limiter,
-            )
-            response.raise_for_status()
-            return _LIST_RESULTS.validate_python(response.json())
-        except (httpx2.HTTPError, ValueError, ValidationError) as exc:
-            raise UpstreamError("MDBList could not search lists") from exc
-
-    async def description(self, identifier: str) -> str | None:
-        """Return a list's description, if its author wrote one and a key is set.
-
-        Raises:
-            UpstreamError: When MDBList cannot answer.
+            ConflictError: When no key is set.
+            UpstreamError: Saying *failure*, when MDBList cannot answer.
         """
         if not self._config.mdblist_configured:
-            return None
+            raise ConflictError(Integration.MDBLIST.setup)
         try:
             response = await request_with_retry(
                 await self._client.get(),
                 "GET",
-                f"/lists/{mdblist_identifier(identifier)}",
+                path,
+                params=params,
                 limiter=self._limiter,
             )
             response.raise_for_status()
-            found = _LIST_INFO.validate_python(response.json())
-        except (httpx2.HTTPError, ValueError, ValidationError) as exc:
-            raise UpstreamError("MDBList could not describe the list") from exc
-        return (
-            next((info.description.strip() for info in found if info.description), None)
-            or None
+            return answer.validate_json(response.content)
+        except (httpx2.HTTPError, ValidationError) as exc:
+            raise UpstreamError(failure) from exc
+
+    async def search_lists(self, query: str) -> list[MdblistList]:
+        """Return the public lists MDBList names like *query*."""
+        return await self._read(
+            _LIST_RESULTS,
+            "/lists/search",
+            {"query": query},
+            failure="MDBList could not search lists",
+        )
+
+    async def description(self, identifier: str) -> str | None:
+        """Return a list's description, if its author wrote one and a key is set."""
+        if not self._config.mdblist_configured:
+            return None
+        found = await self._read(
+            _LIST_INFO,
+            f"/lists/{mdblist_identifier(identifier)}",
+            failure="MDBList could not describe the list",
+        )
+        return next(
+            (text for info in found if (text := (info.description or "").strip())), None
         )
 
     async def tmdb_ids(self, identifier: str, media_type: MediaType) -> list[int]:
         """Return a complete list or fail before destructive membership changes."""
-        if not self._config.MDBLIST_API_KEY.get_secret_value():
-            raise ConflictError("Set MDBLIST_API_KEY to sync MDBList collections")
         identifier = mdblist_identifier(identifier)
         ids: dict[int, None] = {}
         previous: tuple[int, ...] | None = None
         for offset in range(0, 100 * _PAGE_SIZE, _PAGE_SIZE):
-            try:
-                response = await request_with_retry(
-                    await self._client.get(),
-                    "GET",
-                    f"/lists/{identifier}/items",
-                    params={
-                        "limit": _PAGE_SIZE,
-                        "offset": offset,
-                        "unified": "false",
-                        "sort": "rank",
-                        "order": "asc",
-                    },
-                    limiter=self._limiter,
-                )
-                response.raise_for_status()
-                page = _ListPage.model_validate(response.json())
-            except (httpx2.HTTPError, ValueError, ValidationError) as exc:
-                raise UpstreamError(
-                    "MDBList could not return a complete list; membership was kept"
-                ) from exc
+            page = await self._read(
+                _LIST_PAGE,
+                f"/lists/{identifier}/items",
+                {
+                    "limit": _PAGE_SIZE,
+                    "offset": offset,
+                    "unified": "false",
+                    "sort": "rank",
+                    "order": "asc",
+                },
+                failure="MDBList could not return a complete list; membership was kept",
+            )
             items = page.movies if media_type is MediaType.MOVIE else page.shows
             current = tuple(item.id for item in items)
             if current and current == previous:

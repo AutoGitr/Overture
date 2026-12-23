@@ -66,6 +66,7 @@ lazy from overture.services.art.candidates import (
     CandidateSources,
 )
 lazy from overture.services.art.matcher import ArtMatcher, CandidateComparison
+lazy from overture.services.art.matcher_cache import ArtMatcherCache
 lazy from overture.services.art.service import ArtService
 lazy from overture.services.asset_reads import assets_read
 lazy from overture.services.downloads.queue import DownloadQueue
@@ -82,11 +83,11 @@ lazy from overture.utils.errors import (
 )
 lazy from overture.utils.generated_art import FONT_FILES, font_coverage, render_art
 lazy from overture.utils.image import THUMB_EXTENSION
+lazy from overture.utils.image_fetch import FetchedImage
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.asset_run_helpers import enable_catalog
 lazy from tests.helpers.collection_fakes import (
     FakeCollections,
-    FakePublisher,
     Provider,
 )
 lazy from tests.helpers.collection_helpers import (
@@ -96,7 +97,12 @@ lazy from tests.helpers.collection_helpers import (
 )
 lazy from tests.helpers.factories import seed_asset, server_ref
 lazy from tests.helpers.mediux import no_mediux
-lazy from tests.helpers.runtime_helpers import NoopProviderRegistry, art_service, unused
+lazy from tests.helpers.runtime_helpers import (
+    NoopProviderRegistry,
+    RecordingPublisher,
+    art_service,
+    unused,
+)
 
 URL = "https://image.tmdb.org/t/p/original/collection.jpg"
 TPDB = "https://theposterdb.com/api/assets/2503"
@@ -111,9 +117,23 @@ class Hashes(ImageWorkers):
         return "a" * 64
 
 
+class RemoteImages(ArtMatcherCache):
+    """Every link leads to one image."""
+
+    def __init__(self, data: bytes) -> None:
+        self._data = data
+
+    @override
+    async def fetch(self, url: str) -> FetchedImage:
+        return FetchedImage(self._data, "image/jpeg")
+
+
 class Matcher(ArtMatcher):
-    def __init__(self) -> None:
+    """Finds every candidate close to the reference, and *image* behind its link."""
+
+    def __init__(self, image: bytes = b"") -> None:
         self.image_workers = Hashes()
+        self._cache = RemoteImages(image)
 
     @override
     async def match_candidates(
@@ -125,15 +145,8 @@ class Matcher(ArtMatcher):
     ) -> CandidateComparison:
         assert reference_phash == "a" * 64
         assert threshold == 5
-        return CandidateComparison(candidates, 0, len(candidates), 0)
-
-    @override
-    async def annotate_perfect(
-        self, content_hash: str, matches: list[ArtCandidate]
-    ) -> list[str]:
-        for match in matches:
-            match.perfect_match = True
-        return []
+        close = [each.model_copy(update={"hamming": 0}) for each in candidates]
+        return CandidateComparison(close, 0, len(candidates), 0)
 
 
 class Candidates(ArtCandidates):
@@ -218,7 +231,7 @@ async def test_collection_art_upload_records_validated_bytes_and_shared_slot(
     image_bytes = data.getvalue()
     images = Images(image_bytes)
     provider = ArtProvider(app_config)
-    publisher = FakePublisher()
+    publisher = RecordingPublisher()
 
     async def public(_url: str) -> bool:
         return False
@@ -245,7 +258,7 @@ async def test_collection_art_upload_records_validated_bytes_and_shared_slot(
         app_config=app_config,
         database=database,
         asset_storage=AssetStorage(app_config=app_config),
-        matcher=Matcher(),
+        matcher=Matcher(image_bytes),
         image_workers=Hashes(),
         downloads=unused(DownloadQueue),
         publisher=publisher,
@@ -292,7 +305,7 @@ async def test_collection_art_upload_records_validated_bytes_and_shared_slot(
                 server_ref(row, ServerAsset.POSTER)
                 == "https://plex.test/library/metadata/box/thumb/1"
             )
-        assert publisher.broadcasts[-1] == (
+        assert publisher.events[-1] == (
             "collection.updated",
             {"collection_id": 1, "titles": False},
         )
@@ -393,7 +406,7 @@ async def test_adopting_a_collection_image_keeps_it_delivered_without_an_upload(
         matcher=Matcher(),
         image_workers=Hashes(),
         downloads=unused(DownloadQueue),
-        publisher=FakePublisher(),
+        publisher=RecordingPublisher(),
         provider_registry=NoopProviderRegistry(provider),
         candidates=Candidates(),
         image_clients=images,
@@ -462,7 +475,7 @@ async def test_an_uploaded_collection_image_is_shown_from_the_cache_and_sent_aga
         matcher=Matcher(),
         image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         downloads=unused(DownloadQueue),
-        publisher=FakePublisher(),
+        publisher=RecordingPublisher(),
         provider_registry=NoopProviderRegistry(provider),
         candidates=Candidates(),
         image_clients=unused(ProxyClientManager),
@@ -544,7 +557,7 @@ async def test_an_inactive_collection_records_its_art_for_the_sync_that_restores
         matcher=Matcher(),
         image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         downloads=unused(DownloadQueue),
-        publisher=FakePublisher(),
+        publisher=RecordingPublisher(),
         provider_registry=NoopProviderRegistry(provider),
         candidates=Candidates(),
         image_clients=unused(ProxyClientManager),
@@ -693,7 +706,7 @@ async def test_generated_art_is_offered_chosen_and_generated_again_for_a_new_tit
         matcher=Matcher(),
         image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         downloads=unused(DownloadQueue),
-        publisher=FakePublisher(),
+        publisher=RecordingPublisher(),
         provider_registry=NoopProviderRegistry(provider),
         candidates=Candidates(),
         image_clients=unused(ProxyClientManager),
@@ -839,7 +852,7 @@ async def test_generated_backgrounds_never_show_text_and_title_only_posters_stay
         matcher=Matcher(),
         image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         downloads=unused(DownloadQueue),
-        publisher=FakePublisher(),
+        publisher=RecordingPublisher(),
         provider_registry=NoopProviderRegistry(provider),
         candidates=Candidates(),
         image_clients=unused(ProxyClientManager),
@@ -1000,7 +1013,7 @@ async def _on_two_servers(
     database: Database,
     app_config: Settings,
     registry: TwoServers,
-    publisher: FakePublisher | None = None,
+    publisher: RecordingPublisher | None = None,
 ) -> ArtService:
     """Store a collection whose poster both servers' copies show."""
     async with database.write_session() as session:
@@ -1044,7 +1057,7 @@ async def _on_two_servers(
         matcher=unused(ArtMatcher),
         image_workers=ImageWorkers(app_config.IMAGE_WORKERS),
         downloads=unused(DownloadQueue),
-        publisher=publisher or FakePublisher(),
+        publisher=publisher or RecordingPublisher(),
         provider_registry=registry,
         candidates=unused(ArtCandidates),
         image_clients=unused(ProxyClientManager),
@@ -1093,7 +1106,7 @@ async def test_deleting_collection_art_deletes_every_copys(
 async def test_a_copy_that_deleted_its_art_before_another_failed_is_recorded(
     tmp_path: Path, database: Database, app_config: Settings
 ) -> None:
-    publisher = FakePublisher()
+    publisher = RecordingPublisher()
     service = await _on_two_servers(
         tmp_path,
         database,
@@ -1114,13 +1127,13 @@ async def test_a_copy_that_deleted_its_art_before_another_failed_is_recorded(
     # The removal failed, so the selection stays; the sync sends it back.
     assert poster.upload_hash == "kept"
     assert _missing_from(poster) == [1]
-    assert publisher.broadcasts == [UPDATED]
+    assert publisher.events == [UPDATED]
 
 
 async def test_art_a_copy_took_before_another_failed_is_recorded_as_chosen(
     tmp_path: Path, database: Database, app_config: Settings
 ) -> None:
-    publisher = FakePublisher()
+    publisher = RecordingPublisher()
     plex = ArtProvider(app_config)
     service = await _on_two_servers(
         tmp_path,
@@ -1142,7 +1155,7 @@ async def test_art_a_copy_took_before_another_failed_is_recorded_as_chosen(
     poster = await _poster(database)
     assert len(plex.uploads) == 1
     assert poster.upload_hash == upload.upload_hash
-    assert publisher.broadcasts == [UPDATED]
+    assert publisher.events == [UPDATED]
     assert _missing_from(poster) == [2]
 
 
@@ -1182,7 +1195,7 @@ async def make_art(
             matcher=Matcher(),
             image_workers=Hashes(),
             downloads=unused(DownloadQueue),
-            publisher=FakePublisher(),
+            publisher=RecordingPublisher(),
             provider_registry=registry,
             candidates=Candidates(),
             image_clients=images,
@@ -1338,7 +1351,7 @@ async def test_a_collection_without_an_image_or_a_rule_refuses_what_needs_one(
 async def test_a_failure_before_any_copy_changed_records_nothing(
     tmp_path: Path, database: Database, app_config: Settings, poster_bytes: bytes
 ) -> None:
-    publisher = FakePublisher()
+    publisher = RecordingPublisher()
     service = await _on_two_servers(
         tmp_path,
         database,
@@ -1361,7 +1374,7 @@ async def test_a_failure_before_any_copy_changed_records_nothing(
         )
 
     assert (await _poster(database)).upload_hash == "kept"
-    assert publisher.broadcasts == []
+    assert publisher.events == []
 
 
 class Portraits(TMDBClient):

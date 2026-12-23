@@ -51,7 +51,7 @@ class SavedScheduleRepository:
         *,
         kind: ScheduleKind,
         name: str,
-        exclude_id: int | None = None,
+        exclude_id: int | None,
     ) -> bool:
         """Return whether a kind already uses *name*, ignoring case.
 

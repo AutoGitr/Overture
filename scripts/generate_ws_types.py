@@ -272,8 +272,7 @@ def render_ws_types() -> str:
     document = _openapi_document()
     renderer = TypeScriptRenderer(shared_types=openapi_schema_names(document))
     payload_type_by_event: dict[str, str] = {}
-    for event, definition in EVENT_REGISTRY.items():
-        model = definition.payload_model
+    for event, model in EVENT_REGISTRY.items():
         if model is None:
             payload_type_by_event[event] = "null"
             continue

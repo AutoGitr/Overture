@@ -1,5 +1,6 @@
 """FastAPI application coverage using TestClient."""
 
+lazy import asyncio
 lazy from collections import deque
 lazy from collections.abc import Awaitable, Callable, Iterator, Sequence
 lazy from pathlib import Path
@@ -322,40 +323,6 @@ def test_password_reset_rejects_old_session_for_http_and_websocket(
         restarted.close()
 
 
-async def test_websocket_ignores_non_object_client_messages(
-    tmp_path: Path, *, app_config: Settings, session_token: str, database: Database
-) -> None:
-    class MalformedClient:
-        def __init__(self) -> None:
-            self.accepted = False
-            self.cookies = {"overture_token": session_token}
-            self.headers = {"origin": "http://testserver", "host": "testserver"}
-            self.url = type("Url", (), {"scheme": "ws"})()
-            self.messages: deque[object] = deque([[]])
-
-        async def accept(self) -> None:
-            self.accepted = True
-
-        async def receive_json(self) -> object:
-            if self.messages:
-                return self.messages.popleft()
-            raise WebSocketDisconnect
-
-    client = MalformedClient()
-    manager = ConnectionManager()
-    runtime = make_runtime(
-        config_dir=tmp_path,
-        websockets=manager,
-        app_config=app_config,
-        database=database,
-    )
-
-    await websocket_endpoint(cast("WebSocket", client), runtime)
-
-    assert client.accepted is True
-    assert manager.active_connections == 0
-
-
 def test_provider_art_rejects_invalid_type(
     client: TestClient, *, session_token: str
 ) -> None:
@@ -434,6 +401,7 @@ class ScriptedClient:
         self.headers = {"origin": "http://testserver", "host": "testserver"}
         self.url = SimpleNamespace(scheme="ws")
         self.messages = deque(messages)
+        self.sent: list[str] = []
         self.closed: list[int] = []
         self._on_accept = on_accept
 
@@ -445,14 +413,40 @@ class ScriptedClient:
         del reason
         self.closed.append(code)
 
-    async def send_text(self, _text: str) -> None:
-        pass
+    async def send_text(self, text: str) -> None:
+        self.sent.append(text)
 
     async def receive_json(self) -> object:
         message = self.messages.popleft() if self.messages else WebSocketDisconnect()
         if isinstance(message, Exception):
             raise message
         return message
+
+
+async def _receives(client: ScriptedClient, manager: ConnectionManager) -> bool:
+    """Whether *client* is still sent what *manager* broadcasts."""
+    sent = len(client.sent)
+    await manager.broadcast("collections.changed")
+    await asyncio.sleep(0)
+    return len(client.sent) > sent
+
+
+async def test_a_message_that_is_no_object_is_ignored(
+    tmp_path: Path, *, app_config: Settings, session_token: str, database: Database
+) -> None:
+    client = ScriptedClient(session_token, [])
+    manager = ConnectionManager()
+    runtime = make_runtime(
+        config_dir=tmp_path,
+        websockets=manager,
+        app_config=app_config,
+        database=database,
+    )
+
+    await websocket_endpoint(cast("WebSocket", client), runtime)
+
+    assert not client.messages
+    assert not await _receives(client, manager)
 
 
 async def test_a_browser_may_ask_for_the_state_again(
@@ -462,7 +456,7 @@ async def test_a_browser_may_ask_for_the_state_again(
 
     class Hub(ConnectionManager):
         @override
-        async def send_realtime_snapshot(self, websocket: Any, builder: Any) -> None:
+        async def send_snapshot(self, websocket: Any, capture: Any) -> None:
             sent.append(websocket)
 
     client = ScriptedClient(session_token, {"event": "client.resync"})
@@ -498,7 +492,7 @@ async def test_an_expired_session_or_a_broken_message_ends_the_socket(
 
     await websocket_endpoint(cast("WebSocket", client), runtime)
 
-    assert manager.active_connections == 0
+    assert not await _receives(client, manager)
     assert (code in client.closed) is (code is not None)
 
 
@@ -521,4 +515,4 @@ async def test_a_session_revoked_while_its_socket_connects_receives_nothing(
     await websocket_endpoint(cast("WebSocket", client), runtime)
 
     assert len(client.messages) == 1
-    assert manager.active_connections == 0
+    assert not await _receives(client, manager)

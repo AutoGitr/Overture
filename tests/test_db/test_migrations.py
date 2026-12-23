@@ -3359,6 +3359,87 @@ def test_a_group_takes_back_the_separator_it_lost() -> None:
         ).all() == [(1, "separator"), (2, "regular")]
 
 
+def test_stored_runs_keep_only_the_figures_their_events_carry() -> None:
+    job = {"kind": "audit", "status": "completed", "error": None}
+    kept = {
+        "run_id": "audit",
+        "started_at": "2026-12-01T10:00:00Z",
+        "finished_at": "2026-12-01T10:05:00Z",
+        "done": 3,
+        "total": 3,
+        "log_outcomes": {"Mismatch": 1},
+        "log_targets": {"Mismatch": 1},
+    }
+    retired = {
+        "schedule": None,
+        "results_found": 1,
+        "issues_found": None,
+        "log_total": 1,
+        "total_folders": None,
+        "scheduled": False,
+        "filename": "overture.db",
+        "stats": {"entries": 1},
+    }
+    finding = {"kind": "theme", "item_id": 1, "theme_id": "7"}
+    issue = {"current_path": "/media/a.jpg", "theme_title": "kept"}
+    with _at_revision("a9d4c6e1f837") as (conn, config):
+        for kind, payload in (
+            ("audit", finding | {"theme_title": "Main title"}),
+            ("renamer", issue),
+        ):
+            conn.exec_driver_sql(
+                "INSERT INTO job_runs (id, kind, started_at, event, summary, total, "
+                "log_total, cleared) VALUES (?, ?, '2026-12-01', 'finished', ?, "
+                "1, 1, 0)",
+                (
+                    kind,
+                    kind,
+                    json.dumps(
+                        kept | retired | {"job": job | {"id": None, "target": None}}
+                    ),
+                ),
+            )
+            conn.exec_driver_sql(
+                "INSERT INTO job_results (run_id, ordinal, payload) VALUES (?, 0, ?)",
+                (kind, json.dumps(payload)),
+            )
+        conn.exec_driver_sql(
+            "INSERT INTO catalog_items (media_type, tmdb_id, title, no_theme, "
+            "catalog_synced_at) VALUES ('movie', 1, 'Alien', 0, '2026-12-01')"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO catalog_collections (tmdb_id, title, no_theme, "
+            "catalog_synced_at) VALUES (10, 'Saga', 0, '2026-12-01')"
+        )
+
+        def documents(statement: str) -> list[object]:
+            return [
+                json.loads(value)
+                for value in conn.exec_driver_sql(statement).scalars().all()
+            ]
+
+        def catalog_rows() -> list[dict[str, object]]:
+            return [
+                dict(row)
+                for statement in (
+                    "SELECT * FROM catalog_items",
+                    "SELECT * FROM catalog_collections",
+                )
+                for row in conn.exec_driver_sql(statement).mappings()
+            ]
+
+        command.upgrade(config, "b6e3f9a1d528")
+        assert documents("SELECT summary FROM job_runs") == [kept | {"job": job}] * 2
+        findings = "SELECT payload FROM job_results ORDER BY run_id"
+        assert documents(findings) == [finding, issue]
+        assert [row["title"] for row in catalog_rows()] == ["Alien", "Saga"]
+        assert not any("catalog_synced_at" in row for row in catalog_rows())
+
+        command.downgrade(config, "a9d4c6e1f837")
+        assert [row["catalog_synced_at"] for row in catalog_rows()] == [None, None]
+        assert documents(findings) == [finding, issue]
+
+
 def test_the_alembic_command_migrates_the_configured_database(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

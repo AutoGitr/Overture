@@ -32,11 +32,10 @@ describe("AssetsResultsView", () => {
   });
 
   it("gives each workflow that ran its own panel and log", () => {
-    assetsArtState.handleStarted(assetsArtEvent({ run_id: "art", log_total: 0 }));
-    assetsArtState.handleProgress(
-      assetsArtEvent({
+    assetsArtState.apply(assetsArtEvent("started", { run_id: "art" }));
+    assetsArtState.apply(
+      assetsArtEvent("progress", {
         run_id: "art",
-        log_total: 1,
         log: logEntry("Queued", "Alien (poster)", "d=3 from tmdb; 1000x1500"),
       }),
     );
@@ -48,9 +47,13 @@ describe("AssetsResultsView", () => {
   });
 
   it("counts only the queued downloads that have not settled", () => {
-    assetsThemesState.handleStarted(assetsThemesEvent({ total: 3 }));
-    assetsThemesState.handleProgress(
-      assetsThemesEvent({ done: 2, settled: 1, log_targets: { Queued: 2, Downloaded: 1 } }),
+    assetsThemesState.apply(assetsThemesEvent("started", { total: 3 }));
+    assetsThemesState.apply(
+      assetsThemesEvent("progress", {
+        done: 2,
+        settled: 1,
+        log_targets: { Queued: 2, Downloaded: 1 },
+      }),
     );
 
     render(AssetsResultsView);
@@ -69,27 +72,27 @@ describe("AssetsResultsView", () => {
 
   it("holds a row per lane worker from a run's first download until it ends", async () => {
     settingsState.load(appSettings({ art_download_workers: 2 }));
-    assetsArtState.handleStarted(assetsArtEvent({ total: 3 }));
-    assetsThemesState.handleStarted(assetsThemesEvent({ total: 1 }));
+    assetsArtState.apply(assetsArtEvent("started", { total: 3 }));
+    assetsThemesState.apply(assetsThemesEvent("started", { total: 1 }));
     render(AssetsResultsView);
     expect(screen.queryByText("Idle")).not.toBeInTheDocument();
 
-    assetsArtState.handleProgress(
-      assetsArtEvent({ done: 3, settled: 0, log_targets: { Queued: 3 } }),
+    assetsArtState.apply(
+      assetsArtEvent("progress", { done: 3, settled: 0, log_targets: { Queued: 3 } }),
     );
-    assetsThemesState.handleProgress(
-      assetsThemesEvent({ done: 1, settled: 0, log_targets: { Queued: 1 } }),
+    assetsThemesState.apply(
+      assetsThemesEvent("progress", { done: 1, settled: 0, log_targets: { Queued: 1 } }),
     );
     downloadState.handleStarted(itemDownload("art-1", 1, "started"));
     await tick();
     expect(within(panel("Art")).getAllByText("Idle")).toHaveLength(1);
     expect(within(panel("Themes")).getAllByText("Idle")).toHaveLength(1);
 
-    assetsArtState.handleCompleted(
-      assetsArtEvent({ done: 3, settled: 2, log_targets: { Queued: 3 } }),
+    assetsArtState.apply(
+      assetsArtEvent("completed", { done: 3, settled: 2, log_targets: { Queued: 3 } }),
     );
-    assetsThemesState.handleCompleted(
-      assetsThemesEvent({ done: 1, settled: 1, log_targets: { Queued: 1 } }),
+    assetsThemesState.apply(
+      assetsThemesEvent("completed", { done: 1, settled: 1, log_targets: { Queued: 1 } }),
     );
     await tick();
     expect(screen.queryByText("Idle")).not.toBeInTheDocument();

@@ -26,6 +26,7 @@ lazy from overture.domain import (
     ArtGeneration,
     ArtStyle,
     FilterField,
+    MediaType,
 )
 lazy from overture.routers.auth import READS_ONLY, media_server_router
 lazy from overture.routers.parameters import (
@@ -265,13 +266,13 @@ async def save_collection_group_policy(
 @router.get("/tags/radarr", responses=SERVICE_RESPONSES)
 async def list_radarr_tags(arr: CollectionArrDep) -> list[ArrTagRead]:
     """Return available Radarr tags when Radarr is configured."""
-    return await arr.radarr_tags()
+    return await arr.tags(MediaType.MOVIE)
 
 
 @router.get("/tags/sonarr", responses=SERVICE_RESPONSES)
 async def list_sonarr_tags(arr: CollectionArrDep) -> list[ArrTagRead]:
     """Return available Sonarr tags when Sonarr is configured."""
-    return await arr.sonarr_tags()
+    return await arr.tags(MediaType.SHOW)
 
 
 @router.get("/presets")

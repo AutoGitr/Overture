@@ -24,24 +24,15 @@ _SEASON_FOLDER_RE = re.compile(
     r"(?:Season\s*(?P<num>\d+)|Specials|Season\s*Specials)",
     re.IGNORECASE,
 )
-_SEASON_POSTER_RE = re.compile(r"Season\d{2}\.(?:jpg|jpeg|png)", re.IGNORECASE)
-_SEASON_SPECIALS_RE = re.compile(
-    r"season-specials-poster\.(?:jpg|jpeg|png)", re.IGNORECASE
+#: The names Overture may write: an item's or season's image, or its theme.
+_ASSET_NAME_RE = re.compile(
+    r"(?:poster|background|Season\d{2}|season-specials-poster)\.(?:jpg|jpeg|png)"
+    rf"|{re.escape(THEME_FILENAME)}",
+    re.IGNORECASE,
 )
 
-_CANONICAL_ASSET_NAMES = {
-    filename.lower()
-    for candidates in ITEM_ASSET_CANDIDATES.values()
-    for filename in candidates
-}
-_CANONICAL_ASSET_NAMES.update({"poster.jpeg", "background.jpeg"})
 
-
-def season_poster_filename(
-    server: ServerType,
-    season_num: int | None,
-    ext: str,
-) -> str:
+def season_poster_filename(server: ServerType, season_num: int, ext: str) -> str:
     """Return the canonical season-poster filename for a kind of media server."""
     if season_num == 0:
         return f"season-specials-poster{ext}"
@@ -50,30 +41,15 @@ def season_poster_filename(
     return f"poster{ext}"
 
 
-def _season_poster_candidate_bases(server: ServerType, season_num: int) -> list[str]:
-    """Return accepted season-poster stems, preferred first."""
-    if season_num == 0:
-        return ["season-specials-poster"]
-    if server is not ServerType.PLEX:
-        return [
-            "poster",
-            f"Season{season_num:02d}",
-            f"season{season_num:02d}-poster",
-        ]
-    return [
-        f"Season{season_num:02d}",
-        "poster",
-        f"season{season_num:02d}-poster",
-    ]
-
-
 def season_poster_candidates(server: ServerType, season_num: int) -> list[str]:
     """Return accepted season-poster filenames, preferred first."""
-    return [
-        f"{base}{ext}"
-        for base in _season_poster_candidate_bases(server, season_num)
-        for ext in SAVED_EXTENSIONS
-    ]
+    if season_num == 0:
+        stems = ["season-specials-poster"]
+    else:
+        stems = [f"Season{season_num:02d}", "poster", f"season{season_num:02d}-poster"]
+        if server is not ServerType.PLEX:
+            stems[:2] = "poster", stems[0]
+    return [f"{stem}{ext}" for stem in stems for ext in SAVED_EXTENSIONS]
 
 
 def parse_season_num(folder_name: str) -> int | None:
@@ -109,11 +85,4 @@ def is_theme_file(name: str | Path) -> bool:
 
 def is_safe_asset_target(path: str | Path) -> bool:
     """Return whether a path uses an accepted managed-asset filename."""
-    candidate = Path(path)
-    if candidate.suffix.lower() not in IMAGE_EXTENSIONS | AUDIO_EXTENSIONS:
-        return False
-    if candidate.name.lower() in _CANONICAL_ASSET_NAMES:
-        return True
-    if _SEASON_POSTER_RE.fullmatch(candidate.name):
-        return True
-    return bool(_SEASON_SPECIALS_RE.fullmatch(candidate.name))
+    return _ASSET_NAME_RE.fullmatch(Path(path).name) is not None

@@ -117,8 +117,8 @@ class StagedListing:
         return await owned_thread(self._count)
 
     def _count(self) -> int:
-        row = self.connection.execute("SELECT count(*) FROM items").fetchone()
-        return int(row[0]) if row else 0
+        [count] = self.connection.execute("SELECT count(*) FROM items").fetchone()
+        return int(count)
 
     async def batch(self, after_rowid: int) -> list[tuple[int, ServerItem]]:
         """Return the next page of items after *after_rowid*, with their row IDs."""

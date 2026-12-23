@@ -182,13 +182,7 @@
     {/if}
     <span class="facts" title={facts}>{facts}</span>
   </header>
-  <DataStatus
-    label={row.title}
-    error={query.error}
-    loading={query.isFetching}
-    hasData={query.data !== undefined}
-    onretry={async () => query.refetch()}
-  />
+  <DataStatus label={row.title} {query} />
   {#if query.data}
     <div class="images" style:gap="{SET_GAP}px">
       {#each pieces as piece, index (keyOf(piece.slot))}
@@ -285,7 +279,6 @@
     align-items: center;
     justify-content: center;
     min-width: 0;
-    padding: 0;
     overflow: hidden;
     border-radius: var(--radius-md);
     background: var(--bg-tertiary);

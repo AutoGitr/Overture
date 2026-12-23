@@ -1,7 +1,6 @@
 """Durable lifecycle summaries, progress logs and findings for managed jobs."""
 
-lazy from datetime import datetime
-lazy from typing import Any
+lazy from collections.abc import Sequence
 lazy from weakref import WeakValueDictionary
 
 lazy from sqlalchemy import ColumnElement
@@ -10,14 +9,18 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.db.models.job_result import JobLogLine, JobResult, JobRun
 lazy from overture.db.session import Database
-lazy from overture.domain import JobKind, JobOutcome
+lazy from overture.domain import JobOutcome, LifecycleStatus
 lazy from overture.jobs.lifecycle import INTERRUPTED_MESSAGE
 lazy from overture.jobs.progress_log import log_entry
 lazy from overture.schemas.base import StrictBaseModel
+lazy from overture.schemas.common import JobEnvelope
 lazy from overture.schemas.job_log import JobLogEntry
 lazy from overture.schemas.job_snapshots import JobLogPage, JobResults
 lazy from overture.utils.errors import NotFoundError
 lazy from overture.utils.time import utc_now
+
+#: What a run streams to its own table rather than keeping in its summary.
+STREAMED_KEYS = {"results"}
 
 
 class UnwrittenLog:
@@ -48,21 +51,21 @@ _LIVE_LOGS: WeakValueDictionary[str, UnwrittenLog] = WeakValueDictionary()
 
 async def persist(
     database: Database,
-    *,
-    run_id: str,
-    kind: JobKind,
-    started_at: datetime,
     event: str,
-    summary: dict[str, Any],
-    results: list[StrictBaseModel],
-    log: list[JobLogEntry],
+    published: JobEnvelope,
+    *,
+    results: Sequence[StrictBaseModel] = (),
+    log: Sequence[JobLogEntry] = (),
 ) -> None:
-    """Append one bounded batch and update its run summary atomically.
+    """Write a run as its *published* event leaves it, with one bounded batch.
 
-    A kind shows only its latest run, so the first write of a run deletes the
-    kind's earlier ones with their logs and findings.
+    The *results* and *log* lines are appended to the run's own. A kind shows
+    only its latest run, so the first write of a run deletes the kind's earlier
+    ones with their logs and findings.
     """
+    run_id, kind = published.run_id, published.job.kind
     # Serialised through their schemas, which redact, before the write lock.
+    summary = published.model_dump(mode="json", exclude=STREAMED_KEYS)
     payloads = [result.model_dump(mode="json") for result in results]
     async with database.write_session() as session:
         run = await session.get(JobRun, run_id)
@@ -71,7 +74,7 @@ async def persist(
             run = JobRun(
                 id=run_id,
                 kind=kind,
-                started_at=started_at,
+                started_at=published.started_at,
                 event=event,
             )
             session.add(run)
@@ -97,8 +100,7 @@ async def persist(
             )
             run.total += 1
         run.event = event
-        finished_at = summary.get("finished_at")
-        run.finished_at = datetime.fromisoformat(finished_at) if finished_at else None
+        run.finished_at = published.finished_at
         run.summary = summary
         session.add(run)
 
@@ -218,12 +220,12 @@ async def interrupt_unfinished(database: Database) -> None:
         finished_at = utc_now()
         for run in runs:
             run.finished_at = finished_at
-            run.event = run.event.rsplit(".", 1)[0] + ".stopped"
+            run.event = f"{run.kind.event_prefix}.{LifecycleStatus.STOPPED}"
             summary = dict(run.summary)
             summary["finished_at"] = finished_at.isoformat()
             summary["job"] = {
-                **summary.get("job", {}),
-                "status": "stopped",
+                **summary["job"],
+                "status": LifecycleStatus.STOPPED,
                 "error": {"message": INTERRUPTED_MESSAGE},
             }
             entry = log_entry(
@@ -239,9 +241,8 @@ async def interrupt_unfinished(database: Database) -> None:
             )
             run.log_total += 1
             summary["log"] = entry
-            summary["log_total"] = run.log_total
             for key in ("log_outcomes", "log_targets"):
-                counts: dict[str, int] = summary.get(key) or {}
+                counts: dict[str, int] = summary[key]
                 summary[key] = {
                     **counts,
                     JobOutcome.SKIPPED: counts.get(JobOutcome.SKIPPED, 0) + 1,

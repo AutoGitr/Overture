@@ -42,13 +42,7 @@
 
 <div class="season-grid">
   {#if item}
-    <DataStatus
-      label="seasons"
-      error={seasonsQuery.error}
-      loading={seasonsQuery.isFetching}
-      hasData={seasonsQuery.data !== undefined}
-      onretry={async () => seasonsQuery.refetch()}
-    />
+    <DataStatus label="seasons" query={seasonsQuery} />
   {/if}
   {#if seasonsLoaded && seasons.length === 0}
     <div class="empty-state">

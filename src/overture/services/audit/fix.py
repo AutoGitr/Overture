@@ -32,7 +32,7 @@ lazy from overture.services.audit.compare import (
     audit_target,
     differences,
 )
-lazy from overture.services.audit.context import AuditContext
+lazy from overture.services.audit.context import NO_SERVER_COPY, AuditContext
 lazy from overture.services.audit.work import (
     AuditTarget,
     AuditWork,
@@ -42,6 +42,7 @@ lazy from overture.services.downloads.collection_theme import reupload_collectio
 lazy from overture.services.servers.identity import resolve_owners
 lazy from overture.utils.concurrency import in_order
 lazy from overture.utils.failures import Failure, attempt
+lazy from overture.utils.security import sanitise_error
 
 #: Seconds between audits of the fixed files the server does not show yet.
 CHECK_INTERVAL_SECONDS = 10.0
@@ -124,21 +125,14 @@ VERIFIED = RowFix(verified=True)
 type MarkRows = Callable[[Mapping[AuditRowKey, RowFix]], Awaitable[None]]
 
 
-def patch_audit_snapshot(
-    payload: dict[str, Any], fixes: Mapping[AuditRowKey, RowFix]
-) -> dict[str, Any]:
-    """Apply fix outcomes to the audit snapshot rows they name."""
-    rows: list[dict[str, Any]] = payload.get("results") or []
-    for row in rows:
-        fix = fixes.get(audit_row_key(row))
-        if fix is None:
-            continue
-        row.pop("refresh_error", None)
-        if fix.verified:
-            row["refreshed"] = True
-        elif fix.error is not None:
-            row["refresh_error"] = fix.error
-    return payload
+def patch_audit_row(row: dict[str, Any], fixes: Mapping[AuditRowKey, RowFix]) -> None:
+    """Apply the outcome *fixes* has for the audit result *row*, if any."""
+    fix = fixes.get(audit_row_key(row))
+    if fix is None:
+        return
+    row["refresh_error"] = None if fix.error is None else sanitise_error(fix.error)
+    if fix.verified:
+        row["refreshed"] = True
 
 
 @dataclass(slots=True, eq=False)
@@ -331,7 +325,7 @@ async def _refresh(fixes: Sequence[tuple[_Fix, int]], context: AuditContext) -> 
                     None,
                 )
             if fix.server_item_id is None:
-                fix.error = "Could not resolve media-server item ID"
+                fix.error = NO_SERVER_COPY
                 continue
             for theme_id in fix.theme_ids:
                 await provider.delete_theme(fix.server_item_id, theme_id)

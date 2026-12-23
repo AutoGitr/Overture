@@ -1,6 +1,5 @@
 """Local asset discovery and target resolution."""
 
-lazy import logging
 lazy import os
 lazy from collections.abc import Collection, Sequence
 lazy from pathlib import Path
@@ -20,8 +19,6 @@ lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.hashing import compute_file_hash
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.threads import owned_thread
-
-logger = logging.getLogger(__name__)
 
 
 class MissingLocalPathError(ConflictError):
@@ -251,7 +248,7 @@ class AssetStorage:
         return path if (listing or FolderListing()).is_file(path) else None
 
     def season_poster_paths(
-        self, folder_path: str, season: Season, *, listing: FolderListing | None = None
+        self, folder_path: str, season: Season, *, listing: FolderListing | None
     ) -> list[Path]:
         """Return every season poster any configured server would read, in use order."""
         listing = listing or FolderListing()

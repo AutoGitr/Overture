@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { AssetsArtJobEvent, AssetsThemesJobEvent } from "../../../generated/ws";
   import DownloadQueue from "./DownloadQueue.svelte";
   import JobPanel from "./JobPanel.svelte";
   import {
@@ -11,9 +10,7 @@
   import { settingsState } from "../../stores/settingsState.svelte";
   import { workflowStatusLabel } from "../../features/operations/assetsPopup";
 
-  type Run = AssetsJobState<AssetsArtJobEvent | AssetsThemesJobEvent>;
-
-  const WORKFLOWS: { lane: DownloadLane; title: string; unit: string; run: Run }[] = [
+  const WORKFLOWS: { lane: DownloadLane; title: string; unit: string; run: AssetsJobState }[] = [
     { lane: "art", title: "Art", unit: "slots", run: assetsArtState },
     { lane: "theme", title: "Themes", unit: "items", run: assetsThemesState },
   ];
@@ -24,7 +21,7 @@
   }
 
   /** Once a running run has queued a download, each lane worker keeps a row until it ends. */
-  function reserved(run: Run, lane: DownloadLane): number {
+  function reserved(run: AssetsJobState, lane: DownloadLane): number {
     return run.running && run.count("Queued") > 0 ? workers(lane) : 0;
   }
 </script>

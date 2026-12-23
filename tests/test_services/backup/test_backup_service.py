@@ -27,7 +27,6 @@ lazy from overture.schemas.backup import (
     BackupScheduleUpdate,
 )
 lazy from overture.services.backup import service as backup_module
-lazy from overture.services.backup.events import BackupEvents
 lazy from overture.services.backup.files import (
     BackupStore,
 )
@@ -64,7 +63,7 @@ async def test_scheduled_backup_is_independent_of_retention(
     scheduler = SchedulerService(app_config=app_config)
     service = BackupService(
         scheduler=scheduler,
-        events=BackupEvents(publisher),
+        publisher=publisher,
         store=_store(tmp_path),
         image_cache=make_image_cache(app_config),
         app_config=app_config,
@@ -72,11 +71,8 @@ async def test_scheduled_backup_is_independent_of_retention(
     )
     operations: list[str] = []
 
-    async def create(
-        *, retention: BackupRetention, reject_if_busy: bool = False
-    ) -> BackupCreatedResponse:
+    async def create(*, retention: BackupRetention) -> BackupCreatedResponse:
         assert retention == BackupRetention()
-        assert not reject_if_busy
         assert publisher.names() == ["backup.started"]
         operations.append("backup")
         return BackupCreatedResponse(filename="backup.db")
@@ -95,43 +91,10 @@ async def test_scheduled_backup_is_independent_of_retention(
     terminal = "backup.completed"
     assert operations == ["backup"]
     assert publisher.names() == ["backup.started", terminal]
-    assert service.events.job.final_snapshot is not None
-    assert service.events.job.final_snapshot.event == terminal
+    assert service.job.final_snapshot is not None
+    assert service.job.final_snapshot.event == terminal
     payload = publisher.payloads(terminal)[0]
-    assert payload["scheduled"] is True
-    assert payload["job"]["id"] == "backup:scheduled"
-
-
-async def test_manual_backup_rejects_busy_storage_with_409(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    app_config: Settings,
-    database: Database,
-) -> None:
-    publisher = RecordingPublisher()
-    service = BackupService(
-        scheduler=SchedulerService(app_config=app_config),
-        events=BackupEvents(publisher),
-        store=_store(tmp_path),
-        image_cache=make_image_cache(app_config),
-        app_config=app_config,
-        database=database,
-    )
-
-    async def create(
-        *, retention: BackupRetention, reject_if_busy: bool = False
-    ) -> BackupCreatedResponse:
-        del retention
-        assert reject_if_busy
-        raise ConflictError("busy")
-
-    monkeypatch.setattr(service.store, "create", create)
-    with pytest.raises(ConflictError):
-        await service.backup_now()
-    assert publisher.names() == ["backup.started", "backup.failed"]
-    assert service.events.job.final_snapshot is not None
-    assert service.events.job.final_snapshot.event == "backup.failed"
+    assert payload["schedule"] == "Automatic backups"
 
 
 @pytest.fixture
@@ -140,15 +103,21 @@ def image_cache(app_config: Settings) -> ImageCache:
 
 
 @pytest.fixture
+def publisher() -> RecordingPublisher:
+    return RecordingPublisher()
+
+
+@pytest.fixture
 def backup_service(
     tmp_path: Path,
+    publisher: RecordingPublisher,
     app_config: Settings,
     database: Database,
     image_cache: ImageCache,
 ) -> BackupService:
     return BackupService(
         scheduler=SchedulerService(app_config=app_config),
-        events=BackupEvents(RecordingPublisher()),
+        publisher=publisher,
         store=_store(tmp_path),
         image_cache=image_cache,
         app_config=app_config,
@@ -157,10 +126,10 @@ def backup_service(
 
 
 async def test_manual_backup_success_announces_and_lists_the_saved_file(
-    backup_service: BackupService, monkeypatch: pytest.MonkeyPatch
+    backup_service: BackupService,
+    publisher: RecordingPublisher,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    publisher = RecordingPublisher()
-    backup_service.events = BackupEvents(publisher)
     create = AsyncMock(
         return_value=BackupCreatedResponse(filename="overture_20260101_030000.db")
     )
@@ -173,18 +142,16 @@ async def test_manual_backup_success_announces_and_lists_the_saved_file(
     response = await backup_service.backup_now()
 
     assert response.filename == "overture_20260101_030000.db"
-    create.assert_awaited_once_with(retention=BackupRetention(), reject_if_busy=True)
+    create.assert_awaited_once_with(retention=BackupRetention())
     assert publisher.names() == ["backup.started", "backup.completed"]
     completed = publisher.payloads("backup.completed")[0]
-    assert completed["scheduled"] is False
-    assert completed["filename"] == response.filename
+    assert completed["schedule"] is None
     assert (
         completed["started_at"] == publisher.payloads("backup.started")[0]["started_at"]
     )
     assert completed["finished_at"] is not None
-    assert [entry.filename for entry in backup_service.list_backups().backups] == [
-        response.filename
-    ]
+    listed = await backup_service.list_backups()
+    assert [entry.filename for entry in listed.backups] == [response.filename]
 
 
 @pytest.mark.parametrize("cancel", [False, True])
@@ -211,7 +178,7 @@ async def test_inflight_backup_snapshot_and_durable_terminal_state(
     stopping: asyncio.Task[None] | None = None
     try:
         await asyncio.wait_for(entered.wait(), timeout=HANG_GUARD)
-        [snapshot] = builder.capture().jobs
+        [snapshot] = (await builder.capture("epoch", 1)).jobs
         assert snapshot.event == "backup.progress"
         with pytest.raises(ConflictError):
             await backup_service.backup_now()
@@ -227,7 +194,7 @@ async def test_inflight_backup_snapshot_and_durable_terminal_state(
         latest = (await job_results.latest_runs(database))[JobKind.BACKUP]
         assert latest.event == ("backup.stopped" if cancel else "backup.completed")
         assert latest.finished_at is not None
-        [snapshot] = builder.capture().jobs
+        [snapshot] = (await builder.capture("epoch", 1)).jobs
         assert snapshot.event == latest.event
         if cancel:
             assert latest.summary["job"]["error"] == {"message": INTERRUPTED_MESSAGE}
@@ -245,12 +212,11 @@ async def test_inflight_backup_snapshot_and_durable_terminal_state(
 )
 async def test_backup_failure_is_announced_and_manual_calls_raise(
     backup_service: BackupService,
+    publisher: RecordingPublisher,
     monkeypatch: pytest.MonkeyPatch,
     scheduled: bool,
     failure: Exception,
 ) -> None:
-    publisher = RecordingPublisher()
-    backup_service.events = BackupEvents(publisher)
     monkeypatch.setattr(backup_service.store, "create", AsyncMock(side_effect=failure))
     await backup_service.update_schedule(BackupScheduleUpdate(enabled=True))
     if scheduled:
@@ -261,10 +227,10 @@ async def test_backup_failure_is_announced_and_manual_calls_raise(
         assert raised.value is failure
     assert publisher.names() == ["backup.started", "backup.failed"]
     event = publisher.payloads("backup.failed")[0]
-    assert event["scheduled"] is scheduled
+    assert (event["schedule"] is not None) is scheduled
     assert event["job"]["error"]["message"] == str(failure)
-    assert backup_service.events.job.final_snapshot is not None
-    assert backup_service.events.job.final_snapshot.event == "backup.failed"
+    assert backup_service.job.final_snapshot is not None
+    assert backup_service.job.final_snapshot.event == "backup.failed"
 
 
 async def test_pre_upgrade_backup_never_applies_retention(
@@ -274,7 +240,7 @@ async def test_pre_upgrade_backup_never_applies_retention(
     monkeypatch.setattr(backup_service.store, "create", create)
     await backup_service.backup_before_upgrade("abc123")
     create.assert_awaited_once_with(retention=None, revision="abc123")
-    assert backup_service.events.job.final_snapshot is None
+    assert backup_service.job.final_snapshot is None
 
 
 async def test_start_restores_schedule_and_registers_independent_retention(
@@ -334,13 +300,12 @@ async def test_backup_update_schedule_validates_and_applies_saved_values(
         applied.append((enabled, cron_expression))
         return enabled
 
-    events = BackupEvents(NullEventPublisher())
     store = BackupStore(tmp_path / "overture.db", tmp_path / "backups")
     database = database_for(session_factory)
     scheduler = SchedulerService(app_config=app_config)
     backup_service = BackupService(
         scheduler=scheduler,
-        events=events,
+        publisher=NullEventPublisher(),
         store=store,
         image_cache=make_image_cache(app_config),
         app_config=app_config,
@@ -396,4 +361,5 @@ async def test_retrying_an_upgrade_replaces_the_backup_of_its_revision(
     assert sorted(path.name for path in store.directory.iterdir()) == sorted(
         [scheduled.name, other.name, second.filename]
     )
-    assert next(backup.filename for backup in store.list_backups()) == second.filename
+    newest, *_ = await store.list_backups()
+    assert newest.filename == second.filename

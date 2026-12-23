@@ -1,7 +1,6 @@
 """Byte-for-byte comparison of remote artwork with the local file."""
 
 lazy import asyncio
-lazy import logging
 
 lazy from overture.domain import PERFECT_MATCH_ONLY
 lazy from overture.schemas.art import ArtCandidate
@@ -12,8 +11,6 @@ lazy from overture.utils.hashing import compute_bytes_hash
 #: Previews can differ slightly from identical originals, so only candidates
 #: this close are fetched in full and compared byte for byte.
 PERFECT_MATCH_MAX_DISTANCE = 1
-
-logger = logging.getLogger(__name__)
 
 
 def comparison_threshold(threshold: int) -> int:

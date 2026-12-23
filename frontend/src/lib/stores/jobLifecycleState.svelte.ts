@@ -1,25 +1,18 @@
-import type { JobEnvelope, JobOutcome } from "../../generated/ws";
+import type { JobEnvelope, JobOutcome, LifecycleStatus } from "../../generated/ws";
 import { serverClock } from "./serverClock";
-import { jobEventErrorMessage } from "../utils/errors";
 import { JobLogFeed } from "./jobLogFeed.svelte";
 
-export type JobStatus = "idle" | "running" | "completed" | "stopped" | "failed";
-
-/** How one job's events are read. */
-export type JobLifecycleConfig = {
-  /** Message shown when the job fails without one. */
-  failureMessage: string;
-};
+export type JobStatus = "idle" | "running" | Exclude<LifecycleStatus, "started" | "progress">;
 
 /**
  * One background job as its realtime events describe it.
  *
- * Every job publishes the same lifecycle (started, progress, completed,
- * stopped, failed), so the handlers live here; a job that also collects
- * findings extends this class. What the run did is counted from its log
- * alone (`count`), so the figures always match the log's filters.
+ * Every job publishes the same envelope, and each event says all of it, so
+ * the state is what the latest one said; a job whose events say more extends
+ * this class. What the run did is counted from its log alone (`count`), so
+ * the figures always match the log's filters.
  */
-export class JobLifecycleState<T extends JobEnvelope> {
+export class JobLifecycleState {
   status = $state<JobStatus>("idle");
   done = $state(0);
   /** Every target the run will report on; `null` until the run has planned them. */
@@ -34,12 +27,6 @@ export class JobLifecycleState<T extends JobEnvelope> {
   error = $state<string | null>(null);
   /** A stop was accepted and the run has not ended yet. */
   stopping = $state(false);
-
-  protected readonly config: JobLifecycleConfig;
-
-  constructor(config: JobLifecycleConfig) {
-    this.config = config;
-  }
 
   /** The targets the run's log reported with `outcome`. */
   count(outcome: JobOutcome): number {
@@ -56,7 +43,7 @@ export class JobLifecycleState<T extends JobEnvelope> {
    * the view follows the job instead of guessing ahead of the server.
    */
   get hasRun(): boolean {
-    return this.running || !!this.finished_at || this.log.total > 0 || !!this.total;
+    return this.status !== "idle";
   }
 
   /** Percentage done, unrounded so a long run's bar moves with every item. */
@@ -69,29 +56,19 @@ export class JobLifecycleState<T extends JobEnvelope> {
     return this.running && this.total === null;
   }
 
-  handleStarted(data: T) {
-    this.resetLifecycle();
-    this.status = "running";
-    this.started_at = data.started_at || serverClock.isoNow();
-    this.apply(data);
-  }
-
-  handleProgress(data: T) {
-    this.status = "running";
-    this.apply(data);
-  }
-
-  handleCompleted(data: T) {
-    this.finish("completed", data);
-  }
-
-  handleStopped(data: T) {
-    this.finish("stopped", data);
-  }
-
-  handleFailed(data: T) {
-    this.error = jobEventErrorMessage(data, this.config.failureMessage);
-    this.finish("failed", data);
+  /** Take what an event says about the run. */
+  apply(event: JobEnvelope) {
+    const { status, error } = event.job;
+    this.status = status === "started" || status === "progress" ? "running" : status;
+    this.error = error?.message ?? null;
+    this.done = event.done;
+    this.total = event.total;
+    this.read = event.read;
+    this.started_at = event.started_at;
+    this.finished_at = event.finished_at;
+    this.schedule = event.schedule;
+    this.stopping &&= this.running;
+    this.log.apply(event);
   }
 
   /**
@@ -112,11 +89,6 @@ export class JobLifecycleState<T extends JobEnvelope> {
 
   /** Forget everything the job showed, as after a cleared result. */
   reset() {
-    this.resetLifecycle();
-  }
-
-  /** Forget the lifecycle; a subclass keeps what it collects. */
-  protected resetLifecycle() {
     this.status = "idle";
     this.done = 0;
     this.total = null;
@@ -128,26 +100,4 @@ export class JobLifecycleState<T extends JobEnvelope> {
     this.error = null;
     this.stopping = false;
   }
-
-  private finish(status: Exclude<JobStatus, "idle" | "running">, data: T) {
-    this.status = status;
-    this.apply(data);
-    this.finished_at = data.finished_at || serverClock.isoNow();
-    this.stopping = false;
-    this.log.finish(data);
-  }
-
-  /** Copy whichever figures the event carried, keeping the rest. */
-  private apply(data: T) {
-    this.done = data.done ?? this.done;
-    this.total = data.total ?? this.total;
-    this.read = data.read ?? this.read;
-    this.started_at = data.started_at || this.started_at;
-    this.schedule = data.schedule ?? this.schedule;
-    this.absorb?.(data);
-    this.log.apply(data);
-  }
-
-  /** Take what a subclass reads from each event besides the shared figures. */
-  protected absorb?(data: T): void;
 }

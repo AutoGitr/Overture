@@ -10,6 +10,7 @@ lazy from overture.repositories.seasons import SeasonRepository
 lazy from overture.schemas.audit import AuditResult, AuditStatus
 lazy from overture.services.art.targets import target_label
 lazy from overture.services.audit.context import (
+    NO_SERVER_COPY,
     AuditContext,
     finding,
     for_server,
@@ -17,7 +18,7 @@ lazy from overture.services.audit.context import (
     on_server,
 )
 lazy from overture.services.audit.work import AuditTarget
-lazy from overture.services.servers.identity import ServerCopy, resolve_art_owners
+lazy from overture.services.servers.identity import ServerCopy
 lazy from overture.services.storage.assets import require_folder_path
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.failures import EXPECTED_ERRORS, failure_reason
@@ -60,25 +61,9 @@ async def audit_item_art(
     result.local_path = str(local_path)
     known = local_file(read_asset(season or item, art_type.server_asset))
 
-    owners = [
-        server_copy
-        for server_copy in await resolve_art_owners(
-            target.item_id,
-            art_type,
-            target.season_id,
-            database=context.database,
-            provider_registry=context.provider_registry,
-        )
-        if context.compared(server_copy.provider)
-    ]
+    owners = await context.owners(target.item_id, season.id if season else None)
     if not owners:
-        return [
-            finding(
-                result,
-                AuditStatus.UNRESOLVED_SERVER_ID,
-                "Could not resolve media-server item ID",
-            )
-        ]
+        return [finding(result, AuditStatus.UNRESOLVED_SERVER_ID, NO_SERVER_COPY)]
     try:
         local_phash = await local_fingerprint(
             local_path,

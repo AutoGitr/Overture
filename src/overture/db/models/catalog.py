@@ -9,6 +9,13 @@ lazy from overture.catalog_contract.contract import Entry
 lazy from overture.db.columns import enum_type, typed_columns
 lazy from overture.domain import CatalogMediaType, MediaType
 
+#: An entry never repeats ThemerrDB's theme as OvertureDB's own.
+_DIFFERENT_YOUTUBE_IDS = (
+    "youtube_id_overturedb IS NULL "
+    "OR youtube_id_themerrdb IS NULL "
+    "OR youtube_id_overturedb != youtube_id_themerrdb"
+)
+
 
 class CatalogItem(SQLModel, table=True):
     """An OvertureDB catalog movie or show."""
@@ -19,9 +26,7 @@ class CatalogItem(SQLModel, table=True):
         Index("ix_catalog_item_tvdb", "media_type", "tvdb_id"),
         Index("ix_catalog_item_imdb", "media_type", "imdb_id"),
         CheckConstraint(
-            "youtube_id_overturedb IS NULL "
-            "OR youtube_id_themerrdb IS NULL "
-            "OR youtube_id_overturedb != youtube_id_themerrdb",
+            _DIFFERENT_YOUTUBE_IDS,
             name="ck_catalog_item_different_youtube_ids",
         ),
     )
@@ -39,7 +44,6 @@ class CatalogItem(SQLModel, table=True):
     youtube_id_themerrdb: str | None = None
     #: OvertureDB says the title has no theme music.
     no_theme: bool = False
-    catalog_synced_at: datetime | None = None
 
     seasons: list["CatalogItemSeason"] = Relationship(
         back_populates="item",
@@ -81,9 +85,7 @@ class CatalogCollection(SQLModel, table=True):
     __tablename__: ClassVar[Any] = "catalog_collections"
     __table_args__ = (
         CheckConstraint(
-            "youtube_id_overturedb IS NULL "
-            "OR youtube_id_themerrdb IS NULL "
-            "OR youtube_id_overturedb != youtube_id_themerrdb",
+            _DIFFERENT_YOUTUBE_IDS,
             name="ck_catalog_collection_different_youtube_ids",
         ),
     )
@@ -101,7 +103,6 @@ class CatalogCollection(SQLModel, table=True):
     youtube_id_themerrdb: str | None = None
     #: OvertureDB says the collection has no theme music.
     no_theme: bool = False
-    catalog_synced_at: datetime | None = None
 
 
 class CatalogDraft(SQLModel, table=True):

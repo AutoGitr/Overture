@@ -4,7 +4,6 @@ lazy import asyncio
 lazy import logging
 lazy import re
 lazy import sqlite3
-lazy import threading
 lazy from collections.abc import Callable, Sequence
 lazy from contextlib import closing
 lazy from datetime import UTC, date, datetime, tzinfo
@@ -95,15 +94,13 @@ class BackupStore:
         self.database_path = database_path
         self.directory = directory
         self.timezone = timezone
-        self._async_lock = asyncio.Lock()
-        self._thread_lock = threading.Lock()
+        self._lock = asyncio.Lock()
         self._closed = False
 
     async def create(
         self,
         *,
         retention: BackupRetention | None,
-        reject_if_busy: bool = False,
         revision: str | None = None,
     ) -> BackupCreatedResponse:
         """Create a backup in a worker thread with instance-wide coordination.
@@ -114,9 +111,7 @@ class BackupStore:
         """
         if self._closed:
             raise ConflictError("Backups are stopping")
-        if reject_if_busy and self._async_lock.locked():
-            raise ConflictError("A backup is already in progress")
-        async with self._async_lock:
+        async with self._lock:
             try:
                 return await owned_thread(self._create, retention, revision)
             except (sqlite3.Error, OSError) as exc:
@@ -125,7 +120,7 @@ class BackupStore:
     async def close(self) -> None:
         """Keep ownership until the backup thread actually exits."""
         self._closed = True
-        async with self._async_lock:
+        async with self._lock:
             pass
 
     async def clean_abandoned(self) -> None:
@@ -150,40 +145,39 @@ class BackupStore:
         if not self.database_path.exists():
             raise OvertureError(f"Database not found at {self.database_path}")
 
-        with self._thread_lock:
-            self.directory.mkdir(parents=True, exist_ok=True)
-            filename, destination = self._next_destination(revision)
-            with staged_file(self.directory) as staged:
-                # SQLite writes the copy itself, through the staged file's path.
-                with (
-                    closing(
-                        sqlite3.connect(
-                            f"{self.database_path.as_uri()}?mode=ro",
-                            uri=True,
-                        )
-                    ) as source,
-                    closing(sqlite3.connect(staged.path)) as target,
-                ):
-                    source.backup(target)
-                    # The copy inherits the source's WAL mode, where the delete
-                    # below reaches the file only if closing checkpoints it.
-                    # A rollback journal writes it into the file on commit.
-                    target.execute("PRAGMA journal_mode=DELETE")
-                    # Restoring application data must never resurrect revoked logins.
-                    target.execute("PRAGMA secure_delete=ON")
-                    target.execute("DELETE FROM auth_sessions")
-                    target.commit()
-                    if target.execute("PRAGMA integrity_check").fetchone() != ("ok",):
-                        raise OvertureError("Backup integrity check failed")
-                staged.place(destination)
-            removed = self._replaced(destination, revision) if revision else []
-            if removed:
-                sync_directory(self.directory)
+        self.directory.mkdir(parents=True, exist_ok=True)
+        filename, destination = self._next_destination(revision)
+        with staged_file(self.directory) as staged:
+            # SQLite writes the copy itself, through the staged file's path.
+            with (
+                closing(
+                    sqlite3.connect(
+                        f"{self.database_path.as_uri()}?mode=ro",
+                        uri=True,
+                    )
+                ) as source,
+                closing(sqlite3.connect(staged.path)) as target,
+            ):
+                source.backup(target)
+                # The copy inherits the source's WAL mode, where the delete
+                # below reaches the file only if closing checkpoints it.
+                # A rollback journal writes it into the file on commit.
+                target.execute("PRAGMA journal_mode=DELETE")
+                # Restoring application data must never resurrect revoked logins.
+                target.execute("PRAGMA secure_delete=ON")
+                target.execute("DELETE FROM auth_sessions")
+                target.commit()
+                if target.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+                    raise OvertureError("Backup integrity check failed")
+            staged.place(destination)
+        removed = self._replaced(destination, revision) if revision else []
+        if removed:
+            sync_directory(self.directory)
 
-            logger.info("Wrote backup %s", destination)
-            if retention is not None:
-                removed += self._prune(retention)
-            return BackupCreatedResponse(filename=filename, removed=removed)
+        logger.info("Wrote backup %s", destination)
+        if retention is not None:
+            removed += self._prune(retention)
+        return BackupCreatedResponse(filename=filename, removed=removed)
 
     def _next_destination(self, revision: str | None) -> tuple[str, Path]:
         timestamp = local_now(self.timezone).strftime("%Y%m%d_%H%M%S_%f")
@@ -210,12 +204,8 @@ class BackupStore:
 
     async def prune(self, retention: BackupRetention) -> list[str]:
         """Delete the backups *retention* does not keep; return their names."""
-        async with self._async_lock:
-            return await owned_thread(self._locked_prune, retention)
-
-    def _locked_prune(self, retention: BackupRetention) -> list[str]:
-        with self._thread_lock:
-            return self._prune(retention)
+        async with self._lock:
+            return await owned_thread(self._prune, retention)
 
     def _dated_backups(self) -> list[DatedBackup]:
         """Return the backups this store named, newest first."""
@@ -250,19 +240,22 @@ class BackupStore:
             logger.warning("Could not remove old backups: %s", exc)
         return removed
 
-    def list_backups(self) -> list[BackupFileInfo]:
+    async def list_backups(self) -> list[BackupFileInfo]:
         """Return backups newest first, dated by the time in their name."""
+        async with self._lock:
+            return await owned_thread(self._list)
+
+    def _list(self) -> list[BackupFileInfo]:
         try:
-            with self._thread_lock:
-                self.directory.mkdir(parents=True, exist_ok=True)
-                return [
-                    BackupFileInfo(
-                        filename=backup.path.name,
-                        size_bytes=backup.path.stat().st_size,
-                        created_at=backup.taken_at.astimezone(UTC),
-                    )
-                    for backup in self._dated_backups()
-                ]
+            self.directory.mkdir(parents=True, exist_ok=True)
+            return [
+                BackupFileInfo(
+                    filename=backup.path.name,
+                    size_bytes=backup.path.stat().st_size,
+                    created_at=backup.taken_at.astimezone(UTC),
+                )
+                for backup in self._dated_backups()
+            ]
         except OSError as exc:
             logger.warning("Could not list backups: %s", exc)
             return []

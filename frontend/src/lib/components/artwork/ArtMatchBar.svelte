@@ -59,11 +59,11 @@
         class="threshold"
         title="Maximum perceptual hash distance (0-{MATCH_THRESHOLD_MAX}). Lower is stricter."
       >
-        <label for={thresholdId} class="threshold-label">Distance &le;</label>
+        <label for={thresholdId}>Distance &le;</label>
         <input
           id={thresholdId}
           type="number"
-          class="threshold-input"
+          class="number-input"
           min={0}
           max={MATCH_THRESHOLD_MAX}
           step="1"
@@ -119,38 +119,14 @@
     color: var(--text-secondary);
   }
 
-  .threshold-label {
-    font-size: var(--text-sm);
+  .threshold label {
     font-weight: 500;
-    color: var(--text-secondary);
     cursor: pointer;
     white-space: nowrap;
   }
 
-  .threshold-input {
+  .number-input {
     width: 38px;
-    padding: var(--space-1) var(--space-1);
-    text-align: center;
-    font-family: var(--font-mono);
-    font-size: var(--text-sm);
-    font-weight: 500;
-    color: var(--text-primary);
-    background: var(--bg-tertiary);
-    border: var(--border-subtle);
-    border-radius: var(--radius-sm);
-    outline: none;
-    -moz-appearance: textfield;
-    appearance: textfield;
-  }
-
-  .threshold-input::-webkit-inner-spin-button,
-  .threshold-input::-webkit-outer-spin-button {
-    -webkit-appearance: none;
-    margin: 0;
-  }
-
-  .threshold-input:focus {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px var(--accent-muted);
+    padding: var(--space-1);
   }
 </style>

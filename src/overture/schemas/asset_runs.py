@@ -248,14 +248,8 @@ class AssetsScheduleResponse(ScheduleResponseBase):
 
 
 class AssetsJobEvent(JobEnvelope):
-    """Shared WebSocket payload fields for Assets art and theme lifecycle events."""
+    """WebSocket payload for the lifecycle events of an Assets art or theme run."""
 
-    settled: int | None = None
-
-
-class AssetsArtJobEvent(AssetsJobEvent):
-    """WebSocket payload for Assets art lifecycle events."""
-
-
-class AssetsThemesJobEvent(AssetsJobEvent):
-    """WebSocket payload for Assets theme lifecycle events."""
+    settled: int = Field(
+        default=0, description="Queued downloads that have ended, saved or failed."
+    )

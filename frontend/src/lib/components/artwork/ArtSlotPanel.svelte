@@ -576,13 +576,7 @@
     {@render source("MATCHED", match.results, true, true)}
   {/if}
 
-  <DataStatus
-    label="art sources"
-    error={sourcesQuery.error}
-    loading={sourcesQuery.isFetching}
-    hasData={sourcesQuery.data !== undefined}
-    onretry={async () => sourcesQuery.refetch()}
-  />
+  <DataStatus label="art sources" query={sourcesQuery} />
   {#if posterStyle}
     <div class="poster-style">
       <span class="form-label">Contribute to OvertureDB as</span>

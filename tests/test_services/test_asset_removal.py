@@ -45,6 +45,7 @@ lazy from tests.helpers.factories import (
 lazy from tests.helpers.media_servers import TEST_SERVER_ID, served_item
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
+    RecordingPublisher,
     database_for,
     make_runtime,
     one_session,
@@ -226,6 +227,35 @@ async def test_deleting_art_removes_the_file_and_the_server_copy_and_keeps_the_r
         "https://image.tmdb.org/t/p/original/p.jpg",
         None,
     )
+
+
+async def test_a_server_that_cannot_refresh_leaves_the_removal_done(
+    tmp_path: Path, db_session: AsyncSession, app_config: Settings
+) -> None:
+    class Unreachable(Server):
+        server = SimpleNamespace(title="Plex")
+
+        @override
+        async def refresh_item(
+            self, item_id: str, *, unlock: Collection[ServerAsset]
+        ) -> None:
+            raise MediaServerError("No answer")
+
+    folder = tmp_path / "Movie"
+    await _item(db_session, folder)
+    publisher = RecordingPublisher()
+    runtime = make_runtime(
+        config_dir=tmp_path / "config",
+        provider_registry=NoopProviderRegistry(Unreachable()),
+        events=publisher,
+        app_config=app_config,
+        database=database_for(one_session(db_session)),
+    )
+
+    await runtime.art.remove(1, ArtType.POSTER, AssetRemoval(delete_file=True))
+
+    assert not (folder / "poster.jpg").exists()
+    assert [event for event, _ in publisher.events] == ["library.item.upserted"]
 
 
 async def test_deleting_a_theme_removes_only_mp3_theme_songs(

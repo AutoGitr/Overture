@@ -71,13 +71,7 @@
   {#snippet icon()}
     <Bell size={18} />
   {/snippet}
-  <DataStatus
-    label="notification settings"
-    error={settingsQuery.error}
-    loading={settingsQuery.isFetching}
-    hasData={settingsQuery.data !== undefined}
-    onretry={async () => settingsQuery.refetch()}
-  />
+  <DataStatus label="notification settings" query={settingsQuery} />
   {#if settingsQuery.data}
     <p class="hint">
       {#if service}
@@ -147,10 +141,6 @@
 
 <style>
   .rules {
-    border: 0;
-    margin: 0;
-    padding: 0;
-    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
