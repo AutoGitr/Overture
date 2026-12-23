@@ -57,7 +57,7 @@
     "@redocly/cli": "2.91.0",
     "@resvg/resvg-js": "2.6.2",
     "@sveltejs/vite-plugin-svelte": "7.3.3",
-    "@tanstack/eslint-plugin-query": "5.108.7",
+    "@tanstack/eslint-plugin-query": "5.108.9",
     "@testing-library/jest-dom": "8.0.0",
     "@testing-library/svelte": "5.4.2",
     "@tsconfig/svelte": "5.0.9",
