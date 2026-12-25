@@ -3,7 +3,8 @@
 Mediux asks apps to send back the ``ETag`` of what they hold, to share requests
 in flight, to remember a title it does not have and to stop while it
 rate-limits them; every read goes through one place that does. No key is
-needed, and nothing is sent but the IDs of the titles asked about.
+needed, and nothing is sent but the IDs of the titles, Sets and images asked
+about.
 """
 
 lazy import asyncio
@@ -13,6 +14,7 @@ lazy from collections.abc import Iterable, Iterator
 lazy from contextlib import aclosing
 lazy from dataclasses import dataclass
 lazy from http import HTTPStatus
+lazy from pathlib import PurePosixPath
 lazy from time import monotonic
 
 lazy import httpx2
@@ -134,6 +136,10 @@ def _offered(language: str | None, wanted: ArtLanguageFilter) -> bool:
     return wanted is ArtLanguageFilter.ALL or language in {None, _TEXTLESS, "en"}
 
 
+def _original(image: MediuxImage) -> str:
+    return f"{_ORIGINALS}/{image.id}.{image.extension}"
+
+
 def mediux_candidate(
     image: MediuxImage, creator: str, art_type: ArtType, *, of_collection: bool
 ) -> ArtCandidate | None:
@@ -143,7 +149,7 @@ def mediux_candidate(
     individual one.
     """
     try:
-        url = canonical_art_url(f"{_ORIGINALS}/{image.id}.{image.extension}")
+        url = canonical_art_url(_original(image))
     except ValueError:
         return None
     return ArtCandidate(
@@ -295,6 +301,27 @@ class MediuxClient:
         if kind is CatalogMediaType.MOVIE:
             return await self._get(path, Envelope[MovieSet])
         return await self._get(path, Envelope[CollectionSet])
+
+    async def show_set_links(self, link: str) -> frozenset[str]:
+        """Return the links of a show's art in the Set the image at *link* is in.
+
+        Empty when it is in no show's Set, or Mediux no longer has it.
+        """
+        image = await self._get(
+            f"/assets/{PurePosixPath(link).stem}", Envelope[AssetRecord]
+        )
+        if image is None or image.set is None or image.set.kind != "showSet":
+            return frozenset()
+        held = await self.set_contents(image.set.id, CatalogMediaType.SHOW)
+        if not isinstance(held, ShowSet):
+            return frozenset()
+        show = held.show
+        seasons = (season.poster for season in show.seasons)
+        return frozenset(
+            _original(art)
+            for art in (show.poster, show.backdrop, *seasons)
+            if art is not None
+        )
 
     async def find(self, title: MediuxTitle) -> int | None:
         """Return Mediux's ID for *title*, or ``None`` when it has no such title."""

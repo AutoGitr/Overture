@@ -1,13 +1,14 @@
 """An Assets run that asks Mediux takes one creator's art, and keeps it."""
 
 lazy from collections import Counter
-lazy from typing import override
+lazy from typing import Any, override
 
 lazy import pytest
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
 lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
@@ -25,14 +26,40 @@ lazy from overture.schemas.asset_runs import ArtRunRequest
 lazy from overture.services.art.candidates import CandidatePolicy
 lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher, ImageComparison
+lazy from overture.services.asset_runs import run as asset_run
 lazy from overture.services.asset_runs.plan import AssetPlan, Target
 lazy from overture.services.asset_runs.sources import Answer, ArtSources, BatchFacts
 lazy from overture.services.catalog.index import CatalogIndex
+lazy from overture.services.downloads.queue import JobTarget
 lazy from overture.services.storage.assets import AssetStorage
+lazy from tests.helpers.asset_run_helpers import (
+    Context,
+    art_matcher,
+    as_job_context,
+    make_run_downloads,
+    progress_logs,
+)
 lazy from tests.helpers.collection_helpers import stored_collection
-lazy from tests.helpers.factories import MediaItemFactory, build, seed_asset
-lazy from tests.helpers.mediux import FakeMediux, asset, image_url, set_row
-lazy from tests.helpers.runtime_helpers import quiet_candidates, unused
+lazy from tests.helpers.factories import (
+    MediaItemFactory,
+    SeasonFactory,
+    build,
+    seed_asset,
+)
+lazy from tests.helpers.mediux import (
+    FakeMediux,
+    asset,
+    image,
+    image_id,
+    image_url,
+    set_row,
+    set_title,
+)
+lazy from tests.helpers.runtime_helpers import (
+    make_local_assets,
+    quiet_candidates,
+    unused,
+)
 
 ABOVE: list[ArtSourceStep] = [ArtRunSource.MEDIUX, CURRENT_SELECTION]
 BELOW: list[ArtSourceStep] = [CURRENT_SELECTION, ArtRunSource.MEDIUX]
@@ -219,6 +246,145 @@ async def test_a_collections_poster_is_saved_as_its_own(
     assert answer.decision is not None
     assert answer.decision.value == image_url(3)
     assert answer.decision.poster_style is CollectionPosterStyle.INDIVIDUAL
+
+
+#: The seasons each Set of :func:`_show_mediux` has a poster for, its most
+#: downloaded Set first. A poster's number is its Set, then its season.
+SHOW_SETS = {1: (1, 2, 3, 4), 2: (1, 2, 3), 3: (1, 2, 4)}
+
+
+def _show_mediux() -> FakeMediux:
+    """A show whose Sets each hold its poster, as season 0, and some seasons'."""
+    data: dict[str, Any] = {
+        "/shows/tmdb/70523": "/shows/70523",
+        "/shows/70523": {
+            "seasons": [{"id": 80 + n, "seasonNumber": n} for n in (1, 2, 3, 4)]
+        },
+        "/shows/70523/sets": [
+            set_row(number, downloads=9 - number) for number in SHOW_SETS
+        ],
+    }
+    for number in (1, 2, 3, 4):
+        data[f"/seasons/{80 + number}/assets"] = {
+            "posters": [
+                asset(10 * held + number, in_set=("showSet", held))
+                for held, seasons in SHOW_SETS.items()
+                if number in seasons
+            ],
+            "backdrops": [],
+        }
+    for held, seasons in SHOW_SETS.items():
+        data[f"/show-set/{held}"] = set_row(
+            held,
+            show=set_title(
+                70523,
+                poster=image(10 * held),
+                seasons=[
+                    {"seasonNumber": n, "poster": image(10 * held + n)} for n in seasons
+                ],
+            ),
+        )
+        for number in (0, *seasons):
+            data[f"/assets/{image_id(10 * held + number)}"] = asset(
+                10 * held + number, in_set=("showSet", held)
+            )
+    return FakeMediux(data)
+
+
+@pytest.mark.parametrize(
+    ("poster", "seasons", "filled", "taken"),
+    [
+        pytest.param(None, {}, 3, 13, id="nothing saved: the most downloaded"),
+        pytest.param(20, {}, 3, 23, id="the show's poster names the Set"),
+        pytest.param(20, {1: 11, 2: 32}, 4, 34, id="the nearest season comes first"),
+        pytest.param(
+            10, {1: 11, 2: 22}, 4, 14, id="a Set without the season is passed"
+        ),
+        pytest.param(None, {1: 21, 2: 22}, 4, 14, id="no Set of the show's has it"),
+        pytest.param(None, {2: 99, 1: 21}, 3, 23, id="an image Mediux lost is passed"),
+        pytest.param(20, {3: 13}, 3, 13, id="the season's own art stays"),
+    ],
+)
+async def test_a_season_takes_its_poster_from_a_set_its_show_uses(
+    poster: int | None,
+    seasons: dict[int, int],
+    filled: int,
+    taken: int,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    show = build(
+        MediaItem, id=1, media_type=MediaType.SHOW, title="Dark", tmdb_id=70523
+    )
+    if poster is not None:
+        seed_asset(show, ServerAsset.POSTER, url=image_url(poster))
+    seed_asset(show, ServerAsset.BACKGROUND, url="https://image.tmdb.org/t/p/x/1.jpg")
+    rows = {n: build(Season, id=n, media_item_id=1, season_num=n) for n in (1, 2, 3, 4)}
+    for number, saved in seasons.items():
+        seed_asset(rows[number], ServerAsset.SEASON_POSTER, url=image_url(saved))
+    fake = _show_mediux()
+    sources = _sources(fake, ABOVE, app_config=app_config, database=database)
+    answer = await sources.ask(
+        Target(rows[filled], ServerAsset.SEASON_POSTER, show),
+        BatchFacts(
+            CatalogIndex.empty(),
+            CandidatePolicy.of(AppSettings()),
+            seasons={1: list(rows.values())},
+        ),
+        [ArtRunSource.MEDIUX],
+    )
+    assert answer.decision is not None
+    assert answer.decision.value == image_url(taken)
+    # Mediux is asked only about its own images, and once about each Set.
+    asked = {path: n for path, n in fake.asked.items() if path.startswith("/assets/")}
+    own = {
+        f"/assets/{image_id(saved)}" for saved in (poster, *seasons.values()) if saved
+    }
+    assert asked.keys() <= own
+    assert set(asked.values()) <= {1}
+    if seasons == {1: 21, 2: 22}:
+        assert asked == {f"/assets/{image_id(22)}": 1}
+
+
+async def test_a_run_gives_a_new_season_the_set_of_the_season_before_it(
+    db_session: AsyncSession,
+    media_item_factory: MediaItemFactory,
+    season_factory: SeasonFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    app_config: Settings,
+    database: Database,
+) -> None:
+    db_session.add(
+        media_item_factory(media_type=MediaType.SHOW, title="Dark", tmdb_id=70523)
+    )
+    for number, saved in ((1, image_url(21)), (2, None)):
+        art = {"season_poster": {"url": saved}} if saved else None
+        db_session.add(
+            season_factory(art, id=number, season_num=number, episode_count=8)
+        )
+    await db_session.commit()
+    queued: dict[int | None, str | None] = {}
+
+    async def queue(target: JobTarget, **_kwargs: Any) -> bool:
+        queued[target.season_id] = target.target_url
+        return True
+
+    monkeypatch.setattr(asset_run, "queue_download", queue)
+    context = Context(database)
+    await asset_run.run_art(
+        as_job_context(context),
+        ArtRunRequest(source_order=BELOW, art_types=[ArtType.SEASON_POSTER]),
+        **make_run_downloads(app_config=app_config, database=database),
+        art_matcher=art_matcher(app_config=app_config, database=database),
+        art=unused(CollectionArtService),
+        candidates=quiet_candidates(
+            app_config=app_config, database=database, mediux=_show_mediux().client
+        ),
+        local_assets=make_local_assets(app_config=app_config, database=database),
+        app_config=app_config,
+        database=database,
+    )
+    assert queued[2] == image_url(22), progress_logs(context)
 
 
 async def test_a_large_run_first_reads_which_titles_have_art(

@@ -29,6 +29,7 @@
 - **Live updates:** Overture stays connected with thousands of downloads queued, instead of dropping every browser as it opens.
 - **Notifications:** A rule for scheduled runs only is told of scheduled backups and OvertureDB syncs too.
 - **Notifications:** Renaming or deleting files the Renamer found, or fixing audit results, no longer sends the notification of the finished run again.
+- **Operations:** An Assets run using Mediux gives a new season the poster of the Set the show already uses, instead of always the most downloaded one.
 
 ## 0.9.0 - 2026-12-19
 

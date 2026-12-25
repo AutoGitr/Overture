@@ -16,6 +16,7 @@ lazy from tests.helpers.http_mock import mock_client_factory
 lazy from tests.helpers.mediux import (
     FakeMediux,
     asset,
+    image,
     image_id,
     image_url,
     set_row,
@@ -35,6 +36,7 @@ ANSWERS: dict[str, type[BaseModel]] = {
     "/shows/{id}/assets": mediux_wire.MediuxAssets,
     "/collections/{id}/assets": mediux_wire.MediuxAssets,
     "/seasons/{id}/assets": mediux_wire.MediuxAssets,
+    "/assets/{id}": mediux_wire.AssetRecord,
     "/movies/{id}": mediux_wire.MovieDetails,
     "/shows/{id}": mediux_wire.ShowDetails,
     "/movies/{id}/sets": mediux_wire.SetRecord,
@@ -254,6 +256,33 @@ async def test_a_sets_contents_are_read_by_its_kind(
     assert found is not None
     assert getattr(found, key).id == 9
     assert await fake.client.set_contents(6, kind) is None
+
+
+async def test_a_shows_set_is_found_by_any_image_in_it() -> None:
+    fake = FakeMediux(
+        {
+            f"/assets/{image_id(1)}": asset(1, in_set=("showSet", 5)),
+            f"/assets/{image_id(2)}": asset(2),
+            f"/assets/{image_id(3)}": asset(3, in_set=("collectionSet", 5)),
+            f"/assets/{image_id(4)}": asset(4, in_set=("showSet", 6)),
+            "/show-set/5": set_row(
+                5,
+                show=set_title(
+                    9,
+                    poster=image(10),
+                    seasons=[
+                        {"seasonNumber": 1, "poster": image(1, extension="png")},
+                        {"seasonNumber": 2, "poster": None},
+                    ],
+                ),
+            ),
+        }
+    )
+    held = await fake.client.show_set_links(image_url(1))
+    assert held == {image_url(10), image_url(1).replace(".jpg", ".png")}
+    # In no Set, in one of a collection, in a Set that is gone, and gone itself.
+    for number in (2, 3, 4, 7):
+        assert await fake.client.show_set_links(image_url(number)) == frozenset()
 
 
 async def test_an_answer_is_confirmed_by_its_etag_once_it_is_stale() -> None:

@@ -17,6 +17,7 @@ Downloads report a second line when they settle: ``Downloaded``, ``Skipped``
 """
 
 lazy import dataclasses
+lazy from collections import defaultdict
 lazy from collections.abc import Awaitable, Callable
 lazy from contextlib import aclosing
 lazy from dataclasses import dataclass, field
@@ -180,6 +181,7 @@ async def _load(run: _Run, batch: Batch) -> tuple[list[Target], BatchFacts]:
             kinds=kinds(run.params),
             source="assets.themes" if run.themes else "assets.art",
         )
+    by_show: defaultdict[int, list[Season]] = defaultdict(list)
     async with run.database.read_session() as session:
         targets: list[Target] = []
         if batch.collections:
@@ -207,12 +209,12 @@ async def _load(run: _Run, batch: Batch) -> tuple[list[Target], BatchFacts]:
                 for item_id, slots in batch.visits.items()
                 if any(season_id is not None for _, season_id in slots)
             ]
-            seasons: dict[int | None, Season] = {
-                season.id: season
-                for season in await SeasonRepository(session).list_tracked_for_items(
-                    season_owners
-                )
-            }
+            seasons: dict[int | None, Season] = {}
+            for season in await SeasonRepository(session).list_tracked_for_items(
+                season_owners
+            ):
+                seasons[season.id] = season
+                by_show[season.media_item_id].append(season)
             index = (
                 await CatalogIndex.build(session, items)
                 if catalog
@@ -230,6 +232,7 @@ async def _load(run: _Run, batch: Batch) -> tuple[list[Target], BatchFacts]:
         CandidatePolicy.of(settings),
         settings.theme_search_format,
         (settings.min_duration_seconds, settings.max_duration_seconds),
+        by_show,
     )
 
 

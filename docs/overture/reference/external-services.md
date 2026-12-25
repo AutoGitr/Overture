@@ -45,8 +45,10 @@ TMDB poster.
 
 While **Show art from Mediux** is on, opening the art tab of a title or
 collection looks it up on `api.mediux.io` by its TMDB, IMDb or TVDB ID, as do
-local art matching and runs that use Mediux. Overture also names itself and its
-version. Nothing else is sent, and a title with no such ID is never looked up.
+local art matching and runs that use Mediux. Opening a Set asks for it by its
+ID, and a run that fills a season poster asks which Set the show's Mediux art is
+from, by the images' IDs. Overture also names itself and its version. Nothing
+else is sent, and a title with no such ID is never looked up.
 Assets runs first read Mediux's index of every title it has art for, so a title
 without any is not looked up.
 

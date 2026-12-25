@@ -279,6 +279,23 @@ class ArtCandidates:
         )
         return policy.usable(candidates, art_type)
 
+    async def from_a_set_of(
+        self, links: Iterable[str], offered: Sequence[ArtCandidate]
+    ) -> ArtCandidate | None:
+        """Return which of *offered* shares a show's Mediux Set with one of *links*.
+
+        The first link whose Set has one decides.
+        """
+        seen: set[str] = set()
+        for link in links:
+            if link in seen:
+                continue
+            held = await self._mediux.show_set_links(link)
+            if art := next((art for art in offered if art.url in held), None):
+                return art
+            seen |= held
+        return None
+
     @staticmethod
     async def _server_art(
         provider: Provider,

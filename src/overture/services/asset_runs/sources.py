@@ -14,7 +14,13 @@ lazy from dataclasses import dataclass, field
 lazy from functools import partial
 lazy from typing import override
 
-lazy from overture.db.ledger import FileFacts, local_file, read_asset, selection
+lazy from overture.db.ledger import (
+    FileFacts,
+    art_source,
+    local_file,
+    read_asset,
+    selection,
+)
 lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.season import Season
 lazy from overture.db.models.settings import get_app_settings
@@ -24,10 +30,12 @@ lazy from overture.domain import (
     MATCH_THRESHOLD_MAX,
     PERFECT_MATCH_ONLY,
     ArtRunSource,
+    ArtSource,
     ArtType,
     CatalogMediaType,
     CollectionPosterStyle,
     RunSource,
+    ServerAsset,
     ThemeRunSource,
 )
 lazy from overture.schemas.art import ArtCandidate, ArtMatchResponse
@@ -136,6 +144,8 @@ class BatchFacts:
     search_format: str = "{title} theme"
     #: The shortest and longest theme a download takes, in seconds.
     durations: tuple[int, int] = (0, 3600)
+    #: The seasons of each show the batch fills season posters of, by its ID.
+    seasons: Mapping[int, Sequence[Season]] = frozendict()
 
 
 #: Results read per YouTube search, for one a theme download takes.
@@ -152,6 +162,24 @@ def _sized(reason: str, candidate: ArtCandidate) -> str:
 def _replaces(target: Target) -> str:
     """What a download's reason adds when it replaces a title's local file."""
     return REPLACES_LOCAL_FILE if local_file(target.asset) is not None else ""
+
+
+def _show_links(target: Target, season: Season, seasons: Sequence[Season]) -> list[str]:
+    """The Mediux art saved for *season*'s show: the nearest season's first."""
+    nearest = sorted(
+        seasons,
+        key=lambda other: (abs(other.season_num - season.season_num), other.season_num),
+    )
+    held = [
+        *(read_asset(other, ServerAsset.SEASON_POSTER) for other in nearest),
+        read_asset(target.title, ServerAsset.POSTER),
+        read_asset(target.title, ServerAsset.BACKGROUND),
+    ]
+    return [
+        asset.url
+        for asset in held
+        if asset.url is not None and art_source(asset) is ArtSource.MEDIUX
+    ]
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,7 +269,7 @@ class ArtSources(Sources):
                 )
             return await self._match_title(target, notes)
         if source is ArtRunSource.MEDIUX:
-            return await self._mediux(target, facts.policy, notes)
+            return await self._mediux(target, facts, notes)
         pick = catalog_pick(target, (source,), facts.index)
         if pick.value is None:
             notes.empty.extend(pick.notes)
@@ -260,14 +288,11 @@ class ArtSources(Sources):
         )
 
     async def _mediux(
-        self, target: Target, policy: CandidatePolicy, notes: Notes
+        self, target: Target, facts: BatchFacts, notes: Notes
     ) -> Decision | None:
-        """Take the art of a title's most downloaded Set.
-
-        Art saved from Mediux before stays while Mediux still has it, so that
-        a change in downloads does not replace it at every run.
-        """
+        """Take the art Mediux has for a slot, if it has any."""
         source = ArtRunSource.MEDIUX
+        policy = facts.policy
         if not policy.mediux_art:
             notes.empty.append(f"{source.label}: turned off in Settings")
             return None
@@ -281,8 +306,7 @@ class ArtSources(Sources):
         if not offered:
             notes.empty.append(f"{source.label}: no {art_type.label}")
             return None
-        saved = target.asset.url
-        best = next((art for art in offered if art.url == saved), offered[0])
+        best = await self._chosen(target, facts, offered)
         return await self._compare(
             source,
             target,
@@ -293,6 +317,26 @@ class ArtSources(Sources):
             else None,
             notes=notes,
         )
+
+    async def _chosen(
+        self, target: Target, facts: BatchFacts, offered: Sequence[ArtCandidate]
+    ) -> ArtCandidate:
+        """Return which of the art Mediux *offered* a slot takes.
+
+        Art saved from Mediux before stays while Mediux still has it, so that
+        a change in downloads does not replace it at every run. A season
+        matches its show: its poster comes from a Set the show has art of.
+        Otherwise the most downloaded Set's art is taken.
+        """
+        saved = target.asset.url
+        if art := next((art for art in offered if art.url == saved), None):
+            return art
+        if isinstance(season := target.owner, Season):
+            seasons = facts.seasons.get(season.media_item_id, ())
+            links = _show_links(target, season, seasons)
+            if art := await self.candidates.from_a_set_of(links, offered):
+                return art
+        return offered[0]
 
     async def _adopt_file(
         self, target: Target, verified: FileFacts, url: PublicArtUrl

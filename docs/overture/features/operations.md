@@ -61,7 +61,9 @@ server's current image, and is uploaded to every server's copy.
 
 Mediux is asked only about titles its own index says it has art for. Art
 already chosen from Mediux is kept while Mediux still offers it, also when
-another Set becomes more popular.
+another Set becomes more popular. Otherwise a season's poster comes from a Set
+the show already uses, starting with the nearest season's, and from the most
+downloaded Set only when none of those has one.
 
 The log has a **Queued** line for each download, then **Downloaded** or
 **Error** as it ends, naming the title or collection and the asset, such as
