@@ -4,7 +4,7 @@
 # hadolint global ignore=DL3008
 
 # Vite emits architecture-independent assets; avoid emulation for arm64 releases.
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS frontend
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS frontend
 
 WORKDIR /build
 
