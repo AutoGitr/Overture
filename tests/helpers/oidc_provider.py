@@ -28,6 +28,7 @@ class TestOIDCProvider:
         self.codes: dict[str, dict[str, str]] = {}
         self.requests: list[httpx2.Request] = []
         self.fail_path = ""
+        self.sends_id_token = True
 
     def authorize(self, url: str) -> tuple[str, str]:
         params = {
@@ -111,18 +112,14 @@ class TestOIDCProvider:
             "groups": ["overture-admins"],
             **self.claim_overrides,
         }
-        return httpx2.Response(
-            200,
-            json={
-                "access_token": "test-access",
-                "token_type": "Bearer",
-                "id_token": jwt.encode(
-                    {
-                        "alg": "RS256" if isinstance(self.key, RSAKey) else "ES256",
-                        "kid": self.key.kid,
-                    },
-                    claims,
-                    self.key,
-                ),
-            },
-        )
+        token = {"access_token": "test-access", "token_type": "Bearer"}
+        if self.sends_id_token:
+            token["id_token"] = jwt.encode(
+                {
+                    "alg": "RS256" if isinstance(self.key, RSAKey) else "ES256",
+                    "kid": self.key.kid,
+                },
+                claims,
+                self.key,
+            )
+        return httpx2.Response(200, json=token)

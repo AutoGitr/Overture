@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { parseArtUrl } from "../../../../lib/utils/artwork/artUrls";
 
@@ -21,8 +21,8 @@ describe("parseArtUrl", () => {
 });
 
 describe("parseArtUrl for any pasted text", () => {
-  it("returns null or the trimmed text, an http(s) URL that parses to itself", () => {
-    fc.assert(
+  it("returns null or the trimmed text, an http(s) URL that parses to itself", async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.string(),

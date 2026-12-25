@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   extractYouTubeId,
@@ -192,8 +192,8 @@ const ID_CHARACTER = fc.stringMatching(/^[\w-]$/);
 const VIDEO_ID = fc.string({ unit: ID_CHARACTER, minLength: 11, maxLength: 11 });
 
 describe("YouTube links for any video ID", () => {
-  it("reads the ID back from every link form it recognises", () => {
-    fc.assert(
+  it("reads the ID back from every link form it recognises", async () => {
+    await fc.assert(
       fc.property(VIDEO_ID, (id) => {
         for (const url of [
           youtubeShortUrl(id),
@@ -207,8 +207,8 @@ describe("YouTube links for any video ID", () => {
     );
   });
 
-  it("finds no ID in a link whose ID is not 11 characters", () => {
-    fc.assert(
+  it("finds no ID in a link whose ID is not 11 characters", async () => {
+    await fc.assert(
       fc.property(
         fc
           .string({ unit: ID_CHARACTER, minLength: 1, maxLength: 20 })

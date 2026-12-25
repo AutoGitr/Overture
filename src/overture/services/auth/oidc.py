@@ -5,12 +5,15 @@ lazy import secrets
 lazy import time
 lazy from collections.abc import Callable, Mapping
 lazy from dataclasses import dataclass, field
-lazy from typing import Any, Literal
+lazy from typing import Literal
 lazy from urllib.parse import unquote, urlencode, urlsplit
 
 lazy import httpx2
 lazy from authlib.integrations.base_client.errors import OAuthError
-lazy from authlib.integrations.starlette_client import StarletteOAuth2App
+lazy from authlib.integrations.starlette_client import (
+    StarletteIntegration,
+    StarletteOAuth2App,
+)
 lazy from joserfc.errors import JoseError
 lazy from pydantic import BaseModel, ConfigDict, Field
 
@@ -108,9 +111,8 @@ class OIDCService:
         self._config = config
         self._clock = clock
         issuer = str(config.OIDC_ISSUER_URL)
-        # Authlib's framework client has an untyped, dynamically composed API.
-        self._client: Any = StarletteOAuth2App(
-            framework=None,
+        self._client = StarletteOAuth2App(
+            framework=StarletteIntegration("oidc"),
             name="oidc",
             client_id=config.OIDC_CLIENT_ID,
             client_secret=config.OIDC_CLIENT_SECRET.get_secret_value(),
@@ -188,7 +190,7 @@ class OIDCService:
             binding = secrets.token_urlsafe(32)
             nonce = secrets.token_urlsafe(32)
             verifier = secrets.token_urlsafe(48)
-            authorization: dict[str, Any] = await self._client.create_authorization_url(
+            authorization = await self._client.create_authorization_url(
                 self.callback_url,
                 state=secrets.token_urlsafe(32),
                 nonce=nonce,
@@ -237,12 +239,12 @@ class OIDCService:
         transaction = self._consume(params, binding)
         try:
             provider = await self._provider()
-            token: dict[str, Any] = await self._client.fetch_access_token(
+            token = await self._client.fetch_access_token(
                 redirect_uri=self.callback_url,
                 code=params["code"],
                 code_verifier=transaction.verifier,
             )
-            claims: dict[str, Any] = await self._client.parse_id_token(
+            claims = await self._client.parse_id_token(
                 token,
                 nonce=transaction.nonce,
                 claims_options={
@@ -251,15 +253,17 @@ class OIDCService:
                 },
                 leeway=30,
             )
-            id_token = token["id_token"]
         except httpx2.HTTPError as exc:
             raise OIDCError("unavailable") from exc
         except (OAuthError, JoseError, ValueError, TypeError, KeyError) as exc:
             raise OIDCError("invalid") from exc
-        subject = claims.get("sub")
+        # There are no claims when the provider sent no ID token.
+        subject = claims.get("sub") if claims is not None else None
         if not isinstance(subject, str) or not subject:
             raise OIDCError("invalid")
-        return OIDCIdentity(provider.issuer, subject, transaction.return_to, id_token)
+        return OIDCIdentity(
+            provider.issuer, subject, transaction.return_to, token["id_token"]
+        )
 
     async def logout_url(self, id_token: str) -> str:
         """Use the discovered logout endpoint; local logout always works offline."""

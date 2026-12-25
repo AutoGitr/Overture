@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   isServerWebSocketMessage,
@@ -35,8 +35,8 @@ const envelope = fc.record(
 );
 
 describe("isServerWebSocketMessage for any frame", () => {
-  it("accepts only a ping or an envelope naming a known event, and never throws", () => {
-    fc.assert(
+  it("accepts only a ping or an envelope naming a known event, and never throws", async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.jsonValue(), envelope), (frame) => {
         if (!isServerWebSocketMessage(frame) || frame.event === "ping") return;
         expect(WEBSOCKET_EVENTS).toContain(frame.event);

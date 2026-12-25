@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { serverClock } from "../../../lib/stores/serverClock";
 import { client } from "../../../generated/rest/client.gen";
@@ -176,12 +176,12 @@ describe("realtime stream reconciliation", () => {
 });
 
 describe("realtime stream ordering for any arrival order", () => {
-  it("applies exactly the snapshot epoch's events newer than the last one applied", () => {
+  it("applies exactly the snapshot epoch's events newer than the last one applied", async () => {
     const arrival = fc.record({
       epoch: fc.constantFrom("epoch-1", "epoch-0"),
       sequence: fc.integer({ min: -2, max: 60 }),
     });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.nat({ max: 40 }), fc.array(arrival, { maxLength: 30 }), (start, arrivals) => {
         realtimeStream.reset();
         realtimeStream.applySnapshot(snapshot(start));

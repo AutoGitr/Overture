@@ -17,7 +17,8 @@
   ],
   "ignorePattern": [
     "lazy (?:from|import) [^\\n]*",
-    "import [^\\n]* from \"[^\"]*\";?"
+    "import [^\\n]* from \"[^\"]*\";?",
+    "/\\* =+\\s[^=]+=+ \\*/"
   ],
   "path": [
     "src/overture",

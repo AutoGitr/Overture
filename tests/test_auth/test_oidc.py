@@ -7,6 +7,7 @@ lazy from urllib.parse import parse_qs, urlsplit
 
 lazy import httpx2
 lazy import pytest
+lazy from authlib.integrations.starlette_client import StarletteOAuth2App
 lazy from fastapi import FastAPI
 lazy from fastapi.testclient import TestClient
 lazy from joserfc.jwk import ECKey, RSAKey
@@ -104,6 +105,15 @@ async def test_rejects_invalid_signed_claims(
         await oidc.complete(params, binding)
 
 
+async def test_rejects_a_token_response_without_an_id_token(
+    oidc: OIDCService, provider: TestOIDCProvider
+) -> None:
+    provider.sends_id_token = False
+    params, binding = await begin(oidc, provider)
+    with pytest.raises(OIDCError, match="invalid"):
+        await oidc.complete(params, binding)
+
+
 @pytest.mark.parametrize(
     "groups", [None, "overture-admins", [], ["OVERTURE-ADMINS"], [42], ["users"]]
 )
@@ -157,8 +167,8 @@ async def test_expiry_and_new_attempt_supersede_old(
         await service.complete(params, binding)
 
 
-async def test_key_rotation_refreshes_once(
-    oidc: OIDCService, provider: TestOIDCProvider
+async def test_key_rotation_refreshes_at_most_once_a_minute(
+    oidc: OIDCService, provider: TestOIDCProvider, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     params, binding = await begin(oidc, provider)
     await oidc.complete(params, binding)
@@ -167,6 +177,11 @@ async def test_key_rotation_refreshes_once(
     await oidc.complete(params, binding)
     assert sum(request.url.path == "/jwks" for request in provider.requests) == 2
     provider.key = RSAKey.generate_key(2048, parameters={"kid": "rotated-again"})
+    params, binding = await begin(oidc, provider)
+    with pytest.raises(OIDCError, match="invalid"):
+        await oidc.complete(params, binding)
+    assert sum(request.url.path == "/jwks" for request in provider.requests) == 2
+    monkeypatch.setattr(StarletteOAuth2App, "jwks_refresh_interval", 0)
     params, binding = await begin(oidc, provider)
     await oidc.complete(params, binding)
     assert sum(request.url.path == "/jwks" for request in provider.requests) == 3
@@ -217,6 +232,7 @@ async def test_bounded_registry_and_shutdown_discard_pending_logins(
     "overrides",
     [
         {"issuer": "https://attacker.test"},
+        {"issuer": "https://idp.example.test/"},
         {"token_endpoint": "http://insecure.test/token"},
         {"code_challenge_methods_supported": ["plain"]},
         {"id_token_signing_alg_values_supported": ["HS256"]},
