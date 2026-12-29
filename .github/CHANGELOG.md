@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-29
+
 ### 🚨 Breaking Changes
 
 - **API:** Monitor titles with `PATCH /api/library/items` and remove them from Overture with `POST /api/library/items/removal`. Both take one or many `item_ids` and answer with those they found. They replace `PATCH /api/library/items/{item_id}/monitored`, `DELETE /api/library/items/{item_id}` and `POST /api/library/items/bulk-operation`.
