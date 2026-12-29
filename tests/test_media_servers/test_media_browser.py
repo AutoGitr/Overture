@@ -1,6 +1,6 @@
 """Adapting Jellyfin and Emby to the shared contract; both speak one API."""
 
-lazy from datetime import UTC, datetime
+lazy from datetime import UTC, date, datetime
 lazy from typing import Any, cast
 
 lazy import httpx2
@@ -152,6 +152,40 @@ async def test_titles_are_listed_with_their_seasons_and_streams(
     assert {"Etag", "MediaSources", "Path", "ProviderIds"} <= set(
         listing["fields"].split(",")
     )
+
+
+async def test_emby_is_asked_for_every_field_a_title_is_made_of(
+    emby: MediaBrowser,
+) -> None:
+    movie = {
+        "Id": "m1",
+        "Name": "Movie",
+        "Etag": "v1",
+        "SortName": "movie",
+        "ProductionYear": 1982,
+        "PremiereDate": "1982-06-25T00:00:00Z",
+        "DateCreated": "2026-01-01T00:00:00Z",
+        "DateModified": "2026-02-01T00:00:00Z",
+        "OfficialRating": "R",
+        "CommunityRating": 8.1,
+        "CriticRating": 84,
+    }
+
+    def listed(request: httpx2.Request) -> httpx2.Response:
+        # What Emby lists unasked.
+        given = {"Id", "Name", *query(request)["fields"].split(",")}
+        return items({k: v for k, v in movie.items() if k in given})(request)
+
+    _library(emby)
+    emby.routes["/Items"] = listed
+
+    [film, *_] = await emby.listing("1:movies")
+
+    assert (film.sort_title, film.year, film.content_rating) == ("movie", 1982, "R")
+    assert (film.audience_rating, film.critic_rating) == (8.1, 8.4)
+    assert film.release_date == date(1982, 6, 25)
+    assert film.server_added_at == datetime(2026, 1, 1, tzinfo=UTC)
+    assert film.server_updated_at == datetime(2026, 2, 1, tzinfo=UTC)
 
 
 def _emby(server: MediaBrowser) -> bool:

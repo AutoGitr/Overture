@@ -13,8 +13,11 @@ class EmbyConnection(JellyfinConnection):
     """
 
     _PAGE_PARAMETERS: ClassVar[tuple[str, str]] = ("StartIndex", "Limit")
+    #: Emby lists only a title's name, pictures and running time unasked, and
+    #: names not every field it can be asked for in its specification.
     ITEM_FIELDS: ClassVar[str] = (
-        "ProviderIds,Path,Studios,Genres,DateCreated,ProductionYear,Tags,"
+        "ProviderIds,Path,Studios,Genres,DateCreated,DateModified,PremiereDate,"
+        "ProductionYear,OfficialRating,CommunityRating,CriticRating,Tags,"
         "ProductionLocations,Width,SortName,MediaSources,Etag"
     )
 

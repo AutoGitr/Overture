@@ -24,6 +24,11 @@ def _retry_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.fixture(autouse=True)
+def _settle_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("overture.media_servers.emby.collections._SETTLE_SECONDS", 0)
+
+
 @pytest.fixture
 async def serve(app_config: Settings) -> AsyncIterator[Serve]:
     """Build a provider over a scripted server of a kind."""

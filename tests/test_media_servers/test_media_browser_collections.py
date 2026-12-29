@@ -2,6 +2,7 @@
 
 lazy import base64
 lazy import json
+lazy from itertools import count
 lazy from typing import Any
 
 lazy import httpx2
@@ -193,6 +194,81 @@ async def test_many_members_go_in_several_requests_each_sent_again_on_failure(
     assert batches[0] == batches[1]
     assert [key for batch in batches[1:] for key in batch] == ids
     assert max(len(str(request.url)) for request in sent) < 8192
+
+
+async def test_a_refresh_emby_starts_does_not_undo_the_texts_written_after_it(
+    emby: MediaBrowser,
+) -> None:
+    boxset = {"Id": "box", "Overview": "", "LockData": True, "Etag": "0"}
+    refreshes: list[dict[str, str | bool]] = []
+
+    def membership(_: httpx2.Request) -> httpx2.Response:
+        refreshes.append({"Overview": boxset["Overview"]})
+        return httpx2.Response(200, json={"Id": "box"})
+
+    def read(request: httpx2.Request) -> httpx2.Response:
+        if "parentId" in query(request):
+            return items({"Id": "m1"})(request)
+        answered = items(dict(boxset))(request)
+        # A refresh saves the texts it began with, a while after its start.
+        if refreshes:
+            boxset.update(refreshes.pop(0), Etag=f"{boxset['Etag']}+")
+        return answered
+
+    def written(request: httpx2.Request) -> httpx2.Response:
+        boxset.update(json.loads(request.content))
+        return httpx2.Response(204)
+
+    def edited(request: httpx2.Request) -> httpx2.Response:
+        return answer(dict(boxset))(request)
+
+    emby.routes |= {
+        "/Items": read,
+        "/Collections": membership,
+        _MEMBERS: membership,
+        "/Users/admin/Items/box": edited,
+        "/Items/box": written,
+    }
+    collections = emby.provider.collections
+
+    await collections.create("1:movies", "Saga", MediaType.MOVIE, ["m1"])
+    await collections.update_details("box", "1:movies", details(summary="First"))
+    assert (refreshes, boxset["Overview"]) == ([], "First")
+
+    await collections.set_members("box", ["m1", "m2"], order=CollectionOrder.TITLE_ASC)
+    await collections.update_details("box", "1:movies", details(summary="Second"))
+    assert (refreshes, boxset["Overview"]) == ([], "Second")
+
+
+async def test_emby_is_not_waited_for_when_no_member_changes(
+    emby: MediaBrowser,
+) -> None:
+    _boxsets(emby, box=["m1"])
+
+    await emby.provider.collections.set_members(
+        "box", ["m1"], order=CollectionOrder.TITLE_ASC
+    )
+
+    [listing] = emby.requests
+    assert query(listing)["parentId"] == "box"
+
+
+async def test_a_boxset_emby_never_stops_saving_is_not_waited_for_forever(
+    emby: MediaBrowser,
+) -> None:
+    versions = count()
+
+    def saved_again(request: httpx2.Request) -> httpx2.Response:
+        boxset = {"Id": "box", "Etag": str(next(versions)), "Path": _FOLDER}
+        return items(boxset)(request)
+
+    emby.routes |= {"/Items": saved_again, "/Collections": answer({"Id": "box"})}
+
+    placed = await emby.provider.collections.create(
+        "1:movies", "Saga", MediaType.MOVIE, ["m1"]
+    )
+
+    assert placed == PlacedCollection("box", _FOLDER)
 
 
 def _editor(server: MediaBrowser, item: dict[str, Any]) -> None:

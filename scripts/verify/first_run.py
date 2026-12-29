@@ -81,7 +81,8 @@ async def _scan(client: httpx2.AsyncClient) -> None:
 
     async def task() -> dict[str, Any]:
         rows = (await client.get("/ScheduledTasks")).raise_for_status().json()
-        return next(row for row in rows if row["Key"] == _SCAN)
+        # Emby has tasks without a key.
+        return next(row for row in rows if row.get("Key") == _SCAN)
 
     before = (await task()).get("LastExecutionResult")
     (await client.post("/Library/Refresh")).raise_for_status()

@@ -58,7 +58,8 @@ def _media_browser(
                     task["State"] = "Idle" if done else "Running"
                     if done:
                         task["LastExecutionResult"] = {"Status": "Completed"}
-                return httpx2.Response(200, json=[task])
+                # Emby lists tasks without a key.
+                return httpx2.Response(200, json=[{"Name": "Other"}, task])
             case _:
                 return httpx2.Response(200, json={})
 

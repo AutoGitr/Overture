@@ -69,7 +69,7 @@ async def check_containers(args: argparse.Namespace) -> int:
             # Themes need Deno beside FFmpeg, which the stand-in for yt-dlp
             # never runs.
             (work / "tools/deno").symlink_to("/bin/true")
-            write_media(work / "tools/ffmpeg", work / "media", work / "media/.clips")
+            write_media(work / "tools/ffmpeg", work / "media", work / "clips")
             cases = await _check_servers(containers, work)
             return _finish(cases, results / "report.md")
         finally:

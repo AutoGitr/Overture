@@ -106,9 +106,10 @@ saved run's `extra_info`. `OVERTURE_BENCHMARK_SCALE=0.1` shrinks them. In
 
 Tests replace the media servers. CI also uses Overture with real ones, each new
 and thrown away afterwards. The same runs on your computer with Docker, for one
-server or several:
+server or several, once the frontend is built:
 
 ```sh
+(cd frontend && bun run build)
 uv run python -m scripts.verify containers jellyfin   # or emby, or plex
 uv run python -m scripts.verify containers jellyfin emby
 ```
@@ -128,7 +129,9 @@ checkout's Overture and works through what people do:
 Each step reads the server itself back. Then Overture's own client of each
 server and the checks below run too. The report and every log are in
 `.verify/`. The images are pinned in `scripts/verify/compose.yaml`; Plex needs
-no account, as a proxy beside it leaves out the token it would refuse.
+no account, as a proxy beside it leaves out the token it would refuse. A Plex
+without an account has no Home to show collections on, so their visibility is
+not checked.
 
 Real libraries vary more than a generated one. To read a synced instance and
 its servers, without changing either:

@@ -25,7 +25,9 @@ services:
 
   # A Plex server without an account answers only requests from its own network
   # namespace, and refuses those with a token. This passes Overture's on from
-  # there without the token it always sends.
+  # there without the token it always sends. Such a server also has no Home to
+  # promote a collection to, so the door answers that nothing is promoted: what
+  # Overture shows on Home needs an account, and is not checked here.
   plex-door:
     image: nginx:1.30.9-alpine-slim@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682
     network_mode: "service:plex"
@@ -44,6 +46,13 @@ configs:
       server {
           listen 32499;
           client_max_body_size 0;
+          default_type application/json;
+          location ~ ^/hubs/sections/[0-9]+/manage$$ {
+              if ($$request_method = GET) {
+                  return 200 '{"MediaContainer":{"size":0}}';
+              }
+              return 404;
+          }
           location / {
               proxy_pass http://127.0.0.1:32400;
               proxy_set_header X-Plex-Token "";

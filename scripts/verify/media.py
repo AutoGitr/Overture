@@ -4,10 +4,10 @@ Every title is made up, so nothing depends on an outside service: Jellyfin and
 Emby read each one's details from its NFO file, and Plex is told them.
 """
 
-lazy import os
 lazy import subprocess
 lazy from collections.abc import Sequence
 lazy from dataclasses import dataclass
+lazy from itertools import count
 lazy from pathlib import Path
 
 lazy from overture.domain import MediaType
@@ -16,7 +16,7 @@ lazy from overture.domain import MediaType
 SERVER_MEDIA = "/media"
 #: More than the 200 members Overture adds to a Jellyfin or Emby collection in
 #: one request, so holding them all takes several.
-MOVIES = 330
+MOVIES = 220
 #: A second movie library, for collections that span libraries.
 FILMS = 12
 SHOWS = 8
@@ -60,11 +60,13 @@ class Clip:
         return [*inputs, *maps, *codecs]
 
 
+#: Most titles play the first. Plex draws pictures from each video as it scans,
+#: which takes it seconds for a large one.
 CLIPS = (
+    Clip("320x240", "mpeg4", "libmp3lame", ("fre",)),
     Clip("1920x1080", "libx264", "aac", ("eng",)),
     Clip("1280x720", "libx264", "ac3", ("eng", "ger"), ("eng",)),
     Clip("3840x2160", "libx265", "eac3", ("jpn",), ("eng", "swe")),
-    Clip("720x480", "mpeg4", "libmp3lame", ("fre",)),
 )
 
 
@@ -103,8 +105,9 @@ class Title:
 
     @property
     def clip(self) -> int:
-        """Which of ``CLIPS`` it plays."""
-        return self.number % len(CLIPS)
+        """Which of ``CLIPS`` it plays: each eleventh title one of the larger."""
+        turn, small = divmod(self.number, 11)
+        return 0 if small else 1 + turn % (len(CLIPS) - 1)
 
     def nfo(self) -> str:
         """The file Jellyfin and Emby read its details from."""
@@ -114,6 +117,8 @@ class Title:
             f"<{kind}><title>{self.name}</title><year>{self.year}</year>"
             f"<premiered>{self.year}-06-01</premiered><genre>{self.genre}</genre>"
             f"<mpaa>{self.rating}</mpaa><tag>{self.tag}</tag>"
+            f"<rating>{5 + self.number % 4}</rating>"
+            f"<criticrating>{50 + self.number % 40}</criticrating>"
             f'<uniqueid type="tmdb" default="true">{FIRST_TMDB_ID + self.number}'
             f"</uniqueid></{kind}>\n"
         )
@@ -166,24 +171,34 @@ def _files(title: Title) -> Sequence[str]:
     ]
 
 
+def _padding(length: int) -> bytes:
+    """A Matroska element of *length* bytes that players skip."""
+    return b"\xec" + (0x4000 | length).to_bytes(2) + bytes(length)
+
+
 def write_media(ffmpeg: Path, root: Path, clips: Path) -> None:
-    """Write every library's folder into *root*, its videos linked to *clips*."""
+    """Write every library's folder into *root*, its videos made from *clips*.
+
+    Plex takes a file of the size and first bytes of one it knows for that file,
+    moved, and joins their titles. Padding gives each video a size of its own.
+    """
     clips.mkdir(parents=True)
     subtitle = clips / "subtitle.srt"
     subtitle.write_text(_SUBTITLE)
-    videos: list[Path] = []
+    videos: list[bytes] = []
     for number, clip in enumerate(CLIPS):
         video = clips / f"{number}.mkv"
         subprocess.run(
             [ffmpeg, "-v", "error", *clip.arguments(subtitle), video], check=True
         )
-        videos.append(video)
+        videos.append(video.read_bytes())
+    lengths = count()
     for library in LIBRARIES:
         for title in library.titles:
             folder = root / library.name / title.folder
             for name in _files(title):
                 file = folder / name
                 file.parent.mkdir(parents=True, exist_ok=True)
-                os.link(videos[title.clip], file)
+                file.write_bytes(videos[title.clip] + _padding(next(lengths)))
             movie = title.media_type is MediaType.MOVIE
             (folder / ("movie.nfo" if movie else "tvshow.nfo")).write_text(title.nfo())

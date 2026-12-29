@@ -143,12 +143,7 @@ class WriteCheck(Steps):
                         lambda case: self.members(case, made, items),
                     )
                     await self.step(
-                        "edit the title, sort title, summary and order"
-                        + (
-                            " and Home visibility"
-                            if isinstance(self.direct, PlexServer)
-                            else ""
-                        ),
+                        "edit the title, sort title, summary and order",
                         lambda case: self.details(case, library, made),
                     )
                     await self.step(
@@ -287,7 +282,6 @@ class WriteCheck(Steps):
         """
         plex = isinstance(self.direct, PlexServer)
         order = CollectionOrder.CUSTOM if plex else CollectionOrder.TITLE_ASC
-        await self.direct.settled(collection_id)
         before_path = (
             (await self.direct.held(collection_id)).get("Path") if not plex else None
         )
@@ -306,7 +300,6 @@ class WriteCheck(Steps):
                 summary=wanted["summary"],
                 sort_title=wanted["sort title"],
                 order=order,
-                visible_home=True,
             ),
         )
         row = await self.direct.held(collection_id)
@@ -336,8 +329,6 @@ class WriteCheck(Steps):
                     f"to {after_path}, leaving the old folder on disk"
                 )
         wrong = [name for name, value in kept.items() if value != wanted[name]]
-        if plex and not await self.on_home(library, collection_id):
-            wrong.append("Home visibility")
         if plex and (tag := await self.member_tag(collection_id)) != wanted["title"]:
             # Deleting the collection would leave its members tagged, and Plex
             # makes a collection again from the tag.
@@ -391,7 +382,6 @@ class WriteCheck(Steps):
                 title=title,
                 sort_title=title,
                 order=CollectionOrder.CUSTOM,
-                visible_home=True,
                 empty=True,
             ),
         )
@@ -426,21 +416,6 @@ class WriteCheck(Steps):
             item_id: (await self.direct.held(item_id)).get("LockData")
             for item_id in ids
         }
-
-    async def on_home(self, library: str, collection_id: str) -> bool:
-        """Whether Plex promotes the collection's hub to its owner's Home."""
-        assert isinstance(self.direct, PlexServer)
-        section = library.partition(":")[2]
-        hubs: list[dict[str, Any]] = (
-            await self.direct.container(
-                f"/hubs/sections/{section}/manage", metadataItemId=collection_id
-            )
-        ).get("Hub", [])
-        return any(
-            hub.get("identifier") == f"custom.collection.{section}.{collection_id}"
-            and bool(hub.get("promotedToOwnHome"))
-            for hub in hubs
-        )
 
     async def artwork(self, check: Case, collection_id: str) -> None:
         """Check that the server keeps the poster and background uploaded to it."""
@@ -496,7 +471,6 @@ class WriteCheck(Steps):
                 summary="Made by Overture's verify script",
                 sort_title=f"{WRITE_PREFIX} sort",
                 order=CollectionOrder.CUSTOM if plex else CollectionOrder.TITLE_ASC,
-                visible_home=True,
             ),
         )
         members = await self.collections.member_ids(collection_id)

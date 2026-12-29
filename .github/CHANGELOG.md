@@ -81,6 +81,8 @@
 - **Collections:** A preview of a collection's members hides once its criteria change, instead of showing what the earlier criteria picked.
 - **Collections:** The **Members** link of a collection no longer also opens **Missing**, which asks TMDB and MDBList.
 - **Collections:** The sync log names every library a deleted server collection covered.
+- **Emby:** Titles get their content rating, ratings and release date from Emby 4.10 too, which sends them only when asked. The next full sync adds them, and criteria and sorting that use them then find titles.
+- **Emby:** A new collection, or one whose titles change in the same sync, keeps the title, sort title and summary Overture gives it. Emby put the old ones back until the next sync.
 - **Interface:** A collection changed while a sync runs, in this browser or another, shows its change at once.
 - **Interface:** Auto-advance no longer takes you back when you open another page right after choosing art or a theme.
 - **Interface:** Drafting another theme in the OvertureDB view keeps marking the theme OvertureDB has, instead of marking the draft as OvertureDB's.

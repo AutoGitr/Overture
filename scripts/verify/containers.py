@@ -83,7 +83,7 @@ class Containers:
 
     def copy_tools(self, destination: Path) -> None:
         """Copy FFmpeg and FFprobe out of their image into *destination*."""
-        self._compose("create", "ffmpeg")
+        self._compose("create", "--quiet-pull", "ffmpeg")
         container = self._compose("ps", "--all", "--quiet", "ffmpeg").strip()
         for tool in ("ffmpeg", "ffprobe"):
             subprocess.run(
@@ -97,7 +97,7 @@ class Containers:
         for name in _FOLDERS:
             (self.folder / name).mkdir(parents=True, exist_ok=True)
         beside = [extra for name in self.names for extra in _BESIDE.get(name, ())]
-        self._compose("up", "--detach", *self.names, *beside)
+        self._compose("up", "--detach", "--quiet-pull", *self.names, *beside)
 
     def stop(self, name: str) -> None:
         """Stop server *name*, which keeps its data and its address."""
