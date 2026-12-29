@@ -5,6 +5,7 @@ however a run ends, the slot publishes exactly one.
 """
 
 lazy import asyncio
+lazy import logging
 lazy from collections.abc import AsyncGenerator
 lazy from contextlib import asynccontextmanager
 lazy from typing import Any
@@ -179,20 +180,22 @@ async def test_a_stop_during_the_terminal_write_changes_nothing(
 
 
 @pytest.mark.parametrize(
-    ("failure", "message"),
+    ("failure", "message", "traced_at"),
     [
-        (OvertureError("work blew up"), "work blew up"),
-        (OSError("disk gone"), "disk gone"),
-        (KeyError("bug"), UNEXPECTED_FAILURE),
+        (OvertureError("work blew up"), "work blew up", logging.DEBUG),
+        (OSError("disk gone"), "disk gone", logging.DEBUG),
+        (KeyError("bug"), UNEXPECTED_FAILURE, logging.ERROR),
     ],
     ids=["refusal", "system", "defect"],
 )
 async def test_a_failed_run_ends_on_one_failed_event_and_its_logged_error(
     failure: Exception,
     message: str,
+    traced_at: int,
     caplog: pytest.LogCaptureFixture,
     database: Database,
 ) -> None:
+    caplog.set_level(logging.DEBUG, logger="overture.jobs")
     probe = JobProbe(JobKind.ASSETS_ART, database)
 
     async def body(_job: ManagedJob) -> None:
@@ -207,6 +210,7 @@ async def test_a_failed_run_ends_on_one_failed_event_and_its_logged_error(
     assert ended.log is not None
     assert ended.log.format() == f"Error Assets art run - {message}"
     [record] = [record for record in caplog.records if record.exc_info]
+    assert record.levelno == traced_at
     assert record.exc_info
     assert record.exc_info[1] is failure
 

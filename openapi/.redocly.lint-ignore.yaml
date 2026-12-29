@@ -1,10 +1,18 @@
-# Operations that answer nothing but success, whatever the request: checking
-# health or readiness, reading the public login settings or the session, and
-# signing out, which succeeds even without a session.
 overture.json:
+  # Operations that answer nothing but success, whatever the request: checking
+  # health or readiness, reading the public login settings or the session, and
+  # signing out, which succeeds even without a session.
   operation-4xx-response:
     - '#/paths/~1api~1auth~1config/get/responses'
     - '#/paths/~1api~1auth~1logout/post/responses'
     - '#/paths/~1api~1auth~1me/get/responses'
     - '#/paths/~1api~1health/get/responses'
     - '#/paths/~1api~1ready/get/responses'
+  # Stopping a job is a POST and reading a run's log a GET, so no request
+  # matches both.
+  no-ambiguous-paths:
+    - '#/paths/~1api~1job-snapshots~1{kind}~1stop'
+  # The frontend imports these types; no operation refers to them.
+  no-unused-components:
+    - '#/components/schemas/ApiTag'
+    - '#/components/schemas/WebSocketEvents'

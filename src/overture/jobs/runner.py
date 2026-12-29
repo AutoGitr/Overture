@@ -79,12 +79,10 @@ class ManagedJob:
         *,
         log: JobLogEntry | None = None,
         error: str | None = None,
-        exc: BaseException | None = None,
     ) -> JobEvent:
         """Publish an event with the current counters and the new findings.
 
-        *error* is why the run failed, and *exc* the failure its container log
-        line gets the traceback of.
+        *error* is why the run failed.
         """
         async with self._publishing:
             if log is not None:
@@ -120,7 +118,7 @@ class ManagedJob:
             self._latest = event
             self._remember(event)
             self.publisher.publish("job", event)
-            log_job_event(event, exc=exc)
+            log_job_event(event)
             return event
 
     async def write_log(self) -> None:

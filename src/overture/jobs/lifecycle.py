@@ -42,7 +42,7 @@ def _run_ending(event: JobEvent) -> str:
     return f"{text} - {', '.join(counts)}" if counts else text
 
 
-def log_job_event(event: JobEvent, *, exc: BaseException | None = None) -> None:
+def log_job_event(event: JobEvent) -> None:
     """Write one lifecycle event of a run to the container log.
 
     The run's start and end are one line each; the end line sums the run up.
@@ -61,5 +61,4 @@ def log_job_event(event: JobEvent, *, exc: BaseException | None = None) -> None:
             "%s %s",
             run,
             _run_ending(event),
-            exc_info=exc,
         )

@@ -105,6 +105,8 @@ jobs:
         with:
           name: backend-coverage
           path: htmlcov
+          # The second test run writes the report; a failure in the first skips it.
+          if-no-files-found: ignore
           retention-days: 14
 
   frontend-checks:

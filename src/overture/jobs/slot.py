@@ -101,7 +101,6 @@ class JobSlot:
         """Run *body* and return the run's last event, ``None`` if it has none."""
         status = LifecycleStatus.COMPLETED
         error: str | None = None
-        failure: BaseException | None = None
         try:
             await job.publish(LifecycleStatus.STARTED)
             await body(job)
@@ -109,7 +108,9 @@ class JobSlot:
             status = LifecycleStatus.STOPPED
             error = INTERRUPTED_MESSAGE if self._closed else None
         except EXPECTED_ERRORS as exc:
-            status, error, failure = LifecycleStatus.FAILED, failure_reason(exc), exc
+            # The run's last log line shows the reason; the traceback is detail.
+            logger.debug("%s failed", sentence_case(self.name), exc_info=exc)
+            status, error = LifecycleStatus.FAILED, failure_reason(exc)
         except Exception:
             # Its message may say anything, so only the log has it.
             logger.exception("%s failed unexpectedly", sentence_case(self.name))
@@ -130,7 +131,6 @@ class JobSlot:
                             error,
                         ),
                         error=error,
-                        exc=failure,
                     )
                 )
         except Exception:

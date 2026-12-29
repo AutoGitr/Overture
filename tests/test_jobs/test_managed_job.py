@@ -131,7 +131,6 @@ def test_a_run_logs_its_start_its_entries_and_one_summary(
 
 def test_a_failed_run_is_one_error_line(caplog: LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG, logger="overture.jobs")
-    failure = OSError("disk gone")
 
     log_job_event(
         job_event(
@@ -144,8 +143,7 @@ def test_a_failed_run_is_one_error_line(caplog: LogCaptureFixture) -> None:
                 "log_targets": {JobOutcome.ERROR: 1},
                 "error": "Disk gone",
             },
-        ),
-        exc=failure,
+        )
     )
 
     [record] = caplog.records
@@ -153,8 +151,6 @@ def test_a_failed_run_is_one_error_line(caplog: LogCaptureFixture) -> None:
     assert record.getMessage() == (
         "Library sync failed after 3s: Disk gone - 4/10 done, error 1"
     )
-    assert record.exc_info
-    assert record.exc_info[1] is failure
 
 
 def test_every_outcome_has_a_container_log_level() -> None:

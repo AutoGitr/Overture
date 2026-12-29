@@ -37,6 +37,7 @@
 - **Interface:** The sidebar's search and sort menus take typed letters to jump to a choice, as every other list does, and a list that has little room fits beside its field instead of covering it.
 - **Operations:** The Assets tab starts once from the default order and choice of sources, as it stores them anew; what else you chose there is kept.
 - **Operations:** A source is dragged by its handle alone, with a mouse as with a finger.
+- **Operations:** A run that fails for an ordinary reason, such as a server that cannot be reached, takes one line in the log instead of a long error trace. `LOG_LEVEL=debug` still shows the trace.
 - **Themes:** Downloading a theme asks YouTube once instead of twice, so YouTube limits downloads less soon.
 - **Upgrades:** Starting an older version on a database a newer one upgraded says so and names the backup to restore, instead of ending in a long error.
 
