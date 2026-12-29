@@ -253,8 +253,11 @@ jobs:
         run: |
           docker buildx imagetools inspect "docker.io/$DOCKERHUB_IMAGE@$DIGEST" >/dev/null
           for architecture in amd64 arm64; do
-            DOCKER_DEFAULT_PLATFORM="linux/$architecture" \
-              scripts/container-smoke.sh "$IMAGE@$DIGEST" "$VERSION"
+            export DOCKER_DEFAULT_PLATFORM="linux/$architecture"
+            # Compose never pulls an image Docker holds for another platform.
+            docker pull --quiet "$IMAGE@$DIGEST"
+            docker pull --quiet "$IMAGE:0"
+            scripts/container-smoke.sh "$IMAGE@$DIGEST" "$VERSION"
           done
 
       - name: Write release artifact metadata
