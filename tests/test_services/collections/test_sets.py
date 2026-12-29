@@ -10,6 +10,7 @@ lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
 lazy from overture.domain import (
+    CollectionOrder,
     FilterField,
     FilterOperator,
     JobOutcome,
@@ -30,6 +31,7 @@ lazy from overture.schemas.criteria import (
     FilterGroup,
     TmdbCollectionSource,
 )
+lazy from overture.services.collection_policy.locks import collection_lock
 lazy from overture.services.collections.sources import SourceResolver
 lazy from overture.utils.errors import (
     ConflictError,
@@ -47,6 +49,8 @@ lazy from tests.helpers.collection_helpers import (
 )
 lazy from tests.helpers.collection_workflows import (
     DECADES,
+    RefusedError,
+    add_set,
     choose,
     created,
     delete_group,
@@ -60,10 +64,12 @@ lazy from tests.helpers.collection_workflows import (
     save,
     save_group,
     stored,
+    waits_for,
 )
 lazy from tests.helpers.media_servers import (
     served_item,
 )
+lazy from tests.helpers.sync_helpers import RecordedReport
 lazy from tests.helpers.term_helpers import assign
 
 
@@ -79,7 +85,7 @@ async def test_a_new_set_never_replaces_another_and_names_taken_titles(
         ("2000s", None),
     ]
 
-    await save_group(manager, "Decades", generator=decades, new_set=True)
+    await add_set(manager, "Decades", generator=decades)
     assert [
         (found.name, found.set and (found.set.dimension, found.set.library_ids))
         for found in await manager.service.groups.read_all()
@@ -87,8 +93,8 @@ async def test_a_new_set_never_replaces_another_and_names_taken_titles(
         ("Decades", (SetDimension.DECADE, ["1:movies"])),
         ("Films", None),
     ]
-    with pytest.raises(ConflictError, match="already splits by Decades"):
-        await save_group(manager, "Decades", generator=decades, new_set=True)
+    with pytest.raises(RefusedError, match="already splits by Decades"):
+        await add_set(manager, "Decades", generator=decades)
     await save_group(
         manager,
         "Decades",
@@ -106,13 +112,12 @@ async def test_a_new_set_keeps_the_defaults_its_group_has(manager: Manager) -> N
         sort_title_format="{group} {title}",
     )
 
-    saved = await save_group(
-        manager, "Decades", minimum_items=1, generator=DECADES, new_set=True
-    )
+    await add_set(manager, "Decades", minimum_items=1, generator=DECADES)
 
+    saved = await manager.service.groups.policy("Decades")
     assert (saved.minimum_items, saved.visible_home) == (1, True)
     assert (saved.separator, saved.sort_title_format) == (True, "{group} {title}")
-    assert await manager.service.groups.policy("Decades") == saved
+    assert saved.generator == DECADES
     # Any other save replaces what the group has.
     await save_group(manager, "Decades", generator=DECADES)
     assert (await manager.service.groups.policy("Decades")).visible_home is None
@@ -229,12 +234,14 @@ async def test_sets_create_update_and_withhold_their_collections(
     assert (await manager.service.reader.get(first)).withheld
     assert (await manager.service.rules.sync(first)).withheld
     assert (await manager.service.reader.get(first)).withheld
-    with pytest.raises(InvalidRequestError, match="edit the set"):
-        await edit(
-            manager,
-            second,
-            rule=library_rule(where(FilterField.YEAR, FilterOperator.IS, 1)),
-        )
+    criteria = where(FilterField.DECADE, FilterOperator.IS, 2000)
+    for rule in (
+        library_rule(where(FilterField.YEAR, FilterOperator.IS, 1)),
+        library_rule(criteria, limit=1),
+        library_rule(criteria, smart=True),
+    ):
+        with pytest.raises(InvalidRequestError, match="edit the set"):
+            await edit(manager, second, rule=rule)
     with pytest.raises(InvalidRequestError, match="edit the set"):
         await edit(manager, second, collection_group="Films", title="Renamed")
     # How it is shown is its own to choose, with the set's criteria kept.
@@ -288,7 +295,9 @@ async def test_a_franchise_set_gives_each_collection_its_tmdb_summary(
     _, [created] = await group_sync(manager, "Franchises")
     detail = await manager.service.reader.get(created)
     assert detail.summary == "Collection overview"
-    assert list(manager.provider.summaries.values()) == ["Collection overview"]
+    assert [sent.summary for sent in manager.provider.sent.values()] == [
+        "Collection overview"
+    ]
 
 
 async def test_franchise_sets_name_collections_after_tmdb(manager: Manager) -> None:
@@ -306,6 +315,37 @@ async def test_franchise_sets_name_collections_after_tmdb(manager: Manager) -> N
         for row in listed
     ] == [("Saga", "Franchises", "+1_Saga", "10")]
     assert listed[0].tmdb_collection_id == 10
+
+
+async def test_a_franchise_that_shrinks_below_the_minimum_stays_in_its_set(
+    manager: Manager,
+) -> None:
+    """The minimum policy decides what becomes of it, not the set."""
+    generator = movie_set(SetDimension.FRANCHISE)
+    await save_group(manager, "Franchises", minimum_items=2, generator=generator)
+    _, [made] = await group_sync(manager, "Franchises")
+
+    await save_group(manager, "Franchises", minimum_items=9, generator=generator)
+    report, held = await group_sync(manager, "Franchises")
+
+    assert (errors(report), held) == ([], [made])
+    assert not (await stored(manager, made)).deselected
+
+
+async def test_a_set_moved_to_another_library_takes_its_collections_with_it(
+    manager: Manager,
+) -> None:
+    await save_group(manager, "Decades", minimum_items=1, generator=DECADES)
+    await group_sync(manager, "Decades")
+    moved = DECADES.model_copy(update={"library_ids": ["1:extra"]})
+    await save_group(manager, "Decades", minimum_items=1, generator=moved)
+
+    # A run of the library the set covers now, not of the one it left.
+    await manager.service.groups.sync(
+        "Decades", RecordedReport(), library_ids=["1:extra"]
+    )
+
+    assert manager.provider.deleted == ["1", "2"]
 
 
 async def test_a_franchise_too_small_for_its_set_is_not_looked_up(
@@ -373,12 +413,11 @@ async def test_a_universe_of_franchises_is_none_of_them_and_leaves_their_set_who
 async def test_saving_a_set_makes_its_collections_in_overture_before_any_sync(
     manager: Manager,
 ) -> None:
-    await save_group(
+    await add_set(
         manager,
         "Franchises",
         minimum_items=1,
         generator=movie_set(SetDimension.FRANCHISE),
-        new_set=True,
     )
     [saga] = [
         row
@@ -433,6 +472,25 @@ async def test_custom_sets_list_their_collections_across_libraries(
     assert len(ids) == 2
     spanning = await manager.service.reader.get(ids[0])
     assert spanning.library_ids == ["1:movies", "1:extra"]
+
+
+async def test_a_smart_set_takes_only_criteria_plex_can_test(manager: Manager) -> None:
+    not_4k = where(FilterField.RESOLUTION, FilterOperator.IS_NOT, "4k")
+    by_value = CustomSetValue(name="Others", criteria={MediaType.MOVIE: not_4k})
+    for generator in (
+        movie_set(SetDimension.DECADE, criteria=not_4k),
+        movie_set(SetDimension.CUSTOM, custom_values=[by_value]),
+    ):
+        # Overture tests what a set that is not smart holds.
+        await save_group(manager, "Kept", generator=generator)
+        with pytest.raises(InvalidRequestError, match="cannot be tested with is not"):
+            await save_group(
+                manager,
+                "Refused",
+                generator=generator.model_copy(update={"smart": True}),
+            )
+    with pytest.raises(RefusedError, match="cannot be tested with is not"):
+        await save(manager, library_rule(not_4k, smart=True))
 
 
 async def test_aliases_rename_and_merge_values(manager: Manager) -> None:
@@ -671,3 +729,27 @@ async def test_removing_a_set_leaves_the_collections_chosen_beside_it(
     await save_group(manager, "Decades", minimum_items=1)
 
     assert await manager.service.reader.get(added.id) == before
+
+
+async def test_a_changed_set_keeps_what_was_chosen_for_one_of_its_collections(
+    manager: Manager,
+) -> None:
+    await save_group(manager, "Decades", minimum_items=1, generator=DECADES)
+    _, [first, *_] = await group_sync(manager, "Decades")
+    await choose(
+        manager, first, visible_home=True, order_type=CollectionOrder.TITLE_ASC
+    )
+    narrowed = where(FilterField.TITLE, FilterOperator.IS_NOT, "Other")
+
+    changing = save_group(
+        manager,
+        "Decades",
+        minimum_items=1,
+        generator=DECADES.model_copy(update={"criteria": narrowed}),
+    )
+    await waits_for(manager, collection_lock(first), changing)
+
+    rule = (await manager.service.reader.get(first)).rule
+    assert rule is not None
+    assert narrowed.conditions[0].model_dump_json() in rule.model_dump_json()
+    assert (rule.visible_home, rule.order_type) == (True, CollectionOrder.TITLE_ASC)

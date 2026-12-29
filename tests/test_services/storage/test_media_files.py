@@ -81,6 +81,28 @@ def test_a_folder_is_no_stored_file_and_a_sibling_image_is_not_identical(
     assert media_files.identical_file(str(poster), stored.file_hash) is None
 
 
+@pytest.mark.parametrize("current", ["Poster.jpg", "cover.jpg"])
+def test_a_rename_never_replaces_another_file(tmp_path: Path, current: str) -> None:
+    source, poster = tmp_path / current, tmp_path / "poster.jpg"
+    source.write_bytes(JPEG)
+    if poster.exists():
+        pytest.skip("This filesystem ignores case, so both names are one file")
+    poster.write_bytes(PNG)
+
+    with pytest.raises(FileExistsError):
+        media_files.rename_file(source, poster, str(tmp_path))
+    assert (source.read_bytes(), poster.read_bytes()) == (JPEG, PNG)
+
+
+def test_a_second_name_of_one_file_is_another_file(tmp_path: Path) -> None:
+    cover, poster = tmp_path / "cover.jpg", tmp_path / "poster.jpg"
+    cover.write_bytes(JPEG)
+    poster.hardlink_to(cover)
+
+    with pytest.raises(FileExistsError):
+        media_files.rename_file(cover, poster, str(tmp_path))
+
+
 def test_a_rename_stands_when_its_permissions_cannot_be_set(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

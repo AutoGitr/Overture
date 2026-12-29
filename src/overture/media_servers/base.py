@@ -40,9 +40,6 @@ class BaseMediaServerProvider[C: MediaServerConnection](ABC):
     """
 
     server_type: ClassVar[ServerType]
-    #: The server keeps collections outside its libraries, so one can hold
-    #: movies and shows from several; otherwise a library holds its own.
-    collections_span_libraries: ClassVar[bool] = False
     #: The server's collections, which each kind of server sets.
     collections: ServerCollections
 

@@ -5,14 +5,16 @@ lazy from datetime import UTC, datetime, timedelta
 lazy from pathlib import Path
 
 lazy import pytest
-lazy from sqlmodel import text
+lazy from sqlmodel import select, text
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.db.ledger import select_art
+lazy from overture.db.models.job_result import JobRun
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.season import Season
+lazy from overture.db.models.term import Term
 lazy from overture.db.session import Database
-lazy from overture.domain import ArtType, MediaType, ServerAsset
+lazy from overture.domain import ArtType, JobKind, MediaType, ServerAsset, TermKind
 lazy from overture.services import retention
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.image_cache import ImageCache
@@ -82,6 +84,31 @@ async def test_long_removed_items_are_deleted_with_everything_they_own(
     assert await _count(db_session, "media_items") == 2
     assert await _count(db_session, "seasons") == 0
     assert await _count(db_session, "assets") == 0
+
+
+async def test_only_results_past_their_time_are_deleted(
+    db_session: AsyncSession,
+) -> None:
+    edge = NOW - retention.FINISHED_JOB_RETENTION
+    finished = {
+        "old": edge - timedelta(seconds=1),
+        "kept": edge,
+        "recent": NOW,
+        "running": None,
+    }
+    db_session.add_all(
+        JobRun(id=name, kind=JobKind.SYNC, started_at=edge, finished_at=ended)
+        for name, ended in finished.items()
+    )
+    term = Term(kind=TermKind.GENRE, name="Unused")
+    db_session.add(term)
+    await db_session.commit()
+
+    result = await retention.prune(db_session)
+
+    left = (await db_session.exec(select(JobRun.id))).all()
+    assert set(left) == {"kept", "recent", "running"}
+    assert (result.media_items, result.terms) == (0, 1)
 
 
 async def test_a_quiet_pass_reports_nothing_deleted(db_session: AsyncSession) -> None:

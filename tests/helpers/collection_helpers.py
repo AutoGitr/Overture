@@ -6,8 +6,13 @@ lazy from typing import Any
 lazy from overture.db.ledger import Destination, Evidence, observe, place
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.collection_rule import CollectionRule
-lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.media_collection import (
+    CollectionCopy,
+    CollectionLibrary,
+    MediaCollection,
+)
 lazy from overture.domain import (
+    CopyState,
     DeliveryChannel,
     FilterField,
     FilterOperator,
@@ -17,6 +22,7 @@ lazy from overture.domain import (
 )
 lazy from overture.schemas.collections import (
     CollectionLibraryCriteria,
+    CollectionRead,
     CollectionRuleWrite,
 )
 lazy from overture.schemas.criteria import (
@@ -35,7 +41,35 @@ _CRITERIA = FilterGroup(
 
 def copy_id(row: MediaCollection) -> str | None:
     """The server's ID of a collection held on one server."""
-    return next((part.server_item_id for part in row.copies), None)
+    return next((copy.server_item_id for copy in row.placed), None)
+
+
+def server_copy(
+    library_id: str = "1:library",
+    server_item_id: str | None = None,
+    *,
+    media_type: MediaType = MediaType.MOVIE,
+    criteria: FilterGroup | None = _CRITERIA,
+    **fields: Any,
+) -> CollectionCopy:
+    """What the server of *library_id* has of a collection, for that library alone."""
+    return CollectionCopy(
+        server_id=library_server(library_id),
+        server_item_id=server_item_id,
+        libraries=[
+            CollectionLibrary(
+                library_id=library_id,
+                media_type=media_type,
+                criteria=criteria.model_dump(mode="json") if criteria else None,
+            )
+        ],
+        **fields,
+    )
+
+
+def behind(detail: CollectionRead) -> bool:
+    """Whether a server lacks what Overture says of the collection."""
+    return any(copy.state is CopyState.BEHIND for copy in detail.copies)
 
 
 def managing_rule(collection_id: int) -> CollectionRule:
@@ -56,17 +90,11 @@ def stored_collection(
     row = build(MediaCollection, **fields)
     if group is not None:
         row.group = CollectionGroup(name=group)
-    row.libraries = [
-        CollectionLibrary(
-            server_id=library_server(library_id),
-            collection_id=0,
-            library_id=library_id,
-            media_type=media_type,
-            server_item_id=server_item_id,
-            server_path=server_path,
-            criteria=_CRITERIA.model_dump(mode="json"),
+    row.copies.append(
+        server_copy(
+            library_id, server_item_id, media_type=media_type, server_path=server_path
         )
-    ]
+    )
     return row
 
 
@@ -122,8 +150,8 @@ def shown_on_server(
 
     Each value is what the server names its current image or theme by.
     """
-    part = row.libraries[0]
-    copy = Destination(part.server_id, part.server_item_id, DeliveryChannel.UPLOAD)
+    [first, *_] = row.copies
+    copy = Destination(first.server_id, first.server_item_id, DeliveryChannel.UPLOAD)
     for kind, ref in (
         (ServerAsset.POSTER, poster),
         (ServerAsset.BACKGROUND, background),

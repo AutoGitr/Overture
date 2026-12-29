@@ -32,6 +32,7 @@ lazy from overture.domain import (
     JobKind,
     MediaType,
     ServerAsset,
+    ServerType,
 )
 lazy from overture.integrations.mediux import MediuxClient
 lazy from overture.integrations.tmdb import TMDBClient
@@ -58,6 +59,7 @@ lazy from overture.services.art.collection_art import CollectionArtService
 lazy from overture.services.art.matcher import ArtMatcher
 lazy from overture.services.art.service import ArtService
 lazy from overture.services.collection_policy.delivery import CollectionDelivery
+lazy from overture.services.collections.access import CollectionServers
 lazy from overture.services.downloads.art import DownloadArtHandler
 lazy from overture.services.downloads.queue import Download, DownloadQueue, JobTarget
 lazy from overture.services.downloads.runner import DownloadRunner
@@ -73,6 +75,7 @@ lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.content import Chosen, Content
 lazy from overture.services.storage.image_cache import CachedOriginal, ImageCache
 lazy from overture.services.sync.tmdb_enrichment import TmdbEnrichment
+lazy from overture.utils.errors import OvertureError
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.ws.events import EventPublisher, validate_event_payload
 lazy from tests.helpers.media_servers import (
@@ -306,6 +309,22 @@ class NoopProviderRegistry(ProviderRegistry):
     @override
     def servers(self) -> tuple[MediaServerConfig, ...]:
         return (self._test_server,) if self._providers else ()
+
+
+class StoredServers(NoopProviderRegistry):
+    """These servers, the lead first, asked only for what is stored of them."""
+
+    def __init__(self, *server_ids: int) -> None:
+        super().__init__()
+        self._providers = {
+            server_id: cast("Any", SimpleNamespace(server_type=ServerType.PLEX))
+            for server_id in server_ids
+        }
+
+
+def collection_servers(*server_ids: int) -> CollectionServers:
+    """A collection's copies on these Plex servers, the lead first."""
+    return CollectionServers(StoredServers(*server_ids))
 
 
 class StaticImages(RemoteImages):
@@ -551,13 +570,20 @@ class JobProbe:
         *args: P.args,
         **kwargs: P.kwargs,
     ) -> None:
-        """Run *body* to its end, raising the assertion that failed in it."""
-        failed: list[AssertionError] = []
+        """Run *body* to its end, raising the mistake it ended with, if it did.
+
+        The slot reports every error as a failed run, so a test that expects
+        no failure would pass over one. Only the errors a run is meant to end
+        with are left to its terminal event.
+        """
+        failed: list[Exception] = []
 
         async def checked(job: ManagedJob) -> None:
             try:
                 await body(job, *args, **kwargs)
-            except AssertionError as exc:
+            except OvertureError, OSError, httpx2.HTTPError:
+                raise
+            except Exception as exc:
                 failed.append(exc)
                 raise
 

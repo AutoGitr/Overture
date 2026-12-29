@@ -98,13 +98,18 @@ def _collection(identity: int, title: str, *, managed: bool) -> dict[str, Any]:
         "kind": "smart" if not managed else "regular",
         "managed": managed,
         "withheld": False,
-        "unsynced": False,
         "below_minimum": False,
         "child_count": 3,
         "library_ids": ["1:1"],
         "media_types": ["movie"],
         "copies": [
-            {"server_id": 1, "server_item_id": f"c{identity}", "library_ids": ["1:1"]}
+            {
+                "server_id": 1,
+                "server_item_id": f"c{identity}",
+                "library_ids": ["1:1"],
+                "state": "synced",
+                "reason": None,
+            }
         ],
         "server_poster_version": "1",
         "server_background_version": None,
@@ -330,7 +335,6 @@ def _args(report: Path | None, url: str, **servers: str) -> Any:
         url=url,
         report=report,
         insecure=False,
-        write=False,
         **{**dict.fromkeys(("plex", "jellyfin", "emby")), **servers},
     )
 
@@ -342,7 +346,7 @@ async def test_a_run_checks_overture_against_plex_and_names_each_problem(
     monkeypatch.setenv("PLEX_TOKEN", "token")
     report = tmp_path / "report.md"
 
-    status = await cli.run(
+    status = await cli.check_addresses(
         _args(report, "http://plex.test", plex="http://plex-server.test")
     )
 
@@ -380,7 +384,7 @@ async def test_jellyfin_filters_are_compared_with_the_values_and_counts_offered(
     monkeypatch.setenv("JELLYFIN_API_KEY", "jelly")
     report = tmp_path / "report.md"
 
-    await cli.run(
+    await cli.check_addresses(
         _args(report, "http://jellyfin.test", jellyfin="http://jellyfin-server.test")
     )
 
@@ -401,7 +405,9 @@ async def test_servers_of_one_kind_in_one_instance_are_checked_through_overture(
     monkeypatch.setenv("PLEX_TOKEN", "token")
     report = tmp_path / "report.md"
 
-    await cli.run(_args(report, "http://twin.test", plex="http://plex-server.test"))
+    await cli.check_addresses(
+        _args(report, "http://twin.test", plex="http://plex-server.test")
+    )
 
     text = report.read_text()
     # Which Plex was given cannot be told, so neither is read directly.
@@ -425,12 +431,14 @@ async def test_keys_and_credentials_are_required(
 ) -> None:
     monkeypatch.delenv("OVERTURE_API_KEY", raising=False)
     with pytest.raises(SystemExit, match="OVERTURE_API_KEY"):
-        await cli.run(_args(None, "http://plex.test"))
+        await cli.check_addresses(_args(None, "http://plex.test"))
 
     monkeypatch.setenv("OVERTURE_API_KEY", "key")
     monkeypatch.delenv("PLEX_TOKEN", raising=False)
     with pytest.raises(SystemExit, match="PLEX_TOKEN"):
-        await cli.run(_args(None, "http://plex.test", plex="http://plex-server.test"))
+        await cli.check_addresses(
+            _args(None, "http://plex.test", plex="http://plex-server.test")
+        )
 
 
 async def test_a_throttled_overture_read_is_sent_again_after_the_wait(
@@ -602,6 +610,13 @@ class _Jellyfin(media_browser.MediaBrowserServer):
         return {"Items": [found] if found else []}
 
 
+@pytest.fixture
+def no_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    for module in (writes, media_browser):
+        monkeypatch.setattr(module, "SETTLE_SECONDS", 0)
+
+
+@pytest.mark.usefixtures("no_waits")
 @pytest.mark.parametrize("fail_at", [None, "members"])
 async def test_writes_touch_only_their_own_collections_and_delete_them_whatever_fails(
     monkeypatch: pytest.MonkeyPatch, fail_at: str | None
@@ -612,7 +627,6 @@ async def test_writes_touch_only_their_own_collections_and_delete_them_whatever_
         return server, server
 
     monkeypatch.setattr(writes, "write_provider", provider)
-    monkeypatch.setattr(writes, "SETTLE_SECONDS", 0)
     direct = _Jellyfin(server)
     try:
         cases = await writes.WriteCheck(
@@ -648,6 +662,7 @@ async def test_writes_touch_only_their_own_collections_and_delete_them_whatever_
     }
 
 
+@pytest.mark.usefixtures("no_waits")
 @pytest.mark.parametrize("settle", [True, False])
 async def test_a_collection_is_deleted_once_its_server_stops_saving_it(
     monkeypatch: pytest.MonkeyPatch, *, settle: bool
@@ -662,9 +677,8 @@ async def test_a_collection_is_deleted_once_its_server_stops_saving_it(
         return None
 
     monkeypatch.setattr(writes, "write_provider", provider)
-    monkeypatch.setattr(writes, "SETTLE_SECONDS", 0)
     if not settle:
-        monkeypatch.setattr(writes.WriteCheck, "settled", unsettled)
+        monkeypatch.setattr(_Jellyfin, "settled", unsettled)
     direct = _Jellyfin(server)
     try:
         cases = await writes.WriteCheck(
@@ -688,6 +702,7 @@ async def test_a_collection_is_deleted_once_its_server_stops_saving_it(
     assert list(server.held) == ["kept"]
 
 
+@pytest.mark.usefixtures("no_waits")
 async def test_writes_fill_a_large_collection_and_explain_an_unsaved_edit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -697,7 +712,6 @@ async def test_writes_fill_a_large_collection_and_explain_an_unsaved_edit(
         return server, server
 
     monkeypatch.setattr(writes, "write_provider", provider)
-    monkeypatch.setattr(writes, "SETTLE_SECONDS", 0)
     direct = _Jellyfin(server)
     try:
         cases = {

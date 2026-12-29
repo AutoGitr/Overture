@@ -1,5 +1,14 @@
 import { chooseOption, expect, logIn, test, openSidebar, expectNoOverflow } from "./fixtures";
-import { appSettings, collectionDetail, collectionRule, mediaSummary } from "../helpers/fixtures";
+import type { AddedCollections, PresetGallery } from "../../generated/rest/types.gen";
+import { DEFAULT_GROUP_POLICY } from "../../generated/settings";
+import {
+  addedCollection,
+  appSettings,
+  collectionDetail,
+  collectionRule,
+  holidayPreset,
+  mediaSummary,
+} from "../helpers/fixtures";
 
 test.use({ settings: appSettings() });
 
@@ -14,7 +23,13 @@ test("a collection set previews and creates its collections without horizontal o
       json: [{ id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 7 }],
     }),
   );
-  await page.route("**/api/collections{,?*}", async (route) => route.fulfill({ json: [] }));
+  let created: unknown = null;
+  await page.route("**/api/collections{,?*}", async (route) => {
+    if (route.request().method() !== "POST") return route.fulfill({ json: [] });
+    created = route.request().postDataJSON();
+    const decades = addedCollection({ name: "Decades", group: "Decades", collection_id: null });
+    return route.fulfill({ json: { items: [decades] } satisfies AddedCollections });
+  });
   await page.route("**/api/collections/sets/preview", async (route) =>
     route.fulfill({
       json: [
@@ -35,11 +50,6 @@ test("a collection set previews and creates its collections without horizontal o
       ],
     }),
   );
-  let saved: unknown = null;
-  await page.route("**/api/collection-groups/*", async (route) => {
-    if (route.request().method() === "PUT") saved = route.request().postDataJSON();
-    return route.fulfill({ json: saved ?? {} });
-  });
   await logIn(page, "/collections/new");
   await expect(page.getByRole("button", { name: "Setup", exact: true })).toHaveAttribute(
     "aria-expanded",
@@ -62,10 +72,71 @@ test("a collection set previews and creates its collections without horizontal o
     .getByRole("button", { name: "Save", exact: true })
     .click();
   await expect
-    .poll(() => saved)
-    .toMatchObject({ generator: { dimension: "decade", library_ids: ["movies"] } });
+    .poll(() => created)
+    .toMatchObject({
+      items: [{ policy: { generator: { dimension: "decade", library_ids: ["movies"] } } }],
+    });
   // A saved set opens as its group.
   await expect(page).toHaveURL(/\/collections\/groups\/Decades$/);
+});
+
+test("presets are added in one request, naming what was refused", async ({ page }) => {
+  const preset = holidayPreset();
+  const [decades, christmas] = preset.items.map(({ addition }) => addition);
+  await page.route("**/api/library/libraries{,?*}", async (route) =>
+    route.fulfill({
+      json: [
+        { id: "movies", title: "Movies", media_type: "movie", server_id: 1, count: 7 },
+        { id: "other", title: "Other", media_type: "movie", server_id: 1, count: 7 },
+      ],
+    }),
+  );
+  await page.route("**/api/collections/presets{,?*}", async (route) =>
+    route.fulfill({
+      json: { error: null, generated_at: null, presets: [preset] } satisfies PresetGallery,
+    }),
+  );
+  const detail = collectionDetail({ id: 12, title: "Christmas", library_ids: ["movies", "other"] });
+  await page.route("**/api/collections/12{,?*}", async (route) => route.fulfill({ json: detail }));
+  await page.route("**/api/collection-groups/Decades{,?*}", async (route) =>
+    route.fulfill({ json: DEFAULT_GROUP_POLICY }),
+  );
+  const requests: unknown[] = [];
+  let answers = [
+    addedCollection({ name: "Decades", group: "Decades", collection_id: null }),
+    addedCollection({ name: "Christmas", collection_id: null, error: "That title is taken" }),
+  ];
+  await page.route("**/api/collections{,?*}", async (route) => {
+    if (route.request().method() !== "POST") return route.fulfill({ json: [] });
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { items: answers } satisfies AddedCollections });
+  });
+  await logIn(page, "/collections/new");
+  const setup = page.getByRole("region", { name: "Collection setup", exact: true });
+  await setup.getByLabel("Presets", { exact: true }).click();
+  await page.getByRole("option", { name: /^Decades/ }).click();
+  await page.getByRole("option", { name: /^Christmas/ }).click();
+  await setup.getByRole("button", { name: "Add 2", exact: true }).click();
+  // What was saved opens, and what was not is named with its reason.
+  await expect(page).toHaveURL(/\/collections\/groups\/Decades$/);
+  await expect(page.getByText("1 failed: Christmas: That title is taken")).toBeVisible();
+  expect(requests).toEqual([{ items: [decades, christmas] }]);
+
+  // Chosen alone, the preset fills the form, so what was wrong can be changed.
+  answers = [addedCollection({ name: "Christmas", group: "Holidays" })];
+  await page.goto("/collections/new");
+  await setup.getByLabel("Presets", { exact: true }).click();
+  await page.getByRole("option", { name: /^Christmas/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(setup.getByText(/^Saving gives the group "Holidays"/)).toBeVisible();
+  await setup.getByLabel("Title", { exact: true }).fill("Yule");
+  await expectNoOverflow(page.locator("body"));
+  await page
+    .getByRole("group", { name: "Save", exact: true })
+    .getByRole("button", { name: "Save", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/collections\/12-christmas$/);
+  expect(requests[1]).toEqual({ items: [{ ...christmas, title: "Yule" }] });
 });
 
 test("collection members, metadata and rule views work on desktop and mobile", async ({ page }) => {

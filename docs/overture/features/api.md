@@ -27,7 +27,8 @@ The description names both ways to sign in, `Session` (the cookie) and
   being off, or a name in use. 502 and 503 mean another service, such as a
   media server or TMDB, failed or cannot be reached; `detail` says which and
   why.
-- Bodies over 1 MiB, or 20 MB for an image upload, get 413.
+- Bodies over 1 MiB, 4 MiB for new collections or 20 MB for an image upload,
+  get 413.
 - Required JSON bodies reject `null`.
 - A list's limit, such as 1,000 collections, counts repeats.
 

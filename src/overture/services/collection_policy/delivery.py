@@ -32,7 +32,6 @@ lazy from overture.services.storage.content import Chosen, Content
 lazy from overture.utils.assets import THEME_FILENAME
 lazy from overture.utils.errors import ConflictError, NotFoundError
 lazy from overture.utils.threads import owned_thread
-lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
 
 
@@ -81,7 +80,7 @@ class CollectionDelivery:
                 row, provider_registry=self._provider_registry
             ):
                 raise ConflictError(reason)
-            if not row.copies:
+            if not row.placed:
                 raise ConflictError("The collection is inactive and has no server copy")
         delivered: list[_Delivered] = []
         try:
@@ -120,7 +119,7 @@ class CollectionDelivery:
                 )
                 file = stored.holding(content.facts)
                 delivered.append(_Delivered(destination, file=file))
-                copy = ServerCopy(provider, folder.part.copy_id)
+                copy = ServerCopy(provider, folder.copy.held_id)
                 await copy.refresh(row.title, unlock=())
 
     async def _record(
@@ -137,7 +136,6 @@ class CollectionDelivery:
                 raise NotFoundError("Collection not found")
             chosen.select(row)
             record_content(row, kind, chosen.content.facts)
-            now = utc_now()
             place_collection(row, self._provider_registry)
             for copy in delivered:
                 if copy.file is not None:
@@ -149,7 +147,6 @@ class CollectionDelivery:
                     )
                 else:
                     confirm_delivery(row, kind, copy.destination, ref=copy.ref)
-            row.updated_at = now
             session.add(row)
         self._publisher.publish(
             "collection.updated", {"collection_id": collection_id, "titles": False}

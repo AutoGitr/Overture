@@ -11,7 +11,11 @@ lazy from overture.catalog_contract.contract import Entry
 lazy from overture.collection_rules.fields import PLEX_COLLECTION_KEY
 lazy from overture.config import Settings
 lazy from overture.db.models.collection_group import CollectionGroup
-lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.media_collection import (
+    CollectionCopy,
+    CollectionLibrary,
+    MediaCollection,
+)
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
@@ -34,18 +38,13 @@ lazy from overture.repositories.collection_items import (
     TermSelection,
 )
 lazy from overture.repositories.collections import CollectionRepository
-lazy from overture.repositories.libraries import LibraryRepository
+lazy from overture.repositories.libraries import LibraryRepository, listing_order
 lazy from overture.schemas.collections import (
     CollectionGroupPolicy,
     CollectionLibraryCriteria,
 )
 lazy from overture.schemas.criteria import FilterGroup
-lazy from overture.services.collection_policy.copies import (
-    CollectionCopy,
-    held_copies,
-    lead_part,
-    server_copies,
-)
+lazy from overture.services.collection_policy.copies import held_copies, lead_copy
 lazy from overture.services.collection_policy.effective import (
     CollectionPolicy,
     RuleOrPolicy,
@@ -56,6 +55,7 @@ lazy from overture.services.collection_policy.locks import (
     collection_lock,
 )
 lazy from overture.services.collections.criteria import criteria_terms
+lazy from overture.services.collections.state import CopyStanding, copy_standing
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.services.schedules.store import catalog_enabled
 lazy from overture.utils.errors import (
@@ -164,34 +164,48 @@ class CollectionServers:
             is not None
         }
 
+    def ids(self) -> list[int]:
+        """The configured servers, the lead first."""
+        return self._registry.server_ids()
+
     def configured_types(self) -> set[ServerType]:
         """The kinds of every configured server."""
         return {server.type for server in self._registry.servers}
 
-    def lead(self, row: MediaCollection) -> CollectionLibrary | None:
-        """The part whose copy, on the earliest configured server, stands for it."""
-        return lead_part(row, self._registry.server_ids())
-
-    def held_copies(self, row: MediaCollection) -> list[CollectionLibrary]:
-        """A part for each copy on the configured servers, the lead first."""
-        return held_copies(row, self._registry.server_ids())
+    def lead(self, row: MediaCollection) -> CollectionCopy | None:
+        """The copy that stands for it, on the earliest configured server with one."""
+        return lead_copy(row, self._registry.server_ids())
 
     def copies(self, row: MediaCollection) -> list[CollectionCopy]:
-        """The server collections this collection needs on the configured servers.
+        """Its copies on the configured servers, the lead first and unheld ones last.
 
-        A part on a server no longer configured waits for its return, or for
-        a sync to move it to the server that holds its titles now.
+        A copy on a server no longer configured waits for its return, or for
+        a sync to move its libraries to the server that holds its titles now.
         """
-        spanning = {
-            provider.server_id
-            for provider in self._registry.providers()
-            if provider.collections_span_libraries
-        }
         return [
-            copy
-            for copy in server_copies(row, spans_libraries=spanning.__contains__)
-            if self._registry.find(copy.server_id) is not None
+            *held_copies(row, self._registry.server_ids()),
+            *(
+                copy
+                for copy in row.copies
+                if copy.server_item_id is None
+                and self._registry.find(copy.server_id) is not None
+            ),
         ]
+
+    def spanning(self, library_id: str) -> bool:
+        """Whether a library's server keeps one collection for all of its libraries."""
+        return self.server_type(library_id).collections_span_libraries
+
+    def is_plex(self, copy: CollectionCopy) -> bool:
+        """Whether a configured Plex server keeps a copy."""
+        provider = self._registry.find(copy.server_id)
+        return provider is not None and provider.server_type is ServerType.PLEX
+
+    def standing(
+        self, row: MediaCollection, policy: CollectionPolicy, copy: CollectionCopy
+    ) -> CopyStanding:
+        """How *copy* compares with what Overture wants on its server."""
+        return copy_standing(row, policy, copy, plex=self.is_plex(copy))
 
     @staticmethod
     def _server_of(library_id: str) -> int:
@@ -225,14 +239,18 @@ class CollectionLibraries:
             raise InvalidRequestError("Select one of the servers' libraries")
         return {library_id: types[library_id] for library_id in requested}
 
+    async def listed(self) -> dict[str, MediaType]:
+        """What each library the servers list holds, in the order they are listed."""
+        async with self.database.read_session() as session:
+            libraries = await LibraryRepository(session).listed()
+        server_ids = self._servers.ids()
+        libraries.sort(key=lambda library: listing_order(library, server_ids))
+        return {library.id: library.media_type for library in libraries}
+
     async def libraries_of(self, media_type: MediaType) -> list[str]:
         """The IDs of the servers' listed libraries of *media_type*."""
-        async with self.database.read_session() as session:
-            return [
-                library.id
-                for library in await LibraryRepository(session).listed()
-                if library.media_type is media_type
-            ]
+        listed = await self.listed()
+        return [library_id for library_id, held in listed.items() if held is media_type]
 
     async def library_names(self, library_ids: Iterable[str]) -> dict[str, str]:
         """The names of the listed libraries among *library_ids*, by ID."""

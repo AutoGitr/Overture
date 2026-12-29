@@ -3,7 +3,7 @@
 lazy import pytest
 
 lazy from overture.config import Settings
-lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database
 lazy from overture.domain import (
@@ -12,13 +12,13 @@ lazy from overture.domain import (
     CollectionOrder,
     FilterField,
     FilterOperator,
-    MediaType,
     TmdbChart,
     TmdbPersonRole,
 )
 lazy from overture.repositories.copies import CopyRepository
 lazy from overture.schemas.collections import (
     CollectionMembersUpdate,
+    CollectionRuleWrite,
 )
 lazy from overture.schemas.criteria import (
     CollectionSource,
@@ -44,10 +44,12 @@ lazy from tests.helpers.collection_fakes import (
 )
 lazy from tests.helpers.collection_helpers import (
     library_rule,
+    server_copy,
     spanning_rule,
     titles,
 )
 lazy from tests.helpers.collection_workflows import (
+    chosen,
     create,
     created,
     edit,
@@ -60,6 +62,7 @@ lazy from tests.helpers.collection_workflows import (
 lazy from tests.helpers.media_servers import (
     TEST_SERVER_ID,
 )
+lazy from tests.helpers.term_helpers import assign
 
 
 async def test_smart_collections_label_sources_and_filter_by_plex_keys(
@@ -149,6 +152,13 @@ async def test_an_item_keeps_each_label_a_smart_collection_tests(
     named = FieldCondition(field=FilterField.TMDB_ID, value="11")
     labels = {listed.label, named.label}
     manager.provider.choices = {"label": [(label, label) for label in labels]}
+    # Plex replaces an item's labels, so one Overture did not set is sent along.
+    labels.add("Mine")
+    manager.provider.labels["m0"] = {"Mine"}
+    async with manager.database.write_session() as session:
+        await CopyRepository(session).relabel(
+            "1:movies", manager.ids, "Mine", {manager.ids[0]}
+        )
 
     await created(
         manager,
@@ -159,6 +169,82 @@ async def test_an_item_keeps_each_label_a_smart_collection_tests(
     assert set((await stored_labels(manager))["m0"]) >= labels
 
 
+async def test_a_sync_changes_each_label_beside_those_already_right(
+    manager: Manager,
+) -> None:
+    listed = SourceCondition(source=MdblistSource(identifiers=["user/requests"]))
+    first, second = (
+        FieldCondition(field=FilterField.TMDB_ID, value=value) for value in ("11", "12")
+    )
+
+    def either(*conditions: FieldCondition | SourceCondition) -> CollectionRuleWrite:
+        return library_rule(
+            FilterGroup(mode="any", conditions=list(conditions)), smart=True
+        )
+
+    identity = (await created(manager, either(listed))).id
+    assert manager.provider.labels == {"m0": {listed.label}, "m1": {listed.label}}
+
+    # The first label is where it belongs, and the second is still set.
+    await edit(manager, identity, rule=either(listed, first))
+    await manager.service.rules.sync(identity)
+    assert manager.provider.labels["m0"] == {listed.label, first.label}
+
+    # A label taken off a title does not come back with the next one it gets.
+    manager.lists.ids = [13]
+    await edit(manager, identity, rule=either(listed, second))
+    await manager.service.rules.sync(identity)
+    assert manager.provider.labels == {
+        "m0": set(),
+        "m1": {second.label},
+        "m2": {listed.label},
+    }
+
+
+async def test_a_label_of_a_list_left_out_marks_the_titles_on_it(
+    manager: Manager,
+) -> None:
+    left_out = SourceCondition(
+        source=MdblistSource(identifiers=["user/requests"]),
+        operator=FilterOperator.IS_NOT,
+    )
+    manager.provider.choices = {"label": [("5", left_out.label)]}
+
+    await created(manager, library_rule(FilterGroup(conditions=[left_out]), smart=True))
+
+    assert manager.provider.synced_labels == [(left_out.label, ["m0", "m1"], [])]
+    assert manager.provider.smart_filters["1"].endswith("label%21=5")
+
+
+async def test_a_smart_collection_of_shows_tests_what_their_episodes_hold(
+    manager: Manager,
+) -> None:
+    manager.provider.choices = {"episode.audioLanguage": [("sv", "Swedish")]}
+
+    await created(
+        manager,
+        library_rule(
+            where(FilterField.AUDIO_LANGUAGE, FilterOperator.IS, "Swedish"),
+            "1:shows",
+            smart=True,
+        ),
+    )
+
+    assert manager.provider.smart_filters["1"].endswith("episode.audioLanguage=sv")
+
+
+async def test_a_label_goes_with_the_criteria_it_was_for(manager: Manager) -> None:
+    named = where(FilterField.TMDB_ID, FilterOperator.IS, "11")
+    identity = (await created(manager, library_rule(named, smart=True))).id
+    assert manager.provider.labels["m0"]
+
+    action = where(FilterField.GENRE, FilterOperator.IS, "Action")
+    await edit(manager, identity, rule=library_rule(action, smart=True))
+    await manager.service.rules.sync(identity)
+
+    assert manager.provider.labels["m0"] == set()
+
+
 async def test_unused_labels_go_whatever_kept_them_until_then(
     manager: Manager, database: Database
 ) -> None:
@@ -167,6 +253,9 @@ async def test_unused_labels_go_whatever_kept_them_until_then(
     label = named.field_conditions()[0].label
     manager.provider.choices = {"label": [("7", label)]}
     identity = (await created(manager, library_rule(named, smart=True))).id
+    # Neither of these filters on Plex, so neither keeps the label.
+    await created(manager, library_rule(named), title="Same rule")
+    await created(manager, chosen(manager, manager.ids[:1]), title="Hand-picked")
     # Plex capitalises a label, which a library sync then stores.
     spelled = label.capitalize()
     manager.provider.labels["m0"] = {spelled}
@@ -274,7 +363,7 @@ async def test_a_smart_collection_tests_a_collection_by_the_index_plex_keys_it_b
     manager: Manager,
 ) -> None:
     held = await create(manager, [manager.ids[0]])
-    rating_key = (await manager.service.reader.get(held)).copies[0].server_item_id
+    rating_key = (await manager.service.reader.get(held)).copies[0].server_item_id or ""
     # Plex lists its collections by index, with a rating key Overture records.
     manager.provider.choices = {"collection": [("3", rating_key), ("4", "unknown")]}
     await preview_rule(
@@ -289,13 +378,40 @@ async def test_a_smart_collection_tests_a_collection_by_the_index_plex_keys_it_b
 async def test_a_value_plex_leaves_off_its_list_is_found_through_an_item_holding_it(
     manager: Manager,
 ) -> None:
-    # Plex lists no genres here, while the first movie holds Action as key 12.
-    manager.provider.item_choices = {("m0", "genre"): [("12", "Action")]}
-    await preview_rule(
+    # Plex lists one of these genres; the second movie alone holds the other.
+    japanese = FieldCondition(field=FilterField.ORIGINAL_LANGUAGE, value="ja")
+    manager.provider.choices = {
+        "genre": [("11", "Drama")],
+        "label": [("7", japanese.label)],
+    }
+    manager.provider.item_choices = {("m1", "genre"): [("12", "Western")]}
+    async with manager.database.write_session() as session:
+        await assign(
+            session,
+            await session.get_one(MediaItem, manager.ids[1]),
+            genre=["Western"],
+        )
+    await created(
         manager,
-        library_rule(where(FilterField.GENRE, FilterOperator.IS, "Action"), smart=True),
+        library_rule(
+            FilterGroup(
+                conditions=[
+                    japanese,
+                    FieldCondition(
+                        field=FilterField.YEAR,
+                        operator=FilterOperator.GTE,
+                        value=2000,
+                    ),
+                    FieldCondition(field=FilterField.GENRE, value="Drama"),
+                    FieldCondition(field=FilterField.GENRE, value="Western"),
+                ]
+            ),
+            smart=True,
+        ),
     )
-    assert "genre=12" in manager.provider.queries[-1]
+    assert manager.provider.smart_filters["1"].endswith(
+        "label=7&and=1&year%3E=2000&and=1&genre=11&and=1&genre=12"
+    )
 
 
 async def test_a_smart_collection_is_a_regular_one_on_a_server_without_filters(
@@ -410,15 +526,8 @@ async def test_labels_bind_a_smart_collection_to_overture_on_plex_alone(
         row.libraries[0].criteria = where(
             FilterField.YEAR, FilterOperator.GTE, 2000
         ).model_dump(mode="json")
-        session.add(
-            CollectionLibrary(
-                collection_id=identity,
-                server_id=2,
-                library_id="2:movies",
-                media_type=MediaType.MOVIE,
-                criteria=titles(11).model_dump(mode="json"),
-            )
-        )
+        row.copies.append(server_copy("2:movies", criteria=titles(11)))
+        session.add(row)
 
     detail = await both.service.adoption.orphan(identity)
 

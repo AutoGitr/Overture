@@ -12,6 +12,7 @@ lazy from overture.services.collections.adoption import CollectionAdoption
 lazy from overture.services.collections.arr_requests import CollectionArr
 lazy from overture.services.collections.bulk import CollectionBulk
 lazy from overture.services.collections.copies import CollectionCopies
+lazy from overture.services.collections.creator import CollectionCreator
 lazy from overture.services.collections.discovery import CollectionDiscovery
 lazy from overture.services.collections.editor import CollectionEditor
 lazy from overture.services.collections.groups import CollectionGroups
@@ -139,6 +140,9 @@ class CollectionsService:
             separators=CollectionSeparators(
                 access=access, editor=self.editor, rules=self.rules
             ),
+        )
+        self.creator = CollectionCreator(
+            access=access, editor=self.editor, groups=self.groups, art=art
         )
         self.bulk = CollectionBulk(
             access=access,

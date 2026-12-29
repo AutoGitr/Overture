@@ -177,7 +177,7 @@ class CollectionSets:
         return {
             stored_id(row)
             for value, row in made.items()
-            if value not in selected and row.copies
+            if value not in selected and row.placed
         }
 
     async def _deselect(

@@ -1,11 +1,13 @@
 """Work collections through a service, as a person or a run does."""
 
-lazy from collections.abc import AsyncGenerator, Mapping, Sequence
+lazy import asyncio
+lazy from collections.abc import AsyncGenerator, Coroutine, Mapping, Sequence
 lazy from contextlib import asynccontextmanager
+lazy from typing import Any
 
 lazy from overture.config import Settings
 lazy from overture.db.models.library import Library
-lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.models.media_server import MediaServer
@@ -24,6 +26,11 @@ lazy from overture.repositories.collection_items import (
     TermSelection,
 )
 lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.schemas.collection_additions import (
+    AddedCollection,
+    NewCollection,
+    NewSet,
+)
 lazy from overture.schemas.collections import (
     BulkCollectionOperation,
     BulkCollectionOperationResult,
@@ -39,7 +46,7 @@ lazy from overture.schemas.collections import (
     CollectionSetPreview,
     CollectionWrite,
 )
-lazy from overture.schemas.criteria import TmdbChartSource
+lazy from overture.schemas.criteria import FilterGroup, TmdbChartSource
 lazy from overture.services.collections.display import saved_identity
 lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_fakes import (
@@ -51,11 +58,13 @@ lazy from tests.helpers.collection_fakes import (
     where,
 )
 lazy from tests.helpers.collection_helpers import (
+    server_copy,
     sources,
     spanning_rule,
     titles,
 )
 lazy from tests.helpers.sync_helpers import RecordedReport
+lazy from tests.helpers.waits import HANG_GUARD
 
 #: A rule holding the first fixture movie and the fixture show.
 MOVIE_AND_SHOW = spanning_rule(
@@ -90,14 +99,33 @@ async def save(
     tmdb_collection_id: int | None = None,
 ) -> CollectionDetail:
     """Save a new collection in Overture, of every fixture movie without a *rule*."""
-    return await manager.service.editor.create(
-        CollectionWrite(
+    added = await add(
+        manager,
+        NewCollection(
+            kind="collection",
             title=title,
             collection_group=group,
             tmdb_collection_id=tmdb_collection_id,
             rule=rule or chosen(manager),
-        )
+        ),
     )
+    return await manager.service.reader.get(added.collection_id or 0)
+
+
+class RefusedError(Exception):
+    """Why a collection or set was not created."""
+
+
+async def add(manager: Manager, item: NewCollection | NewSet) -> AddedCollection:
+    """Create a collection or set.
+
+    Raises:
+        RefusedError: When it was refused.
+    """
+    [added] = (await manager.service.creator.add([item])).items
+    if added.error is not None:
+        raise RefusedError(added.error)
+    return added
 
 
 async def created(
@@ -177,11 +205,21 @@ async def choose(
 
 
 async def save_group(
-    manager: Manager, name: str, *, new_set: bool = False, **policy: object
+    manager: Manager, name: str, **policy: object
 ) -> CollectionGroupPolicy:
     """Save a group with these choices, inheriting every other."""
     return await manager.service.groups.save_policy(
-        name, CollectionGroupPolicy.model_validate(policy), new_set=new_set
+        name, CollectionGroupPolicy.model_validate(policy)
+    )
+
+
+async def add_set(manager: Manager, name: str, **policy: object) -> None:
+    """Create a set in the group *name* with these choices."""
+    await add(
+        manager,
+        NewSet(
+            kind="set", group=name, policy=CollectionGroupPolicy.model_validate(policy)
+        ),
     )
 
 
@@ -258,6 +296,18 @@ async def run_bulk(
     )
 
 
+async def waits_for(
+    manager: Manager, lock: int | str, change: Coroutine[Any, Any, object]
+) -> None:
+    """Check that *change* does not finish while *lock* is held, and then does."""
+    async with manager.asset_locks.acquire(lock):
+        changing = asyncio.create_task(change)
+        done, _ = await asyncio.wait({changing}, timeout=0.2)
+        assert not done, [task.exception() or task.result() for task in done]
+    async with asyncio.timeout(HANG_GUARD):
+        await changing
+
+
 async def save_settings(manager: Manager, **values: object) -> None:
     """Save the app's settings with these *values*."""
     async with manager.database.write_session() as session:
@@ -296,16 +346,14 @@ async def span_second_server(manager: Manager, collection_id: int) -> None:
     await record_second_server(manager)
     async with manager.database.write_session() as session:
         row = await session.get_one(MediaCollection, collection_id)
-        session.add(
-            CollectionLibrary(
-                collection_id=collection_id,
-                server_id=2,
-                library_id="2:movies",
-                media_type=MediaType.MOVIE,
-                server_item_id="away",
-                criteria=row.libraries[0].criteria,
+        row.copies.append(
+            server_copy(
+                "2:movies",
+                "away",
+                criteria=FilterGroup.model_validate(row.libraries[0].criteria),
             )
         )
+        session.add(row)
         library = await session.get_one(Library, ("2:movies", MediaType.MOVIE))
         library.removed_at = utc_now()
         session.add(library)
@@ -318,16 +366,7 @@ async def with_jellyfin(manager: Manager, app_config: Settings) -> Manager:
     first movie, as ``j0``, in the library ``2:movies``.
     """
     await record_second_server(manager)
-    async with manager.database.write_session() as session:
-        session.add(
-            MediaItemCopy(
-                media_item_id=manager.ids[0],
-                server_id=2,
-                server_item_id="j0",
-                library_id="2:movies",
-                media_type=MediaType.MOVIE,
-            )
-        )
+    await hold_on_jellyfin(manager, 0)
     jellyfin = JellyfinProvider(app_config)
     return beside(
         manager,
@@ -335,6 +374,21 @@ async def with_jellyfin(manager: Manager, app_config: Settings) -> Manager:
         jellyfin,
         TwoServers(app_config, manager.provider, jellyfin),
     )
+
+
+async def hold_on_jellyfin(manager: Manager, *movies: int) -> None:
+    """Have the Jellyfin server beside hold these fixture movies too, as ``j<n>``."""
+    async with manager.database.write_session() as session:
+        session.add_all(
+            MediaItemCopy(
+                media_item_id=manager.ids[number],
+                server_id=2,
+                server_item_id=f"j{number}",
+                library_id="2:movies",
+                media_type=MediaType.MOVIE,
+            )
+            for number in movies
+        )
 
 
 async def separators(manager: Manager) -> list[MediaCollection]:
@@ -371,6 +425,7 @@ async def server_copies(
 ) -> Mapping[str, str | None]:
     """The server's ID of the copy holding each of a collection's libraries."""
     return {
-        part.library_id: part.server_item_id
-        for part in (await stored(manager, collection_id)).libraries
+        library_id: copy.server_item_id
+        for copy in (await stored(manager, collection_id)).copies
+        for library_id in copy.library_ids
     }

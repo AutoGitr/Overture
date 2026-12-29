@@ -31,6 +31,7 @@ lazy from overture.domain import (
     CollectionMode,
     CollectionOrder,
     CollectionPosterStyle,
+    CopyState,
     FieldKind,
     FilterField,
     FilterOperator,
@@ -67,12 +68,17 @@ class ArrTagRead(StrictBaseModel):
 
 
 class CollectionCopyRead(StrictBaseModel):
-    """One media server's collection holding the collection's members."""
+    """What one media server has of a collection."""
 
     #: The database's number of the server.
     server_id: int
-    #: The server's own ID of the collection, which its web app opens.
-    server_item_id: str
+    #: The server's own ID of the collection, which its web app opens; none
+    #: while the server holds no copy.
+    server_item_id: str | None = None
+    #: Whether the server was last confirmed to have what Overture says.
+    state: CopyState = CopyState.SYNCED
+    #: Why it is behind or not confirmed, as a sentence.
+    reason: PublicText | None = None
     #: The collection's libraries whose members this server collection holds.
     library_ids: list[str]
 
@@ -94,8 +100,6 @@ class CollectionRead(StrictBaseModel):
     withheld: bool = False
     #: The gaps in the collection's metadata.
     metadata_issues: list[MetadataIssue] = Field(default_factory=list[MetadataIssue])
-    #: Overture holds saved changes the media server does not have yet.
-    unsynced: bool = False
     #: Overture maintains the members from criteria.
     managed: bool = False
     #: The last sync of the criteria failed.
@@ -113,8 +117,8 @@ class CollectionRead(StrictBaseModel):
     media_types: list[MediaType]
     library_ids: list[str]
     server_added_at: datetime | None = None
-    #: Its collections on the configured servers, the lead first: the one
-    #: whose images and link stand for it. None while it is withheld.
+    #: What each configured server has of it, the lead first: the copy whose
+    #: images and link stand for it. Those a server does not hold come last.
     copies: list[CollectionCopyRead] = Field(default_factory=list[CollectionCopyRead])
     monitored: bool = True
     tmdb_collection_id: int | None = None

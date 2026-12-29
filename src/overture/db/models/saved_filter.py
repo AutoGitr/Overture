@@ -1,6 +1,5 @@
 """SavedFilter model - custom library filters saved under a name."""
 
-lazy from datetime import datetime
 lazy from typing import Any, ClassVar
 
 lazy from sqlmodel import JSON, Field, SQLModel, UniqueConstraint
@@ -25,8 +24,6 @@ class SavedFilter(SQLModel, table=True):
     media_type: MediaType | None = Field(default=None, sa_type=enum_type(MediaType))
     #: A ``FilterGroup`` of field and source conditions.
     criteria: dict[str, Any] = Field(default_factory=dict, sa_type=JSON)
-    created_at: datetime = Field(nullable=False)
-    updated_at: datetime = Field(nullable=False)
 
 
 typed_columns(SavedFilter)

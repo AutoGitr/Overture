@@ -152,13 +152,13 @@ export abstract class CollectionRuleForm extends PolicyForm {
   }
 
   /** What saving sends: what names the collection, and its rule. */
-  protected body(): CollectionWrite {
+  protected body() {
     return {
       title: this.title.trim(),
       collection_group: this.collectionGroup.trim(),
       tmdb_collection_id: this.tmdbCollectionId,
       rule: $state.snapshot(this.rule),
-    };
+    } satisfies CollectionWrite;
   }
 
   /** Add a library to the rule, or take it out. */

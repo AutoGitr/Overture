@@ -10,8 +10,23 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_item_copy import MediaItemCopy
-lazy from overture.domain import MediaType
+lazy from overture.domain import MediaSortKey, MediaType, media_sort_key
 lazy from overture.repositories.copies import not_removed
+
+
+def listing_order(
+    library: Library, server_ids: Sequence[int]
+) -> tuple[MediaSortKey, int, MediaSortKey]:
+    """Where a library is listed: movies first, then by server, then by title.
+
+    *server_ids* gives the configured servers in MEDIA_SERVERS order.
+    """
+    server_id = library.server_id
+    return (
+        media_sort_key(library.media_type, "", ""),
+        server_ids.index(server_id) if server_id in server_ids else len(server_ids),
+        media_sort_key(library.media_type, library.title, library.id),
+    )
 
 
 class ListedLibrary(Protocol):

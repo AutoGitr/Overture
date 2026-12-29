@@ -81,14 +81,12 @@ _FILTERING: frozendict[CollectionFiltering, int] = frozendict(
 #: and 3.5 s one by one.
 _COLLECTION_READS = 4
 #: Plex lists a collection's preferences as the numbers it stores.
-_COLLECTION_MODES = frozendict({str(n): mode for mode, n in _MODES.items()})
 _COLLECTION_ORDERS = frozendict(
     {
         **{str(n): order for order, n in _SORTS.items()},
         str(PLEX_CUSTOM_SORT): CollectionOrder.CUSTOM,
     }
 )
-_COLLECTION_FILTERING = frozendict({str(n): mode for mode, n in _FILTERING.items()})
 
 
 def _collection_hub(section_key: str, collection_id: str) -> str:
@@ -203,13 +201,7 @@ class PlexCollections(ServerCollections, UploadThemes):
             summary=item.get("summary") or None,
             sort_title=item.get("titleSort") or None,
             smart=is_smart(item),
-            collection_mode=_COLLECTION_MODES.get(
-                str(item.get("collectionMode", "-1"))
-            ),
             order_type=_COLLECTION_ORDERS.get(str(item.get("collectionSort", "0"))),
-            collection_filtering=_COLLECTION_FILTERING.get(
-                str(item.get("collectionFilterBasedOnUser", "0"))
-            ),
             thumb_url=await self._api.asset_url(thumb) if thumb else None,
             art_url=await self._api.asset_url(art) if art else None,
             theme_id=str(theme) if theme else None,

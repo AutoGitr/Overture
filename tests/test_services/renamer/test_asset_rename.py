@@ -12,7 +12,13 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.config import Settings
 lazy from overture.db.session import Database
-lazy from overture.domain import JobKind, LifecycleStatus, MediaType, ServerAsset
+lazy from overture.domain import (
+    JobKind,
+    LifecycleStatus,
+    MediaType,
+    ServerAsset,
+    ServerType,
+)
 lazy from overture.jobs.registry import Jobs
 lazy from overture.schemas.common import Status
 lazy from overture.schemas.renamer import (
@@ -24,8 +30,8 @@ lazy from overture.services.renamer.service import RenamerService
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.time import utc_now
-lazy from tests.helpers.factories import JPEG, MP3
-lazy from tests.helpers.media_servers import served_item
+lazy from tests.helpers.factories import JPEG, MP3, png_header
+lazy from tests.helpers.media_servers import configure, served_item
 lazy from tests.helpers.publishers import NullEventPublisher
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
@@ -243,6 +249,49 @@ async def test_rename_does_not_follow_source_or_destination_symlinks(
     )
     if not symlink_source:
         assert target.is_symlink()
+
+
+async def test_a_rename_waits_for_work_on_the_same_title(
+    make_service: Callable[..., RenamerService],
+    tmp_path: Path,
+    database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    app_config: Settings,
+) -> None:
+    async def roots(_session: AsyncSession) -> list[Path]:
+        return [tmp_path]
+
+    monkeypatch.setattr(service, "require_trusted_media_roots", roots)
+    folder = tmp_path / "Movie"
+    folder.mkdir()
+    (folder / "cover.jpg").write_bytes(JPEG)
+    async with database.write_session() as session:
+        session.add(
+            served_item(
+                id=7,
+                media_type=MediaType.MOVIE,
+                title="Movie",
+                folder_path=str(folder),
+            )
+        )
+    local_assets = make_local_assets(app_config=app_config, database=database)
+    jobs = Jobs(NullEventPublisher(), database=database)
+    asset_service = make_service(jobs, NullEventPublisher(), local_assets=local_assets)
+
+    async with local_assets.asset_storage.asset_locks.acquire(7):
+        renaming = asyncio.create_task(
+            _rename(
+                asset_service,
+                jobs,
+                database,
+                (folder / "cover.jpg", folder / "poster.jpg"),
+            )
+        )
+        await asyncio.sleep(0.2)
+        assert _names(folder) == ["cover.jpg"]
+
+    assert await renaming == ["renamed"]
+    assert _names(folder) == ["poster.jpg"]
 
 
 async def test_a_case_only_rename_succeeds_on_any_filesystem(
@@ -498,24 +547,54 @@ async def test_a_server_that_dropped_the_title_is_not_asked_to_reload_it(
     assert provider.refreshed == [("Held", [])]
 
 
-async def test_a_scan_runs_in_the_background_over_trusted_folders(
-    make_service: Callable[..., RenamerService], tmp_path: Path, database: Database
+@pytest.mark.parametrize("chosen", [True, False], ids=["titles", "roots"])
+async def test_a_scan_runs_in_the_background_over_what_was_chosen(
+    make_service: Callable[..., RenamerService],
+    tmp_path: Path,
+    database: Database,
+    app_config: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    chosen: bool,
 ) -> None:
-    folder = tmp_path / "movies" / "Movie"
-    folder.mkdir(parents=True)
-    (folder / "cover.jpg").write_bytes(JPEG + b"cover")
+    configure(app_config, type=ServerType.PLEX)
+    movie, show = tmp_path / "movies" / "Movie", tmp_path / "shows" / "Show"
     async with database.write_session() as session:
-        session.add(
-            served_item(
-                media_type=MediaType.MOVIE, title="Movie", folder_path=str(folder)
+        for number, (folder, media_type) in enumerate(
+            ((movie, MediaType.MOVIE), (show, MediaType.SHOW)), start=1
+        ):
+            (folder / "Season 01").mkdir(parents=True)
+            (folder / "Season 01" / "cover.png").write_bytes(png_header(1000, 1500))
+            (folder / "wide.png").write_bytes(png_header(1920, 1080))
+            session.add(
+                served_item(
+                    id=number,
+                    media_type=media_type,
+                    title=folder.name,
+                    folder_path=str(folder),
+                )
             )
-        )
+    local_assets = make_local_assets(app_config=app_config, database=database)
+    refreshed: list[dict[str, Any]] = []
+
+    async def reconcile(*, read: object, **scope: Any) -> None:
+        assert callable(read)
+        refreshed.append(scope)
+
+    monkeypatch.setattr(local_assets, "reconcile", reconcile)
     publisher = RecordingPublisher()
     jobs = Jobs(publisher, database=database)
-    asset_service = make_service(jobs, publisher)
+    asset_service = make_service(jobs, publisher, local_assets=local_assets)
+    roots = [str(movie.parent)], [str(show.parent)]
 
     started = await asset_service.start_scan(
-        ScanRequest(movie_folders=[str(folder.parent)], show_folders=[])
+        ScanRequest(item_ids=[1, 2], art_types=[ServerAsset.SEASON_POSTER])
+        if chosen
+        else ScanRequest(
+            movie_folders=roots[0],
+            show_folders=roots[1],
+            art_types=[ServerAsset.SEASON_POSTER],
+        )
     )
 
     async def finished() -> bool:
@@ -526,3 +605,18 @@ async def test_a_scan_runs_in_the_background_over_trusted_folders(
     snapshot = jobs[JobKind.RENAMER].final
     assert snapshot is not None
     assert snapshot.status is LifecycleStatus.COMPLETED
+    # Only a show has seasons, and only what was asked for is looked for.
+    [found] = await run_findings(jobs[JobKind.RENAMER], database)
+    assert found["suggested_path"] == str(show / "Season 01" / "Season01.png")
+    # What is recorded of the same titles' files is brought up to date first.
+    assert refreshed == [
+        {"item_ids": [1, 2], "roots_by_media_type": None}
+        if chosen
+        else {
+            "item_ids": None,
+            "roots_by_media_type": {
+                MediaType.MOVIE: roots[0],
+                MediaType.SHOW: roots[1],
+            },
+        }
+    ]

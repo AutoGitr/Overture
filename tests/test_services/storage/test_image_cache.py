@@ -72,14 +72,36 @@ async def test_pruning_spares_what_is_new_and_passes_over_what_has_gone(
     )
     kept = (await cached(cache, jpeg())).path
     staging = kept.parents[2] / "staging"
-    old, new = (staging / f".overture-{name}.tmp" for name in ("old", "new"))
-    for path in (old, new):
+    old, older, new = (
+        staging / f".overture-{name}.tmp" for name in ("old", "older", "new")
+    )
+    for path in (old, older, new):
         path.write_bytes(b"interrupted")
-    os.utime(old, (1, 1))
+    for path in (old, older):
+        os.utime(path, (1, 1))
     # An image another pass deletes first is missing once it is looked at.
     (kept.parent / "gone.jpg").symlink_to(tmp_path / "gone")
 
-    assert await cache.prune(set(), older_than=2) == 1
+    assert await cache.prune(set(), older_than=2) == 2
 
     assert kept.exists()
-    assert (old.exists(), new.exists()) == (False, True)
+    assert [path.exists() for path in (old, older, new)] == [False, False, True]
+
+
+async def test_pruning_counts_every_image_it_deletes_beside_those_kept(
+    tmp_path: Path,
+) -> None:
+    cache = ImageCache(
+        tmp_path / "cache", tmp_path / "uploads", workers=ImageWorkers(1)
+    )
+    kept = await cached(cache, jpeg())
+    # Named as images of the same shard, on both sides of the one that is kept.
+    unused = [kept.path.with_name(f"{name}.jpg") for name in ("0", "1", "y", "z")]
+    for path in (kept.path, *unused):
+        if path != kept.path:
+            path.write_bytes(b"unused")
+        os.utime(path, (1, 1))
+
+    assert await cache.prune({kept.file_hash}, older_than=2) == len(unused)
+
+    assert list(kept.path.parent.iterdir()) == [kept.path]

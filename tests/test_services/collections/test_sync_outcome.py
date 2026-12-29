@@ -4,8 +4,10 @@ lazy import pytest
 
 lazy from overture.config import Settings
 lazy from overture.domain import JobOutcome
+lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.services.collections.sync_outcome import CopyChange, SyncOutcome
 lazy from tests.helpers.collection_fakes import JellyfinProvider, Provider, TwoServers
+lazy from tests.helpers.collection_helpers import server_copy
 lazy from tests.helpers.sync_helpers import RecordedReport
 
 
@@ -38,13 +40,12 @@ async def test_a_failure_joins_the_entry_of_the_copy_it_happened_to(
         held_back="left as it is",
     )
 
-    outcome.record(
-        [
-            CopyChange(1, ("1:a",), error="refused"),
-            CopyChange(1, ("1:a",), error="refused again"),
-            CopyChange(2, ("2:a",), error="unreachable"),
-        ]
-    )
+    for library_id, why in (
+        ("1:a", "refused"),
+        ("1:a", "refused again"),
+        ("2:a", "unreachable"),
+    ):
+        outcome.failed(server_copy(library_id), MediaServerError(why))
 
     assert outcome.errors == "refused; unreachable"
     report = RecordedReport()

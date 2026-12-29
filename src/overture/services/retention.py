@@ -75,19 +75,15 @@ async def prune_image_cache(*, database: Database, image_cache: ImageCache) -> i
         How many cached files were deleted.
     """
     async with database.read_session() as session:
-        contents = await session.exec(
-            select(Asset.content_hash).where(col(Asset.content_hash).is_not(None))
-        )
-        files = await session.exec(
-            select(AssetDelivery.observed_hash).where(
-                col(AssetDelivery.observed_hash).is_not(None)
-            )
-        )
-        uploads = await session.exec(
-            select(Asset.upload_hash).where(col(Asset.upload_hash).is_not(None))
-        )
         recorded = {
-            file_hash for file_hash in (*contents, *files, *uploads) if file_hash
+            file_hash
+            for column in (
+                Asset.content_hash,
+                AssetDelivery.observed_hash,
+                Asset.upload_hash,
+            )
+            for file_hash in await session.exec(select(column))
+            if file_hash is not None
         }
     return await image_cache.prune(
         recorded,

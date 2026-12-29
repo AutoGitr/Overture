@@ -8,6 +8,7 @@ lazy from scripts.verify.common import (
     ServerArt,
     collection_copy,
     collection_inventory,
+    held_copies,
     holds_server_theme,
     inventory,
     item_copy_id,
@@ -34,11 +35,28 @@ class PlexServer(Server):
         """Return the ``MediaContainer`` of Plex's answer to *path*."""
         return (await self.get(path, **params))["MediaContainer"]
 
-    async def fields(self, collection_id: str) -> HeldFields:
-        """The collection's title, sort title and summary, and which Plex locks."""
-        [row] = (await self.container(f"/library/metadata/{collection_id}")).get(
+    async def held(self, item_id: str) -> dict[str, Any]:
+        """One item or collection with every field."""
+        [row] = (await self.container(f"/library/metadata/{item_id}")).get(
             "Metadata", [{}]
         )
+        return row
+
+    async def art(self, item_id: str) -> tuple[Any, Any]:
+        """What Plex names the item's poster and background by."""
+        row = await self.held(item_id)
+        return row.get("thumb"), row.get("art")
+
+    async def has_theme(self, collection_id: str) -> bool:
+        """Whether Plex plays a theme for the collection."""
+        return bool((await self.held(collection_id)).get("theme"))
+
+    async def settled(self, item_id: str) -> None:
+        """Plex has saved an edit once it answers it."""
+
+    async def fields(self, collection_id: str) -> HeldFields:
+        """The collection's title, sort title and summary, and which Plex locks."""
+        row = await self.held(collection_id)
         names = {"title": "title", "titleSort": "sort title", "summary": "summary"}
         title = str(row.get("title") or "")
         return HeldFields(
@@ -127,7 +145,7 @@ class PlexServer(Server):
             case = library.case("inventory", f"{row['title']} members")
             case.held = library.held[key]
             # Overture counts the members on every server holding a copy.
-            if len(ours["copies"]) == 1:
+            if len(held_copies(ours)) == 1:
                 case.count = ours["child_count"]
             else:
                 case.note = (

@@ -60,8 +60,14 @@ value** (a [collection set](sets.md)). Its sections:
 [Operations](../operations.md) is the only thing that changes the servers.
 **Save and Sync** saves and opens Sync with just this collection chosen; **Run
 now** then creates or updates it, picks art and themes, tags members and
-requests missing titles. A collection with changes the servers lack shows
-**Unsynced**.
+requests missing titles.
+
+A collection's page names each server that lacks something you chose, such as
+**Jellyfin unsynced**, and its settings say why: what changed since that
+server's last sync, or what the server refused. Changing a default of its
+group or of all collections counts too, on exactly the servers it changes
+something for. **Not confirmed** marks a server Overture cannot be sure of,
+such as one not synced since an upgrade; its next sync settles it.
 
 ## Templates
 
@@ -86,7 +92,7 @@ them; how is in the
 on the server. **Remove from server** removes the server copy; a later sync
 puts it back. Overture keeps every managed collection until you delete it, and
 recreates one deleted on the server. A server that refuses a sync is logged
-for that collection; the others sync as usual.
+and named on that collection's page; the others sync as usual.
 
 ## Pages in this section
 

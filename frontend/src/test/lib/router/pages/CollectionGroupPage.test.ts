@@ -102,7 +102,7 @@ describe("collection group page", () => {
       }),
     );
     expect(calls.find((call) => call.init.method === "PUT")?.url).toBe(
-      "/api/collection-groups/Weekend?new_set=false",
+      "/api/collection-groups/Weekend",
     );
     expect(
       await screen.findByText('Saved "Weekend". Its collections get it with their next sync.'),

@@ -1,17 +1,12 @@
 """What one collection's sync did on each media server, as its job log tells it."""
 
-lazy from collections.abc import Iterable, Mapping
 lazy from dataclasses import dataclass, field
-lazy from typing import Self
 
+lazy from overture.db.models.media_collection import CollectionCopy
 lazy from overture.domain import JobOutcome
 lazy from overture.jobs.progress_log import Report
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.registry import ProviderRegistry, log_server
-lazy from overture.services.collection_policy.copies import CollectionCopy, CopyKey
-
-#: Server collections, each with the libraries whose members it holds.
-type HeldCopies = Mapping[CopyKey, tuple[str, ...]]
 
 
 def _titles(count: int) -> str:
@@ -39,11 +34,6 @@ class CopyChange:
     absent: bool = False
     #: Why its server refused the sync; ``None`` when it took it.
     error: str | None = None
-
-    @classmethod
-    def failed(cls, copy: CollectionCopy, exc: MediaServerError) -> Self:
-        """The change a server that refused *copy*'s sync made: none."""
-        return cls(copy.server_id, copy.library_order, error=str(exc))
 
     def entry(self, libraries: str) -> tuple[JobOutcome, str]:
         """The outcome and reason of the change, *libraries* naming where it is."""
@@ -86,31 +76,31 @@ class SyncOutcome:
     @property
     def errors(self) -> str | None:
         """Why servers refused their copies' sync and steps failed, if any did."""
-        refused = [change.error for change in self.changes if change.error is not None]
-        return "; ".join([*refused, *self.failed_steps]) or None
+        return "; ".join([*self.refused().values(), *self.failed_steps]) or None
 
-    def record(self, changes: Iterable[CopyChange]) -> None:
-        """Add *changes*; a failure joins the entry of the copy it happened to."""
-        for change in changes:
-            same = next(
-                (
-                    held
-                    for held in self.changes
-                    if (held.server_id, held.library_ids)
-                    == (change.server_id, change.library_ids)
-                ),
-                None,
-            )
-            if same is None:
-                self.changes.append(change)
-            elif same.error is None:
-                same.error = change.error
+    def refused(self) -> dict[tuple[str, ...], str]:
+        """Why servers refused their copy's sync, by the libraries it holds."""
+        return {
+            change.library_ids: change.error
+            for change in self.changes
+            if change.error is not None
+        }
 
-    def deleted(self, copies: HeldCopies, reason: str) -> None:
-        """Record server collections deleted for *reason*."""
-        self.changes.extend(
-            CopyChange(key.server_id, library_ids, deleted=reason)
-            for key, library_ids in copies.items()
+    def failed(self, copy: CollectionCopy, exc: MediaServerError) -> None:
+        """Record that its server refused *copy*'s sync, in the entry it has."""
+        change = next(
+            (held for held in self.changes if held.library_ids == copy.library_ids),
+            None,
+        )
+        if change is None:
+            change = CopyChange(copy.server_id, copy.library_ids)
+            self.changes.append(change)
+        change.error = change.error or str(exc)
+
+    def deleted(self, copy: CollectionCopy, reason: str) -> None:
+        """Record *copy* deleted from its server for *reason*."""
+        self.changes.append(
+            CopyChange(copy.server_id, copy.library_ids, deleted=reason)
         )
 
     async def report(

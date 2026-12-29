@@ -48,6 +48,7 @@ lazy from tests.helpers.collection_fakes import (
     where,
 )
 lazy from tests.helpers.collection_helpers import (
+    behind,
     library_rule,
     sources,
     stored_collection,
@@ -60,6 +61,7 @@ lazy from tests.helpers.collection_workflows import (
     create_unmanaged,
     created,
     edit,
+    rewriting,
     run_bulk,
     save_group,
     synced,
@@ -127,8 +129,8 @@ async def test_an_adopted_collection_waits_for_a_sync_to_send_its_settings(
 
     detail = await adopt(manager, identity, "Films")
 
-    assert detail.unsynced
-    assert not (await synced(manager, identity)).unsynced
+    assert behind(detail)
+    assert not behind(await synced(manager, identity))
 
 
 async def test_adopting_a_smart_collection_keeps_its_plex_filter(
@@ -345,3 +347,27 @@ async def test_a_smart_collection_without_a_server_copy_cannot_be_adopted(
         await manager.service.adoption.adopt(
             identity, CollectionAdoptionRequest(group="Kept")
         )
+
+
+async def test_an_orphan_shows_what_overtures_choices_gave_its_server(
+    manager: Manager,
+) -> None:
+    manager.provider.choices = {"genre": [("12", "Action")]}
+    await save_group(manager, "Films", sort_title_format="{group} {title}")
+    made = await created(
+        manager,
+        library_rule(
+            where(FilterField.GENRE, FilterOperator.IS, "Action"),
+            smart=True,
+            summary_format="All of {title}",
+        ),
+    )
+    async with rewriting(manager, made.id) as row:
+        # The server's own match, which Overture's choice stood before.
+        row.provider_tmdb_id, row.tmdb_collection_id = 10, 20
+
+    orphan = await manager.service.adoption.orphan(made.id)
+
+    assert (orphan.sort_title, orphan.summary) == ("Films Saga", "All of Saga")
+    assert orphan.kind is CollectionKind.SMART
+    assert orphan.tmdb_collection_id == 10

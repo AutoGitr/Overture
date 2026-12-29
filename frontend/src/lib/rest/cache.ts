@@ -182,6 +182,13 @@ export function storeCollectionDetail(collection: CollectionDetail): void {
   );
 }
 
+/** Drop every group's settings, so a form of one starts from what is saved now. */
+export function forgetGroupPolicies(): void {
+  queryClient.removeQueries({
+    predicate: ({ queryKey }) => isTaggedQuery(queryKey, "getCollectionGroupPolicy"),
+  });
+}
+
 export function storeCatalogDetail(target: CatalogTarget, detail: CatalogEntryDetail): void {
   queryClient.setQueriesData<CatalogEntryDetail>(
     { predicate: ({ queryKey }) => isTaggedQuery(queryKey, "getCatalogEntry") },

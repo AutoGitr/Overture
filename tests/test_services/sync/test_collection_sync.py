@@ -1,7 +1,9 @@
 """Mirroring media-server collections, their members and their TMDB match."""
 
-lazy from collections.abc import Awaitable, Callable
+lazy import asyncio
+lazy from collections.abc import Callable, Coroutine
 lazy from dataclasses import replace
+lazy from datetime import UTC, datetime
 lazy from pathlib import Path
 lazy from typing import Any, override
 
@@ -18,7 +20,6 @@ lazy from overture.db.ledger import (
 lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_collection import (
-    CollectionLibrary,
     MediaCollection,
     MediaCollectionMember,
 )
@@ -29,12 +30,11 @@ lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     ArtType,
     AssetStatus,
-    CollectionFiltering,
     CollectionKind,
-    CollectionMode,
     CollectionOrder,
     DeliveryChannel,
     JobKind,
+    JobOutcome,
     LifecycleStatus,
     MediaType,
     ServerAsset,
@@ -50,6 +50,12 @@ lazy from overture.media_servers.jellyfin.provider import JellyfinProvider
 lazy from overture.media_servers.registry import Provider
 lazy from overture.repositories.collection_items import CollectionItemRepository
 lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.schemas.job_log import JobLogEntry
+lazy from overture.services.collection_policy.locks import (
+    COLLECTIONS_LOCK,
+    collection_lock,
+)
+lazy from overture.services.downloads.queue import DownloadQueue, JobTarget
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.servers.copies import ServerCopies
 lazy from overture.services.servers.images import RemoteImages
@@ -66,9 +72,11 @@ lazy from overture.services.sync.collection_sync import (
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.phash import PHASH_HEX_LENGTH
+lazy from overture.utils.time import utc_now
 lazy from tests.helpers.collection_helpers import (
     copy_id,
     managing_rule,
+    server_copy,
     stored_collection,
 )
 lazy from tests.helpers.factories import (
@@ -89,8 +97,15 @@ lazy from tests.helpers.runtime_helpers import (
     JobProbe,
     NoopProviderRegistry,
     idle_downloads,
+    queued_targets,
     unused,
 )
+lazy from tests.helpers.waits import HANG_GUARD
+
+
+def _second_server() -> MediaServerConfig:
+    """The server beside the test server."""
+    return TEST_SERVER.model_copy(update={"name": "Second"})
 
 
 def _jellyfin(collections: Path) -> MediaServerConfig:
@@ -109,7 +124,8 @@ def test_collection_folders_resolve_by_name_inside_the_root(tmp_path: Path) -> N
     (tmp_path / "Saga [boxset]" / "theme.mp3").write_bytes(b"mp3")
     outside = tmp_path.parent / f"{tmp_path.name}-outside"
     outside.mkdir()
-    (tmp_path / "escape").symlink_to(outside)
+    (tmp_path / "escape [boxset]").symlink_to(outside)
+    (tmp_path / "file [boxset]").touch()
 
     folder = collection_folder(
         _jellyfin(tmp_path), "/jellyfin/data/collections/Saga [boxset]"
@@ -118,7 +134,13 @@ def test_collection_folders_resolve_by_name_inside_the_root(tmp_path: Path) -> N
     assert folder == (tmp_path / "Saga [boxset]").resolve()
     assert inspect_theme_file(folder) is not None
     assert inspect_theme_file(tmp_path) is None
-    for path in ("/x/..", "/x/missing", "/x/escape", ""):
+    for path in (
+        "/x/..",
+        "/x/missing",
+        "/x/escape [boxset]",
+        "/x/file [boxset]",
+        "",
+    ):
         with pytest.raises(ConflictError, match=r"collection|folder"):
             collection_folder(_jellyfin(tmp_path), path)
 
@@ -145,6 +167,14 @@ class Listed:
 
     async def list_all(self) -> list[ServerCollection]:
         return self._server.listed
+
+
+class Down(Listed):
+    """The collections of a server that does not answer."""
+
+    @override
+    async def list_all(self) -> list[ServerCollection]:
+        raise MediaServerError("Plex is not answering")
 
 
 class Server:
@@ -244,20 +274,74 @@ async def _seed_movies(database: Database) -> dict[str, int]:
     return {movie.copies[0].server_item_id: movie.id or 0 for movie in movies}
 
 
-type RunSync = Callable[..., Awaitable[JobProbe]]
+async def _seed_second_server(database: Database) -> None:
+    async with database.write_session() as session:
+        session.add(
+            MediaServer(id=2, key="other", title="Second", identity="jellyfin:other")
+        )
+        await session.flush()
+        session.add(
+            Library(
+                id="2:movies", media_type=MediaType.MOVIE, server_id=2, title="Movies"
+            )
+        )
+
+
+type RunSync = Callable[..., Coroutine[Any, Any, JobProbe]]
 
 
 @pytest.fixture
-def run(app_config: Settings, database: Database) -> RunSync:
+def downloads() -> DownloadQueue:
+    return idle_downloads()
+
+
+@pytest.fixture
+def locks() -> KeyedLock[int | str]:
+    return KeyedLock()
+
+
+class Servers(NoopProviderRegistry):
+    """The test server after others in MEDIA_SERVERS, which a sync leaves out.
+
+    A server *beside* it is the second one, which the sync reads too.
+    """
+
+    def __init__(
+        self, server: object, earlier: tuple[int, ...], beside: Server | None
+    ) -> None:
+        super().__init__(server)
+        self._earlier = earlier
+        if beside is not None:
+            [second] = NoopProviderRegistry(beside).providers()
+            vars(second)["server_id"] = 2
+            vars(second)["server"] = _second_server()
+            self._providers[2] = second
+
+    @override
+    def server_ids(self) -> list[int]:
+        return [*self._earlier, *super().server_ids()]
+
+
+@pytest.fixture
+def run(
+    app_config: Settings,
+    database: Database,
+    downloads: DownloadQueue,
+    locks: KeyedLock[int | str],
+) -> RunSync:
     """Sync a server's collections, optionally of some libraries only."""
 
     async def sync_from(
-        server: object, *, library_ids: list[str] | None = None
+        server: object,
+        *,
+        library_ids: list[str] | None = None,
+        earlier: tuple[int, ...] = (),
+        beside: Server | None = None,
     ) -> JobProbe:
-        registry = NoopProviderRegistry(server)
+        registry = Servers(server, earlier, beside)
         sync = CollectionSync(
-            downloads=idle_downloads(),
-            asset_locks=KeyedLock[int | str](),
+            downloads=downloads,
+            asset_locks=locks,
             provider_registry=registry,
             publisher=NullEventPublisher(),
             database=database,
@@ -372,7 +456,7 @@ async def test_a_library_scoped_sync_leaves_other_libraries_collections(
         )
 
     await run(
-        Server(_collection("here", "m0"), _collection("there", "m3", library_id="1:2")),
+        Server(_collection("there", "m3", library_id="1:2"), _collection("here", "m0")),
         library_ids=["1:1"],
     )
 
@@ -517,24 +601,194 @@ async def test_an_unmanaged_collection_mirrors_what_its_server_holds(
             title="Renamed",
             summary="All of it",
             sort_title="saga 1",
-            collection_mode=CollectionMode.HIDE_ITEMS,
-            collection_filtering=CollectionFiltering.USER,
             order_type=CollectionOrder.TITLE_ASC,
         )
     ]
     await run(server)
 
     saga = (await _rows(database))["saga"]
-    assert (saga.title, saga.summary, saga.sort_title) == (
+    assert (saga.title, saga.summary, saga.sort_title, saga.order_type) == (
         "Renamed",
         "All of it",
         "saga 1",
-    )
-    assert (saga.collection_mode, saga.collection_filtering, saga.order_type) == (
-        CollectionMode.HIDE_ITEMS,
-        CollectionFiltering.USER,
         CollectionOrder.TITLE_ASC,
     )
+
+
+async def test_a_new_collection_takes_its_kind_and_ids_from_the_server(
+    *, run: RunSync, database: Database
+) -> None:
+    await _seed_movies(database)
+    added = datetime(2024, 5, 1, tzinfo=UTC)
+    smart = replace(_collection("smart", "m0", tmdb_id=7), smart=True, added_at=added)
+    shows = _collection("shows", media_type=MediaType.SHOW, tmdb_id=8)
+    server = Server(shows, smart, _collection("films", tmdb_id=9))
+
+    probe = await run(server)
+
+    rows = await _rows(database)
+    # TMDB has no collections of shows, but what the server says is kept.
+    assert {
+        key: (row.kind, row.provider_tmdb_id, row.tmdb_collection_id)
+        for key, row in rows.items()
+    } == {
+        "shows": (CollectionKind.REGULAR, 8, None),
+        "smart": (CollectionKind.SMART, 7, 7),
+        "films": (CollectionKind.REGULAR, 9, 9),
+    }
+    assert rows["smart"].server_added_at == added
+    logged = [
+        JobLogEntry.model_validate(payload["log"])
+        for _, payload in probe.events
+        if payload.get("log")
+    ]
+    [summary] = [entry.reason for entry in logged if "read from" in entry.reason][-1:]
+    assert summary.startswith("3 read from the servers, 2 of them")
+    added_rows = [entry for entry in logged if entry.outcome is JobOutcome.ADDED]
+    assert [(entry.target, entry.server) for entry in added_rows] == [
+        (f"Collection {key}", TEST_SERVER.title) for key in ("shows", "smart", "films")
+    ]
+
+    server.listed = [replace(smart, smart=False)]
+    await run(server)
+    rows = await _rows(database)
+    assert {key: row.kind for key, row in rows.items()} == {
+        "smart": CollectionKind.REGULAR
+    }
+
+
+@pytest.mark.parametrize(
+    ("held", "listed", "kept"),
+    [
+        # Plex sorts by date and title itself, so a custom order is a new one.
+        (CollectionOrder.RELEASE_ASC, CollectionOrder.CUSTOM, CollectionOrder.CUSTOM),
+        (CollectionOrder.TITLE_ASC, CollectionOrder.CUSTOM, CollectionOrder.CUSTOM),
+        # Overture stores every other order as a custom one.
+        (
+            CollectionOrder.PLAYS_DESC,
+            CollectionOrder.CUSTOM,
+            CollectionOrder.PLAYS_DESC,
+        ),
+        (
+            CollectionOrder.PLAYS_DESC,
+            CollectionOrder.TITLE_ASC,
+            CollectionOrder.TITLE_ASC,
+        ),
+        (CollectionOrder.PLAYS_DESC, None, CollectionOrder.PLAYS_DESC),
+    ],
+)
+async def test_an_order_the_server_cannot_name_outlives_what_it_lists(
+    held: CollectionOrder,
+    listed: CollectionOrder | None,
+    kept: CollectionOrder,
+    *,
+    run: RunSync,
+    database: Database,
+) -> None:
+    async with database.write_session() as session:
+        session.add(stored_collection(server_item_id="saga", order_type=held))
+
+    await run(Server(replace(_collection("saga"), order_type=listed)))
+
+    assert (await _rows(database))["saga"].order_type is kept
+
+
+async def test_a_managed_collection_waiting_for_its_copy_reads_in_the_servers_own(
+    *, run: RunSync, database: Database
+) -> None:
+    """Its next sync takes the server's collection of its title over."""
+    async with database.write_session() as session:
+        settings = await get_app_settings(session)
+        settings.collection_import_unmanaged = False
+        session.add(settings)
+        for number, title in enumerate(("collection SAGA", "Collection held"), 1):
+            row = stored_collection(
+                id=number,
+                title=title,
+                server_item_id="elsewhere" if title.endswith("held") else None,
+            )
+            row.rule = managing_rule(number)
+            session.add(row)
+        session.add(stored_collection(id=3, title="Collection loose"))
+
+    await run(
+        Server(*(_collection(key) for key in ("saga", "held", "loose"))),
+        library_ids=["1:1"],
+    )
+
+    assert set(await _rows(database)) == {"elsewhere", "saga"}
+
+
+async def test_a_managed_collections_kind_is_not_its_servers_to_say(
+    *, run: RunSync, database: Database
+) -> None:
+    await _seed_movies(database)
+    async with database.write_session() as session:
+        session.add(
+            MediaServer(id=2, key="other", title="Other", identity="plex:other")
+        )
+        await session.flush()
+        session.add(
+            Library(id="2:1", media_type=MediaType.MOVIE, server_id=2, title="Movies")
+        )
+        await session.flush()
+        row = stored_collection(
+            id=1, server_item_id="lead", library_id="2:1", kind=CollectionKind.SMART
+        )
+        row.copies.append(server_copy("1:1", "saga"))
+        session.add(row)
+        await session.flush()
+        row.rule = managing_rule(1)
+    server = Server(_collection("saga"))
+
+    for earlier in ((2,), ()):
+        await run(server, earlier=earlier)
+        async with database.read_session() as session:
+            row = await session.get_one(MediaCollection, 1)
+        assert row.kind is CollectionKind.SMART
+
+
+async def test_a_collection_gone_from_its_server_takes_its_downloads_with_it(
+    *, run: RunSync, database: Database, downloads: DownloadQueue
+) -> None:
+    async with database.write_session() as session:
+        session.add_all(
+            [
+                stored_collection(id=1, server_item_id="gone"),
+                stored_collection(id=2, server_item_id="kept"),
+            ]
+        )
+        for number in (1, 2):
+            downloads.queue_job(
+                session,
+                JobTarget(ServerAsset.THEME, "abcDEF12345", collection_id=number),
+                "Collection",
+            )
+
+    await run(Server(_collection("kept")))
+
+    assert [target.collection_id for target in queued_targets(downloads)] == [2]
+
+
+@pytest.mark.parametrize("held", [COLLECTIONS_LOCK, "listed", "gone"])
+async def test_a_sync_waits_for_an_edit_of_the_collections_it_stores(
+    held: str, *, run: RunSync, database: Database, locks: KeyedLock[int | str]
+) -> None:
+    async with database.write_session() as session:
+        rows = {
+            key: stored_collection(server_item_id=key) for key in ("listed", "gone")
+        }
+        session.add_all(rows.values())
+    lock = collection_lock(rows[held].id) if held in rows else held
+
+    async with locks.acquire(lock):
+        syncing = asyncio.create_task(run(Server(_collection("listed", "m0"))))
+        done, _ = await asyncio.wait({syncing}, timeout=0.2)
+        assert not done
+    async with asyncio.timeout(HANG_GUARD):
+        await syncing
+
+    assert set(await _rows(database)) == {"listed"}
 
 
 async def test_disabling_unmanaged_import_skips_new_collections_and_refreshes_existing(
@@ -597,8 +851,8 @@ async def test_what_overture_has_not_sent_yet_survives_a_library_sync(
         row = (await _rows(database))["saga"]
         row.title = "Renamed"
         row.rule = CollectionRule(collection_id=stored_id(row))
-        row.unsynced = True
-        row.unsynced_members = chosen_by_hand
+        if chosen_by_hand:
+            row.members_chosen_at = utc_now()
         session.add(row)
         await CollectionRepository(session).replace_members(
             stored_id(row), [movies["m2"]]
@@ -733,17 +987,8 @@ def test_the_copy_on_the_lead_server_leads_whatever_order_libraries_were_saved_i
     None
 ):
     row = stored_collection(id=1, title="Requests")
-    plex = row.libraries[0]
-    plex.server_item_id = "p1"
-    jellyfin = CollectionLibrary(
-        server_id=2,
-        collection_id=1,
-        library_id="2:movies",
-        media_type=MediaType.MOVIE,
-        server_item_id="j1",
-    )
     # Its Jellyfin library was saved first.
-    row.libraries = [jellyfin, plex]
+    row.copies = [server_copy("2:movies", "j1"), server_copy("1:movies", "p1")]
     listed = [
         ListedCopy(2, ServerCollection(id="j1", title="Requests", member_ids=())),
         ListedCopy(1, ServerCollection(id="p1", title="Requests", member_ids=())),
@@ -763,11 +1008,6 @@ async def test_a_server_that_cannot_list_its_collections_keeps_them(
     server = Server(_collection("loose", "m0"))
     await run(server)
 
-    class Down(Listed):
-        @override
-        async def list_all(self) -> list[ServerCollection]:
-            raise MediaServerError("Plex is not answering")
-
     server.collections = Down(server)
     probe = await run(server)
 
@@ -782,17 +1022,8 @@ async def test_a_sync_of_one_server_keeps_the_members_another_servers_copy_holds
     *, run: RunSync, database: Database
 ) -> None:
     ids = await _seed_movies(database)
+    await _seed_second_server(database)
     async with database.write_session() as session:
-        session.add(
-            MediaServer(id=2, key="other", title="Jellyfin", identity="jellyfin:other")
-        )
-        await session.flush()
-        session.add(
-            Library(
-                id="2:movies", media_type=MediaType.MOVIE, server_id=2, title="Movies"
-            )
-        )
-        await session.flush()
         only_there = served_item(
             media_type=MediaType.MOVIE,
             title="Jellyfin only",
@@ -805,15 +1036,9 @@ async def test_a_sync_of_one_server_keeps_the_members_another_servers_copy_holds
     saga = (await _rows(database))["saga"]
     async with database.write_session() as session:
         session.add(managing_rule(saga.id or 0))
-        session.add(
-            CollectionLibrary(
-                collection_id=saga.id or 0,
-                server_id=2,
-                library_id="2:movies",
-                media_type=MediaType.MOVIE,
-                server_item_id="box",
-            )
-        )
+        row = await session.get_one(MediaCollection, saga.id)
+        row.copies.append(server_copy("2:movies", "box"))
+        session.add(row)
         await CollectionRepository(session).replace_members(
             saga.id or 0, [ids["m0"], only_there.id or 0]
         )
@@ -828,6 +1053,27 @@ async def test_a_sync_of_one_server_keeps_the_members_another_servers_copy_holds
         )
     assert members == [ids["m0"], ids["m1"], only_there.id]
     assert (await _rows(database))["saga"].child_count == 3
+
+
+async def test_a_sync_records_the_folder_the_server_keeps_a_collection_in(
+    *, run: RunSync, app_config: Settings, database: Database
+) -> None:
+    await _seed_movies(database)
+    async with database.write_session() as session:
+        managed = stored_collection(server_item_id="mine", library_id="1:1", id=1)
+        session.add(managed)
+        await session.flush()
+        session.add(managing_rule(1))
+    found = [
+        replace(_collection(name, "m0"), path=f"/config/{name} [boxset]")
+        for name in ("mine", "loose")
+    ]
+
+    await run(jellyfin(app_config, *found))
+
+    assert {
+        name: row.copies[0].server_path for name, row in (await _rows(database)).items()
+    } == {"mine": "/config/mine [boxset]", "loose": "/config/loose [boxset]"}
 
 
 async def test_emby_collections_are_stored_without_a_theme(
@@ -848,3 +1094,105 @@ async def test_emby_collections_are_stored_without_a_theme(
     await run(provider)
 
     assert theme_of((await _rows(database))["saga"]).deliveries == []
+
+
+def _logged(probe: JobProbe, outcome: JobOutcome) -> list[JobLogEntry]:
+    """The lines of a run's log that say *outcome*."""
+    entries = [
+        JobLogEntry.model_validate(payload["log"])
+        for _, payload in probe.events
+        if payload.get("log")
+    ]
+    return [entry for entry in entries if entry.outcome is outcome]
+
+
+async def test_every_server_that_answers_is_read_past_one_that_does_not(
+    *, run: RunSync, database: Database
+) -> None:
+    await _seed_movies(database)
+    await _seed_second_server(database)
+    server = Server(_collection("plex", "m0"))
+    second = Server(_collection("second", library_id="2:movies"))
+
+    await run(server, beside=second)
+
+    assert set(await _rows(database)) == {"plex", "second"}
+    server.collections = Down(server)
+    second.listed.append(_collection("later", library_id="2:movies"))
+
+    probe = await run(server, beside=second)
+
+    assert set(await _rows(database)) == {"plex", "second", "later"}
+    [failed] = _logged(probe, JobOutcome.ERROR)
+    assert (failed.server, failed.reason) == (
+        TEST_SERVER.title,
+        "Plex is not answering",
+    )
+
+
+async def test_a_copy_gone_from_one_server_leaves_the_copy_on_the_other(
+    *, run: RunSync, database: Database
+) -> None:
+    await _seed_movies(database)
+    await _seed_second_server(database)
+    async with database.write_session() as session:
+        managed = stored_collection(
+            id=1, title="Managed", server_item_id="p1", library_id="1:1"
+        )
+        managed.copies.append(server_copy("2:movies", "s1"))
+        session.add_all(
+            [
+                managed,
+                stored_collection(
+                    id=2, title="Theirs", server_item_id="s2", library_id="2:movies"
+                ),
+            ]
+        )
+        await session.flush()
+        session.add(managing_rule(1))
+
+    probe = await run(Server(_collection("p1", "m0")), beside=Server())
+
+    async with database.read_session() as session:
+        [row] = await CollectionRepository(session).list_all()
+    assert (row.title, row.child_count) == ("Managed", 1)
+    assert [(copy.server_id, copy.server_item_id) for copy in row.copies] == [
+        (1, "p1"),
+        (2, None),
+    ]
+    # The log says which server lost each, and which of them Overture keeps.
+    assert [
+        (entry.target, entry.server, "keeps it" in entry.reason)
+        for entry in _logged(probe, JobOutcome.REMOVED)
+    ] == [("Managed", "Second", True), ("Theirs", "Second", False)]
+
+
+async def test_a_managed_collection_spans_only_the_libraries_chosen_for_it(
+    *, run: RunSync, app_config: Settings, database: Database
+) -> None:
+    await _seed_movies(database)
+    async with database.write_session() as session:
+        session.add(stored_collection(id=1, server_item_id="mine", library_id="1:1"))
+        await session.flush()
+        session.add(managing_rule(1))
+    # A BoxSet someone added a movie of another library to.
+    found = replace(_collection("mine", "m0", "m3"), library_id=None, media_type=None)
+
+    await run(jellyfin(app_config, found))
+
+    assert (await _rows(database))["mine"].library_ids == ["1:1"]
+
+
+async def test_a_listed_collection_wants_only_the_art_the_settings_choose(
+    *, run: RunSync, database: Database
+) -> None:
+    async with database.write_session() as session:
+        settings = await get_app_settings(session)
+        settings.collection_backgrounds = False
+        session.add(settings)
+
+    await run(Server(_collection("saga")))
+
+    saga = (await _rows(database))["saga"]
+    assert read_asset(saga, ServerAsset.BACKGROUND).status is AssetStatus.COMPLETE
+    assert read_asset(saga, ServerAsset.POSTER).status is AssetStatus.MISSING

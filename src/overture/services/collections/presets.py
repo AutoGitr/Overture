@@ -1,7 +1,7 @@
 """OvertureDB's presets, and collections exported as portable files.
 
 An OvertureDB preset and an export share one format. Each collection and set
-in one fills the create form, so what it creates is ordinary.
+in one is filled in for this install's libraries, so what it creates is ordinary.
 """
 
 lazy import logging
@@ -12,13 +12,13 @@ lazy from pydantic import ValidationError
 
 lazy from overture.collection_rules.fields import FIELDS, dimension_needs_tmdb
 lazy from overture.domain import (
-    ArtType,
     CollectionPosterStyle,
     FilterField,
     Integration,
     MediaType,
     PresetCategory,
 )
+lazy from overture.schemas.collection_additions import PresetGallery, PresetListing
 lazy from overture.schemas.collection_presets import (
     CollectionPresetFile,
     PortableCollection,
@@ -27,9 +27,8 @@ lazy from overture.schemas.collection_presets import (
     PresetArt,
     PresetExport,
     PresetExportRequest,
-    PresetGallery,
     PresetImage,
-    PresetListing,
+    PresetMetadata,
     PresetPoster,
     PresetRefusal,
 )
@@ -42,12 +41,12 @@ lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.services.catalog.presets import fetch_presets
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.groups import CollectionGroups
+lazy from overture.services.collections.preset_items import PresetFiller
 lazy from overture.services.collections.reader import CollectionReader
 lazy from overture.services.collections.sources import (
     SOURCES,
     SourceResolver,
 )
-lazy from overture.utils.art_urls import art_preview_url
 lazy from overture.utils.errors import InvalidRequestError, OvertureError, UpstreamError
 
 logger = logging.getLogger(__name__)
@@ -139,61 +138,80 @@ class CollectionPresets:
 
     # The gallery
 
+    async def published(self) -> dict[str, CollectionPresetFile]:
+        """Return OvertureDB's presets by ID, without those this version cannot read.
+
+        Raises:
+            UpstreamError: When OvertureDB's presets cannot be read.
+        """
+        _, presets = await self._fetch()
+        return {metadata.id: file for metadata, file in presets}
+
     async def gallery(self) -> PresetGallery:
-        """Return OvertureDB's presets, each with what keeps it from being added.
+        """Return OvertureDB's presets, each filled in for this install's libraries.
 
         They come by category, in the order categories are declared, then by
-        title; one this Overture cannot read comes last.
+        title.
         """
         try:
-            header, presets = await fetch_presets()
+            generated_at, presets = await self._fetch()
         except UpstreamError as exc:
             return PresetGallery(error=str(exc))
         categories = list(PresetCategory)
+        filler = await self._filler()
+        presets.sort(
+            key=lambda preset: (
+                categories.index(preset[0].category),
+                preset[0].title.casefold(),
+            )
+        )
         return PresetGallery(
-            generated_at=datetime.fromisoformat(header["generated_at"]),
-            presets=sorted(
-                (listing for value in presets if (listing := self._listing(value))),
-                key=lambda listing: (
-                    categories.index(listing.preset.category)
-                    if listing.preset
-                    else len(categories),
-                    (listing.preset.title if listing.preset else listing.id).casefold(),
-                ),
-            ),
+            generated_at=generated_at,
+            presets=[
+                PresetListing(
+                    id=metadata.id,
+                    preset=metadata,
+                    items=filler.items(file, preset_id=metadata.id),
+                    setup=self._setup(file),
+                )
+                for metadata, file in presets
+            ],
         )
 
-    def read_file(self, file: CollectionPresetFile) -> PresetListing:
-        """Return a file read from disk as the gallery lists a preset."""
+    async def read_file(self, file: CollectionPresetFile) -> PresetListing:
+        """Return a file read from disk as the gallery lists a preset.
+
+        OvertureDB does not follow it, even one exported to become a preset.
+        """
         return PresetListing(
-            id=file.preset.id if file.preset else "file",
+            id="file",
             preset=file.preset,
-            file=file,
+            items=(await self._filler()).items(file),
             setup=self._setup(file),
         )
 
-    def _listing(self, value: object) -> PresetListing | None:
-        """Read one preset, leaving out one that needs a newer Overture."""
-        try:
-            file = CollectionPresetFile.model_validate(value)
-        except ValidationError as exc:
-            logger.warning(
-                "Left out an OvertureDB preset this version cannot read: %s",
-                exc.errors()[0]["msg"],
-            )
-            return None
-        poster = next(
-            (
-                collection.art.poster.url
-                for collection in file.collections
-                if collection.art and collection.art.poster
-            ),
-            None,
-        )
-        listing = self.read_file(file)
-        if poster:
-            listing.preview_url = art_preview_url(poster, ArtType.POSTER)
-        return listing
+    async def _filler(self) -> PresetFiller:
+        return PresetFiller(await self._access.libraries.listed(), self._access.servers)
+
+    @staticmethod
+    async def _fetch() -> tuple[
+        datetime, list[tuple[PresetMetadata, CollectionPresetFile]]
+    ]:
+        """Read when OvertureDB made its presets, and each that describes itself."""
+        header, values = await fetch_presets()
+        presets: list[tuple[PresetMetadata, CollectionPresetFile]] = []
+        for value in values:
+            try:
+                file = CollectionPresetFile.model_validate(value)
+            except ValidationError as exc:
+                logger.warning(
+                    "Left out an OvertureDB preset this version cannot read: %s",
+                    exc.errors()[0]["msg"],
+                )
+                continue
+            if file.preset is not None:
+                presets.append((file.preset, file))
+        return datetime.fromisoformat(header["generated_at"]), presets
 
     def _setup(self, file: CollectionPresetFile) -> list[str]:
         """What to set up for the integrations the file needs."""

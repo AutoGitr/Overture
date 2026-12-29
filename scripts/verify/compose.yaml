@@ -1,0 +1,51 @@
+# The disposable media servers `python -m scripts.verify containers` checks
+# Overture against. It sets the folder and the ports, which stay the same when
+# a server is stopped and started again.
+services:
+  # Overture writes themes into its collections folder, so Jellyfin keeps its
+  # files where the checks run, as the user running them.
+  jellyfin:
+    image: jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
+    user: "${VERIFY_USER:?}:${VERIFY_GROUP:?}"
+    ports: ["127.0.0.1:${VERIFY_JELLYFIN_PORT:?}:8096"]
+    volumes:
+      - "${VERIFY_FOLDER:?}/jellyfin:/config"
+      - "${VERIFY_FOLDER:?}/jellyfin-cache:/cache"
+      - "${VERIFY_FOLDER:?}/media:/media:ro"
+
+  emby:
+    image: emby/embyserver:4.10.3.0@sha256:b5c1a00316672f54d91fbc96b8e5376d6a06590ddf728fcb7dd59976bbf8bab5
+    ports: ["127.0.0.1:${VERIFY_EMBY_PORT:?}:8096"]
+    volumes: ["${VERIFY_FOLDER:?}/media:/media:ro"]
+
+  plex:
+    image: plexinc/pms-docker:1.43.6.11212-fa660d0cd@sha256:78be67b5a53da4ca21c9c78614486b9e54a39715f2c4eb558b451c7ff49e02ff
+    ports: ["127.0.0.1:${VERIFY_PLEX_PORT:?}:32499"]
+    volumes: ["${VERIFY_FOLDER:?}/media:/media:ro"]
+
+  # A Plex server without an account answers only requests from its own network
+  # namespace, and refuses those with a token. This passes Overture's on from
+  # there without the token it always sends.
+  plex-door:
+    image: nginx:1.30.9-alpine-slim@sha256:2192246648c6f5e77d39051cc572201eca0eb006a4bad0347eeab4768415b682
+    network_mode: "service:plex"
+    configs:
+      - source: plex-door
+        target: /etc/nginx/conf.d/default.conf
+
+  # Never started: the programs are copied out of it, as the Dockerfile does.
+  ffmpeg:
+    image: mwader/static-ffmpeg:9.1-1@sha256:52d9dd0ea1d6521e6205634f27bb187860b1c5a4bb8f7f1279aded27184ae138
+    command: ["/ffmpeg"]
+
+configs:
+  plex-door:
+    content: |
+      server {
+          listen 32499;
+          client_max_body_size 0;
+          location / {
+              proxy_pass http://127.0.0.1:32400;
+              proxy_set_header X-Plex-Token "";
+          }
+      }

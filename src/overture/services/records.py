@@ -6,7 +6,7 @@ lazy from pydantic import BaseModel
 
 lazy from overture.catalog_contract.contract import Entry
 lazy from overture.db.models.asset import Asset, AssetDelivery
-lazy from overture.db.models.media_collection import CollectionLibrary
+lazy from overture.db.models.media_collection import CollectionCopy, CollectionLibrary
 lazy from overture.db.models.media_item_copy import MediaItemCopy
 lazy from overture.db.models.season import Season
 lazy from overture.domain import TermKind
@@ -78,7 +78,10 @@ def _title(
     """
     if table in {MediaItemCopy.__tablename__, CollectionLibrary.__tablename__}:
         library = str(values["library_id"])
-        return f"Copy in {libraries.get(library, library)}"
+        place = "Copy in" if table == MediaItemCopy.__tablename__ else "Members in"
+        return f"{place} {libraries.get(library, library)}"
+    if table == CollectionCopy.__tablename__:
+        return f"Copy on {_server(values['server_id'], servers)}"
     if table == Season.__tablename__:
         return f"Season {values['season_num']}"
     if table == Asset.__tablename__:
@@ -87,10 +90,17 @@ def _title(
         return label if season is None else f"Season {season} poster"
     if table == AssetDelivery.__tablename__:
         asset = assets.get(values["asset_id"], "Asset")
-        server = values["server_id"]
-        if not isinstance(server, int):
+        if values["server_id"] is None:
             return f"{asset} file in the media folder"
-        return f"{asset} on {servers.get(server, f'server {server}')}"
+        return f"{asset} on {_server(values['server_id'], servers)}"
     words = table.removesuffix("s").replace("_", " ").capitalize()
     key = values.get("id")
     return words if key is None else f"{words} {key}"
+
+
+def _server(server_id: JsonValue, servers: Mapping[int, str]) -> str:
+    """The name of a server a row refers to, or its number."""
+    return next(
+        (title for number, title in servers.items() if number == server_id),
+        f"server {server_id}",
+    )

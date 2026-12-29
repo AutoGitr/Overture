@@ -13,8 +13,9 @@ lazy from overture.db.ledger import (
     select_art,
     select_upload,
 )
-lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.session import Database
+lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
     ArtGeneration,
     ArtStyle,
@@ -22,6 +23,7 @@ lazy from overture.domain import (
     AssetStatus,
     AutoArtSource,
     CollectionPosterStyle,
+    CopyState,
     DeliveryChannel,
     MediaType,
     ServerAsset,
@@ -59,8 +61,10 @@ lazy from tests.helpers.collection_fakes import (
     settings_row,
 )
 lazy from tests.helpers.collection_helpers import (
+    behind,
     copy_id,
     library_rule,
+    server_copy,
     sources,
     spanning_rule,
     titles,
@@ -142,7 +146,7 @@ async def test_auto_asset_failure_keeps_synced_members_and_records_the_failure(
     assert len(detail.member_ids) == 2
     assert detail.rule is not None
     assert detail.rule.last_error == failed
-    assert not detail.unsynced
+    assert not behind(detail)
 
 
 async def test_a_failed_step_joins_what_the_servers_refused(manager: Manager) -> None:
@@ -161,7 +165,7 @@ async def test_a_failed_step_joins_what_the_servers_refused(manager: Manager) ->
     detail = await manager.service.reader.get(identity)
     assert detail.rule is not None
     assert detail.rule.last_error == outcome.errors
-    assert detail.unsynced
+    assert behind(detail)
 
 
 async def test_a_new_collection_has_no_theme(manager: Manager) -> None:
@@ -259,18 +263,21 @@ async def test_a_sync_labels_tags_requests_and_orders_home(manager: Manager) -> 
     assert [tmdb_id for tmdb_id, _ in radarr.added] == [99]
     # Members Radarr holds get the tag; the fake holds only First.
     assert radarr.tag_edits == [(77, [], True), (77, [1], False)]
-    assert manager.provider.hub_orders[-1] == ["1"]
+    assert manager.provider.hub_orders[-1] == ("1:movies", ["1"])
 
 
 async def test_home_holds_each_librarys_promoted_collections_in_their_order(
     manager: Manager,
 ) -> None:
-    async def promoted(title: str, library_id: str = "1:movies", **rule: Any) -> int:
+    async def promoted(
+        title: str, library_id: str = "1:movies", group: str = "Films", **rule: Any
+    ) -> int:
         return (
             await created(
                 manager,
                 library_rule(titles(11), library_id, **{"visible_home": True, **rule}),
                 title=title,
+                group=group,
             )
         ).id
 
@@ -279,13 +286,26 @@ async def test_home_holds_each_librarys_promoted_collections_in_their_order(
     first = await promoted("A", home_order=1)
     await promoted("Hidden", home_order=2, visible_home=False)
     await promoted("Unordered")
-    await promoted("Shows", "1:shows", home_order=1)
+    # Another library may hold a collection of the same title in the same place.
+    await promoted("A", "1:shows", home_order=1)
+    await save_group(manager, "Ranked", home_order=2)
+    # Plex lists it with the rest of Home wherever it is promoted.
+    shared = await promoted(
+        "Shared", group="Ranked", visible_home=False, visible_shared=True
+    )
+    recommended = await promoted(
+        "Recommended", group="Ranked", visible_home=False, visible_library=True
+    )
 
     assert not (await manager.service.rules.sync(last)).errors
 
-    assert manager.provider.hub_orders[-1] == [
-        copy_id(await stored(manager, identity)) for identity in (first, second, last)
-    ]
+    assert manager.provider.hub_orders[-1] == (
+        "1:movies",
+        [
+            copy_id(await stored(manager, identity))
+            for identity in (first, second, recommended, shared, last)
+        ],
+    )
 
 
 async def test_collections_sharing_an_arr_tag_keep_each_others_members(
@@ -562,15 +582,13 @@ async def test_requests_pass_over_what_an_unset_app_or_a_leaving_library_would_n
     # The shows leave the rule, while their copy waits for the next sync.
     await edit(manager, detail.id, rule=library_rule(POPULAR))
     async with database.write_session() as session:
-        session.add(
-            CollectionLibrary(
-                collection_id=detail.id,
-                server_id=1,
-                library_id="1:shows",
-                media_type=MediaType.SHOW,
-                server_item_id="shows-copy",
+        row = await session.get_one(MediaCollection, detail.id)
+        row.copies.append(
+            server_copy(
+                "1:shows", "shows-copy", media_type=MediaType.SHOW, criteria=None
             )
         )
+        session.add(row)
     missing = await manager.service.arr.missing(detail.id)
     assert {title.media_type for title in missing.titles} == {MediaType.MOVIE}
     shows = CollectionRequest(
@@ -699,6 +717,43 @@ async def test_a_franchise_without_a_catalog_theme_queues_none(
     await manager.service.rules.sync(identity)
 
     assert queued_targets(manager.downloads) == []
+
+
+async def test_a_collection_left_as_it_is_gets_no_art(manager: Manager) -> None:
+    identity = await create(manager)
+    await save_settings(
+        manager, collection_auto_art=[AutoArtSource.TMDB], collection_minimum_items=9
+    )
+
+    outcome = await manager.service.rules.sync(identity)
+
+    assert outcome.skipped
+    assert manager.art.selections == []
+
+
+async def test_a_copy_found_gone_while_its_art_is_fetched_is_not_called_synced(
+    manager: Manager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    identity = (await save(manager, MOVIE_AND_SHOW)).id
+    await save_settings(manager, collection_auto_art=[AutoArtSource.TMDB])
+
+    async def forgotten(collection_id: int, _art_type: ArtType) -> None:
+        async with manager.database.write_session() as session:
+            repository = CollectionRepository(session)
+            row = await repository.get(collection_id)
+            assert row is not None
+            await repository.forget_copies(collection_id, {stored_id(row.copies[0])})
+        raise NotFoundError("The copy is gone")
+
+    monkeypatch.setattr(manager.art, "found", forgotten)
+
+    await manager.service.rules.sync(identity)
+
+    copies = (await manager.service.reader.get(identity)).copies
+    assert [(copy.server_item_id, copy.state) for copy in copies] == [
+        ("2", CopyState.SYNCED),
+        (None, CopyState.BEHIND),
+    ]
 
 
 async def test_a_collection_deleted_while_its_art_is_fetched_keeps_no_error(

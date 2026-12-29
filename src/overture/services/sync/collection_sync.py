@@ -3,7 +3,6 @@
 lazy import logging
 lazy from collections.abc import Collection, Mapping, Sequence
 lazy from dataclasses import dataclass
-lazy from datetime import datetime
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -17,7 +16,11 @@ lazy from overture.db.ledger import (
     read_asset,
     record_file,
 )
-lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.media_collection import (
+    CollectionCopy,
+    CollectionLibrary,
+    MediaCollection,
+)
 lazy from overture.db.models.settings import get_app_settings
 lazy from overture.db.session import Database
 lazy from overture.db.stored import stored_id
@@ -42,7 +45,6 @@ lazy from overture.repositories.copies import CopyRepository, ServerItemFacts
 lazy from overture.services.collection_policy.copies import (
     CopyKey,
     held_copies,
-    lead_part,
 )
 lazy from overture.services.collection_policy.destinations import place_collection
 lazy from overture.services.collection_policy.locks import (
@@ -59,7 +61,6 @@ lazy from overture.services.storage.collection_folders import (
 lazy from overture.utils.errors import ConflictError
 lazy from overture.utils.locks import KeyedLock
 lazy from overture.utils.threads import owned_thread
-lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
 
 logger = logging.getLogger(__name__)
@@ -103,12 +104,7 @@ def by_row(
     Overture stands alone. The lead copy is the one on the earliest server in
     *server_order*, as everywhere else.
     """
-    owners = {
-        (part.server_id, part.server_item_id): row
-        for row in rows
-        for part in row.libraries
-        if part.server_item_id
-    }
+    owners = {CopyKey.of(copy): row for row in rows for copy in row.placed}
     grouped: dict[int, tuple[MediaCollection, list[ListedCopy]]] = {}
     alone: list[tuple[MediaCollection | None, list[ListedCopy]]] = []
     for copy in listed:
@@ -118,84 +114,52 @@ def by_row(
         else:
             grouped.setdefault(stored_id(owner), (owner, []))[1].append(copy)
     for row, copies in grouped.values():
-        order = [
-            (part.server_id, part.server_item_id)
-            for part in held_copies(row, server_order)
-        ]
-        copies.sort(
-            key=lambda copy: order.index(copy.key) if copy.key in order else len(order)
-        )
+        order = [CopyKey.of(copy) for copy in held_copies(row, server_order)]
+        copies.sort(key=lambda copy: order.index(copy.key))
     return [*grouped.values(), *alone]
 
 
-def _placement(
-    copies: Sequence[ListedCopy],
-    items: Mapping[tuple[int, str], ServerItemFacts],
-    previous: MediaCollection | None,
-) -> list[CollectionLibrary]:
-    """The libraries these server collections hold members of.
+def _spanned(
+    listed: ListedCopy, items: Mapping[tuple[int, str], ServerItemFacts]
+) -> dict[str, MediaType]:
+    """The libraries a server collection holds members of, and what each holds.
 
     Plex names a collection's library; Jellyfin and Emby keep collections
-    outside theirs, so its members say, and an emptied one stays where it was.
+    outside theirs, so its members say.
     """
-    placed: dict[str, CollectionLibrary] = {}
-
-    def place(library_id: str, media_type: MediaType, listed: ListedCopy) -> None:
-        placed.setdefault(
-            library_id,
-            CollectionLibrary(
-                library_id=library_id,
-                media_type=media_type,
-                server_id=listed.server_id,
-                server_item_id=listed.collection.id,
-                server_path=listed.collection.path,
-            ),
-        )
-
-    for listed in copies:
-        copy = listed.collection
-        if copy.library_id is not None and copy.media_type is not None:
-            place(copy.library_id, copy.media_type, listed)
-            continue
-        for identity in copy.member_ids:
-            if (item := items.get((listed.server_id, identity))) is not None:
-                place(item.library_id, item.media_type, listed)
-    if placed or previous is None:
-        return list(placed.values())
-    return [part for part in previous.libraries if part.server_item_id is not None]
-
-
-def _store_placement(
-    row: MediaCollection, placement: Sequence[CollectionLibrary]
-) -> None:
-    """Make these the libraries of a collection Overture does not manage."""
-    parts = {part.library_id: part for part in row.libraries}
-    row.libraries = [
-        parts.get(placed.library_id)
-        or CollectionLibrary(
-            library_id=placed.library_id,
-            media_type=placed.media_type,
-            server_id=placed.server_id,
-        )
-        for placed in placement
-    ]
-    for part, placed in zip(row.libraries, placement, strict=True):
-        part.server_item_id = placed.server_item_id
-        part.server_path = placed.server_path
-
-
-def _store_paths(row: MediaCollection, placement: Sequence[CollectionLibrary]) -> None:
-    """Note where each server keeps the copies of a collection Overture manages."""
-    paths = {
-        (placed.server_id, placed.server_item_id): placed.server_path
-        for placed in placement
+    collection = listed.collection
+    if collection.library_id is not None and collection.media_type is not None:
+        return {collection.library_id: collection.media_type}
+    return {
+        item.library_id: item.media_type
+        for identity in collection.member_ids
+        if (item := items.get((listed.server_id, identity))) is not None
     }
-    for part in row.libraries:
-        if (
-            part.server_item_id is not None
-            and (key := (part.server_id, part.server_item_id)) in paths
-        ):
-            part.server_path = paths[key]
+
+
+def _store_copy(
+    row: MediaCollection, listed: ListedCopy, libraries: Mapping[str, MediaType]
+) -> None:
+    """Record a server collection as *row*'s copy there.
+
+    What a managed collection spans is Overture's choice; one Overture does not
+    manage spans the *libraries* its members are in, and an emptied one stays
+    where it was.
+    """
+    collection = listed.collection
+    copy = next((each for each in row.placed if CopyKey.of(each) == listed.key), None)
+    if copy is None:
+        copy = CollectionCopy(server_id=listed.server_id, server_item_id=collection.id)
+        row.copies.append(copy)
+    copy.server_path, copy.smart = collection.path, collection.smart
+    if row.rule is not None or not libraries:
+        return
+    held = {part.library_id: part for part in copy.libraries}
+    copy.libraries = [
+        held.get(library_id)
+        or CollectionLibrary(library_id=library_id, media_type=media_type)
+        for library_id, media_type in libraries.items()
+    ]
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -253,8 +217,8 @@ class CollectionSync:
             by_server = {provider.server_id: provider for provider in providers}
             known = await self._read_known(providers)
             identified = 0
-            server_order = self._provider_registry.server_ids()
-            for previous, copies in by_row(listed, known.rows, server_order):
+            order = self._provider_registry.server_ids()
+            for previous, copies in by_row(listed, known.rows, order):
                 row = await self._sync_copies(
                     job,
                     previous,
@@ -262,7 +226,6 @@ class CollectionSync:
                     known=known,
                     by_server=by_server,
                     library_ids=library_ids,
-                    server_order=server_order,
                 )
                 if row is None:
                     continue
@@ -297,11 +260,11 @@ class CollectionSync:
             items=items,
             rows=rows,
             awaited={
-                (part.server_id, row.title.casefold())
+                (copy.server_id, row.title.casefold())
                 for row in rows
                 if row.rule is not None
-                for part in row.libraries
-                if part.server_item_id is None
+                for copy in row.copies
+                if copy.server_item_id is None
             },
         )
 
@@ -314,16 +277,9 @@ class CollectionSync:
         known: _Known,
         by_server: Mapping[int, Provider],
         library_ids: list[str] | None,
-        server_order: Sequence[int],
     ) -> MediaCollection | None:
         """Store one collection from its servers' copies, or ``None`` when skipped."""
         lead = copies[0]
-        # The lead copy's images, kind and theme stand for the collection; a
-        # sync without the lead's server leaves them.
-        leads = previous is None or (
-            (part := lead_part(previous, server_order)) is not None
-            and (part.server_id, part.server_item_id) == lead.key
-        )
         if (
             previous is None
             and not known.import_unmanaged
@@ -345,10 +301,19 @@ class CollectionSync:
             for identity in copy.collection.member_ids
             if (copy.server_id, identity) not in known.items
         }
-        placement = _placement(copies, known.items, previous)
+        spanned = [_spanned(copy, known.items) for copy in copies]
+        # An emptied one stays where it was.
+        library_types = {
+            library_id: media_type
+            for libraries in spanned
+            for library_id, media_type in libraries.items()
+        } or {
+            part.library_id: part.media_type
+            for part in (previous.libraries if previous else [])
+        }
         # An empty BoxSet is in no library yet, so there is nothing to list.
-        if not placement or (
-            library_ids and not {p.library_id for p in placement} & set(library_ids)
+        if not library_types or (
+            library_ids and library_types.keys().isdisjoint(library_ids)
         ):
             return None
         async with self._asset_locks.acquire(
@@ -369,12 +334,11 @@ class CollectionSync:
                 row = await self._store(
                     CollectionRepository(session),
                     copies,
-                    placement=placement,
+                    spanned=spanned,
+                    movies=MediaType.MOVIE in library_types.values(),
                     members=members,
                     unknown=len(unknown),
-                    leads=leads,
                     synced=by_server.keys(),
-                    now=utc_now(),
                 )
                 self._record(row, observations)
                 await apply_needs(session, collections=[row])
@@ -408,12 +372,11 @@ class CollectionSync:
                 for row in await CollectionRepository(session).list_all()
                 if row.id is not None
                 and (
-                    missing := {
-                        key
-                        for part in row.copies
-                        if part.server_id in by_server
-                        and (key := (part.server_id, part.copy_id)) not in seen
-                    }
+                    missing := [
+                        copy
+                        for copy in row.placed
+                        if copy.server_id in by_server and CopyKey.of(copy) not in seen
+                    ]
                 )
                 and (not library_ids or set(row.library_ids) & set(library_ids))
             }
@@ -426,8 +389,8 @@ class CollectionSync:
                 if row.rule is not None:
                     # Overture keeps what it manages; the next rule sync
                     # puts the collection back on the server.
-                    saved = await repo.clear_server_copies(
-                        collection_id, utc_now(), missing
+                    saved = await repo.forget_copies(
+                        collection_id, {stored_id(copy) for copy in missing}
                     )
                     place_collection(saved, self._provider_registry)
                     session.add(saved)
@@ -439,7 +402,7 @@ class CollectionSync:
                 if row.rule is not None
                 else "gone from the server, so Overture forgets it"
             )
-            for server_id in sorted({server_id for server_id, _ in missing}):
+            for server_id in sorted({copy.server_id for copy in missing}):
                 await job.report(
                     JobOutcome.REMOVED,
                     row.title,
@@ -533,57 +496,50 @@ class CollectionSync:
         repository: CollectionRepository,
         listed: Sequence[ListedCopy],
         *,
-        placement: Sequence[CollectionLibrary],
+        spanned: Sequence[Mapping[str, MediaType]],
+        movies: bool,
         members: list[ServerItemFacts],
         unknown: int,
-        leads: bool,
         synced: Collection[int],
-        now: datetime,
     ) -> MediaCollection:
         """Store a collection from its server copies, the lead copy first.
 
-        Only the lead copy, when *leads*, says the collection's kind. Members
-        held in the libraries of copies on servers outside *synced* stay, as
-        the last sync of those servers left them.
+        *spanned* gives each copy's libraries. The members of copies on servers
+        outside *synced* stay as the last sync of those servers left them, and
+        members chosen by hand stay until their server is sent them.
         """
         collection = listed[0].collection
         row = await repository.find_server(*listed[0].key) or MediaCollection(
-            tmdb_collection_id=collection.tmdb_id
-            if any(placed.media_type is MediaType.MOVIE for placed in placement)
-            else None,
+            tmdb_collection_id=collection.tmdb_id if movies else None
         )
-        elsewhere = {
-            part.library_id for part in row.libraries if part.server_id not in synced
-        }
-        if leads and row.kind is not CollectionKind.SEPARATOR:
-            # A separator is Overture's, an empty collection to the server.
-            row.kind = (
-                CollectionKind.SMART if collection.smart else CollectionKind.REGULAR
-            )
         row.sqlmodel_update(
             {
                 "server_added_at": collection.added_at,
                 "provider_tmdb_id": collection.tmdb_id,
-                "updated_at": now,
             }
         )
-        # What a managed collection spans and shows is Overture's choice, which its
-        # next sync sends; otherwise it is wherever the server's members are.
-        if row.rule is not None:
-            _store_paths(row, placement)
-        else:
-            _store_placement(row, placement)
+        for copy, libraries in zip(listed, spanned, strict=True):
+            _store_copy(row, copy, libraries)
+        # What a managed one shows is Overture's choice, which its next sync sends.
+        if row.rule is None:
             _store_choices(row, collection)
         repository.session.add(row)
         await repository.session.flush()
         row_id = stored_id(row)
-        if not row.unsynced_members:
-            kept = (
-                await repository.member_ids_in(row_id, elsewhere) if elsewhere else []
+        staying = {
+            library_id
+            for copy in row.copies
+            if copy.server_id not in synced or row.awaits_members(copy)
+            for library_id in copy.library_ids
+        }
+        kept = await repository.member_ids_in(row_id, staying) if staying else []
+        member_ids = list(
+            dict.fromkeys(
+                [*(m.id for m in members if m.library_id not in staying), *kept]
             )
-            member_ids = list(dict.fromkeys([*(m.id for m in members), *kept]))
-            row.child_count = len(member_ids) + unknown
-            await repository.replace_members(row_id, member_ids)
+        )
+        row.child_count = len(member_ids) + unknown
+        await repository.replace_members(row_id, member_ids)
         return row
 
 
@@ -630,7 +586,8 @@ async def _list_copies(
 
 
 def _store_choices(row: MediaCollection, collection: ServerCollection) -> None:
-    """Take the title, summary, sorting and visibility the server holds."""
+    """Take the kind, title, summary and sorting the server holds."""
+    row.kind = CollectionKind.SMART if collection.smart else CollectionKind.REGULAR
     if row.id is None or collection.summary != row.summary:
         row.summary_source = collection.summary
     row.sqlmodel_update(
@@ -640,10 +597,6 @@ def _store_choices(row: MediaCollection, collection: ServerCollection) -> None:
             "sort_title": collection.sort_title or row.sort_title,
         }
     )
-    if collection.collection_mode is not None:
-        row.collection_mode = collection.collection_mode
-    if collection.collection_filtering is not None:
-        row.collection_filtering = collection.collection_filtering
     # Overture keeps orders the server cannot sort by as a custom order.
     computed = row.order_type not in {
         CollectionOrder.RELEASE_ASC,

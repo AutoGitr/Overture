@@ -15,9 +15,14 @@ untick libraries or change anything, then **Save**. The result is an ordinary
 collection or set.
 
 Choose several and **Add** saves them all at once; one that cannot be saved,
-such as a title a library already has, is named and skipped. Overture names
-anything a preset needs that is not set up, such as
-`TMDB_READ_ACCESS_TOKEN`, and hides presets that need a newer Overture.
+such as a title a library already has, is named and skipped, and nothing of it
+is saved. A collection whose art cannot be fetched is saved without it, and
+Overture says why.
+
+A preset for shows cannot be chosen while you have no show library, and the
+same goes for movies. Overture names anything a preset needs that is not set
+up, such as `TMDB_READ_ACCESS_TOKEN`, and hides presets that need a newer
+Overture.
 
 A preset defines what its collections are: criteria, titles, order, minimum,
 active dates and whether they are smart (wherever Plex can test everything

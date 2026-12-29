@@ -18,7 +18,7 @@ lazy from overture.db.ledger import (
 )
 lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.library import Library
-lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     ArtType,
@@ -44,7 +44,11 @@ lazy from overture.services.audit.work import (
 lazy from overture.services.image_workers import ImageWorkers
 lazy from overture.services.storage.image_cache import ImageCache
 lazy from tests.helpers.audit_helpers import MakeContext, serving
-lazy from tests.helpers.collection_helpers import shown_on_server, stored_collection
+lazy from tests.helpers.collection_helpers import (
+    server_copy,
+    shown_on_server,
+    stored_collection,
+)
 lazy from tests.helpers.factories import seed_asset
 lazy from tests.helpers.http_mock import RecordingMockTransport
 lazy from tests.helpers.media_servers import served_item
@@ -485,15 +489,7 @@ async def test_a_cross_library_collection_copy_is_audited_once(
     row = stored_collection(
         id=1, server_item_id="box", library_id="1:movies", title="Saga"
     )
-    row.libraries.append(
-        CollectionLibrary(
-            server_id=1,
-            collection_id=0,
-            library_id="1:films",
-            media_type=MediaType.MOVIE,
-            server_item_id="box",
-        )
-    )
+    row.copies[0].libraries += server_copy("1:films").libraries
     image_cache = await _store_uploaded(
         tmp_path, database, row, await image_workers.compute_from_bytes(_poster())
     )

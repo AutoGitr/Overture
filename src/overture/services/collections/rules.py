@@ -1,6 +1,6 @@
 """Conversions between stored collection rules and the criteria they hold."""
 
-lazy from collections.abc import Iterable, Mapping, Sequence
+lazy from collections.abc import Callable, Iterable, Mapping, Sequence
 lazy from itertools import batched
 
 lazy from overture.db.models.collection_group import CollectionGroup
@@ -10,7 +10,6 @@ lazy from overture.domain import (
     FilterField,
     FilterOperator,
     MediaType,
-    library_server,
 )
 lazy from overture.repositories.collection_items import CollectionItem
 lazy from overture.schemas.collections import (
@@ -85,30 +84,32 @@ def apply_libraries(
     row: MediaCollection,
     libraries: Sequence[CollectionLibraryCriteria],
     types: Mapping[str, MediaType],
+    *,
+    spanning: Callable[[str], bool],
 ) -> None:
     """Make these the libraries the collection selects from.
 
     A library leaving with a server copy stays, without criteria, until the
-    next sync removes the copy; saving never touches the server.
+    next sync removes the copy; saving never touches the server. *spanning*
+    says whether a library's server keeps one collection for all of its own.
     """
     chosen = {entry.library_id: entry for entry in libraries}
-    for part in list(row.libraries):
+    held = {library_id for copy in row.placed for library_id in copy.library_ids}
+    for part in row.libraries:
         entry = chosen.pop(part.library_id, None)
         if entry is not None:
             part.criteria = entry.criteria.model_dump(mode="json")
-        elif part.server_item_id is None:
-            row.libraries.remove(part)
-        else:
+        elif part.library_id in held:
             part.criteria = None
-    row.libraries.extend(
-        CollectionLibrary(
-            library_id=library_id,
-            media_type=types[library_id],
-            server_id=library_server(library_id),
+        else:
+            row.remove_library(part)
+    for library_id, entry in chosen.items():
+        row.add_library(
+            library_id,
+            types[library_id],
+            spans=spanning(library_id),
             criteria=entry.criteria.model_dump(mode="json"),
         )
-        for library_id, entry in chosen.items()
-    )
 
 
 def managed_rule(row: MediaCollection) -> CollectionRule:
@@ -128,19 +129,11 @@ def rule_read(row: MediaCollection) -> CollectionRuleRead:
 
 
 def rule_columns(body: CollectionRuleWrite) -> dict[str, object]:
-    """What saving *body* stores on the collection's rule, as one no sync has run."""
+    """What saving *body* stores on the collection's rule."""
     return {
         **body.model_dump(exclude={"libraries", "limit"}),
         "item_limit": body.limit,
-        "source_summary": None,
-        "last_synced_at": None,
-        "last_error": None,
     }
-
-
-def outdates_server(row: MediaCollection) -> bool:
-    """A local save outdates a server copy; a seasonally withheld one has none."""
-    return row.unsynced or bool(row.copies)
 
 
 def member_criteria(

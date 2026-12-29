@@ -1,8 +1,8 @@
 """The OvertureDB preset items collections and sets were saved from, and their updates.
 
-Saving a preset's collection or set records the item as OvertureDB published
-it. OvertureDB's current item is compared with that record, so a change it
-makes shows as the parts it changed, and taking it applies those parts alone:
+Saving a preset's collection or set records the item it was filled in from.
+OvertureDB's current item is compared with that record, so a change it makes
+shows as the parts it changed, and taking it applies those parts alone:
 whatever the person changed elsewhere stays theirs.
 """
 
@@ -17,12 +17,11 @@ lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.preset_use import PresetUse
 lazy from overture.schemas.catalog import ContributionIssue
 lazy from overture.schemas.collection_presets import (
+    CollectionPresetFile,
     PortableCollection,
     PortableGroup,
     PresetExportRequest,
-    PresetListing,
     PresetSubject,
-    PresetUseCreate,
     PresetUseRead,
     PresetUseReview,
     PresetUses,
@@ -81,20 +80,42 @@ def _changed(before: Mapping[str, Any], after: Mapping[str, Any]) -> list[str]:
     ]
 
 
-def _title(listing: PresetListing | None) -> str | None:
+def _title(preset: CollectionPresetFile | None) -> str | None:
     """The title of a preset OvertureDB has and this Overture can read."""
-    return listing.preset.title if listing and listing.preset else None
+    return preset.preset.title if preset and preset.preset else None
 
 
 def _item(
-    listing: PresetListing | None, name: str, *, group: bool
+    preset: CollectionPresetFile | None, name: str, *, group: bool
 ) -> PortableCollection | PortableGroup | None:
     """The preset's set (a *group*) or collection of *name*, if OvertureDB has it."""
-    if listing is None:
+    if preset is None:
         return None
     if group:
-        return next((row for row in listing.file.groups if row.name == name), None)
-    return next((row for row in listing.file.collections if row.title == name), None)
+        return next((row for row in preset.groups if row.name == name), None)
+    return next((row for row in preset.collections if row.title == name), None)
+
+
+def collection_use(
+    collection_id: int, preset_id: str, item: PortableCollection
+) -> PresetUse:
+    """The record of the preset *item* a collection is being saved from."""
+    return PresetUse(
+        collection_id=collection_id,
+        preset_id=preset_id,
+        item=item.title,
+        definition=item.model_dump(mode="json"),
+    )
+
+
+def set_use(group_id: int, preset_id: str, item: PortableGroup) -> PresetUse:
+    """The record of the preset *item* a group's set is being saved from."""
+    return PresetUse(
+        group_id=group_id,
+        preset_id=preset_id,
+        item=item.name,
+        definition=item.model_dump(mode="json"),
+    )
 
 
 class PresetUseTracker:
@@ -147,42 +168,16 @@ class PresetUseTracker:
             ).all()
         if not rows:
             return PresetUses()
-        gallery = await self._presets.gallery()
-        listings = {listing.id: listing for listing in gallery.presets}
+        error, published = None, dict[str, CollectionPresetFile]()
+        try:
+            published = await self._presets.published()
+        except UpstreamError as exc:
+            error = str(exc)
         uses = [
-            self._read(row, group, listings.get(row.preset_id), known=not gallery.error)
+            self._read(row, group, published.get(row.preset_id), known=error is None)
             for row, group in rows
         ]
-        return PresetUses(uses=uses, error=gallery.error)
-
-    async def record(self, body: PresetUseCreate) -> PresetUseRead:
-        """Keep the item a collection or set was just saved from, as OvertureDB has it.
-
-        Raises:
-            NotFoundError: For a collection, group or preset item that does not exist.
-            UpstreamError: When OvertureDB's presets cannot be read.
-        """
-        listing = await self._listing(body.preset_id)
-        current = _item(listing, body.item, group=body.group is not None)
-        if current is None:
-            raise NotFoundError(f"OvertureDB's preset has no {body.item}")
-        async with self._access.database.write_session() as session:
-            owner = await self._owner(session, body)
-            row = (await session.exec(select(PresetUse).where(owner))).first()
-            if row is None:
-                row = PresetUse(preset_id=body.preset_id, item=body.item)
-                if isinstance(body.owner, int):
-                    row.collection_id = body.owner
-                else:
-                    group = await self._access.require_group(session, body.owner)
-                    row.group_id = group.id
-            row.preset_id, row.item = body.preset_id, body.item
-            row.definition = current.model_dump(mode="json")
-            session.add(row)
-        return PresetUseRead(
-            **body.model_dump(),
-            preset_title=_title(listing),
-        )
+        return PresetUses(uses=uses, error=error)
 
     async def review(self, body: PresetUseReview) -> PresetUseRead | None:
         """Take OvertureDB's changes to the item, or keep what was saved.
@@ -203,8 +198,8 @@ class PresetUseTracker:
             ).first()
         if row is None:
             raise NotFoundError("It was not saved from a preset")
-        listing = await self._listing(row.preset_id)
-        current = _item(listing, row.item, group=row.group_id is not None)
+        preset = (await self._presets.published()).get(row.preset_id)
+        current = _item(preset, row.item, group=row.group_id is not None)
         if current is None:
             async with self._access.database.write_session() as session:
                 stored = await session.get(PresetUse, row.id)
@@ -229,7 +224,7 @@ class PresetUseTracker:
             **body.model_dump(exclude={"take"}),
             preset_id=row.preset_id,
             item=row.item,
-            preset_title=_title(listing),
+            preset_title=_title(preset),
         )
 
     async def _take_collection(
@@ -283,19 +278,11 @@ class PresetUseTracker:
         if update:
             await self._groups.save_policy(name, policy.model_copy(update=update))
 
-    async def _listing(self, preset_id: str) -> PresetListing | None:
-        gallery = await self._presets.gallery()
-        if gallery.error:
-            raise UpstreamError(gallery.error)
-        return next(
-            (listing for listing in gallery.presets if listing.id == preset_id), None
-        )
-
     @staticmethod
     def _read(
         row: PresetUse,
         group: str | None,
-        listing: PresetListing | None,
+        preset: CollectionPresetFile | None,
         *,
         known: bool,
     ) -> PresetUseRead:
@@ -303,13 +290,13 @@ class PresetUseTracker:
 
         *known* says whether OvertureDB's presets were read.
         """
-        current = _item(listing, row.item, group=row.group_id is not None)
+        current = _item(preset, row.item, group=row.group_id is not None)
         return PresetUseRead(
             preset_id=row.preset_id,
             item=row.item,
             collection_id=row.collection_id,
             group=group,
-            preset_title=_title(listing),
+            preset_title=_title(preset),
             changes=list(
                 dict.fromkeys(
                     _PARTS[key]

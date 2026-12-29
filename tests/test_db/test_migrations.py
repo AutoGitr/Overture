@@ -6,6 +6,7 @@ lazy import sqlite3
 lazy from collections.abc import Generator
 lazy from contextlib import contextmanager
 lazy from functools import cache
+lazy from io import StringIO
 lazy from pathlib import Path
 lazy from typing import Any
 
@@ -35,12 +36,14 @@ lazy from overture.collection_rules.formats import (
 )
 lazy from overture.db import metadata
 lazy from overture.db import session as session_module
+lazy from overture.db.models.media_collection import CollectionCopy, CollectionLibrary
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.session import Database, alembic_config, run_migrations
 lazy from overture.domain import MediaType
 lazy from overture.runtime_paths import database_path, database_url
 lazy from overture.schemas.jobs import JobEvent
 lazy from overture.schemas.sync import SyncScheduleConfig
+lazy from overture.services.collections.state import criteria_digest
 lazy from tests.helpers.schema import head_revision
 
 #: What a required column of a type holds in a row that says nothing about it.
@@ -284,6 +287,9 @@ def test_autogenerate_finds_no_unapplied_changes() -> None:
     It runs ``env.py``, so it compares with the same options as autogenerate.
     """
     with _at_revision("head") as (_conn, config):
+        # Alembic otherwise writes to the stream it was first imported with,
+        # which a second test session in one process has closed.
+        config.stdout = StringIO()
         command.check(config)
 
 
@@ -3074,6 +3080,208 @@ def test_indexes_another_covers_are_dropped() -> None:
             "WHERE library_id = 'movies' AND media_item_id IN (1)"
         ).one()
         assert "ix_media_item_copies_media_item_id" in plan.detail
+
+
+def _seed_collection_part(
+    conn: Connection,
+    collection_id: int,
+    library_id: str,
+    server_item_id: str | None,
+    *,
+    media_type: str = "movie",
+    server_path: str | None = None,
+    criteria: dict[str, object] | None = None,
+) -> None:
+    _insert(
+        conn,
+        "collection_libraries",
+        collection_id=collection_id,
+        library_id=library_id,
+        media_type=media_type,
+        server_id=int(library_id.split(":", maxsplit=1)[0]),
+        server_item_id=server_item_id,
+        server_path=server_path,
+        criteria=json.dumps(criteria) if criteria else None,
+    )
+
+
+def test_what_each_server_has_of_a_collection_becomes_a_copy() -> None:
+    films: dict[str, object] = {"match": "all", "conditions": ["films"]}
+    shows: dict[str, object] = {"match": "all", "conditions": ["shows"]}
+    with _at_revision("d2e8f6b4c057") as (conn, config):
+        conn.exec_driver_sql("DELETE FROM media_servers")
+        _insert(conn, "saved_filters", id=1, name="Horror", criteria="{}")
+        for number, server_type in enumerate(("plex", "jellyfin"), 1):
+            _insert(conn, "media_servers", id=number, server_type=server_type)
+        for library_id, media_type in (
+            ("1:1", "movie"),
+            ("1:2", "show"),
+            ("2:1", "movie"),
+            ("2:2", "show"),
+        ):
+            _insert(
+                conn,
+                "libraries",
+                id=library_id,
+                server_id=int(library_id[0]),
+                media_type=media_type,
+            )
+        for collection_id, title, values in (
+            (
+                1,
+                "Synced",
+                {
+                    "kind": "smart",
+                    "summary": "Sent",
+                    "sort_title": "!Synced",
+                    "collection_mode": "hide",
+                    "collection_filtering": "user",
+                    "visible_home": 1,
+                },
+            ),
+            (2, "Edited", {"unsynced": 1, "unsynced_members": 1}),
+            (3, "Failed", {"kind": "smart"}),
+            (
+                4,
+                "Found",
+                {
+                    "kind": "smart",
+                    "summary": "The server's",
+                    "sort_title": "Found",
+                },
+            ),
+            (5, "Repeated", {}),
+            (6, "Claimed twice", {}),
+        ):
+            _insert(
+                conn,
+                "media_collections",
+                id=collection_id,
+                title=title,
+                created_at="2026-01-01 00:00:00.000000",
+                updated_at="2026-02-02 00:00:00.000000",
+                **values,
+            )
+        for collection_id, values in (
+            (1, {"smart": 1, "item_limit": 5}),
+            (2, {}),
+            (3, {"last_error": "Refused"}),
+            (6, {}),
+        ):
+            _insert(conn, "collection_rules", collection_id=collection_id, **values)
+        _seed_collection_part(conn, 1, "2:1", "box", criteria=films, server_path="/b")
+        _seed_collection_part(conn, 1, "1:1", "101", criteria=films)
+        _seed_collection_part(
+            conn, 1, "2:2", "box", media_type="show", criteria=shows, server_path="/b"
+        )
+        _seed_collection_part(conn, 1, "1:2", None, media_type="show", criteria=shows)
+        _seed_collection_part(conn, 2, "1:1", "102", criteria=films)
+        _seed_collection_part(conn, 3, "1:1", "103", criteria=films)
+        _seed_collection_part(conn, 4, "1:1", "104")
+        # What another collection holds already.
+        _seed_collection_part(conn, 5, "1:1", "101")
+        _seed_collection_part(conn, 6, "1:1", "101", criteria=films)
+        _insert(conn, "assets", id=1, collection_id=5, kind="poster")
+        _insert(
+            conn,
+            "asset_deliveries",
+            asset_id=1,
+            server_id=1,
+            server_item_id="101",
+            channel="upload",
+        )
+
+        command.upgrade(config, "b8e4f2a7c930")
+
+        rows = conn.exec_driver_sql(
+            "SELECT id, summary, sort_title, members_chosen_at "
+            "FROM media_collections ORDER BY id"
+        ).all()
+        # A managed one's text comes from its rule and templates.
+        assert [tuple(row) for row in rows] == [
+            (1, None, None, None),
+            (2, None, None, "2026-02-02 00:00:00.000000"),
+            (3, None, None, None),
+            (4, "The server's", "Found", None),
+            (6, None, None, None),
+        ]
+        copies = conn.exec_driver_sql(
+            "SELECT c.*, group_concat(l.library_id) AS spans FROM collection_copies "
+            "AS c JOIN (SELECT * FROM collection_libraries ORDER BY id) AS l "
+            "ON l.copy_id = c.id GROUP BY c.id ORDER BY c.collection_id, spans"
+        ).all()
+        assert [
+            (c.collection_id, c.spans, c.server_item_id, c.server_path, c.smart)
+            for c in copies
+        ] == [
+            (1, "1:1", "101", None, 1),
+            (1, "1:2", None, None, 0),
+            (1, "2:1,2:2", "box", "/b", 0),
+            (2, "1:1", "102", None, 0),
+            (3, "1:1", "103", None, 1),
+            (4, "1:1", "104", None, 1),
+            (6, "1:1", None, None, 0),
+        ]
+        assert {c.members_sent_at for c in copies} == {None}
+        plex, _, jellyfin, edited, failed, found, _ = (
+            json.loads(c.applied or "null") for c in copies
+        )
+        assert plex == {
+            "title": "Synced",
+            "summary": "Sent",
+            "sort_title": "!Synced",
+            "order": "release.asc",
+            "mode": "hide",
+            "filtering": "user",
+            "visibility": [True, False, False],
+            "criteria": criteria_digest(
+                CollectionCopy(
+                    server_id=1,
+                    libraries=[
+                        CollectionLibrary(
+                            library_id="1:1",
+                            media_type=MediaType.MOVIE,
+                            criteria=films,
+                        )
+                    ],
+                ),
+                limit=5,
+                smart=True,
+            ),
+        }
+        assert jellyfin["criteria"] == criteria_digest(
+            CollectionCopy(
+                server_id=2,
+                libraries=[
+                    CollectionLibrary(
+                        library_id=library_id, media_type=media_type, criteria=criteria
+                    )
+                    for library_id, media_type, criteria in (
+                        ("2:1", MediaType.MOVIE, films),
+                        ("2:2", MediaType.SHOW, shows),
+                    )
+                ],
+            ),
+            limit=5,
+            smart=False,
+        )
+        assert (edited, failed, found) == (None, {}, None)
+        # A managed collection's kind follows its criteria, another's its server.
+        kinds = conn.exec_driver_sql("SELECT id, kind FROM media_collections").all()
+        assert dict(map(tuple, kinds)) == {
+            1: "smart",
+            2: "regular",
+            3: "regular",
+            4: "smart",
+            6: "regular",
+        }
+        assert conn.exec_driver_sql("SELECT * FROM saved_filters").mappings().all() == [
+            {"id": 1, "name": "Horror", "criteria": "{}", "media_type": None}
+        ]
+        assert conn.exec_driver_sql("SELECT count(*) FROM assets").scalar() == 0
+        assert (
+            conn.exec_driver_sql("SELECT count(*) FROM asset_deliveries").scalar() == 0
+        )
 
 
 def test_the_alembic_command_migrates_the_configured_database(

@@ -376,9 +376,7 @@ class ServerCollection:
     summary: str | None = None
     sort_title: str | None = None
     smart: bool = False
-    collection_mode: CollectionMode | None = None
     order_type: CollectionOrder | None = None
-    collection_filtering: CollectionFiltering | None = None
     thumb_url: str | None = None
     art_url: str | None = None
     theme_id: str | None = None
@@ -415,12 +413,12 @@ class CollectionDetails:
     order: CollectionOrder
     smart: bool
     visible_home: bool
-    visible_shared: bool = False
-    visible_library: bool = False
-    filtering: CollectionFiltering | None = None
+    visible_shared: bool
+    visible_library: bool
+    filtering: CollectionFiltering | None
     #: It holds no members, as a separator: Plex keeps no hub for it, and its
     #: section's edits, which reach only collections with items, answer 404.
-    empty: bool = False
+    empty: bool
 
 
 @dataclass(slots=True, frozen=True)

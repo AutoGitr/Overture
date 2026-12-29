@@ -69,6 +69,7 @@ lazy from overture.services.schedules.runs import ScheduleRunResult
 lazy from overture.services.servers.copies import ServerCopies
 lazy from overture.services.sync import engine as module
 lazy from overture.services.sync import reconciler as reconciler_module
+lazy from overture.services.sync import staging as staging_module
 lazy from overture.services.sync.collection_sync import CollectionSync
 lazy from overture.services.sync.engine import SyncEngine
 lazy from overture.services.sync.reconciler import (
@@ -1580,6 +1581,63 @@ async def test_a_new_titles_folder_is_read_as_it_is_added(
     assert theme_file_hash(row) is not None
 
 
+async def test_every_page_of_a_listing_is_stored_and_what_it_leaves_out_is_removed(
+    monkeypatch: pytest.MonkeyPatch, *, app_config: Settings, database: Database
+) -> None:
+    for reader in (reconciler_module, staging_module):
+        monkeypatch.setattr(reader, "PAGE_SIZE", 2)
+    movie = normalized_items()[0]
+    movies = [
+        replace(movie, id=f"m{number}", title=f"Movie {number}", guids={})
+        for number in range(1, 6)
+    ]
+    reconciler = make_reconciler(app_config, database)
+
+    run, report = await sync_full(reconciler, movies)
+
+    assert (report[JobOutcome.ADDED], len(run.claimed)) == (5, 5)
+    assert sorted(run.created) == sorted(run.claimed)
+
+    _, report = await sync_full(reconciler, movies[:1])
+
+    assert (report[JobOutcome.UNCHANGED], report[JobOutcome.REMOVED]) == (1, 4)
+    # Only what the server lists counts towards the run's total.
+    assert report.done == 1
+
+
+async def test_collections_follow_most_of_a_librarys_titles_out_of_it(
+    *, app_config: Settings, database: Database
+) -> None:
+    movie = normalized_items()[0]
+    movies = [
+        replace(movie, id=f"m{number}", title=f"Movie {number}", guids={})
+        for number in range(1, 4)
+    ]
+    reconciler = make_reconciler(app_config, database)
+    await sync_full(reconciler, movies)
+    split = [
+        replace(movies[0], library_id="1:lib-1"),
+        *(replace(item, library_id="1:movies") for item in movies[1:]),
+    ]
+
+    run, _ = await sync_full(reconciler, split)
+
+    assert run.moves == {
+        ("1:1", MediaType.MOVIE, "1:lib-1"): 1,
+        ("1:1", MediaType.MOVIE, "1:movies"): 2,
+    }
+    # Libraries that are still listed, or left for one that is not, stay
+    # where they are and keep no other from following.
+    moves = Counter(
+        {
+            ("1:lib-1", MediaType.MOVIE, "1:movies"): 1,
+            ("1:gone", MediaType.MOVIE, "1:unknown"): 1,
+        }
+    )
+    moves.update(run.moves)
+    assert await reconciler.follow_moved_libraries(moves) == [("1:1", "1:movies")]
+
+
 async def test_collections_stay_in_a_library_no_one_replaces(
     *, app_config: Settings, database: Database
 ) -> None:
@@ -1599,3 +1657,28 @@ async def test_collections_stay_in_a_library_no_one_replaces(
         )
 
     assert await reconciler.follow_moved_libraries(moves) == []
+
+
+async def test_a_sync_waits_for_work_on_the_title_it_stores(
+    *, app_config: Settings, database: Database
+) -> None:
+    async with database.write_session() as session:
+        session.add(
+            served_item(
+                id=1,
+                media_type=MediaType.MOVIE,
+                title="Movie",
+                server_item_id="server-42",
+            )
+        )
+    locks = KeyedLock[int | str]()
+    reconciler = make_reconciler(app_config, database, asset_locks=locks)
+
+    async with locks.acquire(1):
+        syncing = asyncio.create_task(sync_full(reconciler, normalized_items()))
+        done, _ = await asyncio.wait({syncing}, timeout=0.2)
+        assert not done
+    async with asyncio.timeout(HANG_GUARD):
+        _, report = await syncing
+
+    assert report[JobOutcome.ERROR] == 0

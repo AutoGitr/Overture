@@ -204,7 +204,7 @@ async def plan_collection_audit(
         settings = await get_app_settings(session)
     planned: list[AuditTarget] = []
     for row in sorted(rows, key=lambda row: (row.title.casefold(), stored_id(row))):
-        if not row.copies and out_of_season(
+        if not row.placed and out_of_season(
             resolve_policy(settings, row.group, row.rule), today
         ):
             continue

@@ -1,4 +1,4 @@
-"""MediaCollection model - media-server collections and their members."""
+"""MediaCollection model - media-server collections, their copies and members."""
 
 lazy from datetime import datetime
 lazy from typing import Any, ClassVar, Optional
@@ -17,17 +17,15 @@ lazy from overture.db.columns import enum_type, typed_columns
 lazy from overture.db.models.asset import Asset
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.collection_rule import CollectionRule
-lazy from overture.db.models.library import Library
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import (
-    CollectionFiltering,
     CollectionKind,
-    CollectionMode,
     CollectionOrder,
     MediaType,
+    library_server,
 )
 lazy from overture.utils.present import present
-lazy from overture.utils.time import utc_now
+lazy from overture.utils.types import JsonValue
 
 
 class MediaCollection(SQLModel, table=True):
@@ -41,9 +39,12 @@ class MediaCollection(SQLModel, table=True):
         default=CollectionKind.REGULAR, sa_type=enum_type(CollectionKind)
     )
     title: str = Field(default="", nullable=False)
+    #: The summary and sort title the server holds, of a collection Overture
+    #: does not manage; a managed one's follow from its policy.
     summary: str | None = None
-    summary_source: str | None = None
     sort_title: str | None = None
+    #: The summary the server had before Overture managed the collection.
+    summary_source: str | None = None
     #: The group of a managed collection; an unmanaged one has none.
     group_id: int | None = Field(
         default=None,
@@ -51,18 +52,10 @@ class MediaCollection(SQLModel, table=True):
         ondelete="RESTRICT",
         index=True,
     )
-    collection_mode: CollectionMode | None = Field(
-        default=None, sa_type=enum_type(CollectionMode)
-    )
+    #: The order its stored members are listed in.
     order_type: CollectionOrder = Field(
         default=CollectionOrder.RELEASE_ASC, sa_type=enum_type(CollectionOrder)
     )
-    collection_filtering: CollectionFiltering | None = Field(
-        default=None, sa_type=enum_type(CollectionFiltering)
-    )
-    visible_home: bool = False
-    visible_shared: bool = False
-    visible_library: bool = False
     child_count: int = Field(default=0, nullable=False)
     server_added_at: datetime | None = None
 
@@ -79,15 +72,10 @@ class MediaCollection(SQLModel, table=True):
     #: Excluded by its collection set; kept off the server until selected again
     #: or deleted.
     deselected: bool = Field(default=False, nullable=False)
-    # Saved in Overture and not yet sent to the server. Library syncs keep the
-    # saved choices, and the scheduler never creates a collection still unsynced.
-    unsynced: bool = Field(default=False, nullable=False)
-    #: Its members were chosen in Overture since the last sync, so that sync
-    #: sends them in place of the server's, even when it only appends.
-    unsynced_members: bool = Field(default=False, nullable=False)
+    #: When its members were last chosen by hand. A copy not sent them yet gets
+    #: them in place of its own, even from a sync that otherwise appends.
+    members_chosen_at: datetime | None = None
 
-    created_at: datetime = Field(default_factory=utc_now)
-    updated_at: datetime | None = None
     group: Optional["CollectionGroup"] = Relationship(
         back_populates="collections",
         sa_relationship_kwargs={"lazy": "joined"},
@@ -102,10 +90,10 @@ class MediaCollection(SQLModel, table=True):
         cascade_delete=True,
         sa_relationship_kwargs={"lazy": "selectin"},
     )
-    libraries: list["CollectionLibrary"] = Relationship(
+    copies: list["CollectionCopy"] = Relationship(
         back_populates="collection",
         cascade_delete=True,
-        sa_relationship_kwargs={"lazy": "selectin", "order_by": "CollectionLibrary.id"},
+        sa_relationship_kwargs={"lazy": "selectin", "order_by": "CollectionCopy.id"},
     )
     memberships: list["MediaCollectionMember"] = Relationship(
         back_populates="collection",
@@ -117,8 +105,8 @@ class MediaCollection(SQLModel, table=True):
     )
 
     def __init__(self, **data: object) -> None:
-        # A new row holds no assets, so reading them never loads from the database.
-        super().__init__(**{"assets": [], **data})
+        # A new row holds none, so reading them never loads from the database.
+        super().__init__(**{"assets": [], "copies": [], **data})
 
     @property
     def group_name(self) -> str | None:
@@ -134,22 +122,65 @@ class MediaCollection(SQLModel, table=True):
         self.deselected = False
 
     @property
-    def copies(self) -> list["CollectionLibrary"]:
-        """One part for each server collection holding it.
+    def libraries(self) -> list["CollectionLibrary"]:
+        """The libraries it spans, those of one copy together."""
+        return [part for copy in self.copies for part in copy.libraries]
 
-        Jellyfin and Emby hold every library's members in one collection, so
-        several parts can name the same copy; the first stands for it.
+    @property
+    def placed(self) -> list["CollectionCopy"]:
+        """The copies a server holds now."""
+        return [copy for copy in self.copies if copy.server_item_id is not None]
+
+    def awaits_members(self, copy: "CollectionCopy") -> bool:
+        """Whether *copy* was not sent the members last chosen by hand."""
+        chosen, sent = self.members_chosen_at, copy.members_sent_at
+        return chosen is not None and (sent is None or sent < chosen)
+
+    def add_library(
+        self,
+        library_id: str,
+        media_type: MediaType,
+        *,
+        spans: bool,
+        criteria: dict[str, Any] | None = None,
+    ) -> None:
+        """Span another library, in its server's copy.
+
+        *spans* says its server keeps one collection for all of its libraries,
+        rather than one in each.
         """
-        seen: set[tuple[int, str]] = set()
-        copies: list[CollectionLibrary] = []
-        for part in self.libraries:
-            if (
-                part.server_item_id
-                and (key := (part.server_id, part.server_item_id)) not in seen
-            ):
-                seen.add(key)
-                copies.append(part)
-        return copies
+        server_id = library_server(library_id)
+        copy = (
+            next((c for c in self.copies if c.server_id == server_id), None)
+            if spans
+            else None
+        )
+        if copy is None:
+            copy = CollectionCopy(server_id=server_id)
+            self.copies.append(copy)
+        copy.libraries.append(
+            CollectionLibrary(
+                library_id=library_id, media_type=media_type, criteria=criteria
+            )
+        )
+
+    def remove_library(self, part: "CollectionLibrary") -> None:
+        """Span a library no more, nor hold a copy left without any."""
+        for copy in list(self.copies):
+            if part in copy.libraries:
+                copy.libraries.remove(part)
+                if not copy.libraries:
+                    self.copies.remove(copy)
+
+    def join_copies(self, kept_id: int | None, others: set[int | None]) -> None:
+        """Have one copy hold the libraries of *others*, which go."""
+        [kept] = [copy for copy in self.copies if copy.id == kept_id]
+        for copy in [copy for copy in self.copies if copy.id in others]:
+            for part in list(copy.libraries):
+                # Taken out first, or it would be deleted with the copy it leaves.
+                copy.libraries.remove(part)
+                kept.libraries.append(part)
+            self.copies.remove(copy)
 
     @property
     def media_types(self) -> list[MediaType]:
@@ -163,61 +194,127 @@ class MediaCollection(SQLModel, table=True):
         return [part.library_id for part in self.libraries]
 
 
-class CollectionLibrary(SQLModel, table=True):
-    """One library a collection spans, and where its server keeps its members.
+class CollectionCopy(SQLModel, table=True):
+    """What one media server keeps of a collection, or is to keep at the next sync.
 
-    Jellyfin and Emby keep collections outside their libraries, so every
-    library of a collection on one of them names the same server collection;
-    Plex keeps one in each library. Libraries of several servers make a
-    collection on each.
+    Plex keeps a collection in each library; Jellyfin and Emby keep one for
+    all of their libraries.
     """
+
+    __tablename__: ClassVar[Any] = "collection_copies"
+    __table_args__ = (
+        UniqueConstraint(
+            "server_id", "server_item_id", name="uq_collection_copies_server"
+        ),
+        UniqueConstraint("id", "collection_id", name="uq_collection_copies_collection"),
+    )
+
+    id: int | None = Field(default=None, primary_key=True)
+    #: Set on flush from the collection that holds the copy, as :attr:`id` is.
+    collection_id: int | None = Field(
+        default=None,
+        foreign_key="media_collections.id",
+        ondelete="CASCADE",
+        nullable=False,
+        index=True,
+    )
+    server_id: int = Field(foreign_key="media_servers.id", ondelete="RESTRICT")
+    #: The server's ID of its collection; null while it holds none.
+    server_item_id: str | None = None
+    #: The server's folder for its collection (Jellyfin BoxSets), where its
+    #: theme goes.
+    server_path: str | None = None
+    #: Plex evaluates the members of the collection it holds itself.
+    smart: bool = False
+    #: The choices the server was last confirmed to have, by name, whether it
+    #: holds the collection or keeps none for them; null before the first sync.
+    #: A choice it does not name is unknown. See ``services.collections.state``.
+    applied: dict[str, JsonValue] | None = Field(default=None, sa_type=JSON)
+    #: Why the server refused the last sync; null once it took one.
+    problem: str | None = None
+    #: The members chosen by hand that the server was last sent, by when they
+    #: were chosen; a new copy waits for none.
+    members_sent_at: datetime | None = None
+
+    collection: "MediaCollection" = Relationship(back_populates="copies")
+    libraries: list["CollectionLibrary"] = Relationship(
+        back_populates="server_copy",
+        cascade_delete=True,
+        # Joined, so the copies of many collections load with theirs in one query.
+        sa_relationship_kwargs={"lazy": "joined", "order_by": "CollectionLibrary.id"},
+    )
+
+    def __init__(self, **data: object) -> None:
+        super().__init__(**{"libraries": [], **data})
+
+    def hold(
+        self, server_item_id: str, server_path: str | None, *, smart: bool
+    ) -> None:
+        """Record the collection the server holds now, with nothing confirmed."""
+        self.server_item_id = server_item_id
+        self.server_path = server_path
+        self.smart = smart
+        self.applied = self.problem = None
+
+    def forget(self) -> None:
+        """Record that the server holds no collection, nor anything confirmed."""
+        self.server_item_id = self.server_path = None
+        self.smart = False
+        self.applied = self.problem = None
+
+    @property
+    def held_id(self) -> str:
+        """The server's ID of the collection it holds.
+
+        Raises:
+            ValueError: When it holds none.
+        """
+        return present(self.server_item_id, "The copy's server collection")
+
+    @property
+    def lead(self) -> "CollectionLibrary":
+        """The library a server that needs one creates the collection in."""
+        return self.libraries[0]
+
+    @property
+    def library_ids(self) -> tuple[str, ...]:
+        """The IDs of the libraries whose members it holds, the lead's first."""
+        return tuple(part.library_id for part in self.libraries)
+
+
+class CollectionLibrary(SQLModel, table=True):
+    """One library a collection spans, whose members a server copy holds."""
 
     __tablename__: ClassVar[Any] = "collection_libraries"
     __table_args__ = (
         UniqueConstraint("collection_id", "library_id", name="uq_collection_library"),
+        ForeignKeyConstraint(
+            ["copy_id", "collection_id"],
+            ["collection_copies.id", "collection_copies.collection_id"],
+            ondelete="CASCADE",
+            name="fk_collection_libraries_copy",
+        ),
         ForeignKeyConstraint(
             ["library_id", "media_type"],
             ["libraries.id", "libraries.media_type"],
             ondelete="RESTRICT",
             name="fk_collection_libraries_library",
         ),
+        Index("ix_collection_libraries_copy", "copy_id"),
     )
 
     id: int | None = Field(default=None, primary_key=True)
-    #: Set on flush from the collection that holds the part, as :attr:`id` is.
-    collection_id: int | None = Field(
-        default=None,
-        foreign_key="media_collections.id",
-        ondelete="CASCADE",
-        nullable=False,
-    )
+    # Both are set on flush from the copy that holds the part. The collection is
+    # named here too, so it spans a library once.
+    copy_id: int | None = Field(default=None, nullable=False)
+    collection_id: int | None = Field(default=None, nullable=False)
     library_id: str
     media_type: MediaType = Field(sa_type=enum_type(MediaType), index=True)
-    #: The library's server; the library ID names it as well.
-    server_id: int = Field(foreign_key="media_servers.id", ondelete="RESTRICT")
-    # Null while the collection is withheld from the server.
-    server_item_id: str | None = Field(default=None, index=True)
-    #: The server's folder for its collection (Jellyfin BoxSets), where its
-    #: theme goes.
-    server_path: str | None = None
     #: A ``FilterGroup`` of field and source conditions. Null on a collection
     #: Overture does not manage, and on a library leaving a managed collection
     #: until the next sync removes it from the server.
     criteria: dict[str, Any] | None = Field(default=None, sa_type=JSON)
-    collection: "MediaCollection" = Relationship(back_populates="libraries")
-    # Read only: the media type is the part's own, which the key shares.
-    library: Optional["Library"] = Relationship(
-        sa_relationship_kwargs={"lazy": "raise", "viewonly": True}
-    )
-
-    @property
-    def copy_id(self) -> str:
-        """The ID of the server collection holding this library's members.
-
-        Raises:
-            ValueError: When the server holds no collection for it yet.
-        """
-        return present(self.server_item_id, "The library's server collection")
+    server_copy: "CollectionCopy" = Relationship(back_populates="libraries")
 
 
 class MediaCollectionMember(SQLModel, table=True):
@@ -245,4 +342,5 @@ class MediaCollectionMember(SQLModel, table=True):
 
 
 typed_columns(MediaCollection)
+typed_columns(CollectionCopy)
 typed_columns(CollectionLibrary)

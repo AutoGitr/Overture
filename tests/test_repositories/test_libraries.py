@@ -12,7 +12,7 @@ lazy from overture.db.models.media_item import MediaItem
 lazy from overture.domain import MediaType
 lazy from overture.media_servers.adapters import ServerSection
 lazy from overture.repositories.copies import CopyRepository
-lazy from overture.repositories.libraries import LibraryRepository
+lazy from overture.repositories.libraries import LibraryRepository, listing_order
 lazy from tests.helpers.media_servers import TEST_SERVER_ID, served_item
 
 _FIRST = datetime(2026, 1, 1, tzinfo=UTC)
@@ -129,3 +129,30 @@ async def test_a_title_in_a_removed_library_is_hidden_when_its_key_returns_as_sh
     hidden = await db_session.get(MediaItem, movie.id)
     assert hidden is not None
     assert hidden.server_removed_at is not None
+
+
+def test_libraries_are_listed_movies_first_then_by_server_then_by_title() -> None:
+    listed = [
+        Library(id=library_id, media_type=media_type, server_id=server_id, title=title)
+        for library_id, media_type, server_id, title in (
+            ("2:a", MediaType.MOVIE, 2, "Films"),
+            ("2:b", MediaType.SHOW, 2, "A show"),
+            # A server that left MEDIA_SERVERS comes after those in it.
+            ("3:a", MediaType.MOVIE, 3, "Away"),
+            ("1:c", MediaType.MOVIE, 1, "Movies"),
+            ("1:b", MediaType.MOVIE, 1, "Movies"),
+            ("1:a", MediaType.MOVIE, 1, "Zombies"),
+        )
+    ]
+
+    # MEDIA_SERVERS names the second server first.
+    listed.sort(key=lambda library: listing_order(library, [2, 1]))
+
+    assert [library.id for library in listed] == [
+        "2:a",
+        "1:b",
+        "1:c",
+        "1:a",
+        "3:a",
+        "2:b",
+    ]

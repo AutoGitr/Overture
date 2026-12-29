@@ -23,8 +23,10 @@
 - **API:** These collection routes are gone: `PATCH /api/collections/bulk-monitored`, which `POST /api/collections/bulk-operation` replaces, and `GET /api/collections/{collection_id}/theme` and `/adopt`.
 - **API:** `GET /api/collections/arr-tags?media_type=` gives the tags of Radarr or Sonarr, in place of `/api/collections/tags/radarr` and `/tags/sonarr`.
 - **API:** `/api/collections/capabilities` drops `smart`, `visibility`, `member_labels` and `arr`. Read `server_types` for whether a library is on Plex, and `/api/settings` for whether Radarr and Sonarr are configured. The fields a filter offers drop `library_status`, `labelled` and `free_values`.
-- **API:** A preset or collection file gives a collection's sort title and summary as `sort_title_format` and `summary_format` only. `GET /api/collections/presets` leaves out a preset this version cannot read, instead of naming it with a `problem`.
-- **API:** `PUT /api/collection-groups/{name}` with `new_set=true` keeps the group's own default wherever the request has `null`.
+- **API:** A collection's `copies` say for each media server whether it is up to date: `state` is `synced`, `behind` or `unconfirmed`, and `reason` says why. They replace `unsynced`, and include servers that hold no copy yet, whose `server_item_id` is `null`.
+- **API:** `POST /api/collections` takes `items`, one or many collections and sets, and answers what became of each: `error` says why one was refused, and `art_error` why one was saved without its art. It also makes a group a set, in place of `new_set` of `PUT /api/collection-groups/{name}`, and follows a preset, in place of `POST /api/collections/presets/uses`.
+- **API:** `GET /api/collections/presets` and `POST /api/collections/presets/file` list `items`, each with the `addition` to send to `POST /api/collections`, in place of `file` and `preview_url`. The gallery leaves out a preset this version cannot read, instead of naming it with a `problem`.
+- **API:** A preset or collection file gives a collection's sort title and summary as `sort_title_format` and `summary_format` only.
 - **API:** The OvertureDB entry of a title or collection is `catalog` in `/api/library/items/{item_id}/record` and `/api/collections/{collection_id}/record`. The three `/record` routes under `/api/catalog` are gone.
 - **API:** A title and a TMDB preview give their video IDs as `youtube_id_overturedb` and `youtube_id_themerrdb`, in place of `GET /api/catalog/items/{item_id}/sources` and `GET /api/tmdb/{media_type}/{tmdb_id}/catalog`.
 - **API:** Matching art answers with its `matches` and one `status` line that says what was found, or why nothing was.
@@ -34,6 +36,7 @@
 ### 🌟 Enhancements
 
 - **Artwork:** The art of a title no sync has found, such as one added from TMDB, opens without searching every media server for it. The servers' own art is offered once a sync or a look for new media has found the title.
+- **Collections:** A collection names each media server that is not up to date with it and says why: what changed since its last sync there, or what the server refused. Changing a default of its group or of all collections counts too. After this upgrade, the collections Overture manages show as not confirmed until their next sync.
 - **Interface:** The sidebar's search and sort menus take typed letters to jump to a choice, as every other list does, and a list that has little room fits beside its field instead of covering it.
 - **Operations:** The Assets tab starts once from the default order and choice of sources, as it stores them anew; what else you chose there is kept.
 - **Operations:** A source is dragged by its handle alone, with a mouse as with a finger.
@@ -47,6 +50,8 @@
 - **Artwork and themes:** Deleting an image or theme no longer ends in an error when its file is gone but a media server could not be told to refresh, and open pages show it gone.
 - **Audit:** The reason a fix failed never shows a credential.
 - **Audit:** Stopping a fix ends it as soon as the media server has answered the request on its way, instead of after the title it was fixing.
+- **Collections:** A preset is saved whole or not at all. A refused one no longer leaves its group with changed settings, and one that is saved always follows OvertureDB's changes to it.
+- **Collections:** Presets no library of yours can hold are listed as unavailable, instead of failing when they are added.
 - **Collections:** Jellyfin and Emby titles whose dynamic range the server does not know no longer count as HDR.
 - **Collections:** Images of Plex collections load when Plex is behind a reverse proxy that serves it under a path.
 - **Collections:** A title that several conditions of Plex smart collections pick through Overture's own labels keeps all of those labels, instead of only the last, so it no longer drops out of the other collections. Labels no collection uses are removed.
@@ -57,6 +62,11 @@
 - **Collections:** A group whose set cannot run, such as while TMDB is down, is saved without an error, and its collections still sync.
 - **Collections:** An adoption that is refused changes nothing, instead of leaving the collection half adopted. An adopted collection shows as unsynced until its first sync.
 - **Collections:** **Request missing** goes on when one library's titles cannot be requested, and names what failed. A sync reports it too.
+- **Collections:** Members you picked by hand are kept when the collection was deleted on its server before the next sync, instead of lost.
+- **Collections:** A server you add to a collection later is sent the members you picked by hand too.
+- **Collections:** A smart collection that Plex and another server hold stays smart, instead of turning into a regular one at a library sync. One you make smart refuses hand-picked members at once, not only after its next sync.
+- **Collections:** Deleting a collection, or taking it off its servers, goes on past a server that refuses, and names it.
+- **Collections:** A collection in **Append** mode that takes over one a server already has with its title keeps the server's titles, instead of replacing them.
 - **Collections:** When a step after a sync fails, such as automatic art, the log still says what the sync did on each server and what a server refused.
 - **Collections:** One collection whose title gives no Radarr or Sonarr tag, such as a title in Japanese, no longer keeps the others from being tagged.
 - **Collections:** A sync stopped halfway is no longer shown as done.

@@ -1,53 +1,44 @@
 import { parsedJson } from "../../utils/json";
-import { hasKey, isRecord } from "../../utils/guards";
+import { isRecord } from "../../utils/guards";
 import { createMutation, createQuery } from "@tanstack/svelte-query";
 import {
   DEFAULT_COLLECTION_RULE,
   DEFAULT_GENERATOR,
-  DEFAULT_GROUP_POLICY,
   DIMENSION_LABELS,
   UNMANAGED_GROUP,
 } from "../../../generated/settings";
 import {
-  createCollectionMutation,
-  getCollectionGroupPolicyOptions,
+  createCollectionsMutation,
   listCollectionGroupsOptions,
   listCollectionPresetsOptions,
   listCollectionsOptions,
-  listPresetUsesQueryKey,
   readCollectionPresetFileMutation,
-  recordPresetUseMutation,
-  saveCollectionArtMutation,
-  saveCollectionGroupPolicyMutation,
 } from "../../../generated/rest/@tanstack/svelte-query.gen";
 import type {
+  AddedCollection,
+  AdditionInput,
+  AdditionOutput,
   CollectionDimensionRead,
   CollectionLibraryCriteriaOutput,
-  CollectionPresetFileInput,
+  CollectionPresetFile,
   LibrarySectionRead,
   MediaType,
-  PortableCollectionOutput,
-  PortableGroupOutput,
-  PortableSetOutput,
-  PresetArtOutput,
   PresetListing,
   TmdbCollectionResponse,
 } from "../../../generated/rest/types.gen";
-import { storeCollectionDetail } from "../../rest/cache";
-import { queryClient } from "../../rest/queryClient";
+import { forgetGroupPolicies } from "../../rest/cache";
 import { goToCollection, goToCollectionsList, goToGroup } from "../../router/routes";
 import { createNotifier } from "../../stores/notificationState.svelte";
 import { reportOutcome } from "../bulkOperations";
 import { emptyGroup, franchiseCriteria } from "../../utils/collections/collectionCriteria";
 import { CollectionRuleForm, type DraftKind } from "./collectionFormShared.svelte";
 import { CollectionGroupForm } from "./collectionGroupForm.svelte";
-import { errorMessage } from "../../utils/errors";
 import { librarySummary, type CollectionOptions as Capabilities } from "../libraries.svelte";
 import { countOf } from "../../utils/plural";
 import { openSync } from "./syncShortcut";
 
 /** Whether *value* can be a file Overture exports; the server checks what it holds. */
-function isCollectionsFile(value: unknown): value is CollectionPresetFileInput {
+function isCollectionsFile(value: unknown): value is CollectionPresetFile {
   return isRecord(value);
 }
 
@@ -68,16 +59,13 @@ function sameName(a: string, b: string) {
   return a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
 }
 
-/** A group's defaults as a file holds them, without what names it or makes it a set. */
-function groupPolicy({ name: _name, generator: _generator, ...policy }: PortableGroupOutput) {
-  return policy;
-}
-
-/** One collection or set of a preset or file, which fills the form. */
-export type PresetItem = {
+/** A preset's or file's collection or set that this install can add. */
+export type PresetChoice = {
+  /** What names it across reloads of the gallery, which rebuild its objects. */
+  key: string;
   listing: PresetListing;
-  kind: "collection" | "set";
   name: string;
+  addition: AdditionOutput;
 };
 
 /** An unsaved collection or collection set, created when its form is submitted. */
@@ -102,24 +90,14 @@ export class CollectionDraft extends CollectionRuleForm {
   });
   /** The group a new set saves: its defaults and what it creates. */
   readonly set: CollectionGroupForm;
-  readonly request = createMutation(() => createCollectionMutation());
-  private readonly groupRequest = createMutation(() => saveCollectionGroupPolicyMutation());
-  private readonly artRequest = createMutation(() => saveCollectionArtMutation());
-  private readonly trackRequest = createMutation(() => recordPresetUseMutation());
+  readonly request = createMutation(() => createCollectionsMutation());
   /** OvertureDB's presets, whose collections and sets fill the form. */
   readonly presets = createQuery(() => listCollectionPresetsOptions());
   readonly fileRequest = createMutation(() => readCollectionPresetFileMutation());
   /** A collections file read from disk, listed as a preset is. */
   file = $state.raw<PresetListing | null>(null);
-  /** The preset item filling the form. */
-  preset = $state.raw<PresetItem | null>(null);
-  /**
-   * The group a filled-in collection joins, as its preset gives it; saving
-   * gives the group these defaults wherever it leaves one at Default.
-   */
-  presetGroup = $state.raw<PortableGroupOutput | null>(null);
-  /** The art a filled-in collection starts with. */
-  private presetArt: PresetArtOutput | null = null;
+  /** What filled the form in, whose art and group defaults saving takes along. */
+  preset = $state.raw<PresetChoice | null>(null);
   private readonly feedback = createNotifier();
   private readonly groups = createQuery(() => listCollectionGroupsOptions());
   private readonly collections = createQuery(() => ({
@@ -174,7 +152,7 @@ export class CollectionDraft extends CollectionRuleForm {
     );
   }
   get busy() {
-    return this.request.isPending || this.set.busy || this.groupRequest.isPending;
+    return this.request.isPending;
   }
   /** The groups that are sets, with what each splits by. */
   private get sets() {
@@ -293,229 +271,118 @@ export class CollectionDraft extends CollectionRuleForm {
     });
   }
 
-  /**
-   * Fill the form with a preset's collection or set, in every library of the
-   * media types it holds; the libraries and everything else stay editable.
-   */
-  applyPreset(item: PresetItem) {
-    const { file } = item.listing;
-    this.preset = item;
-    this.presetArt = null;
-    this.presetGroup = null;
+  /** Fill the form with a preset's collection or set; everything stays editable. */
+  applyPreset(preset: PresetChoice) {
+    const { addition } = preset;
+    this.preset = preset;
+    this.kind = addition.kind;
     this.lastCriteria.clear();
-    if (item.kind === "set") {
-      const group = file.groups.find((each) => each.name === item.name);
-      if (group?.generator) this.fillSet(group, group.generator);
+    if (addition.kind === "set") {
+      this.set.reset(addition.policy);
+      const rule = $state({
+        ...DEFAULT_COLLECTION_RULE,
+        libraries: this.set.libraryIds.map((id) => ({ library_id: id, criteria: emptyGroup() })),
+      });
+      this.rule = rule;
+      this.collectionGroup = addition.group;
       return;
     }
-    const collection = file.collections.find((each) => each.title === item.name);
-    if (!collection) return;
-    this.fillCollection(collection);
-    this.presetGroup =
-      file.groups.find(
-        (group) => !group.generator && sameName(group.name, collection.collection_group ?? ""),
-      ) ?? null;
-  }
-
-  private fillSet(group: PortableGroupOutput, set: PortableSetOutput) {
-    const { media_types: mediaTypes, ...generator } = set;
-    const rule = $state({
-      ...DEFAULT_COLLECTION_RULE,
-      libraries: this.libraries()
-        .filter((library) => mediaTypes.includes(library.media_type))
-        .map((library) => ({ library_id: library.id, criteria: emptyGroup() })),
-    });
-    this.kind = "set";
+    const rule = $state(addition.rule);
     this.rule = rule;
-    this.collectionGroup = group.name;
-    this.set.reset({
-      ...DEFAULT_GROUP_POLICY,
-      ...groupPolicy(group),
-      generator: { ...structuredClone(generator), library_ids: this.libraryIds },
-    });
-    // A preset is smart where Plex can keep it so; elsewhere it is regular.
-    this.set.dropUnoffered();
+    this.title = addition.title;
+    this.collectionGroup = addition.collection_group ?? "";
+    this.tmdbCollectionId = addition.tmdb_collection_id;
   }
 
-  /**
-   * Fill the form with what the collection is; how it is shown, its art and
-   * themes stay at Default, which the group and this install decide.
-   */
-  private fillCollection(collection: PortableCollectionOutput) {
-    const {
-      title,
-      collection_group: group,
-      tmdb_collection_id: tmdbCollectionId,
-      criteria: selects,
-      art,
-      ...policy
-    } = collection;
-    const rule = $state({
-      ...DEFAULT_COLLECTION_RULE,
-      ...policy,
-      libraries: this.libraries().flatMap((library) => {
-        const criteria = selects[library.media_type];
-        return criteria ? [{ library_id: library.id, criteria: structuredClone(criteria) }] : [];
-      }),
-    });
-    this.kind = "collection";
-    this.rule = rule;
-    this.title = title;
-    this.collectionGroup = group ?? "";
-    this.tmdbCollectionId = tmdbCollectionId;
-    this.presetArt = art;
-    // A preset is smart where Plex can keep it so; elsewhere it is regular.
-    this.dropUnoffered();
+  /** What saving creates: what filled the form in, as it was edited. */
+  private get addition(): AdditionInput {
+    const filled = this.preset?.addition;
+    return this.kind === "set"
+      ? {
+          ...(filled?.kind === "set" && filled),
+          kind: "set",
+          group: this.setGroup,
+          policy: $state.snapshot(this.set.current),
+        }
+      : {
+          ...(filled?.kind === "collection" && filled),
+          kind: "collection",
+          ...this.body(),
+        };
   }
 
-  /** Give the collection's group its preset's defaults where the group leaves them at Default. */
-  private async fillGroup() {
-    if (!this.presetGroup || !sameName(this.presetGroup.name, this.collectionGroup)) return;
-    const path = { name: this.collectionGroup.trim() };
-    const existing = await queryClient.query(getCollectionGroupPolicyOptions({ path }));
-    const missing = Object.fromEntries(
-      Object.entries(groupPolicy(this.presetGroup)).filter(
-        ([key, value]) => value !== null && (!hasKey(existing, key) || existing[key] == null),
-      ),
-    );
-    if (Object.keys(missing).length === 0) return;
-    const saved = await this.groupRequest.mutateAsync({ path, body: { ...existing, ...missing } });
-    queryClient.setQueryData(getCollectionGroupPolicyOptions({ path }).queryKey, saved);
-  }
-
-  /**
-   * Choose the art a filled-in collection starts with. The collection stays
-   * saved whatever happens; returns why it has no art, if its art failed.
-   */
-  private async applyArt(collectionId: number): Promise<string | null> {
-    const art = this.presetArt;
-    try {
-      if (art?.poster) {
-        await this.artRequest.mutateAsync({
-          path: { collection_id: collectionId, art_type: "poster" },
-          body: { url: art.poster.url, poster_style: art.poster.style },
-        });
-      }
-      if (art?.background) {
-        await this.artRequest.mutateAsync({
-          path: { collection_id: collectionId, art_type: "background" },
-          body: { url: art.background.url },
-        });
-      }
-      return null;
-    } catch (error) {
-      return `saved, but not its art: ${errorMessage(error, "the request failed")}`;
-    }
-  }
-
-  /** Keep track of the OvertureDB preset item *subject* was saved from; failing leaves it saved. */
-  private async trackPreset(subject: { collection_id: number } | { group: string }) {
-    const preset = this.preset;
-    // A file read from disk has no OvertureDB version to follow.
-    if (!preset || preset.listing === this.file || !preset.listing.preset) return;
-    await this.feedback.attempt(
-      "Saved, but OvertureDB's changes to its preset are not tracked",
-      async () => {
-        await this.trackRequest.mutateAsync({
-          body: { ...subject, preset_id: preset.listing.id, item: preset.name },
-        });
-        await queryClient.invalidateQueries({ queryKey: listPresetUsesQueryKey() });
-      },
-    );
+  /** Create *items* in one request, each saved whole or refused. */
+  private async create(items: AdditionInput[]) {
+    const added = await this.request.mutateAsync({ body: { items } });
+    // Joining a group can give it defaults or make it a set.
+    forgetGroupPolicies();
+    return added.items;
   }
 
   /** Save in Overture; with `sync`, then open Sync with only what was saved chosen. */
   async save(sync = false) {
     if (this.busy) return false;
-    return this.kind === "set" ? this.saveSet(sync) : this.saveCollection(sync);
-  }
-
-  /** Save the collection the form holds, with its art and preset, without opening it. */
-  private async persistCollection() {
-    await this.fillGroup();
-    const collection = await this.request.mutateAsync({
-      body: this.body(),
-    });
-    const artFailure = await this.applyArt(collection.id);
-    await this.trackPreset({ collection_id: collection.id });
-    storeCollectionDetail(collection);
-    return { collection, artFailure };
-  }
-
-  private async saveCollection(sync: boolean) {
-    return this.feedback.attempt("Could not save the collection", async () => {
-      const { collection, artFailure } = await this.persistCollection();
-      goToCollection(collection);
-      if (artFailure) this.feedback.error(`"${collection.title}" was ${artFailure}`);
-      if (sync) await openSync({ collectionIds: [collection.id] });
+    const { addition } = this;
+    const name = addition.kind === "set" ? addition.group : addition.title;
+    return this.feedback.attempt(`Could not save "${name}"`, async () => {
+      const added = await this.create([addition]);
+      for (const each of added) await this.open(each, sync);
     });
   }
 
-  /** Save the set the form holds into its group, with its preset. */
-  private async persistSet() {
-    const name = this.setGroup;
-    await this.set.submit(name, true);
-    await this.trackPreset({ group: name });
-    return name;
-  }
-
-  /** Save the set into its group, then open the group. */
-  private async saveSet(sync: boolean) {
-    let name: string;
-    try {
-      name = await this.persistSet();
-    } catch (error) {
-      this.feedback.error(errorMessage(error, `Could not save "${this.setGroup}"`));
-      return false;
+  /** Open what saving created, throwing why it was refused. */
+  private async open(
+    { name, collection_id: id, error, art_error }: AddedCollection,
+    sync: boolean,
+  ) {
+    if (error !== null) throw new Error(error);
+    if (id === null) goToGroup(name);
+    else goToCollection({ id, title: name });
+    if (art_error !== null) {
+      this.feedback.error(`"${name}" was saved, but not its art: ${art_error}`);
     }
-    goToGroup(name);
-    if (sync) await openSync({ groups: [name] });
-    else {
+    if (sync) await openSync(id === null ? { groups: [name] } : { collectionIds: [id] });
+    else if (id === null) {
       this.feedback.success(
         `Saved "${name}". Sync the group to put its collections on the server.`,
       );
     }
-    return true;
   }
 
   /**
-   * Save each of *items* as choosing it alone and saving would, unchanged;
+   * Save each of *presets* as choosing it alone and saving would, unchanged;
    * one that cannot be saved is named and the rest are saved. Opens the one
    * group they all joined, else the collections.
    */
-  async addPresets(items: PresetItem[]) {
+  async addPresets(presets: PresetChoice[]) {
     if (this.busy) return;
-    /** The group each saved preset joined; a collection may join none. */
-    const groups: (string | null)[] = [];
-    await reportOutcome(this.feedback, [], "Could not add the presets", async () => {
-      const errors: Record<string, string> = {};
-      for (const item of items) {
-        this.applyPreset(item);
-        try {
-          if (this.blocker) throw new Error(`${this.blocker}, so choose it alone to finish it`);
-          if (this.kind === "set") groups.push(await this.persistSet());
-          else {
-            const { collection, artFailure } = await this.persistCollection();
-            groups.push(collection.collection_group);
-            if (artFailure) errors[item.name] = artFailure;
-          }
-        } catch (error) {
-          errors[item.name] = errorMessage(error, "the request failed");
-        }
-      }
-      const added = countOf(
-        groups.length,
-        "preset collection or set",
-        "preset collections and sets",
-      );
-      return {
-        done: `Added ${added}.${groups.length > 0 ? " Sync to put them on the server." : ""}`,
-        errors,
-      };
-    });
-    if (groups.length === 0) return;
-    const [first] = groups;
-    if (first && groups.every((group) => group === first)) goToGroup(first);
+    let saved: AddedCollection[] = [];
+    await reportOutcome(
+      this.feedback,
+      presets.map(({ name }, id) => ({ id, title: name })),
+      "Could not add the presets",
+      async () => {
+        const added = await this.create(presets.map(({ addition }) => addition));
+        saved = added.filter(({ error }) => error === null);
+        const count = countOf(
+          saved.length,
+          "preset collection or set",
+          "preset collections and sets",
+        );
+        return {
+          done: `Added ${count}.${saved.length > 0 ? " Sync to put them on the server." : ""}`,
+          errors: Object.fromEntries(
+            added.flatMap(({ error, art_error }, id) => {
+              const reason = error ?? (art_error && `saved, but not its art: ${art_error}`);
+              return reason ? [[id, reason]] : [];
+            }),
+          ),
+        };
+      },
+    );
+    const [first] = saved;
+    if (!first) return;
+    if (first.group && saved.every(({ group }) => group === first.group)) goToGroup(first.group);
     else goToCollectionsList();
   }
 }

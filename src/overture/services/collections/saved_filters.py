@@ -17,7 +17,6 @@ lazy from overture.utils.errors import (
     NotFoundError,
     OvertureError,
 )
-lazy from overture.utils.time import utc_now
 
 _NOT_FOUND = "Saved filter not found"
 
@@ -53,15 +52,12 @@ class SavedFilters:
                 by all its conditions.
         """
         self._require_applicable(body)
-        now = utc_now()
         async with self._access.database.write_session() as session:
             await self._require_free_name(session, body.name)
             row = SavedFilter(
                 name=body.name,
                 media_type=_named_type(body),
                 criteria=body.criteria.model_dump(mode="json"),
-                created_at=now,
-                updated_at=now,
             )
             session.add(row)
             await session.flush()
@@ -84,7 +80,6 @@ class SavedFilters:
             row.name = body.name
             row.media_type = _named_type(body)
             row.criteria = body.criteria.model_dump(mode="json")
-            row.updated_at = utc_now()
             session.add(row)
             return self._read(row)
 

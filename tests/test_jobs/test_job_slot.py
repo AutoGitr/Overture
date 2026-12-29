@@ -5,6 +5,7 @@ however a run ends, the slot publishes exactly one.
 """
 
 lazy import asyncio
+lazy import contextlib
 lazy import logging
 lazy from collections.abc import AsyncGenerator
 lazy from contextlib import asynccontextmanager
@@ -201,7 +202,8 @@ async def test_a_failed_run_ends_on_one_failed_event_and_its_logged_error(
     async def body(_job: ManagedJob) -> None:
         raise failure
 
-    await probe.run(body)
+    with contextlib.suppress(KeyError):
+        await probe.run(body)
 
     assert probe.names() == ["assets_art.started", "assets_art.failed"]
     ended = probe.terminal()

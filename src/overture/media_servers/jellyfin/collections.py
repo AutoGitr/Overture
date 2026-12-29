@@ -29,7 +29,7 @@ lazy from overture.utils.time import parse_utc_datetime
 #: Ids per collection creation or membership write, which carries them in the
 #: query string. A 32-character ID spells 35 with its encoded comma, so 200 fit
 #: the 8 KiB request line Kestrel accepts by default; more fail with 414.
-_MEMBER_BATCH = 200
+MEMBER_BATCH = 200
 
 
 class JellyfinCollections(ServerCollections):
@@ -104,7 +104,7 @@ class JellyfinCollections(ServerCollections):
             "POST",
             "/Collections",
             params=self._api.query_params(
-                name=title, ids=",".join(member_ids[:_MEMBER_BATCH]), isLocked="true"
+                name=title, ids=",".join(member_ids[:MEMBER_BATCH]), isLocked="true"
             ),
         )
         boxset_id = media_browser_server_id(self._api.read(response))
@@ -163,7 +163,7 @@ class JellyfinCollections(ServerCollections):
         Each batch is retried like a read, as a member already added or
         removed is left as it is.
         """
-        for batch in batched(member_ids, _MEMBER_BATCH, strict=False):
+        for batch in batched(member_ids, MEMBER_BATCH, strict=False):
             await self._api.request(
                 method,
                 f"/Collections/{collection_id}/Items",

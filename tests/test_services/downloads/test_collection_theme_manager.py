@@ -15,7 +15,7 @@ lazy from overture.db.ledger import (
     record_content,
     select_theme,
 )
-lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     AssetStatus,
@@ -42,7 +42,7 @@ lazy from overture.services.storage.content import Chosen, Content
 lazy from overture.utils.errors import ConflictError, NotFoundError
 lazy from overture.utils.hashing import compute_bytes_hash
 lazy from tests.helpers.asset_run_helpers import make_asset_runs
-lazy from tests.helpers.collection_helpers import stored_collection
+lazy from tests.helpers.collection_helpers import server_copy, stored_collection
 lazy from tests.helpers.factories import (
     catalog_entry,
     server_ref,
@@ -356,7 +356,7 @@ async def test_a_copy_on_a_server_no_longer_configured_takes_no_theme(
     app_config: Settings,
 ) -> None:
     row = stored_collection(id=1, title="Saga", server_item_id="c1")
-    row.libraries[0].server_id = 2
+    row.copies[0].server_id = 2
     registry = NoopProviderRegistry(_provider(PlexProvider, app_config))
 
     assert await collection_theme_unavailable(row, provider_registry=registry) == (
@@ -508,16 +508,7 @@ async def test_a_copy_that_took_the_theme_before_another_failed_is_recorded(
             media_type=MediaType.MOVIE,
             title="Collection",
         )
-        row.libraries.append(
-            CollectionLibrary(
-                server_id=TEST_SERVER_ID,
-                collection_id=0,
-                library_id="1:shows",
-                media_type=MediaType.SHOW,
-                server_item_id="shows",
-                criteria=row.libraries[0].criteria,
-            )
-        )
+        row.copies.append(server_copy("1:shows", "shows", media_type=MediaType.SHOW))
         if again:
             select_theme(
                 row,

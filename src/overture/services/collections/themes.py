@@ -32,7 +32,6 @@ lazy from overture.services.downloads.queue import DownloadQueue, JobTarget
 lazy from overture.services.removal import AssetRemover
 lazy from overture.services.servers.identity import ServerCopy
 lazy from overture.utils.errors import ConflictError
-lazy from overture.utils.time import utc_now
 
 
 class CollectionThemes:
@@ -66,7 +65,7 @@ class CollectionThemes:
             raise ConflictError(reason)
         async with self._access.database.read_session() as session:
             row = await self._access.require_managed(session, collection_id)
-        if not row.copies:
+        if not row.placed:
             await self._keep(collection_id, body.youtube_id)
             return SetCollectionThemeResponse(job_id=None)
         async with self._access.asset_locks.acquire(collection_lock(collection_id)):
@@ -110,7 +109,6 @@ class CollectionThemes:
                 duration=None,
                 found_by=await theme_found_by(db, row, youtube_id),
             )
-            row.updated_at = utc_now()
             db.add(row)
             self._cancel(db, collection_id)
         self._access.updated(collection_id, titles=False)
@@ -154,7 +152,6 @@ class CollectionThemes:
         *uploads* names each by its server ID and server item ID. With *forget*
         the collection's choice of theme goes too.
         """
-        now = utc_now()
         async with self._access.database.write_session() as db:
             row = await self._access.require_managed(db, collection_id)
             if forget:
@@ -175,10 +172,9 @@ class CollectionThemes:
                     None,
                     destination=folder.destination,
                 )
-            row.updated_at = now
             db.add(row)
         for folder in files:
-            copy = ServerCopy(folder.provider, folder.part.copy_id)
+            copy = ServerCopy(folder.provider, folder.copy.held_id)
             await copy.refresh(row.title, unlock=())
         self._access.updated(collection_id, titles=False)
 

@@ -56,11 +56,14 @@ async def test_a_title_loses_what_is_named_and_its_download_alone(
         await session.flush()
         season = Season(id=5, media_item_id=1, season_num=1)
         seed_asset(season, ArtType.SEASON_POSTER, url=ART)
-        session.add(season)
+        other = Season(id=6, media_item_id=1, season_num=2)
+        seed_asset(other, ArtType.SEASON_POSTER, url=ART)
+        session.add_all([season, other])
         targets = [
             JobTarget(ServerAsset.POSTER, ART, media_item_id=1),
             JobTarget(ServerAsset.THEME, "abcDEF123_4", media_item_id=1),
             JobTarget(ServerAsset.SEASON_POSTER, ART, media_item_id=1, season_id=5),
+            JobTarget(ServerAsset.SEASON_POSTER, ART, media_item_id=1, season_id=6),
             JobTarget(ServerAsset.POSTER, ART, media_item_id=2),
         ]
         for target in targets:
@@ -77,7 +80,9 @@ async def test_a_title_loses_what_is_named_and_its_download_alone(
     assert queued_targets(runtime.downloads) == [
         target
         for target in targets
-        if target.media_item_id == 2 or target.asset not in cancelled
+        if target.media_item_id == 2
+        or target.asset not in cancelled
+        or (season_id is not None and target.season_id != season_id)
     ]
     async with database.read_session() as session:
         for number in (1, 2):
@@ -87,10 +92,11 @@ async def test_a_title_loses_what_is_named_and_its_download_alone(
                 ServerAsset.POSTER in removed
             )
             assert (theme_of(show).youtube_id is None) is (ServerAsset.THEME in removed)
-        season = await session.get_one(Season, 5)
-        assert (read_asset(season, ServerAsset.SEASON_POSTER).url is None) is (
-            ServerAsset.SEASON_POSTER in cancelled
-        )
+        for number in (5, 6):
+            season = await session.get_one(Season, number)
+            assert (read_asset(season, ServerAsset.SEASON_POSTER).url is None) is (
+                ServerAsset.SEASON_POSTER in cancelled and season_id in (None, number)
+            )
 
 
 async def test_a_record_that_fails_leaves_the_others_removed(

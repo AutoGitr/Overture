@@ -12,6 +12,7 @@ lazy from overture.db.ledger import (
     clear_selection,
     combined_status,
     confirm_delivery,
+    content,
     generation,
     item_art_status,
     local_file,
@@ -48,7 +49,7 @@ COPY = Destination(1, "box", DeliveryChannel.UPLOAD)
 
 
 def _file(file_hash: str = "file") -> FileFacts:
-    return FileFacts(file_hash, 1, 2, "0" * 64, 1000, 1500)
+    return FileFacts(file_hash, 1, 2, "0" * 64, 1000, 1500, 90)
 
 
 def _item(*, folder: bool = True) -> MediaItem:
@@ -122,6 +123,19 @@ def test_clearing_a_selection_keeps_the_file_seen_in_the_folder() -> None:
     assert local_file(asset) == _file()
 
 
+#: Every column that says what was seen at a destination.
+_SEEN = (
+    "observed_hash",
+    "observed_ref",
+    "file_mtime_ns",
+    "file_size",
+    "fingerprint",
+    "width",
+    "height",
+    "duration",
+)
+
+
 def test_a_moved_folder_forgets_the_files_seen_in_the_old_one() -> None:
     item = _item()
     select_art(item, ServerAsset.POSTER, URL)
@@ -129,8 +143,12 @@ def test_a_moved_folder_forgets_the_files_seen_in_the_old_one() -> None:
 
     place_local(item, (ServerAsset.POSTER,), folder=True, moved=True)
 
-    assert local_file(read_asset(item, ServerAsset.POSTER)) is None
+    asset = read_asset(item, ServerAsset.POSTER)
     assert _status(item, ServerAsset.POSTER) is AssetStatus.PARTIAL
+    # What the asset is stays known; only what was seen in the folder goes.
+    assert content(asset) == _file().content()
+    [row] = asset.deliveries
+    assert not {name for name in _SEEN if getattr(row, name) is not None}
 
 
 async def test_a_moved_folder_is_stored_on_the_same_delivery(
@@ -395,3 +413,30 @@ def test_the_local_folder_names_no_server() -> None:
     assert COPY.server_copy == (1, "box")
     with pytest.raises(ValueError, match="is no server copy"):
         _ = LOCAL.server_copy
+
+
+def test_choosing_the_same_upload_again_keeps_the_file_complete() -> None:
+    item = _item()
+    select_upload(item, ServerAsset.POSTER, "file")
+    record_written(item, ServerAsset.POSTER, _file())
+
+    select_upload(item, ServerAsset.POSTER, "file")
+    assert _status(item, ServerAsset.POSTER) is AssetStatus.COMPLETE
+
+    select_upload(item, ServerAsset.POSTER, "other")
+    assert _status(item, ServerAsset.POSTER) is AssetStatus.PARTIAL
+
+
+def test_choosing_the_same_video_again_keeps_the_theme_complete() -> None:
+    item = _item()
+    place_local(item, (ServerAsset.THEME,), folder=True)
+    for video, status in (
+        ("yt", AssetStatus.PARTIAL),
+        ("yt", AssetStatus.COMPLETE),
+        ("other", AssetStatus.PARTIAL),
+    ):
+        select_theme(
+            item, video, source=ThemeIdSource.SELECTION, title=None, duration=None
+        )
+        assert _status(item, ServerAsset.THEME) is status
+        record_written(item, ServerAsset.THEME, _file("audio"))

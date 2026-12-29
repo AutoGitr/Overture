@@ -163,7 +163,6 @@ class JellyfinProvider(BaseMediaServerProvider[JellyfinConnection]):
     """Adapt Jellyfin responses to the shared media-server contract."""
 
     server_type: ClassVar[ServerType] = ServerType.JELLYFIN
-    collections_span_libraries: ClassVar[bool] = True
     _CONNECTION: ClassVar[type[JellyfinConnection]] = JellyfinConnection
     _COLLECTIONS: ClassVar[type[JellyfinCollections]] = JellyfinCollections
     #: Lists a library's titles each on its own. With grouping into

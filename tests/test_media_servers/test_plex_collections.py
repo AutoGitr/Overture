@@ -56,13 +56,20 @@ async def test_collections_are_listed_with_their_library_members_and_theme(
     plex: Plex,
 ) -> None:
     thumb, theme = "/library/metadata/40/thumb/1", "/library/metadata/40/theme/2"
-    saga = {"ratingKey": "40", "title": "Saga", "addedAt": 1_700_000_000}
+    art = "/library/metadata/40/art/3"
+    saga = {
+        "ratingKey": "40",
+        "title": "Saga",
+        "titleSort": "Films 1",
+        "summary": "All of it",
+        "addedAt": 1_700_000_000,
+    }
     plex.routes |= {
         "/library/sections/all": plex_rows(
             {"key": "1", "type": "movie"}, {"key": "2", "type": "show"}, key="Directory"
         ),
         "/library/sections/1/collections": plex_rows(
-            {**saga, "thumb": thumb, "theme": theme, "collectionSort": "2"}
+            {**saga, "thumb": thumb, "art": art, "theme": theme, "collectionSort": "2"}
         ),
         "/library/sections/2/collections": plex_rows({"ratingKey": "50", "smart": "1"}),
         "/library/collections/40/children": plex_rows({"ratingKey": "10"}),
@@ -73,7 +80,9 @@ async def test_collections_are_listed_with_their_library_members_and_theme(
 
     assert (movies.id, movies.title, movies.member_ids) == ("40", "Saga", ("10",))
     assert (movies.media_type, movies.library_id) == (MediaType.MOVIE, "1:1")
-    assert (movies.thumb_url, movies.theme_id) == (f"{URL}{thumb}", theme)
+    assert (movies.summary, movies.sort_title) == ("All of it", "Films 1")
+    assert (movies.thumb_url, movies.art_url) == (f"{URL}{thumb}", f"{URL}{art}")
+    assert movies.theme_id == theme
     assert movies.order_type is CollectionOrder.CUSTOM
     assert movies.added_at is not None
     assert (shows.media_type, shows.smart, shows.theme_id, shows.tmdb_id) == (
@@ -82,6 +91,9 @@ async def test_collections_are_listed_with_their_library_members_and_theme(
         None,
         None,
     )
+    assert (shows.summary, shows.sort_title, shows.art_url) == (None, None, None)
+    # Plex names no order for a collection in its own, by release date.
+    assert shows.order_type is CollectionOrder.RELEASE_ASC
 
 
 async def test_members_are_read_four_collections_at_a_time_in_the_listed_order(

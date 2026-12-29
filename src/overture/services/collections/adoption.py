@@ -26,6 +26,7 @@ lazy from overture.services.collections.access import (
     SEPARATOR_KEPT,
     CollectionAccess,
 )
+lazy from overture.services.collections.display import displayed
 lazy from overture.services.collections.editor import CollectionEditor
 lazy from overture.services.collections.membership import Membership
 lazy from overture.services.collections.reader import CollectionReader
@@ -36,7 +37,6 @@ lazy from overture.services.collections.rules import (
 )
 lazy from overture.services.needs import apply_needs
 lazy from overture.utils.errors import ConflictError
-lazy from overture.utils.time import utc_now
 
 
 class CollectionAdoption:
@@ -180,32 +180,31 @@ class CollectionAdoption:
                     "Its Plex filter reads labels only Overture keeps; "
                     "make it a regular collection first",
                 )
+            # It shows what its server has now, which Overture's choices gave it.
+            text = displayed(row, await self._access.policy(session, row.group, rule))
+            row.summary, row.sort_title = text.summary, text.sort_title
             row.rule = None
-            row.libraries = [
-                p
-                for p in row.libraries
-                if (p.server_id, p.server_item_id)
-                == (lead.server_id, lead.server_item_id)
-            ]
-            for part in row.libraries:
+            row.copies = [lead]
+            row.kind = CollectionKind.SMART if lead.smart else CollectionKind.REGULAR
+            for part in lead.libraries:
                 part.criteria = None
-                session.add(part)
             row.group = None
             row.leave_set()
-            row.unsynced = row.unsynced_members = False
+            row.members_chosen_at = lead.members_sent_at = None
+            lead.applied = lead.problem = None
             row.tmdb_collection_id = row.provider_tmdb_id
-            row.updated_at = utc_now()
             place_collection(row, self._access.provider_registry)
             await apply_needs(session, collections=[row])
             session.add(row)
 
     async def _smart_adoption_rule(self, row: MediaCollection) -> CollectionRuleWrite:
-        part = self._access.servers.lead(row)
-        if part is None or part.server_item_id is None:
+        lead = self._access.servers.lead(row)
+        if lead is None:
             raise ConflictError("The collection has no server copy")
+        part = lead.lead
         media_type = part.media_type
         query = await self._access.servers.smart(part.library_id).filter_of(
-            part.server_item_id
+            lead.held_id
         )
         fields = plex_field_keys(media_type)
         names: dict[str, dict[str, str]] = {}

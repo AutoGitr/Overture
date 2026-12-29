@@ -210,9 +210,9 @@ class AssetRemover:
     def _collection_copies(self, row: MediaCollection) -> list[ServerCopy]:
         """Each configured server's copies of a collection."""
         return [
-            ServerCopy(provider, part.copy_id)
-            for part in row.copies
-            if (provider := self._providers.find(part.server_id)) is not None
+            ServerCopy(provider, copy.held_id)
+            for copy in row.placed
+            if (provider := self._providers.find(copy.server_id)) is not None
         ]
 
     async def delete_collection_art(

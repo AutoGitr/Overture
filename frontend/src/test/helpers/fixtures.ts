@@ -1,5 +1,10 @@
 import packageJson from "../../../package.json" with { type: "json" };
-import { DEFAULT_APP_SETTINGS, DEFAULT_GENERATOR } from "../../generated/settings";
+import {
+  DEFAULT_APP_SETTINGS,
+  DEFAULT_COLLECTION_RULE,
+  DEFAULT_GENERATOR,
+  DEFAULT_GROUP_POLICY,
+} from "../../generated/settings";
 import type { LiveEvent } from "../../lib/realtime/events";
 import type { DetailSubject } from "../../lib/features/detailSubject";
 import type { JobLogFeed } from "../../lib/stores/jobLogFeed.svelte";
@@ -7,6 +12,7 @@ import type { CriteriaTarget } from "../../lib/utils/collections/collectionCrite
 import type { FilterContext } from "../../lib/utils/sidebar/sidebarFilters";
 import type { FilterScope, TmdbRow } from "../../lib/utils/sidebar/sidebarShared";
 import type {
+  AddedCollection,
   AppSettingsRead,
   ArtCandidate,
   ArtMatchResponse,
@@ -27,6 +33,7 @@ import type {
   CollectionRuleRead,
   DownloadEvent,
   DownloadStatus,
+  FilterGroupOutput,
   JobEvent,
   JobKind,
   JobLogEntry,
@@ -35,6 +42,9 @@ import type {
   MediaItemRead,
   MediaItemSummary,
   MediaServerRead,
+  PortableCollectionOutput,
+  PortableGroupOutput,
+  PresetListing,
   RealtimeSnapshot,
   SeasonRead,
   ServerAsset,
@@ -256,7 +266,6 @@ export function collection(
     last_rule_sync: null,
     kind: "regular",
     withheld: false,
-    unsynced: false,
     below_minimum: false,
     server_background_version: null,
     sort_title: null,
@@ -339,6 +348,18 @@ export function collectionRule(overrides: Partial<CollectionRuleRead> = {}): Col
 }
 
 /** A set as a new one starts, with *overrides*. */
+/** What became of a collection or set to create: by default, collection 12 joined "Films". */
+export function addedCollection(overrides: Partial<AddedCollection> = {}): AddedCollection {
+  return {
+    name: "Saga",
+    group: "Films",
+    collection_id: 12,
+    error: null,
+    art_error: null,
+    ...overrides,
+  };
+}
+
 export function collectionGenerator(
   overrides: Partial<CollectionGeneratorOutput> = {},
 ): CollectionGeneratorOutput {
@@ -916,5 +937,69 @@ export function assetIssue(overrides: Partial<AssetIssue> = {}): AssetIssue {
     deleted: null,
     rename_error: null,
     ...overrides,
+  };
+}
+
+/**
+ * A preset as the gallery lists it: the set "Decades" and the collection
+ * "Christmas", filled in for the libraries "movies" and "other".
+ */
+export function holidayPreset(): PresetListing {
+  const criteria: FilterGroupOutput = {
+    mode: "all",
+    conditions: [{ kind: "field", field: "genre", operator: "is", value: "Holiday" }],
+    groups: [],
+  };
+  return {
+    id: "holidays",
+    preset: {
+      id: "holidays",
+      title: "Holidays",
+      description: "Holiday titles.",
+      category: "seasonal",
+      tags: [],
+      media_types: ["movie"],
+    },
+    items: [
+      {
+        kind: "set",
+        name: "Decades",
+        addition: {
+          kind: "set",
+          group: "Decades",
+          policy: {
+            ...DEFAULT_GROUP_POLICY,
+            minimum_items: 3,
+            generator: collectionGenerator({ library_ids: ["movies", "other"] }),
+          },
+          source: { name: "Decades" } as PortableGroupOutput,
+          preset_id: "holidays",
+        },
+      },
+      {
+        kind: "collection",
+        name: "Christmas",
+        addition: {
+          kind: "collection",
+          title: "Christmas",
+          collection_group: "Holidays",
+          tmdb_collection_id: null,
+          rule: {
+            ...DEFAULT_COLLECTION_RULE,
+            active_start_mmdd: "12-01",
+            active_end_mmdd: "12-26",
+            sort_title_format: "{{Christmas}}",
+            libraries: [
+              { library_id: "movies", criteria },
+              { library_id: "other", criteria },
+            ],
+          },
+          source: { title: "Christmas" } as PortableCollectionOutput,
+          source_group: { name: "Holidays", minimum_items: 2 } as PortableGroupOutput,
+          preset_id: "holidays",
+        },
+      },
+    ],
+    setup: ["Set TMDB_READ_ACCESS_TOKEN to use TMDB"],
   };
 }

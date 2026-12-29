@@ -113,8 +113,17 @@ async def test_backup_without_retention_keeps_existing_backups(tmp_path: Path) -
     )
 
 
+async def test_the_first_backup_makes_its_folder(tmp_path: Path) -> None:
+    store = BackupStore(tmp_path / "overture.db", tmp_path / "data" / "backups")
+    _create_database(store)
+
+    created = await store.create(retention=None)
+
+    assert [path.name for path in store.directory.iterdir()] == [created.filename]
+
+
 async def test_create_backup_reports_missing_database(tmp_path: Path) -> None:
-    with pytest.raises(OvertureError):
+    with pytest.raises(OvertureError, match=r"overture\.db"):
         await _store(tmp_path).create(retention=BackupRetention())
 
 
@@ -134,11 +143,13 @@ async def test_create_backup_filenames_do_not_collide(
 
     monkeypatch.setattr("overture.utils.time.datetime", FrozenDateTime)
 
-    first = (await store.create(retention=_LATEST_TWO)).filename
-    second = (await store.create(retention=_LATEST_TWO)).filename
+    created = [(await store.create(retention=None)).filename for _ in range(3)]
 
-    assert first == "overture_20260102_030405_000006.db"
-    assert second == "overture_20260102_030405_000006_1.db"
+    assert created == [
+        "overture_20260102_030405_000006.db",
+        "overture_20260102_030405_000006_1.db",
+        "overture_20260102_030405_000006_2.db",
+    ]
 
 
 async def test_create_backup_honors_configured_timezone(

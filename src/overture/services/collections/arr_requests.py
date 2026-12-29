@@ -58,9 +58,9 @@ class CollectionArr:
         """The libraries the collection selects from, on the configured servers."""
         return [
             part
-            for part in row.libraries
+            for copy in self._access.servers.copies(row)
+            for part in copy.libraries
             if part.criteria is not None
-            and self._access.provider_registry.find(part.server_id) is not None
         ]
 
     async def missing(self, collection_id: int) -> CollectionMissing:

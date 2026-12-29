@@ -13,7 +13,6 @@ lazy from overture.db.ledger import Destination, Evidence, observe, place, read_
 lazy from overture.db.models.catalog import (
     CatalogDraft,
 )
-lazy from overture.db.models.media_collection import CollectionLibrary
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.settings import AppSettings, get_app_settings
 lazy from overture.db.session import Database
@@ -59,8 +58,14 @@ lazy from tests.helpers.catalog_payloads import (
     catalog_payload,
     import_catalog,
 )
-lazy from tests.helpers.collection_helpers import managing_rule, stored_collection
+lazy from tests.helpers.collection_helpers import (
+    managing_rule,
+    server_copy,
+    stored_collection,
+)
 lazy from tests.helpers.factories import catalog_entry, seed_asset, seed_theme
+lazy from tests.helpers.media_servers import TEST_SERVER_ID
+lazy from tests.helpers.runtime_helpers import collection_servers
 
 COLLECTION: dict[str, Any] = {
     "media_type": "collection",
@@ -562,8 +567,13 @@ async def test_a_collection_needs_no_theme_its_catalog_or_settings_rule_out(
     assert theme.needed is needed
     assert theme.status is (AssetStatus.MISSING if needed else AssetStatus.COMPLETE)
     policy = resolve_policy(settings)
+    servers = collection_servers(TEST_SERVER_ID)
     read = collection_read(
-        row, stored.entry, policy, copies=row.copies, settings=settings
+        row,
+        stored.entry,
+        policy,
+        servers=servers,
+        settings=settings,
     )
     assert read.assets.theme.needed is needed
     # Only the catalog's own flag completes its theme, never the collection's policy.
@@ -572,7 +582,7 @@ async def test_a_collection_needs_no_theme_its_catalog_or_settings_rule_out(
         row,
         stored.entry,
         policy,
-        copies=row.copies,
+        servers=servers,
         settings=AppSettings(overturedb_no_theme=False),
     )
     assert distrusted.catalog_complete is False
@@ -609,17 +619,11 @@ async def test_a_title_needs_the_theme_another_titles_entry_says_none_of(
 
 def test_a_collection_names_the_image_its_lead_copy_shows() -> None:
     row = stored_collection(id=1, server_item_id="other", title="Saga")
-    lead = CollectionLibrary(
-        server_id=2,
-        collection_id=1,
-        library_id="2:library",
-        media_type=MediaType.MOVIE,
-        server_item_id="lead",
-    )
-    row.libraries.append(lead)
+    lead = server_copy("2:library", "lead")
+    row.copies.append(lead)
     copies = {
-        ref: Destination(part.server_id, part.server_item_id, DeliveryChannel.UPLOAD)
-        for part, ref in ((row.libraries[0], "/other.jpg"), (lead, "/lead.jpg"))
+        ref: Destination(copy.server_id, copy.server_item_id, DeliveryChannel.UPLOAD)
+        for copy, ref in ((row.copies[0], "/other.jpg"), (lead, "/lead.jpg"))
     }
     place(row, ServerAsset.POSTER, copies.values())
     for ref, copy in copies.items():
@@ -627,8 +631,12 @@ def test_a_collection_names_the_image_its_lead_copy_shows() -> None:
 
     settings = AppSettings()
     policy = resolve_policy(settings)
-    led = collection_read(row, None, policy, copies=[lead], settings=settings)
-    unheld = collection_read(row, None, policy, copies=[], settings=settings)
+    led = collection_read(
+        row, None, policy, servers=collection_servers(2, 1), settings=settings
+    )
+    unheld = collection_read(
+        row, None, policy, servers=collection_servers(), settings=settings
+    )
 
     assert led.server_poster_version == text_digest("/lead.jpg", 16)
     assert unheld.server_poster_version is None

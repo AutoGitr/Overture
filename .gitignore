@@ -78,3 +78,6 @@ docs/overture/changelog.md
 # ── Benchmarks (pytest-benchmark)
 .benchmarks/
 mutants/
+
+# ── Checks against real media servers (scripts/verify)
+.verify/

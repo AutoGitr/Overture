@@ -196,9 +196,9 @@ export class CollectionEditor extends CollectionRuleForm {
 
   /** The servers holding a copy of it, or that a sync puts it on, as users know them. */
   get holders(): string {
-    const { copies } = this.collection;
-    return copies.length > 0
-      ? settingsState.serverNames(copies.map((copy) => copy.server_id))
+    const held = this.collection.copies.filter((copy) => copy.server_item_id !== null);
+    return held.length > 0
+      ? settingsState.serverNames(held.map((copy) => copy.server_id))
       : settingsState.media_server_name;
   }
 

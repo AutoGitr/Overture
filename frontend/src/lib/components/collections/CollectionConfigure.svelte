@@ -36,6 +36,8 @@
   import WorkflowSections from "./WorkflowSections.svelte";
   import PresetUseNotice from "./PresetUseNotice.svelte";
   import DataStatus from "../ui/DataStatus.svelte";
+  import Notice from "../ui/Notice.svelte";
+  import { serverStandings } from "../../utils/collections/copyStandings";
 
   let {
     collection,
@@ -95,6 +97,15 @@
           subject={{ collection_id: editor.collectionId }}
           onreviewed={async () => editor.reload()}
         />
+        {#each serverStandings(editor.collection.copies) as standing (standing.serverId)}
+          {#if standing.behind}
+            <Notice
+              tone="warning"
+              title="{settingsState.serverTitle(standing.serverId)} is behind"
+              message={standing.reason}
+            />
+          {/if}
+        {/each}
       {/if}
       {#if editor instanceof CollectionGroupEditor}
         <CollectionGroupDefinition {editor} {libraries} />

@@ -1,12 +1,17 @@
-"""A collection's copies on the media servers, and where Overture stores them."""
+"""A collection's copies on the media servers, and what each was confirmed to have."""
 
-lazy from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+lazy from collections.abc import (
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 lazy from http import HTTPStatus
 
-lazy from sqlmodel.ext.asyncio.session import AsyncSession
-
 lazy from overture.collection_rules.fields import kept_order
-lazy from overture.db.models.media_collection import MediaCollection
+lazy from overture.db.models.media_collection import CollectionCopy, MediaCollection
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import CollectionKind, CollectionOrder
 lazy from overture.media_servers.adapters import CollectionDetails, PlacedCollection
@@ -16,47 +21,30 @@ lazy from overture.repositories.collection_items import (
     CollectionItemRepository,
 )
 lazy from overture.repositories.collections import CollectionRepository
-lazy from overture.services.collection_policy.copies import (
-    CollectionCopy,
-    CopyKey,
-    copy_keys,
-    copy_libraries,
-)
 lazy from overture.services.collection_policy.destinations import place_collection
 lazy from overture.services.collection_policy.effective import CollectionPolicy
 lazy from overture.services.collection_policy.locks import collection_lock
 lazy from overture.services.collections.access import CollectionAccess
-lazy from overture.services.collections.display import show
-lazy from overture.services.collections.sync_outcome import (
-    CopyChange,
-    HeldCopies,
-    SyncOutcome,
-)
-lazy from overture.utils.time import utc_now
+lazy from overture.services.collections.display import filtering, shown
+lazy from overture.services.collections.state import choices
+lazy from overture.services.collections.sync_outcome import CopyChange, SyncOutcome
 
 #: What a server copy holds: a title, or ``(server, item)`` for an item no
 #: sync has stored yet.
 type Held = int | tuple[int, str]
 
 
-def _save_placement(saved: MediaCollection, row: MediaCollection) -> None:
-    """Store which server collection holds each library, and where it keeps it."""
-    placed = {
-        part.library_id: (part.server_item_id, part.server_path)
-        for part in row.libraries
-    }
-    for part in saved.libraries:
-        part.server_item_id, part.server_path = placed.get(
-            part.library_id, (None, None)
-        )
+#: Why a server that keeps one collection for all its libraries loses another.
+_MERGED = "merged into the server's one collection for them"
 
 
 class CollectionCopies:
-    """Find, make, fill and delete the server collections of a managed collection.
+    """Find, make, fill and delete the server copies of a managed collection.
 
     Every method expects the caller to hold :meth:`CollectionAccess.locked` for
-    the collection, whose *row* it keeps in step with what is stored. One server
-    that refuses a request is reported and leaves the others to go on.
+    the collection. What a server did is stored as soon as it did it, on the
+    copy and on the *row* given, so nothing that fails later loses it. One
+    server that refuses a request is reported and leaves the others to go on.
     """
 
     def __init__(self, *, access: CollectionAccess) -> None:
@@ -66,10 +54,13 @@ class CollectionCopies:
 
     # Finding
 
-    async def refresh(self, row: MediaCollection) -> None:
-        """Match the copies *row* has to those its servers hold now."""
+    async def refresh(self, collection_id: int, outcome: SyncOutcome) -> None:
+        """Match the stored copies of a collection to those its servers hold now."""
+        async with self._access.database.read_session() as session:
+            row = await self._access.require_managed(session, collection_id)
         await self._forget_gone(row)
-        await self._take_over(row)
+        await self._join(row, outcome)
+        await self._take_over(row, outcome)
 
     async def _forget_gone(self, row: MediaCollection) -> None:
         """Forget the copies deleted on their server, so a sync makes them anew.
@@ -78,21 +69,45 @@ class CollectionCopies:
         first. Only a server's answer forgets a copy: one that cannot answer
         keeps it, and the sync's write to it reports why.
         """
-        gone: set[CopyKey] = set()
-        for key in copy_keys(row.copies):
-            provider = self._registry.find(key.server_id)
+        for copy in row.placed:
+            provider = self._registry.find(copy.server_id)
             if provider is None:
                 continue
             try:
-                held = await provider.collections.exists(key.server_item_id)
+                held = await provider.collections.exists(copy.held_id)
             except MediaServerError:
                 continue
             if not held:
-                gone.add(key)
-        if gone:
-            await self._forget(row, gone)
+                await self._forget(row, copy)
 
-    async def _take_over(self, row: MediaCollection) -> None:
+    async def _join(self, row: MediaCollection, outcome: SyncOutcome) -> None:
+        """Make one copy of those on a server that keeps one for all its libraries.
+
+        A database upgraded from a release that kept them apart has several.
+        One whose server collection the server refuses to delete stays apart.
+        """
+        servers = [
+            provider.server_id
+            for provider in self._registry.providers()
+            if provider.server_type.collections_span_libraries
+        ]
+        for server_id in servers:
+            copies = sorted(
+                (copy for copy in row.copies if copy.server_id == server_id),
+                key=lambda copy: copy.server_item_id is None,
+            )
+            if len(copies) <= 1:
+                continue
+            kept, *others = copies
+            refused = await self.withdraw(row, others, outcome, _MERGED)
+            joined = {copy.id for copy in others} - refused
+            async with self._access.database.write_session() as session:
+                saved = await self._access.require(session, stored_id(row))
+                saved.join_copies(kept.id, joined)
+                session.add(saved)
+            row.join_copies(kept.id, joined)
+
+    async def _take_over(self, row: MediaCollection, outcome: SyncOutcome) -> None:
         """Hold, where the collection has no copy, the server's one of it.
 
         A server keeps the collections Overture made on it, such as before it
@@ -100,10 +115,13 @@ class CollectionCopies:
         Jellyfin and Emby also make a collection for each TMDB franchise
         themselves, under their own name for it. The unmanaged collection the
         last sync listed with the title or franchise goes, so the server has
-        one collection, and the sync sends it this one's choices.
+        one collection, and the sync sends it this one's choices. One more in
+        another library of a server that keeps one for all of them goes there
+        too.
         """
-        waiting = {part.library_id for part in row.libraries if not part.server_item_id}
-        if not waiting:
+        waiting = [c for c in self._servers.copies(row) if c.server_item_id is None]
+        free = {library_id for copy in waiting for library_id in copy.library_ids}
+        if not free:
             return
         title = row.title.casefold()
         franchise = row.tmdb_collection_id
@@ -116,46 +134,53 @@ class CollectionCopies:
                     other.title.casefold() == title
                     or (franchise is not None and other.tmdb_collection_id == franchise)
                 )
-                and not waiting.isdisjoint(other.library_ids)
+                and not free.isdisjoint(other.library_ids)
             ]
         for listed in others:
-            async with (
-                self._access.asset_locks.acquire(collection_lock(listed.id)),
-                self._access.database.write_session() as session,
-            ):
-                # Read again under its lock: a sync may have moved or adopted it.
-                other = await CollectionRepository(session).get(stored_id(listed))
+            async with self._access.asset_locks.acquire(collection_lock(listed.id)):
+                async with self._access.database.read_session() as session:
+                    # Read again under its lock: a sync may have moved or
+                    # adopted it.
+                    other = await CollectionRepository(session).get(stored_id(listed))
                 if other is None or other.rule is not None:
                     continue
-                saved = await self._access.require(session, stored_id(row))
-                held = {
-                    part.library_id: (part.server_item_id, part.server_path)
-                    for part in other.libraries
-                    if part.library_id in waiting and part.server_item_id
-                }
-                if not held:
-                    continue
-                for part in saved.libraries:
-                    if part.library_id in held:
-                        part.server_item_id, part.server_path = held[part.library_id]
-                if row.kind is not CollectionKind.SEPARATOR and any(
-                    map(self._servers.plex, held)
-                ):
-                    # Plex's one of the other kind is replaced, not converted.
-                    row.kind = saved.kind = other.kind
-                place_collection(saved, self._registry)
-                session.add(saved)
-                await CollectionRepository(session).delete_ids([stored_id(other)])
-                _save_placement(row, saved)
-            waiting -= held.keys()
+                for theirs in other.placed:
+                    libraries = free.intersection(theirs.library_ids)
+                    mine = next(
+                        (c for c in waiting if libraries & set(c.library_ids)), None
+                    )
+                    if mine is None:
+                        continue
+                    if mine.server_item_id is None:
+                        await self._hold(
+                            row,
+                            mine,
+                            PlacedCollection(theirs.held_id, theirs.server_path),
+                            smart=theirs.smart,
+                        )
+                    else:
+                        await self._merge(other, theirs, outcome)
+                    free -= libraries
 
-    async def held_titles(self, row: MediaCollection) -> set[Held]:
-        """What the collection's copies hold on their servers now."""
+    async def _merge(
+        self, other: MediaCollection, copy: CollectionCopy, outcome: SyncOutcome
+    ) -> None:
+        """Delete another collection's *copy*, as the server's one here replaces it.
+
+        While the server refuses, it stays listed as one Overture does not manage.
+        """
+        if not await self.withdraw(other, [copy], outcome, _MERGED):
+            async with self._access.database.write_session() as session:
+                await CollectionRepository(session).delete_ids([stored_id(other)])
+
+    async def held_titles(self, copies: Iterable[CollectionCopy]) -> set[Held]:
+        """What *copies* hold on their servers now."""
         titles: set[Held] = set()
-        for server_id, server_item_id in copy_keys(row.copies):
-            if (provider := self._registry.find(server_id)) is not None:
-                held = await provider.collections.member_ids(server_item_id)
-                titles.update(await self._held(server_id, held))
+        for copy in copies:
+            if copy.server_item_id is not None:
+                collections = self._registry.get(copy.server_id).collections
+                held = await collections.member_ids(copy.server_item_id)
+                titles.update(await self._held(copy.server_id, held))
         return titles
 
     async def _held(self, server_id: int, server_item_ids: Sequence[str]) -> list[Held]:
@@ -179,18 +204,18 @@ class CollectionCopies:
         order: CollectionOrder,
         outcome: SyncOutcome,
         *,
-        append: bool,
+        append: Collection[int | None],
     ) -> list[Held]:
         """Make the ordered items, by library, the members of *copies* on their servers.
 
-        Libraries saved apart on a server that spans them fold into one copy,
-        and a library left with nothing to hold loses its own. Returns what
-        the copies hold, in order (see :meth:`_held`).
+        One whose ID *append* names keeps the members it has beside them. One whose
+        libraries are left with nothing to hold goes. Returns what the copies
+        hold, in order (see :meth:`_held`).
         """
 
         async def place(copy: CollectionCopy) -> list[Held]:
             return await self._place_regular(
-                row, copy, wanted, order, outcome, append=append
+                row, copy, wanted, order, outcome, append=copy.id in append
             )
 
         return await self._place_each(row, copies, outcome, place)
@@ -214,8 +239,13 @@ class CollectionCopies:
 
         return await self._place_each(row, copies, outcome, place)
 
-    async def place_empty(self, row: MediaCollection, outcome: SyncOutcome) -> None:
-        """Keep an empty copy in each library."""
+    async def place_empty(
+        self,
+        row: MediaCollection,
+        copies: Sequence[CollectionCopy],
+        outcome: SyncOutcome,
+    ) -> None:
+        """Keep *copies* on their servers, empty."""
 
         async def place(copy: CollectionCopy) -> list[Held]:
             _, created = await self._placed(
@@ -227,12 +257,11 @@ class CollectionCopies:
                 smart=False,
             )
             outcome.changes.append(
-                CopyChange(copy.server_id, copy.library_order, created=created)
+                CopyChange(copy.server_id, copy.library_ids, created=created)
             )
             return []
 
-        await self._place_each(row, self._servers.copies(row), outcome, place)
-        await self._record_placement(row)
+        await self._place_each(row, copies, outcome, place)
 
     async def _place_each(
         self,
@@ -243,17 +272,15 @@ class CollectionCopies:
     ) -> list[Held]:
         """*place* every copy, and return what they hold.
 
-        A server that refuses its copy's sync leaves the others to go on. What
-        it made before refusing stays placed, so the next sync finds it rather
-        than making another, and its libraries keep the members Overture holds
-        for them since their last sync.
+        The libraries of a copy whose server refused keep the members Overture
+        holds for them since their last sync.
         """
         members: list[Held] = []
         for copy in copies:
             try:
                 members += await place(copy)
             except MediaServerError as exc:
-                outcome.changes.append(CopyChange.failed(copy, exc))
+                outcome.failed(copy, exc)
                 async with self._access.database.read_session() as session:
                     stored = await CollectionItemRepository(session).members(
                         stored_id(row)
@@ -271,13 +298,18 @@ class CollectionCopies:
     ) -> tuple[str, bool]:
         """The server's ID of *copy*, and whether this made it.
 
+        Plex cannot convert a collection's kind, so one of the other kind than
+        *smart* says is replaced.
+
         Making a collection is one request a server can carry out and still
         fail, as on a timeout, so the collection made then is found here by
-        its title before another is made. Only one of the same kind (*smart*
-        or regular) that no Overture collection holds is taken.
+        its title before another is made. Only one of the same kind that no
+        Overture collection holds is taken.
         """
         if copy.server_item_id is not None:
-            return copy.server_item_id, False
+            if copy.smart is smart:
+                return copy.server_item_id, False
+            await self._delete(row, copy)
         provider = self._registry.get(copy.server_id)
         found = await provider.collections.find(copy.lead.library_id, row.title)
         if found is not None and found.smart is smart:
@@ -286,10 +318,10 @@ class CollectionCopies:
                     copy.server_id, found.id
                 )
             if holder is None:
-                copy.place(found.id, found.path)
+                await self._hold(row, copy, found, smart=smart)
                 return found.id, False
         made = await make()
-        copy.place(made.id, made.path)
+        await self._hold(row, copy, made, smart=smart)
         return made.id, True
 
     async def _place_regular(
@@ -305,7 +337,6 @@ class CollectionCopies:
         """Make *copy* hold its libraries' wanted items; return what it holds."""
         provider = self._registry.get(copy.server_id)
         collections = provider.collections
-        libraries = copy.library_order
         ids = [
             item.server_item_id
             for library_id, items in wanted.items()
@@ -313,26 +344,14 @@ class CollectionCopies:
             for item in items
             if item.server_item_id
         ]
-        outcome.deleted(
-            await self.delete(
-                {
-                    CopyKey(copy.server_id, identity): libraries
-                    for identity in copy.surplus_ids
-                }
-            ),
-            "merged into the server's one collection for them",
-        )
-        if not ids and copy.server_item_id is None:
-            outcome.changes.append(CopyChange(copy.server_id, libraries, absent=True))
+        if not ids and not append and copy.server_item_id is not None:
+            await self._delete(row, copy)
+            outcome.deleted(copy, "no title there meets its rule any more")
             return []
-        if not ids and copy.server_item_id is not None and not append:
-            outcome.deleted(
-                await self.delete(
-                    {CopyKey(copy.server_id, copy.server_item_id): libraries}
-                ),
-                "no title there meets its rule any more",
+        if not ids and copy.server_item_id is None:
+            outcome.changes.append(
+                CopyChange(copy.server_id, copy.library_ids, absent=True)
             )
-            copy.place(None)
             return []
         target, created = await self._placed(
             row,
@@ -342,8 +361,6 @@ class CollectionCopies:
             ),
             smart=False,
         )
-        # Every library a server's one collection spans is placed in it.
-        copy.place(target)
         write = await collections.set_members(
             target,
             ids,
@@ -355,7 +372,7 @@ class CollectionCopies:
         outcome.changes.append(
             CopyChange(
                 copy.server_id,
-                libraries,
+                copy.library_ids,
                 created=created,
                 added=0 if created else write.added,
                 removed=write.removed,
@@ -390,7 +407,7 @@ class CollectionCopies:
         outcome.changes.append(
             CopyChange(
                 copy.server_id,
-                copy.library_order,
+                copy.library_ids,
                 created=created,
                 added=len(after - before),
                 removed=len(before - after),
@@ -399,206 +416,231 @@ class CollectionCopies:
         )
         return await self._held(copy.server_id, held)
 
-    async def replace_kind(self, row: MediaCollection, *, smart: bool) -> None:
-        """Plex cannot convert a collection's kind, so its Plex copies are replaced.
-
-        On another server a collection is regular either way.
-        """
-        if (row.kind is CollectionKind.SMART) == smart:
-            return
-        # A server that left MEDIA_SERVERS may be a Plex one, so its copy is let
-        # go too: the sync after its return finds it by title, and replaces it.
-        replaced = [
-            part
-            for part in row.libraries
-            if self._servers.plex(part.library_id)
-            or self._registry.find(part.server_id) is None
-        ]
-        await self.delete(copy_libraries(replaced))
-        for part in replaced:
-            part.server_item_id = part.server_path = None
-        await self._record_placement(row)
-
     # Showing
 
     async def send(
-        self, row: MediaCollection, policy: CollectionPolicy
-    ) -> list[CopyChange]:
-        """Send what a synced collection shows to its servers, and store it.
+        self,
+        row: MediaCollection,
+        copies: Sequence[CollectionCopy],
+        policy: CollectionPolicy,
+        outcome: SyncOutcome,
+    ) -> None:
+        """Send what a synced collection shows to the servers holding *copies*.
 
         Each server keeps what it can: the order falls back to the default
         where it cannot keep it, and only Plex copies are smart. The title,
         sort title and summary are Overture's: each is written, and one without
-        a value is handed back to the server. Returns the copies whose server
-        refused them.
+        a value is handed back to the server.
         """
-        show(row, policy)
-        refused: list[CopyChange] = []
-        for copy in self._servers.copies(row):
+        text = shown(row, policy)
+        for copy in copies:
             if copy.server_item_id is None:
                 continue
             provider = self._registry.get(copy.server_id)
-            smart = row.kind is CollectionKind.SMART and self._servers.plex(
-                copy.lead.library_id
-            )
             try:
                 await provider.collections.update_details(
                     copy.server_item_id,
                     copy.lead.library_id,
                     CollectionDetails(
                         title=row.title,
-                        summary=row.summary or "",
-                        sort_title=row.sort_title or "",
+                        summary=text.summary or "",
+                        sort_title=text.sort_title or "",
                         mode=policy.collection_mode,
                         order=kept_order(
-                            row.order_type,
+                            policy.order_type,
                             provider.server_type,
                             copy.lead.media_type,
-                            smart=smart,
+                            smart=copy.smart,
                         ),
-                        smart=smart,
-                        visible_home=row.visible_home,
-                        visible_shared=row.visible_shared,
-                        visible_library=row.visible_library,
-                        filtering=row.collection_filtering,
+                        smart=copy.smart,
+                        visible_home=policy.visible_home,
+                        visible_shared=policy.visible_shared,
+                        visible_library=policy.visible_library,
+                        filtering=filtering(policy, smart=copy.smart),
                         empty=row.kind is CollectionKind.SEPARATOR,
                     ),
                 )
             except MediaServerError as exc:
-                refused.append(CopyChange.failed(copy, exc))
-        async with self._access.database.write_session() as session:
-            saved = await self._access.require_managed(session, stored_id(row))
-            show(saved, policy)
-            saved.updated_at = utc_now()
-            session.add(saved)
-        return refused
+                outcome.failed(copy, exc)
 
     # Removing
 
-    async def delete(self, copies: HeldCopies) -> HeldCopies:
-        """Delete server collections; return those deleted.
+    async def withdraw(
+        self,
+        row: MediaCollection,
+        copies: Iterable[CollectionCopy],
+        outcome: SyncOutcome,
+        reason: str,
+    ) -> set[int | None]:
+        """Delete *copies* from their servers for *reason*, whichever refuse.
 
-        An absent one counts as deleted. A copy on a server no longer
-        configured is left for its return.
+        A copy on a server no longer configured is left for its return. Returns
+        the IDs of the copies whose server refused.
         """
-        deleted: dict[CopyKey, tuple[str, ...]] = {}
-        for key, libraries in copies.items():
-            provider = self._registry.find(key.server_id)
-            if provider is None:
+        refused: set[int | None] = set()
+        for copy in copies:
+            if (
+                copy.server_item_id is None
+                or self._registry.find(copy.server_id) is None
+            ):
                 continue
             try:
-                await provider.collections.delete(key.server_item_id)
+                await self._delete(row, copy)
             except MediaServerError as exc:
-                if exc.upstream_status_code != HTTPStatus.NOT_FOUND:
-                    raise
-            deleted[key] = libraries
-        return deleted
+                outcome.failed(copy, exc)
+                refused.add(copy.id)
+            else:
+                outcome.deleted(copy, reason)
+        return refused
 
-    async def withhold(self, row: MediaCollection) -> HeldCopies:
-        """Remove a collection from the servers while keeping its Overture rule.
+    async def _delete(self, row: MediaCollection, copy: CollectionCopy) -> None:
+        """Delete a copy from its server, where an absent one counts as deleted."""
+        try:
+            await self._registry.get(copy.server_id).collections.delete(copy.held_id)
+        except MediaServerError as exc:
+            if exc.upstream_status_code != HTTPStatus.NOT_FOUND:
+                raise
+        await self._forget(row, copy)
 
-        Returns the copies deleted. One on a server no longer configured stays
-        recorded for its return.
+    async def retire_libraries(
+        self, row: MediaCollection, outcome: SyncOutcome
+    ) -> None:
+        """Finish removing the libraries a save took out of the collection.
+
+        A copy goes once none of its libraries stay; Jellyfin and Emby keep
+        every library in one, which stays while any of them does.
         """
-        deleted = await self.delete(copy_libraries(row.libraries))
-        await self._forget(row, deleted.keys())
-        self._access.changed()
-        return deleted
-
-    async def retire_libraries(self, row: MediaCollection) -> HeldCopies:
-        """Finish removing libraries a save took out of the collection.
-
-        Returns the copies deleted.
-        """
-        leaving = [part for part in row.libraries if part.criteria is None]
-        if not leaving:
-            return dict[CopyKey, tuple[str, ...]]()
-        # Jellyfin and Emby keep every library in one BoxSet, which stays
-        # while any library that holds it does.
-        staying = set(copy_keys(p for p in row.libraries if p.criteria is not None))
-        deleted = await self.delete(
-            {
-                key: libraries
-                for key, libraries in copy_libraries(leaving).items()
-                if key not in staying
-            }
+        leaving = [
+            copy
+            for copy in row.copies
+            if all(part.criteria is None for part in copy.libraries)
+        ]
+        refused = await self.withdraw(
+            row, leaving, outcome, "the collection no longer spans that library"
         )
-        ids = {part.library_id for part in leaving}
         async with self._access.database.write_session() as session:
             saved = await self._access.require(session, stored_id(row))
-            saved.libraries = [p for p in saved.libraries if p.library_id not in ids]
+            for spanned in (saved, row):
+                for part in spanned.libraries:
+                    if part.criteria is None and part.copy_id not in refused:
+                        spanned.remove_library(part)
             place_collection(saved, self._registry)
             session.add(saved)
-        row.libraries = [p for p in row.libraries if p.library_id not in ids]
-        return deleted
 
     # Storing
 
     async def store_members(
         self,
         row: MediaCollection,
+        copies: Iterable[CollectionCopy],
         members: Sequence[Held],
         order: CollectionOrder,
-        *,
-        kind: CollectionKind,
+        outcome: SyncOutcome,
     ) -> None:
-        """Store what the server copies hold now, and where they are.
+        """Store what the server *copies* hold now.
 
         Its titles become its members; items no sync stored yet count too.
+        Members chosen by hand wait only for the servers that refused them.
         """
         held = dict.fromkeys(members)
+        refused = outcome.refused()
+        sent = {copy.id for copy in copies if copy.library_ids not in refused}
         async with self._access.database.write_session() as session:
             current = await self._access.require(session, stored_id(row))
             await CollectionRepository(session).replace_members(
                 stored_id(row), [member for member in held if isinstance(member, int)]
             )
-            await self._store_placement(session, current, row)
-            current.kind = kind
             current.child_count = len(held)
             current.order_type = order
-            current.updated_at = utc_now()
+            for copy in current.copies:
+                if copy.id in sent:
+                    copy.members_sent_at = row.members_chosen_at
             session.add(current)
-        row.kind = kind
 
-    async def _record_placement(self, row: MediaCollection) -> None:
-        """Store where *row*'s copies are now."""
+    async def confirm(
+        self,
+        row: MediaCollection,
+        policy: CollectionPolicy,
+        copies: Iterable[CollectionCopy],
+        outcome: SyncOutcome,
+        *,
+        names: Callable[[str], bool],
+    ) -> None:
+        """Record what a sync under *policy* left each of *copies* with.
+
+        A copy whose server took it has the choices *names* says were sent; one
+        whose server refused keeps what it had, with the reason. The steps that
+        end a sync run without the collection's lock, so it, or the copy the
+        server held, can be gone by then.
+        """
+        refused = outcome.refused()
+        async with self._access.database.write_session() as session:
+            saved = await CollectionRepository(session).get(stored_id(row))
+            if saved is None:
+                return
+            stored = {copy.id: copy for copy in saved.copies}
+            for copy in copies:
+                current = stored.get(copy.id)
+                if current is None or current.server_item_id != copy.server_item_id:
+                    continue
+                current.problem = refused.get(copy.library_ids)
+                if current.problem is None:
+                    sent = choices(row, policy, copy, plex=self._servers.is_plex(copy))
+                    current.applied = {
+                        **(current.applied or {}),
+                        **{name: sent[name] for name in sent if names(name)},
+                    }
+            session.add(saved)
+
+    async def _hold(
+        self,
+        row: MediaCollection,
+        copy: CollectionCopy,
+        placed: PlacedCollection,
+        *,
+        smart: bool,
+    ) -> None:
+        """Record that *placed* is *copy* on its server, and no other collection's."""
+        await self._release(copy.server_id, placed.id)
         async with self._access.database.write_session() as session:
             saved = await self._access.require(session, stored_id(row))
-            await self._store_placement(session, saved, row)
-
-    async def _forget(self, row: MediaCollection, gone: Collection[CopyKey]) -> None:
-        """Record that the servers hold these copies of *row* no more."""
-        async with self._access.database.write_session() as session:
-            saved = await CollectionRepository(session).clear_server_copies(
-                stored_id(row), utc_now(), gone
-            )
+            for current in saved.copies:
+                if current.id == copy.id:
+                    current.hold(placed.id, placed.path, smart=smart)
             place_collection(saved, self._registry)
             session.add(saved)
-        _save_placement(row, saved)
+        copy.hold(placed.id, placed.path, smart=smart)
 
-    async def _store_placement(
-        self, session: AsyncSession, saved: MediaCollection, row: MediaCollection
-    ) -> None:
-        """Store where *row*'s copies are as *saved*'s, held by no other collection.
+    async def _release(self, server_id: int, server_item_id: str) -> None:
+        """Have the collection holding a server collection hold it no more.
 
         A server can give a collection it makes the ID of one it deleted:
         Jellyfin derives a BoxSet's from its folder, named after the title it
-        was made with. Another collection still holding that ID holds a copy
-        the server no longer has, so it lets go: an unmanaged one goes, as when
-        a library sync finds its collection gone, and a managed one forgets the
-        copy, which its next sync makes again.
+        was made with. One still holding that ID holds a copy the server no
+        longer has: an unmanaged collection goes, as when a library sync finds
+        it gone, and a managed one forgets the copy, which its next sync makes
+        again.
         """
-        placed = set(copy_keys(row.libraries)) - set(copy_keys(saved.libraries))
-        _save_placement(saved, row)
-        place_collection(saved, self._registry)
-        session.add(saved)
-        repository = CollectionRepository(session)
-        for other in await repository.holding(placed, besides=stored_id(saved)):
-            if other.rule is None:
-                await repository.delete_ids([stored_id(other)])
-                continue
-            released = await repository.clear_server_copies(
-                stored_id(other), utc_now(), placed
+        async with self._access.database.read_session() as session:
+            holder = await CollectionRepository(session).find_server(
+                server_id, server_item_id
             )
-            place_collection(released, self._registry)
-            session.add(released)
+        if holder is None:
+            return
+        if holder.rule is None:
+            async with self._access.database.write_session() as session:
+                await CollectionRepository(session).delete_ids([stored_id(holder)])
+            return
+        for copy in holder.placed:
+            if (copy.server_id, copy.server_item_id) == (server_id, server_item_id):
+                await self._forget(holder, copy)
+
+    async def _forget(self, row: MediaCollection, copy: CollectionCopy) -> None:
+        """Record that the server holds *copy* no more."""
+        async with self._access.database.write_session() as session:
+            saved = await CollectionRepository(session).forget_copies(
+                stored_id(row), {stored_id(copy)}
+            )
+            place_collection(saved, self._registry)
+            session.add(saved)
+        copy.forget()

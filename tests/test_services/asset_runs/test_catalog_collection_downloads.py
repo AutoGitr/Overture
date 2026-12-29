@@ -273,7 +273,7 @@ async def test_jellyfin_restores_a_missing_or_replaced_theme_and_keeps_an_unchan
     async with database.write_session() as session:
         row = await session.get(MediaCollection, 1)
         assert row is not None
-        row.libraries[0].server_path = "/config/collections/Saga [boxset]"
+        row.copies[0].server_path = "/config/collections/Saga [boxset]"
         folder_copy = Destination(
             TEST_SERVER_ID, "opaque-server-id", DeliveryChannel.FILE
         )

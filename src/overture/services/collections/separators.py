@@ -29,7 +29,6 @@ lazy from overture.services.collections.rules import (
     refuse_taken,
 )
 lazy from overture.services.collections.sync_outcome import SyncOutcome
-lazy from overture.utils.time import utc_now
 
 #: What a separator selects in each library: nothing, as it holds no members.
 _NOTHING = FilterGroup()
@@ -80,13 +79,12 @@ class CollectionSeparators:
                 async with self._access.asset_locks.acquire(
                     collection_lock(separator.id)
                 ):
-                    deleted = await self._editor.delete_locked(separator)
-                outcome = SyncOutcome(
-                    library_names=await self._access.libraries.library_names(
-                        separator.library_ids
+                    outcome = await self._editor.delete_locked(
+                        separator, "its group has no separator to keep"
                     )
+                outcome.library_names = await self._access.libraries.library_names(
+                    separator.library_ids
                 )
-                outcome.deleted(deleted, "its group has no separator to keep")
                 return outcome
             collection_id = await self._save(
                 group, separator, libraries, literal_template(head)
@@ -141,13 +139,11 @@ class CollectionSeparators:
                     title=group.name,
                     kind=CollectionKind.SEPARATOR,
                     group_id=group.id,
-                    libraries=[],
                 )
                 session.add(row)
                 await session.flush()
                 row.rule = CollectionRule(collection_id=stored_id(row))
             row.title = group.name
-            row.updated_at = utc_now()
             apply_libraries(
                 row,
                 [
@@ -155,6 +151,7 @@ class CollectionSeparators:
                     for key in libraries
                 ],
                 libraries,
+                spanning=self._access.servers.spanning,
             )
             managed_rule(row).sort_title_format = sort_title_format
             session.add(row)

@@ -1,10 +1,12 @@
 """Jellyfin and Emby, read directly, as the checks compare Overture with them."""
 
+lazy import asyncio
 lazy from typing import Any
 
 lazy import httpx2
 
 lazy from overture.catalog_contract.contract import is_object
+lazy from overture.media_servers.errors import MediaServerError
 lazy from scripts.verify.common import (
     ApiError,
     Case,
@@ -14,6 +16,7 @@ lazy from scripts.verify.common import (
     ServerArt,
     collection_inventory,
     failure,
+    held_copies,
     inventory,
     item_copy_id,
     named,
@@ -32,6 +35,12 @@ MEDIA_BROWSER_FILTERS: dict[str, tuple[str, str]] = {
 
 
 MEDIA_BROWSER_TYPES = {"movie": "Movie", "show": "Series"}
+
+
+#: Seconds a collection must be left unsaved for the server's own refreshes to
+#: count as done, and how many such waits it is given.
+SETTLE_SECONDS = 5
+SETTLE_ROUNDS = 24
 
 
 #: The filters testing what each server holds of its own copy of a title; the
@@ -185,7 +194,7 @@ class MediaBrowserServer(Server):
         row = await self.get(f"/Users/{admin['Id']}/Items/{item_id}")
         return f"an administrator sees the title {row.get('Name')!r}"
 
-    async def editor_item(self, item_id: str) -> dict[str, Any]:
+    async def held(self, item_id: str) -> dict[str, Any]:
         """One item with every field, as the server's metadata editor reads it."""
         admin = await self.administrator()
         if admin is None:
@@ -194,13 +203,46 @@ class MediaBrowserServer(Server):
             return await self.get(f"/Items/{item_id}", userId=admin["Id"])
         return await self.get(f"/Users/{admin['Id']}/Items/{item_id}")
 
+    async def art(self, item_id: str) -> tuple[Any, Any]:
+        """What the server names the item's poster and background by."""
+        row = await self.held(item_id)
+        tags: dict[str, Any] = row.get("ImageTags") or {}
+        backdrops: list[Any] = row.get("BackdropImageTags") or []
+        return tags.get("Primary"), next(iter(backdrops), None)
+
+    async def settled(self, item_id: str) -> None:
+        """Wait until the server has stopped saving the collection.
+
+        Each membership write queues a refresh of the BoxSet, which saves its
+        folder and its row again. One still running when the BoxSet is
+        deleted puts them back: a folder the server no longer lists, or on
+        Jellyfin a collection it lists again.
+
+        Raises:
+            MediaServerError: The server kept saving it.
+        """
+        saved: object = None
+        for _ in range(SETTLE_ROUNDS):
+            # Each save changes the Etag; Emby names no DateLastSaved.
+            found = await self.get("/Items", Ids=item_id, Fields="Etag")
+            rows: list[dict[str, Any]] = found["Items"]
+            now = rows[0].get("Etag") if rows else None
+            if now is None or now == saved:
+                return
+            saved = now
+            await asyncio.sleep(SETTLE_SECONDS)
+        raise MediaServerError(
+            f"{self.server} kept saving {item_id} for "
+            f"{SETTLE_SECONDS * SETTLE_ROUNDS} seconds"
+        )
+
     async def fields(self, collection_id: str) -> HeldFields:
         """The collection's title, sort title and summary, and which it locks.
 
         Jellyfin keeps a sort title by forcing it and refuses ``SortName`` as a
         locked field; Emby locks ``SortName``.
         """
-        row = await self.editor_item(collection_id)
+        row = await self.held(collection_id)
         held: list[str] = row.get("LockedFields") or []
         forced = str(row.get("ForcedSortName") or "")
         sort_locked = bool(forced) if self.server == "jellyfin" else "SortName" in held
@@ -300,7 +342,7 @@ async def check_media_browser_collections(
     mine = {
         str(copy["server_item_id"]): row
         for row in collections
-        for copy in row["copies"]
+        for copy in held_copies(row)
         if copy["server_id"] == server_id
     }
     case = Case(direct.server, "", "inventory", "collections")
@@ -330,7 +372,7 @@ async def check_media_browser_collections(
         )
         found = Case(direct.server, "", "inventory", f"{row['Name']} members")
         found.held = held[key]
-        if len(ours["copies"]) == 1:
+        if len(held_copies(ours)) == 1:
             found.count = ours["child_count"]
         if row["Name"] != ours["title"]:
             found.error = f"{direct.server} names it {row['Name']!r}"

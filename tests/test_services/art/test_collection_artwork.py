@@ -23,7 +23,7 @@ lazy from overture.db.ledger import (
 )
 lazy from overture.db.models.asset import Asset
 lazy from overture.db.models.library import Library
-lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.media_item import MediaItem
 lazy from overture.db.models.media_server import MediaServer
 lazy from overture.db.models.settings import AppSettings
@@ -88,6 +88,7 @@ lazy from tests.helpers.collection_fakes import (
 )
 lazy from tests.helpers.collection_helpers import (
     managing_rule,
+    server_copy,
     shown_on_server,
     stored_collection,
 )
@@ -477,8 +478,8 @@ async def test_an_uploaded_collection_image_is_shown_from_the_cache_and_sent_aga
     async with database.write_session() as session:
         row = await CollectionRepository(session).get(1)
         assert row is not None
-        part = row.libraries[0]
-        copy = Destination(part.server_id, part.server_item_id, DeliveryChannel.UPLOAD)
+        [held] = row.placed
+        copy = Destination(held.server_id, held.server_item_id, DeliveryChannel.UPLOAD)
         observe(row, ServerAsset.POSTER, copy, Evidence.DIFFERENT, ref="/other")
         session.add(row)
     await service.reupload(1, ArtType.POSTER)
@@ -817,16 +818,7 @@ async def _on_two_servers(
             media_type=MediaType.MOVIE,
             title="Saga",
         )
-        row.libraries.append(
-            CollectionLibrary(
-                server_id=2,
-                collection_id=0,
-                library_id="2:library",
-                media_type=MediaType.MOVIE,
-                server_item_id="box",
-                criteria=row.libraries[0].criteria,
-            )
-        )
+        row.copies.append(server_copy("2:library", "box"))
         place(
             row,
             ServerAsset.POSTER,
@@ -1098,20 +1090,11 @@ async def test_a_persons_collection_is_offered_portraits_and_each_servers_art(
                 source=TmdbPersonSource(person_id=5, roles=[TmdbPersonRole.ACTOR])
             )
         ]
-    ).model_dump(mode="json")
+    )
     row = stored_collection(id=1, server_item_id="box", title="Someone")
-    row.libraries[0].criteria = criteria
-    for server_id, library, copy in ((1, "1:other", "again"), (9, "9:gone", "away")):
-        row.libraries.append(
-            CollectionLibrary(
-                server_id=server_id,
-                collection_id=1,
-                library_id=library,
-                media_type=MediaType.MOVIE,
-                server_item_id=copy,
-                criteria=criteria,
-            )
-        )
+    row.libraries[0].criteria = criteria.model_dump(mode="json")
+    for library, copy in (("1:other", "again"), ("9:gone", "away")):
+        row.copies.append(server_copy(library, copy, criteria=criteria))
 
     found = await candidates.gather_collection(
         row, ArtType.POSTER, CandidatePolicy.of(AppSettings())

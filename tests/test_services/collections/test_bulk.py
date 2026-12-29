@@ -15,17 +15,13 @@ lazy from overture.schemas.collections import (
 lazy from tests.helpers.collection_fakes import (
     Manager,
 )
-lazy from tests.helpers.collection_helpers import (
-    library_rule,
-    titles,
-)
+lazy from tests.helpers.collection_helpers import behind, library_rule, titles
 lazy from tests.helpers.collection_workflows import (
     chosen,
     create,
     created,
     run_bulk,
     save_group,
-    stored,
     synced,
 )
 
@@ -48,9 +44,9 @@ async def test_bulk_operations_commit_successes_and_report_invalid_targets(
         sort_title_format="+{group}: {title}",
     )
     assert result.collection_ids == [identity]
-    assert (await manager.service.reader.get(identity)).unsynced
+    assert behind(await manager.service.reader.get(identity))
     await synced(manager, identity)
-    assert manager.provider.sort_titles["1"] == "+Weekend: Saga"
+    assert manager.provider.sent["1"].sort_title == "+Weekend: Saga"
     result = await run_bulk(manager, "set_monitored", [identity], monitored=False)
     assert result.collection_ids == [identity]
     assert not (await manager.service.reader.get(identity)).monitored
@@ -82,9 +78,10 @@ async def test_bulk_operations_order_and_visibility(manager: Manager) -> None:
     assert res_vis.collection_ids == [col.id]
     refreshed = await manager.service.reader.get(col.id)
     assert refreshed.order_type is CollectionOrder.RELEASE_ASC
-    shown = await stored(manager, col.id)
-    assert shown.collection_mode is CollectionMode.HIDE
-    assert (shown.visible_home, shown.visible_shared, shown.visible_library) == (
+    rule = refreshed.rule
+    assert rule is not None
+    assert rule.collection_mode is CollectionMode.HIDE
+    assert (rule.visible_home, rule.visible_shared, rule.visible_library) == (
         True,
         True,
         True,

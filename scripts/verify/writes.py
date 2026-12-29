@@ -1,7 +1,7 @@
 """The checks of Overture's own collection writes on each media server."""
 
 lazy import asyncio
-lazy from collections.abc import Awaitable, Callable
+lazy from dataclasses import replace
 lazy from typing import Any
 
 lazy import httpx2
@@ -25,20 +25,27 @@ lazy from overture.media_servers.plex.query import (
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.schemas.criteria import FilterGroup
 lazy from overture.utils.generated_art import render_art
-lazy from scripts.verify.common import Case, HeldFields, failure, named
-lazy from scripts.verify.media_browser import MediaBrowserServer
+lazy from scripts.verify.common import Case, HeldFields, Steps, failure, named
+lazy from scripts.verify.media_browser import SETTLE_SECONDS, MediaBrowserServer
 lazy from scripts.verify.plex import PLEX_TYPES, PlexServer
 
 #: The title every collection the write check makes starts with.
 WRITE_PREFIX = "zz Overture verify"
 
-
-#: Seconds Jellyfin or Emby must leave a collection unsaved for its own
-#: refreshes to count as done, and how many such waits a deletion is given.
-SETTLE_SECONDS = 5
-
-
-SETTLE_ROUNDS = 24
+#: What a sync sends a collection nothing was chosen for.
+_PLAIN = CollectionDetails(
+    title="",
+    summary="",
+    sort_title="",
+    mode=CollectionMode.DEFAULT,
+    order=CollectionOrder.TITLE_ASC,
+    smart=False,
+    visible_home=False,
+    visible_shared=False,
+    visible_library=False,
+    filtering=None,
+    empty=False,
+)
 
 
 #: Members of the large collection the write check makes: enough that their
@@ -72,7 +79,7 @@ def write_provider(
     return registry, registry.get(1)
 
 
-class WriteCheck:
+class WriteCheck(Steps):
     """Make, change and delete temporary collections with Overture's own client.
 
     Each step reads the server itself back, and is reported on its own with
@@ -88,13 +95,13 @@ class WriteCheck:
         *,
         verify: bool,
     ) -> None:
+        super().__init__(direct.server, "writes")
         self.direct = direct
         self.registry, self.provider = write_provider(
             direct.server, url, secret, verify=verify
         )
         #: The server's collections, which every write goes through.
         self.collections = self.provider.collections
-        self.cases: list[Case] = []
         self.made: list[str] = []
         #: Each regular Plex collection made, by its section and its key in filters.
         self.filed: dict[str, tuple[str, str]] = {}
@@ -111,41 +118,6 @@ class WriteCheck:
         if self.collections.smart is None:
             raise RuntimeError(f"{self.direct.server} has no smart filters")
         return self.collections.smart
-
-    def case(self, label: str) -> Case:
-        """Start a case of the writes, labelled *label*."""
-        found = Case(self.direct.server, "", "writes", label)
-        self.cases.append(found)
-        return found
-
-    async def step[T](
-        self, label: str, action: Callable[[Case], Awaitable[T]]
-    ) -> T | None:
-        """Run one step as its own case; ``None`` when the server refused it."""
-        case = self.case(label)
-        try:
-            return await action(case)
-        except (MediaServerError, httpx2.HTTPError) as exc:
-            case.error = failure(exc)
-            return None
-
-    async def held(self, collection_id: str) -> dict[str, Any]:
-        """The collection as the server itself holds it."""
-        if isinstance(self.direct, PlexServer):
-            rows = (
-                await self.direct.container(f"/library/metadata/{collection_id}")
-            ).get("Metadata", [{}])
-            return rows[0]
-        return await self.direct.editor_item(collection_id)
-
-    async def art(self, collection_id: str) -> tuple[Any, Any]:
-        """What the server names the collection's poster and background by."""
-        row = await self.held(collection_id)
-        if isinstance(self.direct, PlexServer):
-            return row.get("thumb"), row.get("art")
-        tags: dict[str, Any] = row.get("ImageTags") or {}
-        backdrops: list[Any] = row.get("BackdropImageTags") or []
-        return tags.get("Primary"), next(iter(backdrops), None)
 
     async def run(self) -> list[Case]:
         """Make, change and delete the temporary collections, returning the cases."""
@@ -268,7 +240,7 @@ class WriteCheck:
         )
         self.made.append(created.id)
         if isinstance(self.direct, PlexServer):
-            row = await self.held(created.id)
+            row = await self.direct.held(created.id)
             self.filed[created.id] = (library.partition(":")[2], str(row.get("index")))
         held = await self.collections.member_ids(created.id)
         check.count, check.held = 2, len(set(held) & {first, second})
@@ -315,8 +287,10 @@ class WriteCheck:
         """
         plex = isinstance(self.direct, PlexServer)
         order = CollectionOrder.CUSTOM if plex else CollectionOrder.TITLE_ASC
-        await self.settled(collection_id)
-        before_path = (await self.held(collection_id)).get("Path") if not plex else None
+        await self.direct.settled(collection_id)
+        before_path = (
+            (await self.direct.held(collection_id)).get("Path") if not plex else None
+        )
         locks = await self.locks(collection_id)
         wanted = {
             "title": f"{WRITE_PREFIX} edited",
@@ -326,17 +300,16 @@ class WriteCheck:
         await self.collections.update_details(
             collection_id,
             library,
-            CollectionDetails(
+            replace(
+                _PLAIN,
                 title=wanted["title"],
                 summary=wanted["summary"],
                 sort_title=wanted["sort title"],
-                mode=CollectionMode.DEFAULT,
                 order=order,
-                smart=False,
                 visible_home=True,
             ),
         )
-        row = await self.held(collection_id)
+        row = await self.direct.held(collection_id)
         if plex:
             kept = {
                 "title": row.get("title"),
@@ -397,14 +370,9 @@ class WriteCheck:
         await self.collections.update_details(
             collection_id,
             library,
-            CollectionDetails(
+            replace(
+                _PLAIN,
                 title=title,
-                summary="",
-                sort_title="",
-                mode=CollectionMode.DEFAULT,
-                order=CollectionOrder.TITLE_ASC,
-                smart=False,
-                visible_home=False,
             ),
         )
         held = await self.direct.fields(collection_id)
@@ -418,13 +386,11 @@ class WriteCheck:
         await self.collections.update_details(
             created.id,
             library,
-            CollectionDetails(
+            replace(
+                _PLAIN,
                 title=title,
-                summary="",
                 sort_title=title,
-                mode=CollectionMode.DEFAULT,
                 order=CollectionOrder.CUSTOM,
-                smart=False,
                 visible_home=True,
                 empty=True,
             ),
@@ -457,7 +423,7 @@ class WriteCheck:
             *await self.collections.member_ids(collection_id),
         ]
         return {
-            item_id: (await self.direct.editor_item(item_id)).get("LockData")
+            item_id: (await self.direct.held(item_id)).get("LockData")
             for item_id in ids
         }
 
@@ -478,7 +444,7 @@ class WriteCheck:
 
     async def artwork(self, check: Case, collection_id: str) -> None:
         """Check that the server keeps the poster and background uploaded to it."""
-        before = await self.art(collection_id)
+        before = await self.direct.art(collection_id)
         for art_type in (ArtType.POSTER, ArtType.BACKGROUND):
             await self.collections.upload_art(
                 collection_id,
@@ -486,7 +452,7 @@ class WriteCheck:
                 render_art(art_type, ArtStyle.DARK, WRITE_PREFIX),
                 "image/png",
             )
-        after = await self.art(collection_id)
+        after = await self.direct.art(collection_id)
         unchanged = [
             name
             for name, old, new in zip(
@@ -499,10 +465,10 @@ class WriteCheck:
 
     async def bare(self, check: Case, collection_id: str) -> None:
         """Check that the server lets go of the images Overture deletes."""
-        before = await self.art(collection_id)
+        before = await self.direct.art(collection_id)
         for art_type in (ArtType.POSTER, ArtType.BACKGROUND):
             await self.provider.delete_art(collection_id, art_type)
-        after = await self.art(collection_id)
+        after = await self.direct.art(collection_id)
         kept = [
             name
             for name, old, new in zip(
@@ -520,17 +486,16 @@ class WriteCheck:
         one Overture did not send, and forgets it sent one.
         """
         plex = isinstance(self.direct, PlexServer)
-        before = await self.art(collection_id)
+        before = await self.direct.art(collection_id)
         await self.collections.update_details(
             collection_id,
             library,
-            CollectionDetails(
+            replace(
+                _PLAIN,
                 title=f"{WRITE_PREFIX} edited",
                 summary="Made by Overture's verify script",
                 sort_title=f"{WRITE_PREFIX} sort",
-                mode=CollectionMode.DEFAULT,
                 order=CollectionOrder.CUSTOM if plex else CollectionOrder.TITLE_ASC,
-                smart=False,
                 visible_home=True,
             ),
         )
@@ -538,7 +503,7 @@ class WriteCheck:
         await self.collections.set_members(
             collection_id, members[::-1], order=CollectionOrder.CUSTOM
         )
-        after = await self.art(collection_id)
+        after = await self.direct.art(collection_id)
         if after != before:
             check.error = (
                 f"the server names its poster and background {after}, not "
@@ -598,37 +563,9 @@ class WriteCheck:
         )
         await self.filled(check, library, collection_id, query)
 
-    async def settled(self, collection_id: str) -> None:
-        """Wait until Jellyfin or Emby has stopped saving the collection.
-
-        Each membership write queues a refresh of the BoxSet, which saves its
-        folder and its row again. One still running when the BoxSet is
-        deleted puts them back: a folder the server no longer lists, or on
-        Jellyfin a collection it lists again.
-
-        Raises:
-            MediaServerError: The server kept saving it.
-        """
-        if not isinstance(self.direct, MediaBrowserServer):
-            return
-        saved: object = None
-        for _ in range(SETTLE_ROUNDS):
-            # Each save changes the Etag; Emby names no DateLastSaved.
-            found = await self.direct.get("/Items", Ids=collection_id, Fields="Etag")
-            rows: list[dict[str, Any]] = found["Items"]
-            now = rows[0].get("Etag") if rows else None
-            if now is None or now == saved:
-                return
-            saved = now
-            await asyncio.sleep(SETTLE_SECONDS)
-        raise MediaServerError(
-            f"{self.direct.server} kept saving collection {collection_id} for "
-            f"{SETTLE_SECONDS * SETTLE_ROUNDS} seconds"
-        )
-
     async def discard(self, collection_id: str) -> None:
         """Delete a collection a step made, once its server is done with it."""
-        await self.settled(collection_id)
+        await self.direct.settled(collection_id)
         await self.collections.delete(collection_id)
         if collection_id in self.made:
             self.made.remove(collection_id)
@@ -654,7 +591,7 @@ class WriteCheck:
         """
         deleted: list[str] = []
         for collection_id in list(self.made):
-            row = await self.held(collection_id)
+            row = await self.direct.held(collection_id)
             title = row.get("title") or row.get("Name")
             deleted.append(f"{title!r} ({collection_id})")
             await self.discard(collection_id)

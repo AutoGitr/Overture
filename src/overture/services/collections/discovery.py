@@ -105,9 +105,7 @@ class CollectionDiscovery:
         return CollectionCapabilities(
             server_types=servers,
             spans_libraries=all(
-                provider.collections_span_libraries
-                for provider in self._access.provider_registry.providers()
-                if provider.server_type in servers
+                server.collections_span_libraries for server in servers
             ),
             charts=[
                 chart

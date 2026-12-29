@@ -104,12 +104,38 @@ saved run's `extra_info`. `OVERTURE_BENCHMARK_SCALE=0.1` shrinks them. In
 
 ### Checking Overture against real media servers
 
-Tests replace the media servers. To check against real ones, point
-`scripts.verify` at a synced instance and its servers:
+Tests replace the media servers. CI also uses Overture with real ones, each new
+and thrown away afterwards. The same runs on your computer with Docker, for one
+server or several:
+
+```sh
+uv run python -m scripts.verify containers jellyfin   # or emby, or plex
+uv run python -m scripts.verify containers jellyfin emby
+```
+
+It generates a small library of made-up titles, sets each server up, starts this
+checkout's Overture and works through what people do:
+
+- **Collections** are created across libraries, changed, filled with more
+  members than one request holds, deleted on a server and made again. On Plex
+  the same is done with a smart collection.
+- **Art and themes** are sent to a collection and a title. A stand-in for
+  yt-dlp makes the theme, so nothing depends on YouTube.
+- **A second sync** finds and changes nothing.
+- **A server that is down** during a sync leaves the others up to date, is named
+  as behind, and catches up once it is back. This needs two servers.
+
+Each step reads the server itself back. Then Overture's own client of each
+server and the checks below run too. The report and every log are in
+`.verify/`. The images are pinned in `scripts/verify/compose.yaml`; Plex needs
+no account, as a proxy beside it leaves out the token it would refuse.
+
+Real libraries vary more than a generated one. To read a synced instance and
+its servers, without changing either:
 
 ```sh
 OVERTURE_API_KEY=key PLEX_TOKEN=... JELLYFIN_API_KEY=... EMBY_API_KEY=... \
-  uv run python -m scripts.verify http://localhost:5885 \
+  uv run python -m scripts.verify address http://localhost:5885 \
   --plex https://plex.local:32400 --jellyfin http://jellyfin.local:8096 \
   --emby http://emby.local:8096 --report verify.md
 ```
@@ -124,16 +150,9 @@ It checks, reporting each failure and carrying on:
 - **Collections**: each managed collection's rule selects as many titles as its
   server copies hold.
 
-It is read-only: Overture is reached with an API key, and each server only gets
-GET requests. With `--write` it also creates, edits and deletes temporary "zz
-Overture verify" collections on each server, and reads back how the server kept
-their members, order, texts, locks and images. A server that is not given, or
-one of several of its kind, is checked through Overture alone. Give
-Overture's own address rather than a proxy, which may throttle its many reads.
-
-Run it before each release and after changing
-`src/overture/services/collections/` or `src/overture/media_servers/`, and turn
-each problem it reports into a test.
+A server that is not given, or one of several of its kind, is checked through
+Overture alone. Give Overture's own address rather than a proxy, which may
+throttle its many reads. Turn each problem either command reports into a test.
 
 ### Testing the tests
 
@@ -144,15 +163,23 @@ fast-check in the frontend) try many inputs; `FUZZ_EXAMPLES=1000` asks for
 more.
 
 Mutation testing changes the backend code and checks that a test fails: it
-finds tests that run a line but check nothing. It is slow, so run it on what
-you changed:
+finds tests that run a line but check nothing. No scheduled job runs it,
+because each surviving change needs a decision. Run it on the modules you
+changed:
 
 ```sh
-uv run mutmut run "overture.utils.cron*"     # then: uv run mutmut results
+uv run mutmut run "overture.utils.cron*"
+uv run mutmut results | grep survived
+uv run mutmut show overture.utils.cron.x_next_run_after__mutmut_1   # one change
 ```
 
-A surviving change needs a test that catches it, unless it behaves like the
-original or only rewords a message.
+The first run takes a few minutes longer, as it records which tests reach
+which function in `mutants/`; delete that folder to start afresh.
+
+A surviving change needs a test that catches it, or shows code nothing
+needs. Leave one that behaves like the original, only rewords a message, or
+only makes the same answer slower. Do not write a test that repeats the code
+or its wording to catch it.
 
 ## Dependencies
 

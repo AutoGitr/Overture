@@ -1,7 +1,5 @@
 """Reading collections as clients see them."""
 
-lazy from collections.abc import Sequence
-
 lazy from overture.catalog_contract.contract import Entry, entry_file_stem
 lazy from overture.db.ledger import (
     Destination,
@@ -10,7 +8,7 @@ lazy from overture.db.ledger import (
     dimensions,
     read_asset,
 )
-lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.media_collection import CollectionCopy, MediaCollection
 lazy from overture.db.models.settings import AppSettings, get_app_settings
 lazy from overture.db.stored import stored_id
 lazy from overture.domain import (
@@ -46,8 +44,10 @@ lazy from overture.services.collection_policy.themes import (
 )
 lazy from overture.services.collections.access import (
     CollectionAccess,
+    CollectionServers,
     catalog_collections,
 )
+lazy from overture.services.collections.display import displayed
 lazy from overture.services.collections.membership import display_order
 lazy from overture.services.collections.rules import criteria_of, rule_read
 lazy from overture.services.records import database_record
@@ -58,7 +58,7 @@ lazy from overture.utils.image import has_incorrect_aspect_ratio
 
 
 def _server_image(
-    row: MediaCollection, kind: ServerAsset, lead: CollectionLibrary | None
+    row: MediaCollection, kind: ServerAsset, lead: CollectionCopy | None
 ) -> str | None:
     """The server's own reference to the image the lead copy shows."""
     if lead is None:
@@ -73,7 +73,7 @@ def collection_metadata_issues(row: MediaCollection) -> list[MetadataIssue]:
     """The gaps in a collection's metadata: a TMDB collection and a server copy."""
     found = {
         MetadataIssue.NO_TMDB_ID: row.tmdb_collection_id is None,
-        MetadataIssue.NO_SERVER_ID: not row.copies,
+        MetadataIssue.NO_SERVER_ID: not row.placed,
     }
     return [issue for issue in MetadataIssue if found.get(issue)]
 
@@ -83,16 +83,13 @@ def collection_read(
     catalog: Entry | None,
     policy: CollectionPolicy,
     *,
-    copies: Sequence[CollectionLibrary],
+    servers: CollectionServers,
     settings: AppSettings,
 ) -> CollectionRead:
-    """Map a stored collection, its catalog entry and its policy to public output.
-
-    *copies* holds a part for each server copy on the configured servers, the lead
-    first.
-    """
-    lead = copies[0] if copies else None
+    """Map a stored collection, its catalog entry and its policy to public output."""
+    lead = servers.lead(row)
     rule = row.rule
+    text = displayed(row, policy)
     return CollectionRead(
         id=stored_id(row),
         assets=assets_read(row),
@@ -102,13 +99,12 @@ def collection_read(
         ),
         kind=row.kind,
         title=row.title,
-        summary=row.summary,
-        sort_title=row.sort_title,
+        summary=text.summary,
+        sort_title=text.sort_title,
         collection_group=row.group_name,
         order_type=row.order_type,
-        withheld=not copies,
+        withheld=lead is None,
         metadata_issues=collection_metadata_issues(row),
-        unsynced=row.unsynced,
         managed=rule is not None,
         sync_failed=bool(rule and rule.last_error),
         last_rule_sync=rule.last_synced_at if rule else None,
@@ -127,15 +123,13 @@ def collection_read(
         copies=[
             CollectionCopyRead(
                 server_id=copy.server_id,
-                server_item_id=copy.copy_id,
-                library_ids=[
-                    part.library_id
-                    for part in row.libraries
-                    if (part.server_id, part.server_item_id)
-                    == (copy.server_id, copy.server_item_id)
-                ],
+                server_item_id=copy.server_item_id,
+                library_ids=list(copy.library_ids),
+                state=standing.state,
+                reason=standing.reason,
             )
-            for copy in copies
+            for copy in servers.copies(row)
+            for standing in [servers.standing(row, policy, copy)]
         ],
         monitored=row.monitored,
         tmdb_collection_id=row.tmdb_collection_id,
@@ -192,7 +186,7 @@ class CollectionReader:
                 row,
                 catalog.get(row.tmdb_collection_id or 0),
                 resolve_policy(settings, row.group, row.rule),
-                copies=self._access.servers.held_copies(row),
+                servers=self._access.servers,
                 settings=settings,
             )
             for row in rows
@@ -252,7 +246,7 @@ class CollectionReader:
                 row,
                 entry,
                 policy,
-                copies=self._access.servers.held_copies(row),
+                servers=self._access.servers,
                 settings=settings,
             ).model_dump(),
             effective_sync_mode=policy.sync_mode,
@@ -292,6 +286,6 @@ class CollectionReader:
         provider = self._access.provider_registry.get(lead.server_id)
         return await self._images.proxy(
             await provider.collection_image_url(
-                lead.copy_id, art_type, size, current_url=current_url
+                lead.held_id, art_type, size, current_url=current_url
             )
         )

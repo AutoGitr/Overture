@@ -7,7 +7,7 @@ lazy from pathlib import Path
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.db.ledger import Destination
-lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.media_collection import CollectionCopy, MediaCollection
 lazy from overture.domain import (
     CatalogMediaType,
     DeliveryChannel,
@@ -49,12 +49,12 @@ def collection_themes_unavailable(
     return None if None in reasons else reasons[0]
 
 
-def copy_part(row: MediaCollection, destination: Destination) -> CollectionLibrary:
+def copy_at(row: MediaCollection, destination: Destination) -> CollectionCopy:
     """Return the copy of *row* a server-copy destination names."""
     return next(
-        part
-        for part in row.copies
-        if (part.server_id, part.server_item_id) == destination.key
+        copy
+        for copy in row.placed
+        if (copy.server_id, copy.server_item_id) == destination.key
     )
 
 
@@ -64,7 +64,7 @@ class ThemeFolder:
 
     destination: Destination
     provider: Provider
-    part: CollectionLibrary
+    copy: CollectionCopy
     path: Path
 
 
@@ -76,9 +76,9 @@ async def theme_folder(
     Raises:
         ConflictError: When the folder cannot be used.
     """
-    part = copy_part(row, destination)
-    path = await owned_thread(collection_folder, provider.server, part.server_path)
-    return ThemeFolder(destination, provider, part, path)
+    copy = copy_at(row, destination)
+    path = await owned_thread(collection_folder, provider.server, copy.server_path)
+    return ThemeFolder(destination, provider, copy, path)
 
 
 async def theme_folders(
@@ -110,7 +110,7 @@ async def collection_theme_unavailable(
     """
     if reason := collection_themes_unavailable(provider_registry.providers()):
         return reason
-    if not row.copies:
+    if not row.placed:
         return None
     if not collection_destinations(row, ServerAsset.THEME, provider_registry):
         return "None of the servers holding the collection can store its theme"

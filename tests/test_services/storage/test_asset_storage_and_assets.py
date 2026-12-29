@@ -153,6 +153,15 @@ def test_probe_season_folder_prefers_common_sonarr_names(storage: AssetStorage) 
         assert storage.probe_season_folder(str(root), 2) is None
 
 
+@pytest.mark.parametrize("name", ["Specials", "Season 00", "Season00"])
+def test_probe_season_folder_finds_specials_by_each_common_name(
+    storage: AssetStorage, tmp_path: Path, name: str
+) -> None:
+    (tmp_path / name).mkdir()
+
+    assert storage.probe_season_folder(str(tmp_path), 0) == str(tmp_path / name)
+
+
 def test_write_file_requires_existing_parent_and_returns_hash() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp) / "poster.jpg"
@@ -177,11 +186,13 @@ def test_write_file_leaves_one_file_per_art_slot() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         (folder / "poster.jpg").write_bytes(JPEG)
+        (folder / "poster.jpeg").write_bytes(JPEG)
         (folder / "background.jpg").write_bytes(JPEG)
 
         media_files.write_file(str(folder / "poster.png"), PNG, tmp)
 
         assert not (folder / "poster.jpg").exists()
+        assert not (folder / "poster.jpeg").exists()
         assert (folder / "poster.png").read_bytes() == PNG
         assert (folder / "background.jpg").is_file()
 
@@ -440,3 +451,35 @@ def test_a_server_reading_only_season_folders_finds_no_poster_without_one(
     )
 
     assert found is None
+
+
+def test_every_season_poster_the_servers_read_is_found(
+    app_config: Settings, tmp_path: Path
+) -> None:
+    # Jellyfin reads none without a season folder, which leaves Plex's to find.
+    app_config.MEDIA_SERVERS = (
+        server_of(app_config, ServerType.JELLYFIN),
+        server_of(app_config, ServerType.PLEX),
+    )
+    storage = AssetStorage(app_config=app_config)
+
+    def written(season_num: int) -> list[Path]:
+        paths = storage.resolve_art_paths(
+            str(tmp_path), ArtType.SEASON_POSTER, season_num=season_num
+        )
+        for path in paths:
+            Path(path).write_bytes(b"poster")
+        return [Path(path) for path in paths]
+
+    def found(season_num: int) -> list[Path]:
+        season = Season(media_item_id=1, season_num=season_num)
+        return storage.season_poster_paths(str(tmp_path), season, listing=None)
+
+    assert written(1) == found(1) == [tmp_path / "Season01.jpg"]
+    # Every server names the poster of the specials alike.
+    assert written(0) == found(0) == [tmp_path / "season-specials-poster.jpg"]
+
+    folder = tmp_path / "Season 01"
+    folder.mkdir()
+    assert written(1) == [folder / "poster.jpg", folder / "Season01.jpg"]
+    assert found(1) == [folder / "poster.jpg", folder / "Season01.jpg"]

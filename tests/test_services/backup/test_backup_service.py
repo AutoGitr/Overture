@@ -154,6 +154,7 @@ async def test_manual_backup_success_announces_and_lists_the_saved_file(
     assert completed["finished_at"] is not None
     listed = await backup_service.list_backups()
     assert [entry.filename for entry in listed.backups] == [response.filename]
+    assert listed.directory == str(backup_service.store.directory)
 
 
 @pytest.mark.parametrize("cancel", [False, True])

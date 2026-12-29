@@ -45,6 +45,7 @@ lazy from overture.services.collections.access import (
 )
 lazy from overture.services.collections.arr_requests import CollectionArr
 lazy from overture.services.collections.membership import Membership
+lazy from overture.services.collections.state import STEP_CHOICES
 lazy from overture.services.collections.themes import CollectionThemes
 lazy from overture.services.needs import apply_needs
 lazy from overture.utils.errors import UpstreamError
@@ -67,7 +68,7 @@ class SyncedCollection:
     @property
     def on_server(self) -> bool:
         """Whether a media server holds a copy of the collection."""
-        return bool(self.row.copies)
+        return bool(self.row.placed)
 
 
 #: What a sync does beyond membership, for the collection it synced.
@@ -236,12 +237,12 @@ class PostSync:
         self._assets = assets
         self._arr = arr
 
-    async def run(self, collection_id: int) -> list[str]:
+    async def run(self, collection_id: int) -> dict[str, str]:
         """Run what a sync does beyond membership, each step whatever the others do.
 
         The collection's assets are placed on the copies it has now, so each
         step delivers to every copy that lacks its content. Returns the steps
-        that failed, each with why.
+        that failed, by name, each with why.
         """
         async with self._access.database.write_session() as session:
             row = await self._access.require(session, collection_id)
@@ -255,33 +256,36 @@ class PostSync:
                 policy=await self._access.policy(session, row.group, row.rule),
                 members=await CollectionItemRepository(session).members(collection_id),
             )
-        failures: list[str] = []
+        failures: dict[str, str] = {}
         for name, step in self._steps(synced):
             done = await attempt(f"{name} of collection {collection_id}", step(synced))
             if isinstance(done, Failure):
-                failures.append(f"{name} failed: {done.reason}")
+                failures[name] = done.reason
         return failures
 
     def _steps(self, synced: SyncedCollection) -> Iterator[tuple[str, Step]]:
         """What *synced* asks for, each step named as the sync's log does."""
         policy = synced.policy
-        on_plex = synced.on_server and bool(self._plex_parts(synced.row))
+        on_plex = bool(self._plex_parts(synced.row))
         arr = self._arr.configured_for(synced.row.media_types)
         if synced.on_server:
             yield "Automatic assets", self._assets.run
         if policy.member_label and on_plex:
-            yield "Member label", self._label_members
+            yield STEP_CHOICES["member_label"], self._label_members
         if policy.arr_tag and arr:
             yield "Member tag", self._tag_members
         if policy.request_missing and arr:
             yield "Request missing", self._request_missing
         if policy.home_order is not None and on_plex:
-            yield "Home order", self._order_home
+            yield STEP_CHOICES["home_order"], self._order_home
 
     def _plex_parts(self, row: MediaCollection) -> list[CollectionLibrary]:
-        """Its libraries on Plex servers, which keep labels and Home rows."""
+        """The libraries Plex holds it in, which keep labels and Home rows."""
         return [
-            part for part in row.libraries if self._access.servers.plex(part.library_id)
+            part
+            for copy in row.placed
+            if self._access.servers.is_plex(copy)
+            for part in copy.libraries
         ]
 
     async def _marked(
@@ -347,22 +351,25 @@ class PostSync:
         async with self._access.database.read_session() as session:
             defaults = await get_app_settings(session)
             promoted = [
-                (home_order, row.title.casefold(), part)
+                (policy.home_order, row.title.casefold(), copy)
                 for row in await CollectionRepository(session).list_all()
-                if row.visible_home or row.visible_shared or row.visible_library
-                for home_order in [
-                    resolve_policy(defaults, row.group, row.rule).home_order
-                ]
-                if home_order is not None
-                for part in row.libraries
+                if row.rule is not None
+                for policy in [resolve_policy(defaults, row.group, row.rule)]
+                if policy.home_order is not None
+                and (
+                    policy.visible_home
+                    or policy.visible_shared
+                    or policy.visible_library
+                )
+                for copy in row.placed
             ]
         promoted.sort(key=lambda entry: entry[:2])
         for library_id in {part.library_id for part in self._plex_parts(synced.row)}:
             await self._access.servers.smart(library_id).order_hubs(
                 library_id,
                 [
-                    part.server_item_id
-                    for _, _, part in promoted
-                    if part.library_id == library_id and part.server_item_id
+                    copy.held_id
+                    for _, _, copy in promoted
+                    if library_id in copy.library_ids
                 ],
             )

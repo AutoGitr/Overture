@@ -116,23 +116,15 @@ export class CollectionGroupForm extends PolicyForm {
     this.current.order_type = dimension.order_type;
   }
 
-  /** Save the group as *name*, throwing why it could not be; a *newSet* never replaces another. */
-  async submit(name: string, newSet = false): Promise<void> {
-    const path = { name };
-    const saved = await this.request.mutateAsync({
-      path,
-      query: { new_set: newSet },
-      body: $state.snapshot(this.current),
-    });
-    queryClient.setQueryData(getCollectionGroupPolicyQueryKey({ path }), saved);
-    // What was saved becomes what unsaved edits are compared with.
-    this.reset(saved);
-  }
-
-  /** Save an existing group as *name*, saying why it could not be. */
+  /** Save the group as *name*, saying why it could not be. */
   async save(name: string): Promise<boolean> {
-    return this.busy
-      ? false
-      : this.feedback.attempt(`Could not save "${name}"`, async () => this.submit(name));
+    if (this.busy) return false;
+    return this.feedback.attempt(`Could not save "${name}"`, async () => {
+      const path = { name };
+      const saved = await this.request.mutateAsync({ path, body: $state.snapshot(this.current) });
+      queryClient.setQueryData(getCollectionGroupPolicyQueryKey({ path }), saved);
+      // What was saved becomes what unsaved edits are compared with.
+      this.reset(saved);
+    });
   }
 }

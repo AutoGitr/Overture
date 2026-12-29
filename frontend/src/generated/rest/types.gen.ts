@@ -4,6 +4,52 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+/**
+ * AddedCollection
+ *
+ * What became of one collection or set to create.
+ */
+export type AddedCollection = {
+    art_error: PublicText | null;
+    /**
+     * Collection Id
+     */
+    collection_id: number | null;
+    error: PublicText | null;
+    /**
+     * Group
+     */
+    group: string | null;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
+ * AddedCollections
+ *
+ * What became of each collection and set, in the order they were sent.
+ */
+export type AddedCollections = {
+    /**
+     * Items
+     */
+    items: Array<AddedCollection>;
+};
+
+export type AdditionInput = ({
+    kind: 'collection';
+} & NewCollectionInput) | ({
+    kind: 'set';
+} & NewSetInput);
+
+export type AdditionOutput = ({
+    kind: 'collection';
+} & NewCollectionOutput) | ({
+    kind: 'set';
+} & NewSetOutput);
+
 export type Agreement = 'matching' | 'different';
 
 /**
@@ -2101,6 +2147,18 @@ export type CatalogSyncStats = {
 };
 
 /**
+ * CollectionAdditions
+ *
+ * Collections and sets to create, each on its own.
+ */
+export type CollectionAdditions = {
+    /**
+     * Items
+     */
+    items: Array<AdditionInput>;
+};
+
+/**
  * CollectionAdoptionRequest
  *
  * The group a collection joins when Overture adopts it.
@@ -2169,13 +2227,14 @@ export type CollectionCapabilities = {
 /**
  * CollectionCopyRead
  *
- * One media server's collection holding the collection's members.
+ * What one media server has of a collection.
  */
 export type CollectionCopyRead = {
     /**
      * Library Ids
      */
     library_ids: Array<string>;
+    reason: PublicText | null;
     /**
      * Server Id
      */
@@ -2183,7 +2242,8 @@ export type CollectionCopyRead = {
     /**
      * Server Item Id
      */
-    server_item_id: string;
+    server_item_id: string | null;
+    state: CopyState;
 };
 
 /**
@@ -2386,10 +2446,6 @@ export type CollectionDetail = {
      * Tmdb Collection Id
      */
     tmdb_collection_id: number | null;
-    /**
-     * Unsynced
-     */
-    unsynced: boolean;
     /**
      * Withheld
      */
@@ -2814,7 +2870,7 @@ export type CollectionKind = 'regular' | 'smart' | 'separator';
  * A rule being edited, to recommend the collection kind for.
  */
 export type CollectionKindRequest = {
-    rule: CollectionRuleWrite;
+    rule: CollectionRuleWriteInput;
 };
 
 /**
@@ -2960,7 +3016,7 @@ export type CollectionPosterStyle = 'individual' | 'matte' | 'overlay';
  *
  * Collections, sets and groups that can be added to any install.
  */
-export type CollectionPresetFileInput = {
+export type CollectionPresetFile = {
     /**
      * Collections
      */
@@ -2974,27 +3030,6 @@ export type CollectionPresetFileInput = {
      * Preset Version
      */
     preset_version?: number;
-};
-
-/**
- * CollectionPresetFile
- *
- * Collections, sets and groups that can be added to any install.
- */
-export type CollectionPresetFileOutput = {
-    /**
-     * Collections
-     */
-    collections: Array<PortableCollectionOutput>;
-    /**
-     * Groups
-     */
-    groups: Array<PortableGroupOutput>;
-    preset: PresetMetadataOutput | null;
-    /**
-     * Preset Version
-     */
-    preset_version: number;
 };
 
 /**
@@ -3019,7 +3054,7 @@ export type CollectionPreviewRequest = {
      * Collection Id
      */
     collection_id?: number | null;
-    rule: CollectionRuleWrite;
+    rule: CollectionRuleWriteInput;
 };
 
 /**
@@ -3130,10 +3165,6 @@ export type CollectionRead = {
      * Tmdb Collection Id
      */
     tmdb_collection_id: number | null;
-    /**
-     * Unsynced
-     */
-    unsynced: boolean;
     /**
      * Withheld
      */
@@ -3283,7 +3314,7 @@ export type CollectionRuleRead = {
  *
  * Each library's criteria, which decide membership, and policy overrides.
  */
-export type CollectionRuleWrite = {
+export type CollectionRuleWriteInput = {
     active_end_mmdd?: SeasonalDate | null;
     active_start_mmdd?: SeasonalDate | null;
     arr_tag?: MemberTagFormat | null;
@@ -3360,6 +3391,90 @@ export type CollectionRuleWrite = {
      * Visible Shared
      */
     visible_shared?: boolean | null;
+};
+
+/**
+ * CollectionRuleWrite
+ *
+ * Each library's criteria, which decide membership, and policy overrides.
+ */
+export type CollectionRuleWriteOutput = {
+    active_end_mmdd: SeasonalDate | null;
+    active_start_mmdd: SeasonalDate | null;
+    arr_tag: MemberTagFormat | null;
+    /**
+     * Auto Art
+     */
+    auto_art: Array<AutoArtSource> | null;
+    /**
+     * Auto Match Theme
+     */
+    auto_match_theme: boolean | null;
+    /**
+     * Backgrounds
+     */
+    backgrounds: boolean | null;
+    collection_filtering: CollectionFiltering | null;
+    collection_mode: CollectionMode | null;
+    /**
+     * Delete Below Minimum
+     */
+    delete_below_minimum: boolean | null;
+    /**
+     * Delete When Inactive
+     */
+    delete_when_inactive: boolean | null;
+    generated_style: ArtStyle | null;
+    /**
+     * Generated Title Only
+     */
+    generated_title_only: boolean | null;
+    /**
+     * Home Order
+     */
+    home_order: number | null;
+    /**
+     * Libraries
+     */
+    libraries: Array<CollectionLibraryCriteriaOutput>;
+    /**
+     * Limit
+     */
+    limit: number | null;
+    member_label: MemberTagFormat | null;
+    minimum_items: MinimumItems | null;
+    order_type: CollectionOrder | null;
+    /**
+     * Overturedb Posters
+     */
+    overturedb_posters: Array<CollectionPosterStyle> | null;
+    /**
+     * Request Missing
+     */
+    request_missing: boolean | null;
+    /**
+     * Smart
+     */
+    smart: boolean;
+    sort_title_format: SortTitleFormat | null;
+    summary_format: SummaryFormat | null;
+    sync_mode: SyncMode | null;
+    /**
+     * Themes
+     */
+    themes: boolean | null;
+    /**
+     * Visible Home
+     */
+    visible_home: boolean | null;
+    /**
+     * Visible Library
+     */
+    visible_library: boolean | null;
+    /**
+     * Visible Shared
+     */
+    visible_shared: boolean | null;
 };
 
 /**
@@ -3491,7 +3606,7 @@ export type CollectionUpdatedEvent = {
  */
 export type CollectionWrite = {
     collection_group?: GroupName | null;
-    rule?: CollectionRuleWrite | null;
+    rule?: CollectionRuleWriteInput | null;
     /**
      * Title
      */
@@ -3546,6 +3661,13 @@ export type ContributionIssue = {
      */
     url: string | null;
 };
+
+/**
+ * CopyState
+ *
+ * How a media server's copy of a collection compares with Overture's choices.
+ */
+export type CopyState = 'synced' | 'behind' | 'unconfirmed';
 
 /**
  * Coverage
@@ -4917,6 +5039,94 @@ export type Monitored = {
 };
 
 /**
+ * NewCollection
+ *
+ * A collection to create, and what it was filled in from, if anything.
+ */
+export type NewCollectionInput = {
+    collection_group?: GroupName | null;
+    /**
+     * Kind
+     */
+    kind: 'collection';
+    preset_id?: PresetId | null;
+    rule: CollectionRuleWriteInput;
+    source?: PortableCollectionInput | null;
+    source_group?: PortableGroupInput | null;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Tmdb Collection Id
+     */
+    tmdb_collection_id?: number | null;
+};
+
+/**
+ * NewCollection
+ *
+ * A collection to create, and what it was filled in from, if anything.
+ */
+export type NewCollectionOutput = {
+    collection_group: GroupName | null;
+    /**
+     * Kind
+     */
+    kind: 'collection';
+    preset_id: PresetId | null;
+    rule: CollectionRuleWriteOutput;
+    source: PortableCollectionOutput | null;
+    source_group: PortableGroupOutput | null;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Tmdb Collection Id
+     */
+    tmdb_collection_id: number | null;
+};
+
+/**
+ * NewSet
+ *
+ * A set to create in a group, and what it was filled in from, if anything.
+ *
+ * The group may exist, but not as a set; it keeps the defaults it has
+ * wherever *policy* leaves one null.
+ */
+export type NewSetInput = {
+    group: RequiredGroupName;
+    /**
+     * Kind
+     */
+    kind: 'set';
+    policy: CollectionGroupPolicyInput;
+    preset_id?: PresetId | null;
+    source?: PortableGroupInput | null;
+};
+
+/**
+ * NewSet
+ *
+ * A set to create in a group, and what it was filled in from, if anything.
+ *
+ * The group may exist, but not as a set; it keeps the defaults it has
+ * wherever *policy* leaves one null.
+ */
+export type NewSetOutput = {
+    group: RequiredGroupName;
+    /**
+     * Kind
+     */
+    kind: 'set';
+    policy: CollectionGroupPolicyOutput;
+    preset_id: PresetId | null;
+    source: PortableGroupOutput | null;
+};
+
+/**
  * NotificationRuleRead
  *
  * When runs of one kind are announced, and how the kind is named.
@@ -5320,21 +5530,37 @@ export type PresetImage = {
 };
 
 /**
+ * PresetItem
+ *
+ * One collection or set of a preset or file.
+ */
+export type PresetItem = {
+    addition: AdditionOutput | null;
+    /**
+     * Kind
+     */
+    kind: 'collection' | 'set';
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
  * PresetListing
  *
- * One OvertureDB preset in the gallery.
+ * One OvertureDB preset, or a file, and what it offers.
  */
 export type PresetListing = {
-    file: CollectionPresetFileOutput;
     /**
      * Id
      */
     id: string;
-    preset: PresetMetadataOutput | null;
     /**
-     * Preview Url
+     * Items
      */
-    preview_url: string | null;
+    items: Array<PresetItem>;
+    preset: PresetMetadataOutput | null;
     /**
      * Setup
      */
@@ -5427,24 +5653,6 @@ export type PresetRefusal = {
 };
 
 export type PresetTag = string;
-
-/**
- * PresetUseCreate
- *
- * Keep track of the OvertureDB preset item a collection or set was saved from.
- */
-export type PresetUseCreate = {
-    /**
-     * Collection Id
-     */
-    collection_id?: number | null;
-    group?: GroupName | null;
-    /**
-     * Item
-     */
-    item: string;
-    preset_id: PresetId;
-};
 
 /**
  * PresetUseRead
@@ -8484,14 +8692,7 @@ export type SaveCollectionGroupPolicyData = {
          */
         name: string;
     };
-    query?: {
-        /**
-         * New Set
-         *
-         * Create a set; refuse a group that already is one
-         */
-        new_set?: boolean;
-    };
+    query?: never;
     url: '/api/collection-groups/{name}';
 };
 
@@ -8588,14 +8789,14 @@ export type ListCollectionsResponses = {
 
 export type ListCollectionsResponse = ListCollectionsResponses[keyof ListCollectionsResponses];
 
-export type CreateCollectionData = {
-    body: CollectionWrite;
+export type CreateCollectionsData = {
+    body: CollectionAdditions;
     path?: never;
     query?: never;
     url: '/api/collections';
 };
 
-export type CreateCollectionErrors = {
+export type CreateCollectionsErrors = {
     /**
      * The body is not text in the declared encoding
      */
@@ -8630,16 +8831,16 @@ export type CreateCollectionErrors = {
     503: ErrorResponse;
 };
 
-export type CreateCollectionError = CreateCollectionErrors[keyof CreateCollectionErrors];
+export type CreateCollectionsError = CreateCollectionsErrors[keyof CreateCollectionsErrors];
 
-export type CreateCollectionResponses = {
+export type CreateCollectionsResponses = {
     /**
      * Successful Response
      */
-    200: CollectionDetail;
+    200: AddedCollections;
 };
 
-export type CreateCollectionResponse = CreateCollectionResponses[keyof CreateCollectionResponses];
+export type CreateCollectionsResponse = CreateCollectionsResponses[keyof CreateCollectionsResponses];
 
 export type GetCollectionArrOptionsData = {
     body?: never;
@@ -9113,7 +9314,7 @@ export type ExportCollectionPresetResponses = {
 export type ExportCollectionPresetResponse = ExportCollectionPresetResponses[keyof ExportCollectionPresetResponses];
 
 export type ReadCollectionPresetFileData = {
-    body: CollectionPresetFileInput;
+    body: CollectionPresetFile;
     path?: never;
     query?: never;
     url: '/api/collections/presets/file';
@@ -9264,63 +9465,6 @@ export type ListPresetUsesResponses = {
 
 export type ListPresetUsesResponse = ListPresetUsesResponses[keyof ListPresetUsesResponses];
 
-export type RecordPresetUseData = {
-    body: PresetUseCreate;
-    path?: never;
-    query?: never;
-    url: '/api/collections/presets/uses';
-};
-
-export type RecordPresetUseErrors = {
-    /**
-     * The body is not text in the declared encoding
-     */
-    400: ErrorResponse;
-    /**
-     * Not signed in, or the API key is not valid
-     */
-    401: ErrorResponse;
-    /**
-     * An API key asked for a change, or the CSRF token is missing
-     */
-    403: ErrorResponse;
-    /**
-     * No such collection, group or preset item
-     */
-    404: ErrorResponse;
-    /**
-     * No media server is configured
-     */
-    409: ErrorResponse;
-    /**
-     * The body is larger than the route accepts
-     */
-    413: ErrorResponse;
-    /**
-     * The request breaks the schema or a rule
-     */
-    422: ErrorResponse | ValidationErrorResponse;
-    /**
-     * OvertureDB's presets could not be read
-     */
-    502: ErrorResponse;
-    /**
-     * A media server is unavailable
-     */
-    503: ErrorResponse;
-};
-
-export type RecordPresetUseError = RecordPresetUseErrors[keyof RecordPresetUseErrors];
-
-export type RecordPresetUseResponses = {
-    /**
-     * Successful Response
-     */
-    200: PresetUseRead;
-};
-
-export type RecordPresetUseResponse = RecordPresetUseResponses[keyof RecordPresetUseResponses];
-
 export type ReviewPresetUseData = {
     body: PresetUseReview;
     path?: never;
@@ -9342,7 +9486,7 @@ export type ReviewPresetUseErrors = {
      */
     403: ErrorResponse;
     /**
-     * No such collection, group or preset item
+     * No such collection or group, or it was saved from no preset
      */
     404: ErrorResponse;
     /**

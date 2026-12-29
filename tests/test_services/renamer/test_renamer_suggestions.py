@@ -207,9 +207,106 @@ def test_a_scan_looks_only_for_the_assets_it_is_asked_for(
             )
         ]
 
+    assert found(tmp_path, ServerAsset.POSTER) == ["cover.jpg"]
+    assert found(tmp_path, ServerAsset.BACKGROUND) == []
     assert found(tmp_path, ServerAsset.SEASON_POSTER) == []
     assert found(tmp_path, ServerAsset.THEME) == ["song.mp3"]
     assert found(tmp_path / "gone", ServerAsset.THEME) == []
+
+
+def test_a_suggestion_says_what_the_file_is_and_where_it_goes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+) -> None:
+    configure(app_config, type=ServerType.PLEX)
+    issues = _scan(
+        tmp_path,
+        monkeypatch,
+        {
+            # Folders that hold no season come before, between and after two.
+            "Extras/cover.jpg": POSTER,
+            "Season 01/cover.PNG": POSTER,
+            "Season 02/IMG_1.jpg": POSTER,
+            "Season 02/banner.jpg": POSTER,
+            "Season 02/still.jpg": BACKGROUND,
+            "Season 03/season3.jpg": POSTER,
+            "folder.PNG": POSTER,
+        },
+        app_config=app_config,
+    )
+
+    # An image is renamed, never converted, so it keeps its format.
+    assert issues["folder.PNG"] == AssetIssue(
+        folder=str(tmp_path),
+        current_path=str(tmp_path / "folder.PNG"),
+        current_filename="folder.PNG",
+        suggested_path=str(tmp_path / "poster.png"),
+        suggested_filename="poster.png",
+        type=ServerAsset.POSTER,
+        conflict=False,
+        width=POSTER[0],
+        height=POSTER[1],
+        potential_false_positive=False,
+    )
+    first = tmp_path / "Season 01"
+    assert issues["cover.PNG"] == AssetIssue(
+        folder=str(first),
+        current_path=str(first / "cover.PNG"),
+        current_filename="cover.PNG",
+        suggested_path=str(first / "Season01.png"),
+        suggested_filename="Season01.png",
+        type=ServerAsset.SEASON_POSTER,
+        conflict=False,
+        width=POSTER[0],
+        height=POSTER[1],
+        potential_false_positive=False,
+        season_num=1,
+    )
+    # Only its shape says this one is a poster.
+    assert issues["IMG_1.jpg"].potential_false_positive is True
+    assert issues["IMG_1.jpg"].season_num == 2
+    assert issues["season3.jpg"].potential_false_positive is False
+    assert issues.keys() == {"folder.PNG", "cover.PNG", "IMG_1.jpg", "season3.jpg"}
+
+
+def test_a_folder_named_as_an_image_is_no_poster(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, app_config: Settings
+) -> None:
+    (tmp_path / "Season 01" / "cover.jpg").mkdir(parents=True)
+    (tmp_path / "Season 02").write_bytes(b"")
+
+    issues = _scan(tmp_path, monkeypatch, {}, app_config=app_config)
+
+    assert issues == {}
+
+
+def test_folders_are_scanned_movies_first_by_name_whatever_their_case(
+    tmp_path: Path,
+) -> None:
+    names = {"m2": ["b", "A"], "M1": ["Z"], "shows": ["C"]}
+    for root, folders in names.items():
+        for folder in folders:
+            (tmp_path / root / folder).mkdir(parents=True)
+    (tmp_path / "m2" / "file.txt").write_bytes(b"")
+
+    def path(name: str) -> str:
+        return str(tmp_path / name)
+
+    roots = scan.folders_in_roots(
+        [path("m2"), path("gone"), path("M1")], [path("shows")]
+    )
+    assert roots == [
+        (path("M1/Z"), MediaType.MOVIE),
+        (path("m2/A"), MediaType.MOVIE),
+        (path("m2/b"), MediaType.MOVIE),
+        (path("shows/C"), MediaType.SHOW),
+    ]
+    # Titles chosen one by one come in the same order.
+    chosen = [
+        ("/shows/A", MediaType.SHOW),
+        ("/movies/b", MediaType.MOVIE),
+        ("/other/A", MediaType.MOVIE),
+    ]
+    assert scan.item_folders(chosen) == [chosen[2], chosen[1], chosen[0]]
 
 
 async def test_a_scan_of_chosen_titles_reports_each_folder_until_stopped(

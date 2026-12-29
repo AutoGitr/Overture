@@ -311,7 +311,7 @@ class ImageCache:
         # A staged file is a write that was interrupted, never an entry.
         for staging in (self._root / _STAGING, self._uploads / _UPLOAD_STAGING):
             # Only old ones go: a write may be staging one now.
-            for path in staged_leftovers(staging) if staging.is_dir() else []:
+            for path in staged_leftovers(staging):
                 removed += self._unlink_older(path, older_than)
         return removed
 

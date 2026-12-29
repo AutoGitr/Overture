@@ -72,6 +72,7 @@ def make_reconciler(
     *,
     publisher: EventPublisher | None = None,
     downloads: DownloadQueue | None = None,
+    asset_locks: KeyedLock[int | str] | None = None,
 ) -> LibraryReconciler:
     """A reconciler with real collaborators, quiet and idle unless given."""
     local_assets = make_local_assets(app_config=app_config, database=database)
@@ -79,7 +80,7 @@ def make_reconciler(
         publisher=publisher or NullEventPublisher(),
         local_assets=local_assets,
         downloads=downloads or idle_downloads(),
-        asset_locks=KeyedLock(),
+        asset_locks=asset_locks or KeyedLock(),
         app_config=app_config,
         database=database,
     )

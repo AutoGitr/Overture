@@ -9,6 +9,7 @@ import { syncSelection } from "../../../../lib/stores/syncSelection.svelte";
 import { uiState } from "../../../../lib/stores/uiState.svelte";
 import { heldRoute, mockFetchRoutes, sent } from "../../../helpers/fetch";
 import {
+  addedCollection,
   appSettings,
   collectionCapabilities,
   collectionDetail,
@@ -393,7 +394,7 @@ describe("collection management", () => {
     const { calls } = open({
       "/api/library/libraries": [movieLibrary, { ...movieLibrary, id: "other", title: "Other" }],
       "/api/library/items": { items: [...members, third] },
-      "/api/collections": detail,
+      "/api/collections": { items: [addedCollection()] },
     });
     expect(screen.queryByLabelText("Search members")).toBeNull();
     await screen.findByRole("checkbox", { name: "Movies" });
@@ -411,7 +412,7 @@ describe("collection management", () => {
     expect(screen.getByLabelText("Criteria condition 1 TMDB IDs")).toHaveValue("11");
     await fireEvent.click(screen.getByRole("button", { name: "Save and Sync" }));
     await waitFor(() =>
-      expect(sent(calls, "/api/collections")).toMatchObject({
+      expect(sent(calls, "/api/collections").items[0]).toMatchObject({
         title: "Saga",
         rule: {
           libraries: [
@@ -437,7 +438,7 @@ describe("collection management", () => {
       "/api/collections": () =>
         ++attempts === 1
           ? Response.json({ detail: "Create refused" }, { status: 422 })
-          : Response.json(detail),
+          : Response.json({ items: [addedCollection()] }),
     });
     await fireEvent.input(screen.getByLabelText("Title"), { target: { value: "Saga" } });
     await fireEvent.input(screen.getByRole("combobox", { name: "Group" }), {
@@ -662,8 +663,20 @@ describe("collection management", () => {
 
   it("links the collection's copies and its OvertureDB entry, and exports it", async () => {
     const copies = [
-      { server_id: 1, server_item_id: "a" },
-      { server_id: 2, server_item_id: "b" },
+      {
+        server_id: 1,
+        server_item_id: "a",
+        library_ids: ["1:movies"],
+        state: "unconfirmed",
+        reason: "Not confirmed until its next sync",
+      },
+      {
+        server_id: 2,
+        server_item_id: "b",
+        library_ids: ["2:movies"],
+        state: "behind",
+        reason: "Its last sync failed: refused",
+      },
     ];
     settingsState.load(
       appSettings({
@@ -674,7 +687,6 @@ describe("collection management", () => {
     const known = {
       ...detail,
       copies,
-      unsynced: true,
       tmdb_collection_id: 10,
       catalog_entry_key: "saga-10",
     } as never;
@@ -690,7 +702,11 @@ describe("collection management", () => {
       ],
       "/api/library/items": { items: [] },
     });
-    expect(await screen.findByText("Unsynced")).toBeInTheDocument();
+    expect(await screen.findByText("Jellyfin unsynced")).toHaveAttribute(
+      "title",
+      "Its last sync failed: refused",
+    );
+    expect(screen.getByText("Plex not confirmed")).toHaveAttribute("data-tone", "muted");
     expect(await screen.findByRole("link", { name: "Open in Plex" })).toHaveAttribute(
       "href",
       "https://plex.test/c/a",

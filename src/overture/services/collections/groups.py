@@ -1,11 +1,11 @@
 """Collection groups: their names, shared policy, set and members."""
 
 lazy import logging
+lazy from collections.abc import Iterable
 lazy from typing import Literal
 
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
-lazy from overture.collection_rules.fields import DIMENSIONS
 lazy from overture.collection_rules.formats import (
     GROUPED_SORT_TITLE,
     separator_sort_title,
@@ -50,7 +50,6 @@ lazy from overture.utils.errors import (
     InvalidRequestError,
 )
 lazy from overture.utils.failures import Failure, attempt
-lazy from overture.utils.time import utc_now
 
 logger = logging.getLogger(__name__)
 
@@ -79,14 +78,14 @@ def _policy(row: CollectionGroup) -> CollectionGroupPolicy:
     )
 
 
-def _joining(
-    body: CollectionGroupPolicy, held: CollectionGroupPolicy
+def filled(
+    policy: CollectionGroupPolicy, defaults: CollectionGroupPolicy
 ) -> CollectionGroupPolicy:
-    """What a new set saves into a group that has defaults of its own."""
-    blank = {name for name, value in body if value is None}
-    return body.model_copy(
-        update=held.model_dump(include=blank)
-        | {"separator": body.separator or held.separator}
+    """*policy* with *defaults* wherever it leaves a choice at Default."""
+    blank = {name for name, value in policy if value is None}
+    return policy.model_copy(
+        update=defaults.model_dump(include=blank - {"generator"})
+        | {"separator": policy.separator or defaults.separator}
     )
 
 
@@ -132,9 +131,6 @@ class CollectionGroups:
             group.name = replacement
             session.add(group)
             await self._separators.refuse_taken(session, group)
-            for row in await repo.group_members(group):
-                row.updated_at = utc_now()
-                session.add(row)
         self._access.changed()
         return StatusResponse(status=Status.OK)
 
@@ -190,7 +186,7 @@ class CollectionGroups:
                     f"{how} of collection {identity}",
                     self._adoption.orphan_locked(identity, set_removed=True)
                     if how == "orphan"
-                    else self._editor.delete_locked(row),
+                    else self._editor.delete_locked(row, "its group is deleted"),
                 )
             if isinstance(released, Failure):
                 errors[identity] = released.reason
@@ -208,7 +204,6 @@ class CollectionGroups:
             if row.generated_value is None:
                 continue
             row.leave_set()
-            row.updated_at = utc_now()
             session.add(row)
 
     async def _drop(self, group_id: int, move_to: str | None) -> None:
@@ -222,7 +217,6 @@ class CollectionGroups:
                 for row in members:
                     row.group = moved_to
                     row.leave_set()
-                    row.updated_at = utc_now()
                     session.add(row)
                 await session.flush()
                 await apply_needs(session, collections=members)
@@ -251,28 +245,41 @@ class CollectionGroups:
         return CollectionGroupPolicy() if row is None else _policy(row)
 
     async def save_policy(
-        self, name: str, body: CollectionGroupPolicy, *, new_set: bool = False
+        self, name: str, body: CollectionGroupPolicy
     ) -> CollectionGroupPolicy:
         """Save group defaults without replacing explicit collection overrides.
 
-        With *new_set*, the body creates a set, which never replaces another
-        and keeps the defaults its group already has where it leaves one null.
         A set's collections are made or updated in Overture as it is saved,
         as a collection is; a sync puts them on the servers.
-
-        Raises:
-            ConflictError: When *new_set* names a group that already is a set.
         """
         name = group_name(name)
+        async with self._access.asset_locks.acquire(COLLECTIONS_LOCK):
+            policy = await self.check_locked(name, body)
+            async with self._access.database.write_session() as session:
+                group = await self.store(session, name, policy)
+        await self.settle(group)
+        self._access.changed()
+        return policy
+
+    async def check_locked(
+        self, name: str, body: CollectionGroupPolicy, joining: Iterable[str] = ()
+    ) -> CollectionGroupPolicy:
+        """Return *body* as the group *name* can save it.
+
+        The caller holds the listing lock. *joining* names the libraries of a
+        collection that is to join the group with it.
+
+        Raises:
+            InvalidRequestError: For what the group's servers or sources cannot do.
+        """
+        types = await self._access.libraries.library_types(joining)
         async with self._access.database.read_session() as session:
             repo = CollectionRepository(session)
             group = await repo.group(name)
             members = await repo.group_members(group) if group else []
-            held = {media_type for row in members for media_type in row.media_types}
-            libraries = {library for row in members for library in row.library_ids}
-            if new_set and group is not None:
-                body = _joining(body, _policy(group))
             policy = await self._access.policy(session, body)
+        held = {media_type for row in members for media_type in row.media_types}
+        libraries = {library for row in members for library in row.library_ids}
         if (
             body.separator
             and separator_sort_title(policy.sort_title_format, name) is None
@@ -291,16 +298,17 @@ class CollectionGroups:
                 )
             body = body.model_copy(update={"sort_title_format": GROUPED_SORT_TITLE})
         if body.generator is not None:
-            types = await self._access.libraries.library_types(
+            made = await self._access.libraries.library_types(
                 body.generator.library_ids
             )
-            self._validator.smart(types, smart=body.generator.smart)
-            for library_id, media_type in types.items():
+            self._validator.smart(made, smart=body.generator.smart)
+            for library_id, media_type in made.items():
                 self._validator.generator(library_id, media_type, body.generator)
             if body.generator.smart and body.order_type is CollectionOrder.CUSTOM:
                 raise InvalidRequestError(SMART_CUSTOM_ORDER)
-            held |= set(types.values())
-            libraries |= types.keys()
+            types |= made
+        held |= set(types.values())
+        libraries |= types.keys()
         # An empty group may come to hold either, on any server, so it offers
         # what each can use.
         self._validator.display(
@@ -310,35 +318,31 @@ class CollectionGroups:
             servers=self._access.servers.server_types(libraries)
             or self._access.servers.configured_types(),
         )
-        async with (
-            self._access.asset_locks.acquire(COLLECTIONS_LOCK),
-            self._access.database.write_session() as session,
-        ):
-            row = await CollectionRepository(session).group(name)
-            if new_set and (current := generator(row)) is not None:
-                raise ConflictError(
-                    f'"{name}" already splits by '
-                    f"{DIMENSIONS[current.dimension].label}; "
-                    "edit that set in the group's settings, or name another group",
-                )
-            if row is None:
-                row = CollectionGroup(name=name)
-            elif body.generator is None and row.generator is not None:
-                await self._free_set_collections(session, row)
-            row.sqlmodel_update(body.model_dump(exclude={"generator"}))
-            row.generator = (
-                body.generator.model_dump(mode="json")
-                if body.generator is not None
-                else None
-            )
-            session.add(row)
-            await session.flush()
-            await self._separators.refuse_taken(session, row)
-        if body.generator is not None:
-            await self._run_set(row, body.generator, _logged)
-        await self._access.needs.apply_collections()
-        self._access.changed()
         return body
+
+    async def store(
+        self, session: AsyncSession, name: str, policy: CollectionGroupPolicy
+    ) -> CollectionGroup:
+        """Store the group *name* with what :meth:`check_locked` returned for it."""
+        row = await CollectionRepository(session).ensure_group(name)
+        if policy.generator is None and row.generator is not None:
+            await self._free_set_collections(session, row)
+        row.sqlmodel_update(policy.model_dump(exclude={"generator"}))
+        row.generator = (
+            policy.generator.model_dump(mode="json")
+            if policy.generator is not None
+            else None
+        )
+        session.add(row)
+        await session.flush()
+        await self._separators.refuse_taken(session, row)
+        return row
+
+    async def settle(self, group: CollectionGroup) -> None:
+        """Bring the collections of a group just stored in line with it."""
+        if (made := generator(group)) is not None:
+            await self._run_set(group, made, _logged)
+        await self._access.needs.apply_collections()
 
     async def _run_set(
         self, group: CollectionGroup, saved: CollectionGenerator, report: Report

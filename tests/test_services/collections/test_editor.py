@@ -1,5 +1,7 @@
 """Creating, editing and removing one collection."""
 
+lazy from collections.abc import Callable, Coroutine
+lazy from datetime import UTC, datetime
 lazy from typing import Any
 lazy from unittest.mock import AsyncMock
 
@@ -18,6 +20,7 @@ lazy from overture.domain import (
     SMART_CUSTOM_ORDER,
     AssetStatus,
     CollectionFiltering,
+    CollectionKind,
     CollectionMode,
     CollectionOrder,
     CollectionPosterStyle,
@@ -39,7 +42,6 @@ lazy from overture.schemas.collections import (
     CollectionMembersUpdate,
     CollectionRead,
     CollectionRuleWrite,
-    CollectionWrite,
 )
 lazy from overture.schemas.criteria import (
     RadarrTagSource,
@@ -47,17 +49,20 @@ lazy from overture.schemas.criteria import (
     TmdbChartSource,
     TmdbCollectionSource,
 )
+lazy from overture.services.collection_policy.locks import (
+    COLLECTIONS_LOCK,
+    collection_lock,
+)
 lazy from overture.services.collections.access import CollectionAccess
 lazy from overture.services.collections.sources import (
     SourceResolver,
 )
 lazy from overture.services.collections.validation import CollectionValidator
+lazy from overture.services.downloads.queue import JobTarget
 lazy from overture.services.needs import AssetNeeds
 lazy from overture.utils.art_urls import PublicArtUrl
-lazy from overture.utils.errors import (
-    ConflictError,
-    InvalidRequestError,
-)
+lazy from overture.utils.errors import ConflictError, InvalidRequestError, UpstreamError
+lazy from tests.helpers.asset_run_helpers import enable_catalog
 lazy from tests.helpers.collection_fakes import (
     FakeArrClient,
     Manager,
@@ -65,6 +70,7 @@ lazy from tests.helpers.collection_fakes import (
     where,
 )
 lazy from tests.helpers.collection_helpers import (
+    behind,
     copy_id,
     library_rule,
     sources,
@@ -73,20 +79,27 @@ lazy from tests.helpers.collection_helpers import (
 )
 lazy from tests.helpers.collection_workflows import (
     MOVIE_AND_SHOW,
+    RefusedError,
     choose,
+    chosen,
     create,
     created,
     delete_group,
     edit,
     members,
     rewriting,
+    run_bulk,
     save,
     save_group,
+    stored,
     synced,
+    waits_for,
+    with_jellyfin,
 )
-lazy from tests.helpers.factories import seed_asset
+lazy from tests.helpers.factories import catalog_entry, seed_asset
 lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
+    queued_targets,
 )
 
 
@@ -102,7 +115,7 @@ async def test_delete_handles_only_an_already_absent_server_collection(
     if status == 404:
         await manager.service.editor.delete(identity)
     else:
-        with pytest.raises(MediaServerError):
+        with pytest.raises(UpstreamError, match="Unavailable"):
             await manager.service.editor.delete(identity)
     async with database.read_session() as session:
         assert (await CollectionRepository(session).get(identity) is None) is (
@@ -116,6 +129,27 @@ async def test_delete_handles_only_an_already_absent_server_collection(
             )
             == 3
         )
+
+
+async def test_deleting_a_collection_cancels_its_own_downloads_only(
+    manager: Manager, database: Database
+) -> None:
+    gone, kept = [
+        (await save(manager, title=title, rule=library_rule(titles(11)))).id
+        for title in ("Gone", "Kept")
+    ]
+    async with database.write_session() as session:
+        for identity in (gone, kept):
+            manager.downloads.queue_job(
+                session,
+                JobTarget(ServerAsset.THEME, "abcDEF12345", collection_id=identity),
+                "Theme",
+            )
+
+    await manager.service.editor.delete(gone)
+
+    left = queued_targets(manager.downloads)
+    assert [target.collection_id for target in left] == [kept]
 
 
 async def test_delete_from_server_preserves_configuration(
@@ -171,7 +205,7 @@ async def test_create_edit_order_and_delete_preserve_media(
         ),
     )
     assert detail.member_ids == list(reversed(manager.ids))
-    assert (detail.unsynced, manager.provider.members["1"]) == (
+    assert (behind(detail), manager.provider.members["1"]) == (
         True,
         ["m0", "m1", "m2"],
     )
@@ -244,20 +278,12 @@ async def test_invalid_members_never_reach_the_server(
 
 
 async def test_create_validates_library_and_duplicate_titles(manager: Manager) -> None:
-    with pytest.raises(InvalidRequestError, match="servers' libraries"):
+    with pytest.raises(RefusedError, match="servers' libraries"):
         await created(manager, library_rule(titles(11), "1:other"))
     await create(manager)
-    with pytest.raises(ConflictError, match="already has a collection titled"):
+    with pytest.raises(RefusedError, match="already has a collection titled"):
         await create(manager)
     assert manager.provider.created == ["Saga"]
-
-
-async def test_a_new_collection_needs_a_rule(manager: Manager) -> None:
-    with pytest.raises(InvalidRequestError, match="Choose what the collection holds"):
-        await manager.service.editor.create(
-            CollectionWrite(title="Saga", collection_group="Films")
-        )
-    assert await manager.service.reader.listed() == []
 
 
 async def test_renaming_a_collection_to_a_title_its_library_has_is_refused(
@@ -327,11 +353,16 @@ async def test_a_collection_reads_the_same_in_the_list_and_on_its_own(
             width=1000,
             height=1000,
         )
+        row.server_added_at = datetime(2024, 5, 1, tzinfo=UTC)
     (listed,) = await manager.service.reader.listed()
     alone = await manager.service.reader.get(detail.id)
     poster = listed.assets.poster
     assert (poster.width, poster.height, poster.source) == (1000, 1000, "tmdb")
     assert (listed.home_order, listed.has_incorrect_aspect_ratio) == (7, True)
+    assert listed.server_added_at == datetime(2024, 5, 1, tzinfo=UTC)
+    # It has a poster and still wants a background.
+    assert listed.art_status is AssetStatus.PARTIAL
+    assert listed.last_rule_sync is not None
     assert (
         CollectionRead.model_validate(
             alone.model_dump(include=set(CollectionRead.model_fields))
@@ -422,6 +453,59 @@ async def test_rules_accept_only_what_the_server_and_library_offer(
         )
 
 
+async def test_a_collections_kind_is_what_its_saved_criteria_ask_for(
+    manager: Manager, keyed_config: Settings
+) -> None:
+    identity = await create(manager)
+    action = where(FilterField.GENRE, FilterOperator.IS, "Action")
+    picked = CollectionMembersUpdate(
+        member_ids=manager.ids[:1], order_type=CollectionOrder.CUSTOM
+    )
+
+    edited = await edit(manager, identity, rule=library_rule(action, smart=True))
+
+    assert edited.kind is CollectionKind.SMART
+    with pytest.raises(InvalidRequestError, match="controlled by their criteria"):
+        await manager.service.editor.set_members(identity, picked)
+
+    # It stays so where the sync reaches only a server without filters.
+    both = await with_jellyfin(manager, keyed_config)
+    rule = spanning_rule({"1:movies": action, "2:movies": action}, smart=True)
+    await edit(both, identity, rule=rule)
+    await beside(manager, keyed_config, both.provider).service.rules.sync(identity)
+    assert (await stored(manager, identity)).kind is CollectionKind.SMART
+
+    edited = await edit(manager, identity, rule=library_rule(action))
+
+    assert edited.kind is CollectionKind.REGULAR
+    await manager.service.editor.set_members(identity, picked)
+
+
+async def test_an_order_only_smart_collections_have_needs_one(
+    manager: Manager, keyed_config: Settings
+) -> None:
+    both = await with_jellyfin(manager, keyed_config)
+    anime = where(FilterField.GENRE, FilterOperator.IS, "Animation")
+    newest = CollectionOrder.EPISODE_ADDED_DESC
+
+    saved = await save(
+        both, library_rule(anime, "1:shows", smart=True, order_type=newest)
+    )
+
+    assert saved.order_type is newest
+    await both.service.rules.sync(saved.id)
+    assert manager.provider.sent["1"].order is newest
+    again = await run_bulk(both, "set_order", [saved.id], order_type=newest)
+    assert not again.errors
+    regular = await save(both, library_rule(anime, "1:shows"), title="Regular")
+    refused = await run_bulk(both, "set_order", [regular.id], order_type=newest)
+    assert "None of the media servers can" in refused.errors[regular.id]
+    with pytest.raises(InvalidRequestError, match="None of the media servers can"):
+        await edit(
+            both, saved.id, rule=library_rule(anime, "1:shows", order_type=newest)
+        )
+
+
 async def test_formatted_options(manager: Manager) -> None:
     identity = await create(manager)
 
@@ -481,16 +565,32 @@ async def test_summary_source_is_not_replaced_by_its_rendered_template(
         assert result.summary == "Saga: Original overview"
 
 
+async def test_a_summary_names_the_season_the_collection_is_shown_in(
+    manager: Manager,
+) -> None:
+    detail = await save(
+        manager,
+        chosen(
+            manager,
+            active_start_mmdd="12-01",
+            active_end_mmdd="12-26",
+            summary_format="{start_date} to {end_date}",
+        ),
+    )
+
+    assert detail.summary == "12-01 to 12-26"
+
+
 async def test_a_saved_collection_stays_off_the_server_until_synced(
     manager: Manager,
 ) -> None:
     saved = await save(manager, library_rule(titles(11)), title="Draft")
-    assert (saved.withheld, saved.unsynced) == (True, True)
+    assert (saved.withheld, behind(saved)) == (True, True)
     assert manager.provider.created == []
 
     detail = await synced(manager, saved.id)
     assert manager.provider.created == ["Draft"]
-    assert (detail.withheld, detail.unsynced) == (False, False)
+    assert (detail.withheld, behind(detail)) == (False, False)
 
 
 async def test_saved_edits_wait_for_sync(manager: Manager) -> None:
@@ -502,21 +602,21 @@ async def test_saved_edits_wait_for_sync(manager: Manager) -> None:
             member_ids=list(reversed(manager.ids)), order_type=CollectionOrder.CUSTOM
         ),
     )
-    assert (detail.title, detail.unsynced) == ("Renamed", True)
+    assert (detail.title, behind(detail)) == ("Renamed", True)
     assert detail.member_ids == list(reversed(manager.ids))
     assert manager.provider.members["1"] == ["m0", "m1", "m2"]
-    assert manager.provider.options["1"][0] == "Saga"
+    assert manager.provider.sent["1"].title == "Saga"
 
     detail = await synced(manager, identity)
     assert sorted(manager.provider.members["1"]) == ["m0", "m1", "m2"]
-    assert manager.provider.options["1"][0] == "Renamed"
-    assert detail.unsynced is False
+    assert manager.provider.sent["1"].title == "Renamed"
+    assert not behind(detail)
 
 
 async def test_each_library_is_validated_against_what_it_holds(
     manager: Manager,
 ) -> None:
-    with pytest.raises(InvalidRequestError, match="movies only"):
+    with pytest.raises(RefusedError, match="movies only"):
         await created(
             manager,
             spanning_rule(
@@ -649,7 +749,7 @@ async def test_choices_no_server_can_keep_are_refused(
 
 
 async def test_a_franchise_names_a_collection_of_movies_only(manager: Manager) -> None:
-    with pytest.raises(InvalidRequestError, match="movies only"):
+    with pytest.raises(RefusedError, match="movies only"):
         await save(
             manager,
             library_rule(titles(11), "1:shows"),
@@ -676,3 +776,74 @@ async def test_a_rule_saved_with_a_move_follows_the_group_it_moves_to(
         )
     kept = await manager.service.reader.get(detail.id)
     assert (kept.collection_group, kept.title) == ("Shows", "Saga")
+
+
+async def test_a_collection_renamed_keeps_the_order_chosen_for_it(
+    manager: Manager,
+) -> None:
+    identity = (
+        await created(manager, chosen(manager, order_type=CollectionOrder.TITLE_ASC))
+    ).id
+
+    renamed = await edit(manager, identity, title="Renamed")
+
+    assert renamed.order_type is CollectionOrder.TITLE_ASC
+
+
+async def _rename(manager: Manager, identity: int) -> None:
+    await edit(manager, identity, title="Renamed")
+
+
+async def _delete(manager: Manager, identity: int) -> None:
+    await manager.service.editor.delete(identity)
+
+
+async def _set_members(manager: Manager, identity: int) -> None:
+    body = CollectionMembersUpdate(
+        member_ids=manager.ids[:1], order_type=CollectionOrder.CUSTOM
+    )
+    await manager.service.editor.set_members(identity, body)
+
+
+async def _delete_group(manager: Manager, _: int) -> None:
+    await delete_group(manager, "Films", collections="both")
+
+
+@pytest.mark.parametrize("listing", [True, False], ids=["listing", "its own"])
+@pytest.mark.parametrize("change", [_rename, _delete, _set_members, _delete_group])
+async def test_a_change_waits_for_what_runs_on_the_collection(
+    manager: Manager,
+    change: Callable[[Manager, int], Coroutine[Any, Any, None]],
+    *,
+    listing: bool,
+) -> None:
+    identity = await create(manager)
+    lock = COLLECTIONS_LOCK if listing else collection_lock(identity)
+
+    await waits_for(manager, lock, change(manager, identity))
+
+
+async def test_a_collection_reads_with_what_overturedb_has_of_it(
+    manager: Manager, database: Database
+) -> None:
+    identity = await create(manager)
+    async with database.write_session() as session:
+        session.add(
+            catalog_entry(
+                "collection",
+                tmdb_id=10,
+                title="Saga",
+                youtube_id_overturedb="o" * 11,
+                youtube_id_themerrdb="t" * 11,
+            )
+        )
+        await enable_catalog(session)
+    await edit(manager, identity, tmdb_collection_id=10)
+
+    detail = await manager.service.reader.get(identity)
+
+    assert detail.catalog_entry_key == "tmdb-10"
+    assert (detail.youtube_id_overturedb, detail.youtube_id_themerrdb) == (
+        "o" * 11,
+        "t" * 11,
+    )

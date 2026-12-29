@@ -5,6 +5,7 @@ lazy from typing import Any, Protocol
 
 lazy import httpx2
 
+lazy from overture.domain import CopyState
 lazy from overture.schemas.collections import CollectionRuleWrite
 lazy from scripts.verify.common import (
     ORDER_DEPTH,
@@ -16,6 +17,7 @@ lazy from scripts.verify.common import (
     collection_copy,
     failure,
     field_value,
+    held_copies,
     holds_server_theme,
     single,
 )
@@ -210,8 +212,8 @@ class Library:
         """
         case = self.case("collection", f"{collection['title']} ({collection['kind']})")
         copy = collection_copy(collection, self.id)
-        if collection["withheld"] or collection["unsynced"] or copy is None:
-            case.note = "not on the server"
+        if copy is None or copy["state"] == CopyState.BEHIND:
+            case.note = "not on the server as Overture says"
             return
         try:
             saved = (
@@ -252,7 +254,7 @@ class Library:
             return
         case.held = self.held.get(
             server_id,
-            collection["child_count"] if len(collection["copies"]) == 1 else None,
+            collection["child_count"] if len(held_copies(collection)) == 1 else None,
         )
 
     def check_assets(self, collection: dict[str, Any], server_id: str) -> None:

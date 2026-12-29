@@ -21,20 +21,20 @@ def collection_destinations(
     """
     destinations: list[Destination] = []
     seen_folders: set[int] = set()
-    for part in row.copies:
-        if (provider := provider_registry.find(part.server_id)) is None:
+    for copy in row.placed:
+        if (provider := provider_registry.find(copy.server_id)) is None:
             continue
-        copy = (part.server_id, part.server_item_id)
+        place = (copy.server_id, copy.server_item_id)
         themes = provider.collections.themes
         if kind is not ServerAsset.THEME or isinstance(themes, UploadThemes):
-            destinations.append(Destination(*copy, channel=DeliveryChannel.UPLOAD))
+            destinations.append(Destination(*place, channel=DeliveryChannel.UPLOAD))
         elif (
             themes is DeliveryChannel.FILE
             and provider.server.collections_path is not None
-            and part.server_id not in seen_folders
+            and copy.server_id not in seen_folders
         ):
-            seen_folders.add(part.server_id)
-            destinations.append(Destination(*copy, channel=DeliveryChannel.FILE))
+            seen_folders.add(copy.server_id)
+            destinations.append(Destination(*place, channel=DeliveryChannel.FILE))
     return destinations
 
 

@@ -1,13 +1,12 @@
 """Portable collection files: OvertureDB presets and Overture's own exports.
 
 A file names media types where a collection names libraries, so it can be
-added to any install: each collection or set in it fills the create form,
-where the person adding it picks the libraries. It says what each collection
-is and nothing more; how it is shown, its art and themes, and what it
-requests or labels follow the defaults of the install adding it.
+added to any install: each collection or set in it is filled in for the
+libraries of the install adding it. It says what each collection is and nothing
+more; how it is shown, its art and themes, and what it requests or labels
+follow the defaults of the install adding it.
 """
 
-lazy from datetime import datetime
 lazy from typing import Annotated, Self
 
 lazy from pydantic import Field, model_validator
@@ -176,29 +175,6 @@ class CollectionPresetFile(StrictBaseModel):
         return {media_type for media_type, _ in self.criteria()}
 
 
-class PresetListing(StrictBaseModel):
-    """One OvertureDB preset in the gallery."""
-
-    id: str
-    #: Its description, which a file of the user's own may lack.
-    preset: PresetMetadata | None = None
-    file: CollectionPresetFile
-    #: What to set up before its collections can find their titles, such as
-    #: "Set TMDB_READ_ACCESS_TOKEN to use TMDB".
-    setup: list[PublicText] = Field(default_factory=list[PublicText])
-    #: A small rendition of its first poster.
-    preview_url: str | None = None
-
-
-class PresetGallery(StrictBaseModel):
-    """The presets OvertureDB publishes."""
-
-    generated_at: datetime | None = None
-    presets: list[PresetListing] = Field(default_factory=list[PresetListing])
-    #: Why the gallery could not be read.
-    error: PublicText | None = None
-
-
 class PresetExportRequest(StrictBaseModel):
     """What to export: collections, and groups with their sets and collections."""
 
@@ -235,23 +211,18 @@ class PresetSubject(StrictBaseModel):
         return present(self.group, "The collection or group a preset is used by")
 
 
-class PresetUseCreate(PresetSubject):
-    """Keep track of the OvertureDB preset item a collection or set was saved from."""
-
-    preset_id: PresetId
-    #: The collection's title or the set's group name in the preset.
-    item: Annotated[str, Field(min_length=1, max_length=200)]
-
-
 class PresetUseReview(PresetSubject):
     """Take OvertureDB's changes to a preset item, or keep the saved one as it is."""
 
     take: bool
 
 
-class PresetUseRead(PresetUseCreate):
+class PresetUseRead(PresetSubject):
     """A collection or set saved from a preset, and what OvertureDB changed since."""
 
+    preset_id: PresetId
+    #: The collection's title or the set's group name in the preset.
+    item: str
     #: The preset's title, while OvertureDB publishes it.
     preset_title: str | None = None
     #: What OvertureDB has changed in the item since, such as "criteria".

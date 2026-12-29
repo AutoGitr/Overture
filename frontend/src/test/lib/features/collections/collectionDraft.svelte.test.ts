@@ -1,26 +1,31 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type {
+  AddedCollection,
   LibrarySectionRead,
-  PresetListing,
   TmdbCollectionResponse,
 } from "../../../../generated/rest/types.gen";
 import {
   CollectionDraft,
-  type PresetItem,
+  type PresetChoice,
 } from "../../../../lib/features/collections/collectionDraft.svelte";
+import { getCollectionGroupPolicyOptions } from "../../../../generated/rest/@tanstack/svelte-query.gen";
+import { DEFAULT_COLLECTION_RULE, DEFAULT_GROUP_POLICY } from "../../../../generated/settings";
 import { queryClient } from "../../../../lib/rest/queryClient";
 import { navigate, route } from "../../../../lib/router/routes";
 import { notificationState } from "../../../../lib/stores/notificationState.svelte";
 import { settingsState } from "../../../../lib/stores/settingsState.svelte";
-import { franchiseCriteria } from "../../../../lib/utils/collections/collectionCriteria";
 import {
+  emptyGroup,
+  franchiseCriteria,
+} from "../../../../lib/utils/collections/collectionCriteria";
+import {
+  addedCollection,
   appSettings,
   collection,
   collectionCapabilities,
-  collectionDetail,
   mediaServers,
 } from "../../../helpers/fixtures";
-import { heldRoute, mockFetchRoutes, type FetchCall } from "../../../helpers/fetch";
+import { heldRoute, mockFetchRoutes, sent, type FetchCall } from "../../../helpers/fetch";
 import { toastMessages } from "../../../helpers/notifications";
 import { construct } from "../../../helpers/render";
 
@@ -33,7 +38,6 @@ const movies: LibrarySectionRead = {
 };
 const shows: LibrarySectionRead = { ...movies, id: "shows", title: "Shows", media_type: "show" };
 const seed = { tmdb_id: 10, title: "Star Wars" } as TmdbCollectionResponse;
-const anything = { mode: "all", conditions: [], groups: [] };
 const set = { dimension: "decade", library_ids: ["movies", "gone"] };
 const basics = {
   "/api/collections/defaults": {},
@@ -42,28 +46,35 @@ const basics = {
   "/api/collection-groups": [],
   "/api/collections": [],
 };
+const saved = addedCollection({ name: "Loose" });
 const refused = () => Response.json({ detail: "Refused" }, { status: 400 });
 
-/** A preset as the gallery lists it, with only the fields the form reads. */
-const listing = {
-  id: "mine",
-  preset: null,
-  file: {
-    groups: [{ name: "Films", generator: null }],
-    collections: [
-      {
-        title: "Loose",
-        collection_group: null,
-        criteria: { movie: anything },
-        art: { background: { url: "https://example.org/loose.jpg" } },
-      },
-      { title: "Grouped", collection_group: "Films", criteria: { movie: anything }, art: null },
-    ],
-  },
-} as unknown as PresetListing;
+/** What creating *items* answers; reading the collections gives none. */
+function creation(...items: Partial<AddedCollection>[]) {
+  return ({ init }: FetchCall) => Response.json(init.method === "POST" ? { items } : []);
+}
 
-function item(name: string, kind: PresetItem["kind"] = "collection"): PresetItem {
-  return { listing, kind, name };
+/** A preset's collection as its form reads it. */
+function choice(title: string, group: string | null = null): PresetChoice {
+  return {
+    key: title,
+    listing: { id: "mine", preset: null, items: [], setup: [] },
+    name: title,
+    addition: {
+      kind: "collection",
+      title,
+      collection_group: group,
+      tmdb_collection_id: 7,
+      rule: {
+        ...DEFAULT_COLLECTION_RULE,
+        minimum_items: 4,
+        libraries: [{ library_id: "movies", criteria: emptyGroup() }],
+      },
+      source: null,
+      source_group: null,
+      preset_id: null,
+    },
+  };
 }
 
 function draftOver(
@@ -144,14 +155,14 @@ describe("a new collection", () => {
   });
 
   it("is saved once, however often it is asked to", async () => {
-    const creation = heldRoute();
-    const { calls } = mockFetchRoutes({ ...basics, "/api/collections": creation.route });
+    const held = heldRoute();
+    const { calls } = mockFetchRoutes({ ...basics, "/api/collections": held.route });
     const draft = draftOver();
     const saving = draft.save();
     await expect.poll(() => draft.busy).toBe(true);
     await expect(draft.save()).resolves.toBe(false);
-    await draft.addPresets([item("Loose")]);
-    creation.answer(collectionDetail({ id: 12, title: "Saga" }));
+    await draft.addPresets([choice("Loose")]);
+    held.answer({ items: [{ ...saved, name: "Saga" }] });
     await expect(saving).resolves.toBe(true);
     expect(
       calls.filter((call) => call.init.method === "POST" && call.url === "/api/collections"),
@@ -161,28 +172,29 @@ describe("a new collection", () => {
   it("opens though its art failed, and says so", async () => {
     mockFetchRoutes({
       ...basics,
-      "/api/collections": () => Response.json(collectionDetail({ id: 12, title: "Loose" })),
-      "/api/collections/12/art/background": refused,
+      "/api/collections": creation({ ...saved, art_error: "poster: Refused" }),
     });
-    const draft = draftOver();
-    draft.applyPreset(item("Loose"));
-    await expect(draft.save()).resolves.toBe(true);
+    await expect(draftOver().save()).resolves.toBe(true);
     await expect.poll(() => route.pathname).toContain("/collections/12-loose");
-    expect(toastMessages()).toEqual(['"Loose" was saved, but not its art: Refused']);
+    expect(toastMessages()).toEqual(['"Loose" was saved, but not its art: poster: Refused']);
   });
 
-  it("stays saved when following its preset fails, and says so", async () => {
+  it("stays on the form when it is refused, saying why", async () => {
     mockFetchRoutes({
       ...basics,
-      "/api/collections": () => Response.json(collectionDetail({ id: 12, title: "Loose" })),
-      "/api/collections/12/art/background": {},
-      "/api/collections/presets/uses": refused,
+      "/api/collections": creation({ ...saved, collection_id: null, error: "That title is taken" }),
     });
-    const draft = draftOver();
-    const published = { ...listing, preset: {} } as PresetListing;
-    draft.applyPreset({ ...item("Loose"), listing: published });
-    await expect(draft.save()).resolves.toBe(true);
-    expect(toastMessages()).toEqual(["Refused"]);
+    await expect(draftOver().save()).resolves.toBe(false);
+    expect(route.pathname).toBe("/collections/new");
+    expect(toastMessages()).toEqual(["That title is taken"]);
+  });
+
+  it("leaves no older settings of the group it joined to edit", async () => {
+    mockFetchRoutes({ ...basics, "/api/collections": creation(saved) });
+    const { queryKey } = getCollectionGroupPolicyOptions({ path: { name: "Films" } });
+    queryClient.setQueryData(queryKey, DEFAULT_GROUP_POLICY);
+    await draftOver().save();
+    expect(queryClient.getQueryData(queryKey)).toBeUndefined();
   });
 });
 
@@ -251,7 +263,11 @@ describe("a new set", () => {
   });
 
   it("reports why it could not be saved", async () => {
-    mockFetchRoutes({ ...basics, "/api/collection-groups/Decades": refused });
+    mockFetchRoutes({
+      ...basics,
+      "/api/collections": ({ init }: FetchCall) =>
+        init.method === "POST" ? refused() : Response.json([]),
+    });
     const draft = await setDraft();
     await expect(draft.save()).resolves.toBe(false);
     expect(toastMessages()).toEqual(["Refused"]);
@@ -270,28 +286,66 @@ describe("a collections file", () => {
   });
 });
 
-describe("presets", () => {
-  it("fill the form only with what their file holds", () => {
+describe("a preset", () => {
+  it("fills the form, which can be anything before", async () => {
     mockFetchRoutes(basics);
-    const draft = draftOver([movies, shows]);
-    draft.applyPreset(item("Gone"));
-    draft.applyPreset(item("Gone", "set"));
-    expect(draft.title).toBe("");
-    draft.applyPreset(item("Loose"));
+    const draft = await setDraft();
+    draft.applyPreset(choice("Loose"));
+    expect(draft.kind).toBe("collection");
     expect(draft.title).toBe("Loose");
     expect(draft.collectionGroup).toBe("");
-    expect(draft.presetGroup).toBeNull();
-    expect(draft.rule.libraries.map((entry) => entry.library_id)).toEqual(["movies"]);
-    draft.applyPreset(item("Grouped"));
-    expect(draft.presetGroup?.name).toBe("Films");
+    expect(draft.tmdbCollectionId).toBe(7);
+    expect(draft.rule.minimum_items).toBe(4);
+    draft.applyPreset(choice("Grouped", "Films"));
+    expect(draft.collectionGroup).toBe("Films");
   });
 
-  it("that need more than choosing them are named, and nothing is opened", async () => {
+  it("is itself unchanged by what the form then changes", () => {
     mockFetchRoutes(basics);
-    await draftOver().addPresets([item("Loose")]);
+    const draft = draftOver();
+    const preset = choice("Loose");
+    draft.applyPreset(preset);
+    draft.rule.minimum_items = 9;
+    draft.setLibrary("movies", false);
+    expect(preset).toEqual(choice("Loose"));
+  });
+
+  it("is not where a set comes from once the form makes one instead", async () => {
+    const { calls } = mockFetchRoutes({
+      ...basics,
+      "/api/collections": creation({ ...saved, name: "Decades", collection_id: null }),
+    });
+    const draft = await setDraft();
+    draft.applyPreset(choice("Loose"));
+    draft.selectKind("set");
+    await expect(draft.save()).resolves.toBe(true);
+    expect(sent(calls, "/api/collections")).toEqual({
+      items: [{ kind: "set", group: "Decades", policy: $state.snapshot(draft.set.current) }],
+    });
+  });
+});
+
+describe("several presets", () => {
+  const presets = [choice("Loose"), choice("Grouped", "Films")];
+
+  it("open the one group they all joined", async () => {
+    mockFetchRoutes({ ...basics, "/api/collections": creation(saved, saved) });
+    await draftOver().addPresets(presets);
+    await expect.poll(() => route.pathname).toBe("/collections/groups/Films");
+    expect(toastMessages()).toEqual([
+      "Added 2 preset collections and sets. Sync to put them on the server.",
+    ]);
+  });
+
+  it("that are all refused are named, and nothing is opened", async () => {
+    mockFetchRoutes({
+      ...basics,
+      "/api/collections": creation({ error: "Choose a group" }, { error: "That title is taken" }),
+    });
+    await draftOver().addPresets(presets);
     expect(route.pathname).toBe("/collections/new");
-    expect(toastMessages()[0]).toBe(
-      "Added 0 preset collections and sets. 1 failed: Loose: Choose a group, so choose it alone to finish it",
-    );
+    expect(toastMessages()).toEqual([
+      "Added 0 preset collections and sets. 2 failed: Loose: Choose a group; Grouped: That title is taken",
+    ]);
   });
 });

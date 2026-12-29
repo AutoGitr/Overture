@@ -11,6 +11,10 @@ lazy from overture.media_servers.adapters import (
     PlacedCollection,
 )
 lazy from overture.repositories.collections import CollectionRepository
+lazy from overture.services.collection_policy.locks import (
+    COLLECTIONS_LOCK,
+    collection_lock,
+)
 lazy from overture.utils.errors import (
     ConflictError,
     InvalidRequestError,
@@ -34,6 +38,7 @@ lazy from tests.helpers.collection_workflows import (
     save_settings,
     separators,
     stored,
+    waits_for,
 )
 
 
@@ -45,6 +50,12 @@ async def test_turning_a_separator_on_groups_the_sort_titles_it_heads(
     # nothing to head, so the group takes one that starts with its name.
     saved = await save_group(manager, "Sagas", separator=True)
     assert saved.sort_title_format == "{group} {title}"
+    # So does one saved before the separator was turned on.
+    await save_group(manager, "Films", sort_title_format="{title} ({group})")
+    turned_on = await save_group(
+        manager, "Films", separator=True, sort_title_format="{title} ({group})"
+    )
+    assert turned_on.sort_title_format == "{group} {title}"
     # A sort title of the group's own that heads it stays.
     await save_group(manager, "Parts", separator=True, sort_title_format="~{title}")
     assert (await groups.policy("Parts")).sort_title_format == "~{title}"
@@ -111,7 +122,8 @@ async def test_a_plex_group_separator_heads_its_collections_while_it_is_on(
     )
     # Saving only writes; the group's next sync adds the separator.
     assert not await separators(manager)
-    await group_sync(manager, "Sagas")
+    report, _ = await group_sync(manager, "Sagas")
+    assert any("Added Sagas" in line for line in report.lines)
 
     # The group keeps it, so it is never listed on its own.
     assert all(
@@ -122,11 +134,16 @@ async def test_a_plex_group_separator_heads_its_collections_while_it_is_on(
     assert (separator.title, separator.group_name) == ("Sagas", "Sagas")
     assert separator.child_count == 0
     assert separator.id is not None
-    assert copy_id(separator) is not None
+    placed = copy_id(separator)
+    assert placed is not None
+    assert (manager.provider.created[-1], manager.provider.members[placed]) == (
+        "Sagas",
+        [],
+    )
     # Its sort title is the group's with no title, so it sorts first.
-    assert manager.provider.sort_titles[copy_id(separator) or ""] == "Sagas"
+    assert manager.provider.sent[placed].sort_title == "Sagas"
     # Empty, it has no Plex hub to show or hide.
-    assert manager.provider.empty[copy_id(separator) or ""] is True
+    assert manager.provider.sent[placed].empty is True
     assert ArtType.POSTER in manager.art.selections
     with pytest.raises(InvalidRequestError, match="group keeps the separator"):
         await edit(manager, separator.id, collection_group="Films", title="Other")
@@ -149,10 +166,12 @@ async def test_a_separator_sorts_by_its_groups_sort_title_with_an_empty_title(
 
     [separator] = await separators(manager)
     [copy] = (await manager.service.reader.get(identity)).copies
-    sort_titles = manager.provider.sort_titles
+    sort_titles = {
+        identity: sent.sort_title for identity, sent in manager.provider.sent.items()
+    }
     assert sort_titles[copy_id(separator) or ""] == "Sagas"
-    assert sort_titles[copy.server_item_id] == "Sagas Saga"
-    assert min(title or "" for title in sort_titles.values()) == "Sagas"
+    assert sort_titles[copy.server_item_id or ""] == "Sagas Saga"
+    assert min(sort_titles.values()) == "Sagas"
     # A separator belongs to its group, which alone shows it.
     assert separator.group_name == "The Sagas"
     assert separator.id not in {row.id for row in await manager.service.reader.listed()}
@@ -273,3 +292,19 @@ async def test_a_separators_copy_made_on_the_server_before_is_taken_and_kept(
         assert not errors(report)
 
     assert manager.provider.created == ["Saga"]
+
+
+async def test_a_separator_waits_for_what_runs_on_the_collections(
+    manager: Manager,
+) -> None:
+    await create(manager)
+    await save_group(manager, "Films", separator=True)
+    await waits_for(manager, COLLECTIONS_LOCK, group_sync(manager, "Films"))
+    [separator] = await separators(manager)
+    await save_group(manager, "Films")
+
+    await waits_for(
+        manager, collection_lock(separator.id), group_sync(manager, "Films")
+    )
+
+    assert await separators(manager) == []

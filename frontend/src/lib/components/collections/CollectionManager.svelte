@@ -28,6 +28,7 @@
     routedCollectionView,
   } from "../../router/routes";
   import { present } from "../../utils/present";
+  import { serverStandings } from "../../utils/collections/copyStandings";
   import { statusTone } from "../../utils/sidebar/sidebarShared";
   import { deliveryNote, holdsSomething } from "../../utils/artwork/assetDeliveries";
   import CollectionThemePanel from "./CollectionThemePanel.svelte";
@@ -70,7 +71,7 @@
     libraries: LibrarySectionRead[];
   } = $props();
   setSectionView(configureSections());
-  // Copies come lead first; a withheld collection has none to open.
+  // Copies come lead first; a server that holds none has nothing to open.
   const serverLinks = createServerLinks("collection", () => collection.copies);
 
   // The page remounts this when adopting or orphaning changes whether Overture manages it.
@@ -133,11 +134,12 @@
     {#if collection.withheld}
       <span class="badge" data-tone="warning" title="Saved in Overture only">Not on server</span>
     {/if}
-    {#if collection.unsynced}
-      <span class="badge" data-tone="warning" title="Saved changes the server does not have yet"
-        >Unsynced</span
+    {#each serverStandings(collection.copies) as standing (standing.serverId)}
+      <span class="badge" data-tone={standing.behind ? "warning" : "muted"} title={standing.reason}
+        >{serverTitle(standing.serverId)}
+        {standing.behind ? "unsynced" : "not confirmed"}</span
       >
-    {/if}
+    {/each}
   {/snippet}
   {#snippet badges()}
     <ServerLinkBadges links={serverLinks.others} />

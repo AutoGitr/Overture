@@ -19,6 +19,7 @@ lazy from overture.services.catalog.service import CatalogService
 lazy from overture.services.collections.adoption import CollectionAdoption
 lazy from overture.services.collections.arr_requests import CollectionArr
 lazy from overture.services.collections.bulk import CollectionBulk
+lazy from overture.services.collections.creator import CollectionCreator
 lazy from overture.services.collections.discovery import CollectionDiscovery
 lazy from overture.services.collections.editor import CollectionEditor
 lazy from overture.services.collections.groups import CollectionGroups
@@ -81,6 +82,9 @@ CollectionArtDep = Annotated[
 ]
 CollectionBulkDep = Annotated[
     CollectionBulk, _service(lambda runtime: runtime.collections.bulk)
+]
+CollectionCreatorDep = Annotated[
+    CollectionCreator, _service(lambda runtime: runtime.collections.creator)
 ]
 CollectionDiscoveryDep = Annotated[
     CollectionDiscovery, _service(lambda runtime: runtime.collections.discovery)

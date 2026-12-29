@@ -31,18 +31,18 @@ SOURCES = (
     ProviderSource(
         name="jellyfin",
         url=(
-            "https://repo.jellyfin.org/releases/openapi/stable/jellyfin-openapi-10.11.11.json"
+            "https://repo.jellyfin.org/releases/openapi/stable/jellyfin-openapi-12.4.json"
         ),
-        version="10.11.11",
-        sha256="1d4d82ac1304d44d95dfe2a0315158b05ee9f0d0ebdad211d34b85d19606eddc",
+        version="12.4.0",
+        sha256="ae61e7f59517b736a01e92d26f7a7bb45e19818ae0ae5a575788a3d28a8602c3",
     ),
     ProviderSource(
         name="emby",
         url=(
-            "https://raw.githubusercontent.com/MediaBrowser/Emby.SDK/bdd0dd7c0801f6e069dff2795d80cddae6f91791/Resources/OpenApi/openapi_v3.json"
+            "https://raw.githubusercontent.com/MediaBrowser/Emby.SDK/45e73012eddf985dcfe878ca031b500085e16496/Resources/OpenApi/openapi_v3.json"
         ),
-        version="4.9.5.0",
-        sha256="5885caf123c278989770b26f609413ace9d6e39122926a2d9e6ebc851987b723",
+        version="4.10.2.0",
+        sha256="930ebe00d60c742e1016b63e1475db9c7cd0a3ddb0c418279adc740ace458dfa",
     ),
     ProviderSource(
         name="plex",

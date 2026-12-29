@@ -47,6 +47,26 @@ def _sets_plex_display(options: CollectionPolicyBase) -> bool:
     )
 
 
+def keeps_order(
+    order: CollectionOrder,
+    media_types: Collection[MediaType],
+    *,
+    smart: bool,
+    servers: Collection[ServerType],
+) -> bool:
+    """Whether some of *servers* can keep collections of *media_types* in *order*."""
+    return any(
+        all(
+            order
+            in available_orders(
+                server, media_type, smart=smart and server is ServerType.PLEX
+            )
+            for media_type in media_types
+        )
+        for server in servers
+    )
+
+
 class CollectionValidator:
     """Refuse what the media servers or the configured sources cannot do.
 
@@ -85,16 +105,7 @@ class CollectionValidator:
         """Require some of *servers* to keep collections of *media_types* in *order*."""
         if smart and order is CollectionOrder.CUSTOM and ServerType.PLEX in servers:
             raise InvalidRequestError(SMART_CUSTOM_ORDER)
-        if not any(
-            all(
-                order
-                in available_orders(
-                    server, media_type, smart=smart and server is ServerType.PLEX
-                )
-                for media_type in media_types
-            )
-            for server in servers
-        ):
+        if not keeps_order(order, media_types, smart=smart, servers=servers):
             raise InvalidRequestError(
                 "None of the media servers can order collections this way"
             )

@@ -1,12 +1,15 @@
 """What a collection's sync makes its members, and when it holds back."""
 
 lazy import asyncio
+lazy from datetime import UTC, datetime
 lazy from unittest.mock import AsyncMock
 
 lazy import pytest
 lazy from pydantic import SecretStr
+lazy from sqlmodel import col, select
 
 lazy from overture.config import Settings
+lazy from overture.db.models.media_item import MediaItemCopy
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     CollectionOrder,
@@ -17,6 +20,7 @@ lazy from overture.domain import (
     TmdbChart,
     TmdbPersonRole,
 )
+lazy from overture.repositories.collection_items import CollectionItemRepository
 lazy from overture.schemas.collections import (
     CollectionLibraryCriteria,
     CollectionMembersUpdate,
@@ -33,6 +37,7 @@ lazy from overture.schemas.criteria import (
     TmdbListSource,
     TmdbPersonSource,
 )
+lazy from overture.services.collection_policy.locks import collection_lock
 lazy from overture.services.collections.sources import (
     SourceResolver,
 )
@@ -46,12 +51,14 @@ lazy from tests.helpers.collection_fakes import (
     where,
 )
 lazy from tests.helpers.collection_helpers import (
+    behind,
     library_rule,
     sources,
     spanning_rule,
     titles,
 )
 lazy from tests.helpers.collection_workflows import (
+    MOVIE_AND_SHOW,
     POPULAR,
     choose,
     chosen,
@@ -68,21 +75,24 @@ lazy from tests.helpers.media_servers import (
     served_item,
 )
 lazy from tests.helpers.sync_helpers import RecordedReport
+lazy from tests.helpers.waits import HANG_GUARD
 
 
 async def test_a_collection_deleted_on_the_server_is_made_again_by_its_own_sync(
     manager: Manager,
 ) -> None:
     identity = await create(manager)
-    first = (await manager.service.reader.get(identity)).copies[0].server_item_id
-    manager.provider.gone.add(first)
+    [first] = (await manager.service.reader.get(identity)).copies
+    assert first.server_item_id is not None
+    manager.provider.gone.add(first.server_item_id)
 
     detail = await synced(manager, identity)
 
     # The sync makes a new copy rather than writing to the one that is gone.
     assert manager.provider.created == ["Saga", "Saga"]
-    assert [copy.server_item_id for copy in detail.copies] != [first]
-    assert manager.provider.members[detail.copies[0].server_item_id]
+    [again] = detail.copies
+    assert again.server_item_id not in {None, first.server_item_id}
+    assert manager.provider.members[again.server_item_id or ""]
 
 
 async def test_a_stopped_sync_leaves_the_collection_waiting_for_the_next(
@@ -99,7 +109,7 @@ async def test_a_stopped_sync_leaves_the_collection_waiting_for_the_next(
         await manager.service.rules.sync(identity)
 
     detail = await manager.service.reader.get(identity)
-    assert (detail.unsynced, detail.last_rule_sync) == (True, None)
+    assert (behind(detail), detail.last_rule_sync) == (True, None)
 
 
 async def test_a_rule_sync_leaves_telling_clients_to_the_run_it_is_part_of(
@@ -125,15 +135,18 @@ async def test_a_failed_sync_keeps_the_saved_members(manager: Manager) -> None:
     outcome = await manager.service.rules.sync(identity)
     assert outcome.errors == "Write failed"
     detail = await manager.service.reader.get(identity)
-    assert (detail.member_ids, detail.unsynced) == ([manager.ids[0]], True)
+    assert (detail.member_ids, behind(detail)) == ([manager.ids[0]], True)
     assert detail.rule is not None
     assert detail.rule.last_error == "Write failed"
     assert detail.rule.last_synced_at is not None
 
-    # The rule saved in its place has not failed: no sync has run it yet.
+    # How the last sync ended stays true whatever is saved after it.
     saved = (await edit(manager, identity, rule=chosen(manager))).rule
     assert saved is not None
-    assert (saved.last_error, saved.last_synced_at) == (None, None)
+    assert (saved.last_error, saved.last_synced_at) == (
+        "Write failed",
+        detail.rule.last_synced_at,
+    )
 
 
 @pytest.mark.parametrize(
@@ -193,6 +206,43 @@ async def test_the_minimum_counts_what_append_keeps(
     assert result.skipped is held_back
 
 
+async def test_a_library_not_on_the_server_yet_adds_nothing_to_what_append_keeps(
+    manager: Manager,
+) -> None:
+    identity = await create(manager, manager.ids[:1])
+    await save_settings(
+        manager, collection_sync_mode=SyncMode.APPEND, collection_minimum_items=3
+    )
+    await edit(manager, identity, rule=MOVIE_AND_SHOW)
+
+    result = await manager.service.rules.sync(identity)
+
+    assert result.held_back == (
+        "2 of the 3 titles its minimum needs; left on the servers as it is"
+    )
+
+
+async def test_a_limit_keeps_the_first_members_in_the_chosen_order(
+    manager: Manager,
+) -> None:
+    detail = await created(
+        manager,
+        library_rule(
+            where(FilterField.GENRE, FilterOperator.IS, "Action"),
+            order_type=CollectionOrder.RELEASE_DESC,
+            limit=2,
+        ),
+    )
+
+    newest = [manager.ids[2], manager.ids[1]]
+    assert detail.member_ids == newest
+    assert manager.provider.members["1"] == ["m2", "m1"]
+    assert manager.provider.member_orders["1"] is CollectionOrder.RELEASE_DESC
+    # What nothing was chosen for is the server's to fill in.
+    sent = manager.provider.sent["1"]
+    assert (sent.summary, sent.sort_title) == ("", "")
+
+
 @pytest.mark.parametrize("delete", [False, True])
 async def test_below_minimum_keeps_or_withholds_collection(
     manager: Manager, *, delete: bool
@@ -202,16 +252,26 @@ async def test_below_minimum_keeps_or_withholds_collection(
         manager, collection_minimum_items=3, collection_delete_below_minimum=delete
     )
     await edit(
-        manager, identity, rule=library_rule(sources(MdblistSource(identifiers=["42"])))
+        manager,
+        identity,
+        title="Renamed",
+        rule=library_rule(sources(MdblistSource(identifiers=["42"]))),
     )
     result = await manager.service.rules.sync(identity)
+    # Neither sends the server anything else that was changed.
+    assert manager.provider.sent["1"].title == "Saga"
     assert result.withheld is delete
     assert result.skipped is not delete
     # Overture keeps the collection either way; only its server copy goes.
     detail = await manager.service.reader.get(identity)
     assert detail.withheld is delete
-    if not delete:
-        assert len((await manager.service.reader.get(identity)).member_ids) == 3
+    needs = "2 of the 3 titles its minimum needs"
+    if delete:
+        [change] = result.changes
+        assert change.deleted == needs
+    else:
+        assert needs in (result.held_back or "")
+        assert len(detail.member_ids) == 3
 
 
 async def test_failed_source_preserves_members_and_records_safe_error(
@@ -299,6 +359,7 @@ async def test_append_keeps_new_server_members_and_counts_them_for_minimum(
     assert not result.skipped
     assert not result.withheld
     assert manager.provider.members["1"] == ["m1", "m0", "m2", "unimported"]
+    assert manager.provider.member_orders["1"] is CollectionOrder.CUSTOM
     detail = await manager.service.reader.get(identity)
     assert detail.child_count == 4
     assert len(detail.member_ids) == 3
@@ -347,13 +408,13 @@ async def test_composable_builders_and_person_biography_summary(
     )
     assert [m.tmdb_id for m in await members(manager, detail)] == [11, 13, 12]
     assert detail.summary == "Famous director. Person biography"
-    assert manager.provider.summaries["1"] == "Famous director. Person biography"
+    assert manager.provider.sent["1"].summary == "Famous director. Person biography"
 
 
 async def test_a_collection_saved_out_of_its_season_is_not_made_on_the_server(
     manager: Manager,
 ) -> None:
-    detail = await created(
+    saved = await save(
         manager,
         library_rule(
             titles(11, 12),
@@ -363,7 +424,9 @@ async def test_a_collection_saved_out_of_its_season_is_not_made_on_the_server(
         ),
         title="Holiday",
     )
-    assert detail.withheld
+    outcome = await manager.service.rules.sync(saved.id)
+    assert "out of season" in (outcome.held_back or "")
+    assert (await manager.service.reader.get(saved.id)).withheld
     assert manager.provider.created == []
 
 
@@ -389,6 +452,9 @@ async def test_a_collections_own_when_inactive_decides_whether_it_leaves(
         assert saved.rule.delete_when_inactive is leaves
         outcome = await manager.service.rules.sync(detail.id)
         assert outcome.skipped is not leaves
+        assert ("out of season" in (outcome.held_back or "")) is not leaves
+        # What a sync leaves as it is keeps the title it had, too.
+        assert manager.provider.sent["1"].title == "Saga"
         kept = await manager.service.reader.get(detail.id)
         assert (kept.withheld, kept.child_count) == (leaves, 0 if leaves else 2)
 
@@ -415,17 +481,26 @@ async def test_radarr_and_sonarr_tag_builder_sync(manager: Manager) -> None:
     assert [change.added for change in show_res.changes] == [0]
 
 
+async def test_a_list_is_read_for_what_the_library_holds(manager: Manager) -> None:
+    listed = sources(MdblistSource(identifiers=["user/requests"]))
+
+    await created(manager, library_rule(listed), title="Movies")
+    await created(manager, library_rule(listed, "1:shows"), title="Shows")
+
+    assert manager.lists.media_types == [MediaType.MOVIE, MediaType.SHOW]
+
+
 async def test_a_sync_that_fails_midway_keeps_its_copy_for_the_next(
     manager: Manager,
 ) -> None:
     saved = await save(manager, title="Half made")
     manager.provider.rejected_updates.add("1")
     await manager.service.rules.sync(saved.id)
-    assert (await manager.service.reader.get(saved.id)).unsynced
+    assert behind(await manager.service.reader.get(saved.id))
     manager.provider.rejected_updates.clear()
     detail = await synced(manager, saved.id)
     assert (manager.provider.created, manager.provider.deleted) == (["Half made"], [])
-    assert ([copy.server_item_id for copy in detail.copies], detail.unsynced) == (
+    assert ([copy.server_item_id for copy in detail.copies], behind(detail)) == (
         ["1"],
         False,
     )
@@ -485,7 +560,82 @@ async def test_append_sync_sends_members_chosen_since_the_last_sync(
     )
     detail = await synced(manager, saved.id)
     assert {member.id for member in await members(manager, detail)} == set(picked)
-    assert detail.unsynced is False
+    assert not behind(detail)
+
+
+async def test_members_chosen_by_hand_are_added_only_where_they_were_not_sent(
+    manager: Manager,
+) -> None:
+    saved = await save(
+        manager,
+        spanning_rule(
+            {"1:movies": titles(11), "1:shows": titles(11)}, sync_mode=SyncMode.APPEND
+        ),
+    )
+    async with manager.database.read_session() as session:
+        shows = await CollectionItemRepository(session).library_items(
+            MediaType.SHOW, "1:shows"
+        )
+    picked = [*manager.ids[:2], *(show.id for show in shows)]
+    await manager.service.editor.set_members(
+        saved.id,
+        CollectionMembersUpdate(member_ids=picked, order_type=CollectionOrder.CUSTOM),
+    )
+    manager.provider.refused_libraries = {"1:shows"}
+    await manager.service.rules.sync(saved.id)
+    assert manager.provider.members == {"1": ["m0", "m1"]}
+
+    # Someone takes a title out of the copy that was sent them.
+    manager.provider.members["1"] = ["m0"]
+    manager.provider.refused_libraries = set()
+    await manager.service.rules.sync(saved.id)
+
+    assert manager.provider.members == {"1": ["m0"], "2": ["s1"]}
+
+
+async def test_a_day_starts_when_it_does_on_overtures_clock(
+    manager: Manager, keyed_config: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A UTC afternoon is the next day in Tokyo, for seasons and dates alike."""
+    monkeypatch.setattr(keyed_config, "TZ", "Asia/Tokyo")
+    monkeypatch.setattr(
+        "overture.utils.time.utc_now",
+        lambda: datetime(2026, 12, 31, 15, 30, tzinfo=UTC),
+    )
+    async with manager.database.write_session() as session:
+        copies = await session.exec(
+            select(MediaItemCopy).order_by(col(MediaItemCopy.server_item_id))
+        )
+        for copy, hour in zip(copies, (14, 15), strict=False):
+            copy.added_at = datetime(2026, 12, 31, hour, 15, tzinfo=UTC)
+            session.add(copy)
+
+    detail = await created(
+        manager,
+        library_rule(
+            where(FilterField.ADDED, FilterOperator.AFTER, "2026-12-31"),
+            delete_when_inactive=True,
+            active_start_mmdd="01-01",
+            active_end_mmdd="01-02",
+        ),
+    )
+
+    assert not detail.withheld
+    assert detail.member_ids == [manager.ids[1]]
+
+
+async def test_a_sync_waits_for_what_else_changes_the_collection(
+    manager: Manager,
+) -> None:
+    saved = await save(manager)
+
+    async with manager.asset_locks.acquire(collection_lock(saved.id)):
+        syncing = asyncio.create_task(manager.service.rules.sync(saved.id))
+        done, _ = await asyncio.wait({syncing}, timeout=0.2)
+        assert not done
+        assert manager.provider.created == []
+    async with asyncio.timeout(HANG_GUARD):
+        await syncing
 
 
 async def test_a_chart_keeps_its_order_for_its_region(manager: Manager) -> None:
@@ -528,9 +678,10 @@ async def test_a_catch_all_collection_holds_what_no_other_collection_does(
     assert catch_all.member_ids == manager.ids[1:]
 
     # Its own members never count as held elsewhere, so a sync keeps them.
-    await manager.service.rules.sync(catch_all.id)
+    result = await manager.service.rules.sync(catch_all.id)
     detail = await manager.service.reader.get(catch_all.id)
     assert detail.member_ids == manager.ids[1:]
+    assert result.held_back is None
 
 
 async def test_a_collection_condition_follows_the_collection_through_a_rename(

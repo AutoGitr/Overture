@@ -27,11 +27,11 @@ lazy from overture.jobs.registry import Jobs
 lazy from overture.media_servers.adapters import ServerItem
 lazy from overture.repositories.libraries import LibraryRepository
 lazy from overture.repositories.terms import TermRepository
+lazy from overture.schemas.collection_additions import NewCollection
 lazy from overture.schemas.collection_presets import PresetExportRequest
 lazy from overture.schemas.collections import (
     CollectionKindRequest,
     CollectionPreviewRequest,
-    CollectionWrite,
 )
 lazy from overture.schemas.criteria import (
     FieldCondition,
@@ -205,31 +205,28 @@ async def bed(
     media.mkdir()
     bench = Bed(service, renamer, jobs, database, isolated_engine, media, 0, 0)
     await bench.stock(_TITLES)
-    bench.regular = (
-        await service.editor.create(
-            CollectionWrite(
-                collection_group="Films",
-                title="Regular",
-                rule=library_rule(criteria=_LEAD),
-            )
-        )
-    ).id
     labelled = FilterGroup(
         conditions=[SourceCondition(source=TmdbItemSource(tmdb_ids=[1, 2]))]
     )
-    bench.smart = (
-        await service.editor.create(
-            CollectionWrite(
+    added = await service.creator.add(
+        [
+            NewCollection(
+                kind="collection",
+                collection_group="Films",
+                title="Regular",
+                rule=library_rule(criteria=_LEAD),
+            ),
+            NewCollection(
+                kind="collection",
                 collection_group="Films",
                 title="Smart",
                 rule=library_rule(
-                    criteria=labelled,
-                    smart=True,
-                    order_type=CollectionOrder.TITLE_ASC,
+                    criteria=labelled, smart=True, order_type=CollectionOrder.TITLE_ASC
                 ),
-            )
-        )
-    ).id
+            ),
+        ]
+    )
+    bench.regular, bench.smart = (item.collection_id or 0 for item in added.items)
     return bench
 
 

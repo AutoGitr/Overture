@@ -1,5 +1,6 @@
 """Catalog imports validate a whole catalog before replacing the stored one."""
 
+lazy import contextlib
 lazy import gzip
 lazy from pathlib import Path
 lazy from typing import Any
@@ -205,7 +206,8 @@ async def test_catalog_replacement_is_atomic(
         monkeypatch.setattr(importer, "replace", failing_replace)
 
     probe = JobProbe(JobKind.CATALOG_SYNC, database)
-    await probe.run(service.run_sync)
+    with contextlib.suppress(SQLAlchemyError):
+        await probe.run(service.run_sync)
     terminal = probe.terminal()
     assert terminal.status == ("failed" if failure else "completed")
     async with isolated_session_factory() as session:

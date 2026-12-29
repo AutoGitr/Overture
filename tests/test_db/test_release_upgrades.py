@@ -16,6 +16,7 @@ lazy from overture.config import Settings
 lazy from overture.db import metadata
 lazy from overture.db.session import Database
 lazy from overture.db.tables import table_models
+lazy from overture.domain import CopyState
 lazy from overture.runtime import RuntimeServices
 lazy from overture.runtime_paths import database_path
 lazy from overture.utils.threads import owned_thread
@@ -150,5 +151,13 @@ async def test_a_release_database_upgrades_keeps_its_rows_and_starts(
     runtime = RuntimeServices(app_config, config_dir=tmp_path)
     try:
         await runtime.start()
+        # What the defaults were when a copy was last synced is not known, so
+        # none counts as synced before its next.
+        assert CopyState.SYNCED not in {
+            copy.state
+            for row in await runtime.collections.reader.listed()
+            if row.managed
+            for copy in row.copies
+        }
     finally:
         await runtime.stop()

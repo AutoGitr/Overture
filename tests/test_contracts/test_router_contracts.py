@@ -79,7 +79,8 @@ lazy from tests.helpers.factories import (
     make_season,
     seed_asset,
 )
-lazy from tests.helpers.media_servers import make_item
+lazy from tests.helpers.media_servers import TEST_SERVER_ID, make_item
+lazy from tests.helpers.runtime_helpers import collection_servers
 
 
 class TestRestResponseContracts:
@@ -321,8 +322,13 @@ class TestCollectionResponseMappers:
         row = self._row()
         settings = AppSettings()
         policy = resolve_policy(settings)
+        servers = collection_servers(TEST_SERVER_ID)
         read = collection_read(
-            row, catalog, policy, copies=row.copies, settings=settings
+            row,
+            catalog,
+            policy,
+            servers=servers,
+            settings=settings,
         )
 
         assert read.server_poster_version is not None
@@ -332,7 +338,11 @@ class TestCollectionResponseMappers:
         # A replaced server image gets a new version; the same one keeps its version.
         replaced = self._row(thumb="provider-thumb-2")
         renamed = collection_read(
-            replaced, None, policy, copies=replaced.copies, settings=settings
+            replaced,
+            None,
+            policy,
+            servers=servers,
+            settings=settings,
         )
         assert renamed.server_poster_version is not None
         assert renamed.server_poster_version != read.server_poster_version

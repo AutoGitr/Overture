@@ -12,12 +12,13 @@ lazy from httpx2 import AsyncClient
 lazy from sqlalchemy.ext.asyncio import AsyncEngine
 lazy from sqlmodel import text
 
-lazy from overture.db.models.media_collection import CollectionLibrary, MediaCollection
+lazy from overture.db.models.media_collection import MediaCollection
 lazy from overture.db.models.season import Season
 lazy from overture.db.session import Database
 lazy from overture.domain import ArtType, MediaType, TermKind
 lazy from overture.repositories.terms import TermRepository
 lazy from overture.utils.time import utc_now
+lazy from tests.helpers.collection_helpers import server_copy
 lazy from tests.helpers.factories import seed_asset
 lazy from tests.helpers.media_servers import served_item
 lazy from tests.helpers.workload import Workload, recording
@@ -87,14 +88,8 @@ async def _stock(database: Database, first: int, count: int) -> None:
                     title=f"Collection {item_id}",
                     created_at=now,
                 )
-                collection.libraries = [
-                    CollectionLibrary(
-                        server_id=1,
-                        collection_id=item_id,
-                        library_id="1:movies",
-                        media_type=MediaType.MOVIE,
-                        server_item_id=f"collection-{item_id}",
-                    )
+                collection.copies = [
+                    server_copy("1:movies", f"collection-{item_id}", criteria=None)
                 ]
                 session.add(collection)
         await session.flush()

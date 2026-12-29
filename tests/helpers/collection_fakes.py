@@ -9,7 +9,6 @@ lazy from overture.db.models.settings import AppSettings
 lazy from overture.db.session import Database
 lazy from overture.domain import (
     ArtType,
-    CollectionMode,
     CollectionOrder,
     FilterField,
     FilterOperator,
@@ -85,6 +84,14 @@ lazy from tests.helpers.runtime_helpers import (
     unused,
 )
 
+#: The type of titles each of the fake servers' libraries holds.
+_LIBRARY_TYPES = {
+    "1:movies": MediaType.MOVIE,
+    "1:extra": MediaType.MOVIE,
+    "1:shows": MediaType.SHOW,
+    "2:movies": MediaType.MOVIE,
+}
+
 
 class Provider(PlexProvider):
     def __init__(self, app_config: Settings) -> None:
@@ -98,11 +105,15 @@ class Provider(PlexProvider):
         #: Collections someone made on the server, by title, as Overture finds them.
         self.titled: dict[str, PlacedCollection] = {}
         self.members: dict[str, list[str]] = {}
-        self.options: dict[str, tuple[str, CollectionMode, CollectionOrder, bool]] = {}
-        self.sort_titles: dict[str, str | None] = {}
-        self.empty: dict[str, bool] = {}
-        self.summaries: dict[str, str | None] = {}
+        #: The order each collection's members were last sent in.
+        self.member_orders: dict[str, CollectionOrder] = {}
+        #: The library each collection Overture made is in.
+        self.homes: dict[str, str] = {}
+        #: What each collection was last sent besides its members.
+        self.sent: dict[str, CollectionDetails] = {}
         self.smart_filters: dict[str, str] = {}
+        #: What the server's own filters select, for a smart collection.
+        self.selected: list[str] = []
         self.synced_labels: list[tuple[str, list[str], list[str]]] = []
         #: The labels each item holds, by its ID.
         self.labels: dict[str, set[str]] = {}
@@ -120,8 +131,23 @@ class Provider(PlexProvider):
         self.gone: set[str] = set()
         self.rejected_updates: set[str] = set()
         self.queries: list[str] = []
-        self.hub_orders: list[list[str]] = []
+        self.hub_orders: list[tuple[str, list[str]]] = []
         self.collections = FakeCollections(self)
+
+    def make(
+        self, library_id: str, title: str, media_type: MediaType, member_ids: list[str]
+    ) -> str:
+        """Make a collection, as a server does, and return its ID."""
+        self.check_library(library_id, media_type)
+        self.created.append(title)
+        identity = str(len(self.created))
+        self.homes[identity] = library_id
+        self.members[identity] = member_ids
+        return identity
+
+    def check_library(self, library_id: str, media_type: MediaType) -> None:
+        """A server finds nothing of another type than its library holds."""
+        assert media_type is _LIBRARY_TYPES[library_id]
 
     @override
     async def _list_sections(self) -> list[ServerSection]:
@@ -138,7 +164,6 @@ class JellyfinProvider(Provider):
     """The fake server as Jellyfin, which keeps one collection for every library."""
 
     server_type: ClassVar[ServerType] = ServerType.JELLYFIN
-    collections_span_libraries: ClassVar[bool] = True
 
 
 class TwoServers(ProviderRegistry):
@@ -172,13 +197,14 @@ class FakeCollections(PlexCollections):
     ) -> PlacedCollection:
         if self._server.fail or library_id in self._server.refused_libraries:
             raise MediaServerError("Create failed")
-        self._server.created.append(title)
-        identity = str(len(self._server.created))
-        self._server.members[identity] = member_ids
-        return PlacedCollection(identity)
+        # One request holds only so many members; the rest are added after it.
+        return PlacedCollection(
+            self._server.make(library_id, title, media_type, member_ids[:1])
+        )
 
     @override
     async def find(self, library_id: str, title: str) -> PlacedCollection | None:
+        assert library_id in _LIBRARY_TYPES
         return self._server.titled.get(title.casefold())
 
     @override
@@ -194,15 +220,8 @@ class FakeCollections(PlexCollections):
     ) -> None:
         if server_collection_id in self._server.rejected_updates:
             raise MediaServerError("Server refused this update")
-        self._server.options[server_collection_id] = (
-            details.title,
-            details.mode,
-            details.order,
-            details.visible_home,
-        )
-        self._server.sort_titles[server_collection_id] = details.sort_title
-        self._server.summaries[server_collection_id] = details.summary
-        self._server.empty[server_collection_id] = details.empty
+        assert library_id == self._server.homes.get(server_collection_id, library_id)
+        self._server.sent[server_collection_id] = details
 
     @override
     async def member_ids(self, server_collection_id: str) -> list[str]:
@@ -231,6 +250,7 @@ class FakeCollections(PlexCollections):
                     if identity not in wanted
                 ),
             ]
+        self._server.member_orders[server_collection_id] = order
         before = set(self._server.members.get(server_collection_id, []))
         self._server.members[server_collection_id] = server_item_ids
         after = set(server_item_ids)
@@ -244,6 +264,8 @@ class FakeCollections(PlexCollections):
 class Lists(MDBListClient):
     def __init__(self) -> None:
         self.ids = [12, 11, 900]
+        #: What each list was read for, in order.
+        self.media_types: list[MediaType] = []
         self.failure = False
         self.closed = False
 
@@ -251,6 +273,7 @@ class Lists(MDBListClient):
     async def tmdb_ids(self, identifier: str, media_type: MediaType) -> list[int]:
         if self.failure:
             raise UpstreamError("Source unavailable")
+        self.media_types.append(media_type)
         return self.ids
 
     @override
@@ -394,6 +417,8 @@ class Art(CollectionArtService):
         *,
         wait: bool = False,
     ) -> StatusResponse:
+        if self.fail:
+            raise UpstreamError("Artwork source unavailable")
         self.selections.append(art_type)
         self.urls.append(body.url)
         if body.generated is not None:
@@ -570,9 +595,9 @@ class FakeSmart(PlexSmartCollections):
     ) -> PlacedCollection:
         if self._server.fail:
             raise MediaServerError("Smart create failed")
-        self._server.created.append(title)
-        identity = str(len(self._server.created))
-        self._server.members[identity] = []
+        identity = self._server.make(
+            library_id, title, media_type, [*self._server.selected]
+        )
         self._server.smart_filters[identity] = filter_query
         return PlacedCollection(identity, smart=True)
 
@@ -588,12 +613,16 @@ class FakeSmart(PlexSmartCollections):
         media_type: MediaType,
         filter_query: str,
     ) -> None:
+        self._server.check_library(library_id, media_type)
+        assert server_collection_id in self._server.smart_filters
         self._server.smart_filters[server_collection_id] = filter_query
+        self._server.members[server_collection_id] = [*self._server.selected]
 
     @override
     async def filter_choices(
         self, library_id: str, media_type: MediaType, field: str
     ) -> list[tuple[str, str]]:
+        self._server.check_library(library_id, media_type)
         return self._server.choices.get(field, [])
 
     @override
@@ -613,7 +642,7 @@ class FakeSmart(PlexSmartCollections):
     async def order_hubs(
         self, library_id: str, server_collection_ids: Sequence[str]
     ) -> None:
-        self._server.hub_orders.append(list(server_collection_ids))
+        self._server.hub_orders.append((library_id, list(server_collection_ids)))
 
     @override
     async def sync_labels(
@@ -627,6 +656,7 @@ class FakeSmart(PlexSmartCollections):
     ) -> None:
         if self._server.refuses_labels:
             raise MediaServerError("Label refused")
+        self._server.check_library(library_id, media_type)
         self._server.synced_labels.append((label, sorted(add), remove_ids))
         # Plex replaces an item's labels with those it is sent.
         for item_id, others in add.items():

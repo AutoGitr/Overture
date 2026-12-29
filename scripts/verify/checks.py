@@ -207,9 +207,9 @@ async def check_collection(
 
 def servers(
     args: argparse.Namespace, *, verify: bool
-) -> list[tuple[PlexServer | MediaBrowserServer, str, str]]:
-    """The media servers given, with the address and credential of each."""
-    found: list[tuple[PlexServer | MediaBrowserServer, str, str]] = []
+) -> list[PlexServer | MediaBrowserServer]:
+    """The media servers given."""
+    found: list[PlexServer | MediaBrowserServer] = []
     for name, variable in (
         ("plex", "PLEX_TOKEN"),
         ("jellyfin", "JELLYFIN_API_KEY"),
@@ -222,12 +222,8 @@ def servers(
         if not secret:
             raise SystemExit(f"Set {variable} to read {name} with --{name}")
         found.append(
-            (
-                PlexServer(url, secret, verify=verify)
-                if name == "plex"
-                else MediaBrowserServer(name, url, secret, verify=verify),
-                url,
-                secret,
-            )
+            PlexServer(url, secret, verify=verify)
+            if name == "plex"
+            else MediaBrowserServer(name, url, secret, verify=verify)
         )
     return found

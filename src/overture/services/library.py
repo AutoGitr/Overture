@@ -12,11 +12,10 @@ lazy from overture.domain import (
     ArtType,
     ImageSize,
     MediaType,
-    media_sort_key,
 )
 lazy from overture.media_servers.registry import ProviderRegistry
 lazy from overture.repositories.copies import CopyRepository
-lazy from overture.repositories.libraries import LibraryRepository
+lazy from overture.repositories.libraries import LibraryRepository, listing_order
 lazy from overture.repositories.media_items import MediaItemRepository
 lazy from overture.repositories.records import RecordRepository
 lazy from overture.repositories.seasons import SeasonRepository
@@ -116,10 +115,7 @@ class LibraryService:
         """
         async with self._database.read_session() as db:
             counts = await LibraryRepository(db).counts(media_type)
-        order = {
-            server_id: index
-            for index, server_id in enumerate(self._provider_registry.server_ids())
-        }
+        server_ids = self._provider_registry.server_ids()
         return [
             LibrarySectionRead(
                 id=library.id,
@@ -129,12 +125,7 @@ class LibraryService:
                 count=count,
             )
             for library, count in sorted(
-                counts,
-                key=lambda entry: (
-                    media_sort_key(entry[0].media_type, "", "")[0],
-                    order.get(entry[0].server_id, len(order)),
-                    media_sort_key(entry[0].media_type, entry[0].title, entry[0].id),
-                ),
+                counts, key=lambda entry: listing_order(entry[0], server_ids)
             )
         ]
 

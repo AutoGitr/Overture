@@ -11,6 +11,7 @@ lazy from overture.dependencies import (
     CollectionArrDep,
     CollectionArtDep,
     CollectionBulkDep,
+    CollectionCreatorDep,
     CollectionDiscoveryDep,
     CollectionEditorDep,
     CollectionGroupsDep,
@@ -50,14 +51,17 @@ lazy from overture.schemas.art_sets import (
     ArtSetsResponse,
 )
 lazy from overture.schemas.catalog import ContributionIssue
+lazy from overture.schemas.collection_additions import (
+    AddedCollections,
+    CollectionAdditions,
+    PresetGallery,
+    PresetListing,
+)
 lazy from overture.schemas.collection_presets import (
     CollectionPresetFile,
     PresetExport,
     PresetExportRequest,
-    PresetGallery,
-    PresetListing,
     PresetSubject,
-    PresetUseCreate,
     PresetUseRead,
     PresetUseReview,
     PresetUses,
@@ -108,12 +112,8 @@ router = media_server_router(prefix="/collections", tags=["collections"])
 #: collection's ID would share a path segment.
 groups_router = media_server_router(prefix="/collection-groups", tags=["collections"])
 _NO_GROUP = errors({404: "No collection group has that name"})
-_PRESET_USE = errors(
-    {
-        404: "No such collection, group or preset item",
-        502: "OvertureDB's presets could not be read",
-    }
-)
+#: Every preset OvertureDB publishes, each filled in for many libraries, fits.
+_MAX_ADDITIONS_BODY = 4 * 1024 * 1024
 #: A group's name in a path; a name may hold slashes.
 type GroupPath = Annotated[
     str,
@@ -245,13 +245,9 @@ async def save_collection_group_policy(
     groups: CollectionGroupsDep,
     name: GroupPath,
     body: CollectionGroupPolicy,
-    *,
-    new_set: Annotated[
-        bool, Query(description="Create a set; refuse a group that already is one")
-    ] = False,
 ) -> CollectionGroupPolicy:
     """Save defaults inherited by collections assigned to this group."""
-    return await groups.save_policy(name, body, new_set=new_set)
+    return await groups.save_policy(name, body)
 
 
 @router.get("/arr-tags", responses=SERVICE_RESPONSES)
@@ -264,7 +260,7 @@ async def list_arr_tags(
 
 @router.get("/presets")
 async def list_collection_presets(presets: CollectionPresetsDep) -> PresetGallery:
-    """Return the presets OvertureDB publishes, and what each needs here."""
+    """Return the presets OvertureDB publishes, filled in for this install."""
     return await presets.gallery()
 
 
@@ -273,7 +269,7 @@ async def read_collection_preset_file(
     presets: CollectionPresetsDep, body: CollectionPresetFile
 ) -> PresetListing:
     """Return a collections file, checked, as the gallery lists a preset."""
-    return presets.read_file(body)
+    return await presets.read_file(body)
 
 
 @router.post("/presets/export", openapi_extra=READS_ONLY)
@@ -306,15 +302,15 @@ async def list_preset_uses(uses: PresetUsesDep) -> PresetUses:
     return await uses.read_all()
 
 
-@router.post("/presets/uses", responses=_PRESET_USE)
-async def record_preset_use(
-    uses: PresetUsesDep, body: PresetUseCreate
-) -> PresetUseRead:
-    """Keep track of the preset item a collection or set was just saved from."""
-    return await uses.record(body)
-
-
-@router.post("/presets/uses/review", responses=_PRESET_USE)
+@router.post(
+    "/presets/uses/review",
+    responses=errors(
+        {
+            404: "No such collection or group, or it was saved from no preset",
+            502: "OvertureDB's presets could not be read",
+        }
+    ),
+)
 async def review_preset_use(
     uses: PresetUsesDep, body: PresetUseReview
 ) -> PresetUseRead | None:
@@ -416,12 +412,16 @@ async def proxy_collection_image(
     return bytes_response(await reader.image(collection_id, art_type, size))
 
 
-@router.post("")
-async def create_collection(
-    body: CollectionWrite, editor: CollectionEditorDep
-) -> CollectionDetail:
-    """Save a new collection; a sync puts it on the media server."""
-    return await editor.create(body)
+@router.post("", max_body_size=_MAX_ADDITIONS_BODY)
+async def create_collections(
+    body: CollectionAdditions, creator: CollectionCreatorDep
+) -> AddedCollections:
+    """Create collections and sets; a sync puts them on the media servers.
+
+    Each is saved whole or, when it is refused, not at all, whatever becomes
+    of the others.
+    """
+    return await creator.add(body.items)
 
 
 @router.put("/{collection_id}")

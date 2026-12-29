@@ -1,23 +1,29 @@
 """Media-server collection query helpers."""
 
 lazy from collections.abc import Collection, Iterable, Sequence
-lazy from datetime import datetime
 
 lazy from sqlalchemy import ColumnElement
-lazy from sqlmodel import col, delete, or_, select, tuple_
+lazy from sqlmodel import col, delete, or_, select
 lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.db.models.collection_group import CollectionGroup
 lazy from overture.db.models.collection_rule import CollectionRule
 lazy from overture.db.models.media_collection import (
+    CollectionCopy,
     CollectionLibrary,
     MediaCollection,
     MediaCollectionMember,
 )
 lazy from overture.db.models.media_item import MediaItem
+lazy from overture.db.models.media_server import MediaServer
 lazy from overture.db.session import CHUNK_SIZE, id_in
-lazy from overture.domain import MediaType, library_parts
+lazy from overture.domain import MediaType, library_server
 lazy from overture.repositories.copies import in_libraries
+
+
+def _unmanaged(collection_id: int | None) -> ColumnElement[bool]:
+    """Whether the collection the column names is one Overture does not manage."""
+    return col(collection_id).not_in(select(CollectionRule.collection_id))
 
 
 class CollectionRepository:
@@ -69,32 +75,6 @@ class CollectionRepository:
             ).all()
         )
 
-    async def holding(
-        self, copies: Collection[tuple[int, str]], *, besides: int
-    ) -> list[MediaCollection]:
-        """The collections besides *besides* that hold any of these server copies."""
-        if not copies:
-            return []
-        return list(
-            (
-                await self.session.exec(
-                    select(MediaCollection)
-                    .join(
-                        CollectionLibrary,
-                        col(CollectionLibrary.collection_id) == col(MediaCollection.id),
-                    )
-                    .where(
-                        col(MediaCollection.id) != besides,
-                        tuple_(
-                            col(CollectionLibrary.server_id),
-                            col(CollectionLibrary.server_item_id),
-                        ).in_(list(copies)),
-                    )
-                    .distinct()
-                )
-            ).all()
-        )
-
     async def find_server(
         self, server_id: int, server_item_id: str
     ) -> MediaCollection | None:
@@ -103,12 +83,12 @@ class CollectionRepository:
             await self.session.exec(
                 select(MediaCollection)
                 .join(
-                    CollectionLibrary,
-                    col(CollectionLibrary.collection_id) == col(MediaCollection.id),
+                    CollectionCopy,
+                    col(CollectionCopy.collection_id) == col(MediaCollection.id),
                 )
                 .where(
-                    col(CollectionLibrary.server_id) == server_id,
-                    col(CollectionLibrary.server_item_id) == server_item_id,
+                    col(CollectionCopy.server_id) == server_id,
+                    col(CollectionCopy.server_item_id) == server_item_id,
                 )
             )
         ).first()
@@ -223,33 +203,24 @@ class CollectionRepository:
             for position, item_id in enumerate(media_item_ids)
         )
 
-    async def clear_server_copies(
-        self,
-        collection_id: int,
-        timestamp: datetime,
-        copies: Collection[tuple[int, str]],
+    async def forget_copies(
+        self, collection_id: int, copy_ids: Collection[int]
     ) -> MediaCollection:
-        """Record that servers no longer hold these copies.
+        """Record that servers no longer hold these copies of a collection.
 
-        *copies* names each by ``(server, server collection ID)``. The
-        collection keeps its row and the members of the copies that remain;
-        the caller holds its lock, so it is there.
+        It keeps the members of the copies that remain, and those chosen by
+        hand that a copy's server was still to be sent. The caller holds the
+        collection's lock, so it is there.
         """
         row = await self.session.get_one(MediaCollection, collection_id)
-        gone = {
-            part.library_id
-            for part in row.libraries
-            if (part.server_id, part.server_item_id) in copies
-        }
-        for part in row.libraries:
-            if part.library_id in gone:
-                part.server_item_id = part.server_path = None
-                self.session.add(part)
-        kept = await self.member_ids_in(
-            collection_id, {part.library_id for part in row.libraries} - gone
-        )
+        gone: set[str] = set()
+        for copy in row.copies:
+            if copy.id in copy_ids:
+                copy.forget()
+                if not row.awaits_members(copy):
+                    gone.update(copy.library_ids)
+        kept = await self.member_ids_in(collection_id, set(row.library_ids) - gone)
         row.child_count = len(kept)
-        row.updated_at = timestamp
         self.session.add(row)
         await self.replace_members(collection_id, kept)
         return row
@@ -279,36 +250,37 @@ class CollectionRepository:
 
         A collection already holding the replacement keeps that part alone.
         """
-        parts = (
+        rows = (
             await self.session.exec(
-                select(CollectionLibrary).where(
+                select(MediaCollection)
+                .join(
+                    CollectionLibrary,
+                    col(CollectionLibrary.collection_id) == col(MediaCollection.id),
+                )
+                .where(
                     col(CollectionLibrary.library_id) == library_id,
                     col(CollectionLibrary.media_type) == media_type,
                 )
             )
         ).all()
-        holding = set(
-            (
-                await self.session.exec(
-                    select(CollectionLibrary.collection_id).where(
-                        col(CollectionLibrary.library_id) == replacement,
-                        col(CollectionLibrary.media_type) == media_type,
-                    )
-                )
-            ).all()
+        server_id = library_server(replacement)
+        server = await self.session.get_one(MediaServer, server_id)
+        spans = server.server_type is not None and (
+            server.server_type.collections_span_libraries
         )
-        server = library_parts(replacement)
-        for part in parts:
-            if part.collection_id in holding:
-                await self.session.delete(part)
-                continue
-            part.library_id = replacement
-            if server is not None and server.server_id != part.server_id:
-                # Another server makes its own copy at its next sync.
-                part.server_id = server.server_id
-                part.server_item_id = None
-                part.server_path = None
-            self.session.add(part)
+        for row in rows:
+            [copy] = [c for c in row.copies if library_id in c.library_ids]
+            [part] = [p for p in copy.libraries if p.library_id == library_id]
+            if replacement not in row.library_ids and copy.server_id == server_id:
+                part.library_id = replacement
+            else:
+                row.remove_library(part)
+                if replacement not in row.library_ids:
+                    # Another server makes its own copy at its next sync.
+                    row.add_library(
+                        replacement, media_type, spans=spans, criteria=part.criteria
+                    )
+            self.session.add(row)
         for group in await self.groups():
             ids: list[str] = (group.generator or {}).get("library_ids") or []
             if library_id in ids:
@@ -324,35 +296,18 @@ class CollectionRepository:
 
         A collection left with no copy anywhere is forgotten with them.
         """
-        unmanaged = ~col(CollectionLibrary.collection_id).in_(
-            select(CollectionRule.collection_id)
-        )
-        emptied = {
-            collection_id
-            for collection_id in (
-                await self.session.exec(
-                    select(CollectionLibrary.collection_id).where(
-                        col(CollectionLibrary.server_id).in_(server_ids), unmanaged
-                    )
-                )
-            ).all()
-            if collection_id is not None
-        }
         await self.session.exec(
-            delete(CollectionLibrary).where(
-                col(CollectionLibrary.server_id).in_(server_ids), unmanaged
+            delete(CollectionCopy).where(
+                col(CollectionCopy.server_id).in_(server_ids),
+                _unmanaged(CollectionCopy.collection_id),
             )
         )
-        remaining = set(
-            (
-                await self.session.exec(
-                    select(CollectionLibrary.collection_id).where(
-                        col(CollectionLibrary.collection_id).in_(emptied)
-                    )
-                )
-            ).all()
+        await self.session.exec(
+            delete(MediaCollection).where(
+                _unmanaged(MediaCollection.id),
+                col(MediaCollection.id).not_in(select(CollectionCopy.collection_id)),
+            )
         )
-        await self.delete_ids(sorted(emptied - remaining))
 
     async def delete_ids(self, collection_ids: Sequence[int]) -> None:
         """Delete collections; their members go with them."""
@@ -374,11 +329,10 @@ class CollectionRepository:
         """The collections with a copy on a server, by the copy's server ID."""
         rows = await self.session.exec(
             select(
-                col(CollectionLibrary.server_item_id),
-                col(CollectionLibrary.collection_id),
+                col(CollectionCopy.server_item_id), col(CollectionCopy.collection_id)
             ).where(
-                col(CollectionLibrary.server_id) == server_id,
-                col(CollectionLibrary.server_item_id).is_not(None),
+                col(CollectionCopy.server_id) == server_id,
+                col(CollectionCopy.server_item_id).is_not(None),
             )
         )
         return {

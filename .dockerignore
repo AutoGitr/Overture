@@ -43,6 +43,7 @@ openapi/
 docs/
 typings/
 verify.md
+.verify/
 
 config/
 coverage*

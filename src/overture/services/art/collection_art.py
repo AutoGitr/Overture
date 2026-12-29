@@ -81,7 +81,6 @@ lazy from overture.utils.errors import (
     NotFoundError,
 )
 lazy from overture.utils.locks import KeyedLock
-lazy from overture.utils.time import utc_now
 lazy from overture.ws.events import EventPublisher
 
 
@@ -536,7 +535,6 @@ class CollectionArtService:
         """
         async with self._database.write_session() as db:
             row = await _require(db, collection_id, next(iter(deleted)))
-            now = utc_now()
             for slot_type, copies in deleted.items():
                 kind = slot_type.server_asset
                 if forget:
@@ -552,7 +550,6 @@ class CollectionArtService:
                             Evidence.DIFFERENT,
                             ref=None,
                         )
-            row.updated_at = now
             db.add(row)
             if forget:
                 self._downloads.cancel(
@@ -584,8 +581,8 @@ class CollectionArtService:
     ) -> tuple[Destination, str] | None:
         """Return the first copy, lead first, showing an image, and its image link."""
         asset = read_asset(row, art_type.server_asset)
-        for part in held_copies(row, self._provider_registry.server_ids()):
-            seen = delivery(asset, Destination(part.server_id, part.server_item_id))
+        for copy in held_copies(row, self._provider_registry.server_ids()):
+            seen = delivery(asset, Destination(copy.server_id, copy.server_item_id))
             if seen is not None and seen.observed_ref is not None:
                 return (
                     Destination(seen.server_id, seen.server_item_id, seen.channel),

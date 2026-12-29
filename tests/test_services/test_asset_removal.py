@@ -21,7 +21,7 @@ lazy from overture.media_servers.collections import UploadThemes
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.runtime import RuntimeServices
 lazy from overture.schemas.removal import AssetRemoval, RemovalTarget
-lazy from overture.services.removal import AssetRemover
+lazy from overture.services.removal import NO_COLLECTION_ART_FILE, AssetRemover
 lazy from overture.services.storage import media_files
 lazy from overture.services.storage.assets import AssetStorage
 lazy from overture.services.storage.media_files import PathTraversalError
@@ -63,7 +63,8 @@ class Server:
     async def delete_art(self, server_id: str, art_type: ArtType) -> None:
         self.deleted_art.append((server_id, art_type))
 
-    async def get_theme_songs(self, _server_item_id: str) -> list[ServerTheme]:
+    async def get_theme_songs(self, server_item_id: str) -> list[ServerTheme]:
+        assert server_item_id == "srv-1"
         return self.themes
 
     async def delete_theme(self, server_item_id: str, theme_id: str | None) -> None:
@@ -259,8 +260,8 @@ async def test_deleting_a_theme_removes_only_mp3_theme_songs(
     await _item(db_session, folder)
     server = Server(
         themes=[
-            ServerTheme(id="t1", path="/media/Movie/theme.mp3"),
-            ServerTheme(id="t2", path="/media/Movie/theme-music/song.flac"),
+            ServerTheme(id="t1", path="/media/Movie/theme-music/song.flac"),
+            ServerTheme(id="t2", path="/media/Movie/theme.mp3"),
         ]
     )
     runtime = _runtime(tmp_path, db_session, server, app_config)
@@ -270,7 +271,7 @@ async def test_deleting_a_theme_removes_only_mp3_theme_songs(
     )
 
     assert not (folder / "theme.mp3").exists()
-    assert server.deleted_themes == [("srv-1", "t1")]
+    assert server.deleted_themes == [("srv-1", "t2")]
     assert server.refreshed == [("srv-1", {ServerAsset.THEME})]
     item = await db_session.get(MediaItem, 1)
     assert item is not None
@@ -531,4 +532,4 @@ async def test_collection_art_can_be_forgotten_though_no_file_holds_it(
     )
 
     assert options.forget.count == 1
-    assert options.delete_file.unavailable is not None
+    assert options.delete_file.unavailable == NO_COLLECTION_ART_FILE

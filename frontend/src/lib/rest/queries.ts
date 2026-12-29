@@ -19,7 +19,7 @@ export function createSeasonsQuery(item: () => MediaItemRead | null) {
 }
 
 /** A media server's copy of a title or collection. */
-type ServerCopy = { server_id: number; server_item_id: string };
+type ServerCopy = { server_id: number; server_item_id: string | null };
 
 /** Where a media server's web app opens one copy. */
 export type ServerLink = { serverId: number; href: string };
@@ -44,10 +44,11 @@ export function createServerLinks(
       if (seen.has(copy.server_id)) continue;
       seen.add(copy.server_id);
       const template = templates.data?.find((each) => each.server_id === copy.server_id)?.[kind];
-      if (template && copy.server_item_id) {
+      const id = copy.server_item_id;
+      if (template && id) {
         found.push({
           serverId: copy.server_id,
-          href: template.replaceAll("{id}", () => encodeURIComponent(copy.server_item_id)),
+          href: template.replaceAll("{id}", () => encodeURIComponent(id)),
         });
       }
     }

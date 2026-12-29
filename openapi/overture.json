@@ -1,6 +1,121 @@
 {
   "components": {
     "schemas": {
+      "AddedCollection": {
+        "additionalProperties": false,
+        "description": "What became of one collection or set to create.",
+        "properties": {
+          "art_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collection_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9007199254740991.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "group",
+          "collection_id",
+          "error",
+          "art_error"
+        ],
+        "title": "AddedCollection",
+        "type": "object"
+      },
+      "AddedCollections": {
+        "additionalProperties": false,
+        "description": "What became of each collection and set, in the order they were sent.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AddedCollection"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "AddedCollections",
+        "type": "object"
+      },
+      "Addition-Input": {
+        "discriminator": {
+          "mapping": {
+            "collection": "#/components/schemas/NewCollection-Input",
+            "set": "#/components/schemas/NewSet-Input"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NewCollection-Input"
+          },
+          {
+            "$ref": "#/components/schemas/NewSet-Input"
+          }
+        ]
+      },
+      "Addition-Output": {
+        "discriminator": {
+          "mapping": {
+            "collection": "#/components/schemas/NewCollection-Output",
+            "set": "#/components/schemas/NewSet-Output"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NewCollection-Output"
+          },
+          {
+            "$ref": "#/components/schemas/NewSet-Output"
+          }
+        ]
+      },
       "Agreement": {
         "enum": [
           "matching",
@@ -4165,6 +4280,26 @@
         "title": "CatalogSyncStats",
         "type": "object"
       },
+      "CollectionAdditions": {
+        "additionalProperties": false,
+        "description": "Collections and sets to create, each on its own.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Addition-Input"
+            },
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "CollectionAdditions",
+        "type": "object"
+      },
       "CollectionAdoptionRequest": {
         "additionalProperties": false,
         "description": "The group a collection joins when Overture adopts it.",
@@ -4277,7 +4412,7 @@
       },
       "CollectionCopyRead": {
         "additionalProperties": false,
-        "description": "One media server's collection holding the collection's members.",
+        "description": "What one media server has of a collection.",
         "properties": {
           "library_ids": {
             "items": {
@@ -4286,18 +4421,41 @@
             "title": "Library Ids",
             "type": "array"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "server_id": {
             "title": "Server Id",
             "type": "integer"
           },
           "server_item_id": {
-            "title": "Server Item Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Item Id"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CopyState",
+            "default": "synced"
           }
         },
         "required": [
           "server_id",
           "server_item_id",
+          "state",
+          "reason",
           "library_ids"
         ],
         "title": "CollectionCopyRead",
@@ -4885,11 +5043,6 @@
             ],
             "title": "Tmdb Collection Id"
           },
-          "unsynced": {
-            "default": false,
-            "title": "Unsynced",
-            "type": "boolean"
-          },
           "withheld": {
             "default": false,
             "title": "Withheld",
@@ -4930,7 +5083,6 @@
           "order_type",
           "withheld",
           "metadata_issues",
-          "unsynced",
           "managed",
           "sync_failed",
           "last_rule_sync",
@@ -6055,7 +6207,7 @@
         "description": "A rule being edited, to recommend the collection kind for.",
         "properties": {
           "rule": {
-            "$ref": "#/components/schemas/CollectionRuleWrite"
+            "$ref": "#/components/schemas/CollectionRuleWrite-Input"
           }
         },
         "required": [
@@ -6301,7 +6453,7 @@
         "title": "CollectionPosterStyle",
         "type": "string"
       },
-      "CollectionPresetFile-Input": {
+      "CollectionPresetFile": {
         "additionalProperties": false,
         "description": "Collections, sets and groups that can be added to any install.",
         "properties": {
@@ -6342,53 +6494,6 @@
         "title": "CollectionPresetFile",
         "type": "object"
       },
-      "CollectionPresetFile-Output": {
-        "additionalProperties": false,
-        "description": "Collections, sets and groups that can be added to any install.",
-        "properties": {
-          "collections": {
-            "items": {
-              "$ref": "#/components/schemas/PortableCollection-Output"
-            },
-            "maxItems": 50,
-            "title": "Collections",
-            "type": "array"
-          },
-          "groups": {
-            "items": {
-              "$ref": "#/components/schemas/PortableGroup-Output"
-            },
-            "maxItems": 10,
-            "title": "Groups",
-            "type": "array"
-          },
-          "preset": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PresetMetadata-Output"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "preset_version": {
-            "default": 2,
-            "maximum": 2.0,
-            "minimum": 2.0,
-            "title": "Preset Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "preset_version",
-          "preset",
-          "groups",
-          "collections"
-        ],
-        "title": "CollectionPresetFile",
-        "type": "object"
-      },
       "CollectionPreview": {
         "additionalProperties": false,
         "description": "What a collection's criteria select before it is saved.",
@@ -6425,7 +6530,7 @@
             "title": "Collection Id"
           },
           "rule": {
-            "$ref": "#/components/schemas/CollectionRuleWrite"
+            "$ref": "#/components/schemas/CollectionRuleWrite-Input"
           }
         },
         "required": [
@@ -6655,11 +6760,6 @@
             ],
             "title": "Tmdb Collection Id"
           },
-          "unsynced": {
-            "default": false,
-            "title": "Unsynced",
-            "type": "boolean"
-          },
           "withheld": {
             "default": false,
             "title": "Withheld",
@@ -6678,7 +6778,6 @@
           "order_type",
           "withheld",
           "metadata_issues",
-          "unsynced",
           "managed",
           "sync_failed",
           "last_rule_sync",
@@ -7149,7 +7248,7 @@
         "title": "CollectionRuleRead",
         "type": "object"
       },
-      "CollectionRuleWrite": {
+      "CollectionRuleWrite-Input": {
         "additionalProperties": false,
         "description": "Each library's criteria, which decide membership, and policy overrides.",
         "properties": {
@@ -7458,6 +7557,342 @@
         "title": "CollectionRuleWrite",
         "type": "object"
       },
+      "CollectionRuleWrite-Output": {
+        "additionalProperties": false,
+        "description": "Each library's criteria, which decide membership, and policy overrides.",
+        "properties": {
+          "active_end_mmdd": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeasonalDate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "active_start_mmdd": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeasonalDate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "arr_tag": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemberTagFormat"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto_art": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AutoArtSource"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Art"
+          },
+          "auto_match_theme": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Match Theme"
+          },
+          "backgrounds": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backgrounds"
+          },
+          "collection_filtering": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionFiltering"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collection_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "delete_below_minimum": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete Below Minimum"
+          },
+          "delete_when_inactive": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delete When Inactive"
+          },
+          "generated_style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArtStyle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "generated_title_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated Title Only"
+          },
+          "home_order": {
+            "anyOf": [
+              {
+                "maximum": 999.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Order"
+          },
+          "libraries": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionLibraryCriteria-Output"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Libraries",
+            "type": "array"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "member_label": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemberTagFormat"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "minimum_items": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MinimumItems"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "order_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectionOrder"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "overturedb_posters": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CollectionPosterStyle"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overturedb Posters"
+          },
+          "request_missing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Missing"
+          },
+          "smart": {
+            "default": false,
+            "title": "Smart",
+            "type": "boolean"
+          },
+          "sort_title_format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SortTitleFormat"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary_format": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryFormat"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sync_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SyncMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "themes": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Themes"
+          },
+          "visible_home": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visible Home"
+          },
+          "visible_library": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visible Library"
+          },
+          "visible_shared": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visible Shared"
+          }
+        },
+        "required": [
+          "active_start_mmdd",
+          "active_end_mmdd",
+          "delete_when_inactive",
+          "minimum_items",
+          "order_type",
+          "sort_title_format",
+          "summary_format",
+          "sync_mode",
+          "delete_below_minimum",
+          "auto_art",
+          "generated_style",
+          "generated_title_only",
+          "overturedb_posters",
+          "backgrounds",
+          "themes",
+          "auto_match_theme",
+          "collection_mode",
+          "collection_filtering",
+          "visible_home",
+          "visible_shared",
+          "visible_library",
+          "request_missing",
+          "member_label",
+          "arr_tag",
+          "home_order",
+          "libraries",
+          "smart",
+          "limit"
+        ],
+        "title": "CollectionRuleWrite",
+        "type": "object"
+      },
       "CollectionSetEntry": {
         "additionalProperties": false,
         "description": "One collection a set creates, keeps or skips, in one of its libraries.",
@@ -7706,7 +8141,7 @@
           "rule": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CollectionRuleWrite"
+                "$ref": "#/components/schemas/CollectionRuleWrite-Input"
               },
               {
                 "type": "null"
@@ -7833,6 +8268,16 @@
         ],
         "title": "ContributionIssue",
         "type": "object"
+      },
+      "CopyState": {
+        "description": "How a media server's copy of a collection compares with Overture's choices.",
+        "enum": [
+          "synced",
+          "behind",
+          "unconfirmed"
+        ],
+        "title": "CopyState",
+        "type": "string"
       },
       "Coverage": {
         "additionalProperties": false,
@@ -10427,6 +10872,261 @@
         "title": "Monitored",
         "type": "object"
       },
+      "NewCollection-Input": {
+        "additionalProperties": false,
+        "description": "A collection to create, and what it was filled in from, if anything.",
+        "properties": {
+          "collection_group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GroupName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "const": "collection",
+            "title": "Kind",
+            "type": "string"
+          },
+          "preset_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rule": {
+            "$ref": "#/components/schemas/CollectionRuleWrite-Input"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortableCollection-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortableGroup-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_collection_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9007199254740991.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tmdb Collection Id"
+          }
+        },
+        "required": [
+          "kind",
+          "rule",
+          "title"
+        ],
+        "title": "NewCollection",
+        "type": "object"
+      },
+      "NewCollection-Output": {
+        "additionalProperties": false,
+        "description": "A collection to create, and what it was filled in from, if anything.",
+        "properties": {
+          "collection_group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GroupName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "const": "collection",
+            "title": "Kind",
+            "type": "string"
+          },
+          "preset_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rule": {
+            "$ref": "#/components/schemas/CollectionRuleWrite-Output"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortableCollection-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortableGroup-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_collection_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9007199254740991.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tmdb Collection Id"
+          }
+        },
+        "required": [
+          "collection_group",
+          "kind",
+          "preset_id",
+          "rule",
+          "source",
+          "source_group",
+          "title",
+          "tmdb_collection_id"
+        ],
+        "title": "NewCollection",
+        "type": "object"
+      },
+      "NewSet-Input": {
+        "additionalProperties": false,
+        "description": "A set to create in a group, and what it was filled in from, if anything.\n\nThe group may exist, but not as a set; it keeps the defaults it has\nwherever *policy* leaves one null.",
+        "properties": {
+          "group": {
+            "$ref": "#/components/schemas/RequiredGroupName"
+          },
+          "kind": {
+            "const": "set",
+            "title": "Kind",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/CollectionGroupPolicy-Input"
+          },
+          "preset_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortableGroup-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "group",
+          "kind",
+          "policy"
+        ],
+        "title": "NewSet",
+        "type": "object"
+      },
+      "NewSet-Output": {
+        "additionalProperties": false,
+        "description": "A set to create in a group, and what it was filled in from, if anything.\n\nThe group may exist, but not as a set; it keeps the defaults it has\nwherever *policy* leaves one null.",
+        "properties": {
+          "group": {
+            "$ref": "#/components/schemas/RequiredGroupName"
+          },
+          "kind": {
+            "const": "set",
+            "title": "Kind",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/CollectionGroupPolicy-Output"
+          },
+          "preset_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PortableGroup-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "group",
+          "kind",
+          "policy",
+          "preset_id",
+          "source"
+        ],
+        "title": "NewSet",
+        "type": "object"
+      },
       "NotificationRuleRead": {
         "additionalProperties": false,
         "description": "When runs of one kind are announced, and how the kind is named.",
@@ -11525,16 +12225,55 @@
         "title": "PresetImage",
         "type": "object"
       },
+      "PresetItem": {
+        "additionalProperties": false,
+        "description": "One collection or set of a preset or file.",
+        "properties": {
+          "addition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Addition-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "enum": [
+              "collection",
+              "set"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "addition"
+        ],
+        "title": "PresetItem",
+        "type": "object"
+      },
       "PresetListing": {
         "additionalProperties": false,
-        "description": "One OvertureDB preset in the gallery.",
+        "description": "One OvertureDB preset, or a file, and what it offers.",
         "properties": {
-          "file": {
-            "$ref": "#/components/schemas/CollectionPresetFile-Output"
-          },
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PresetItem"
+            },
+            "title": "Items",
+            "type": "array"
           },
           "preset": {
             "anyOf": [
@@ -11545,17 +12284,6 @@
                 "type": "null"
               }
             ]
-          },
-          "preview_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preview Url"
           },
           "setup": {
             "items": {
@@ -11568,9 +12296,8 @@
         "required": [
           "id",
           "preset",
-          "file",
-          "setup",
-          "preview_url"
+          "items",
+          "setup"
         ],
         "title": "PresetListing",
         "type": "object"
@@ -11735,50 +12462,6 @@
         "minLength": 1,
         "type": "string"
       },
-      "PresetUseCreate": {
-        "additionalProperties": false,
-        "description": "Keep track of the OvertureDB preset item a collection or set was saved from.",
-        "properties": {
-          "collection_id": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "maximum": 9007199254740991.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Collection Id"
-          },
-          "group": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GroupName"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "item": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Item",
-            "type": "string"
-          },
-          "preset_id": {
-            "$ref": "#/components/schemas/PresetId"
-          }
-        },
-        "required": [
-          "preset_id",
-          "item"
-        ],
-        "title": "PresetUseCreate",
-        "type": "object"
-      },
       "PresetUseRead": {
         "additionalProperties": false,
         "description": "A collection or set saved from a preset, and what OvertureDB changed since.",
@@ -11819,8 +12502,6 @@
             ]
           },
           "item": {
-            "maxLength": 200,
-            "minLength": 1,
             "title": "Item",
             "type": "string"
           },
@@ -17811,18 +18492,6 @@
               "title": "Name",
               "type": "string"
             }
-          },
-          {
-            "description": "Create a set; refuse a group that already is one",
-            "in": "query",
-            "name": "new_set",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "Create a set; refuse a group that already is one",
-              "title": "New Set",
-              "type": "boolean"
-            }
           }
         ],
         "requestBody": {
@@ -18047,13 +18716,13 @@
         ]
       },
       "post": {
-        "description": "Save a new collection; a sync puts it on the media server.",
-        "operationId": "create_collection",
+        "description": "Create collections and sets; a sync puts them on the media servers.\n\nEach is saved whole or, when it is refused, not at all, whatever becomes\nof the others.",
+        "operationId": "create_collections",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CollectionWrite"
+                "$ref": "#/components/schemas/CollectionAdditions"
               }
             }
           },
@@ -18064,7 +18733,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CollectionDetail"
+                  "$ref": "#/components/schemas/AddedCollections"
                 }
               }
             },
@@ -18171,7 +18840,7 @@
             "ApiKey": []
           }
         ],
-        "summary": "Create Collection",
+        "summary": "Create Collections",
         "tags": [
           "collections"
         ]
@@ -19052,7 +19721,7 @@
     },
     "/api/collections/presets": {
       "get": {
-        "description": "Return the presets OvertureDB publishes, and what each needs here.",
+        "description": "Return the presets OvertureDB publishes, filled in for this install.",
         "operationId": "list_collection_presets",
         "responses": {
           "200": {
@@ -19271,7 +19940,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CollectionPresetFile-Input"
+                "$ref": "#/components/schemas/CollectionPresetFile"
               }
             }
           },
@@ -19617,146 +20286,6 @@
         "tags": [
           "collections"
         ]
-      },
-      "post": {
-        "description": "Keep track of the preset item a collection or set was just saved from.",
-        "operationId": "record_preset_use",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PresetUseCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PresetUseRead"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "The body is not text in the declared encoding"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not signed in, or the API key is not valid"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "An API key asked for a change, or the CSRF token is missing"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No such collection, group or preset item"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "No media server is configured"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "The body is larger than the route accepts"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/ErrorResponse"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ValidationErrorResponse"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "The request breaks the schema or a rule"
-          },
-          "502": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "OvertureDB's presets could not be read"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "A media server is unavailable"
-          }
-        },
-        "security": [
-          {
-            "Session": []
-          },
-          {
-            "ApiKey": []
-          }
-        ],
-        "summary": "Record Preset Use",
-        "tags": [
-          "collections"
-        ]
       }
     },
     "/api/collections/presets/uses/review": {
@@ -19830,7 +20359,7 @@
                 }
               }
             },
-            "description": "No such collection, group or preset item"
+            "description": "No such collection or group, or it was saved from no preset"
           },
           "409": {
             "content": {

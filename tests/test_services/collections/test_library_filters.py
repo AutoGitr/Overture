@@ -13,6 +13,7 @@ lazy from overture.domain import (
 lazy from overture.schemas.criteria import (
     GROUP_CONDITIONS_MAX,
     FieldCondition,
+    RadarrTagSource,
 )
 lazy from overture.schemas.library_filters import (
     LibraryFilterMatchRequest,
@@ -29,11 +30,8 @@ lazy from tests.helpers.collection_fakes import (
     Manager,
     where,
 )
-lazy from tests.helpers.collection_helpers import (
-    library_rule,
-    titles,
-)
-lazy from tests.helpers.collection_workflows import save
+lazy from tests.helpers.collection_helpers import library_rule, sources, titles
+lazy from tests.helpers.collection_workflows import RefusedError, save
 lazy from tests.helpers.term_helpers import holding
 
 
@@ -108,7 +106,7 @@ async def test_library_status_fields_are_library_filters_only(manager: Manager) 
     assert FilterField.SEASON_POSTERS_STATUS not in offered
     collection_fields = manager.service.discovery.capabilities(MediaType.MOVIE).fields
     assert FilterField.ART_STATUS not in {entry.field for entry in collection_fields}
-    with pytest.raises(InvalidRequestError, match="not available"):
+    with pytest.raises(RefusedError, match="not available"):
         await save(
             manager,
             library_rule(where(FilterField.ART_STATUS, FilterOperator.IS, "missing")),
@@ -148,9 +146,19 @@ async def test_saved_filters_are_kept_by_name_for_every_media_type_they_suit(
         )
     )
     assert seasons.media_types == [MediaType.SHOW]
-    assert seasons.unavailable[MediaType.MOVIE].endswith(
-        "is not available for movies on Plex"
+    assert seasons.unavailable == {
+        MediaType.MOVIE: "Season posters status is not available for movies on Plex"
+    }
+    tagged = await saved.create(
+        SavedFilterWrite(
+            name="4K",
+            media_type=MediaType.MOVIE,
+            criteria=sources(RadarrTagSource(tags=["4k"])),
+        )
     )
+    assert tagged.media_types == [MediaType.MOVIE]
+    assert "movies only" in tagged.unavailable[MediaType.SHOW]
+    await saved.delete(tagged.id)
 
     renamed = await saved.update(
         created.id,

@@ -5,7 +5,6 @@ lazy from unittest.mock import AsyncMock
 lazy import pytest
 lazy from pydantic import ValidationError
 
-lazy from overture.collection_rules.formats import InvalidFormatError
 lazy from overture.config import Settings
 lazy from overture.db.models.saved_schedule import SavedSchedule
 lazy from overture.db.session import Database
@@ -15,6 +14,7 @@ lazy from overture.domain import (
     CollectionMode,
     CollectionOrder,
     CollectionPosterStyle,
+    CopyState,
     FilterField,
     FilterOperator,
     JobOutcome,
@@ -37,6 +37,7 @@ lazy from overture.schemas.collections import (
 lazy from overture.schemas.criteria import (
     MdblistSource,
 )
+lazy from overture.services.collection_policy.locks import COLLECTIONS_LOCK
 lazy from overture.utils.errors import (
     ConflictError,
     InvalidRequestError,
@@ -49,12 +50,10 @@ lazy from tests.helpers.collection_fakes import (
     beside,
     where,
 )
-lazy from tests.helpers.collection_helpers import (
-    library_rule,
-    sources,
-    titles,
-)
+lazy from tests.helpers.collection_helpers import behind, library_rule, sources, titles
 lazy from tests.helpers.collection_workflows import (
+    RefusedError,
+    add_set,
     create,
     created,
     delete_group,
@@ -62,10 +61,12 @@ lazy from tests.helpers.collection_workflows import (
     errors,
     group_sync,
     movie_set,
+    save,
     save_group,
     save_settings,
-    stored,
     synced,
+    waits_for,
+    with_jellyfin,
 )
 
 
@@ -167,11 +168,10 @@ async def test_a_set_that_cannot_run_yet_is_saved_for_the_next_sync(
         AsyncMock(side_effect=UpstreamError("Could not reach TMDB")),
     )
 
-    saved = await save_group(
-        manager, "Franchises", generator=movie_set(SetDimension.FRANCHISE), new_set=True
-    )
+    await add_set(manager, "Franchises", generator=movie_set(SetDimension.FRANCHISE))
 
-    assert await manager.service.groups.policy("Franchises") == saved
+    policy = await manager.service.groups.policy("Franchises")
+    assert policy.generator == movie_set(SetDimension.FRANCHISE)
     assert ("collections.changed", None) in manager.publisher.events
 
 
@@ -289,8 +289,8 @@ async def test_group_defaults_and_explicit_rule_choices_resolve_in_order(
     assert await manager.service.groups.policy("Weekend") == policy
     await edit(manager, identity, collection_group="Weekend")
     await synced(manager, identity)
-    assert manager.provider.options["1"][1] is CollectionMode.HIDE
-    assert manager.provider.sort_titles["1"] == "+Weekend - Saga"
+    assert manager.provider.sent["1"].mode is CollectionMode.HIDE
+    assert manager.provider.sent["1"].sort_title == "+Weekend - Saga"
     await edit(
         manager, identity, rule=library_rule(sources(MdblistSource(identifiers=["42"])))
     )
@@ -345,9 +345,9 @@ async def test_inherited_format_overflow_is_refused(manager: Manager) -> None:
         sort_title_format="Prefix_" + ("A" * 60) + "_{title}",
         summary_format="B" * 9900 + "_{title}",
     )
-    with pytest.raises(InvalidFormatError, match="at most 200 characters"):
+    with pytest.raises(RefusedError, match="at most 200 characters"):
         await created(manager, title="T" * 150, group="LongGroup")
-    with pytest.raises(InvalidFormatError, match="at most 10000 characters"):
+    with pytest.raises(RefusedError, match="at most 10000 characters"):
         await created(manager, title="T" * 120, group="LongGroup")
 
 
@@ -426,7 +426,13 @@ async def test_group_apply_updates_inherited_templates_and_preserves_overrides(
         visible_home=True,
     )
     # Saving writes only; the group's sync sends what its collections inherit.
-    assert (await manager.service.reader.get(inherited.id)).sort_title != "02_Inherited"
+    assert manager.provider.sent["1"].sort_title == "01_Inherited"
+    [waiting] = (await manager.service.reader.get(inherited.id)).copies
+    assert (waiting.state, waiting.reason) == (
+        CopyState.BEHIND,
+        "Changed since its last sync: summary, sort title",
+    )
+    assert not behind(await manager.service.reader.get(explicit.id))
     for _ in range(2):
         result, _ = await group_sync(manager, "Charts")
         assert not errors(result)
@@ -434,11 +440,11 @@ async def test_group_apply_updates_inherited_templates_and_preserves_overrides(
         refreshed = await manager.service.reader.get(inherited.id)
         assert refreshed.sort_title == "02_Inherited"
         assert refreshed.summary == "Updated Inherited"
-        assert (await stored(manager, inherited.id)).visible_home is True
+        assert manager.provider.sent["1"].visible_home is True
         override = await manager.service.reader.get(explicit.id)
         assert override.sort_title == "Custom sort"
         assert override.summary == "Custom summary"
-        assert (await stored(manager, explicit.id)).visible_home is False
+        assert manager.provider.sent["2"].visible_home is False
         assert refreshed.member_ids == [manager.ids[0]]
 
 
@@ -448,19 +454,19 @@ async def test_rule_sync_resolves_changed_group_defaults_without_freezing_them(
     detail = await created(
         manager, library_rule(titles(11)), title="Inherited", group="Shared"
     )
-    assert (await stored(manager, detail.id)).visible_home is False
+    assert manager.provider.sent["1"].visible_home is False
     await save_group(
         manager, "Shared", visible_home=True, order_type=CollectionOrder.TITLE_ASC
     )
     await manager.service.rules.sync(detail.id)
     refreshed = await manager.service.reader.get(detail.id)
-    assert (await stored(manager, detail.id)).visible_home is True
+    assert manager.provider.sent["1"].visible_home is True
     assert refreshed.order_type is CollectionOrder.TITLE_ASC
     assert refreshed.rule is not None
     assert refreshed.rule.visible_home is None
     await save_group(manager, "Shared", visible_home=False)
     await manager.service.rules.sync(detail.id)
-    assert (await stored(manager, detail.id)).visible_home is False
+    assert manager.provider.sent["1"].visible_home is False
 
 
 async def test_group_sync_syncs_the_rest_and_reports_what_a_server_refused(
@@ -541,7 +547,10 @@ async def test_movie_and_show_collections_share_one_group(manager: Manager) -> N
         )
 
     assert "Shared" in await manager.service.groups.names()
-    assert set(manager.provider.sort_titles.values()) == {"1_Films", "1_Series"}
+    assert {sent.sort_title for sent in manager.provider.sent.values()} == {
+        "1_Films",
+        "1_Series",
+    }
     result, _ = await group_sync(manager, "Shared")
     assert not errors(result)
     assert {
@@ -563,3 +572,17 @@ async def test_a_group_takes_a_sort_every_collection_it_holds_can_use(
     # A group that could come to hold either offers what both can use.
     with pytest.raises(InvalidRequestError, match="can order"):
         await save_group(manager, "Empty", order_type=only_movies)
+
+
+async def test_a_group_is_checked_against_the_servers_of_what_it_holds(
+    manager: Manager, keyed_config: Settings
+) -> None:
+    both = await with_jellyfin(manager, keyed_config)
+    await save(both, library_rule(titles(11), "2:movies"))
+
+    with pytest.raises(InvalidRequestError, match="require Plex"):
+        await save_group(both, "Films", collection_mode=CollectionMode.HIDE_ITEMS)
+
+
+async def test_a_group_waits_for_what_runs_on_the_collections(manager: Manager) -> None:
+    await waits_for(manager, COLLECTIONS_LOCK, save_group(manager, "Films"))

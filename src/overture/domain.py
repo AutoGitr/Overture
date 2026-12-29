@@ -762,6 +762,25 @@ class ServerType(StrEnum):
         """How this media server is named to users."""
         return self.value.capitalize()
 
+    @property
+    def collections_span_libraries(self) -> bool:
+        """Whether it keeps one collection for all of its libraries.
+
+        Jellyfin and Emby keep collections outside their libraries, so one can
+        hold movies and shows from several; a Plex library holds its own.
+        """
+        return self is not ServerType.PLEX
+
+
+class CopyState(StrEnum):
+    """How a media server's copy of a collection compares with Overture's choices."""
+
+    SYNCED = "synced"
+    #: The server lacks a choice, or refused the last sync.
+    BEHIND = "behind"
+    #: Overture does not know what the server has until its next sync.
+    UNCONFIRMED = "unconfirmed"
+
 
 #: Separates the server from its own key in a library ID.
 _LIBRARY_ID_SEPARATOR = ":"

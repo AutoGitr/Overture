@@ -77,6 +77,10 @@ def details(**changes: Any) -> CollectionDetails:
         "order": CollectionOrder.TITLE_ASC,
         "smart": False,
         "visible_home": False,
+        "visible_shared": False,
+        "visible_library": False,
+        "filtering": None,
+        "empty": False,
     }
     return CollectionDetails(**fields | changes)
 

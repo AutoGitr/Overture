@@ -2,6 +2,7 @@
 
 lazy import asyncio
 lazy import os
+lazy from collections.abc import Awaitable, Callable
 lazy from dataclasses import dataclass, field
 lazy from typing import Any
 
@@ -234,6 +235,32 @@ def failure(exc: Exception) -> str:
     )
 
 
+class Steps:
+    """Steps against media servers, each reported as a case of its own."""
+
+    def __init__(self, server: str, check: str) -> None:
+        self._server = server
+        self._check = check
+        self.cases: list[Case] = []
+
+    def case(self, label: str) -> Case:
+        """Start a case labelled *label*."""
+        found = Case(self._server, "", self._check, label)
+        self.cases.append(found)
+        return found
+
+    async def step[T](
+        self, label: str, action: Callable[[Case], Awaitable[T]]
+    ) -> T | None:
+        """Run one step as its own case; ``None`` when a server refused it."""
+        case = self.case(label)
+        try:
+            return await action(case)
+        except (ApiError, MediaServerError, TimeoutError, httpx2.HTTPError) as exc:
+            case.error = failure(exc)
+            return None
+
+
 def item_copy_id(item: dict[str, Any], library_id: str) -> str:
     """The ID of a title's copy in a library, as its server knows it."""
     return next(
@@ -268,8 +295,13 @@ async def item_details(
 def collection_copy(row: dict[str, Any], library_id: str) -> dict[str, Any] | None:
     """The server collection holding a collection's members in a library."""
     return next(
-        (copy for copy in row["copies"] if library_id in copy["library_ids"]), None
+        (copy for copy in held_copies(row) if library_id in copy["library_ids"]), None
     )
+
+
+def held_copies(row: dict[str, Any]) -> list[dict[str, Any]]:
+    """The copies of a collection its servers hold now."""
+    return [copy for copy in row["copies"] if copy["server_item_id"] is not None]
 
 
 def holds_server_theme(row: dict[str, Any], server_id: int | None) -> bool:

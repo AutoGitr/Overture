@@ -46,6 +46,21 @@
       "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)(?:\\.(?<patch>\\d+))?(?:-(?<build>\\d+))?$"
     },
     {
+      "description": "Plex ends a version with the commit it was built from, which no built-in versioning orders",
+      "matchPackageNames": ["plexinc/pms-docker"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-[0-9a-f]+$"
+    },
+    {
+      "description": "Jellyfin tags a release with two or three numbers, which docker versioning holds apart, and its weekly builds with a date",
+      "matchPackageNames": ["jellyfin/jellyfin"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)(?:\\.(?<patch>\\d+))?$"
+    },
+    {
+      "description": "Emby tags its betas like releases, so the next stable series is named here by hand",
+      "matchPackageNames": ["emby/embyserver"],
+      "allowedVersions": "/^4\\.10\\./"
+    },
+    {
       "description": "The native archive's oldest supported releases, pinned by codename, move only with the support policy, by hand",
       "matchFileNames": ["packaging/linux/test.Dockerfile"],
       "matchCurrentValue": "/^[a-z]+$/",

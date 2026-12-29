@@ -352,12 +352,12 @@ class ArtCandidates:
             lookups[ArtSource.TMDB] = self._person_tmdb(person, policy)
         if not policy.disable_media_server_art:
             # A server's first copy stands for its copies in other libraries.
-            for part in collection.copies:
-                if (provider := self._providers.find(part.server_id)) is None:
+            for copy in collection.placed:
+                if (provider := self._providers.find(copy.server_id)) is None:
                     continue
                 if provider.server.title not in lookups:
                     lookups[provider.server.title] = self._server_art(
-                        provider, part.copy_id, art_type, policy
+                        provider, copy.held_id, art_type, policy
                     )
         found = await _resolve(collection.title, lookups)
         catalog = _catalog_collection_candidates(entry, art_type, posters)

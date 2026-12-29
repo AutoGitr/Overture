@@ -1180,10 +1180,15 @@ def test_record_rows_name_the_asset_and_server_a_delivery_is_on() -> None:
         ("asset_deliveries", {"asset_id": 3, "server_id": 6}),
         ("asset_deliveries", {"asset_id": 3, "server_id": None}),
         ("collection_rules", {"id": 19}),
+        ("collection_copies", {"id": 2, "server_id": 6}),
+        ("collection_libraries", {"library_id": "6:films"}),
     ]
 
     record = database_record(
-        rows, StatusResponse(status=Status.OK), libraries={}, servers={6: "Jellyfin"}
+        rows,
+        StatusResponse(status=Status.OK),
+        libraries={"6:films": "Films"},
+        servers={6: "Jellyfin"},
     )
 
     assert [row.title for row in record.stored] == [
@@ -1192,6 +1197,8 @@ def test_record_rows_name_the_asset_and_server_a_delivery_is_on() -> None:
         "Background on Jellyfin",
         "Background file in the media folder",
         "Collection rule 19",
+        "Copy on Jellyfin",
+        "Members in Films",
     ]
 
 

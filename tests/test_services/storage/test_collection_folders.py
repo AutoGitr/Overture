@@ -1,5 +1,6 @@
 """What Overture reads of the theme in a collection's folder."""
 
+lazy from dataclasses import replace
 lazy from pathlib import Path
 
 lazy import pytest
@@ -24,6 +25,11 @@ def test_a_theme_is_a_file_that_stays_the_same_while_it_is_read(
     assert facts is not None
     assert facts.file_size == 5
     assert inspect_theme_file(tmp_path, facts) is facts
+    # The length measured for these bytes stays with them, whatever their date.
+    known = replace(facts, file_mtime_ns=0, duration=90)
+    assert inspect_theme_file(tmp_path, known) == replace(facts, duration=90)
+    known = replace(known, file_hash="0" * 64)
+    assert inspect_theme_file(tmp_path, known) == facts
 
     def vanished(_path: Path) -> None:
         return None
