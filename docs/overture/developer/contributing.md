@@ -26,7 +26,9 @@ Install the exact versions the project pins: Python in `.python-version`,
 [uv](https://docs.astral.sh/uv/) as `required-version` in `pyproject.toml`,
 and [Bun](https://bun.sh) as `packageManager` in `frontend/package.json`;
 CI and the container build use the same. Docker is needed only for container
-and native builds. Update Python in `.python-version` and the Docker image
+and native builds and for the checks against real media servers;
+[rootless Docker](https://docs.docker.com/engine/security/rootless/) works too.
+Update Python in `.python-version` and the Docker image
 together; a new minor version also changes `requires-python` and `uv.lock`.
 
 ```sh

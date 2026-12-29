@@ -65,9 +65,9 @@ lazy from tests.helpers.collection_workflows import (
     save_group,
     save_settings,
     synced,
-    waits_for,
     with_jellyfin,
 )
+lazy from tests.helpers.waits import waits_for
 
 
 @pytest.mark.parametrize("target", ["move", "orphan", "both"])
@@ -585,4 +585,11 @@ async def test_a_group_is_checked_against_the_servers_of_what_it_holds(
 
 
 async def test_a_group_waits_for_what_runs_on_the_collections(manager: Manager) -> None:
-    await waits_for(manager, COLLECTIONS_LOCK, save_group(manager, "Films"))
+    groups = manager.service.groups
+
+    await waits_for(manager.asset_locks, COLLECTIONS_LOCK, save_group(manager, "Films"))
+    await waits_for(
+        manager.asset_locks, COLLECTIONS_LOCK, groups.rename("Films", "Movies")
+    )
+
+    assert await groups.names() == ["Movies"]

@@ -1,6 +1,5 @@
 """Mirroring media-server collections, their members and their TMDB match."""
 
-lazy import asyncio
 lazy from collections.abc import Callable, Coroutine
 lazy from dataclasses import replace
 lazy from datetime import UTC, datetime
@@ -100,7 +99,7 @@ lazy from tests.helpers.runtime_helpers import (
     queued_targets,
     unused,
 )
-lazy from tests.helpers.waits import HANG_GUARD
+lazy from tests.helpers.waits import waits_for
 
 
 def _second_server() -> MediaServerConfig:
@@ -781,12 +780,7 @@ async def test_a_sync_waits_for_an_edit_of_the_collections_it_stores(
         session.add_all(rows.values())
     lock = collection_lock(rows[held].id) if held in rows else held
 
-    async with locks.acquire(lock):
-        syncing = asyncio.create_task(run(Server(_collection("listed", "m0"))))
-        done, _ = await asyncio.wait({syncing}, timeout=0.2)
-        assert not done
-    async with asyncio.timeout(HANG_GUARD):
-        await syncing
+    await waits_for(locks, lock, run(Server(_collection("listed", "m0"))))
 
     assert set(await _rows(database)) == {"listed"}
 

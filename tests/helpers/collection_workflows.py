@@ -1,9 +1,7 @@
 """Work collections through a service, as a person or a run does."""
 
-lazy import asyncio
-lazy from collections.abc import AsyncGenerator, Coroutine, Mapping, Sequence
+lazy from collections.abc import AsyncGenerator, Mapping, Sequence
 lazy from contextlib import asynccontextmanager
-lazy from typing import Any
 
 lazy from overture.config import Settings
 lazy from overture.db.models.library import Library
@@ -64,7 +62,6 @@ lazy from tests.helpers.collection_helpers import (
     titles,
 )
 lazy from tests.helpers.sync_helpers import RecordedReport
-lazy from tests.helpers.waits import HANG_GUARD
 
 #: A rule holding the first fixture movie and the fixture show.
 MOVIE_AND_SHOW = spanning_rule(
@@ -294,18 +291,6 @@ async def run_bulk(
             {"operation": operation, "collection_ids": collection_ids, **fields}
         )
     )
-
-
-async def waits_for(
-    manager: Manager, lock: int | str, change: Coroutine[Any, Any, object]
-) -> None:
-    """Check that *change* does not finish while *lock* is held, and then does."""
-    async with manager.asset_locks.acquire(lock):
-        changing = asyncio.create_task(change)
-        done, _ = await asyncio.wait({changing}, timeout=0.2)
-        assert not done, [task.exception() or task.result() for task in done]
-    async with asyncio.timeout(HANG_GUARD):
-        await changing
 
 
 async def save_settings(manager: Manager, **values: object) -> None:

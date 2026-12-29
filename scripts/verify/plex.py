@@ -71,6 +71,23 @@ class PlexServer(Server):
             ),
         )
 
+    async def rows(self, path: str, **params: str | int) -> list[dict[str, Any]]:
+        """Return every page of one of Plex's listings."""
+        rows: list[dict[str, Any]] = []
+        while True:
+            page = await self.container(
+                path,
+                **params,
+                **{
+                    "X-Plex-Container-Start": len(rows),
+                    "X-Plex-Container-Size": PLEX_PAGE,
+                },
+            )
+            found = page.get("Metadata", [])
+            rows += found
+            if len(found) < PLEX_PAGE:
+                return rows
+
     async def libraries(self, media_type: str) -> dict[str, str]:
         """Return Plex's libraries of *media_type*, titled by key."""
         sections = (await self.container("/library/sections")).get("Directory", [])
@@ -82,28 +99,16 @@ class PlexServer(Server):
 
     async def item_ids(self, library_id: str, media_type: str) -> set[str]:
         """Return the IDs of Plex's items of *media_type* in a library."""
-        ids: set[str] = set()
-        while True:
-            page = await self.container(
-                f"/library/sections/{library_id}/all",
-                type=PLEX_TYPES[media_type],
-                **{
-                    "X-Plex-Container-Start": len(ids),
-                    "X-Plex-Container-Size": PLEX_PAGE,
-                },
-            )
-            rows = page.get("Metadata", [])
-            ids.update(str(row["ratingKey"]) for row in rows)
-            if len(rows) < PLEX_PAGE:
-                return ids
+        rows = await self.rows(
+            f"/library/sections/{library_id}/all", type=PLEX_TYPES[media_type]
+        )
+        return {str(row["ratingKey"]) for row in rows}
 
     async def collections(self, library_id: str) -> dict[str, dict[str, Any]]:
         """Return Plex's collections in a library, by key."""
-        rows = (
-            await self.container(
-                f"/library/sections/{library_id}/collections", includeFields="theme"
-            )
-        ).get("Metadata", [])
+        rows = await self.rows(
+            f"/library/sections/{library_id}/collections", includeFields="theme"
+        )
         return {str(row["ratingKey"]): row for row in rows}
 
     async def check_library(self, library: Library) -> None:

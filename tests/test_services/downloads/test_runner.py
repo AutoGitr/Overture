@@ -32,6 +32,10 @@ lazy from overture.jobs.lifecycle import INTERRUPTED_MESSAGE
 lazy from overture.media_servers.errors import MediaServerError
 lazy from overture.media_servers.plex.provider import PlexProvider
 lazy from overture.services.art.collection_art import CollectionArtService
+lazy from overture.services.collection_policy.locks import (
+    COLLECTIONS_LOCK,
+    collection_lock,
+)
 lazy from overture.services.downloads.queue import Download, Ending, JobTarget
 lazy from overture.services.downloads.selections import queue_saved_selection_downloads
 lazy from overture.services.storage import media_files
@@ -825,11 +829,13 @@ async def test_the_work_someone_waits_on_is_marked_so(
 
 
 @pytest.mark.usefixtures("saga")
+@pytest.mark.parametrize("busy", [COLLECTIONS_LOCK, collection_lock(1)])
 async def test_collection_art_forgotten_while_it_is_fetched_is_not_sent(
     downloads_of: Callable[..., Downloads],
     publisher: RecordingPublisher,
     app_config: Settings,
     database: Database,
+    busy: str,
 ) -> None:
     """The server copies are sent an image only once the collection is free."""
     storage = AssetStorage(app_config=app_config)
@@ -853,7 +859,7 @@ async def test_collection_art_forgotten_while_it_is_fetched_is_not_sent(
     target = JobTarget(ServerAsset.POSTER, POSTER.source, collection_id=1)
 
     async with _working(downloads):
-        async with storage.asset_locks.acquire(target.lock_key):
+        async with storage.asset_locks.acquire(busy):
             download = await downloads.add(target, "Saga")
             await fetched.wait()
             async with database.write_session() as session:

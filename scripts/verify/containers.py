@@ -46,6 +46,27 @@ def free_port() -> int:
         return port
 
 
+def _docker(*arguments: str | Path, env: dict[str, str] | None = None) -> str:
+    """What the Docker command answers."""
+    return subprocess.run(
+        ["docker", *arguments],  # ruff: ignore[start-process-with-partial-path] -- Docker from PATH, as a person runs it
+        env=env,
+        stdout=subprocess.PIPE,
+        check=True,
+        text=True,
+    ).stdout
+
+
+def _own_user() -> tuple[int, int]:
+    """The user and group in a container whose files are this user's outside it.
+
+    Rootless Docker runs as this user, who is root in its containers.
+    """
+    if "name=rootless" in _docker("info", "--format", "{{.SecurityOptions}}"):
+        return 0, 0
+    return os.getuid(), os.getgid()
+
+
 class Containers:
     """The servers of one run, which are given *folder*."""
 
@@ -53,18 +74,19 @@ class Containers:
         self.folder = folder
         self.names = names
         self._ports = {name: free_port() for name in SERVERS}
+        user, group = _own_user()
         self._environment = {
             **os.environ,
             "VERIFY_FOLDER": str(folder),
-            "VERIFY_USER": str(os.getuid()),
-            "VERIFY_GROUP": str(os.getgid()),
+            "VERIFY_USER": str(user),
+            "VERIFY_GROUP": str(group),
             **{
                 f"VERIFY_{name.upper()}_PORT": str(port)
                 for name, port in self._ports.items()
             },
         }
         self._command = [
-            *("docker", "compose", "--file", str(COMPOSE)),
+            *("compose", "--file", str(COMPOSE)),
             *("--project-name", f"overture-verify-{os.getpid()}"),
         ]
 
@@ -73,24 +95,14 @@ class Containers:
         return f"http://127.0.0.1:{self._ports[name]}"
 
     def _compose(self, *arguments: str) -> str:
-        return subprocess.run(
-            [*self._command, *arguments],
-            env=self._environment,
-            stdout=subprocess.PIPE,
-            check=True,
-            text=True,
-        ).stdout
+        return _docker(*self._command, *arguments, env=self._environment)
 
     def copy_tools(self, destination: Path) -> None:
         """Copy FFmpeg and FFprobe out of their image into *destination*."""
         self._compose("create", "--quiet-pull", "ffmpeg")
         container = self._compose("ps", "--all", "--quiet", "ffmpeg").strip()
         for tool in ("ffmpeg", "ffprobe"):
-            subprocess.run(
-                ["docker", "cp", f"{container}:/{tool}", destination / tool],  # ruff: ignore[start-process-with-partial-path] -- Docker from PATH, as Compose runs it
-                stdout=subprocess.DEVNULL,
-                check=True,
-            )
+            _docker("cp", "--quiet", f"{container}:/{tool}", destination / tool)
 
     def up(self) -> None:
         """Start the run's servers from nothing."""

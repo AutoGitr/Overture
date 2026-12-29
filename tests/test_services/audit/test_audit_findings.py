@@ -42,6 +42,7 @@ lazy from overture.services.audit.work import (
     AuditTarget,
     plan_audit,
 )
+lazy from overture.services.collection_policy.locks import collection_lock
 lazy from overture.services.servers import copies as server_copies
 lazy from overture.services.servers.copies import ServerCopies
 lazy from overture.utils.errors import ConflictError
@@ -62,6 +63,7 @@ lazy from tests.helpers.runtime_helpers import (
     make_runtime,
     run_findings,
 )
+lazy from tests.helpers.waits import waits_for
 
 THEME_URL = "http://plex.local:32400/library/metadata/s1/theme"
 
@@ -379,6 +381,21 @@ async def test_a_collection_deleted_during_its_audit_is_not_recorded(
 
     [result] = await audit_target(
         AuditTarget(ServerAsset.POSTER, collection_id=1), context=context
+    )
+
+    assert result.status is AuditStatus.SERVER_MISSING
+
+
+async def test_a_finding_is_recorded_once_other_work_on_the_collection_ends(
+    database: Database, make_context: MakeContext
+) -> None:
+    await _store_collection(database)
+    context = make_context(Server(), copies=HeldImages(("0" * 64, "up")))
+
+    [result] = await waits_for(
+        context.local_assets.asset_storage.asset_locks,
+        collection_lock(1),
+        audit_target(AuditTarget(ServerAsset.POSTER, collection_id=1), context=context),
     )
 
     assert result.status is AuditStatus.SERVER_MISSING

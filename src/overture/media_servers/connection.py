@@ -248,11 +248,17 @@ class MediaServerConnection(ABC):
         identity: str | None,
         key: str | None = None,
         params: QueryParams | None = None,
+        page_size: int | None = None,
     ) -> list[T]:
         """Collect a small listing for callers that need its complete result."""
         items: list[T] = []
         async for batch in self.page_batches(
-            path, rows, identity=identity, key=key, params=params
+            path,
+            rows,
+            identity=identity,
+            key=key,
+            params=params,
+            page_size=page_size,
         ):
             items.extend(batch)
         return items
@@ -267,6 +273,7 @@ class MediaServerConnection(ABC):
         params: QueryParams | None = None,
         snapshot: bool = False,
         prefetch: int = 0,
+        page_size: int | None = None,
     ) -> AsyncIterator[list[T]]:
         """Validate page boundaries before handing each bounded batch to staging.
 
@@ -279,7 +286,10 @@ class MediaServerConnection(ABC):
         total are requested while earlier ones are processed. Their offsets
         follow the first page's length, so a later short page fails the
         listing; pages are still validated and yielded in order.
+
+        *page_size* replaces the server's own for rows that cost it less.
         """
+        limit = page_size or self._PAGE_SIZE
         start_parameter, limit_parameter = self._PAGE_PARAMETERS
 
         async def fetch(offset: int) -> Page[T]:
@@ -289,14 +299,14 @@ class MediaServerConnection(ABC):
                     params={
                         **(params or {}),
                         start_parameter: offset,
-                        limit_parameter: self._PAGE_SIZE,
+                        limit_parameter: limit,
                     },
                 ),
                 rows,
                 key or self._ROWS_KEY,
             )
 
-        check = _ListingCheck[T](self._PAGE_SIZE, identity, snapshot)
+        check = _ListingCheck[T](limit, identity, snapshot)
         stride = 0
         pending: deque[asyncio.Task[Page[T]]] = deque()
         try:

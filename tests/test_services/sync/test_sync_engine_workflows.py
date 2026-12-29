@@ -112,7 +112,7 @@ lazy from tests.helpers.sync_helpers import (
     make_reconciler,
     sync_full,
 )
-lazy from tests.helpers.waits import HANG_GUARD
+lazy from tests.helpers.waits import HANG_GUARD, waits_for
 
 
 def normalized_items() -> list[ServerItem]:
@@ -1659,26 +1659,26 @@ async def test_collections_stay_in_a_library_no_one_replaces(
     assert await reconciler.follow_moved_libraries(moves) == []
 
 
+@pytest.mark.parametrize("known", [True, False])
 async def test_a_sync_waits_for_work_on_the_title_it_stores(
-    *, app_config: Settings, database: Database
+    *, tmp_path: Path, app_config: Settings, database: Database, known: bool
 ) -> None:
-    async with database.write_session() as session:
-        session.add(
-            served_item(
-                id=1,
-                media_type=MediaType.MOVIE,
-                title="Movie",
-                server_item_id="server-42",
+    """A title it adds can be worked on as soon as it is stored."""
+    [listed] = normalized_items()
+    if known:
+        async with database.write_session() as session:
+            session.add(
+                served_item(
+                    id=1,
+                    media_type=MediaType.MOVIE,
+                    title="Movie",
+                    server_item_id=listed.id,
+                )
             )
-        )
     locks = KeyedLock[int | str]()
     reconciler = make_reconciler(app_config, database, asset_locks=locks)
+    syncing = sync_full(reconciler, [replace(listed, folder_path=str(tmp_path))])
 
-    async with locks.acquire(1):
-        syncing = asyncio.create_task(sync_full(reconciler, normalized_items()))
-        done, _ = await asyncio.wait({syncing}, timeout=0.2)
-        assert not done
-    async with asyncio.timeout(HANG_GUARD):
-        _, report = await syncing
+    _, report = await waits_for(locks, 1, syncing)
 
     assert report[JobOutcome.ERROR] == 0

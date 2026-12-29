@@ -15,7 +15,7 @@ lazy from scripts.verify.media import (
     MediaLibrary,
     Title,
 )
-lazy from scripts.verify.plex import PLEX_TYPES
+lazy from scripts.verify.plex import PLEX_PAGE, PLEX_TYPES
 
 _USER = "verify"
 _PASSWORD = "verify-only"  # ruff: ignore[hardcoded-password-string] -- of a server that lives for one run
@@ -262,7 +262,14 @@ async def plex(
                 expected: int = len(library.titles),
             ) -> list[dict[str, Any]] | None:
                 rows = (
-                    await container(f"/library/sections/{section}/all", type=kind)
+                    await container(
+                        f"/library/sections/{section}/all",
+                        **{
+                            "type": kind,
+                            "X-Plex-Container-Start": 0,
+                            "X-Plex-Container-Size": PLEX_PAGE,
+                        },
+                    )
                 ).get("Metadata", [])
                 busy = (await container("/activities")).get("Activity", [])
                 working = any(

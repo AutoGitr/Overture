@@ -42,6 +42,9 @@ _UNPUBLISHED = {
 }
 
 
+_PLEX_LISTINGS = re.compile(r"/library/sections/\w+/(all|collections)")
+
+
 def answer(payload: object = None, status: int = 200) -> Answer:
     """Answer every request alike."""
     if payload is None:
@@ -137,6 +140,9 @@ class Scripted[P: (PlexProvider, JellyfinProvider)]:
                     for name, value in self.provider.api.auth_headers.items()
                 }.items()
             )
+        if request.method == "GET" and _PLEX_LISTINGS.fullmatch(path):
+            # Plex says it will refuse a section's listing without a page size.
+            assert "X-Plex-Container-Size" in request.url.params, path
         unpublished = _UNPUBLISHED.get(self.kind)
         if not (unpublished and unpublished.fullmatch(f"{request.method} {path}")):
             self._spec.check(request)

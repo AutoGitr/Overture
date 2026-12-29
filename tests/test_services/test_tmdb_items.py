@@ -83,6 +83,7 @@ lazy from tests.helpers.runtime_helpers import (
     queued_targets,
     unused,
 )
+lazy from tests.helpers.waits import waits_for
 
 IMAGE = "https://image.tmdb.org/t/p/original"
 MATRIX = DetailsAnswer.model_validate(
@@ -228,6 +229,7 @@ def _service(
     tmdb: TMDBClient | None = None,
     downloads: DownloadQueue | None = None,
     mediux: MediuxClient | None = None,
+    asset_locks: KeyedLock[int | str] | None = None,
 ) -> TmdbItemsService:
     tmdb_client = tmdb or FakeTmdb()
     downloads = downloads or idle_downloads()
@@ -251,7 +253,7 @@ def _service(
         ),
         themes=themes,
         downloads=downloads,
-        asset_locks=KeyedLock[int | str](),
+        asset_locks=asset_locks or KeyedLock[int | str](),
         publisher=NullEventPublisher(),
         catalog=CatalogBrowser(database=database),
     )
@@ -633,6 +635,21 @@ async def test_tmdb_item_with_folder_queues_what_is_chosen(
     assert queued_targets(downloads)[1] == JobTarget(
         ServerAsset.THEME, "abcDEF123_4", media_item_id=7
     )
+
+
+async def test_a_choice_for_a_stored_title_waits_for_work_on_it(
+    make_service: Callable[..., TmdbItemsService], db_session: AsyncSession
+) -> None:
+    db_session.add(make_item(id=7, tmdb_id=603, media_type=MediaType.MOVIE))
+    await db_session.commit()
+    locks = KeyedLock[int | str]()
+    service = make_service(asset_locks=locks)
+
+    saved = await waits_for(
+        locks, 7, service.save_art(MediaType.MOVIE, 603, ArtType.POSTER, None, POSTER)
+    )
+
+    assert saved.item.id == 7
 
 
 async def test_catalog_collection_art_uses_saved_candidate_policy(

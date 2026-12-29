@@ -1,6 +1,7 @@
 """Hold the checks against disposable servers to what those servers publish."""
 
 lazy import json
+lazy import os
 lazy import re
 lazy from collections.abc import Callable
 lazy from pathlib import Path
@@ -13,7 +14,7 @@ lazy import yaml
 lazy from overture.domain import ServerType
 lazy from overture.media_servers.jellyfin import collections as jellyfin_collections
 lazy from scripts.verify import first_run
-lazy from scripts.verify.containers import COMPOSE, SERVERS
+lazy from scripts.verify.containers import COMPOSE, SERVERS, Containers
 lazy from scripts.verify.instance import Instance
 lazy from scripts.verify.media import LIBRARIES, MOVIES
 lazy from tests.helpers.provider_specs import ProviderSpec
@@ -24,6 +25,29 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.fixture(autouse=True)
 def no_waits(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("scripts.verify.containers._POLL_SECONDS", 0)
+
+
+@pytest.mark.parametrize("rootless", [True, False])
+def test_what_a_server_writes_belongs_to_whoever_runs_the_checks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, rootless: bool
+) -> None:
+    """The root of a rootless container is the user running Docker."""
+    asked: list[dict[str, str] | None] = []
+
+    def docker(*arguments: str | Path, env: dict[str, str] | None = None) -> str:
+        if arguments[0] == "info":
+            return "[name=seccomp name=rootless]" if rootless else "[name=seccomp]"
+        asked.append(env)
+        return ""
+
+    monkeypatch.setattr("scripts.verify.containers._docker", docker)
+
+    Containers(tmp_path, ("jellyfin",)).down()
+
+    [env] = asked
+    assert env is not None
+    own = ("0", "0") if rootless else (str(os.getuid()), str(os.getgid()))
+    assert (env["VERIFY_USER"], env["VERIFY_GROUP"]) == own
 
 
 def _media_browser(
@@ -123,6 +147,8 @@ async def test_plex_is_told_every_titles_details() -> None:
             }
             container = {"Directory": [{"key": key}]}
         elif found := re.fullmatch(r"/library/sections/(\d+)/all", path):
+            # Plex says it will refuse a listing without one.
+            assert request.method == "PUT" or "X-Plex-Container-Size" in params
             rows = sections[found[1]]
             if request.method == "PUT":
                 for key in params["id"].split(","):

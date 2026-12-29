@@ -64,13 +64,13 @@ lazy from tests.helpers.collection_workflows import (
     save,
     save_group,
     stored,
-    waits_for,
 )
 lazy from tests.helpers.media_servers import (
     served_item,
 )
 lazy from tests.helpers.sync_helpers import RecordedReport
 lazy from tests.helpers.term_helpers import assign
+lazy from tests.helpers.waits import waits_for
 
 
 async def test_a_new_set_never_replaces_another_and_names_taken_titles(
@@ -747,7 +747,7 @@ async def test_a_changed_set_keeps_what_was_chosen_for_one_of_its_collections(
         minimum_items=1,
         generator=DECADES.model_copy(update={"criteria": narrowed}),
     )
-    await waits_for(manager, collection_lock(first), changing)
+    await waits_for(manager.asset_locks, collection_lock(first), changing)
 
     rule = (await manager.service.reader.get(first)).rule
     assert rule is not None

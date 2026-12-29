@@ -345,6 +345,33 @@ async def test_a_show_holds_the_streams_plex_finds_among_its_episodes(
     ]
 
 
+async def test_every_page_of_the_shows_a_stream_picks_is_read(
+    plex: Plex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("overture.media_servers.plex.filters._KEYS_PAGE_SIZE", 2)
+    keys = ("20", "21", "22")
+
+    def in_hdr(request: httpx2.Request) -> httpx2.Response:
+        params = request.url.params
+        start, size = (
+            int(params[f"X-Plex-Container-{name}"]) for name in ("Start", "Size")
+        )
+        rows = [{"ratingKey": key} for key in keys[start : start + size]]
+        container = {"size": len(rows), "totalSize": len(keys), "Metadata": rows}
+        return answer({"MediaContainer": container})(request)
+
+    _library(
+        plex,
+        shows=[{"ratingKey": key} for key in keys],
+        details=[_show(key) for key in keys],
+        episodes={"episode.hdr": in_hdr},
+    )
+
+    listed = await plex.listing("1:2")
+
+    assert [item.streams for item in listed] == [StreamMetadata(hdr=True)] * 3
+
+
 async def test_a_season_is_found_by_its_number(plex: Plex) -> None:
     plex.routes["/library/metadata/20/children"] = plex_rows(
         {"ratingKey": "21", "index": 0}, {"ratingKey": "22", "index": 1}

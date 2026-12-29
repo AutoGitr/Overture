@@ -42,6 +42,8 @@ lazy from overture.schemas.collections import (
     CollectionMembersUpdate,
     CollectionRead,
     CollectionRuleWrite,
+    CollectionWrite,
+    SetCollectionThemeRequest,
 )
 lazy from overture.schemas.criteria import (
     RadarrTagSource,
@@ -49,6 +51,7 @@ lazy from overture.schemas.criteria import (
     TmdbChartSource,
     TmdbCollectionSource,
 )
+lazy from overture.schemas.removal import AssetRemoval
 lazy from overture.services.collection_policy.locks import (
     COLLECTIONS_LOCK,
     collection_lock,
@@ -93,7 +96,6 @@ lazy from tests.helpers.collection_workflows import (
     save_group,
     stored,
     synced,
-    waits_for,
     with_jellyfin,
 )
 lazy from tests.helpers.factories import catalog_entry, seed_asset
@@ -101,6 +103,7 @@ lazy from tests.helpers.runtime_helpers import (
     NoopProviderRegistry,
     queued_targets,
 )
+lazy from tests.helpers.waits import waits_for
 
 
 @pytest.mark.parametrize("status", [404, 403, 500])
@@ -820,7 +823,44 @@ async def test_a_change_waits_for_what_runs_on_the_collection(
     identity = await create(manager)
     lock = COLLECTIONS_LOCK if listing else collection_lock(identity)
 
-    await waits_for(manager, lock, change(manager, identity))
+    await waits_for(manager.asset_locks, lock, change(manager, identity))
+
+
+async def test_a_sets_collection_is_made_once_other_saves_are_checked(
+    manager: Manager,
+) -> None:
+    body = CollectionWrite(
+        title="1990s", collection_group="Decades", rule=library_rule(titles(11))
+    )
+
+    await waits_for(
+        manager.asset_locks,
+        COLLECTIONS_LOCK,
+        manager.service.editor.create(body, generated_value="1990"),
+    )
+
+    [made] = await manager.service.reader.listed()
+    assert made.title == "1990s"
+
+
+@pytest.mark.parametrize("placed", [True, False], ids=["queued", "kept for later"])
+async def test_a_theme_waits_for_what_runs_on_the_collection(
+    manager: Manager, *, placed: bool
+) -> None:
+    identity = await (create(manager) if placed else _unplaced(manager))
+    themes = manager.service.themes
+    lock = collection_lock(identity)
+    chosen_theme = SetCollectionThemeRequest(youtube_id="t" * 11)
+
+    await waits_for(manager.asset_locks, lock, themes.queue(identity, chosen_theme))
+    await waits_for(
+        manager.asset_locks, lock, themes.remove(identity, AssetRemoval(forget=True))
+    )
+
+
+async def _unplaced(manager: Manager) -> int:
+    """A collection no sync has put on a server yet."""
+    return (await save(manager)).id
 
 
 async def test_a_collection_reads_with_what_overturedb_has_of_it(

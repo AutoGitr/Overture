@@ -14,8 +14,8 @@ lazy from overture.media_servers.adapters import (
 )
 lazy from overture.media_servers.plex.connection import PlexConnection
 lazy from overture.media_servers.wire import (
+    PLEX_ITEMS,
     PlexMetadata,
-    plex_items,
     wire_object,
 )
 
@@ -34,6 +34,9 @@ KEYS_ONLY = frozendict(
         "excludeFields": "summary,tagline",
     }
 )
+#: Rows a page of such a listing holds. They are small, and a section is listed
+#: once for each value its episodes hold, so most fit one request a value.
+_KEYS_PAGE_SIZE = 1000
 
 
 def _codec_name(title: str, _key: str) -> str | None:
@@ -87,11 +90,12 @@ async def matching_keys(
     api: PlexConnection, section_key: str, item_type: int, **filters: str | int
 ) -> list[PlexMetadata]:
     """The section's items of a type that pass *filters*, read for their keys."""
-    return plex_items(
-        await api.get(
-            f"/library/sections/{section_key}/all",
-            params={"type": item_type, **filters, **KEYS_ONLY},
-        )
+    return await api.pages(
+        f"/library/sections/{section_key}/all",
+        PLEX_ITEMS,
+        identity="ratingKey",
+        params={"type": item_type, **filters, **KEYS_ONLY},
+        page_size=_KEYS_PAGE_SIZE,
     )
 
 

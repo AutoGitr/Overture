@@ -1,5 +1,7 @@
 """Separators: the empty collections heading a group on Plex."""
 
+lazy import asyncio
+
 lazy import pytest
 
 lazy from overture.db.models.media_collection import MediaCollection
@@ -38,8 +40,9 @@ lazy from tests.helpers.collection_workflows import (
     save_settings,
     separators,
     stored,
-    waits_for,
 )
+lazy from tests.helpers.sync_helpers import RecordedReport
+lazy from tests.helpers.waits import HANG_GUARD, waits_for
 
 
 async def test_turning_a_separator_on_groups_the_sort_titles_it_heads(
@@ -294,17 +297,37 @@ async def test_a_separators_copy_made_on_the_server_before_is_taken_and_kept(
     assert manager.provider.created == ["Saga"]
 
 
+async def test_no_separator_is_stored_while_another_save_is_checked(
+    manager: Manager,
+) -> None:
+    await create(manager)
+    await save_group(manager, "Films", separator=True)
+    # A run of another library syncs none of the group's collections, whose
+    # own sync would wait before the separator's turn.
+    run = manager.service.groups.sync("Films", RecordedReport(), library_ids=["other"])
+
+    async with manager.asset_locks.acquire(COLLECTIONS_LOCK):
+        syncing = asyncio.create_task(run)
+        done, _ = await asyncio.wait({syncing}, timeout=0.2)
+        assert not done
+        assert await separators(manager) == []
+    async with asyncio.timeout(HANG_GUARD):
+        await syncing
+
+    assert len(await separators(manager)) == 1
+
+
 async def test_a_separator_waits_for_what_runs_on_the_collections(
     manager: Manager,
 ) -> None:
     await create(manager)
     await save_group(manager, "Films", separator=True)
-    await waits_for(manager, COLLECTIONS_LOCK, group_sync(manager, "Films"))
+    await waits_for(manager.asset_locks, COLLECTIONS_LOCK, group_sync(manager, "Films"))
     [separator] = await separators(manager)
     await save_group(manager, "Films")
 
     await waits_for(
-        manager, collection_lock(separator.id), group_sync(manager, "Films")
+        manager.asset_locks, collection_lock(separator.id), group_sync(manager, "Films")
     )
 
     assert await separators(manager) == []

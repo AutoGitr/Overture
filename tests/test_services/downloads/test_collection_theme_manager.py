@@ -32,6 +32,7 @@ lazy from overture.media_servers.plex.collections import PlexCollections
 lazy from overture.media_servers.plex.provider import PlexProvider
 lazy from overture.repositories.collections import CollectionRepository
 lazy from overture.services.collection_policy.delivery import CollectionDelivery
+lazy from overture.services.collection_policy.locks import collection_lock
 lazy from overture.services.collection_policy.themes import (
     collection_theme_unavailable,
     collection_themes_unavailable,
@@ -41,6 +42,7 @@ lazy from overture.services.downloads.queue import JobTarget
 lazy from overture.services.storage.content import Chosen, Content
 lazy from overture.utils.errors import ConflictError, NotFoundError
 lazy from overture.utils.hashing import compute_bytes_hash
+lazy from overture.utils.locks import KeyedLock
 lazy from tests.helpers.asset_run_helpers import make_asset_runs
 lazy from tests.helpers.collection_helpers import server_copy, stored_collection
 lazy from tests.helpers.factories import (
@@ -57,6 +59,7 @@ lazy from tests.helpers.runtime_helpers import (
     make_downloads,
     make_theme_handler,
 )
+lazy from tests.helpers.waits import waits_for
 
 SAGA_THEME = JobTarget(ServerAsset.THEME, "VENZKx1iFzA", collection_id=1)
 
@@ -317,9 +320,15 @@ async def test_a_theme_is_sent_again_from_the_file_held_or_else_its_video(
         session.add(row)
     resolver = Resolver()
     (folder / "theme.mp3").write_bytes(b"mp3" if file_intact else b"changed")
-    await make_theme_handler(
-        resolver, provider_registry=registry, publisher=publisher, database=database
-    ).reupload(1)
+    locks = KeyedLock[int | str]()
+    handler = make_theme_handler(
+        resolver,
+        provider_registry=registry,
+        publisher=publisher,
+        asset_locks=locks,
+        database=database,
+    )
+    await waits_for(locks, collection_lock(1), handler.reupload(1))
 
     assert resolver.downloaded == ([] if file_intact else ["VENZKx1iFzA"])
     assert (folder / "theme.mp3").read_bytes() == b"mp3"
