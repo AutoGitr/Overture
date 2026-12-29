@@ -1,5 +1,6 @@
 """Runs started and schedules saved over HTTP."""
 
+lazy import asyncio
 lazy from pathlib import Path
 lazy from typing import Any
 
@@ -10,6 +11,7 @@ lazy from sqlmodel.ext.asyncio.session import AsyncSession
 
 lazy from overture.db.session import Database
 lazy from overture.domain import JobKind
+lazy from overture.jobs.runner import ManagedJob
 lazy from overture.runtime import RuntimeServices
 lazy from overture.services.auth.credentials import CSRF_COOKIE, SESSION_COOKIE
 lazy from tests.helpers.asset_run_helpers import disable_catalog
@@ -62,15 +64,18 @@ async def test_an_assets_run_starts_the_jobs_it_asks_for(
     signed_in: AsyncClient, test_app: FastAPI
 ) -> None:
     runtime: RuntimeServices = test_app.state.runtime
+    slot = runtime.jobs[JobKind.ASSETS_ART]
+    body: dict[str, Any] = {"library_ids": ["1:movies"], "art": {}}
 
-    started = await signed_in.post(
-        "/api/assets", json={"library_ids": ["1:movies"], "art": {}}
-    )
-    again = await signed_in.post(
-        "/api/assets", json={"library_ids": ["1:movies"], "art": {}}
-    )
+    async def endless(_job: ManagedJob) -> None:
+        await asyncio.Event().wait()
 
-    await runtime.jobs.stop()
+    started = await signed_in.post("/api/assets", json=body)
+    await slot.wait_idle()
+    slot.start(endless)
+    again = await signed_in.post("/api/assets", json=body)
+
+    await slot.shutdown()
     assert started.json() == {"art": "started", "themes": "not_requested"}
     assert again.json()["art"] == "already_running"
 
